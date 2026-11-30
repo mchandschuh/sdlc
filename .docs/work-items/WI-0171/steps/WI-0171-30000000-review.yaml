@@ -4,7 +4,7 @@ taskUid: WI-0171-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0171-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the reverse dependency map
 objective: Independently review the WI-0171 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -56,7 +56,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -102,4 +102,134 @@ task:
         ref: .docs/work-items/WI-0171/steps/WI-0171-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: |-
+      Round 1 review of branch WI-0171-reverse-dependency-map at 005a88d1 (implementation commits ccccde41 and 005a88d1) on merge base 802b3a46. Decision: accepted, with no high finding.
+      The reviewer read work-item.json, the three task records, strategy-review/round-1.json and the full `git diff master...HEAD` (15 paths): the schema, src/core/work-item-dependents.ts, the command module, the guard line, the integrator step, the SKILL.md text, the two test files, the pinned lists, the help fixtures and the characterization rows.
+      Gates run by the reviewer through STATE gate-run: yarn typecheck 0, yarn build 0, yarn test 0 with JSON results (821 tests: 820 passed, 0 failed, 1 skipped), the schema-validate gate 0, `work-item validate --work-item WI-0171 --json` valid, `STATE validate --work-item WI-0171` valid. The skip is the pre-existing env-gated WI-0056 TC-SUITE-WITHOUT-LIVE-DATA. All six WI-0171 tests pass.
+      `work-item trace --work-item WI-0171` (the worktree's CLI) exits 0 with 28 rows, 0 gaps and 0 unresolved references. `work-item merge-check` is not registered in this build.
+      Master has moved to 6e240edb since the merge base, and `git merge-tree --write-tree HEAD master` reports a content conflict in .claude/agents/sdlc-integrator.md (the opening paragraph, which WI-0232 also changed). The integrator rebases; that file then needs a re-review.
+      Three lesser findings, all not pursued.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: |-
+          Met in the code.
+          - buildWorkItemDependents reads every directory of .docs/work-items whose name is a work-item ID and that holds a work-item.json. It parses every record before anything is written, and a read or JSON failure throws a one-line DiscoveryError naming `.docs/work-items/<ID>/work-item.json`. The message leaves out the JSON.parse text, so it stays one line.
+          - Entries are classified with declaredDependencies(record, repositoryIdentifier(root)) of src/core/work-item-dependencies.ts, the WI-0142 classification; no pattern is copied. Only `current` entries count, so a bare ID and a global reference to this repository both land under the bare ID, and foreign and invalid entries are dropped. A Set keeps each dependent once.
+          - Keys and lists are sorted with localeCompare numeric, as discoverWorkItems sorts. The map holds `schema` and `dependents` only, and a work item without dependents has no key, so an empty graph gives `{}`.
+          - updateWorkItemDependents serializes two-space JSON plus a newline, compares it with the file's bytes, and writes only when they differ. It touches no other file and runs no Git command, so nothing is committed.
+          - The command prints one line in each case, and a thrown error becomes exit 1 with its message through invokeHandler.
+          - The schema is closed, requires `schema` (const its $id) and `dependents`, and has work-item-ID property names and non-empty unique arrays of work-item IDs. It passes the schema-validate gate.
+          The tests TC-MAP-WRITTEN, TC-CURRENT-AND-FOREIGN-ENTRIES, TC-REBUILD and TC-UNREADABLE-RECORD run the command through main() in temporary repositories and assert the exact map, the schema rejections, the porcelain status, HEAD and the record bytes.
+          The reviewer mutated a copy of the branch six ways (record foreign entries, record bare IDs only, always write, skip an unreadable record, drop the guard entry, unsorted lists). Each mutation failed exactly the test that covers it (.claude/.scratch/WI-0171/reviewer-mutations.txt).
+          A smoke run of the built CLI collapsed a repeated entry and ignored an invalid entry, a foreign entry and a non-ID directory. It left an unchanged map alone and stopped on a broken record with one line.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-004
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: |-
+          Met.
+          - The integrator step: plan-integrate step 5 of .claude/agents/sdlc-integrator.md sits after step 4 (`sdlc work-item validate`) and before the cleanup step, now 6.
+            - It runs `sdlc work-item update-dependents` in the main checkout and checks `git status --porcelain -- .docs/work-item-dependents.json`.
+            - It stages only that file and commits it with `<ID>: chore(work-item): record dependents`, and commits nothing when nothing changed.
+            - On a failed command or commit it puts the file back: `git restore --source=HEAD --staged --worktree` when HEAD has the file, otherwise `git rm --cached --ignore-unmatch` and delete. It then handles the failure as a failed step 4.
+            - The opening sentence and the "Clean up after a merge" section name the map and step 5.
+            - The guard lets the integrator commit on the primary branch under its lock and run `rm` in Bash.
+          - The guard: sdlcAction returns `work-item update-dependents`, so isReadOnlyViolation blocks it for read-only, dispatcher, strategy-reviewer and scope-request-reviewer roles. TC-GUARD checks both command forms, the integrator and `work-item list`.
+          - SKILL.md: line 141 adds the command-table row, and the section 5 text after the `ref resolve` paragraph states every item of WI-0171_REQ_005_AC_001, in agreement with the code and the integrator step.
+          - Scope: every changed path is in the implementation's ownedPaths or the WI-0171 records. The test strategy's status change to awaiting-review follows the implementer convention, as in WI-0233, WI-0165 and WI-0142. No path is under a forbiddenFileWrites entry; schemas/work-item-dependents/ is not under schemas/work-item/. .docs/work-item-dependents.json is absent from the branch.
+          - Test diffs: they only add the six marked tests and their helpers, the one entry in each pinned command list, the new golden help file, and the command's rows, parser snapshot and literals. `git diff -w` of tests/fixtures/cli-help/work-item.txt shows exactly the one added line; the rest is the renderer re-aligning the column.
+          - Traceability: each of the six executable cases has one testImplementations entry and one marker directly above a test whose title starts with its id. No orphaned or duplicate WI-0171 markers exist.
+          - Fail-without-change: the implementer's run (.claude/.scratch/WI-0171/implementer-fail-without-change.txt) shows all six failing without the change.
+          - Strategy review: the advisory findings SR-1 to SR-4 of round 1 are applied in the tests.
+          - Isolation: the tests use temporary repositories with a temporary HOME and XDG_CONFIG_HOME and SDLC_CONFIG unset.
+          - Verification entries: TC-SCOPE-AND-GATES (EXEC-002) and TC-SKILL-DOCUMENTATION (EXEC-003) have them, and the reviewer reproduced each gate.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0171-30000000_FIND-001"
+          - "#finding/WI-0171-30000000_FIND-002"
+          - "#finding/WI-0171-30000000_FIND-003"
+    findings:
+      - id: WI-0171-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued, duplicate. Because sdlcAction now names `work-item update-dependents`, the guard also blocks `sdlc work-item update-dependents --help` for the read-only roles. This is how it already treats `work-item new`, `start` and `update-priority`. WI-0157 (planned) and WI-0240 (written) already ask for the help of these named actions to be allowed."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - .claude/hooks/sdlc-agent-guard.mjs
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0171-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The map is refreshed only in stage plan-integrate, as WI-0171_REQ_003 specifies. A `dependsOn` change that reaches the primary branch another way, such as a context-branch edit landed in stage integrate or a record removed later, leaves the map stale until the next planning merge. Because the command rebuilds the whole map, that run corrects it. Planning is where `dependsOn` is written, so the gap is small, and widening it would go beyond the request."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - .claude/agents/sdlc-integrator.md
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0171-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. WI-0171_REQ_006_AC_001 allows only the new command line in tests/fixtures/cli-help/work-item.txt, but every row of the Commands block moves two columns, because `sdlc work-item update-dependents` is the longest path. `git diff -w master...HEAD -- tests/fixtures/cli-help/work-item.txt` shows exactly one added line, so the rest is renderer whitespace. The implementer records it as a limitation, and WI-0165 has the same precedent."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - tests/fixtures/cli-help/work-item.txt
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0171-20000000#result/implementation
+        tier: inspection
+        source: agent
+        claim: "The reviewer read work-item.json, the three task records, strategy-review/round-1.json and the full `git diff master...HEAD` at 005a88d1 (15 paths). It also read classifyDependency and declaredDependencies, repositoryIdentifier, the guard's sdlcAction, isReadOnlyViolation and the integrator commit and write rules, and the pre-commit hook's work-item path patterns, which do not match .docs/work-item-dependents.json."
+      - id: EVID-002
+        kind: test
+        ref: .claude/.scratch/WI-0171/reviewer-suite-run-1.json
+        tier: integration
+        source: host
+        claim: "Through STATE gate-run --agent sdlc-reviewer: yarn typecheck 0, yarn build 0, and `yarn test --reporter=json --outputFile=.claude/.scratch/WI-0171/reviewer-suite-run-1.json` exit 0, with 821 tests: 820 passed, 0 failed, 1 skipped (the env-gated WI-0056 TC-SUITE-WITHOUT-LIVE-DATA). All six WI-0171 tests pass. Also through gate-run: the schema-validate gate 0 (.claude/.scratch/WI-0171/reviewer-schemas.txt), `node ./bin/cli.js work-item validate --work-item WI-0171 --json` valid with 54 of 54 references (.claude/.scratch/WI-0171/reviewer-validate.json), and `STATE validate --work-item WI-0171` valid (.claude/.scratch/WI-0171/reviewer-state-validate.txt)."
+      - id: EVID-003
+        kind: command
+        ref: .claude/.scratch/WI-0171/reviewer-trace.txt
+        tier: cli-audit
+        source: host
+        claim: "`node ./bin/cli.js work-item trace --work-item WI-0171` exits 0 with 28 rows, 0 gaps and 0 unresolved references. `git grep 'SDLC-TEST-CASE: WI-0171'` finds exactly six markers, each directly above the test of its testImplementations selector. `work-item merge-check` is not registered in this build."
+      - id: EVID-004
+        kind: command
+        ref: .claude/.scratch/WI-0171/reviewer-mutations.txt
+        tier: integration
+        source: host
+        claim: "The WI-0171 tests ran against a `git archive` copy of the branch in scratch with six source mutations. Each mutation failed exactly its covering test (MAP-WRITTEN, CURRENT-AND-FOREIGN-ENTRIES twice, REBUILD, UNREADABLE-RECORD, GUARD). A smoke run of the built CLI in a scratch repository confirmed deduplication, the dropping of invalid, foreign and non-ID entries, an unchanged-map run, and the one-line failure on a broken record."
+    limitations:
+      - "Round 1 review of tip 005a88d1 on merge base 802b3a46. Master is now 6e240edb, and `git merge-tree --write-tree HEAD master` reports a content conflict in .claude/agents/sdlc-integrator.md (the opening paragraph, which WI-0232 changed). SKILL.md, the guard, tests/agent-definitions.test.ts and tests/fixtures/cli-help/work-item.txt auto-merge. The rebased branch needs a re-review of those files."
+      - TC-INTEGRATOR-STEP proves the integrator's instruction text, not that an integrator run follows it. The restore commands of the failure path were not run by the reviewer.
+      - TC-INTEGRATOR-STEP was not mutated; it rests on the implementer's recorded fail-without-change run.
+      - "A reviewer smoke run with --repository-root at a non-Git scratch directory resolved upward to the worktree (the shared resolveCommandContext behaviour) and wrote an untracked .docs/work-item-dependents.json there. The reviewer deleted it at once; `git status --short` was empty before the review commit, and the commit stages only the four WI-0171 records."
+      - "`work-item merge-check` is not registered in this build, so there is no merge-check result."
+    nonClaims:
+      - This review is not an approval to deploy or publish; integration into master is the integrator's step.
+    executionReceipt:
+      executionId: WI-0171-30000000_EXEC-REVIEW-R1
+      status: succeeded
