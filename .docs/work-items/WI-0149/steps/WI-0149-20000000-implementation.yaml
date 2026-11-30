@@ -4,7 +4,7 @@ taskUid: WI-0149-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Layer a repository's own orchestrator configuration between the sdlc file and the launch options
 objective: Read `<repository root>/.claude/sdlc-orchestrator.json` as a configuration layer between the sdlc file and the launch options, check it with the existing rules and name it in errors, list the files read in `--print-config`, include it in the session configuration WI-0099 records and reloads, document the file and the precedence, and add the marked tests.
 references:
@@ -69,7 +69,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -166,4 +166,122 @@ task:
       - Document in SKILL.md (a short subsection where the orchestrator is described) and in the header comment of scripts/launch.mjs the repository file, the order built-in defaults, sdlc file, repository file, command-line options, and that gates replace rather than extend.
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0149-10000000_TC-* id, with the id in the test title."
       - Run the gates and the diff checks of TC-SCOPE-AND-GATES, and record a verification.tests entry for it.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "A repository's own `.claude/sdlc-orchestrator.json` is now a configuration layer between the sdlc file and the launch options: built-in defaults, then the sdlc file, then the repository file (when it exists and is not the sdlc file itself), then the options, merged by the existing rule (objects key by key, arrays such as the gates and scalars replaced). resolveConfig of .claude/scripts/sdlc-orchestrator-lib.mjs takes the repository file, checks the merged result with the existing validateConfig, names the file (or the launch options) that introduced each problem, and returns the files read. scripts/launch.mjs resolves with the target repository's file, prints `{ files, config }` for `--print-config`, and records the repository file in session.json through recordSession; reloadConfig recomputes with it at each classification, so config.json stays the layered result and a `config-invalid` entry caused by the repository file names that file. SKILL.md (a new `Orchestrator configuration` subsection of section 7) and the launch.mjs header document the file, the four layers and that its gates replace the sdlc file's. Gates replace rather than extend, as the request asked to decide: the existing merge rule already replaces arrays, and a repository that uses another package manager must be able to drop the sdlc file's yarn gates. The repository file path is recorded in session.json, so a reload reads the file of the checkout launch.mjs was given. Seven marked tests were added; no existing test changed."
+      changes:
+        - id: WI-0149-20000000_CHANGE-001
+          type: production-code
+          summary: "sdlc-orchestrator-lib.mjs: new REPOSITORY_CONFIG_PATH, repositoryConfigFile(root) and configLayers(configFile, repositoryFile), which leaves the repository file out when it resolves (realpath) to the sdlc file. resolveConfig(configFile, overrides, repositoryFile) merges the defaults, each existing file and the overrides; a file that is not valid JSON or not a JSON object is a problem naming its path; otherwise the merged result after each layer is validated with the unchanged validateConfig, and each final problem is prefixed with the source of the lowest layer from which on every merged result has it (`<file>: <problem>` or `the launch options: <problem>`). It returns { config, problems, files, file }, `files` being the files read in precedence order and `file` the file of the first problem. recordSession takes repositoryFile (default repositoryConfigFile(root)) and records it in session.json. reloadConfig uses the recorded repositoryFile, or repositoryConfigFile(root) for a session recorded before it, reports `invalid.file` as the file that introduced the problem, and adds `files` to the `config-changed` event. Header comments describe the layers. validateConfig, mergeConfig, DEFAULT_CONFIG, loadFileConfig and loadConfig are unchanged."
+          objectiveRefs:
+            - WI-0149-20000000_OBJ-001
+            - WI-0149-20000000_OBJ-002
+            - WI-0149-20000000_OBJ-004
+            - WI-0149-20000000_OBJ-005
+          paths:
+            - .claude/scripts/sdlc-orchestrator-lib.mjs
+        - id: WI-0149-20000000_CHANGE-002
+          type: production-code
+          summary: "scripts/launch.mjs: resolves the configuration with the target repository's repositoryConfigFile(root) before `--print-config`, `--dry-run` and the launch branch apart, so an invalid repository file fails all three with exit 1 and `launch: invalid configuration:` followed by one line per problem naming the file and the key, nothing on stdout. `--print-config` prints `{ \"files\": [...], \"config\": {...} }`. recordSession is passed the same repository file. `--dry-run` output and the `entry-started` event are unchanged. The header comment (printed by `--help`) documents the repository file, the four layers in order, the merge rule, that the repository file's gates replace the sdlc file's gates, the checks, and that an edit to either file applies at the next classification."
+          objectiveRefs:
+            - WI-0149-20000000_OBJ-001
+            - WI-0149-20000000_OBJ-002
+            - WI-0149-20000000_OBJ-003
+          paths:
+            - scripts/launch.mjs
+        - id: WI-0149-20000000_CHANGE-003
+          type: documentation
+          summary: "SKILL.md: new subsection `Orchestrator configuration` at the end of section 7: the four layers in order with both file paths, the repository file's location, optionality and the sdlc repository case, the merge rule with the gates replacing, the checks and the error naming the file and key, the `--print-config` output, and the recording and reload of the layered result with the `config-invalid` entry."
+          objectiveRefs:
+            - WI-0149-20000000_OBJ-003
+          paths:
+            - SKILL.md
+        - id: WI-0149-20000000_CHANGE-004
+          type: test-code
+          summary: "tests/claude-entry-dispatch.test.ts: a new describe block `sdlc-claude-entry repository orchestrator configuration (WI-0149)` after the WI-0099 block, with the seven executable test cases. The launch tests run scripts/launch.mjs as a process against temporary Git repositories (FIX-LAUNCH-REPOSITORY: inherited GIT_* variables removed, no global or system Git configuration, a temporary HOME, and a stub `claude` that exits 1 first on PATH); they assert only keys the repository file sets, the `files` list, or comparisons between runs, and read the sdlc checkout's configuration file without writing it. The session tests reuse fixture(), configFile(), recordSession(), reclassify(), printedConfig() and configInvalid() of the WI-0099 block, with a partial fixture sdlc file. No existing test or assertion changed."
+          objectiveRefs:
+            - WI-0149-20000000_OBJ-001
+            - WI-0149-20000000_OBJ-002
+            - WI-0149-20000000_OBJ-003
+            - WI-0149-20000000_OBJ-004
+            - WI-0149-20000000_OBJ-005
+          paths:
+            - tests/claude-entry-dispatch.test.ts
+        - id: WI-0149-20000000_CHANGE-005
+          type: documentation
+          summary: "Task records: the test strategy WI-0149-10000000 set to awaiting-review (no test case added or changed); this implementation task set to implemented with this result."
+          objectiveRefs:
+            - WI-0149-20000000_OBJ-005
+          paths:
+            - .docs/work-items/WI-0149/steps/WI-0149-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0149/steps/WI-0149-20000000-implementation.yaml
+      testImplementations:
+        - testCaseRef: WI-0149-10000000#test-case/WI-0149-10000000_TC-LAYERED-PRINT-CONFIG
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0149-10000000_TC-LAYERED-PRINT-CONFIG prints the repository file's keys over the sdlc file and under the launch options, with the files read
+          traceMarker: 'SDLC-TEST-CASE: WI-0149-10000000_TC-LAYERED-PRINT-CONFIG'
+        - testCaseRef: WI-0149-10000000#test-case/WI-0149-10000000_TC-GATES-REPLACE
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0149-10000000_TC-GATES-REPLACE replaces the sdlc file's gates with the repository file's, and those with --gate
+          traceMarker: 'SDLC-TEST-CASE: WI-0149-10000000_TC-GATES-REPLACE'
+        - testCaseRef: WI-0149-10000000#test-case/WI-0149-10000000_TC-INVALID-REPOSITORY-FILE
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0149-10000000_TC-INVALID-REPOSITORY-FILE refuses a repository file with a rejected value, an unknown key or invalid JSON, naming the file and the key
+          traceMarker: 'SDLC-TEST-CASE: WI-0149-10000000_TC-INVALID-REPOSITORY-FILE'
+        - testCaseRef: WI-0149-10000000#test-case/WI-0149-10000000_TC-DOCUMENTED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0149-10000000_TC-DOCUMENTED documents the repository file and the precedence in SKILL.md and launch.mjs --help
+          traceMarker: 'SDLC-TEST-CASE: WI-0149-10000000_TC-DOCUMENTED'
+        - testCaseRef: WI-0149-10000000#test-case/WI-0149-10000000_TC-SESSION-LAYERED-RELOAD
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0149-10000000_TC-SESSION-LAYERED-RELOAD records and reloads the session configuration with the repository file layered in
+          traceMarker: 'SDLC-TEST-CASE: WI-0149-10000000_TC-SESSION-LAYERED-RELOAD'
+        - testCaseRef: WI-0149-10000000#test-case/WI-0149-10000000_TC-SESSION-INVALID-REPOSITORY-FILE
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0149-10000000_TC-SESSION-INVALID-REPOSITORY-FILE keeps the last valid layered configuration when the repository file becomes invalid in a session
+          traceMarker: 'SDLC-TEST-CASE: WI-0149-10000000_TC-SESSION-INVALID-REPOSITORY-FILE'
+        - testCaseRef: WI-0149-10000000#test-case/WI-0149-10000000_TC-WITHOUT-REPOSITORY-FILE
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0149-10000000_TC-WITHOUT-REPOSITORY-FILE gives the sdlc file's configuration without a repository file and in the sdlc repository
+          traceMarker: 'SDLC-TEST-CASE: WI-0149-10000000_TC-WITHOUT-REPOSITORY-FILE'
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0149-20000000_OBJ-001
+        - WI-0149-20000000_OBJ-002
+        - WI-0149-20000000_OBJ-003
+        - WI-0149-20000000_OBJ-004
+        - WI-0149-20000000_OBJ-005
+      tests:
+        - id: WI-0149-20000000_EXEC-001
+          type: integration
+          testCaseRefs: &executable
+            - WI-0149-10000000#test-case/WI-0149-10000000_TC-LAYERED-PRINT-CONFIG
+            - WI-0149-10000000#test-case/WI-0149-10000000_TC-GATES-REPLACE
+            - WI-0149-10000000#test-case/WI-0149-10000000_TC-INVALID-REPOSITORY-FILE
+            - WI-0149-10000000#test-case/WI-0149-10000000_TC-DOCUMENTED
+            - WI-0149-10000000#test-case/WI-0149-10000000_TC-SESSION-LAYERED-RELOAD
+            - WI-0149-10000000#test-case/WI-0149-10000000_TC-SESSION-INVALID-REPOSITORY-FILE
+            - WI-0149-10000000#test-case/WI-0149-10000000_TC-WITHOUT-REPOSITORY-FILE
+          command: "Fail-without-change: npx vitest run tests/claude-entry-dispatch.test.ts -t WI-0149 with the new tests written and scripts/launch.mjs, .claude/scripts/sdlc-orchestrator-lib.mjs and SKILL.md unchanged from the start commit c0194feb (output .claude/.scratch/WI-0149/implementer-fail-without-change.txt, not committed)"
+          status: passed
+          result: "7 failed, 127 skipped (the rest of the file, filtered out by -t), exit 1. TC-LAYERED-PRINT-CONFIG, TC-GATES-REPLACE and TC-WITHOUT-REPOSITORY-FILE failed at 'one object with files and config' (the printed object was the bare configuration); TC-INVALID-REPOSITORY-FILE at '--print-config with {\"caps\":{\"implementer\":0}}: exit 1' (exit 0: the file was ignored); TC-DOCUMENTED at 'SKILL.md: the four layers in order, the repository file its own layer'; TC-SESSION-LAYERED-RELOAD at 'recorded: defaults, sdlc file, repository file, option'; TC-SESSION-INVALID-REPOSITORY-FILE at 'the repository file is in the recorded configuration' (1, not 2). No new test passed without the change."
+        - id: WI-0149-20000000_EXEC-002
+          type: integration
+          testCaseRefs: *executable
+          command: "npx vitest run tests/claude-entry-dispatch.test.ts -t 'WI-0149|WI-0099' after the code and documentation change (output .claude/.scratch/WI-0149/implementer-after-change.txt); also run inside the full yarn test of EXEC-003"
+          status: passed
+          result: "15 passed (the seven WI-0149 tests and the eight WI-0099 reload tests, whose assertions are unchanged), 119 skipped, exit 0."
+        - id: WI-0149-20000000_EXEC-003
+          type: operational
+          testCaseRefs:
+            - WI-0149-10000000#test-case/WI-0149-10000000_TC-SCOPE-AND-GATES
+          command: "In the WI-0149 worktree after the final code, test and documentation edit, each gate through sdlc-orchestrator-state.mjs gate-run --work-item WI-0149 --agent sdlc-implementer: yarn typecheck; yarn build; yarn test. Then node ./bin/cli.js work-item validate --work-item WI-0149 --json, sdlc-orchestrator-state.mjs validate --work-item WI-0149, sdlc hook precommit testCase on the staged commit, git diff master...HEAD -- tests/claude-entry-dispatch.test.ts and git diff --name-only master...HEAD."
+          status: passed
+          result: "yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (45 test files passed; 933 tests passed, 1 skipped), with the host load average 47 to 100 (outputs .claude/.scratch/WI-0149/implementer-yarn-typecheck.txt, implementer-yarn-build.txt, implementer-yarn-test-1.txt, not committed). Only this record and its status changed afterwards. work-item validate exit 0 (valid, 4 of 4 objects valid) and STATE validate exit 0. sdlc hook precommit testCase exit 0 with no findings: it lists the seven WI-0149 markers as added and the existing markers of the file as unchanged in content (moved lines only). The test file diff adds 219 lines and removes none, so every existing test and assertion is unchanged. The context branch changes only scripts/launch.mjs, .claude/scripts/sdlc-orchestrator-lib.mjs, SKILL.md, tests/claude-entry-dispatch.test.ts and the two task records under .docs/work-items/WI-0149/steps/ (besides the start commit's work-item.json)."
+    limitations:
+      - "The tests do not start Claude Code or a dispatcher session: the launch tests stop at `--print-config`, `--dry-run` (refused before the preflight) and `--help`, and the session tests call recordSession and the classification as WI-0099's tests do. That launch.mjs passes the repository file to recordSession is shown by inspection of scripts/launch.mjs."
+      - "A session recorded before this change has no repositoryFile in session.json; its next classification layers `<root>/.claude/sdlc-orchestrator.json` of the root it is classified from."
+      - "The loadConfig fallback used when no config.json exists (no session ever launched) still reads the sdlc file alone."
+      - Local tests do not establish remote publication or production readiness.
