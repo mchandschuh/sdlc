@@ -709,7 +709,7 @@ export async function validateWorkItem(
   if (!WORK_ITEM_ID.test(workItemId)) throw new DiscoveryError(`Invalid work-item ID: ${workItemId}`);
   const workItemPath = resolve(repositoryRoot, `.docs/work-items/${workItemId}/work-item.json`);
   if (!existsSync(workItemPath)) throw missingWorkItemRecordError(repositoryRoot, workItemId);
-  const temporaryDirectory = await mkdtemp(join('/tmp', 'sdlc-work-item-validation-'));
+  const temporaryDirectory = await mkdtemp(join(tmpdir(), 'sdlc-work-item-validation-'));
   try {
     const workItemObject = JSON.parse(await readFile(workItemPath, 'utf8'));
     const workItemDocument = await writeJson(temporaryDirectory, 'work-item.json', workItemObject);
