@@ -4,7 +4,7 @@ taskUid: WI-0166-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Add the priority column to the work-item list lines
 objective: Print each work item's priority between its status and its title in the plain `sdlc work-item list` lines, describe the column order in the help, and leave the JSON response, the selection, and the terminal-width cut unchanged, with the marked tests of the test strategy and the existing line-format pins re-pinned.
 references:
@@ -74,7 +74,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -132,4 +132,100 @@ task:
       - "Re-pin the existing tests that expect the old line format: the WI-0042, WI-0078, and WI-0158 plain-line expectations and their line helpers and length constants in tests/work-item-list-filter.test.ts, and the `work-item list` characterization rows in tests/support/cli-command-fixture.ts. Change only the expected lines and what builds them; keep every marker and test title, and add no marker to a re-pinned test."
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0166-10000000_TC-* id, with the id in the test title."
       - Run the gates and the diff checks of TC-SCOPE-AND-GATES, and record a verification.tests entry for it.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "Each plain `sdlc work-item list` line now reads `  <id>  <status padded to 12> <priority padded to 6> <title>`, and the whole line is still cut to the terminal width when standard output is a terminal. The priority is the one the `--priority` filter selects by: workItemPriority, now exported from src/core/work-item-list-filter.ts, reads the `priority` of the item's work-item.json or the front-matter `priority` of a request-only item's work-item-request.md, and gives `medium` when the item states none. The handler reads it only in the plain branch and passes it to formatWorkItemListLine; the report and the `--json` items are untouched, so the cli-work-item-list/v1 response keeps its four item keys. The help description says each line shows the ID, status, priority, and title. Four marked tests in a new WI-0166 describe block of tests/work-item-list-filter.test.ts prove it; the existing WI-0042, WI-0078, and WI-0158 line pins, the two `work-item list` characterization rows, and the golden help file are re-pinned to the new format."
+      changes:
+        - id: WI-0166-20000000_CHANGE-001
+          type: production-code
+          summary: "src/core/work-item-list-filter.ts: workItemPriority is exported, unchanged in behavior, and takes `Pick<WorkItemSummary, 'path'>` (it only reads `path`). formatWorkItemListLine(item, priority, width?) gains a required `priority: RequestPriority` parameter and builds `  ${id}  ${status.padEnd(12)} ${priority.padEnd(6)} ${title}`, then cuts the whole line to `width` as before; its doc comment names the new format. Filtering, sorting, limiting, discovery, and the JSON report are unchanged."
+          objectiveRefs:
+            - WI-0166-20000000_OBJ-001
+            - WI-0166-20000000_OBJ-002
+          paths:
+            - src/core/work-item-list-filter.ts
+        - id: WI-0166-20000000_CHANGE-002
+          type: production-code
+          summary: "src/cli/commands/work-item/list.command.ts: the help description reads `Prints each work item with its ID, status, priority, and title, one line each, ...` (the rest unchanged). In the plain branch the handler prints `formatWorkItemListLine(item, await workItemPriority(context.repositoryRoot, item), width)` for each item; the `--json` branch, which spreads the report, is unchanged, so no priority reaches the JSON items. Options, usage, examples, and exit statuses are unchanged."
+          objectiveRefs:
+            - WI-0166-20000000_OBJ-001
+            - WI-0166-20000000_OBJ-002
+          paths:
+            - src/cli/commands/work-item/list.command.ts
+        - id: WI-0166-20000000_CHANGE-003
+          type: test-code
+          summary: "tests/fixtures/cli-help/work-item-list.txt: regenerated from `node ./bin/cli.js work-item list --help` after the build; only the two description lines change, re-wrapped at 120 columns by the help renderer."
+          objectiveRefs:
+            - WI-0166-20000000_OBJ-001
+          paths:
+            - tests/fixtures/cli-help/work-item-list.txt
+        - id: WI-0166-20000000_CHANGE-004
+          type: test-code
+          summary: "tests/work-item-list-filter.test.ts: (a) appended a WI-0166 describe block on FIX-PRIORITY-REPO (PRIORITY_FIXTURE_FILES, unchanged, built with createWorkItemFixtureRepository and committed) with a PRIORITY_COLUMN_ITEMS table, a priorityColumnLine helper, and four tests reusing run, runWithTerminal, report, and validateAgainstSchema, each preceded by exactly one SDLC-TEST-CASE marker naming its WI-0166-10000000_TC-* id, which its title contains. (b) Re-pins, keeping every marker and title and adding no marker: WI-0042-10000000_TC-STATUS-SELECTION expects `medium` in its two `# Title` request lines; in the WI-0078 block WIDTH_PREFIX_LENGTH 24 -> 31 and its explanatory doc comment, the fullLine helper and its doc comment, the inline expected line of TC-PATH-DROPPED, the literal `'  WI-0003  active       medium ' + 'T'.repeat(29)` of TC-WIDTH-FITS, and the prefix check of TC-WIDTH-SHORTENS gain the constant `medium` column (no width fixture item states a priority; WidthItem gains no field, so TC-JSON-UNCHANGED compares the same JSON items); WI-0158-10000000_TC-PRIORITY-SELECTION expects `urgent` in its two lines. PLAIN_LINE (/^ {2}(\\S+) {2}(.{12}) (.+)$/u) of WI-0042-10000000_TC-JSON-CONTRACT is left unchanged: it still matches the new line, the priority falling into the title group."
+          objectiveRefs:
+            - WI-0166-20000000_OBJ-001
+            - WI-0166-20000000_OBJ-002
+          paths:
+            - tests/work-item-list-filter.test.ts
+        - id: WI-0166-20000000_CHANGE-005
+          type: test-code
+          summary: "tests/support/cli-command-fixture.ts: the expected stdout of the characterization rows `success : work-item list` and `success #filtered : work-item list --status planned --search Fixture --sort desc --limit 2` gain `medium ` after the padded status on each item line. FIX-CLI-REPO's WI-0901, WI-0902, and WI-0903 records come from tests/fixtures/work-items/WI-0055 and WI-0032, which state no priority, and WI-0904 is a `# Title` request, so every item is `medium`. No other row changed."
+          objectiveRefs:
+            - WI-0166-20000000_OBJ-002
+          paths:
+            - tests/support/cli-command-fixture.ts
+        - id: WI-0166-20000000_CHANGE-006
+          type: documentation
+          summary: "Records: test strategy WI-0166-10000000 task.status defined to awaiting-review; this task planned to implemented, with processingStatus processing_completed and this result. work-item.json was already active from the start commit and is unchanged. No strategy test case was added."
+          objectiveRefs:
+            - WI-0166-20000000_OBJ-002
+          paths:
+            - .docs/work-items/WI-0166/steps/WI-0166-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0166/steps/WI-0166-20000000-implementation.yaml
+      testImplementations:
+        - testCaseRef: WI-0166-10000000#test-case/WI-0166-10000000_TC-PRIORITY-COLUMN
+          path: tests/work-item-list-filter.test.ts
+          selector: WI-0166-10000000_TC-PRIORITY-COLUMN prints each item priority between its status and its title, medium when none is stated
+          traceMarker: "SDLC-TEST-CASE: WI-0166-10000000_TC-PRIORITY-COLUMN"
+        - testCaseRef: WI-0166-10000000#test-case/WI-0166-10000000_TC-PRIORITY-COLUMN-WIDTH
+          path: tests/work-item-list-filter.test.ts
+          selector: WI-0166-10000000_TC-PRIORITY-COLUMN-WIDTH fits lines with the priority column to the terminal width
+          traceMarker: "SDLC-TEST-CASE: WI-0166-10000000_TC-PRIORITY-COLUMN-WIDTH"
+        - testCaseRef: WI-0166-10000000#test-case/WI-0166-10000000_TC-PRIORITY-COLUMN-HELP
+          path: tests/work-item-list-filter.test.ts
+          selector: WI-0166-10000000_TC-PRIORITY-COLUMN-HELP describes the ID, status, priority, and title columns in the work-item list help
+          traceMarker: "SDLC-TEST-CASE: WI-0166-10000000_TC-PRIORITY-COLUMN-HELP"
+        - testCaseRef: WI-0166-10000000#test-case/WI-0166-10000000_TC-PRIORITY-JSON-UNCHANGED
+          path: tests/work-item-list-filter.test.ts
+          selector: WI-0166-10000000_TC-PRIORITY-JSON-UNCHANGED keeps the cli-work-item-list/v1 response and its four item keys
+          traceMarker: "SDLC-TEST-CASE: WI-0166-10000000_TC-PRIORITY-JSON-UNCHANGED"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0166-20000000_OBJ-001
+        - WI-0166-20000000_OBJ-002
+      tests:
+        - id: WI-0166-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0166-10000000#test-case/WI-0166-10000000_TC-PRIORITY-COLUMN
+            - WI-0166-10000000#test-case/WI-0166-10000000_TC-PRIORITY-COLUMN-WIDTH
+            - WI-0166-10000000#test-case/WI-0166-10000000_TC-PRIORITY-COLUMN-HELP
+            - WI-0166-10000000#test-case/WI-0166-10000000_TC-PRIORITY-JSON-UNCHANGED
+          target: tests/work-item-list-filter.test.ts in the WI-0166 worktree
+          command: npx vitest run tests/work-item-list-filter.test.ts
+          status: passed
+          result: "With the change: 1 file, 29 tests passed (15 WI-0042, 5 WI-0078, 5 WI-0158, 4 WI-0166); output .claude/.scratch/WI-0166/implementer-list-tests-after-change.txt. Fail-without-change proof: with the WI-0166 tests appended and src/ unchanged (built), `npx vitest run tests/work-item-list-filter.test.ts -t WI-0166` exited 1 with 3 failed and 1 passed (.claude/.scratch/WI-0166/implementer-new-tests-before-change.txt): TC-PRIORITY-COLUMN and TC-PRIORITY-COLUMN-WIDTH failed because the unchanged lines have no priority column, and TC-PRIORITY-COLUMN-HELP because the help says `ID, status, and title`. TC-PRIORITY-JSON-UNCHANGED passed either way, as planned: it is the negative case that the column must not leak into the JSON items, which the unchanged code already satisfies."
+        - id: WI-0166-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0166-10000000#test-case/WI-0166-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0166 context branch worktree after the final edit
+          command: "yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0166 --json; node ./bin/cli.js hook precommit testCase; git diff master...HEAD -- tests/work-item-list-filter.test.ts tests/support/cli-command-fixture.ts; git diff --name-only master...HEAD"
+          status: passed
+          result: "After the final source and test edit, in one run (.claude/.scratch/WI-0166/implementer-gates-run-2.txt): yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (42 files, 818 passed, 1 skipped: the pre-existing conditional skip in the unchanged tests/live-work-items-guard.test.ts); STATE validate --work-item WI-0166 exit 0; node ./bin/cli.js work-item validate --work-item WI-0166 --json exit 0 (valid, 4 objects, 4 valid, 0 invalid, 0 pending references; .claude/.scratch/WI-0166/implementer-validate.json). Run 1 (.claude/.scratch/WI-0166/implementer-gates-run-1.txt), before the records were written, gave the same counts. node ./bin/cli.js hook precommit testCase on the staged index exit 0 with no findings: it lists the 4 added WI-0166 markers and reports the unchanged WI-0042, WI-0078, and WI-0158 markers as moved or in an edited file (.claude/.scratch/WI-0166/implementer-precommit-testcase.txt). Diff scope, staged against the merge base 690c73d0 (the branch's start commit), which is what git diff master...HEAD compares after the commit: the changed paths are exactly the two WI-0166 step records, src/cli/commands/work-item/list.command.ts, src/core/work-item-list-filter.ts, tests/fixtures/cli-help/work-item-list.txt, tests/support/cli-command-fixture.ts, and tests/work-item-list-filter.test.ts. tests/support/cli-command-fixture.ts changes 2 lines, the expected stdout of the two `work-item list` characterization rows; tests/work-item-list-filter.test.ts adds 99 lines and removes 12, the removed lines being the expected plain lines of WI-0042-10000000_TC-STATUS-SELECTION, WI-0078-10000000_TC-PATH-DROPPED, TC-WIDTH-FITS, TC-WIDTH-SHORTENS, and WI-0158-10000000_TC-PRIORITY-SELECTION, the WI-0078 fullLine helper and its doc comment, WIDTH_PREFIX_LENGTH, and the two-line doc comment that explains that constant; no removed line is an SDLC-TEST-CASE marker or a test title. The scope list was confirmed again after the commit with git diff --name-only master...HEAD."
+    limitations:
+      - "The plain branch reads each listed item's record a second time after discovery to find its priority (and a third time when `--priority` is also given); a file that changes or disappears in between shows `medium`, as the `--priority` filter counts it."
+      - "workItemPriority still duplicates the priority read of readSelectionFacts in src/core/work-item-next.ts, which is a forbidden write for this work item; the two must be kept in step."
+      - Local checks do not establish remote publication, deployment, or production readiness.
