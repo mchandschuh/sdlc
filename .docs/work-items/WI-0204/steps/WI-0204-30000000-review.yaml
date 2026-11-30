@@ -1,0 +1,112 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0204
+taskUid: WI-0204-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0204-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the detection of commits that land between the landed-records listing and the merge
+objective: Independently review the WI-0204 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0204/work-item.json
+    - .docs/work-items/WI-0204/steps/WI-0204-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0204/steps/WI-0204-20000000-implementation.yaml
+    - .claude/agents/sdlc-integrator.md
+    - tests/agent-definitions.test.ts
+  informational:
+    - .docs/work-items/WI-0128/work-item.json
+dependsOn:
+  - WI-0204-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0204/steps/WI-0204-30000000-review.yaml
+  commitSubject: "WI-0204: review(agents): inspect detecting commits that land before the merge"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0204
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the listing of the commits the merge brought in, the rule that lets the merge stand for unnamed records-only commits and reports them, the clean-up-and-flag rule for every other case, the unchanged WI-0128 rule, the new tests, the non-goals, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0204-20000000
+      result:
+        ref: WI-0204-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: After `git merge --no-ff <branch>` and before the rebuild and the full test suite, stage `integrate` lists the commits the merge brought in with `git rev-list <gated tip>..<merge commit>^1`, each with its files, and identifies those the `Landed records:` paragraph does not name.
+        purpose: Verify WI-0204_REQ_001.
+        required: true
+        evidenceRefs:
+          - WI-0204-20000000#result/implementation
+      - id: CRIT-002
+        statement: When every unnamed commit changes only another work item's `.docs/work-items/<other ID>/` files and every path the tree confirmation lists belongs to a named commit or one of them, the merge stands and the report names those commits and their paths; every other case cleans up and flags the item, as for a failed test run on the primary branch; together the two rules cover every case.
+        purpose: Verify WI-0204_REQ_002.
+        required: true
+        evidenceRefs:
+          - WI-0204-20000000#result/implementation
+      - id: CRIT-003
+        statement: An unnamed commit that changes any file outside another work item's records, including a file of the work item being integrated, and a path no commit the merge brought in changes, take the clean-up-and-flag path; no text lets them stand, and no text tells the integrator to amend, replace or revert the merge commit.
+        purpose: Verify WI-0204_REQ_003 and the merge-commit-never-amended non-goal.
+        required: true
+        evidenceRefs:
+          - WI-0204-20000000#result/implementation
+      - id: CRIT-004
+        statement: The diff changes only the implementation task's ownedPaths and .docs/work-items/WI-0204/, and no forbidden path; WI-0128's rule before the merge, its `Landed records:` paragraph, its tree confirmation and stage `plan-integrate` are unchanged; no existing test is removed or has an assertion changed; each executable WI-0204 test case has exactly one marker; the gates pass.
+        purpose: Verify WI-0204_REQ_004, the non-goals, and traceability.
+        required: true
+        evidenceRefs:
+          - WI-0204-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0204-20000000#result/implementation
+        purpose: Inspect the definition and test changes.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0204/steps/WI-0204-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
