@@ -101,10 +101,11 @@ planner declined that round's required findings as out of proportion to the requ
    implementers rebase and resolve them. Do not send the plan back; record the overlap in the merge
    commit (step 3).
 3. Merge in the main checkout: `git merge --no-ff <planning branch>`, even when a fast-forward is
-   possible. Give the message one `-m` per paragraph: the subject `Merge branch '<planning branch>'`,
-   then, when step 2 found overlaps, an `Overlaps:` paragraph naming each work item and path, and, when
-   the planner declined findings, a `Declined findings:` paragraph naming the round and quoting the
-   reason. Do not rebase the planning branch. Planning touches only its own directory, so a conflict
+   possible. Read the commit trailer before you merge. Give the message one `-m` per paragraph: the
+   subject `Merge branch '<planning branch>'`, then, when step 2 found overlaps, an `Overlaps:`
+   paragraph naming each work item and path, and, when the planner declined findings, a
+   `Declined findings:` paragraph naming the round and quoting the reason, and last, in every case, the
+   trailer. Do not rebase the planning branch. Planning touches only its own directory, so a conflict
    means something is wrong: `git merge --abort`, flag the item (below), and stop. No merge landed, so
    the planning branch and its worktree stay.
 4. `sdlc work-item validate --work-item <ID> --json` in the main checkout is valid. Planning changes no
