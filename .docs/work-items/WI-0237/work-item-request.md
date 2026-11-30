@@ -10,7 +10,13 @@ Goal
 Keep spare capacity that only urgent work can use, so an urgent item is planned and dispatched as soon as it arrives and then follows WI-0233's ordering through the rest of the cycle.
 
 Depends on
-WI-0233. Related, not dependencies: WI-0149 (per-repository orchestrator configuration) should carry urgentCaps wherever it carries caps; WI-0231 (pause a stage) pauses urgent and non-urgent starts alike unless it says otherwise; WI-0099 (configuration without relaunch) applies to urgentCaps as to caps. "Urgent" below means effectivePriority urgent as WI-0233 defines it: an item that is urgent itself, or that an urgent item waits on (dependsOn, request-level dependsOn, wait-planning or re-review hold). The planner records WI-0233 in dependsOn.
+WI-0233. Related, not dependencies: WI-0149 (per-repository orchestrator configuration) should carry urgentCaps wherever it carries caps; WI-0231 (pause a stage) pauses urgent and non-urgent starts alike unless it says otherwise; WI-0099 (configuration without relaunch) applies to urgentCaps as to caps. The planner records WI-0233 in dependsOn.
+
+Definition of urgent
+- "Urgent" below means the dispatcher's classification, not a record field: a candidate is urgent when the effectivePriority the dispatch classification computes for it (WI-0233) is urgent.
+- That covers an item whose own priority is urgent and every item an urgent item waits on, directly or transitively, through any waiting source WI-0233 counts: work-item.json dependsOn, request front-matter dependsOn, recorded wait-planning, and re-review holds.
+- The reserve check reads effectivePriority from the same classification run that builds the start list. It never reads the priority of work-item.json or work-item-request.md on its own, and it does not recompute urgency separately.
+- An item whose own priority is urgent but whose classification is not a start candidate (blocked, needs-user, claimed) uses no capacity; the items blocking it are the ones that inherit urgent and may use the reserve.
 
 Required behavior
 1. Urgent caps.
@@ -40,7 +46,10 @@ Required behavior
    - an urgent candidate starts within the regular cap without entering the reserve (start entry says regular);
    - with the regular cap full, an urgent candidate starts in the reserve, up to caps + urgentCaps, and no further;
    - with the regular cap full, a non-urgent candidate does not start, including when there are no urgent candidates;
-   - an item inheriting urgent through WI-0233's effective priority uses the reserve; its own priority alone does not decide;
+   - an item whose own priority is low or medium but which an urgent item waits on uses the reserve, for each waiting source: work-item.json dependsOn, request front-matter dependsOn, wait-planning, re-review hold, and through several levels;
+   - a non-urgent item that no urgent item waits on does not use the reserve, even when an urgent item exists elsewhere;
+   - once the urgent waiter completes or no longer waits on it, the item loses urgent and the reserve check treats it as non-urgent;
+   - the start entry reports the effectivePriority and priorityFrom that qualified it for the reserve;
    - the replenishment example in rule 3, step by step;
    - the integrator never exceeds 1, whatever the urgent candidates;
    - claims and locks still apply; no record is modified.
