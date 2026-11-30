@@ -46,7 +46,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: defined
+  status: awaiting-review
   taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
@@ -491,6 +491,23 @@ task:
         fixtureRefs: *shared
         limitations:
           - The log location follows the hook input's working directory, as the guard's logging does today.
+      - id: WI-0133-10000000_TC-CUT-SHORT-TARGETS-BLOCKED
+        title: Block a target the command splitter cut short at a brace, and read redirections as no target
+        type: unit
+        requirementLevel: required
+        purpose: "Added during implementation: negative case for WI-0133_REQ_002_AC_002 (a target the guard cannot resolve to a commit before the command runs). The guard's command splitter ends a word at `{`, so an unquoted `@{1}` or `@{u}` reaches the rule as the word `@`, which Git resolves to HEAD, the tip itself; a probe of the first implementation allowed `git reset --hard @{1}`, `git reset --hard @{u}`, `git update-ref refs/heads/master @{1}` and `git branch -f master @{u}` (.claude/.scratch/WI-0133/implementer-probe-at-before.txt). The redirection words the splitter keeps (`2>/dev/null`) are not targets: `git reset --hard 2>/dev/null` keeps the tip and stays allowed, `git reset --hard HEAD~1 2>/dev/null` is blocked."
+        procedure:
+          executionMode: executable
+          target: the guard's decision for the integrator and a Bash hook input, checked through the guard helpers of the `sdlc agent guard` describe block in tests/agent-definitions.test.ts, in a repository built by its fixtureRepository helper whose master has at least two commits, with the integrator lock in its Git common directory
+          steps:
+            - With the hook's working directory in the main checkout, decide `git reset --hard @{1}`, `git reset --hard @{u}`, `git update-ref refs/heads/master @{1}` and `git reset --hard HEAD~1 2>/dev/null`; with it in the linked worktree, decide `git branch -f master @{u}`.
+            - With the hook's working directory in the main checkout, decide `git reset --hard 2>/dev/null`.
+        expectedOutcome: The five commands of the first step are blocked with status 2 and a reason containing `master` and `never amended or replaced`; `git reset --hard 2>/dev/null` is allowed.
+        passCriteria: The test passes when the five are blocked with that reason and the redirected `git reset --hard` is allowed, and fails when a guard resolves the cut word `@` as the target or reads a redirection word as the target.
+        evidenceTier: unit
+        fixtureRefs: *shared
+        limitations:
+          - "A word that ends in `@` or `^` is treated as cut short, so a bare `git reset --hard @` on a checked-out primary branch is blocked although it keeps the tip."
       - id: WI-0133-10000000_TC-SCOPE-AND-GATES
         title: Keep the existing guard tests, change only the guard and its test, and pass the gates
         type: operational
@@ -603,6 +620,17 @@ task:
           - WI-0133-10000000_TC-SCOPE-AND-GATES
           - WI-0133-10000000_TC-FORWARD-MOVES-ALLOWED
         rationale: The unchanged existing guard tests, the diff scope, and the gates are a recorded run; the integrator-lock rule is asserted unchanged by TC-FORWARD-MOVES-ALLOWED.
+      - id: COV-006
+        requirementRefs:
+          - REQ-002
+          - REQ-002-AC-002
+        invariantRefs:
+          - WI-0133-10000000_INV-001
+        objectiveRefs:
+          - WI-0133-10000000_OBJ-001
+        testCaseRefs:
+          - WI-0133-10000000_TC-CUT-SHORT-TARGETS-BLOCKED
+        rationale: "Added during implementation: a target the command splitter cut short at `{` is unresolvable and blocked, and redirection words are not read as targets."
     minimumRequiredTestCaseRefs:
       - WI-0133-10000000_TC-AMEND-BLOCKED
       - WI-0133-10000000_TC-BRANCH-MOVES-BLOCKED
@@ -612,6 +640,7 @@ task:
       - WI-0133-10000000_TC-SELF-MADE-ALLOWED
       - WI-0133-10000000_TC-RESOLVED-AS-WI-0126
       - WI-0133-10000000_TC-BLOCK-LOGGED
+      - WI-0133-10000000_TC-CUT-SHORT-TARGETS-BLOCKED
       - WI-0133-10000000_TC-SCOPE-AND-GATES
     recommendedTestCaseRefs: []
     evidenceLimitations:
