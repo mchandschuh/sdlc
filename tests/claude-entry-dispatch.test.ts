@@ -16,10 +16,14 @@ const temporaryDirectories: string[] = [];
 // load (one-minute load average of 40 and more), the approach WI-0104 uses for tests/git-hooks.test.ts: every limit
 // is at least 10 times that duration. The tests build fixture repositories with many git processes and run the
 // dispatcher and the orchestrator state script in child processes, and a shared CPU stretches them several times over
-// their unloaded duration. The describe blocks without a limit of their own use DISPATCH_TEST_TIME_LIMIT_MS, and
-// HOLD_TIMEOUT, PRIORITY_TIMEOUT, WI0091_TIMEOUT and USAGE_TIMEOUT, the per-test limits of the other blocks, take the
-// same value.
+// their unloaded duration. The describe blocks whose tests have no limit of their own use DISPATCH_TEST_TIME_LIMIT_MS,
+// and so do the per-test limits PRIORITY_TIMEOUT, WI0091_TIMEOUT, USAGE_TIMEOUT, RELOAD_TIMEOUT and WI0124_TIMEOUT.
+// HOLD_TIMEOUT (the integration-hold tests of WI-0086, WI-0201 and WI-0097, up to 17 s under load) and WI0147_TIMEOUT
+// (the steward-state tests of WI-0147 and WI-0170, up to 8.8 s) use DISPATCH_INTEGRATION_TEST_TIME_LIMIT_MS.
+// WAITING_TIMEOUT, WI0152_TIMEOUT, WI0197_TIMEOUT and WI0233_TIMEOUT keep the 120000 ms their work items set, and the
+// WI-0232 watcher-signature test, which starts no process, keeps the vitest default: both are at least 10 times over.
 const DISPATCH_TEST_TIME_LIMIT_MS = 120_000;
+const DISPATCH_INTEGRATION_TEST_TIME_LIMIT_MS = 300_000;
 
 // Fixture Git commands ignore the user's global and system configuration (for example commit signing).
 // Every fixture commit has the same author date unless a test passes `--date`: the start list orders the
@@ -698,7 +702,7 @@ async function classifyStarted(root: string): Promise<{
   };
 }
 
-describe('sdlc-claude-entry started work items without branch commits (WI-0111)', () => {
+describe('sdlc-claude-entry started work items without branch commits (WI-0111)', { timeout: DISPATCH_TEST_TIME_LIMIT_MS }, () => {
   // SDLC-TEST-CASE: WI-0111-10000000_TC-RESUME-UNCLAIMED
   it('WI-0111-10000000_TC-RESUME-UNCLAIMED resumes an active work item whose context branch has no commits when nobody holds its claim', async () => {
     const root = await startedFixture();
@@ -1000,7 +1004,7 @@ function expectHeld(result: { item(id: string): HoldItem | undefined; start: rea
   expect(result.start.find((entry) => entry.workItemId === X), 'X is not started').toBeUndefined();
 }
 
-const HOLD_TIMEOUT = DISPATCH_TEST_TIME_LIMIT_MS;
+const HOLD_TIMEOUT = DISPATCH_INTEGRATION_TEST_TIME_LIMIT_MS;
 
 describe('sdlc-claude-entry integrations held during a re-review', () => {
   // SDLC-TEST-CASE: WI-0086-10000000_TC-HOLD-OPEN-REQUEST
@@ -3392,7 +3396,7 @@ describe('sdlc-orchestrator-state usage', () => {
 // under test from a disposable sdlc checkout with a temporary HOME, so a failing run can never write this
 // checkout or the real HOME.
 
-const WI0147_TIMEOUT = 60_000;
+const WI0147_TIMEOUT = DISPATCH_INTEGRATION_TEST_TIME_LIMIT_MS;
 const STEWARD_STATE = '.docs/process-reviews/state.json';
 
 interface StewardReport {
@@ -4879,7 +4883,7 @@ interface SessionLib {
   recordSession(root: string, session: { configFile: string; overrides?: Record<string, unknown> }): Record<string, unknown>;
 }
 
-const RELOAD_TIMEOUT = 60_000;
+const RELOAD_TIMEOUT = DISPATCH_TEST_TIME_LIMIT_MS;
 
 /** A complete, valid fixture configuration; tests change copies of it. */
 const BASE_CONFIG = {
@@ -5397,7 +5401,7 @@ describe('sdlc-claude-entry repository orchestrator configuration (WI-0149)', ()
 // session starts. The entry session is the `entry.lock` owner record that scripts/launch.mjs writes; an
 // ended session is one whose pid belongs to a process that has exited.
 
-const WI0124_TIMEOUT = 60_000;
+const WI0124_TIMEOUT = DISPATCH_TEST_TIME_LIMIT_MS;
 const ORCHESTRATOR = '.git/sdlc-orchestrator';
 
 /** The pid of a process that has exited: a child of this test process that ran to completion. */

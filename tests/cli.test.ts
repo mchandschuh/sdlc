@@ -36,8 +36,9 @@ const temporaryDirectories: string[] = [];
 // WI-0106: time limits sized from each test's slowest duration in repeated runs of this file under concurrent agent
 // load (one-minute load average of 40 and more), the approach WI-0104 uses for tests/git-hooks.test.ts: every limit
 // is at least 10 times that duration. The tests run the built CLI in child processes and validate whole fixture
-// repositories, and a shared CPU stretches them several times over their unloaded duration.
-const CLI_TEST_TIME_LIMIT_MS = 120_000;
+// repositories, and a shared CPU stretches them several times over their unloaded duration: the slowest reached
+// 12.6 s at a load average of about 90.
+const CLI_TEST_TIME_LIMIT_MS = 300_000;
 
 /**
  * Copy the stored WI-0026 fixture work item and the package sources into a temporary root,
