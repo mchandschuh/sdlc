@@ -1,0 +1,164 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0224",
+  "status": "planned",
+  "title": "BUG: work-item new edit writes a second front-matter block when --request holds a complete request document",
+  "priority": "low",
+  "type": "bugfix",
+  "objective": "Make `sdlc work-item new edit --request` and `sdlc work-item new --request` refuse content, given inline or read from a file, that begins with a front-matter block (a first line `---`, a YAML mapping, and a closing `---` line), with exit status 1, one line that names the cause and says to pass the request body alone, and nothing written or committed, instead of writing that block into the body below the request's own front matter. Content that contains a `---` line elsewhere is still accepted unchanged, and SKILL.md section 3.1 and the exit-status help of both commands state the rule.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0224-request-front-matter-refusal",
+      "created": false,
+      "rationale": "Isolates the `--request` front-matter refusal of `work-item new` and `work-item new edit`, its tests, and its documentation from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nRepository: sdlc (`/home/michael/src/github/sdlc`). Work item: WI-0161. Commit: 43f2244c on master\n(2026-11-29T20:55:11Z), subject `WI-0161: request(edit): Prevent needs-user items from blocking dispatch`.\nFound by the thirteenth process review of 2026-11-29 (`.docs/process-reviews/2026-11-29.md`).\n\nWI-0161 was flagged for a decision. At 20:52:43Z the dispatcher told the user to record the decision with\n`sdlc work-item new edit --work-item WI-0161 --request <file>`, \"with the current body plus\" the decision. The\ncontent that was passed began with the request's own front matter (the diff of 43f2244c shows it), with the\ndecision added at the end. `work-item new edit --request` keeps the front matter of the request on master and\nreplaces everything below its closing `---` line with a blank line and the given content, so the commit wrote\nthe front matter a second time, into the body. `.docs/work-items/WI-0161/work-item-request.md` on master now\nstarts:\n\n```text\n---\ntitle: Prevent needs-user items from blocking dispatch\npriority: medium\n---\n\n---\ntitle: Prevent needs-user items from blocking dispatch\npriority: medium\n---\n\n# Details\n```\n\nThe command accepted the content and committed it. `work-item list` and `work-item summary` accept the\ndocument, because only the first block is front matter; `work-item summary --work-item WI-0161` prints the\nsecond block as the first lines of the request. Planning copies the body into `request.text` verbatim, so the\nstray block reaches the work item's record. The dispatcher noticed it at 20:58:08Z and told the user; it is\nstill on master.\n\nCount: 1 occurrence. `work-item new` has `--file` for a complete request document since WI-0183 (merged\n20:57:12Z, two minutes after this edit); `work-item new edit` has no `--file`, and `--request` gives no sign\nthat a complete document is the wrong input. Not observed: whether `work-item new --request <file>` does the\nsame with a complete document; it shares the option's meaning, so the planner should check it.\n\n## Required behavior\n\n- `work-item new edit --request` never writes a request whose body begins with a second front-matter block\n  taken from the given content. When the content given to `--request` (inline or read from a file) itself\n  begins with a front-matter block as the request document rule defines it (a first line `---`, a YAML\n  mapping, a closing `---` line), the command either refuses, with exit status 1, one line that names the\n  cause and says how to pass the body alone, and nothing written or committed; or it handles the complete\n  document in a defined way. Which of the two is the planner's decision; a silent second block is not an\n  outcome.\n- A body that merely contains a `---` line elsewhere (a Markdown horizontal rule, a table) is still accepted\n  unchanged.\n- The same holds for `work-item new --request`, if it shows the same behavior.\n- SKILL.md section 3.1 states the rule where it describes `--request` for both commands.\n\n## Scope limits\n\n- No change to the request document rule, to `work-item new --file`, or to how planning copies the body into\n  `request.text`.\n- No migration or rewrite of existing requests; removing the stray block from WI-0161's request is the\n  user's edit, not part of this work item.\n- Adding `--file` to `work-item new edit` is one way to handle a complete document; it is allowed, not\n  required.\n- No change to the agent guard or to any agent definition.\n",
+    "sha256": "616c8090a8de096bee68a04ab1b187cede3ad3f98ae2dcccf3367f504c994be5"
+  },
+  "dependsOn": [],
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "routine",
+    "testing": "routine"
+  },
+  "scope": [
+    {
+      "name": "front-matter-content-refused",
+      "description": "In src/core/work-item-new.ts, make the `--request` value resolution that both `work-item new` and `work-item new edit` use (requestContent) refuse content, inline or read from a file, whose first line is `---` and which has a later `---` line such that the lines between them form a YAML mapping. The refusal is one line, `--request content begins with a front-matter block (a --- line, a YAML mapping, and a closing --- line); pass the request body alone, without the front matter.`, with exit status 1, before anything is written or committed.",
+      "reason": "The request's required behavior: \"`work-item new edit --request` never writes a request whose body begins with a second front-matter block taken from the given content\", with the refusal outcome the request offers, and \"The same holds for `work-item new --request`, if it shows the same behavior\", which it does (see Decisions)."
+    },
+    {
+      "name": "documentation",
+      "description": "State the rule in SKILL.md section 3.1 where it describes `--request` for `work-item new` and for `work-item new edit`, and name the refusal in the exit-status 1 help of both commands (src/cli/commands/work-item/new.command.ts, src/cli/commands/work-item/new-edit.command.ts) and their golden help files.",
+      "reason": "The request: \"SKILL.md section 3.1 states the rule where it describes `--request` for both commands.\" The exit-status help names the refusal as the help of `work-item new` names its other refusals (WI-0233), answering the observed need that \"`--request` gives no sign that a complete document is the wrong input\"."
+    },
+    {
+      "name": "tests",
+      "description": "Add marked tests to tests/work-item-new-edit.test.ts and tests/work-item-new.test.ts, using each file's existing fixture helpers.",
+      "reason": "The behavior must be proven against temporary repositories."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "request-rule-and-file-unchanged",
+      "description": "Do not change the request document rule, parseRequestDocument, the work-item-request/v1 schema or any response schema, `work-item new --file`, or how planning copies the body into `request.text`.",
+      "reason": "The request's scope limits: \"No change to the request document rule, to `work-item new --file`, or to how planning copies the body into `request.text`.\"",
+      "forbiddenFileWrites": [
+        "schemas/",
+        "src/core/work-item-request.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-request-migration",
+      "description": "Do not migrate or rewrite existing requests, including the stray block in the WI-0161 request on master.",
+      "reason": "The request's scope limits: \"No migration or rewrite of existing requests; removing the stray block from WI-0161's request is the user's edit, not part of this work item.\"",
+      "forbiddenFileWrites": [
+        ".docs/work-items/WI-0161/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "guard-and-agents-unchanged",
+      "description": "Do not change the agent guard or any agent definition, and do not add `--file` to `work-item new edit`.",
+      "reason": "The request's scope limits: \"No change to the agent guard or to any agent definition.\" Adding `--file` to the edit is allowed but not required; this plan refuses instead (see Decisions).",
+      "forbiddenFileWrites": [
+        ".claude/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0224_REQ_001",
+        "name": "edit-refuses-front-matter-content",
+        "description": "`sdlc work-item new edit --request` must refuse content, given inline or read from a file, that begins with a front-matter block: a first line `---`, lines that form a YAML mapping, and a closing `---` line. It exits 1 with exactly one stderr line, `--request content begins with a front-matter block (a --- line, a YAML mapping, and a closing --- line); pass the request body alone, without the front matter.`, and writes and commits nothing.",
+        "reason": "The request's required behavior: \"`work-item new edit --request` never writes a request whose body begins with a second front-matter block taken from the given content. When the content given to `--request` (inline or read from a file) itself begins with a front-matter block as the request document rule defines it (a first line `---`, a YAML mapping, a closing `---` line), the command either refuses, with exit status 1, one line that names the cause and says how to pass the body alone, and nothing written or committed; or it handles the complete document in a defined way.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0224_REQ_001_AC_001",
+            "description": "For a request-only work item with a front-matter request on master, `work-item new edit --work-item <id> --request <value>` exits 1 with empty stdout and exactly the stderr line `--request content begins with a front-matter block (a --- line, a YAML mapping, and a closing --- line); pass the request body alone, without the front matter.` for each of: a file holding a complete request document (front matter with `title` and `priority`, a blank line, and a body), the same document given inline as one `--request=<document>` argument, and a file whose content begins with a `---` line, the mapping `owner: someone`, and a closing `---` line, followed by a body. After each run the master tip, the request on master, and the checkout's `git status --porcelain` output are unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0224_REQ_002",
+        "name": "new-refuses-front-matter-content",
+        "description": "`sdlc work-item new --title <title> --request` must refuse the same content in the same way: exit 1, exactly the stderr line `--request content begins with a front-matter block (a --- line, a YAML mapping, and a closing --- line); pass the request body alone, without the front matter.`, and no work-item directory written or committed.",
+        "reason": "The request: \"The same holds for `work-item new --request`, if it shows the same behavior.\" It does: `work-item new` writes its own front matter, a blank line, and the content unchanged (formatRequestDocument), so a complete document becomes a second block in the body (see Decisions, reproduction).",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0224_REQ_002_AC_001",
+            "description": "`work-item new --title <title> --request <value>` exits 1 with empty stdout and exactly the stderr line `--request content begins with a front-matter block (a --- line, a YAML mapping, and a closing --- line); pass the request body alone, without the front matter.` for a file holding a complete request document and for inline content, given as one `--request=<content>` argument, that begins with a `---` line, the mapping `owner: someone`, and a closing `---` line, followed by a body. After each run the master tip is unchanged, neither master nor the checkout has a new work-item directory, and the checkout's `git status --porcelain` output is unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0224_REQ_003",
+        "name": "dash-lines-elsewhere-accepted",
+        "description": "Content that contains a `---` line other than its first line, such as a Markdown horizontal rule or a table delimiter row, must still be accepted unchanged by both commands.",
+        "reason": "The request: \"A body that merely contains a `---` line elsewhere (a Markdown horizontal rule, a table) is still accepted unchanged.\" and \"The same holds for `work-item new --request`\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0224_REQ_003_AC_001",
+            "description": "Content whose first line is a paragraph and which contains a `---` horizontal-rule line between two paragraphs and a table with a `| --- | --- |` delimiter row exits 0 with both commands: `work-item new edit --request` on a front-matter request leaves master holding the unchanged front matter, a blank line, and the content byte for byte; `work-item new --title <title> --request` commits `---\\ntitle: <title>\\npriority: medium\\n---\\n\\n<content>` byte for byte."
+          }
+        ]
+      },
+      {
+        "id": "WI-0224_REQ_004",
+        "name": "rule-documented",
+        "description": "SKILL.md section 3.1 must state the rule where it describes `--request` for `work-item new` and for `work-item new edit`: content that begins with a front-matter block is refused, and the request body is passed alone. The exit-status 1 help of both commands names the refusal.",
+        "reason": "The request: \"SKILL.md section 3.1 states the rule where it describes `--request` for both commands.\" The help follows the observed need \"`--request` gives no sign that a complete document is the wrong input\" and the help pattern of WI-0233 (see Decisions).",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0224_REQ_004_AC_001",
+            "description": "On the context branch, SKILL.md section 3.1 says, in the `work-item new` text and in the `work-item new edit` text about `--request`, that `--request` content beginning with a front-matter block (a `---` line, a YAML mapping, and a closing `---` line) is refused with exit 1 and nothing written, and that the body is passed alone; and the exit-status 1 description of `work-item new` and of `work-item new edit`, in the command modules and in tests/fixtures/cli-help/work-item-new.txt and tests/fixtures/cli-help/work-item-new-edit.txt, names that refusal."
+          }
+        ]
+      },
+      {
+        "id": "WI-0224_REQ_005",
+        "name": "existing-behavior-unchanged",
+        "description": "Apart from the refusal and its documentation, `work-item new` and `work-item new edit` must behave as they do today, and the gates pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged, bounded by the scope limit \"No change to the request document rule, to `work-item new --file`, or to how planning copies the body into `request.text`.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0224_REQ_005_AC_001",
+            "description": "On the context branch, the existing tests in tests/work-item-new.test.ts and tests/work-item-new-edit.test.ts are unchanged apart from the added WI-0224 tests, the golden help files change only in the exit-status 1 description, `git diff --name-only master...HEAD` lists only the implementation task's owned paths and paths under .docs/work-items/WI-0224/, and `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0224 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0224/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Fixes `--request` of `work-item new` and `work-item new edit` so content that begins with a front-matter block is refused instead of written as a second block; options, the request format, `--file`, and the response schemas are unchanged.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
