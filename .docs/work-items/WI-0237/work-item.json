@@ -1,0 +1,244 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0237",
+  "status": "planned",
+  "title": "Reserve urgent-only dispatch capacity per role (urgent caps)",
+  "type": "feature",
+  "priority": "urgent",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "moderate",
+    "testing": "moderate"
+  },
+  "objective": "Keep spare dispatch capacity that only urgent work can use. A configuration key `urgentCaps` (default 3 for every role except the integrator) reserves that many agents per role on top of `caps`. In the start list of .claude/scripts/sdlc-dispatch-preview.mjs a non-urgent candidate starts only while the role's running agents are below `caps`, and a candidate whose effectivePriority (WI-0233) is urgent starts while they are below `caps` + `urgentCaps`; the integrator keeps its single slot. The classification reports `urgentCaps`, the capacity each start entry uses, and per role the running count, caps, urgent caps and the urgent candidates held; sdlc-status.mjs and the dispatcher's report line show reserve use per role, as in `implementer 5/4+3`.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0237-urgent-caps",
+      "created": false,
+      "rationale": "Isolates the urgent-cap configuration, the start-rule change of the dispatch script, the status and dispatcher reporting and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\nObserved need\nDispatch fills every role up to its cap (.claude/sdlc-orchestrator.json: implementer 4, planner 10, reviewer 10, strategyReviewer 10, scopeRequestReviewer 1, integrator 1). When the caps are full of long-running medium or low priority work, a new urgent work item cannot start any stage until one of those finishes. WI-0233 makes urgent work, and everything that blocks it, start first among the candidates, but ordering only helps once a slot is free. Several long-running medium implementations can still hold an urgent item back for hours.\n\nGoal\nKeep spare capacity that only urgent work can use, so an urgent item is planned and dispatched as soon as it arrives and then follows WI-0233's ordering through the rest of the cycle.\n\nDepends on\nWI-0233. Related, not dependencies: WI-0149 (per-repository orchestrator configuration) should carry urgentCaps wherever it carries caps; WI-0231 (pause a stage) pauses urgent and non-urgent starts alike unless it says otherwise; WI-0099 (configuration without relaunch) applies to urgentCaps as to caps. The planner records WI-0233 in dependsOn.\n\nDefinition of urgent\n- \"Urgent\" below means the dispatcher's classification, not a record field: a candidate is urgent when the effectivePriority the dispatch classification computes for it (WI-0233) is urgent.\n- That covers an item whose own priority is urgent and every item an urgent item waits on, directly or transitively, through any waiting source WI-0233 counts: work-item.json dependsOn, request front-matter dependsOn, recorded wait-planning, and re-review holds.\n- The reserve check reads effectivePriority from the same classification run that builds the start list. It never reads the priority of work-item.json or work-item-request.md on its own, and it does not recompute urgency separately.\n- An item whose own priority is urgent but whose classification is not a start candidate (blocked, needs-user, claimed) uses no capacity; the items blocking it are the ones that inherit urgent and may use the reserve.\n\nRequired behavior\n1. Urgent caps.\n   - Add a configuration key urgentCaps to .claude/sdlc-orchestrator.json, one integer per role: planner, strategyReviewer, implementer, reviewer, scopeRequestReviewer. Each is the number of agents of that role reserved for urgent work, on top of caps.\n   - Default 3 for each of those roles, in DEFAULT_CONFIG.\n   - integrator has no urgent cap: caps.integrator stays exactly 1. A urgentCaps.integrator key, an unknown role key, or a value that is not an integer of at least 0 fails config validation, like the existing caps checks.\n   - Missing urgentCaps or a missing role in it means the default.\n2. Start rule, per role, with running = the role's claims of every priority:\n   - A non-urgent candidate starts only while running < caps[role].\n   - An urgent candidate starts while running < caps[role] + urgentCaps[role].\n   - So urgent work uses the regular cap first. An urgent item enters the urgent reserve only when the regular cap is already full. Dispatching urgent work within the regular cap does not touch the reserve.\n3. Replenishment.\n   - No claim is labelled regular or reserve; the rule counts running agents only. When any running agent of a role finishes, the count drops and the reserve is free again before any regular slot is.\n   - While running >= caps[role], no non-urgent candidate of that role starts, even when it is first in a list that has no urgent candidates. Non-urgent work drains until running is below caps[role] again.\n   - Example: implementer caps 4, urgentCaps 3. Four medium implementations run. An urgent item starts as the 5th. When one medium finishes (running 4), no medium starts; a second urgent item may still start. Only when running falls to 3 does the next medium start.\n4. Order. The start list keeps WI-0233's order. A non-urgent candidate skipped by rule 2 does not stop later urgent candidates of the same role from being considered, and an urgent candidate never waits behind a skipped non-urgent one.\n5. Integrator. The single integrator slot is unchanged; urgent integrations are ordered first by WI-0233. The integrator lock still applies.\n6. Reporting.\n   - The dispatch classification reports urgentCaps next to caps.\n   - Every start entry states which capacity it uses: regular (running before it was below caps[role]) or reserve.\n   - The classification reports, per role, running, caps, urgentCaps and the urgent candidates held because both were full; the planner chooses where (counts is a stage-to-count map today).\n   - sdlc-status.mjs and the sdlc-claude-entry report line show reserve use per role, for example implementer 5/4+3.\n   - Update the sdlc-claude-entry definition: start list already applies caps, urgent caps, claims and locks.\n7. Tests:\n   - default urgentCaps is 3 per non-integrator role; a configured value overrides it; 0 disables the reserve for that role;\n   - config validation rejects urgentCaps.integrator, an unknown role, a negative or non-integer value;\n   - an urgent candidate starts within the regular cap without entering the reserve (start entry says regular);\n   - with the regular cap full, an urgent candidate starts in the reserve, up to caps + urgentCaps, and no further;\n   - with the regular cap full, a non-urgent candidate does not start, including when there are no urgent candidates;\n   - an item whose own priority is low or medium but which an urgent item waits on uses the reserve, for each waiting source: work-item.json dependsOn, request front-matter dependsOn, wait-planning, re-review hold, and through several levels;\n   - a non-urgent item that no urgent item waits on does not use the reserve, even when an urgent item exists elsewhere;\n   - once the urgent waiter completes or no longer waits on it, the item loses urgent and the reserve check treats it as non-urgent;\n   - the start entry reports the effectivePriority and priorityFrom that qualified it for the reserve;\n   - the replenishment example in rule 3, step by step;\n   - the integrator never exceeds 1, whatever the urgent candidates;\n   - claims and locks still apply; no record is modified.\n\nScope limits\n- Do not change the ordering keys of WI-0233, the integrator invariant, claims, locks, re-review hold rules, or merge procedures.\n- gateConcurrency is unchanged: an urgent agent in a reserve slot may still wait for a gate run behind non-urgent ones. Prioritizing gate runs is a separate request if wanted.\n- Do not preempt, stop or pause running agents to free capacity.\n- Do not change the steward entry or its place.\n- Do not add per-priority caps beyond urgent (high, medium and the rest share the regular cap).\n- Do not change the values in this repository's .claude/sdlc-orchestrator.json beyond what config validation requires; the defaults supply urgentCaps.\n",
+    "sha256": "134d3eeb9a4460053bb896968bf0df0a422b6184bd645bbcf693bd7b4047e89f"
+  },
+  "dependsOn": [
+    "WI-0233"
+  ],
+  "scope": [
+    {
+      "name": "urgent-caps-configuration",
+      "description": "Add `urgentCaps` to DEFAULT_CONFIG and to `validateConfig` in .claude/scripts/sdlc-orchestrator-lib.mjs.",
+      "reason": "Request, Required behavior 1."
+    },
+    {
+      "name": "reserve-start-rule",
+      "description": "In the start-list loop of .claude/scripts/sdlc-dispatch-preview.mjs, apply caps[role] to non-urgent candidates and caps[role] + urgentCaps[role] to candidates whose effectivePriority is urgent, for every role except the integrator; report `urgentCaps`, each start entry's `capacity` and the top-level per-role `capacity`.",
+      "reason": "Request, Required behavior 2 to 6 and Definition of urgent."
+    },
+    {
+      "name": "status-and-dispatcher",
+      "description": "Show reserve use per role in the summary line of .claude/scripts/sdlc-status.mjs and in the report line that .claude/agents/sdlc-claude-entry.md describes, and say in that definition that the start list already applies caps, urgent caps, claims and locks.",
+      "reason": "Request, Required behavior 6."
+    },
+    {
+      "name": "tests",
+      "description": "Marked tests in tests/claude-entry-dispatch.test.ts on its temporary-repository fixtures and in tests/agent-definitions.test.ts with its definition-section helpers; re-pin the existing expectations the new report keys and the reserve change.",
+      "reason": "Request, Required behavior 7."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "order-integrator-claims-locks-merges",
+      "description": "Do not change the ordering keys of WI-0233, `caps.integrator` (exactly 1), claims, locks, the re-review hold rules or merge procedures.",
+      "reason": "Scope limit: \"Do not change the ordering keys of WI-0233, the integrator invariant, claims, locks, re-review hold rules, or merge procedures.\"",
+      "forbiddenFileWrites": [
+        ".claude/agents/sdlc-integrator.md",
+        ".claude/agents/sdlc-reviewer.md",
+        ".claude/hooks/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "gates-and-running-agents",
+      "description": "Do not change gateConcurrency or the order of gate runs, and do not preempt, stop or pause running agents to free capacity.",
+      "reason": "Scope limits: \"gateConcurrency is unchanged: an urgent agent in a reserve slot may still wait for a gate run behind non-urgent ones. Prioritizing gate runs is a separate request if wanted.\" and \"Do not preempt, stop or pause running agents to free capacity.\"",
+      "forbiddenFileWrites": [
+        ".claude/scripts/sdlc-orchestrator-state.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "steward-and-other-priorities",
+      "description": "Do not change the steward entry or its place, and add no caps for any priority other than urgent.",
+      "reason": "Scope limits: \"Do not change the steward entry or its place.\" and \"Do not add per-priority caps beyond urgent (high, medium and the rest share the regular cap).\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "repository-configuration",
+      "description": "Do not change this repository's .claude/sdlc-orchestrator.json; the defaults supply `urgentCaps`, and config validation requires no change there. Add no launch.mjs option for urgent caps.",
+      "reason": "Scope limit: \"Do not change the values in this repository's .claude/sdlc-orchestrator.json beyond what config validation requires; the defaults supply urgentCaps.\" The request asks for a configuration key, not a command-line option.",
+      "forbiddenFileWrites": [
+        ".claude/sdlc-orchestrator.json",
+        "scripts/launch.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "cli-dispatch",
+      "description": "Do not change `sdlc work-item dispatch`: the start list lives in the interim classification script, and WI-0119, which moves it into the command, must carry this rule.",
+      "reason": "Request: the reserve applies to the start list that \"already applies caps, urgent caps, claims and locks\", which only .claude/scripts/sdlc-dispatch-preview.mjs builds today.",
+      "forbiddenFileWrites": [
+        "src/core/work-item-dispatch.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data",
+      "description": "Tests do not read, copy or write the repository's own .docs data or orchestrator state, the user's HOME or configuration, or the network; they use temporary repositories.",
+      "reason": "Repository test policy.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0237_REQ_001",
+        "name": "urgent-caps-configuration",
+        "description": "The orchestrator configuration must have a key `urgentCaps` with one integer per role `planner`, `strategyReviewer`, `implementer`, `reviewer` and `scopeRequestReviewer`: the number of agents of that role reserved for urgent work on top of `caps`. DEFAULT_CONFIG sets 3 for each of these roles, and a missing `urgentCaps` or a missing role in it means the default. The integrator has no urgent cap: `urgentCaps.integrator`, an unknown role key, or a value that is not an integer of at least 0 fails config validation.",
+        "reason": "Request, Required behavior 1: \"Add a configuration key urgentCaps to .claude/sdlc-orchestrator.json, one integer per role: planner, strategyReviewer, implementer, reviewer, scopeRequestReviewer.\", \"Default 3 for each of those roles, in DEFAULT_CONFIG.\", \"integrator has no urgent cap: caps.integrator stays exactly 1. A urgentCaps.integrator key, an unknown role key, or a value that is not an integer of at least 0 fails config validation, like the existing caps checks.\" and \"Missing urgentCaps or a missing role in it means the default.\" Tests: \"default urgentCaps is 3 per non-integrator role; a configured value overrides it; 0 disables the reserve for that role\" and \"config validation rejects urgentCaps.integrator, an unknown role, a negative or non-integer value\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0237_REQ_001_AC_001",
+            "description": "`DEFAULT_CONFIG.urgentCaps` of .claude/scripts/sdlc-orchestrator-lib.mjs is `{ planner: 3, strategyReviewer: 3, implementer: 3, reviewer: 3, scopeRequestReviewer: 3 }`, with no `integrator` key. `loadConfig(root)` for a repository whose effective configuration (`sdlc-orchestrator/config.json` in its Git common directory) has no `urgentCaps` gives 3 for each of the five roles, and for one whose effective configuration has `urgentCaps: { implementer: 1 }` gives 1 for `implementer` and 3 for each other role. `validateConfig` returns no error for DEFAULT_CONFIG, nor for DEFAULT_CONFIG with every one of the five roles set to 0."
+          },
+          {
+            "id": "WI-0237_REQ_001_AC_002",
+            "description": "`validateConfig` returns an error naming `urgentCaps.integrator` for a configuration whose `urgentCaps` has an `integrator` key (also with the value 0 or 1), an error naming the key for an unknown key in `urgentCaps`, and an error naming `urgentCaps.<role>` when a role's value is -1, 1.5 or the string \"3\". For DEFAULT_CONFIG with only one such change, every other error it returns for DEFAULT_CONFIG is absent: the change adds errors only about `urgentCaps`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0237_REQ_002",
+        "name": "urgent-reserve-start-rule",
+        "description": "For every role except the integrator, the start list must start a non-urgent candidate only while running < caps[role] and an urgent candidate while running < caps[role] + urgentCaps[role], where running counts the role's claims of every priority and the agents the start list has already started for the role. A candidate is urgent exactly when the effectivePriority that the same classification run computes for it (WI-0233) is `urgent`. Candidates are taken in WI-0233's start order, and a candidate the rule skips does not stop later candidates of the same role from being considered.",
+        "reason": "Request, Required behavior 2: \"A non-urgent candidate starts only while running < caps[role].\", \"An urgent candidate starts while running < caps[role] + urgentCaps[role].\" and \"So urgent work uses the regular cap first.\"; 3: \"No claim is labelled regular or reserve; the rule counts running agents only.\" and \"While running >= caps[role], no non-urgent candidate of that role starts, even when it is first in a list that has no urgent candidates.\"; 4: \"The start list keeps WI-0233's order. A non-urgent candidate skipped by rule 2 does not stop later urgent candidates of the same role from being considered\"; Definition of urgent: \"a candidate is urgent when the effectivePriority the dispatch classification computes for it (WI-0233) is urgent.\" and \"The reserve check reads effectivePriority from the same classification run that builds the start list.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0237_REQ_002_AC_001",
+            "description": "While running < caps[role], an urgent candidate starts as a non-urgent one would. While caps[role] <= running < caps[role] + urgentCaps[role], urgent candidates of the role start, in the start-list order, and non-urgent ones do not; once running reaches caps[role] + urgentCaps[role], no further candidate of the role starts. With urgentCaps[role] 0, urgent candidates of that role start only while running < caps[role]."
+          },
+          {
+            "id": "WI-0237_REQ_002_AC_002",
+            "description": "While running >= caps[role], no non-urgent candidate of that role starts, also when the role has no urgent candidates; a non-urgent candidate of the role starts again once running is below caps[role]."
+          },
+          {
+            "id": "WI-0237_REQ_002_AC_003",
+            "description": "The example of Required behavior 3 holds step by step, with implementer caps 4 and urgentCaps 3: with four medium implementer claims, an urgent implementer candidate starts and a medium one does not; with that urgent item claimed and one medium claim released (running 4), the medium candidate still does not start and a second urgent candidate does; with running 3, the medium candidate starts."
+          },
+          {
+            "id": "WI-0237_REQ_002_AC_004",
+            "description": "An item whose own priority is `low` or `medium` and that an item whose own priority is `urgent` waits on starts in the reserve when its role's regular cap is full, for each waiting source WI-0233 counts that can leave the waited-on item in a stage with a reserve: work-item.json `dependsOn`, request front-matter `dependsOn`, a recorded planning wait (`wait-planning`), and an integration held by `holdIntegrationsDuringReReview`; and through several levels (the item is waited on by a medium item that the urgent item waits on). The urgent waiter that is `blocked` gets no start entry."
+          },
+          {
+            "id": "WI-0237_REQ_002_AC_005",
+            "description": "A non-urgent item that no urgent item waits on does not start while its role's running >= caps, even when an urgent item exists elsewhere in the repository. An item whose urgent waiter is complete, or whose urgent waiter no longer names it in `dependsOn`, is non-urgent in the next classification and does not start while its role's running >= caps."
+          }
+        ]
+      },
+      {
+        "id": "WI-0237_REQ_003",
+        "name": "integrator-claims-locks",
+        "description": "The integrator's single slot, the integrator lock and claims must apply as before, and the classification must modify no record.",
+        "reason": "Request, Required behavior 5: \"The single integrator slot is unchanged; urgent integrations are ordered first by WI-0233. The integrator lock still applies.\" Tests: \"the integrator never exceeds 1, whatever the urgent candidates;\" and \"claims and locks still apply; no record is modified.\" Scope limits: \"Do not change the ordering keys of WI-0233, the integrator invariant, claims, locks, re-review hold rules, or merge procedures.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0237_REQ_003_AC_001",
+            "description": "Whatever the number of urgent `integrate` and `plan-integrate` candidates, the start list holds at most one sdlc-integrator entry; it holds none while an integrator claim exists or the integrator lock is held."
+          },
+          {
+            "id": "WI-0237_REQ_003_AC_002",
+            "description": "An urgent candidate that a claim holds is not started, and its claim counts in its role's running. A classification changes no file, ref, index entry or orchestrator state file of the repository."
+          }
+        ]
+      },
+      {
+        "id": "WI-0237_REQ_004",
+        "name": "classification-reports-capacity",
+        "description": "The dispatch classification must report `urgentCaps` next to `caps`, the capacity each start entry uses, and per role the running count, caps, urgentCaps and the urgent candidates held because both were full.",
+        "reason": "Request, Required behavior 6: \"The dispatch classification reports urgentCaps next to caps.\", \"Every start entry states which capacity it uses: regular (running before it was below caps[role]) or reserve.\" and \"The classification reports, per role, running, caps, urgentCaps and the urgent candidates held because both were full; the planner chooses where (counts is a stage-to-count map today).\" Tests: \"an urgent candidate starts within the regular cap without entering the reserve (start entry says regular);\" and \"the start entry reports the effectivePriority and priorityFrom that qualified it for the reserve;\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0237_REQ_004_AC_001",
+            "description": "The classification report has a top-level `urgentCaps`, after `caps`, holding the effective urgent cap of each of the five roles."
+          },
+          {
+            "id": "WI-0237_REQ_004_AC_002",
+            "description": "Every start entry except the steward's has `capacity`: `regular` when the role's running before it was below caps[role], otherwise `reserve`; an integrator entry is always `regular`. A `reserve` entry carries the `effectivePriority` (`urgent`) and, when its own priority is lower, the `priorityFrom` that WI-0233 reports for it."
+          },
+          {
+            "id": "WI-0237_REQ_004_AC_003",
+            "description": "The classification report has a top-level `capacity` object with one entry for each of the five roles of `urgentCaps`: `running` (the role's claims when classified, counted as the start rule counts them), `caps`, `urgentCaps`, and `held`, the ids of the role's urgent candidates not started because the role reached caps + urgentCaps, in start-list order (`[]` when none). `counts` stays a stage-to-count map."
+          }
+        ]
+      },
+      {
+        "id": "WI-0237_REQ_005",
+        "name": "status-and-dispatcher-show-reserve",
+        "description": "sdlc-status.mjs and the report line of sdlc-claude-entry must show reserve use per role, and the sdlc-claude-entry definition must say that the start list already applies caps, urgent caps, claims and locks.",
+        "reason": "Request, Required behavior 6: \"sdlc-status.mjs and the sdlc-claude-entry report line show reserve use per role, for example implementer 5/4+3.\" and \"Update the sdlc-claude-entry definition: start list already applies caps, urgent caps, claims and locks.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0237_REQ_005_AC_001",
+            "description": "The summary line of .claude/scripts/sdlc-status.mjs (the first line of its `--line` output and the summary line of its default output) contains `<role> <running>/<caps>+<urgentCaps>`, taken from the classification's `capacity`, for each role whose `running` is above its `caps` (for example `implementer 5/4+3`), and no such text for a role whose `running` is at or below its `caps`."
+          },
+          {
+            "id": "WI-0237_REQ_005_AC_002",
+            "description": "In .claude/agents/sdlc-claude-entry.md, the `start` bullet of `## The classification (your only source of truth)` says that the configured caps, the urgent caps, the claims and the locks are already applied and names the entry field `capacity` (`regular` or `reserve`); a bullet of that section describes the top-level `capacity`; and `## Report` tells the dispatcher to show, after each cycle, `<role> <running>/<caps>+<urgentCaps>` for each role whose running agents, counting those it started in that cycle, exceed its caps. The sentence \"The configured caps, the claims and the locks are already applied.\" no longer appears."
+          }
+        ]
+      },
+      {
+        "id": "WI-0237_REQ_006",
+        "name": "otherwise-unchanged",
+        "description": "Apart from these changes, the classification, the configuration, the status output and the existing tests must behave as before, and the gates must pass.",
+        "reason": "Scope limits: \"Do not change the ordering keys of WI-0233, the integrator invariant, claims, locks, re-review hold rules, or merge procedures.\", \"gateConcurrency is unchanged\", \"Do not change the steward entry or its place.\" and \"Do not change the values in this repository's .claude/sdlc-orchestrator.json beyond what config validation requires; the defaults supply urgentCaps.\" This is the one criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0237_REQ_006_AC_001",
+            "description": "Every existing test passes with its expected values, except where the new report keys or the reserve require a change, each named in the implementation result with the key or rule that requires it. Known when this plan was written: the WI0091_EXPECTED literals of tests/claude-entry-dispatch.test.ts gain `urgentCaps`, `capacity` and each start entry's `capacity`; and each test whose expected start list holds fewer urgent candidates of a role than caps + urgentCaps would now start (WI-0233-10000000_TC-WEIGHTS, whose two urgent implement candidates share one slot, and any other WI-0233 test the suite shows) keeps its expected starts by classifying with `urgentCaps` 0 for the roles it pins. Re-pinned tests keep their markers and the canonical id at the start of their titles. `git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and .docs/work-items/WI-0237/, .claude/sdlc-orchestrator.json is unchanged, and `yarn typecheck`, `yarn build`, `yarn test` and `node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0237` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0237/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds a configuration key and new keys in the dispatch classification report, and lets urgent work start beyond the regular caps; existing configurations stay valid.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
