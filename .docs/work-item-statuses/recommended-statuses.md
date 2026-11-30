@@ -157,11 +157,14 @@ free capacity under its configured cap, candidates are taken in this order:
    `approved`, then the lower work-item identifier; within any other status, the
    lower work-item identifier (numeric order).
 
-Priority comes before closeness to done because it is the user's explicit
-statement of what matters; closeness to done keeps its value as the tie-breaker
-that frees worktrees and caps early. The consequence is that a `low` item
-waits as long as higher-priority work for the same agent exists. That is
-intended; ageing (raising priority with time) is not recommended until
+Effective priority comes before closeness to done because priority is the
+user's explicit statement of what matters, and an item that higher-priority
+work waits on serves that work; the weight and count of the waiting items then
+favour the item that unblocks the most. Closeness to done keeps its value as
+the tie-breaker that frees worktrees and caps early. The consequence is that a
+`low` item that nothing more important waits on waits as long as
+higher-priority work for the same agent exists. That is intended; ageing
+(raising priority with time) is not recommended until
 starvation is observed. `sdlc work-item next` would use the same order for
 the statuses an implementer acts on. WI-0073 owns that change to the queue.
 
