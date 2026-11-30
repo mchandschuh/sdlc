@@ -34,6 +34,7 @@ Every number and conclusion names one of these keys. Prices name a key from the 
 | E7 | A count of the entries that Claude Code marks `"isApiErrorMessage":true` in the transcripts of this repository's sessions and subagents. Only the timestamp and the error kind of each entry were read. |
 | E8 | `node .claude/scripts/sdlc-dispatch-preview.mjs` run at 2026-11-30T20:34Z (read-only). |
 | E9 | `nproc`, `free -g` and `uname` of the machine: 18 CPUs, 23 GiB of memory, Linux under WSL2. |
+| E10 | The dispatcher's session transcript (the session of the `claude` process of E5, started 18:42:34Z): the timestamps of the entries containing "Concurrent subagent limit reached", up to 2026-11-30T20:27Z. Only the timestamps were read. |
 | D-SUB | Claude Code docs, "Create custom subagents", section "Concurrent subagent limit": `https://code.claude.com/docs/en/sub-agents`, read 2026-11-30. |
 | D-CLOUD | Claude Code docs, "Claude Code on the web" (cloud sessions, GitHub authentication, limitations): `https://code.claude.com/docs/en/claude-code-on-the-web`, read 2026-11-30. |
 | D-GH | GitHub docs, "GitHub-hosted runners" reference: `https://docs.github.com/en/actions/reference/runners/github-hosted-runners`, read 2026-11-30. |
@@ -66,10 +67,13 @@ From the 356 `gate-end` events up to 20:26:41Z (E1):
 | `yarn test` | 76 | 12 | 43 s | 125 s | 33 s | 234 s |
 
 - **Typecheck and build cost nothing that matters.** Together they take under 4 s at the median (E1).
-- **The suite's duration depends on the load.** The integrator ran `yarn test` in 33 to 35 s between 15:22Z
-  and 16:24Z, when few agents ran, and in 42 to 233 s between 18:46Z and 19:51Z, when the 18:42 session ran at
-  its caps (E1, `gate-end` events of `sdlc-integrator`). The suite is the same apart from the work items merged
-  in between. The steward measured a load
+- **The suite's duration depends on the load.** The integrator's full-suite runs (`yarn test` and `yarn build &&
+  yarn test`, `runMs` rounded to whole seconds) took 33 to 36 s in 11 runs ending between 15:20Z and 16:25Z,
+  when few agents ran, and 42 to 277 s, median 76 s, in 14 runs ending between 18:46Z and 19:52Z, when the 18:42
+  session ran at its caps; the passing ones among those 14 took 42 to 249 s (E1, `gate-end` events of
+  `sdlc-integrator`). The two longest are WI-0237's `yarn build && yarn test` at 19:30:26Z (277 s, failed) and
+  19:37:07Z (249 s, passed); the table above counts the `yarn test` command alone. The suite is the same apart
+  from the work items merged in between. The steward measured a load
   average of 80 at 19:03Z, with a suite run of 203 s (PR, "Agent edits"). The request reports a load average
   between 38 and 60 for the rest of the session (R).
 - **Some failures did not reproduce.** WI-0166's integration ran `yarn test` three times on the same commits:
@@ -79,8 +83,11 @@ From the 356 `gate-end` events up to 20:26:41Z (E1):
   implementers' runs while they wrote tests, and the integrations of WI-0099 (18:46:05Z) and WI-0237
   (`yarn build && yarn test` at 19:30:26Z) each committed a test fix after the failure (babc0d52 at 18:47:11Z,
   ce0e06af at 19:32:53Z) before their next full run passed.
-- **Waiting for a turn is short.** 38 of 356 gate runs waited more than 10 s for a turn; the longest wait was
-  155 s (E1, `waitMs`).
+- **Waiting for a turn is mostly short, but adds up for the integrator.** 38 of 356 gate runs waited more than
+  10 s for a turn; the longest wait was 155 s (E1, `waitMs`). The integrator's gate runs in the 18:42 session
+  waited 393 s in all, 295 s of them in WI-0166's integration from 19:01:58Z (E1). A turn wait is time in which
+  other gate runs hold both turns of `gateConcurrency` 2 (section 2, fact 3); it grows when those runs are
+  slow.
 - **About 4 to 8 suite runs per work item.** 120 full-suite runs (`yarn test`, `yarn build && yarn test`, or a
   reviewer's `yarn test`/`vitest run` with a JSON reporter) were made for 30 work items since 2026-11-29T21:40Z,
   4.0 per work item on average (E1); but most of those work items were implemented before the log has gate
@@ -156,9 +163,9 @@ An agent is not a process of its own: it runs inside the dispatcher's `claude` p
 are that process's children (E5). Its cost is therefore given as its share of that process and of the commands
 it runs.
 
-| Measure | Whole session so far: 18:42:34Z to 20:28:37Z, 6,363 s, up to 20 claims | Quiet window: 20:30:09Z to 20:45:10Z, 900 s, 4 to 9 claims (mean 6.7) |
+| Measure | Whole session so far: 18:42:34Z to 20:28:37Z, 6,363 s, up to 23 claims and at most 20 running agents (section 1.7) | Quiet window: 20:30:09Z to 20:45:10Z, 900 s, 4 to 9 claims (mean 6.7) |
 | --- | --- | --- |
-| Agent runs claimed (E1) | 142 | 14 |
+| Agent runs claimed (E1) | 142, three of them claims of Agent calls the subagent limit refused (section 1.7) | 14 |
 | Dispatcher process, its own CPU (E5) | 976 CPU-seconds: 0.15 CPUs | 116 CPU-seconds: 0.13 CPUs |
 | Dispatcher process, memory (E5) | 711 MiB resident at 20:30Z | 774 MiB resident at 20:45Z; 892 MiB at most since the session started (`VmHWM`) |
 | All commands the agents ran, gates included: the process's `cutime` plus `cstime` (E5) | 66,389 CPU-seconds: 10.4 CPUs | 6,565 CPU-seconds: 7.3 CPUs; the whole machine was busy 7.26 CPUs on average (E6) |
@@ -168,7 +175,7 @@ it runs.
 
 Per agent run, from these numbers:
 
-- **Inside the dispatcher process:** about 7 CPU-seconds (976 for 142 runs) and at most about 45 MiB of memory
+- **Inside the dispatcher process:** about 7 CPU-seconds (976 for 142 claimed runs, or 139 without the three refused ones) and at most about 45 MiB of memory
   per running agent (892 MiB shared by up to 20 agents and the dispatcher). This part is small.
 - **The commands it runs:** mostly test runs. Measured directly in the quiet window, processes below a
   `gate-run` used at least 3.43 of the 7.26 busy CPUs and the agents' other live commands 0.16 (E6); the
@@ -186,16 +193,19 @@ Per agent run, from these numbers:
 
 | Resource | Finding | Evidence |
 | --- | --- | --- |
-| CPU | **Limits gate latency, and with it the integrator.** The agents' commands used 10.4 of 18 CPUs on average over the session, and more at its peaks: a load average of 80 at 19:03Z. Suite runs account for an estimated 33 % to 59 % of that CPU over the session (section 1.6). A suite run took 33 to 35 s at low load and up to 233 s at the session's caps, and two integrator suite runs failed without reproducing. | E5; E6; PR; E1 (section 1.2) |
+| CPU | **Limits gate latency, and with it the integrator.** The agents' commands used 10.4 of 18 CPUs on average over the session, and more at its peaks: a load average of 80 at 19:03Z. Suite runs account for an estimated 33 % to 59 % of that CPU over the session (section 1.6). The integrator's full-suite runs took 33 to 36 s at low load and 42 to 277 s, median 76 s, at the session's caps (249 s for the longest passing one), and two integrator suite runs failed without reproducing (section 1.2). | E5; E6; PR; E1 (section 1.2) |
 | Memory | **Not limiting.** Available memory stayed at 15.0 GiB or more during the measured suite run and at 13.8 GiB or more in the quiet window. The request reports 8 GB available at the session's peak, which is still more than the 2.8 GiB one suite run takes. The request's 14 GB in use could not be reproduced after the fact. | E4; E6; R |
-| The 20-subagent limit | **Limited the session for 22 of its first 110 minutes.** Claude Code refuses an Agent call while 20 subagents run (D-SUB). The session held 20 claims from 18:43Z to about 19:00Z, when 10 planners, 4 implementers, 4 reviewers, the integrator and the steward ran; after about 19:20Z it held 6 to 10 (E1). The configured caps add up to 36, plus 15 urgent places (CODE: `.claude/sdlc-orchestrator.json`, `DEFAULT_CONFIG.urgentCaps`), so the limit, not the caps, decides when planning work is queued. The request saw up to 5 start entries waiting for a slot (R). | D-SUB; E1; CODE; R |
+| The 20-subagent limit | **Limited the session for about 21 of its first 110 minutes, and refused three Agent calls.** Claude Code refuses an Agent call while 20 subagents run (D-SUB). The session held 20 or more claims for 20.9 minutes, in spans between 18:42:53Z and 19:08:15Z (E1). Sampled at nine moments in those spans, the claims were held each time by the 4 implementers and the steward, with 7 to 10 planners, 0 to 6 strategy reviewers, 1 to 4 reviewers, and the integrator at six of the nine (E1). It held more than 20 claims in three spans between 18:54:16Z and 18:54:56Z (18:54:16Z to 18:54:29Z, 18:54:37Z to 18:54:49Z, 18:54:51Z to 18:54:56Z), 23 at most (E1). The dispatcher's transcript records "Concurrent subagent limit reached" at 18:54:44Z (twice) and 18:54:54Z (E10). By their timing these belong to three claims released 5 to 10 s later without an `agent-finished` event: WI-0213's strategy reviewer and WI-0229's planner (claimed 18:54:39Z, released 18:54:49Z) and WI-0242's planner (claimed 18:54:51Z, released 18:54:56Z) (E1); the transcript entries were not matched to work items by their content. A claim count above 20 is not by itself a refusal, because a claim is released only after its agent has ended (section 1.3): the count reached 21 at 18:54:16Z with no refusal entry. After 19:20Z the session held 6 to 11 claims, mostly 7, apart from a few seconds while the dispatcher released and claimed (E1). The configured caps add up to 36, plus 15 urgent places (CODE: `.claude/sdlc-orchestrator.json`, `DEFAULT_CONFIG.urgentCaps`), so the limit, not the caps, decides when planning and review work is queued. The request saw up to 5 start entries waiting for a slot (R). | D-SUB; E1; E10; CODE; R |
 | The implementer cap | **Limits implementation.** 4 implementers ran from 18:43Z to 19:45Z while about 31 work items waited in `implement` (E1; E8 lists 31 at 20:34Z). This is the configured cap of 4, not the subagent limit. | E1; E8; CODE |
-| The integrator slot | **Limits completions while the session runs at its caps.** One integrator per repository is enforced (CODE: `validateConfig`, `caps.integrator must be 1`). From 18:42Z to 19:51Z the integrator ran 16 times for 50 of 69 minutes (72 %). In the 18:42 session, 77 % of the integrations' run time (2,221 of 2,883 s) was spent in gate runs; over all integrations since gate runs are logged it was 47 % (3,282 of 6,971 s) (E1, E2). At 20:34Z, 4 integrations and 12 planning merges waited for it (E8), partly because of the stall in section 1.3. The request reports that WI-0166 held the integrator for more than an hour (R); the log shows WI-0166's integration runs at 18:49Z (under a minute) and from 19:01:58Z (20 minutes, 1,064 s of it in gate runs), and an earlier integrator claim of WI-0099 that stayed from 17:01:45Z to 18:42:53Z because its session had ended (E1, E2). | CODE; E1; E2; E8; R |
+| The integrator slot | **Limits completions while the session runs at its caps.** One integrator per repository is enforced (CODE: `validateConfig`, `caps.integrator must be 1`). From 18:42Z to 19:51Z the integrator ran 16 times for 50 of 69 minutes (72 %). In the 18:42 session the integrations ran for 2,884 s; their gate runs took 1,827 s of it running (`runMs`), 63 %, and 393 s waiting for a turn (`waitMs`), 14 %, so 77 % together. Over all integrations since gate runs are logged, gate run time was 2,889 of 6,971 s (41 %); all 393 s of the integrator's turn waits fall in the 18:42 session (E1, E2). At 20:34Z, 4 integrations and 12 planning merges waited for it (E8), partly because of the stall in section 1.3. The request reports that WI-0166 held the integrator for more than an hour (R); the log shows WI-0166's integration runs at 18:49Z (under a minute) and from 19:01:58Z (20 minutes, 1,202 s: 769 s running gates and 295 s waiting for a turn), and an earlier integrator claim of WI-0099 that stayed from 17:01:45Z to 18:42:53Z because its session had ended (E1, E2). | CODE; E1; E2; E8; R |
 | Model rate limits | **Not limiting in the window.** No transcript entry in the E1 window is an API error. The only rate-limit entry found is "You've hit your 5-hour limit" at 2026-11-28T03:14Z, before the window; network errors followed at 04:27Z to 08:09Z (E7). | E7 |
 
 **Conclusion.** Throughput today is limited by the integrator slot and the implementer cap, and CPU is the
-resource behind the first of them: three quarters of an integration in the busy session was gate time, and gate
-time grows several-fold under load. The subagent limit bound only while ten planners ran. Memory and model rate
+resource behind the first of them: in the busy session, running gates took 63 % of the integrator's integration
+time, and the integrator's suite runs took several times longer under load (42 to 277 s against 33 to 36 s).
+Another 14 % was spent waiting for a gate turn, which `gateConcurrency` decides and slow runs lengthen. The
+20-subagent limit bound for about 21 minutes, while planners, strategy reviewers and reviewers filled the places
+beside the 4 implementers, and refused three Agent calls at 18:54Z. Memory and model rate
 limits did not bind. The longest single stall in the session, 33 minutes, came from the dispatcher waiting for
 an answer to a question (section 1.3), which none of the options below changes.
 
@@ -231,8 +241,9 @@ Each option is judged against these facts.
    state of fact 1 and the request drafts in the main checkout (CODE: `sdlc-dispatch-preview.mjs`, header).
    Work done elsewhere is visible to it only once its commits are in the local repository.
 6. **The guard is a hook of each agent definition.** It runs
-   `node "$(cd "$HOME/.claude/agents" && pwd -P)/../hooks/sdlc-agent-guard.mjs" <role>` before every Bash,
-   Edit and Write call (CODE: frontmatter of each of the nine `.claude/agents/sdlc-*.md`), so it needs the installer's
+   `node "$(cd "$HOME/.claude/agents" && pwd -P)/../hooks/sdlc-agent-guard.mjs" <role> --agent <name>` before
+   every Bash, Edit, Write and NotebookEdit call (matcher `Bash|Edit|Write|NotebookEdit`; CODE: frontmatter of
+   each of the nine `.claude/agents/sdlc-*.md`), so it needs the installer's
    `~/.claude/agents` link on the machine where the agent runs. It refuses `git push` for every agent ("pushing
    is never allowed without the user's explicit approval") and tag writes (CODE: `sdlc-agent-guard.mjs`). It is
    a backstop, not a sandbox (CODE: its header).
@@ -240,11 +251,16 @@ Each option is judged against these facts.
    main checkout (SKILL.md section 4).
 8. **Agents are subagents of one session.** The dispatcher starts each agent "in the background with the Agent
    tool" after claiming it (CODE: `sdlc-claude-entry.md`, Dispatch cycle step 2). The claim comes first, so an
-   Agent call that the 20-subagent limit refused would leave a claim with no agent behind it until the
-   dispatcher releases it. This was not observed: the 18:42 session never held more than 20 claims (E1).
+   Agent call that the 20-subagent limit refuses leaves a claim with no agent behind it until the dispatcher
+   releases it. This happened three times in the 18:42 session: the refusals at 18:54:44Z and 18:54:54Z (E10)
+   match, by their timing, three claims released 5 to 10 s later without an `agent-finished` event (E1; section
+   1.7). Whether the dispatcher should stop starting entries while 20 subagents run is a possible follow-up for
+   the user's decision; it is described here only.
 9. **A local dependency.** `package.json` depends on `nodejs-common` as `file:../nodejs-common`, a sibling
    checkout (CODE: `package.json`). Any other machine that builds or tests the repository needs that checkout
-   too. The tree is 24.9 MB (`git archive HEAD`), the packed history 14.6 MiB and `node_modules` 100 MB.
+   too. Measured on 2026-11-30: the tree at `95e69434` is 25.4 MB (`git archive 95e69434 | wc -c`: 25,436,160
+   bytes), the packed history 14.6 MiB (`git count-objects -vH`, `size-pack`) and `node_modules` 100 MB
+   (`du -sh node_modules`).
 
 ## 3. Options
 
@@ -294,10 +310,13 @@ SSH, run the gate there, stream the output back, and return the exit code.
 - **Throughput and latency.** The 0.36 to 0.71 CPU-hours per work item of suite runs leave the local machine;
   in the 18:42 session that was 68 suite runs in 106 minutes, an estimated 3.4 to 6.1 CPUs of continuous load
   (section 1.6). A lone suite run needs 321 CPU-seconds (E4), so on the 8 cores of an AX42 it takes about 40 s
-  or more, and longer when two run at once; the 33 to 35 s measured locally at low load used 18 CPUs (section
-  1.2). That is still well below the 62 to 233 s measured under load. Each run adds the copy (a few MB of
+  or more, and longer when two run at once; the 33 to 36 s measured locally at low load used 18 CPUs (section
+  1.2). That compares with 42 to 277 s, median 76 s, for the integrator's full-suite runs under load (section
+  1.2). Each run adds the copy (a few MB of
   changed files once `node_modules` and `../nodejs-common` are on the runner) and an SSH round trip.
-  Integrations, 77 % gate time in the busy session, get shorter accordingly. No remote run was made, so these
+  Integrations, whose gate runs took 63 % of their time in the busy session and their turn waits another 14 %
+  (section 1.7), get shorter accordingly; the waits shrink with faster runs and further if `gateConcurrency` is raised to
+  the runner's capacity. No remote run was made, so these
   times are estimates. The agents' other commands stay local (section 1.6:
   0.16 CPUs of live processes in the quiet window; not attributed over the busy session).
 - **Setup and maintenance.** Moderate: a runner with the same Node and Yarn versions, `node_modules` kept in
@@ -430,8 +449,8 @@ to it over SSH (with `tmux`) or Claude Code's Remote Control.
   about 4 to 5 billed minutes, $0.024 to $0.030 (an estimate; no run was made on a runner). 4 to 8 runs per
   work item come to about **$0.10 to $0.24 per work item**, about $130 to $320 a month at 1,320 work items, less $12
   (Free) or $18 (Pro) of included usage (P4). Free for a public repository.
-- **Throughput and latency.** Worse than today at low load: 4 to 5 minutes per suite run against 33 to 60 s
-  locally, plus queueing for a runner. It frees the local CPU from suite runs as option A does.
+- **Throughput and latency.** Worse than today at low load: 4 to 5 minutes per suite run against 33 to 52 s
+  locally at low to moderate load (sections 1.2 and 1.5), plus queueing for a runner. It frees the local CPU from suite runs as option A does.
 - **Setup and maintenance.** Moderate: a workflow (a new CI configuration), a way to give the runner
   `nodejs-common` (it is a sibling checkout, not a published package), and a GitHub token on the local machine to
   start runs and read results.
@@ -483,17 +502,19 @@ Each lever below is a configuration or code change for a follow-up; none was mad
 - **`gateConcurrency`.** 1 instead of 2 removes the overlap but makes every gate wait for the one before it;
   more than 2 adds contention on 18 CPUs.
 - **Caps within the subagent limit.** The caps add up to 36 plus 15 urgent places against 20 subagents (section
-  1.7). Lower planner, strategy-reviewer and reviewer caps keep places free for implementers and the integrator;
+  1.7); in the 18:42 session the limit refused three Agent calls, each leaving a claim without an agent for 5 to
+  10 s (section 2, fact 8). Lower planner, strategy-reviewer and reviewer caps keep places free for implementers and the integrator;
   `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` raises the limit (D-SUB), which on this machine adds CPU load.
 - **Raise the implementer cap** only together with less CPU per run; it is the cap that bound implementation
   (section 1.7).
 - **Test sharding** (`vitest --shard`) splits the files of one run across processes; on one machine it does not
   reduce the CPU a run needs, so it pays only with a second machine (option A or D).
-- **Memory limits per agent** do not apply: all agents share one process (section 1.6). A limit per gate run is
-  possible but memory did not bind (section 1.7).
+- **Memory limits per agent** do not apply to the agent itself: all agents share one process (section 1.6). The
+  commands an agent runs are separate processes whose memory could be bounded, a gate run for example, but
+  memory did not bind (section 1.7).
 - **Cost.** Nothing to buy: **€0 per work item and €0 a month**; model cost unchanged.
-- **Throughput and latency.** Fewer failed suite runs that do not reproduce, and gate times nearer the 33 to 60 s
-  of a lightly loaded machine; total CPU stays 18. It does not raise the ceiling.
+- **Throughput and latency.** Fewer failed suite runs that do not reproduce, and gate times nearer the 33 to 52 s
+  of a lightly to moderately loaded machine (sections 1.2 and 1.5); total CPU stays 18. It does not raise the ceiling.
 - **Setup and maintenance.** Low: a few configuration values and small changes in work items already filed.
 - **Invariants.** All six are kept as today: one integrator, the main-checkout lock, the agent guard, worktree
   isolation, no push without the user's approval, credentials kept off agents as today.
@@ -522,8 +543,10 @@ Each lever below is a configuration or code change for a follow-up; none was mad
 ## 5. Summary of the options and their trade-offs
 
 Measured today: 44 completed work items a day; throughput is limited by the single integrator and the
-implementer cap, with CPU contention behind the integrator (gate time is 77 % of an integration at the session's
-caps and grows several-fold under load); memory and model rate limits did not bind; and the longest stall, 33
+implementer cap, with CPU contention behind the integrator (at the session's caps, running gates took 63 % of
+the integrator's integration time and waiting for a gate turn another 14 %, and its suite runs took 42 to 277 s
+against 33 to 36 s at low load); the 20-subagent limit bound for about 21 minutes and refused three Agent calls;
+memory and model rate limits did not bind; and the longest stall, 33
 minutes, was the dispatcher waiting for an answer, which no option changes.
 
 - **A, gates on a remote runner:** the cheapest way to take suite runs off the local CPU, about €99 a month
