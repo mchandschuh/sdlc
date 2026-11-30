@@ -92,7 +92,12 @@ finding. After committing the re-review, run
 - Each requirement and acceptance criterion is met by the code, not only asserted by a test.
 - Each test would fail if its behavior broke. Check the recorded fail-without-change proof, and spot-check
   it by reasoning or by mutating a temporary copy outside the worktree.
-- Non-goals and forbiddenFileWrites are respected, and every changed path is inside ownedPaths.
+- Non-goals and forbiddenFileWrites are respected, and every changed path is inside ownedPaths. A path
+  granted by a scope request is the exception: when an approval commit on the branch (`<ID>: scope: extend
+  ownedPaths of <taskUid>`) added a path to the task's ownedPaths and named it as forbidden, only that
+  task may write exactly that path although it overlaps a forbiddenFileWrites entry; the rest of the
+  entry stays forbidden, and an acceptance criterion that only restates the forbiddenFileWrites entries
+  is read with the grant.
 - Tests are deterministic and isolated: no live `.docs` data, HOME, network, providers, or ordering.
 - Every command that `STATE gates --work-item <ID>` prints (the gates in force when your work item was
   claimed) passes when you run it through `STATE gate-run`, and so does `STATE validate --work-item <ID>`,

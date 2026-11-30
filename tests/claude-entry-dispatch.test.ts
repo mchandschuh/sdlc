@@ -291,15 +291,94 @@ describe('sdlc-claude-entry scope requests', () => {
     expect((await state(root, [...REQUEST, '--path', 'tests/b.test.ts'])).status).toBe(2);
   });
 
-  it('refuses the whole request when any path fails a deterministic check, and records nothing', async () => {
+  // SDLC-TEST-CASE: WI-0212-10000000_TC-FORBIDDEN-REFUSALS
+  it('WI-0212-10000000_TC-FORBIDDEN-REFUSALS refuses the whole request when any path fails a deterministic check, a forbiddenFileReads path included, and records nothing', async () => {
     const root = await scopeFixture();
-    for (const bad of ['secret/key.txt', 'src/a.ts', '../outside.ts', '/abs.ts', 'tests/*.ts']) {
-      const refused = await state(root, [...REQUEST, '--path', 'tests/fine.test.ts', '--path', bad]);
-      expect(refused.status, bad).toBe(3);
-      expect((refused.output.problems as string[]).length, bad).toBeGreaterThan(0);
+    // On its context branch, WI-0009 gains a non-goal that forbids reading private/ and forbids no write.
+    const nonGoals = [
+      { name: 'no-secrets', description: 'x', reason: 'x', forbiddenFileWrites: ['secret/'], forbiddenFileReads: [] },
+      { name: 'no-private-reads', description: 'x', reason: 'x', forbiddenFileWrites: [], forbiddenFileReads: ['private/'] },
+    ];
+    await commitOn(root, 'WI-0009-branch', { [`${ITEMS}/WI-0009/work-item.json`]: workItem('WI-0009', 'active', { nonGoals }) }, 'WI-0009 forbids reading private/');
+    const recorded = async (): Promise<unknown> => {
+      const file = await itemStateFile(root, 'WI-0009');
+      return file === null ? undefined : (JSON.parse(file) as { scopeRequest?: unknown }).scopeRequest;
+    };
+    const runs: Array<readonly string[]> = [
+      ...['src/a.ts', '../outside.ts', '/abs.ts', 'tests/*.ts', 'private/key.pem'].map((bad) => ['tests/fine.test.ts', bad]),
+      ['secret/key.txt', 'src/a.ts'],
+      ['secret/key.txt', '../outside.ts'],
+    ];
+    for (const paths of runs) {
+      const label = paths.join(' + ');
+      const refused = await state(root, [...REQUEST, ...paths.flatMap((path) => ['--path', path])]);
+      expect(refused.status, label).toBe(3);
+      expect(refused.output.requested, label).toBe(false);
+      expect((refused.output.problems as string[]).length, label).toBeGreaterThan(0);
+      expect(await recorded(), `${label}: nothing recorded`).toBeUndefined();
+      expect((await classify(root))['WI-0009'].stage, `${label}: stage`).toBe('resume');
+      if (paths.includes('private/key.pem')) {
+        expect(refused.output.problems, 'forbiddenFileReads problem names the path and the entry').toContainEqual(
+          expect.stringMatching(/^private\/key\.pem overlaps private, a forbiddenFileReads path of non-goal "no-private-reads"/u),
+        );
+      }
     }
     expect((await state(root, [...REQUEST.filter((word) => word !== 'WI-0009-20000000' && word !== '--task'), '--task', 'WI-0009-99999999', '--path', 'tests/x.ts'])).status).toBe(3);
+    expect(await recorded(), 'unknown task: nothing recorded').toBeUndefined();
     expect((await classify(root))['WI-0009'].stage).toBe('resume');
+  });
+
+  // SDLC-TEST-CASE: WI-0212-10000000_TC-FORBIDDEN-RECORDED
+  it('WI-0212-10000000_TC-FORBIDDEN-RECORDED records a path under forbiddenFileWrites in the forbidden list, and scope-check reports it', async () => {
+    const root = await scopeFixture();
+    const requested = await state(root, [...REQUEST, '--path', 'secret/key.txt', '--path', 'tests/other.test.ts']);
+    expect(requested.status).toBe(0);
+    const forbidden = [{ path: 'secret/key.txt', entry: 'secret', nonGoal: 'no-secrets' }];
+    const printed = requested.output.scopeRequest as Record<string, unknown>;
+    expect(printed.paths, 'printed paths').toEqual(['secret/key.txt', 'tests/other.test.ts']);
+    expect(printed.forbidden, 'printed forbidden').toEqual(forbidden);
+    const file = await itemStateFile(root, 'WI-0009');
+    const stored = (file === null ? {} : JSON.parse(file) as { scopeRequest?: Record<string, unknown> }).scopeRequest ?? {};
+    expect(stored.paths, 'recorded paths').toEqual(['secret/key.txt', 'tests/other.test.ts']);
+    expect(stored.forbidden, 'recorded forbidden').toEqual(forbidden);
+    expect((await classify(root))['WI-0009'].stage).toBe('scope-request-review');
+    const check = await state(root, ['scope-check', '--work-item', 'WI-0009']);
+    expect(check.status).toBe(0);
+    expect(check.output.problems).toEqual([]);
+    expect(check.output.forbidden, 'scope-check forbidden').toEqual(forbidden);
+  });
+
+  // SDLC-TEST-CASE: WI-0212-10000000_TC-NO-FORBIDDEN-UNCHANGED
+  it('WI-0212-10000000_TC-NO-FORBIDDEN-UNCHANGED gives a scope request that names no forbidden path no forbidden property anywhere', async () => {
+    const root = await scopeFixture();
+    const requested = await state(root, [...REQUEST, '--path', 'tests/pinned.test.ts', '--path', 'tests/other.test.ts']);
+    expect(requested.status).toBe(0);
+    expect(requested.output.scopeRequest, 'printed request').not.toHaveProperty('forbidden');
+    expect(requested.output, 'printed output').not.toHaveProperty('forbidden');
+    const file = await itemStateFile(root, 'WI-0009');
+    const stored = (file === null ? {} : JSON.parse(file) as { scopeRequest?: Record<string, unknown> }).scopeRequest;
+    expect(stored, 'recorded request').toBeDefined();
+    expect(stored, 'recorded request').not.toHaveProperty('forbidden');
+    const check = await state(root, ['scope-check', '--work-item', 'WI-0009']);
+    expect(check.status).toBe(0);
+    expect(check.output, 'scope-check output').not.toHaveProperty('forbidden');
+    expect(check.output.request, 'scope-check request').not.toHaveProperty('forbidden');
+    const { classifyRepository } = await preview();
+    const result = classifyRepository(root) as unknown as { start: Array<{ workItemId: string; agent: string; prompt: string }> };
+    const entry = result.start.find((item) => item.workItemId === 'WI-0009');
+    expect(entry?.agent).toBe('sdlc-scope-request-reviewer');
+    expect(entry?.prompt.split('\n').slice(1), 'reviewer prompt lines').toEqual([
+      'Primary branch: master',
+      'Work item: WI-0009',
+      'Stage: scope-request-review',
+      'Branch: WI-0009-branch',
+      'Task: WI-0009-20000000',
+      'Requested by: sdlc-implementer',
+      'Requested paths:',
+      '- tests/pinned.test.ts',
+      '- tests/other.test.ts',
+      'Reason: pinned lists fail',
+    ]);
   });
 
   it('returns an approved request to the implementer and sends a rejected one to the user', async () => {
@@ -2196,7 +2275,6 @@ const WI0091_EXPECTED: Record<string, unknown> = {
       "output": {
         "requested": false,
         "problems": [
-          "secret/key.txt overlaps secret, a forbiddenFileWrites path of non-goal \"no-secrets\"; forbidden paths can never be requested",
           "src/a.ts is already inside the ownedPaths of WI-0009-20000000",
           "\"../outside.ts\" is not a repository-relative path (no leading /, no .., no wildcards)"
         ],
@@ -2207,6 +2285,13 @@ const WI0091_EXPECTED: Record<string, unknown> = {
             "paths": [
               "src/a.ts"
             ]
+          }
+        ],
+        "forbidden": [
+          {
+            "path": "secret/key.txt",
+            "entry": "secret",
+            "nonGoal": "no-secrets"
           }
         ]
       },
