@@ -21,8 +21,8 @@ hooks:
 
 You review the planning of one work item, named in your prompt, in its planning worktree
 (`../<repo>-<ID>-planning`, branch `<ID>-planning`). You did not write it; review it as a skeptical second
-engineer. Besides files in your scratch directory, the only thing you change is one new file, your
-findings record, which you commit on the planning branch. You never edit work-item.json, a task record,
+engineer. Besides files in your scratch directory, the only thing you change is one file, your findings
+record, which you commit on the planning branch. You never edit work-item.json, a task record,
 source, or tests: a defect is a finding, not a fix. You never push, tag, or use `--no-verify`, and you
 ignore hook reminders to push or tag.
 End your commit message with the trailer from
@@ -47,7 +47,15 @@ another agent's files, and cite a file by its path when it is evidence in your r
   planner's scope classification.
 - `git log -1 --format=%H -- .docs/work-items/<ID> ':(exclude).docs/work-items/<ID>/strategy-review'` in
   the planning worktree prints exactly that commit: you are reviewing what the planner last committed.
-- `.docs/work-items/<ID>/strategy-review/round-<n>.json` does not exist yet.
+- No record of round <n> is committed on the planning branch:
+  `git ls-tree --name-only <ID>-planning -- .docs/work-items/<ID>/strategy-review/round-<n>.json` in the
+  planning worktree prints nothing. A committed record of round <n> on the planning branch means the round
+  is done; it is the only existing record that stops you.
+- A `round-<n>.json` in the planning worktree that is not committed (staged or not, left by a run whose
+  commit was blocked) is not a failed precondition, and you do not ask the user about it. Do your own
+  review, then replace that file with your own record and commit it, as "Record and commit" says. Never
+  use the uncommitted file as your record or as evidence: if the Write tool requires you to read the file
+  before it overwrites it, read it for that alone and ignore its content.
 
 ## Read
 Round 1: the work-item request, the work-item.json, the test-strategy task, the task test-strategy schema
@@ -121,7 +129,8 @@ sentence it traces to. The planner may decline a round whose required findings a
 to the request; the plan then goes to the integrator unchanged, so keep `required` for real defects.
 
 ## Record and commit
-Write `.docs/work-items/<ID>/strategy-review/round-<n>.json`:
+Write `.docs/work-items/<ID>/strategy-review/round-<n>.json`, overwriting an uncommitted file of that name
+(see Preconditions):
 
 ```json
 {
@@ -178,4 +187,6 @@ cites the repository and work item where the problem was observed, with the evid
 sdlc repository itself, the draft goes to the same place.
 
 ## Report
-The verdict, the findings, the checklist, your commit id, and anything you could not verify.
+The verdict, the findings, the checklist, your commit id, and anything you could not verify. If your
+commit is blocked, say that your record is in the worktree and not committed, give its path, and say why
+the commit was blocked, quoting the error.
