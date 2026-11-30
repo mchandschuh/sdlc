@@ -4,7 +4,7 @@ taskUid: WI-0163-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0163-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the planner dependency review rules
 objective: Independently review the WI-0163 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -51,7 +51,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -97,4 +97,96 @@ task:
         ref: .docs/work-items/WI-0163/steps/WI-0163-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip edb663af (WI-0163-planner-dependency-review, merge base 2b3cc92f; master a68573bd at the time of review). The reviewer read the work item, the three task records, and the whole `git diff master...HEAD` (6 files): step 2 of the planner's `3. Plan` section gains the review sentence and the stop rule, every existing sentence of step 2 is kept word for word, and tests/agent-definitions.test.ts gains three marked tests and one helper with no removed line. Reviewer runs at edb663af: yarn typecheck 0, yarn build 0, `yarn test --reporter=json` 0 (42 files, 818 tests, 817 passed, 0 failed, 1 opt-in skip), the opt-in live-data guard run separately 13 of 13 passed, work-item trace 0 (4 rows, 0 gaps), work-item validate valid, STATE validate 0, task validate 0 for all three tasks. A hand copy of the three test predicates rejects the merge-base planner text for the two new-rule cases and rejects every one of 15 targeted mutants. No high finding; two lesser findings, neither filed. `work-item merge-check` is not registered on this build. Decision: accepted."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Step 2 of `## 3. Plan` in .claude/agents/sdlc-planner.md now holds, directly after the comparison sentence, the separate sentence 'This comparison includes the request-only work items and the most recently added work items, and looks for the work items this item needs whether or not its request names them.' (WI-0163_REQ_001_AC_001), and, before 'Always write `dependsOn` ...', the rule that a needed work item with no work-item.json on the primary branch of its own repository cannot be declared, because `work-item validate` rejects a request-only or missing target: do not declare it in `dependsOn`, write and commit no plan, run `STATE flag --work-item <ID> --by sdlc-planner --reason \"<the dependency's ID and why this item needs it>\"`, report it, and stop (WI-0163_REQ_002_AC_001). The diff of the file shows only these insertions and the rewrap of the line holding 'Declare `dependsOn` only where ...'; every existing sentence keeps its wording (WI-0163_REQ_003_AC_001). The rule is workable as written: `STATE` is defined in the planner header, the planner guard does not block running the state script, `flag` records needsUser with `--by` and `--reason`, and the dispatch classifier puts any item with needsUser in stage needs-user, request-only items included (EVID-001). Master's step 2 is unchanged since the merge base, and the step 2 of `git merge-tree --write-tree master HEAD` is the branch's (EVID-005)."
+        evidenceRefs:
+          - WI-0163-20000000#result/implementation
+          - EVID-001
+          - EVID-005
+        findingRefs:
+          - "#finding/WI-0163-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "work-item trace reports 4 rows and 0 gaps: the three executable cases each have one testImplementations entry and exactly one `SDLC-TEST-CASE` marker in the tree (tests/agent-definitions.test.ts lines 611, 626, 640), directly above an `it(` whose title starts with the id and whose full name equals the recorded selector; all three passed in the reviewer's suite run. TC-SCOPE-AND-GATES (operational) has EXEC-002, reproduced by the reviewer: `git diff --name-only master...HEAD` lists .claude/agents/sdlc-planner.md, tests/agent-definitions.test.ts and four paths under .docs/work-items/WI-0163/, the test diff has 0 removed lines, and every gate exits 0 (EVID-002, EVID-003). The implementer's fail-without-change log shows the two new-rule tests failing on the unchanged definition; the reviewer confirmed it with a hand copy of the predicates on the merge-base planner text and with targeted mutants (EVID-004). The work-item.json and work-item-request.md changes are commit edb663af alone, the `work-item update-priority` commit that also landed on master as 6668c077; `git diff master HEAD` for both files is empty, so they are not an implementation change outside ownedPaths. No forbiddenFileWrites path changed."
+        evidenceRefs:
+          - WI-0163-20000000#result/implementation
+          - EVID-002
+          - EVID-003
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0163-30000000_FIND-002"
+    findings:
+      - id: WI-0163-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The stop rule's reason, that `work-item validate` rejects a `dependsOn` entry naming a request-only or missing work item, holds for the current repository and for an available registered repository, but a dependency on a repository that is not available is reported as `pending` and does not fail validation; the planner then cannot see whether the dependency has a work-item.json, and the rule does not say what to do. Not pursued: the requirement and its acceptance criterion concern a dependency with no work-item.json, which the planner can only establish where the repository is readable, and the existing global-form rule of step 2 still covers declaring a foreign dependency; the gap is a corner of a corner case with no observed occurrence."
+        requestedChange: "None in this work item."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/agents/sdlc-planner.md
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0163-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. TC-PLANNER-DEPENDENCY-RULES-KEPT repeats kept-rule assertions that WI-0153's test of step 2 also makes (strategy review advisory SR-1), so a later rewording of step 2 must update both tests. Not pursued: extracting a shared helper would change WI-0153's existing test, which WI-0163_REQ_003_AC_001 forbids, as the implementation result records; the duplication costs one extra edit and cannot hide a regression."
+        requestedChange: "None in this work item."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - tests/agent-definitions.test.ts
+        evidenceRefs:
+          - EVID-002
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0163-20000000#result/implementation
+        claim: "At edb663af the reviewer read the whole `git diff master...HEAD` (6 files), the work item, the three task records, the full step 2 of the planner definition, the `flag` command of .claude/scripts/sdlc-orchestrator-state.mjs, the needsUser classification of .claude/scripts/sdlc-dispatch-preview.mjs (applied before the request-only planning classification), the planner guard rules in .claude/hooks/sdlc-agent-guard.mjs, and the definitionSection and plannerDependencyStep helpers the tests use."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: command
+        ref: .docs/work-items/WI-0163/steps/WI-0163-20000000-implementation.yaml
+        claim: "Reviewer runs at edb663af through STATE gate-run (STATE gates: yarn typecheck, yarn build, yarn test), outputs under .claude/.scratch/WI-0163/: yarn typecheck exit 0 (reviewer-gate-typecheck.txt); yarn build exit 0 (reviewer-gate-build.txt); `yarn test --reporter=json` exit 0 (reviewer-suite-run-1.json, reviewer-gate-test.txt): 42 files, 818 tests, 817 passed, 0 failed, 1 skipped, the skip being the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA; `SDLC_TEST_WITHOUT_LIVE_DATA=1 npx vitest run tests/live-work-items-guard.test.ts --reporter=json` exit 0, 13 of 13 passed (reviewer-live-guard.json). The three WI-0163 tests passed. `git diff --name-only master...HEAD` (reviewer-diff-names.txt) lists .claude/agents/sdlc-planner.md, tests/agent-definitions.test.ts, the WI-0163 strategy and implementation records, work-item.json and work-item-request.md; `git diff master...HEAD -- tests/agent-definitions.test.ts` has 0 removed lines."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0163/steps/WI-0163-10000000-test-strategy.yaml
+        claim: "At edb663af: `sdlc work-item trace --work-item WI-0163 --json` (installed sdlc 0.12.0) exit 0, valid, 4 rows, 0 gaps, 0 unresolved references (reviewer-trace.json); `node ./bin/cli.js work-item validate --work-item WI-0163 --json` through STATE gate-run exit 0, valid (reviewer-validate.json); `STATE validate --work-item WI-0163` exit 0 (reviewer-state-validate.txt); `node ./bin/cli.js task validate` exit 0 for WI-0163-10000000, -20000000 and -30000000. `git grep` finds each WI-0163 marker once in the tree outside .docs. `work-item merge-check` is not registered on this build (`sdlc work-item --help`)."
+        tier: cli-audit
+        source: host
+      - id: EVID-004
+        kind: test
+        ref: .docs/work-items/WI-0163/steps/WI-0163-10000000-test-strategy.yaml
+        claim: "Fail-if-broken evidence, from a hand copy of the three tests' predicates and helpers (not a vitest run; .claude/.scratch/WI-0163/reviewer-mutation-check.mjs, output reviewer-mutation-check.txt): on the merge-base planner text (2b3cc92f) TC-PLANNER-REVIEWS-UNDECLARED and TC-PLANNER-FLAGS-UNPLANNED-DEPENDENCY are false and TC-PLANNER-DEPENDENCY-RULES-KEPT true, matching the implementer's vitest log (.claude/.scratch/WI-0163/implementer-fail-without-change.txt: 2 failed, 1 passed). Each of 15 mutants of the branch text is rejected by its case: dropping 'the most recently added work items', dropping 'whether or not its request names them', or folding the review sentence into the comparison sentence fails the review case; dropping 'do not declare it', 'write and commit no plan', '--by sdlc-planner', 'report it' or 'and stop', or a reason that does not name the dependency, fails the stop-rule case; changing any one of the six kept sentences fails the kept-rules case."
+        tier: unit
+        source: agent
+      - id: EVID-005
+        kind: repository-state
+        ref: .claude/agents/sdlc-planner.md
+        claim: "The merge base 2b3cc92f is 148 commits behind master a68573bd. Master changed .claude/agents/sdlc-planner.md (8c2f01e2, 9b96f530: steps 4 and 6 of `3. Plan`) and tests/agent-definitions.test.ts (a8ec2782 WI-0108, 313ef65b WI-0114) without touching step 2 or the WI-0163 tests; `git merge-tree --write-tree master HEAD` is clean and its step 2 is the branch's."
+        tier: inspection
+        source: repository
+    limitations:
+      - "The suite was not run on the merged tree of master a68573bd and this branch; merge-tree is clean and its step 2 was inspected, but integration is the integrator's step."
+      - "The trace ran with the installed sdlc 0.12.0, not with the worktree's ./bin/cli.js; validate and task validate ran with the worktree's build."
+      - "The mutation evidence is a hand copy of the test predicates run with node, not vitest runs on mutated definitions."
+      - "`work-item merge-check` is not registered on this build, so no merge-check result exists."
+      - "Text assertions prove what the planner definition says, not that a planner run follows it."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    executionReceipt:
+      executionId: WI-0163-30000000_EXEC-REVIEW-R1
+      status: succeeded
