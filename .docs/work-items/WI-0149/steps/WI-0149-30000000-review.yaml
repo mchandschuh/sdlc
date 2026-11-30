@@ -4,7 +4,7 @@ taskUid: WI-0149-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0149-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the per-repository orchestrator configuration layer
 objective: Independently review the WI-0149 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -52,7 +52,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -98,4 +98,264 @@ task:
         ref: .docs/work-items/WI-0149/steps/WI-0149-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: >-
+      Re-review, round 1, of branch tip c849abec (WI-0149-repository-orchestrator-config), after the integrator
+      rebased the branch onto master a981599d (old merge base c0194feb, old tip d2f43a4e). Master also changed
+      .claude/scripts/sdlc-orchestrator-lib.mjs and tests/claude-entry-dispatch.test.ts, through WI-0237 (urgent
+      caps): 7956b7c1 and ce0e06af. Decision: accepted, no high finding. `git range-diff` shows both WI-0149 commits
+      unchanged (`=`): the rebase resolved nothing by hand. The two work items make no competing demands. WI-0237
+      adds the `urgentCaps` key to DEFAULT_CONFIG and validateConfig. WI-0149 layers whole configuration files
+      with the unchanged mergeConfig and validateConfig, so a repository file can set urgentCaps role by role,
+      and an invalid urgentCaps value there fails the launch, naming the repository file. WI-0237's request asks
+      for exactly that ("WI-0149 ... should carry urgentCaps wherever it carries caps"). WI-0237 also forbids
+      writes to launch.mjs and .claude/sdlc-orchestrator.json, and WI-0149 writes neither the sdlc file nor any
+      urgentCaps option. Gates at c849abec pass: yarn typecheck, yarn build, and yarn test (952 tests: 951 passed,
+      1 skipped outside WI-0149). All eight WI-0149 tests, the thirteen WI-0237 tests and the three re-pinned
+      tests passed. Trace: 18 rows, 0 gaps. work-item validate and STATE validate are valid. The four lesser
+      findings of the first pass stand. One new lesser finding (FIND-005) is not pursued. No work item is filed.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: >-
+          Re-read in the code at c849abec, not only in the tests. REQ_001: resolveConfig merges DEFAULT_CONFIG, then
+          the layers configLayers(configFile, repositoryFile) gives, then the overrides, with the unchanged
+          mergeConfig (objects key by key, arrays and scalars replaced). The repository file's gates therefore
+          replace the sdlc file's gates, and --gate replaces both. REQ_002: each merged result is checked with
+          validateConfig, which now includes WI-0237's urgentCaps rules, so the repository file gets the sdlc
+          file's rules, the new key included. A problem is prefixed with the lowest layer from which on every
+          merged result has it. launch.mjs exits 1 with `launch: invalid configuration:` before --print-config and
+          --dry-run branch apart. REQ_003: --print-config prints { files, config }. REQ_004: the launch.mjs header
+          and the SKILL.md subsection `Orchestrator configuration` document the four layers, the merge rule and
+          the gates rule. REQ_005: recordSession records repositoryFile in session.json; reloadConfig layers the
+          recorded file and names the file that introduced the first problem in `invalid`. REQ_006: without a
+          repository file the layers are the old ones, and in the sdlc repository the file is read once
+          (realpath). Merged content, checked for both work items: WI-0237's DEFAULT_CONFIG.urgentCaps,
+          validateConfig rules and effectiveUrgentCaps sit beside WI-0149's resolveConfig and reloadConfig without
+          overlap. A repository file `{"urgentCaps":{"implementer":5}}` gives urgentCaps implementer 5 and the
+          other roles at 3. `{"urgentCaps":{"integrator":1}}` exits 1, naming the repository file and
+          `urgentCaps.integrator` (EVID-004). WI-0237's ce0e06af changes the expected value of WI-0099's
+          TC-LEGACY-SESSION-KEEPS-CONFIG; WI-0149 does not touch that test, and it passes. WI-0149's
+          TC-LEGACY-SESSION-NO-REPOSITORY-LAYER builds its stored configuration from the imported DEFAULT_CONFIG,
+          which now includes urgentCaps, so the recomputed legacy session still equals it and nothing is
+          rewritten, as the test asserts.
+        evidenceRefs:
+          - WI-0149-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0149-30000000_FIND-001"
+          - "#finding/WI-0149-30000000_FIND-004"
+          - "#finding/WI-0149-30000000_FIND-005"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: >-
+          `sdlc work-item trace --work-item WI-0149` exits 0 at c849abec: 18 rows, 0 gaps, 0 unresolved references.
+          Each of the eight executable cases has exactly one testImplementations entry and exactly one marker in
+          tests/claude-entry-dispatch.test.ts (lines 4573, 4598, 4608, 4629, 4643, 4667, 4690, 4711). Each
+          marker sits directly above an it() whose title begins with the id and equals the recorded selector. No
+          marker is orphaned, duplicated or undefined. TC-SCOPE-AND-GATES (operational) has verification entry
+          EXEC-003, reproduced by the reviewer through `STATE gate-run` at the rebased tip (EVID-002).
+          `git diff master...HEAD -- tests/claude-entry-dispatch.test.ts` adds one block after the WI-0099 reload
+          describe and removes no line, so no existing test or assertion changed, WI-0237's included.
+          WI-0237's own removed lines in that file (the TC-WEIGHTS rank call and the TC-LEGACY-SESSION-KEEPS-CONFIG
+          expectation) change none of the WI-0099 helpers the WI-0149 tests reuse (fixture, configFile,
+          recordSession, reclassify, printedConfig, configInvalid, configChangedEvents). `git diff --name-only
+          master...HEAD` lists the lib, launch.mjs, SKILL.md, the dispatch test, work-item.json and the three
+          WI-0149 task records. All are inside ownedPaths or the WI-0149 records, and none is under a
+          forbiddenFileWrites entry. The rebase left both WI-0149 commits byte-identical in content (range-diff
+          `=`). The recorded fail-without-change run (EXEC-001), the implementer's mutations M1 to M5 (EXEC-004)
+          and the first pass's mutations M6 and M7 therefore apply unchanged to the code under review.
+          The tests stay isolated: mkdtemp repositories with GIT_* removed, isolated Git configuration, a
+          temporary HOME and a failing stub `claude`.
+        evidenceRefs:
+          - WI-0149-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0149-30000000_FIND-002"
+          - "#finding/WI-0149-30000000_FIND-003"
+          - "#finding/WI-0149-30000000_FIND-004"
+          - "#finding/WI-0149-30000000_FIND-005"
+    findings:
+      - id: WI-0149-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: >-
+          Lesser. loadConfig(root) still falls back to loadFileConfig(), the sdlc file alone, when no
+          config.json exists. In a consumer repository where launch.mjs has never run, `STATE gates` and
+          `STATE config` therefore print the sdlc file's gates, not the repository file's. The fallback
+          predates WI-0149 and REQ_005 names only the recorded session, so this is outside the requirements.
+          Not pursued: every orchestrator agent runs under a launched session, whose config.json persists
+          after the session ends. The gap exists only before a repository's first launch. A fix would also
+          have to choose between a linked worktree's copy and the main checkout's copy of the file, the
+          problem TC-LEGACY-SESSION-NO-REPOSITORY-LAYER guards against. Too little value for a separate work
+          item.
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/scripts/sdlc-orchestrator-lib.mjs
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0149-30000000_FIND-002
+        severity: advisory
+        status: waived
+        message: >-
+          Lesser. Strategy-review advisory SR-2 was not adopted. TC-INVALID-REPOSITORY-FILE and
+          TC-SESSION-INVALID-REPOSITORY-FILE assert that the message names the repository file. They do not
+          assert that it leaves out the sdlc file's path, so a message naming every layer would pass. Not
+          pursued: the reviewer's mutation M6 (every problem attributed to the sdlc file) fails both tests, so
+          attribution is pinned. TC-SESSION-INVALID-REPOSITORY-FILE also requires `configuration file
+          <repository file> is not valid`, the invalid-file slot of the attention reason.
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - tests/claude-entry-dispatch.test.ts
+        evidenceRefs:
+          - EVID-003
+      - id: WI-0149-30000000_FIND-003
+        severity: advisory
+        status: waived
+        message: >-
+          Lesser. Strategy-review advisory SR-3 was not adopted. At launch level, TC-LAYERED-PRINT-CONFIG and
+          TC-GATES-REPLACE detect the repository file applied below the sdlc file only for keys the live
+          .claude/sdlc-orchestrator.json sets. It sets every key except urgentCaps today, and the implementer's M1
+          fails both. TC-WITHOUT-REPOSITORY-FILE also needs the test checkout to be a Git top-level. Not pursued:
+          TC-SESSION-LAYERED-RELOAD proves the order with a fixture sdlc file in the same resolveConfig that
+          launch.mjs calls, so trimming the live file cannot hide an ordering regression. Every test run
+          happens in a checkout.
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - tests/claude-entry-dispatch.test.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0149-30000000_FIND-004
+        severity: informational
+        status: waived
+        message: >-
+          Lesser, documentation and record nits. (a) The implementation intent's summary still says "seven
+          marked tests" (eight exist), and OBJ-005 does not list the added
+          TC-LEGACY-SESSION-NO-REPOSITORY-LAYER (COV-005 does). (b) The SKILL.md subsection `Orchestrator
+          configuration` sits in section 7 (Git hooks and delivery boundaries); the guide has no orchestrator
+          section of its own. (c) For a file that is not valid JSON, the config-invalid reason repeats the path
+          (`the orchestrator configuration file <path> is not valid, ...: <path> is not valid JSON`). Not
+          pursued: none affects behavior or traceability.
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - .docs/work-items/WI-0149/steps/WI-0149-20000000-implementation.yaml
+          - SKILL.md
+          - .claude/scripts/sdlc-orchestrator-lib.mjs
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0149-30000000_FIND-005
+        severity: informational
+        status: waived
+        message: >-
+          Lesser, found in the re-review. WI-0237's request asks that WI-0149 "carry urgentCaps wherever it carries
+          caps". The layer does so by construction: the generic mergeConfig and validateConfig carry it, and the
+          reviewer's spot-check confirms it (EVID-004). No committed test pins urgentCaps through the repository
+          file, though. The SKILL.md subsection lists "concurrency caps" among the settings, which covers urgent
+          caps, but does not name them. Not pursued: urgentCaps is neither a WI-0149 requirement nor a WI-0237
+          requirement. The key-by-key merge of an object setting through the repository file is pinned for `caps`
+          and `planner` by TC-LAYERED-PRINT-CONFIG, and validation is pinned by TC-INVALID-REPOSITORY-FILE. A
+          separate work item would add little.
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - tests/claude-entry-dispatch.test.ts
+          - SKILL.md
+        evidenceRefs:
+          - EVID-004
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0149-20000000#result/implementation
+        claim: >-
+          At c849abec (merge base a981599d; master tip 1c0d8c68 adds only the WI-0254 request), the reviewer read
+          `git diff master...HEAD` in full: the lib, launch.mjs, SKILL.md, the 240 added test lines and the
+          task records. `git log c0194feb..a981599d` over the four owned source paths names three commits.
+          7956b7c1 (WI-0237 feat) changes the lib and the dispatch test. ce0e06af (WI-0237 test, rebase
+          resolution) changes the dispatch test. d405eb58 (tooling) raises reviewRounds in
+          .claude/sdlc-orchestrator.json from 3 to 4, which the WI-0149 tests do not pin because they derive
+          expected values. The reviewer read both WI-0237 diffs, WI-0237's requirements REQ_001 to REQ_006 and
+          its non-goal `repository-configuration` (forbiddenFileWrites .claude/sdlc-orchestrator.json and
+          scripts/launch.mjs) in .docs/work-items/WI-0237/work-item.json. `git range-diff c0194feb..d2f43a4e
+          a981599d..HEAD` shows ac6d6e92 = 9dde79a2 and d2f43a4e = fb6feeb7, then the first pass's review commit
+          c849abec.
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: WI-0149-20000000#result/implementation
+        claim: >-
+          Gates at c849abec in the WI-0149 worktree, each through `STATE gate-run --work-item WI-0149 --agent
+          sdlc-reviewer`; `STATE gates --work-item WI-0149` prints yarn typecheck, yarn build and yarn test.
+          yarn typecheck exit 0; yarn build exit 0. `yarn test --reporter=json` exit 0 in its first run: 177
+          suites, 952 tests, 951 passed, 0 failed, 1 skipped. The skipped test is
+          WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, an it.runIf on master outside WI-0149. By title, all eight
+          WI-0149-10000000_TC-* tests passed, as did the thirteen WI-0237-10000000_TC-* tests,
+          WI-0233-10000000_TC-WEIGHTS and WI-0099-10000000_TC-LEGACY-SESSION-KEEPS-CONFIG. `node ./bin/cli.js
+          work-item validate --work-item WI-0149 --json`: valid, 0 findings, 0 pending references.
+          `STATE validate --work-item WI-0149` exit 0. Both were rerun after this record was written.
+          `sdlc work-item trace --work-item WI-0149` exit 0, 18 rows, 0 gaps. `sdlc work-item merge-check` is
+          not registered in this build: `node ./bin/cli.js work-item merge-check --work-item WI-0149` exits 2
+          with `Unknown arguments: work-item, workItem, merge-check`. Outputs:
+          .claude/.scratch/WI-0149/reviewer-rereview-yarn-typecheck.txt, reviewer-rereview-yarn-build.txt,
+          reviewer-rereview-yarn-test.json, reviewer-rereview-trace.txt, reviewer-rereview-validate.json,
+          reviewer-rereview-state-validate.txt and reviewer-rereview-merge-check.txt, deleted with the worktree.
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: WI-0149-20000000#result/implementation
+        claim: >-
+          First pass, at d2f43a4e, whose WI-0149 content the rebase left unchanged (EVID-001): mutation checks on a
+          copy at .claude/.scratch/WI-0149/reviewer-mutation-copy. The worktree's files were never edited. Each
+          run was `npx vitest run tests/claude-entry-dispatch.test.ts -t WI-0149`. Unmutated: 8 passed. M6, every
+          problem attributed to the sdlc file: TC-INVALID-REPOSITORY-FILE and TC-SESSION-INVALID-REPOSITORY-FILE
+          failed. M7, `files` listing a missing repository file: TC-WITHOUT-REPOSITORY-FILE failed. Outputs:
+          .claude/.scratch/WI-0149/reviewer-mutation-*.txt.
+        tier: integration
+        source: agent
+      - id: EVID-004
+        kind: test
+        ref: WI-0149-20000000#result/implementation
+        claim: >-
+          Re-review spot-check of the merged content at c849abec. Setup: a Git repository at
+          .claude/.scratch/WI-0149/reviewer-rereview-urgent-repo with a repository file, run through the
+          worktree's `scripts/launch.mjs --repository <it> --print-config`. `{"urgentCaps":{"implementer":5}}`
+          exits 0. `files` lists the sdlc file, then the repository file. urgentCaps is planner 3,
+          strategyReviewer 3, implementer 5, reviewer 3, scopeRequestReviewer 3. `{"urgentCaps":{"integrator":1}}`
+          exits 1 with `<repository file>: urgentCaps.integrator is not allowed: the integrator has no urgent cap`.
+          Output: .claude/.scratch/WI-0149/reviewer-rereview-urgent-caps-layer.txt.
+        tier: cli-audit
+        source: agent
+    limitations:
+      - The reviewer is an agent working in a separate pass, not an independent human review.
+      - >-
+        Neither the tests nor the reviewer ran a real launch, a dispatcher session or a live agent. Two claims
+        rest on reading launch.mjs and on the tests' --print-config runs against the checkout: that launch.mjs
+        passes the repository file to recordSession, and that the sdlc repository's own launch reads its file
+        once.
+      - >-
+        The re-review did not repeat the mutation runs. They carry over because the rebase left the WI-0149
+        commits' content unchanged (range-diff `=`), and the full suite passed on the rebased tip.
+      - >-
+        Master tip 1c0d8c68 is one commit ahead of the merge base a981599d. That commit adds only
+        .docs/work-items/WI-0254/work-item-request.md, which WI-0149 does not touch.
+    nonClaims:
+      - This review does not approve deployment, remote publication, or production readiness.
+    executionReceipt:
+      executionId: WI-0149-30000000_EXEC-REREVIEW-1
+      status: succeeded

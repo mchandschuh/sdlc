@@ -1355,6 +1355,41 @@ Release tags belong only on the primary branch, and remote push is conditional
 on the configured remotes and passing primary-branch release checks. Do not tag
 or publish from a context branch.
 
+### Orchestrator configuration
+
+`scripts/launch.mjs` (`.sdlc/scripts/launch.mjs` in a bound repository) starts
+the sdlc agent orchestrator for one repository. Its settings (concurrency caps,
+planner models, the advisor, round limits, the gates, the commit trailer) come
+from four layers, each merged over the one before: built-in defaults, then the
+sdlc file (`<sdlc>/.claude/sdlc-orchestrator.json`), then the repository file
+(`<repository>/.claude/sdlc-orchestrator.json`), then the command-line options
+of `launch.mjs`.
+
+- The repository file is the target repository's own
+  `.claude/sdlc-orchestrator.json`, committed at its root and read from the
+  working tree of the checkout `launch.mjs` is given. It is optional and may
+  set any subset of the keys the sdlc file accepts; for example, a repository
+  that uses npm sets its own gates there instead of repeating `--gate` at every
+  launch. In the sdlc repository the repository file is the sdlc file itself:
+  it is read once and is not a second layer.
+- Objects merge key by key, so a repository file that sets `caps.implementer`
+  keeps the other caps of the sdlc file. Arrays and single values replace the
+  lower layers' values: the repository file's gates replace the sdlc file's
+  gates, and `--gate` replaces both.
+- Both files are checked with the same rules. A file that is not valid JSON, an
+  unknown key, or a rejected value makes `launch.mjs` exit 1, also with
+  `--print-config` and `--dry-run`, with a message naming the file (or the
+  options) that introduced the problem and the key.
+- `launch.mjs --print-config` prints one JSON object: `files`, the absolute
+  paths of the configuration files read, in precedence order (a missing file
+  is not listed), and `config`, the effective configuration.
+- The effective configuration is recorded in
+  `<git-common-dir>/sdlc-orchestrator/config.json`, and both files and the
+  options in `session.json` next to it. An edit to either file applies at the
+  next dispatch classification of a running session, under the options; an
+  edit that makes a file invalid keeps the last valid configuration and is
+  reported as a `config-invalid` attention entry naming that file.
+
 ## 8. Validation and review
 
 Use the narrowest relevant checks, then the complete gates required by the work
