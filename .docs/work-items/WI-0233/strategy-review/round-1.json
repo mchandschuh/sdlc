@@ -1,0 +1,63 @@
+{
+  "workItemId": "WI-0233",
+  "round": 1,
+  "commit": "845bad8b1a6359e55848b3ea99d94da9880b0cc7",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 8,
+      "subject": "WI-0233-10000000_TC-REPORT-FIELDS, WI-0233-10000000_TC-CAPS-CLAIMS-STEWARD (WI-0233_REQ_008_AC_003)",
+      "problem": "Both cases require a due steward start entry from the in-repo script: TC-REPORT-FIELDS checks that the steward start entry has none of the six keys, and TC-CAPS-CLAIMS-STEWARD checks that it is the last start entry. The script adds that entry only when `!locks.steward`, and lockDirectory in .claude/scripts/sdlc-orchestrator-lib.mjs reads the steward lock from SDLC_ROOT (`const repository = name === 'steward' ? SDLC_ROOT : root`). SDLC_ROOT is the sdlc checkout the tests import the script from, not the fixture, so these assertions read the live repository's `.git/sdlc-steward.lock`. They fail whenever a steward holds that lock in a live orchestrator session, including during an implementer's gate run. The existing tests avoid this on purpose: see the comment at line 192 of tests/claude-entry-dispatch.test.ts, which filters the steward out of the WI-0091 comparisons, and withoutSteward. The plan's own WI-0233-10000000_INV-001 forbids reading this repository's orchestrator state.",
+      "fix": "Make the steward assertions through the WI-0147 helpers of tests/claude-entry-dispatch.test.ts: classify the fixture with the preview module of a disposableSdlc() checkout (sdlcPreview(sdlc)), and write the fixture's own `.git/sdlc-orchestrator/steward.json` baseline, as WI-0147-10000000_TC-CONSUMER-DISPATCH does. The steward lock is then that checkout's lock. Name these helpers in the two cases' targets and in FIX-DISPATCH-REPOSITORIES. Alternatively, move the steward assertion of both cases into one case built that way and remove it from the other."
+    },
+    {
+      "id": "SR-2",
+      "severity": "required",
+      "checklistItem": 6,
+      "subject": "WI-0233-10000000_TC-WAIT-BLOCKS-UNTIL-PLANNED",
+      "problem": "The pass criteria say that in the first two classifications 'the planner slot goes to A'. Before the second classification, A's work-item.json is committed on A's planning branch. classifyPlanning in .claude/scripts/sdlc-dispatch-preview.mjs then finds that branch ahead of the primary branch, with a planning-record commit and no strategy-review round, and returns stage `strategy-review` (round 1), not `plan`. So the second classification has no planner start entry, and a correct implementation fails the case as written. WI-0156-10000000_TC-DISPATCH-SCRIPT-REQUEST-BLOCKED, on the WI-0156 branch, asserts the planner slot in the first classification only.",
+      "fix": "Assert 'the planner slot goes to A' for the first classification only. For the second classification, assert that W is `blocked` with dependsOn [A], reason `waits for planning of A` and no start entry, and that A is in `strategy-review`; or drop the assertion about A there."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0233-10000000_TC-PLANNER-DEPENDS-DUTIES (WI-0233_REQ_001_AC_001)",
+      "problem": "The pass criteria check only that no sentence says the front-matter declaration is 'the only dependency a request states'. The criterion also requires step 2 to no longer state that every work item the front matter declares is included as declared. WI-0156 states both in one sentence, but a rewrite could keep 'Include every work item that the `dependsOn` of the request's front matter declares in the `dependsOn` of work-item.json' and still pass.",
+      "fix": "Add to the pass criteria: and no sentence of step 2 tells the planner to include every work item the request's front-matter `dependsOn` declares."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0233-10000000_TC-REPORT-FIELDS (WI-0233_REQ_009_AC_001)",
+      "problem": "The criterion fixes the key order of `startable` and `blocked` (urgent, high, medium, low, nit). A toEqual comparison of the maps does not check key order.",
+      "fix": "Also assert that Object.keys of `counts.byEffectivePriority.startable` and of `.blocked` equal ['urgent', 'high', 'medium', 'low', 'nit']."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0233-10000000_TC-SET-RULES (WI-0233_REQ_007_AC_001)",
+      "problem": "No case makes traversal order differ from the numeric id order that `unblocks` must use. In the diamond, a breadth-first walk from D reaches B and C before A, but the case does not say that A has the lowest id. An unsorted list could therefore pass.",
+      "fix": "In the diamond step, give A the lowest id of A, B and C, and keep the expected D unblocks [A, B, C]."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-3", "SR-4", "SR-5"],
+    "2": "pass",
+    "3": "pass",
+    "4": ["SR-2"],
+    "5": ["SR-1"],
+    "6": ["SR-2"],
+    "7": "pass",
+    "8": ["SR-1"],
+    "9": "pass"
+  },
+  "unverified": [
+    "The front-matter `dependsOn` parser, `work-item new --depends-on`, requestDependencies and the request-level `blocked` branch of the script exist only on the WI-0156-request-depends-on context branch. The planner's `STATE flag` rule and WI-0163-10000000_TC-PLANNER-FLAGS-UNPLANNED-DEPENDENCY exist only on WI-0163-planner-dependency-review. They were read there, not on master, and may change before those items land.",
+    "The re-pin list in WI-0233_REQ_010_AC_001 was checked for WI-0073-10000000_TC-DISPATCH-PRIORITY-BEFORE-STAGE and WI-0156-10000000_TC-NEW-DEPENDS-ON only. Whether other existing tests, such as the WI0091_EXPECTED start order or the WI-0188 queue tests, need re-pins under the new keys was not established by running them."
+  ]
+}
