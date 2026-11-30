@@ -99,6 +99,19 @@ function markdownSection(body: string, heading: string): string {
   return flat(lines.slice(start, end === -1 ? undefined : end).join('\n'));
 }
 
+/**
+ * The numbered steps and the `- ` bullets of the Gate of the integrator's stage `integrate`, each with its
+ * whitespace collapsed by flat(), so a rule can be read together with the condition it stands under.
+ */
+function gateItems(body: string): string[] {
+  const lines = body.split('\n');
+  const start = lines.findIndex((line) => line.startsWith('### Gate'));
+  if (start === -1) return [];
+  const end = lines.findIndex((line, index) => index > start && /^#{1,3} /u.test(line));
+  const gate = lines.slice(start + 1, end === -1 ? undefined : end).join('\n');
+  return gate.split(/\n(?=\s*(?:\d+\.|-) )/u).map((item) => flat(item).trim()).filter(Boolean);
+}
+
 interface GuardResult {
   readonly status: number;
   readonly stderr: string;
@@ -387,6 +400,69 @@ describe('sdlc agent definitions', () => {
     expect(rule, 'does not merge').toMatch(/do not merge/u);
     expect(rule, 'back to step 1 of the Gate').toMatch(/return to step 1 of the Gate/u);
     expect(rule, 'rebases and runs every gate').toMatch(/rebase onto the new primary tip, and run every gate again/u);
+  });
+
+  // SDLC-TEST-CASE: WI-0122-10000000_TC-CLEAN-REBASE-MERGES
+  it('WI-0122-10000000_TC-CLEAN-REBASE-MERGES has the integrator merge after a clean rebase and passing gates without a re-review, also with shared files', async () => {
+    const body = await integratorBody();
+    const items = gateItems(body);
+    const clean = items.find((item) => item.includes('rebase that finished without stopping on a conflict')) ?? '';
+    expect(clean, 'the clean-rebase rule').not.toBe('');
+    expect(clean, 'also with files in both lists').toMatch(/needs no re-review, also when there are shared files/u);
+    expect(clean, 'goes on to the gate step').toContain('go on to step 4');
+    expect(clean, 'and merges when every gate passes').toMatch(/when every gate passes, merge/u);
+    expect(clean, 'without a re-review request').toContain('Do not run `STATE rereview`');
+    const gates = items.find((item) => item.startsWith('4.')) ?? '';
+    expect(gates, 'step 4 is the gate step').toMatch(/`STATE gates(?: --work-item <ID>)?`/u);
+    expect(markdownSection(body, '### Gate'), 'shared files are the files in both lists').toMatch(/the files in both lists are the shared files/u);
+    for (const item of items.filter((entry) => entry.includes('`STATE rereview --work-item'))) {
+      expect(item, 'every re-review request is conditioned on a conflict').toContain('rebase that stopped on a conflict');
+    }
+    expect(flat(body), 'a shared file alone no longer requires a re-review').not.toContain('If any file is in both, the accepted review no longer covers the branch');
+  });
+
+  // SDLC-TEST-CASE: WI-0122-10000000_TC-MERGE-NAMES-SHARED-FILES
+  it('WI-0122-10000000_TC-MERGE-NAMES-SHARED-FILES has the integrator name the files both branches changed in the merge commit', async () => {
+    const merge = markdownSection(await integratorBody(), '### Merge');
+    expect(merge, 'Merge subsection').not.toBe('');
+    expect(merge, 'shared-files paragraph between the subject and the trailer').toMatch(
+      /the subject `Merge branch '<branch>'`, then, when the Gate found shared files \(the files in both lists of its step 3\), a `Shared files:` paragraph naming each of them, then\b/u,
+    );
+    // Order by position: the landed-records paragraph of WI-0128 may sit between this paragraph and the trailer.
+    const shared = merge.indexOf('a `Shared files:` paragraph naming each of them');
+    expect(merge.indexOf('then the trailer', shared), 'trailer after the shared-files paragraph').toBeGreaterThan(shared);
+  });
+
+  // SDLC-TEST-CASE: WI-0122-10000000_TC-CONFLICT-REREVIEW
+  it('WI-0122-10000000_TC-CONFLICT-REREVIEW has the integrator record a re-review and not merge after a rebase that stopped on a conflict, however resolved', async () => {
+    const body = await integratorBody();
+    const conflict = gateItems(body).find((item) => item.includes('rebase that stopped on a conflict') && item.includes('`STATE rereview --work-item')) ?? '';
+    expect(conflict, 'the conflicted-rebase rule').not.toBe('');
+    expect(conflict, 'needs a re-review however resolved').toMatch(/needs a re-review, however the conflict was resolved/u);
+    expect(conflict).toContain('`STATE rereview --work-item <ID> --tip "$(git rev-parse HEAD)" --by sdlc-integrator --file <f>');
+    expect(conflict, 'names the shared files and the resolved files').toMatch(/naming the shared files and every other file whose conflict you resolved/u);
+    expect(conflict).toContain('release the lock');
+    expect(conflict).toContain('report `re-review-required`');
+    expect(conflict).toContain('Do not merge.');
+    const kept = body.split(/\n\s*\n/u).map(flat).find((paragraph) => paragraph.includes('keep the branch and its worktree')) ?? '';
+    expect(kept, 'the branch is kept when a re-review is required').toContain('a re-review is required');
+  });
+
+  // SDLC-TEST-CASE: WI-0122-10000000_TC-GUIDE-RULE
+  it('WI-0122-10000000_TC-GUIDE-RULE states the conflict-only re-review rule in SKILL.md section 7 and the reviewer\'s Re-review section', async () => {
+    const guide = markdownSection(await readFile(join(repositoryRoot, 'SKILL.md'), 'utf8'), '## 7.');
+    expect(guide, 'section 7').not.toBe('');
+    expect(guide, 'clean rebase merges').toContain('A rebase that finished without stopping on a conflict, with every gate passing on the rebased tip, is merged without a re-review, also when the primary branch changed files that the work item changes');
+    expect(guide, 'merge commit names the files').toContain('the merge commit names those files');
+    expect(guide, 'conflicted rebase is re-reviewed').toContain('A rebase that stopped on a conflict requires a re-review of the rebased branch, however the conflict was resolved');
+    expect(guide, 'old rule').not.toContain('the review has to be repeated after the rebase');
+
+    const reReview = markdownSection(await agentBody('sdlc-reviewer.md'), '## Re-review');
+    expect(reReview, 'Re-review section').not.toBe('');
+    expect(reReview, 'conflict is the reason').toMatch(/rebased onto the primary branch and the rebase stopped on a conflict/u);
+    expect(reReview, 'old reason').not.toContain('had changed files this work item also changed');
+    expect(reReview, 'the trace gate and criteria run again').toContain('Then run the whole trace gate and the review criteria again on the rebased branch.');
+    expect(reReview, 'same round').toContain('This is the same round, not a new one.');
   });
 
   // SDLC-TEST-CASE: WI-0084-10000000_TC-IMPLEMENTER-PINNED-LIST

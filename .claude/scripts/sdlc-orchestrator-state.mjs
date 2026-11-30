@@ -52,8 +52,11 @@
 //            recorded, and replaces `by` and `reason`. Every option is checked before anything is written: a
 //            missing option, a value that is not a work-item identifier, or an --on naming <ID> itself exits 1.
 //   rereview --work-item <ID> --tip <sha> --by <agent> --file <path> [--file <path> ...]
-//            The integrator rebased a reviewed branch onto a primary branch that changed these files too.
-//            Sends the item back to review until a review commit exists on top of <sha>.
+//            Records a rebase of a reviewed branch onto the primary branch that stopped on a conflict,
+//            however it was resolved: the files are those both the primary branch and the work item changed
+//            and every file whose conflict was resolved. A rebase that finished without stopping on a
+//            conflict is merged without one. Sends the item back to review until a review commit exists on
+//            top of <sha>.
 //   clear    --work-item <ID> --key <planning|handoff|scope|rereview|needs-user|all>
 //            --key rereview keeps the tip of the request it removes as clearedReReview, never an open request:
 //            the dispatch classification reads it to hold integrations until the re-reviewed item lands.
@@ -709,7 +712,7 @@ const commands = {
     const tip = required(options, 'tip');
     if (!/^[0-9a-f]{7,64}$/u.test(tip)) throw new UsageError('--tip must be a commit id');
     const files = options.file ?? [];
-    if (files.length === 0) throw new UsageError('missing --file; name every file both the primary branch and the work item changed');
+    if (files.length === 0) throw new UsageError('missing --file; name the files of the rebase that stopped on a conflict: every file both the primary branch and the work item changed and every file whose conflict was resolved');
     const reReview = { tip, files, by: required(options, 'by'), at: new Date().toISOString() };
     updateItemState(root, id, (current) => ({ ...current, reReview }));
     logEvent(root, { type: 'rereview', workItemId: id, ...reReview });
