@@ -1,0 +1,170 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0215",
+  "status": "planned",
+  "title": "Make the sdlc build installable from any directory",
+  "type": "maintenance",
+  "priority": "medium",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "moderate",
+    "testing": "moderate"
+  },
+  "objective": "Make a checkout of sdlc in any directory, with no `nodejs-common` checkout beside it, install with `yarn install --frozen-lockfile`, build with `yarn build`, and run `bin/cli.js --version`, so that release gate R6 and the version store of .docs/release-methodology.md (WI-0159) can install sdlc outside the development checkout. The `\"nodejs-common\": \"file:../nodejs-common\"` dependency is replaced by moving the configuration-resolution code sdlc uses from it (`ConfigError` and `resolveConfigJson`, imported only by src/core/configuration.ts) into this repository, so package.json and yarn.lock declare no `file:` or other path-relative dependency. The configuration behavior of src/core/configuration.ts does not change: the same files are read, and the same values are accepted and refused, with the same messages. A test builds a copy of the repository in a temporary directory without a sibling `nodejs-common` and without network access, with the dependencies taken from this repository. No release command, tag, version change, installer change or hook change.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0215-build-anywhere",
+      "created": false,
+      "rationale": "Isolates the dependency removal, the moved configuration-resolution code and the new tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nStep 2 of the release path forward in .docs/release-methodology.md (WI-0159). A release of sdlc must\ninstall and build in a directory other than the development checkout: release gate R6 builds the release\ncommit in a temporary checkout, and the version store installs each release into\n`~/.sdlc/versions/<X.Y.Z>/`. Today package.json declares `\"nodejs-common\": \"file:../nodejs-common\"`\n(added by WI-0060, used only by src/core/configuration.ts for `ConfigError` and `resolveConfigJson`),\nso `yarn install`\nworks only in a checkout that has a `nodejs-common` checkout beside it.\n\n## Required behavior\n\nMust be complete before this work item starts: WI-0159.\n\n- A checkout of sdlc in any directory, with no `nodejs-common` beside it, runs\n  `yarn install --frozen-lockfile` and `yarn build`, and its `bin/cli.js --version` works.\n- package.json and yarn.lock declare no `file:` or other path-relative dependency. Replace the\n  `nodejs-common` dependency, for example by moving the code sdlc uses into this repository or by\n  depending on a published or Git-addressed version; the work item chooses and records why.\n- The configuration behavior src/core/configuration.ts has today does not change: the same files are\n  read, the same values are accepted and refused, with the same messages.\n- A test proves the build in a temporary directory without a sibling `nodejs-common`, without network\n  access (for example with the dependency resolved from this repository).\n\n## Scope limits\n\n- No release command, tag, version change, installer change or hook change; those are later steps.\n- Push nothing and create no tag.\n",
+    "sha256": "d039b1cd974129757b447fca1bf3a671ed05220d47052f8f7250500af16e3f63"
+  },
+  "dependsOn": [
+    "WI-0159"
+  ],
+  "scope": [
+    {
+      "name": "move-configuration-resolution",
+      "description": "Move the code src/core/configuration.ts imports from the `nodejs-common` package, `ConfigError` and `resolveConfigJson` with the helpers they call (root resolution for the application `.config`, `~/.<appSlug>` and environment-variable roots, the safe configuration-file lookup, JSON layer reading and the layer merge), into this repository, in a new module src/core/configuration-files.ts or in src/core/configuration.ts, with every check, its order, error code and message unchanged; import it from there in src/core/configuration.ts; and delete src/types/nodejs-common.d.ts, which only declares the package module.",
+      "reason": "Request, \"Required behavior\", bullet 2: \"Replace the `nodejs-common` dependency, for example by moving the code sdlc uses into this repository or by depending on a published or Git-addressed version; the work item chooses and records why.\" Moving the code is chosen because nodejs-common has no published version (its package.json is `private` and its README says it is not published), its `dist/` is not committed (its .gitignore lists `dist/`, so a Git-addressed dependency has no built entry point to import), its origin is an SSH remote, and sdlc uses only its configuration resolution (about 200 lines of src/config); a moved copy needs no network to install, which bullet 4 asks of the test, and keeps the behavior bullet 3 protects."
+    },
+    {
+      "name": "remove-path-dependency",
+      "description": "Remove the `nodejs-common` dependency from package.json and its entry from yarn.lock, so neither declares a `file:` or other path-relative dependency.",
+      "reason": "Request, \"Required behavior\", bullet 2: \"package.json and yarn.lock declare no `file:` or other path-relative dependency.\""
+    },
+    {
+      "name": "tests",
+      "description": "Marked tests: in tests/repository-option.test.ts (the file of WI-0138, the last work item that changed src/core/configuration.ts) the configuration files read, their layering and the refusal messages of `resolveSdlcConfig`; in a new tests/build-anywhere.test.ts the dependency declarations and a build of a copy of the repository in a temporary directory without a sibling `nodejs-common`, without network access, with this repository's installed packages.",
+      "reason": "Request, \"Required behavior\", bullets 3 and 4: \"The configuration behavior src/core/configuration.ts has today does not change\" and \"A test proves the build in a temporary directory without a sibling `nodejs-common`, without network access\"."
+    },
+    {
+      "name": "install-record",
+      "description": "Record, in the implementation result, a `yarn install --frozen-lockfile`, `yarn build` and `node bin/cli.js --version` run in a fresh checkout of the context branch tip in a new directory with no `nodejs-common` beside it.",
+      "reason": "Request, \"Required behavior\", bullet 1: \"A checkout of sdlc in any directory, with no `nodejs-common` beside it, runs `yarn install --frozen-lockfile` and `yarn build`, and its `bin/cli.js --version` works.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "release-installer-hooks",
+      "description": "Add no release command, create no tag, do not change the `version` of package.json, and do not change scripts/install.mjs, the Git hooks or the repository entry script.",
+      "reason": "Request, \"Scope limits\": \"No release command, tag, version change, installer change or hook change; those are later steps.\"",
+      "forbiddenFileWrites": [
+        "scripts/install.mjs",
+        "scripts/git_hooks.mjs",
+        "scripts/repository-entry.mjs",
+        ".claude/hooks/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "unused-shared-code",
+      "description": "Do not move code sdlc does not use from `nodejs-common`: its CLI, command-discovery and install code, and the configuration functions src/core/configuration.ts does not import (`resolveConfigFile`, `inspectConfig`); do not change the sdlc-level checks of src/core/configuration.ts (`assertConfig` and its helpers).",
+      "reason": "Request, \"Required behavior\", bullet 2 names \"the code sdlc uses\", and bullet 3: \"The configuration behavior src/core/configuration.ts has today does not change\".",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Push nothing, create no tag, and do not modify the `nodejs-common` checkout, remote repositories or provider state.",
+      "reason": "Request, \"Scope limits\": \"Push nothing and create no tag.\"",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0215_REQ_001",
+        "name": "install-and-build-anywhere",
+        "description": "A checkout of sdlc in any directory, with no `nodejs-common` beside it, must run `yarn install --frozen-lockfile` and `yarn build`, and its `bin/cli.js --version` must work.",
+        "reason": "Request, \"Required behavior\", bullet 1: \"A checkout of sdlc in any directory, with no `nodejs-common` beside it, runs `yarn install --frozen-lockfile` and `yarn build`, and its `bin/cli.js --version` works.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0215_REQ_001_AC_001",
+            "description": "A fresh checkout of the context branch tip in a new directory whose parent directory holds no `nodejs-common`, and from which the `nodejs-common` package does not resolve, runs `yarn install --frozen-lockfile` and then `yarn build`, both exiting 0, and then `node bin/cli.js --version` there exits 0 and prints the `version` of its package.json."
+          }
+        ]
+      },
+      {
+        "id": "WI-0215_REQ_002",
+        "name": "no-path-relative-dependency",
+        "description": "package.json and yarn.lock must declare no `file:` or other path-relative dependency: the `nodejs-common` dependency is replaced by moving the configuration-resolution code sdlc uses from it into this repository.",
+        "reason": "Request, \"Required behavior\", bullet 2: \"package.json and yarn.lock declare no `file:` or other path-relative dependency. Replace the `nodejs-common` dependency, for example by moving the code sdlc uses into this repository or by depending on a published or Git-addressed version; the work item chooses and records why.\" The choice and its reason are recorded in scope `move-configuration-resolution`.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0215_REQ_002_AC_001",
+            "description": "package.json declares no `nodejs-common` dependency and no entry in `dependencies`, `devDependencies`, `optionalDependencies` or `peerDependencies` whose specifier is a `file:` or `link:` specifier or a relative or absolute file-system path; yarn.lock has no entry for `nodejs-common` and no entry whose pattern uses such a specifier."
+          },
+          {
+            "id": "WI-0215_REQ_002_AC_002",
+            "description": "No file under src/ imports the `nodejs-common` package, src/types/nodejs-common.d.ts no longer exists, and the configuration-resolution code src/core/configuration.ts calls is defined under src/."
+          }
+        ]
+      },
+      {
+        "id": "WI-0215_REQ_003",
+        "name": "configuration-unchanged",
+        "description": "The configuration behavior src/core/configuration.ts has today must not change: the same files are read, and the same values are accepted and refused, with the same messages.",
+        "reason": "Request, \"Required behavior\", bullet 3: \"The configuration behavior src/core/configuration.ts has today does not change: the same files are read, the same values are accepted and refused, with the same messages.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0215_REQ_003_AC_001",
+            "description": "`resolveSdlcConfig` reads `config.json` from the application `.config` directory, from `<home>/.sdlc` and from the `SDLC_CONFIG` directory, layers them in that order with later values overriding earlier ones and nested objects merged, reports the last layer found as `source` and `sourcePath`, and returns no configuration when none of these files exists, as it did before the change."
+          },
+          {
+            "id": "WI-0215_REQ_003_AC_002",
+            "description": "`resolveSdlcConfig` refuses every configuration input it refused before the change with the same message, among them an invalid `SDLC_CONFIG` or home configuration root, a configuration file that is not a regular file or is a symbolic link, a file that is not valid JSON or whose JSON root is not an object, and an unsupported property."
+          }
+        ]
+      },
+      {
+        "id": "WI-0215_REQ_004",
+        "name": "build-test-without-sibling",
+        "description": "A test must prove the build in a temporary directory without a sibling `nodejs-common`, without network access, with the dependencies resolved from this repository.",
+        "reason": "Request, \"Required behavior\", bullet 4: \"A test proves the build in a temporary directory without a sibling `nodejs-common`, without network access (for example with the dependency resolved from this repository).\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0215_REQ_004_AC_001",
+            "description": "An automated test copies this repository's build inputs into a new temporary directory whose parent holds no `nodejs-common`, gives the copy this repository's installed packages without the `nodejs-common` package so that it does not resolve from the copy, and, without network access and with HOME set to a temporary directory, runs the copy's `yarn build` (exit 0) and `node bin/cli.js --version` (exit 0, printing the copy's package.json `version`), and loads the copy's built configuration module, which resolves a configuration from a temporary `SDLC_CONFIG` directory."
+          }
+        ]
+      },
+      {
+        "id": "WI-0215_REQ_005",
+        "name": "otherwise-unchanged",
+        "description": "Existing behavior must otherwise stay unchanged: no release command, tag, version change, installer change or hook change, only the planned paths change, and the gates still pass.",
+        "reason": "Request, \"Scope limits\": \"No release command, tag, version change, installer change or hook change; those are later steps.\" and \"Push nothing and create no tag.\" This is also the one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0215_REQ_005_AC_001",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only files among package.json, yarn.lock, src/core/configuration.ts, src/core/configuration-files.ts, src/types/nodejs-common.d.ts (deleted), tests/repository-option.test.ts, tests/build-anywhere.test.ts and paths under .docs/work-items/WI-0215/; the `version` of package.json is unchanged; no tag is created; and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0215 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0215/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "The configuration-resolution code moves into the repository and a dependency is removed; no command, option, output, schema, hook or configuration behavior changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
