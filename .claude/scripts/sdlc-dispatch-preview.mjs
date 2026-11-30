@@ -1485,7 +1485,13 @@ function classify(root, options) {
     priorityRanks.set(workItemId, priorityRank(record?.priority));
     let push = (item) => {
       const result = { workItemId, ...item };
-      if (state.needsUser) {
+      // A work item the user holds for manual handling (state script `hold`, WI-0178) is never started, whatever
+      // stage it would otherwise be in; the hold comes first, so the user is not asked about it.
+      if (state.hold) {
+        const reason = typeof state.hold.reason === 'string' && state.hold.reason.length > 0 ? `: ${state.hold.reason}` : '';
+        Object.assign(result, { stage: 'blocked', reason: `held for manual handling${reason}` });
+        if (claim && !claim.stale) result.claimedBy = claim.agent;
+      } else if (state.needsUser) {
         Object.assign(result, { stage: 'needs-user', reason: `flagged by ${state.needsUser.by ?? 'an agent'}: ${state.needsUser.reason ?? 'no reason recorded'}` });
       } else if (claim?.stale) {
         Object.assign(result, { stage: 'needs-user', reason: `stale claim: ${claim.agent} (${claim.stage}) was started ${claim.at} by an entry session that is gone` });
