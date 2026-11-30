@@ -402,13 +402,14 @@ describe('sdlc agent definitions', () => {
       const statements: Array<[string, RegExp | string]> = [
         ['the sdlc tooling', /\ba bug, defect, or missing feature in the sdlc tooling\b/iu],
         ...SDLC_TOOLING.map((part): [string, string] => [`names ${part}`, part]),
-        ['filed in the sdlc repository', 'is filed in the sdlc repository, where the sdlc agents implement it'],
+        ['queued for the sdlc repository', 'is queued as a request draft for the sdlc repository, where the sdlc agents implement it'],
+        ['no filing', 'You never file requests yourself'],
         ['the resolution', SDLC_REPO_ASSIGNMENT],
         ['the duplicate check', '(cd "$SDLC_REPO" && sdlc work-item list'],
-        ['the filing', '(cd "$SDLC_REPO" && sdlc work-item new'],
-        ['absolute request path', /\bpassing the request file by absolute path\b/u],
+        ['the draft', 'write the draft with the Write tool as a new file `"$SDLC_REPO/.claude/.scratch/sdlc-work-item-new/requires-approval/<key>.md"`'],
+        ['absolute draft path', /\bgiving its absolute path\b/u],
         ['one Bash call', /\bin one Bash call\b/u],
-        ['the sdlc repository itself', /\bin the sdlc repository itself, the same commands file there\b/u],
+        ['the sdlc repository itself', /\bWhen you work in the sdlc repository itself, the draft goes to the same place\b/u],
       ];
       for (const [name, statement] of statements) {
         const found = typeof statement === 'string' ? rule.includes(statement) : statement.test(rule);
@@ -445,10 +446,10 @@ describe('sdlc agent definitions', () => {
   // SDLC-TEST-CASE: WI-0141-10000000_TC-TARGET-REPOSITORY-FILING
   it('WI-0141-10000000_TC-TARGET-REPOSITORY-FILING keeps the reviewer filing a lesser finding in the repository it reviews', async () => {
     const findings = markdownSection(await agentBody('sdlc-reviewer.md'), '## Findings and priority');
-    expect(findings, 'files a worthwhile lesser finding here, bare, after a duplicate check, with an Observed need').toContain(flat(
-      'If it is worthwhile, file it in this repository with `sdlc work-item new --title <title> --request <file>` after checking for duplicates, with an "Observed need" section that cites this work item and the evidence.',
+    expect(findings, 'queues a worthwhile lesser finding here, as a draft, after a duplicate check, with an Observed need').toContain(flat(
+      'If it is worthwhile, write it as a draft in `requires-approval/` of the main checkout of the repository you review (`<main checkout>/.claude/.scratch/sdlc-work-item-new/requires-approval/<key>.md`, where the main checkout is the first worktree `git worktree list` prints), with the Write tool, after checking for duplicates, in the draft format "sdlc defects and missing features" gives, with an "Observed need" section that cites this work item and the evidence.',
     ));
-    expect(findings, 'no cd form in the lesser-finding filing').not.toContain('(cd "$SDLC_REPO" && sdlc work-item new');
+    expect(findings, 'not in the sdlc repository').not.toContain('$SDLC_REPO');
   });
 
   // SDLC-TEST-CASE: WI-0141-10000000_TC-READ-ONLY-ROLES-REPORT
@@ -483,31 +484,89 @@ describe('sdlc agent definitions', () => {
     const dispatcher = (await loadAgents()).find((agent) => agent.file === 'sdlc-claude-entry.md');
     expect(dispatcher && guardRole(dispatcher), 'dispatcher guard role').toBe('dispatcher');
     const body = flat(dispatcher?.body ?? '');
-    expect(body, 'relay rule').toMatch(
-      /\bGive the user, in full, every request text for the sdlc repository that you have yourself or that the report of an agent you started contains\b/u,
-    );
-    // The one-line outcome and the short report would otherwise contradict the relay.
-    expect(markdownSection(dispatcher?.body ?? '', '## Dispatch cycle'), 'one-line outcome keeps request texts').toMatch(/in one line, and give the user every request text for the sdlc repository in its report in full\b/u);
-    expect(markdownSection(dispatcher?.body ?? '', '## Report'), 'short report keeps request texts').toMatch(/\bRequest texts for the sdlc repository are given in full\b/u);
+    // WI-0232: the dispatcher writes its own requests as drafts, and relays no request text.
+    expect(body, 'no relay rule').not.toMatch(/\brequest texts?\b/iu);
+    expect(dispatcher && sdlcFilingSection(dispatcher), 'its own requests are drafts').toContain('"$SDLC_REPO/.claude/.scratch/sdlc-work-item-new/requires-approval/<key>.md"');
+    expect(markdownSection(dispatcher?.body ?? '', '## Dispatch cycle'), 'one-line outcome').toContain('c. Report its outcome in one line; then run a cycle.');
   });
 
   // SDLC-TEST-CASE: WI-0141-10000000_TC-NO-BARE-SDLC-FILING
   it('WI-0141-10000000_TC-NO-BARE-SDLC-FILING has no definition instruct filing an sdlc defect with a bare sdlc work-item new', async () => {
-    // The only bare occurrences allowed: the reviewer files a lesser finding in the repository it reviews,
-    // and the integrator describes `sdlc work-item new` as a change to the primary branch it does not make.
-    const allowed: Record<string, string> = {
-      'sdlc-reviewer.md': 'file it in this repository with `sdlc work-item new --title <title> --request <file>` after checking for duplicates',
-      'sdlc-integrator.md': 'agent that changes the primary branch, apart from `sdlc work-item new`',
-    };
+    // WI-0232: no definition names `sdlc work-item new`, in any form; only the request filer files requests.
     const offenders: string[] = [];
     for (const agent of await loadAgents()) {
-      const exception = allowed[agent.file];
-      const body = exception === undefined ? flat(agent.body) : flat(agent.body).replace(exception, '');
-      for (const match of body.matchAll(/sdlc work-item new/gu)) {
-        if (!body.slice(0, match.index).endsWith('(cd "$SDLC_REPO" && ')) offenders.push(`${agent.file}: ${body.slice(Math.max(0, match.index - 60), match.index + 20)}`);
-      }
+      const body = flat(agent.body);
+      for (const match of body.matchAll(/sdlc work-item new/gu)) offenders.push(`${agent.file}: ${body.slice(Math.max(0, match.index - 60), match.index + 20)}`);
     }
     expect(offenders).toEqual([]);
+  });
+
+  // SDLC-TEST-CASE: WI-0232-10000000_TC-DEFINITIONS-WRITE-DRAFTS
+  it('WI-0232-10000000_TC-DEFINITIONS-WRITE-DRAFTS has every agent definition with the Write tool queue requests as drafts, and none file with sdlc work-item new', async () => {
+    const agents = await loadAgents();
+    const writers = agents.filter((agent) => /(?:^|,)\s*Write\s*(?:,|$)/u.test(String(agent.frontmatter.tools)));
+    expect(writers.map((agent) => agent.file).sort(), 'definitions with the Write tool').toEqual([
+      'sdlc-claude-entry.md', 'sdlc-implementer.md', 'sdlc-integrator.md', 'sdlc-planner.md', 'sdlc-reviewer.md',
+      'sdlc-scope-request-reviewer.md', 'sdlc-steward.md', 'sdlc-strategy-reviewer.md',
+    ]);
+    const problems: string[] = [];
+    for (const agent of writers) {
+      const rule = sdlcFilingSection(agent);
+      if (rule === '') {
+        problems.push(`${agent.file}: no sdlc request section with the SDLC_REPO assignment`);
+        continue;
+      }
+      const statements = [
+        '"$SDLC_REPO/.claude/.scratch/sdlc-work-item-new/requires-approval/<key>.md"',
+        '`title`', '`priority`', '`requestedBy`', '`key`',
+        '"Observed need"', '"Required behavior"', '"Scope limits"',
+        'cites the repository and work item where the problem was observed',
+      ];
+      for (const statement of statements) if (!rule.includes(statement)) problems.push(`${agent.file}: ${statement}`);
+    }
+    for (const agent of agents) if (flat(agent.body).includes('sdlc work-item new')) problems.push(`${agent.file}: names sdlc work-item new`);
+    expect(problems).toEqual([]);
+
+    const findings = markdownSection(await agentBody('sdlc-reviewer.md'), '## Findings and priority');
+    expect(findings, 'a lesser finding is a draft of the reviewed repository').toMatch(/\bwrite it as a draft in `requires-approval\/` of the main checkout of the repository you review\b/u);
+    expect(findings, 'not in the sdlc repository').not.toContain('$SDLC_REPO');
+    expect(flat(await agentBody('sdlc-claude-entry.md')), 'the dispatcher relays no request text').not.toMatch(/request texts?\b/iu);
+    const integrator = await integratorBody();
+    expect(flat(integrator.slice(0, integrator.indexOf('\n## '))), 'the integrator\'s opening names the request filer').toMatch(/apart from the request filer \(`sdlc-request-filer\.mjs`\)/u);
+    const advisor = agents.find((agent) => agent.file === 'sdlc-advisor.md');
+    expect(advisor, 'advisor definition').toBeDefined();
+    expect(writers, 'the advisor has no Write tool').not.toContain(advisor);
+    expect(flat(advisor?.body ?? ''), 'the advisor reports the request text').toContain('put the complete request text (title, priority, and body) in your report');
+  });
+
+  // SDLC-TEST-CASE: WI-0232-10000000_TC-DISPATCHER-APPROVAL-LOOP
+  it('WI-0232-10000000_TC-DISPATCHER-APPROVAL-LOOP has the dispatcher start the filer, report the draft count, show drafts on request, ask about each draft, act only on the answer, and not count a lock wait as a failed precondition', async () => {
+    const body = await agentBody('sdlc-claude-entry.md');
+    const start = markdownSection(body, '## Start');
+    expect(start, 'the dispatch watcher Monitor').toContain('Start a Monitor on `node SCRIPTS/sdlc-dispatch-watch.mjs`');
+    expect(start, 'the filer Monitor').toContain('Start a second Monitor on `node SCRIPTS/sdlc-request-filer.mjs`');
+    const report = markdownSection(body, '## Report');
+    expect(report, 'the draft count after every cycle').toMatch(/After each cycle:[^.]*`counts\.requires-approval`/u);
+    const ask = markdownSection(body, '## Ask the user');
+    expect(ask, 'asks about each draft').toContain('every draft in `requests`: ask with AskUserQuestion whether to approve or reject it');
+    expect(ask, 'shows the full text on request').toContain('When the user asks to see a draft, show its full text: the file at its `path`.');
+    expect(ask, 'approve on the answer').toContain('a draft the user approved: `request approve <key>`');
+    expect(ask, 'reject on the answer').toContain('a draft the user rejected: `request reject <key> --reason <the user\'s reason>`');
+    expect(ask, 'only on the answer').toContain('Run `request approve` and `request reject` only to carry out the user\'s answer');
+    const cycle = markdownSection(body, '## Dispatch cycle');
+    expect(cycle, 'a lock wait is not a failed precondition').toContain('An integrator that reports that it is waiting for the main-checkout lock has not stopped on a failed precondition');
+  });
+
+  // SDLC-TEST-CASE: WI-0232-10000000_TC-INTEGRATOR-LOCK-WAIT
+  it('WI-0232-10000000_TC-INTEGRATOR-LOCK-WAIT has the integrator report a main-checkout lock still held after its waits as waiting, not as a failed precondition', async () => {
+    const preconditions = definitionSection(await integratorBody(), 'Common preconditions (stop and report if one fails)');
+    const bullets = sectionBullets(preconditions);
+    expect(bullets[0], 'the first precondition keeps its text').toBe(flat(
+      'The main checkout is on the primary branch with no staged changes and no modified tracked files. Untracked files that belong to other agents are allowed and must never be touched. `git merge` refuses safely if it would overwrite an untracked file; if it does, stop and report. Never switch the main checkout\'s branch.',
+    ));
+    const lock = bullets.find((bullet) => bullet.startsWith('The main-checkout lock is free')) ?? '';
+    expect(lock, 'waits as before').toContain('wait 20 seconds and look again, up to 10 times.');
+    expect(lock, 'a lock still held is not a failed precondition').toContain('A main-checkout lock still held after these waits is not a failed precondition: release the integrator lock (`STATE unlock --name integrator`), report that you are waiting for the main-checkout lock, and flag nothing.');
   });
 
   // SDLC-TEST-CASE: WI-0170-10000000_TC-STEWARD-HOME-DEFINITION
@@ -710,9 +769,12 @@ function plannerDependencyStep(body: string): string {
   return definitionSection(body, '3. Plan').split(/\n(?=\d+\. )/u).find((step) => step.startsWith('2. Dependencies.'))?.trim() ?? '';
 }
 
-/** The guard roles whose definitions may run `sdlc work-item new`, and those the guard keeps read-only. */
-const FILING_ROLES = new Set(['planner', 'implementer', 'reviewer', 'integrator', 'steward']);
-const READ_ONLY_ROLES = new Set(['read-only', 'dispatcher', 'strategy-reviewer', 'scope-request-reviewer']);
+/**
+ * The guard roles whose definitions queue sdlc requests as drafts (WI-0232: every definition with the Write
+ * tool), and those that put the complete request text in their report instead (the advisor, which has no Write tool).
+ */
+const FILING_ROLES = new Set(['planner', 'implementer', 'reviewer', 'integrator', 'steward', 'dispatcher', 'strategy-reviewer', 'scope-request-reviewer']);
+const READ_ONLY_ROLES = new Set(['read-only']);
 /** What the definitions name as the sdlc tooling. */
 const SDLC_TOOLING = ['the sdlc CLI', 'hooks', 'gate handling', 'orchestrator scripts', 'agent definitions', 'schemas', 'SKILL.md'];
 /** The sdlc root, resolved through the ~/.claude/agents symlink before `..` is applied. */
@@ -739,7 +801,7 @@ function sectionWith(agent: AgentDefinition, statement: string): string {
   return sections[0] ?? '';
 }
 
-/** A filing role's sdlc filing rule: the section with its SDLC_REPO assignment. */
+/** A filing role's sdlc request rule: the section with its SDLC_REPO assignment. */
 function sdlcFilingSection(agent: AgentDefinition): string {
   return sectionWith(agent, 'SDLC_REPO="');
 }
@@ -846,7 +908,64 @@ describe('sdlc agent guard', () => {
     }
     const expected: string[] = [];
     for (const directory of ['"$SDLC_REPO"', main, repositoryRoot]) {
-      for (const role of [...READ_ONLY_ROLES, ...FILING_ROLES]) expected.push(`${role} in ${directory}: new ${READ_ONLY_ROLES.has(role) ? 2 : 0}, list 0`);
+      // WI-0232: no role files a request itself; every role may still list work items.
+      for (const role of [...READ_ONLY_ROLES, ...FILING_ROLES]) expected.push(`${role} in ${directory}: new 2, list 0`);
+    }
+    expect(decisions).toEqual(expected);
+  });
+
+  // SDLC-TEST-CASE: WI-0232-10000000_TC-GUARD-DRAFT-WRITES
+  it('WI-0232-10000000_TC-GUARD-DRAFT-WRITES lets every guard role write a new draft into requires-approval/ of a main checkout, and nothing else new', async () => {
+    const guardModulePath = guardPath;
+    const { ROLES } = await import(guardModulePath) as { ROLES: readonly string[] };
+    const { main, worktree } = await fixtureRepository();
+    const drafts = (root: string, ...path: string[]) => join(root, '.claude', '.scratch', 'sdlc-work-item-new', ...path);
+    const decisions: string[] = [];
+    const expected: string[] = [];
+    for (const role of ROLES) {
+      const decide = async (label: string, tool: string, path: string, cwd: string, allowed: boolean) => {
+        decisions.push(`${role} ${label}: ${(await runGuard(role, { tool_name: tool, tool_input: { file_path: path, content: 'x' }, cwd })).status}`);
+        expected.push(`${role} ${label}: ${allowed ? 0 : 2}`);
+      };
+      await decide('draft from the main checkout', 'Write', drafts(main, 'requires-approval', 'k-1.md'), main, true);
+      await decide('draft from a linked worktree', 'Write', drafts(main, 'requires-approval', 'k-1.md'), worktree, true);
+      for (const state of ['accepted', 'rejected', 'failed']) await decide(`${state}/`, 'Write', drafts(main, state, 'k-1.md'), main, false);
+      await decide('subdirectory of requires-approval/', 'Write', drafts(main, 'requires-approval', 'sub', 'k-1.md'), main, false);
+      await decide('not a .md file', 'Write', drafts(main, 'requires-approval', 'k-1.txt'), main, false);
+      await decide('requires-approval/ of a linked worktree', 'Write', drafts(worktree, 'requires-approval', 'k-1.md'), worktree, false);
+      await decide('elsewhere in the main checkout', 'Write', join(main, 'README.md'), main, false);
+      await decide('Edit of a draft', 'Edit', drafts(main, 'requires-approval', 'k-1.md'), main, false);
+    }
+    expect(decisions).toEqual(expected);
+  });
+
+  // SDLC-TEST-CASE: WI-0232-10000000_TC-GUARD-REQUEST-COMMANDS
+  it('WI-0232-10000000_TC-GUARD-REQUEST-COMMANDS blocks sdlc work-item new for every guard role and lets only the dispatcher approve or reject a draft', async () => {
+    const guardModulePath = guardPath;
+    const { ROLES } = await import(guardModulePath) as { ROLES: readonly string[] };
+    const { main } = await fixtureRepository();
+    const state = 'node "$(cd "$HOME/.claude/agents" && pwd -P)/../scripts/sdlc-orchestrator-state.mjs"';
+    const filing = [
+      'sdlc work-item new --title t --request r.md',
+      'node ./bin/cli.js work-item new --title t',
+      '(cd "$SDLC_REPO" && sdlc work-item new --title t --request /tmp/r.md --priority high --json)',
+    ];
+    const deciding = [
+      `node ${join(repositoryRoot, '.claude', 'scripts', 'sdlc-orchestrator-state.mjs')} request approve k-1`,
+      `node ${join(repositoryRoot, '.claude', 'scripts', 'sdlc-orchestrator-state.mjs')} request reject k-1 --reason duplicate`,
+      `${state} request approve k-1`,
+      `${state} request reject k-1 --reason duplicate`,
+    ];
+    const decisions: string[] = [];
+    const expected: string[] = [];
+    for (const role of ROLES) {
+      const decide = async (command: string, allowed: boolean) => {
+        decisions.push(`${role}: ${command}: ${(await runGuard(role, { tool_name: 'Bash', tool_input: { command }, cwd: main })).status}`);
+        expected.push(`${role}: ${command}: ${allowed ? 0 : 2}`);
+      };
+      for (const command of filing) await decide(command, false);
+      await decide('sdlc work-item list --json', true);
+      for (const command of deciding) await decide(command, role === 'dispatcher');
     }
     expect(decisions).toEqual(expected);
   });

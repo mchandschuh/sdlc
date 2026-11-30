@@ -1244,6 +1244,98 @@ describe('sdlc-claude-entry integrator start order by waiting time (WI-0188)', (
   }, WAITING_TIMEOUT);
 });
 
+// WI-0232: request drafts in `.claude/.scratch/sdlc-work-item-new/` of the main checkout. The classification
+// counts and lists the drafts awaiting approval, the watcher signs that list, and no integrator starts while
+// the request filer holds the main-checkout lock.
+
+const DRAFTS = '.claude/.scratch/sdlc-work-item-new';
+
+interface RequestEntry {
+  readonly key: string;
+  readonly title: string | null;
+  readonly priority: string | null;
+  readonly requestedBy: string | null;
+  readonly path: string;
+}
+
+/** A valid draft `<key>.md`: its header and the three body sections. */
+function draft(key: string, title: string, priority: string, requestedBy: string): string {
+  return [
+    '---', `title: ${JSON.stringify(title)}`, `priority: ${priority}`, `requestedBy: ${JSON.stringify(requestedBy)}`, `key: ${key}`, '---', '',
+    '## Observed need', '', 'Something is missing.', '', '## Required behavior', '', 'Add it.', '', '## Scope limits', '', 'Nothing else.', '',
+  ].join('\n');
+}
+
+async function classifyDrafts(root: string): Promise<{ counts: Record<string, number>; requests: RequestEntry[] }> {
+  const { classifyRepository } = await preview() as unknown as { classifyRepository(root: string): { counts: Record<string, number>; requests: RequestEntry[] } };
+  const { counts, requests } = classifyRepository(root);
+  return { counts, requests };
+}
+
+describe('sdlc-claude-entry request drafts (WI-0232)', () => {
+  // SDLC-TEST-CASE: WI-0232-10000000_TC-PREVIEW-REQUESTS
+  it('WI-0232-10000000_TC-PREVIEW-REQUESTS counts and lists the drafts in requires-approval/ of the main checkout, and only those', async () => {
+    const root = await queueRepository();
+    const worktree = `${root}-worktree`;
+    temporaryDirectories.push(worktree);
+    await git(root, ['worktree', 'add', '--quiet', '-b', 'WI-0001-branch', worktree]);
+
+    const empty = await classifyDrafts(root);
+    expect(empty.counts['requires-approval'], 'no draft directory: count').toBe(0);
+    expect(empty.requests, 'no draft directory: list').toEqual([]);
+
+    await write(root, `${DRAFTS}/requires-approval/b-key.md`, draft('b-key', 'Second request', 'low', 'sdlc-reviewer WI-0007'));
+    await write(root, `${DRAFTS}/requires-approval/a-key.md`, draft('a-key', 'First request: with a colon', 'high', 'sdlc-planner WI-0005'));
+    for (const state of ['accepted', 'rejected', 'failed']) await write(root, `${DRAFTS}/${state}/${state}-key.md`, draft(`${state}-key`, `${state} request`, 'medium', 'sdlc-steward'));
+    const main = await realpath(root);
+    const expected: RequestEntry[] = [
+      { key: 'a-key', title: 'First request: with a colon', priority: 'high', requestedBy: 'sdlc-planner WI-0005', path: join(main, DRAFTS, 'requires-approval', 'a-key.md') },
+      { key: 'b-key', title: 'Second request', priority: 'low', requestedBy: 'sdlc-reviewer WI-0007', path: join(main, DRAFTS, 'requires-approval', 'b-key.md') },
+    ];
+    for (const [label, directory] of [['main checkout', root], ['linked worktree', worktree]] as const) {
+      const report = await classifyDrafts(directory);
+      expect(report.counts['requires-approval'], `${label}: count`).toBe(2);
+      expect(report.requests, `${label}: list`).toEqual(expected);
+    }
+  }, WAITING_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0232-10000000_TC-WATCH-SIGNATURE-REQUESTS
+  it('WI-0232-10000000_TC-WATCH-SIGNATURE-REQUESTS changes the watcher\'s change signature when a draft is added to or removed from requests, and only then', async () => {
+    const { actionableSignature } = await import(join(scripts, 'sdlc-dispatch-watch.mjs')) as { actionableSignature(report: unknown): string };
+    const entry = (key: string): RequestEntry => ({ key, title: `${key} title`, priority: 'medium', requestedBy: 'sdlc-implementer WI-0001', path: `/repo/${DRAFTS}/requires-approval/${key}.md` });
+    const report = { start: [], items: [{ workItemId: 'WI-0001', stage: 'blocked' }], attention: [], requests: [entry('a-key')] };
+    const copy = structuredClone(report);
+    const added = { ...report, requests: [entry('a-key'), entry('b-key')] };
+    const removed = { ...report, requests: [] };
+    const signature = actionableSignature(report);
+    expect(actionableSignature(copy), 'equal requests and actionable entries').toBe(signature);
+    expect(actionableSignature(added), 'a draft added').not.toBe(signature);
+    expect(actionableSignature(removed), 'the draft removed').not.toBe(signature);
+    expect(actionableSignature(added), 'added and removed differ').not.toBe(actionableSignature(removed));
+  });
+
+  // SDLC-TEST-CASE: WI-0232-10000000_TC-HOLD-INTEGRATIONS-FOR-FILER
+  it('WI-0232-10000000_TC-HOLD-INTEGRATIONS-FOR-FILER offers neither integrate nor plan-integrate while the filer holds the main-checkout lock, and offers them when the lock is free or held by another owner', async () => {
+    const root = await queueRepository();
+    await addIntegration(root, 'WI-0001', 1);
+    await addPlanning(root, 'WI-0002', 2);
+
+    expect((await state(root, ['lock', '--name', 'main-checkout', '--owner', 'sdlc-request-filer'])).status, 'the filer takes the lock').toBe(0);
+    const held = await dispatch(root);
+    expect(stagesOf(held, ['WI-0001', 'WI-0002']), 'both keep their stages').toEqual({ 'WI-0001': 'integrate', 'WI-0002': 'plan-integrate' });
+    expect(held.start.filter((entry) => entry.stage === 'integrate' || entry.stage === 'plan-integrate'), 'no integrator start').toEqual([]);
+
+    expect((await state(root, ['unlock', '--name', 'main-checkout'])).status).toBe(0);
+    expect((await state(root, ['lock', '--name', 'main-checkout', '--owner', 'sdlc-implementer'])).status, 'an implementer takes the lock').toBe(0);
+    const other = await dispatch(root);
+    expect(integratorEntries(other), 'another owner: the integrator starts as before').toEqual([['WI-0001', 'integrate']]);
+
+    expect((await state(root, ['unlock', '--name', 'main-checkout'])).status).toBe(0);
+    const free = await dispatch(root);
+    expect(integratorEntries(free), 'lock free: the integrator starts as before').toEqual([['WI-0001', 'integrate']]);
+  }, WAITING_TIMEOUT);
+});
+
 // WI-0091 characterization: the complete classification report and the complete state-command results,
 // compared with the values the scripts produced before WI-0091 changed how they read Git
 // (WI0091_EXPECTED below). The fixture's temporary root, commit ids and timestamps are replaced by
@@ -1610,7 +1702,8 @@ const WI0091_EXPECTED: Record<string, unknown> = {
       "review": 1,
       "rework": 1,
       "integrate": 1,
-      "other": 1
+      "other": 1,
+      "requires-approval": 0
     },
     "items": [
       {
@@ -1668,6 +1761,7 @@ const WI0091_EXPECTED: Record<string, unknown> = {
     "completed": [
       "WI-0004"
     ],
+    "requests": [],
     "locks": {
       "integrator": {
         "owner": "sdlc-integrator",
