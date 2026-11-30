@@ -1,0 +1,145 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0176",
+  "status": "planned",
+  "title": "BUG: work-item next exits 1 without printing its findings in human output",
+  "priority": "low",
+  "type": "bug",
+  "objective": "Make the human output of `sdlc work-item next` explain its error exit: without `--json`, print every entry of the report's `findings` on stderr, one per line, and, when the findings are why no work item was selected, end with a result line that says so instead of `No incomplete work item found.`. The help states that findings go to stderr. The other stdout lines, the exit codes, the `--json` output, the selection rules, and the response schemas stay as they are.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0176-next-human-findings",
+      "created": false,
+      "rationale": "Isolates the work-item next human-output change, its help text, and its tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nWithout `--json`, `sdlc work-item next` never prints the `findings` of its report, but it exits 1 when there\nare any (`src/cli/commands/work-item/next.command.ts`: the handler prints the skipped lines and one result\nline, then returns `report.findings.length === 0 ? 0 : 1`). The reader gets an error exit with no reason, and\nthe result line can be wrong.\n\n- Reproduced by the process review of 2026-11-29 (ninth review) with the build of master 9df8f81: in a\n  repository whose only work item has a `work-item.json` that is not valid JSON, `sdlc work-item next` prints\n  `No incomplete work item found.` and exits 1. `--json` shows the cause in `findings`\n  (`Expected double-quoted property name in JSON ...`). The work item is incomplete; the line says there is\n  none.\n- Found in the round 1 review of WI-0142 (review record at da15fa5 on branch `WI-0142-global-depends-on`,\n  finding WI-0142-30000000_FIND-002, and the limitation the implementer recorded). With WI-0142, a lone\n  non-complete work item whose `dependsOn` has an entry that `next` cannot evaluate gives the same line and\n  exit 1. The reviewer could not file the request: `work-item new` refused from the worktree because master is\n  checked out in another worktree, and the run from the main checkout was denied by the session's permission\n  classifier (event log, 2026-11-29T18:11:23Z: \"FIND-002 request not filed\").\n\nOccurrences: 1 review finding and 1 reproduction. WI-0139 (help text of `work-item next`) and WI-0152 (a new\n`next` contract for dependencies in other repositories) do not cover the human output of findings.\n\n## Required behavior\n\n- Without `--json`, `work-item next` prints every entry of `findings`, one per line, on stderr. The stdout\n  lines and the exit codes stay as they are.\n- When a finding is the reason that no work item was selected, the result line does not say\n  `No incomplete work item found.`; it says that no work item could be selected because of the findings.\n- The help of `work-item next` states that findings are printed on stderr in human output.\n- `--json` output is unchanged.\n\n## Scope limits\n\nNo change to the selection rules, the priority order, the `sdlc-cli-work-item-next` response schemas, or the\nblocker lines for skipped work items. No change to `work-item dispatch` or `task next`. The WI-0142 interim\nfinding for a dependency in another repository is replaced by WI-0152, not by this work item.\n",
+    "sha256": "1adb5e82eeab4fc5a7f97e06b4f51e902eefd07c7a14d9dcfa512b814f9b4eda"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "human-findings-output",
+      "description": "In the human-output branch of the handler in src/cli/commands/work-item/next.command.ts, print each entry of `report.findings` as one stderr line, and replace the `No incomplete work item found.` result line with a line saying that no work item could be selected because of the findings when no work item was selected, none was skipped, and the report has findings. Add to the command's help description that findings are printed on stderr in human output, and update the golden help file tests/fixtures/cli-help/work-item-next.txt to match.",
+      "reason": "The request's Required behavior: findings on stderr, a truthful result line, and the help statement."
+    },
+    {
+      "name": "human-findings-tests",
+      "description": "Extend tests/work-item-next.test.ts (WI-0064, WI-0073, WI-0142) with the WI-0176 cases, reusing its fixture repository and run helpers; the run helper may be extended to record stderr, which it currently discards.",
+      "reason": "The new output must be proven, and the existing work-item next tests and fixtures are the established place for it."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "selection-and-contracts-unchanged",
+      "description": "Do not change the selection rules, the priority order, the findings themselves, the blocker lines for skipped work items, the `--json` output, or the sdlc-cli-work-item-next response schemas. Do not change `work-item dispatch` or `task next`. Do not replace the WI-0142 interim finding for a dependency in another repository; WI-0152 does that.",
+      "reason": "The request's Scope limits, stated literally.",
+      "forbiddenFileWrites": [
+        "schemas/sdlc-cli-work-item-next/",
+        "src/core/work-item-next.ts",
+        "src/cli/commands/work-item/dispatch.command.ts",
+        "src/cli/commands/task/next.command.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-documentation-change",
+      "description": "Do not edit SKILL.md, README.md, or .cline/README.md; the request asks for the command's help to describe the stderr findings, and nothing else.",
+      "reason": "The request names the help as the only text to change.",
+      "forbiddenFileWrites": [
+        "SKILL.md",
+        "README.md",
+        ".cline/README.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0176_REQ_001",
+        "name": "findings-on-stderr",
+        "description": "Without `--json`, `work-item next` must print every entry of the report's `findings` on stderr, one line per entry, in the order of the report. Its stdout lines, other than the result line of WI-0176_REQ_002, and its exit codes stay as they are.",
+        "reason": "Required behavior, first bullet: \"Without `--json`, `work-item next` prints every entry of `findings`, one per line, on stderr. The stdout lines and the exit codes stay as they are.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0176_REQ_001_AC_001",
+            "description": "In a repository whose only work item has a work-item.json that is not valid JSON, in one with a selectable work item and an unreadable work-item.json, in one whose only work item has a `dependsOn` entry `work-item next` cannot evaluate, and in one with two unreadable work-item.json records, `work-item next` without `--json` exits 1 and prints on stderr exactly one line per entry of the `findings` that `--json` reports for the same repository, in the same order, each line containing its entry's text."
+          },
+          {
+            "id": "WI-0176_REQ_001_AC_002",
+            "description": "With a selectable work item and a finding, stdout is exactly the skipped lines and the `Next work item:` line that the same repository gives without the finding; with skipped work items, no selection, and a finding, stdout ends with the unchanged `No work item is ready: every remaining work item is waiting on dependencies.` line; and a repository without findings gives exit 0 and nothing on stderr."
+          }
+        ]
+      },
+      {
+        "id": "WI-0176_REQ_002",
+        "name": "no-selection-result-line",
+        "description": "When no work item was selected, none was skipped, and the report has findings, the result line must say that no work item could be selected because of the findings, not `No incomplete work item found.`. A repository without findings and without non-complete work items still prints `No incomplete work item found.`.",
+        "reason": "Required behavior, second bullet: \"When a finding is the reason that no work item was selected, the result line does not say `No incomplete work item found.`; it says that no work item could be selected because of the findings.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0176_REQ_002_AC_001",
+            "description": "In a repository whose only work item has a work-item.json that is not valid JSON, and in one whose only work item has a `dependsOn` entry `work-item next` cannot evaluate, stdout without `--json` is exactly one line, which is not `No incomplete work item found.`, does not start with `Next work item:`, and states that no work item could be selected because of the findings (it contains `selected` and `finding`); in a repository whose work items are all complete, and in one with none, stdout is exactly `No incomplete work item found.`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0176_REQ_003",
+        "name": "help-states-stderr-findings",
+        "description": "The help of `work-item next` must state that findings are printed on stderr in human output.",
+        "reason": "Required behavior, third bullet: \"The help of `work-item next` states that findings are printed on stderr in human output.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0176_REQ_003_AC_001",
+            "description": "`sdlc work-item next --help` exits 0 and its output contains a sentence that names findings, stderr, and human output (without `--json`); tests/fixtures/cli-help/work-item-next.txt equals that output."
+          }
+        ]
+      },
+      {
+        "id": "WI-0176_REQ_004",
+        "name": "json-and-existing-behavior-unchanged",
+        "description": "`--json` output must be unchanged, and the command must otherwise behave as it does today; the gates pass.",
+        "reason": "Required behavior, fourth bullet: \"`--json` output is unchanged.\"; plus the one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0176_REQ_004_AC_001",
+            "description": "For the repositories of WI-0176_REQ_001_AC_001, `work-item next --json` exits 1, prints on stdout one JSON document equal to the report that nextWorkItem returns for the repository and valid against the sdlc-cli-work-item-next/v2 schema, and prints nothing on stderr."
+          },
+          {
+            "id": "WI-0176_REQ_004_AC_002",
+            "description": "On the context branch, `git diff master...HEAD -- tests/work-item-next.test.ts` removes or weakens no existing assertion; `git diff --name-only master...HEAD` lists only src/cli/commands/work-item/next.command.ts, tests/work-item-next.test.ts, tests/fixtures/cli-help/work-item-next.txt, and paths under .docs/work-items/WI-0176/; and `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0176 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0176/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Fixes the human output of an existing command: findings now appear on stderr and the no-selection line is truthful; options, exit codes, the JSON response, and the schemas are unchanged.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
