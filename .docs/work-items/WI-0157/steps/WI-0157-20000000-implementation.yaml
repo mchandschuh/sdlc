@@ -1,0 +1,127 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0157
+taskUid: WI-0157-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Allow help calls of guarded sdlc actions in the agent guard
+objective: Make the agent guard's recognition of mutating sdlc actions leave out an sdlc call made of the launcher, the command path of `work-item new`, `work-item new edit`, `work-item start` or `ref migrate-<name>`, and one `--help` or `-h`, keep every other form and every call that runs decided as today, and add the marked guard tests.
+references:
+  required:
+    - .docs/work-items/WI-0157/work-item.json
+    - .docs/work-items/WI-0157/steps/WI-0157-10000000-test-strategy.yaml
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - tests/agent-definitions.test.ts
+  informational:
+    - tests/support/cli-command-fixture.ts
+    - tests/cli-help.test.ts
+    - src/cli/command-runner.ts
+    - .docs/work-items/WI-0141/work-item.json
+    - .docs/work-items/WI-0102/work-item.json
+dependsOn:
+  - WI-0157-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths: &a1
+    - .docs/work-items/WI-0157/steps/WI-0157-20000000-implementation.yaml
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - tests/agent-definitions.test.ts
+  commitSubject: "WI-0157: fix(agents): allow help calls of guarded sdlc actions"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0157
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: The help-only exemption in the sdlc action recognition of .claude/hooks/sdlc-agent-guard.mjs, and four marked tests in the `sdlc agent guard` describe block of tests/agent-definitions.test.ts.
+    changeTypes:
+      - production-code
+      - test-code
+    changeIntent: bugfix
+    inputs:
+      - id: WI-0157-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0157#work-item.json#requirement/WI-0157_REQ_001
+        purpose: "For every guard role, an sdlc call whose arguments after the sdlc launcher are exactly the command path of `work-item new`, `work-item new edit`, `work-item start` or `ref migrate-<name>` followed by one `--help` or `-h` must not be treated as that action."
+        required: true
+      - id: WI-0157-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0157#work-item.json#requirement/WI-0157_REQ_002
+        purpose: A help option the CLI does not read, every other form of a call of those actions, and a call that runs one of them next to a help call must be decided as today.
+        required: true
+      - id: WI-0157-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0157#work-item.json#requirement/WI-0157_REQ_003
+        purpose: Every other decision, the Git rules, the write rules and block logging stay as they are; tests use fixture input only; the gates pass.
+        required: true
+    objectives:
+      - id: WI-0157-20000000_OBJ-001
+        statement: Leave the exact help-only form of the four guarded actions out of the sdlc action recognition, for every role, help option and launcher.
+        inputRefs:
+          - WI-0157-20000000_INPUT-REQ-001
+        testCaseRefs:
+          - WI-0157-10000000#test-case/WI-0157-10000000_TC-HELP-ALLOWED-EVERY-ROLE
+          - WI-0157-10000000#test-case/WI-0157-10000000_TC-OBSERVED-HELP-CALLS
+      - id: WI-0157-20000000_OBJ-002
+        statement: Keep every other form, and every call that runs, recognised as the action it is today.
+        inputRefs:
+          - WI-0157-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0157-10000000#test-case/WI-0157-10000000_TC-HELP-NOT-READ-BLOCKED
+          - WI-0157-10000000#test-case/WI-0157-10000000_TC-RUNNING-CALL-BLOCKED
+      - id: WI-0157-20000000_OBJ-003
+        statement: Change nothing else in the guard, keep the existing tests unchanged, change only the owned files, and pass the gates.
+        inputRefs:
+          - WI-0157-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0157-10000000#test-case/WI-0157-10000000_TC-UNCHANGED-AND-GATES
+    ownedPaths: *a1
+    nonGoals:
+      - Do not exempt any other help form (the `help` word, a help option before the command path or together with any other argument, `--help=<value>`, a `--repository <name>` selection, redirection words) or the help of any action other than the four.
+      - Do not change checkUniversal, checkWrite, logBlock, simpleCommands, toolCalls or any Git-call rule of checkBash and isReadOnlyViolation; heredoc text is WI-0102.
+      - Do not change the CLI, the agent definitions, the orchestrator scripts, schemas, Git hooks or SKILL.md; do not change, remove or skip an existing assertion of tests/agent-definitions.test.ts.
+    steps:
+      - "Ordering: WI-0102 (heredoc data), WI-0110, WI-0114, WI-0126, WI-0131 and WI-0133 also change .claude/hooks/sdlc-agent-guard.mjs and tests/agent-definitions.test.ts; WI-0135, WI-0143, WI-0165 and WI-0171 add actions to sdlcAction, whose help stays outside this work item. Many other work items extend tests/agent-definitions.test.ts. If any lands first, rebase the context branch onto master (never merge master into it) and keep both changes."
+      - "Add the four executable tests first, in the `sdlc agent guard` describe block of tests/agent-definitions.test.ts, using runGuard and fixtureRepository as the WI-0141 TC-GUARD-NOT-WIDENED test does: TC-HELP-ALLOWED-EVERY-ROLE, TC-OBSERVED-HELP-CALLS, TC-HELP-NOT-READ-BLOCKED and TC-RUNNING-CALL-BLOCKED. Run them before the source change and record which fail: the two positive cases must fail on master; the two negative cases pass on master and guard against an exemption that is too wide."
+      - "In .claude/hooks/sdlc-agent-guard.mjs, make sdlcAction (or a helper it calls) return no action for an sdlc call whose words after the launcher are exactly `work-item new`, `work-item new edit`, `work-item start`, or `ref` and one word starting with `migrate-`, followed by one word that is `--help` or `-h`, and nothing else. The launcher is the first word when its basename is `sdlc`, otherwise the first word matching the `bin/cli.js` pattern toolCalls already uses; words before the launcher are treated as today. Every other call keeps today's result."
+      - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0157-10000000_TC-* id, with the id in the test title."
+      - Run the gates and the diff checks of TC-UNCHANGED-AND-GATES after the final edit, and record a verification.tests entry for it.
+  result: null
