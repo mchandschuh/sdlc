@@ -1217,7 +1217,7 @@ describe('sdlc-claude-entry integrator start order by waiting time (WI-0188)', (
   }, WAITING_TIMEOUT);
 
   // SDLC-TEST-CASE: WI-0188-10000000_TC-EQUAL-WAITING-TODAYS-ORDER
-  it('WI-0188-10000000_TC-EQUAL-WAITING-TODAYS-ORDER starts an integration before a planning merge, then the lower id, when the tip author dates are equal', async () => {
+  it('WI-0188-10000000_TC-EQUAL-WAITING-TODAYS-ORDER keeps plan-integrate before integrate, then the lower id, when the tip author dates are equal', async () => {
     const root = await queueRepository();
     await addIntegration(root, 'WI-0013', 1);
     await addIntegration(root, 'WI-0011', 1);
@@ -1234,7 +1234,7 @@ describe('sdlc-claude-entry integrator start order by waiting time (WI-0188)', (
   }, WAITING_TIMEOUT);
 
   // SDLC-TEST-CASE: WI-0188-10000000_TC-PRIORITY-BEFORE-WAITING
-  it('WI-0188-10000000_TC-PRIORITY-BEFORE-WAITING starts an older medium integration before a newer high planning merge, and a newer high integration before an older medium planning merge', async () => {
+  it('WI-0188-10000000_TC-PRIORITY-BEFORE-WAITING starts a newer high-priority work item of either integrator stage before an older medium one of the other', async () => {
     const planningHigh = await queueRepository();
     await addIntegration(planningHigh, 'WI-0011', 1, 'medium');
     await addPlanning(planningHigh, 'WI-0012', 5, 'high');
