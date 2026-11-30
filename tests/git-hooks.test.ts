@@ -1452,7 +1452,8 @@ describe('WI-0242 failed hooks print their findings first, each with a remediati
     const content = `${JSON.stringify({ schema: 'https://schemas.handschuh.dev/sdlc/work-item/v4', workItemId: 'WI-0030', status: 'planned', stepsPath: '.docs/work-items/WI-0030/steps/' })}\n`;
     await stage(root, recordPath, content);
     const head = await git(root, ['rev-parse', 'HEAD']);
-    const report = await runProcess(process.execPath, [join(root, 'bin/cli.js'), 'work-item', 'validate', '--work-item', 'WI-0030', '--json'], { cwd: root, env: { HOME: home } });
+    const env = { HOME: home, SDLC_CONFIG: undefined };
+    const report = await runProcess(process.execPath, [join(root, 'bin/cli.js'), 'work-item', 'validate', '--work-item', 'WI-0030', '--json'], { cwd: root, env });
     expect(report.code, report.output).toBe(1);
     const { findings } = JSON.parse(report.output) as { findings: string[] };
     expect(findings.length).toBeGreaterThan(1);
@@ -1461,7 +1462,7 @@ describe('WI-0242 failed hooks print their findings first, each with a remediati
     const mask = (text: string): string => text.replace(/sdlc-work-item-validation-[^/\s]+/gu, 'sdlc-work-item-validation-<suffix>');
     const closing = VALIDATION_CLOSING('WI-0030');
 
-    const result = await tryCommit(root, { HOME: home });
+    const result = await tryCommit(root, env);
 
     expect(result.code, result.output).not.toBe(0);
     expect(await git(root, ['rev-parse', 'HEAD'])).toBe(head);
