@@ -1,0 +1,153 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0157",
+  "status": "planned",
+  "title": "BUG: the agent guard blocks --help on work-item new and work-item start for read-only roles",
+  "type": "bug",
+  "priority": "low",
+  "objective": "Stop the agent guard, .claude/hooks/sdlc-agent-guard.mjs, from treating a call that only prints the help of an sdlc action it names as mutating as that action. Today sdlcAction reports every sdlc call whose words contain `work-item new`, `work-item start` or `ref migrate-*`, so the read-only, dispatcher, strategy-reviewer and scope-request-reviewer roles cannot read the help of these commands, and the planner and steward cannot read the help of `work-item start`; the request lists five strategy-reviewer blocks on 2026-11-28 and 2026-11-29. For every role, an sdlc call made of the sdlc launcher, the command path of `work-item new`, `work-item new edit`, `work-item start` or `ref migrate-<name>`, and `--help` or `-h` as its only other argument is not a mutation: for exactly these forms the CLI prints that help and runs nothing. Every other form, a `--help` the CLI does not read as the help option (after `--`, `--help false`, `--help=false`) and a form the guard cannot tell alike, is decided as today, and no rule changes for a command that runs.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0157-guard-help-calls",
+      "created": false,
+      "rationale": "Isolates the agent-guard change and its guard tests from master until the gates pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nThe agent guard (`.claude/hooks/sdlc-agent-guard.mjs`) treats every sdlc call whose words contain\n`work-item new` or `work-item start` as a mutation (`sdlcAction`), also when the call only asks for the help\ntext. The roles that may not mutate (strategy-reviewer, dispatcher, scope-request-reviewer, read-only) cannot\nread the help of these commands.\n\nOccurrences in the sdlc repository, from the `guard-block` events of\n`<git-common-dir>/sdlc-orchestrator/events.jsonl` and the blocked calls in the agents' transcripts. All five\nwere strategy reviewers, blocked with \"the strategy reviewer changes nothing except committing its findings\nrecord in the planning worktree\":\n\n| Time (UTC) | Plan under review | Blocked call |\n| --- | --- | --- |\n| 2026-11-28T19:10:49Z | recorded by the process review of 2026-11-28, issue 10 | `sdlc work-item new --help` |\n| 2026-11-28T20:08:00Z | recorded by the process review of 2026-11-28, issue 10 | `sdlc work-item new --help` |\n| 2026-11-29T15:53:47Z | WI-0110 | `node <sdlc>/bin/cli.js work-item new --help`, after a `sed -n` in the same call |\n| 2026-11-29T16:21:28Z | WI-0125 | `node ./bin/cli.js work-item new edit --help`, in a call that also ran `work-item validate` and `task validate` |\n| 2026-11-29T16:34:41Z | WI-0119 | `node ./bin/cli.js work-item new --help` |\n\nEach reviewer wanted the option list to check what a plan says about the command. After the block, two\nrepeated the rest of the call without the help command, and one searched the tests and the source for the same\nfact. The process review of 2026-11-28 watched this at a count of 2 and set double that count as the\nthreshold. WI-0102 excludes `--help` in its scope limits.\n\n## Required behavior\n\nFor every role, a call to an sdlc command that only prints help and exits is not a mutation. This covers the\nhelp option (`--help`, `-h`) of every action the guard names as mutating: `work-item new`, `work-item new\nedit`, `work-item start` and `ref migrate-*`.\n\nThe rule follows what the CLI does. The call is allowed only in the forms for which the CLI prints help and\ndoes not run the command. A `--help` that the CLI does not read as the help option, for example one after\n`--`, stays blocked. When the guard cannot tell, it blocks as today.\n\n## Scope limits\n\nOnly the help forms of the sdlc actions the guard already names. No Git rule changes. No rule changes for a\ncommand that runs: the decision for every existing guard test case stays the same. Heredoc text is WI-0102.\nBlock logging is unchanged. Tests run the guard with fixture input and never write to the live event log.\n",
+    "sha256": "ab38a1e8ee9372fbc41ce122be14c91eea530e6bd5d9d024699a71174177adae"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "help-call-recognition",
+      "description": "Change the recognition of mutating sdlc actions in .claude/hooks/sdlc-agent-guard.mjs (sdlcAction, which the read-only rules of isReadOnlyViolation and the planner and steward `work-item start` rule both use) so that an sdlc call whose arguments after the sdlc launcher are exactly the command path of `work-item new`, `work-item new edit`, `work-item start` or `ref migrate-<name>` followed by one `--help` or `-h` is not reported as that action. The launcher is the `sdlc` command word or the word ending in `bin/cli.js` that the guard already recognises as an sdlc call.",
+      "reason": "Required behavior: \"For every role, a call to an sdlc command that only prints help and exits is not a mutation. This covers the help option (`--help`, `-h`) of every action the guard names as mutating: `work-item new`, `work-item new edit`, `work-item start` and `ref migrate-*`.\" and \"The call is allowed only in the forms for which the CLI prints help and does not run the command.\""
+    },
+    {
+      "name": "guard-tests",
+      "description": "Extend the `sdlc agent guard` describe block of tests/agent-definitions.test.ts, with its runGuard and fixtureRepository helpers, with the marked tests of the test strategy.",
+      "reason": "The existing guard tests live there; the scope limits require that the decision for every existing guard test case stays the same and that tests run the guard with fixture input."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "running-commands-unchanged",
+      "description": "Do not change the decision for a command that runs, and do not change, remove, or skip any existing assertion of tests/agent-definitions.test.ts.",
+      "reason": "Scope limits: \"No rule changes for a command that runs: the decision for every existing guard test case stays the same.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-help-forms-and-actions",
+      "description": "Do not exempt any other form: the `help` word after a command path, a help option before the command path, a help option together with any other argument (other options, `--`, a value after it, a `--repository <name>` selection, or redirection words in the same simple command), `--help=<value>`, or a word the shell expands. Do not exempt the help of any action other than the four, including actions other work items add to sdlcAction (`work-item abandon`, `work-item withdraw`, `work-item update-priority`, `work-item update-dependents`).",
+      "reason": "Scope limits: \"Only the help forms of the sdlc actions the guard already names.\" Required behavior: the help option is `--help` or `-h`, and \"When the guard cannot tell, it blocks as today.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "git-rules-and-heredocs",
+      "description": "Do not change any Git rule of the guard (checkUniversal and the Git-call rules of checkBash and isReadOnlyViolation), its write rules (checkWrite), or how it splits a command line (simpleCommands, toolCalls); heredoc text is not part of this work item.",
+      "reason": "Scope limits: \"No Git rule changes.\" and \"Heredoc text is WI-0102.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "block-logging",
+      "description": "Do not change how or when the guard records a `guard-block` event (logBlock), and do not let a test add an event to a live orchestrator event log.",
+      "reason": "Scope limits: \"Block logging is unchanged. Tests run the guard with fixture input and never write to the live event log.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-files",
+      "description": "Do not change the CLI, its help, the agent definitions, the orchestrator scripts, schemas, Git hooks, SKILL.md, or other work items' records.",
+      "reason": "The request concerns only the guard's decision; the CLI's help behavior is the fact the rule follows, not something to change.",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/",
+        "scripts/",
+        "bin/",
+        ".claude/agents/",
+        ".claude/scripts/",
+        "SKILL.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0157_REQ_001",
+        "name": "help-call-not-mutation",
+        "description": "For every guard role, an sdlc call whose arguments after the sdlc launcher are exactly the command path of an action the guard names as mutating (`work-item new`, `work-item new edit`, `work-item start`, or `ref` followed by a `migrate-` subcommand) followed by one help option, `--help` or `-h`, must not be treated as that action: the guard decides the Bash call as it would without that sdlc call.",
+        "reason": "Required behavior: \"For every role, a call to an sdlc command that only prints help and exits is not a mutation. This covers the help option (`--help`, `-h`) of every action the guard names as mutating: `work-item new`, `work-item new edit`, `work-item start` and `ref migrate-*`.\" and \"The rule follows what the CLI does. The call is allowed only in the forms for which the CLI prints help and does not run the command.\" The CLI's help-trigger rows (helpTriggerRows in tests/support/cli-command-fixture.ts, asserted by WI-0060-10000000_TC-HELP-TRIGGER-GOLDEN) pin `<path> --help` and `<path> -h` as printing help with no repository or HOME change for every command path.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0157_REQ_001_AC_001",
+            "description": "For each of the nine guard roles (read-only, dispatcher, strategy-reviewer, planner, implementer, reviewer, scope-request-reviewer, integrator, steward), each of the command paths `work-item new`, `work-item new edit`, `work-item start`, `ref migrate-task-local-up` and `ref migrate-work-item-up`, each of `--help` and `-h`, and each of the launchers `sdlc`, `node ./bin/cli.js` and `node <absolute path>/bin/cli.js`, the Bash call `<launcher> <path> <help option>` with a working directory in a temporary fixture repository is allowed: the guard returns no reason. The guard on master blocks every such call of the read-only, dispatcher, strategy-reviewer and scope-request-reviewer roles, and the `work-item start` calls of the planner and steward roles."
+          },
+          {
+            "id": "WI-0157_REQ_001_AC_002",
+            "description": "The calls of the request's table are allowed for the strategy-reviewer role with a working directory in a temporary fixture repository: `sdlc work-item new --help`; `node ./bin/cli.js work-item new --help`; a `sed -n` command joined with `&&` to `node <absolute path>/bin/cli.js work-item new --help`; and `node ./bin/cli.js work-item validate --work-item <id> --json`, `node ./bin/cli.js task validate --task <task id> --json` and `node ./bin/cli.js work-item new edit --help` joined with `&&`. The guard on master blocks each with the reason `the strategy reviewer changes nothing except committing its findings record in the planning worktree`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0157_REQ_002",
+        "name": "other-forms-decided-as-today",
+        "description": "A help option that the CLI does not read as the help option, and every other form of a call of those actions, which the guard cannot tell prints only help, must be decided as today; a call that runs one of those actions must be decided as today also when the same Bash call prints help as well.",
+        "reason": "Required behavior: \"A `--help` that the CLI does not read as the help option, for example one after `--`, stays blocked. When the guard cannot tell, it blocks as today.\" Scope limits: \"No rule changes for a command that runs: the decision for every existing guard test case stays the same.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0157_REQ_002_AC_001",
+            "description": "For each role and command path that the guard on master blocks (the read-only, dispatcher, strategy-reviewer and scope-request-reviewer roles with each of `work-item new`, `work-item new edit`, `work-item start`, `ref migrate-task-local-up` and `ref migrate-work-item-up`; the planner and steward roles with `work-item start`), each of `sdlc <path> -- --help`, `sdlc <path> --help false`, `sdlc <path> -h false`, `sdlc <path> --help=false` and `sdlc <path> --json --help` is blocked with the reason the guard gives that role for `sdlc <path>` alone. In the first four the CLI does not read a help option and runs the command when its required options are given; the last is a form the guard does not tell."
+          },
+          {
+            "id": "WI-0157_REQ_002_AC_002",
+            "description": "A Bash call that joins an allowed help call to a call that runs the same action is blocked with the role's reason: `sdlc work-item new --help && sdlc work-item new --title t` for the read-only, dispatcher, strategy-reviewer and scope-request-reviewer roles, and `sdlc work-item start --help; sdlc work-item start --work-item WI-0001` for the planner and steward roles."
+          }
+        ]
+      },
+      {
+        "id": "WI-0157_REQ_003",
+        "name": "existing-behavior-unchanged",
+        "description": "Apart from WI-0157_REQ_001, the guard must decide every call as before: the decision for every existing guard test case stays the same, the Git rules and block logging are unchanged, the tests run the guard with fixture input and never write to the live event log, and the gates pass.",
+        "reason": "Scope limits: \"No Git rule changes. No rule changes for a command that runs: the decision for every existing guard test case stays the same. Heredoc text is WI-0102. Block logging is unchanged. Tests run the guard with fixture input and never write to the live event log.\" This is the one criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0157_REQ_003_AC_001",
+            "description": "On the context branch, every existing test of tests/agent-definitions.test.ts passes with no existing assertion changed, removed or skipped; `git diff master...HEAD -- .claude/hooks/sdlc-agent-guard.mjs` changes no line of checkUniversal, checkWrite, logBlock, simpleCommands or toolCalls and no Git-call rule of checkBash or isReadOnlyViolation; the added tests decide hook input through runGuard with a working directory in a fixtureRepository repository and no `session_id` or `hook_event_name`; `git diff --name-only master...HEAD` lists only .claude/hooks/sdlc-agent-guard.mjs, tests/agent-definitions.test.ts and paths under .docs/work-items/WI-0157/; and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0157 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0157/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "A bug fix in the agent guard: help-only calls of four sdlc actions are allowed; no CLI command, option, output, schema or Git hook changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
