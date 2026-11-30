@@ -263,7 +263,8 @@ describe('unified Git hook dispatcher', { timeout: HOOK_TEST_TIME_LIMIT_MS }, ()
     expect(await readFile(repository.log, 'utf8')).toBe('WI-0001\nWI-0002\nhook\n');
   });
 
-  it('prints the validation findings with a remediation, blocks the commit, and leaves staged files unchanged', async () => {
+  // SDLC-TEST-CASE: WI-0242-10000000_TC-STUB-VALIDATION-FINDINGS
+  it('WI-0242-10000000_TC-STUB-VALIDATION-FINDINGS prints the validation findings with a remediation, blocks the commit, and leaves staged files unchanged', async () => {
     const repository = await createRepository();
     const relativePath = '.docs/work-items/WI-0099/work-item.json';
     const content = '{"invalid":true}\n';
