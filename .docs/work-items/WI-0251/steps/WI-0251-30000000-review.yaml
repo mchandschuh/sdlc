@@ -52,7 +52,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: reviewed
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -106,8 +106,8 @@ task:
         required: true
   result:
     status: complete
-    decision: changes_requested
-    summary: "Round 1 review of branch WI-0251-integrate-before-plan-integrate at tip 44a7064b (one commit on merge base cd6838ac). The production change meets WI-0251_REQ_001 to WI-0251_REQ_003. Before the start loop, the classification computes whether any `integrate` candidate passes the integrator's cap and locks; while one does, the loop skips every `plan-integrate` candidate. The comparator is untouched, so the order stays consistent across roles and within each stage, and held-back planning merges stay candidates and are counted. The dispatcher definition and SKILL.md state the rule, and the script comments match the code. Gates through `STATE gate-run`: yarn typecheck 0, yarn build 0, full suite 0 (956 tests: 955 passed, 1 opt-in skip; all four WI-0251 tests and all six re-pinned tests passed). `STATE validate` passed, and `work-item trace` reports 9 rows and 0 gaps. One high finding: the diff renames the titles of two WI-0188 tests, so WI-0188's recorded testImplementations selectors no longer match any test title. That breaks the trace of a completed work item and the re-pin rule 'renames nothing' (FIND-001). The fix is to restore the two titles. Two lesser findings are recorded and not pursued; both are covered by existing work items WI-0190 and WI-0155."
+    decision: accepted
+    summary: "Round 2 review of branch WI-0251-integrate-before-plan-integrate at tip df546214 (merge base cd6838ac; commits 44a7064b, the round 1 review 23172886, and the rework df546214). The round 1 high finding FIND-001 is resolved: the rework restores the titles of WI-0188-10000000_TC-EQUAL-WAITING-TODAYS-ORDER and WI-0188-10000000_TC-PRIORITY-BEFORE-WAITING byte for byte to the master text, which equals WI-0188's recorded selectors, and changes nothing else in the tests. The production change still meets WI-0251_REQ_001 to WI-0251_REQ_003, the dispatcher definition and SKILL.md state the rule (REQ_004), and nothing else changes (REQ_005). Gates through `STATE gate-run`: yarn typecheck 0, yarn build 0, full suite 0 (956 tests: 955 passed, 1 opt-in skip; the four WI-0251 tests and the six re-pinned tests passed). `STATE validate` passed, `work-item trace` reports 9 rows and 0 gaps. A mutant without the integrate-first skip fails all three WI-0251 classification tests. No high finding remains; the lesser findings FIND-002 and FIND-003 stay waived (covered by WI-0190 and WI-0155), and FIND-004 is recorded and not pursued."
     actor:
       id: sdlc-reviewer
       role: code-reviewer
@@ -115,42 +115,37 @@ task:
     criteriaEvaluations:
       - criterionRef: "#criterion/CRIT-001"
         status: satisfied
-        summary: "Read classify() in .claude/scripts/sdlc-dispatch-preview.mjs at 44a7064b (lines 1336 to 1392).
-          - capAllows and locksAllow repeat the two former inline checks exactly. A count is below caps[role], plus urgentCaps[role] for an urgent effective priority. For the integrator, neither the integrator lock nor a main-checkout lock held by the request filer may be held.
-          - integrationCanStart is true when some `integrate` candidate passes both at the integrator's running count. While it is true, the loop skips `plan-integrate` candidates after the cap and lock checks.
-          - candidates are the START_ORDER stages that no claim holds. `blocked` items, including a completed work item held by a re-review, are not candidates, so they cannot hold a planning merge back (REQ_003).
-          - The integrator cap is 1 and the integrator has no urgent cap. An `integrate` candidate that can start therefore always takes the only slot, whatever position the comparator gives it, and a skipped planning merge cannot leave the slot idle (REQ_001).
-          - The comparator, START_ORDER, startPlace and the waiting key are unchanged, so the existing keys still order the candidates within each stage (REQ_002). Other roles keep their positions.
+        summary: "Read classify() in .claude/scripts/sdlc-dispatch-preview.mjs at df546214 (lines 1335 to 1394); the production code is unchanged since round 1.
+          - capAllows and locksAllow repeat the two former inline checks exactly; the start loop uses them in the same order as before.
+          - integrationCanStart is true when some `integrate` candidate passes both at the integrator's running count before the loop; while it is true, the loop skips every `plan-integrate` candidate after the cap and lock checks.
+          - ROLE_OF_STAGE maps only `integrate` and `plan-integrate` to the integrator (line 82); validateConfig of sdlc-orchestrator-lib.mjs requires caps.integrator to be 1 and rejects urgentCaps.integrator (lines 165 and 169), and effectiveUrgentCaps keeps only the roles of DEFAULT_CONFIG.urgentCaps. So an `integrate` candidate that can start always takes the only slot, wherever the comparator places it, and a skipped planning merge never leaves the slot idle (REQ_001).
+          - Candidates are the START_ORDER stages no claim holds; a completed work item held `blocked` by a re-review is not a candidate and cannot hold a planning merge back (REQ_003).
+          - The comparator, START_ORDER, startPlace and the waiting key are unchanged, so the existing keys still order the candidates within each stage and the order stays one consistent order across roles (REQ_002).
           - counts and counts.byEffectivePriority.startable are computed from items and candidates, which still contain the skipped planning merges.
-          The cap and lock terms in integrationCanStart change no outcome. When they fail, no integrator candidate starts anyway, so they are harmless and no finding.
-          The tests prove this behaviour, and they would fail if it broke. .claude/.scratch/WI-0251/implementer-fail-before.txt shows all four WI-0251 tests failing against the unchanged script and documents: 4 failed, 226 skipped. The comparator mutants named in the strategy (a stage key after the existing keys, or a pairwise integrator rule) still put the urgent planning merge first in TC-INTEGRATE-BEATS-URGENT-PLAN and TC-INTEGRATION-ORDER, so those tests reject them. A rule that holds planning merges while any completed work item exists fails the second repository of TC-PLAN-INTEGRATE-WITHOUT-INTEGRATE, which uses a re-review hold."
+          Fail-without-change: the implementer's run (.claude/.scratch/WI-0251/implementer-fail-before.txt) shows the four WI-0251 tests failing on the unchanged code. The reviewer also mutated a copy of the tree in .claude/.scratch/WI-0251/reviewer-mutant (since removed), deleting only the line `if (item.stage === 'plan-integrate' && integrationCanStart) continue;`: TC-INTEGRATE-BEATS-URGENT-PLAN, TC-PLAN-INTEGRATE-WITHOUT-INTEGRATE and TC-INTEGRATION-ORDER all failed (3 failed, 147 skipped; .claude/.scratch/WI-0251/reviewer-r2-mutant-run.txt)."
         evidenceRefs:
           - WI-0251-20000000#result/implementation
           - EVID-001
           - EVID-002
+          - EVID-004
         findingRefs: []
       - criterionRef: "#criterion/CRIT-002"
         status: satisfied
-        summary: "Three documents state the rule.
-          - .claude/agents/sdlc-claude-entry.md, lines 46 to 48: the `start` bullet of `## The classification (your only source of truth)` now says 'The start list gives the integrator slot to an `integrate` entry before any `plan-integrate` entry, whatever their priorities, unblocking and waiting times, and lists a `plan-integrate` entry only when no integration can start.' `grep -n -i 'integrat|waited|start order|share'` finds no other start-order statement in the definition, and the definition does not contain `sdlc work-item dispatch` (REQ_004_AC_001). TC-DISPATCHER-DEFINITION asserts both sentences and the absence.
-          - SKILL.md, lines 856 to 865 (TC-SKILL-DOCUMENT inspection reproduced): an `integrate` candidate always starts before a `plan-integrate` candidate, whatever their effective priority, unblocks weight, unblocks count and waiting time; a `plan-integrate` candidate starts only when no `integrate` candidate can; within each stage the existing keys, the waiting time and the lower id decide. The shared-place and equal-author-date sentences are gone. `grep -n 'plan-integrate' SKILL.md` matches only lines 856, 858 and 859. The only `share one` is the installer's repository registry at line 1136, which is unrelated (REQ_004_AC_002).
-          - The script's start-order comment and the startPlace doc comment: items 4 and 5 no longer say that equal author dates keep `plan-integrate` first. A new paragraph says that the keys do not decide between the two stages and that the start list gives the slot to an `integrate` candidate whenever one can start. Both match the code."
+        summary: "Unchanged since round 1 and re-read at df546214.
+          - .claude/agents/sdlc-claude-entry.md, the `start` bullet of `## The classification (your only source of truth)`: 'The start list gives the integrator slot to an `integrate` entry before any `plan-integrate` entry, whatever their priorities, unblocking and waiting times, and lists a `plan-integrate` entry only when no integration can start.' The definition does not contain `sdlc work-item dispatch` (REQ_004_AC_001); TC-DISPATCHER-DEFINITION asserts both sentences and the absence and passed.
+          - SKILL.md section 5 start-list paragraph (TC-SKILL-DOCUMENT inspection reproduced): an `integrate` candidate always starts before a `plan-integrate` candidate, whatever their effective priority, unblocks weight, unblocks count and waiting time; a `plan-integrate` candidate starts only when no `integrate` candidate can; within each stage effective priority, unblocks weight and count, the longest wait by tip author date and the lower id decide. The shared-place and equal-author-date sentences are gone, and `plan-integrate` occurs in SKILL.md only in this paragraph (REQ_004_AC_002).
+          - The script's start-order comment and the startPlace doc comment state the rule and match the code."
         evidenceRefs:
           - WI-0251-20000000#result/implementation
           - EVID-001
         findingRefs: []
       - criterionRef: "#criterion/CRIT-003"
-        status: unsatisfied
-        summary: "Scope: `git diff --name-only master...HEAD` lists:
-          - the script, the dispatcher definition, SKILL.md, tests/claude-entry-dispatch.test.ts and tests/agent-definitions.test.ts, all inside the implementation task's ownedPaths;
-          - the strategy and implementation records. The only strategy change is its status, defined to awaiting-review.
-          No forbiddenFileWrites path is touched: not the state script, the integrator definition, the orchestrator library, the configuration, or src/core/work-item-dispatch.ts or the dispatch command. Caps, urgent caps, claims, locks, the steward entry and the other stages are unchanged (CRIT-001).
-          The new tests build temporary repositories with the WI-0188 and WI-0233 helpers, read only the checkout's agent definitions, and use no .docs data, HOME, network or ordering.
-          Gates through `STATE gate-run`, all exit 0: yarn typecheck, yarn build, `yarn test --reporter=json` (956 tests, 955 passed, 1 skipped), and `STATE validate` (EVID-002).
-          The re-pinned WI-0188 test TC-INTEGRATE-WHILE-PLANS-ARRIVE still shows the scenario. The second classification starts I2 while P1, P2 and the arriving P3 wait, and the planning merges start oldest first once no integration waits.
-          Re-pins. The changes to WI-0086 TC-PLAN-INTEGRATE-NOT-HELD, the WI0091_EXPECTED `planning` literal, and the `find` target of TC-PRIORITY-BEFORE-WAITING change only expected values. They are re-pins under the rule in force, which needs no marker.
-          The criterion is unsatisfied because of FIND-001. Two WI-0188 tests were renamed: TC-EQUAL-WAITING-TODAYS-ORDER and TC-PRIORITY-BEFORE-WAITING. Their titles no longer equal WI-0188's recorded selectors (.docs/work-items/WI-0188/steps/WI-0188-20000000-implementation.yaml lines 209 and 213), and the re-pin rule says a re-pin renames nothing.
-          Lesser findings: FIND-002 (two procedure changes) and FIND-003 (the trace tool does not check selectors)."
+        status: satisfied
+        summary: "Scope: `git diff --name-only master...HEAD` lists the script, the dispatcher definition, SKILL.md, tests/claude-entry-dispatch.test.ts and tests/agent-definitions.test.ts, all in the implementation task's ownedPaths, and the three task records under .docs/work-items/WI-0251/steps/. No forbiddenFileWrites path is touched. Caps, urgent caps, claims, locks, the steward entry, the other stages and `sdlc work-item dispatch` are unchanged.
+          FIND-001 is resolved: the rework commit df546214 changes only the two `it(` titles and CHANGE-003 and EXEC-004 of the implementation result. `git diff master...HEAD -- tests/` adds four marked tests and two describe blocks and changes no existing test title or marker; the titles at tests/claude-entry-dispatch.test.ts lines 1220 and 1237 equal WI-0188's recorded selectors (.docs/work-items/WI-0188/steps/WI-0188-20000000-implementation.yaml lines 209 and 213).
+          The re-pins of WI-0086 TC-PLAN-INTEGRATE-NOT-HELD, the WI0091_EXPECTED `planning` literal, WI-0188 TC-EQUAL-WAITING-TODAYS-ORDER and TC-PRIORITY-BEFORE-WAITING change only expected values. The re-pinned WI-0188 TC-INTEGRATE-WHILE-PLANS-ARRIVE still shows the scenario: the second classification starts I2 while P1, P2 and the arriving P3 wait, and the planning merges start oldest first once no integration waits.
+          The procedure changes in TC-INTEGRATE-WHILE-PLANS-ARRIVE and WI-0095 TC-DECLINE-INTEGRATE stay lesser (FIND-002, the reviewer's own decision in this round): the accepted WI-0251_REQ_005_AC_001 names exactly these changes, the changed behaviour has passing marked WI-0251 cases, each original claim is still asserted, and no compliant marker placement exists inside this work item; WI-0190 owns that rule gap.
+          The new tests build temporary repositories (mkdtemp under the system temporary directory) with the WI-0188 and WI-0233 helpers, read only the checkout's agent definitions, and use no .docs data, HOME, network or ordering. Gates pass (EVID-002)."
         evidenceRefs:
           - WI-0251-20000000#result/implementation
           - EVID-001
@@ -160,38 +155,24 @@ task:
           - "#finding/WI-0251-30000000_FIND-001"
           - "#finding/WI-0251-30000000_FIND-002"
           - "#finding/WI-0251-30000000_FIND-003"
+          - "#finding/WI-0251-30000000_FIND-004"
     findings:
       - id: WI-0251-30000000_FIND-001
         severity: required
-        status: open
-        message: "Priority high (wrong trace). The diff renames two tests of the completed work item WI-0188 in tests/claude-entry-dispatch.test.ts:
-          - WI-0188-10000000_TC-EQUAL-WAITING-TODAYS-ORDER: 'keeps plan-integrate before integrate, then the lower id, when the tip author dates are equal' becomes 'starts an integration before a planning merge, then the lower id, when the tip author dates are equal'.
-          - WI-0188-10000000_TC-PRIORITY-BEFORE-WAITING: 'starts a newer high-priority work item of either integrator stage before an older medium one of the other' becomes 'starts an older medium integration before a newer high planning merge, and a newer high integration before an older medium planning merge'.
-          WI-0188's recorded testImplementations selectors (WI-0188-20000000-implementation.yaml lines 209 and 213) are the old titles, so after this diff they match no test. The trace of a completed work item is wrong, and `sdlc work-item trace --work-item WI-0188` does not report it (FIND-003).
-          The re-pin rule in force says a re-pin adds no marker, renames nothing, and keeps the test's title; it is in the sdlc-reviewer trace gate and in SKILL.md section 6, from WI-0121. The accepted plan only permitted rewording ('may be reworded after the id') and did not require it. WI-0251_REQ_005_AC_001 asks only that the canonical id stays at the start of the title, which the old titles also satisfy.
-          Timing: WI-0121 merged into master at 15:48, two minutes after this implementation commit (15:46). That explains the rename but does not exempt it."
-        requestedChange: "Restore the two test titles byte for byte to the master text, which is WI-0188's recorded selector: 'WI-0188-10000000_TC-EQUAL-WAITING-TODAYS-ORDER keeps plan-integrate before integrate, then the lower id, when the tip author dates are equal' and 'WI-0188-10000000_TC-PRIORITY-BEFORE-WAITING starts a newer high-priority work item of either integrator stage before an older medium one of the other'. Keep the re-pinned expectations, and do not edit WI-0188's records. Update CHANGE-003 of the implementation result, which says the titles were reworded, and rerun the gates."
+        status: resolved
+        message: "Priority high in round 1 (wrong trace): the diff renamed the titles of WI-0188-10000000_TC-EQUAL-WAITING-TODAYS-ORDER and WI-0188-10000000_TC-PRIORITY-BEFORE-WAITING, so WI-0188's recorded selectors matched no test. Resolved in round 2 by df546214: both titles are restored byte for byte to the master text, which equals the recorded selectors, and the re-pinned expectations are kept."
+        requestedChange: "None; resolved."
         criterionRefs:
           - "#criterion/CRIT-003"
         affectedRefs:
           - tests/claude-entry-dispatch.test.ts
-          - .docs/work-items/WI-0188/steps/WI-0188-20000000-implementation.yaml
         evidenceRefs:
           - EVID-001
           - EVID-003
       - id: WI-0251-30000000_FIND-002
         severity: informational
         status: waived
-        message: "Priority lesser. Not pursued, because it is covered by WI-0190 (planned).
-          Two existing tests change in more than their expected values:
-          - WI-0188-10000000_TC-INTEGRATE-WHILE-PLANS-ARRIVE now lands I2, then P1, where it landed P1, then P2.
-          - WI-0095-10000000_TC-DECLINE-INTEGRATE adds `land(root, 'WI-0007-branch')` before it reads the planning item.
-          By the letter of the WI-0121 rule, each is a modification that needs a WI-0251 marker. Not high, for four reasons:
-          - The accepted WI-0251_REQ_005_AC_001 and implementation step 5 demand exactly these changes. The arriving-plans test must show that the planning merges start, oldest first, once no integration waits; the decline test must keep asserting the prompt where no integration can start.
-          - Each change is forced by REQ_001 and REQ_003, and each original claim is still asserted.
-          - The changed behaviour has passing WI-0251 cases.
-          - The tests carry WI-0188 and WI-0095 markers, and no compliant path exists. A second marker would need the WI-0251 id in the title, which renames the test and breaks the older work item's selector (FIND-001).
-          That rule gap is exactly WI-0190, 'Define the trace rule for changing a test that carries another work item's marker'."
+        message: "Priority lesser. Not pursued, because it is covered by WI-0190 (planned). WI-0188-10000000_TC-INTEGRATE-WHILE-PLANS-ARRIVE lands I2, then P1, where it landed P1, then P2, and WI-0095-10000000_TC-DECLINE-INTEGRATE adds `land(root, 'WI-0007-branch')` before it reads the planning item. By the letter of the WI-0121 rule each is a modification that needs a WI-0251 marker. Kept lesser in round 2: the accepted WI-0251_REQ_005_AC_001 demands exactly these changes, each is forced by REQ_001 and REQ_003, each original claim is still asserted, the changed behaviour has passing WI-0251 cases, and a second marker would require renaming the other work item's test, which FIND-001 shows breaks its selector. That rule gap is WI-0190, 'Define the trace rule for changing a test that carries another work item's marker'."
         requestedChange: "None in this work item. WI-0190 covers the rule gap; not filed again."
         criterionRefs:
           - "#criterion/CRIT-003"
@@ -202,7 +183,7 @@ task:
       - id: WI-0251-30000000_FIND-003
         severity: informational
         status: waived
-        message: "Priority lesser. This is in the sdlc tooling and predates this work item. `sdlc work-item trace --work-item WI-0188`, run on this branch, reports 0 gaps although two of its recorded selectors match no test title (FIND-001). Trace checks that the markers exist, but not that a selector matches a test title (src/core/work-item-trace.ts reads `selector` only for display)."
+        message: "Priority lesser, in the sdlc tooling, predating this work item. `sdlc work-item trace` does not check that a recorded selector matches a test title (src/core/work-item-trace.ts reads `selector` only for display), which is why round 1's FIND-001 produced no trace gap for WI-0188."
         requestedChange: "None in this work item. WI-0155 (planned), 'Report trace gaps for a marker that is not directly above its test or a selector that matches no test', covers it; not filed again."
         criterionRefs:
           - "#criterion/CRIT-003"
@@ -210,36 +191,52 @@ task:
           - src/core/work-item-trace.ts
         evidenceRefs:
           - EVID-003
+      - id: WI-0251-30000000_FIND-004
+        severity: informational
+        status: waived
+        message: "Priority lesser. The restored WI-0188 titles now describe the old behaviour: 'WI-0188-10000000_TC-EQUAL-WAITING-TODAYS-ORDER keeps plan-integrate before integrate, ...' asserts that the integration WI-0011 starts first, and the first half of 'WI-0188-10000000_TC-PRIORITY-BEFORE-WAITING starts a newer high-priority work item of either integrator stage before an older medium one of the other' asserts that the older medium integration starts before the newer high planning merge. The assertion messages state the WI-0251 behaviour. Not pursued: keeping a re-pinned test's title is the deliberate WI-0121 rule ('renames nothing; the test keeps its markers and title'), chosen so the recorded selectors of completed work items stay valid; renaming would require editing another work item's completed records, and the trace rules for changed tests are already open in WI-0190 and WI-0155."
+        requestedChange: "None in this work item."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - tests/claude-entry-dispatch.test.ts
+        evidenceRefs:
+          - EVID-001
     evidence:
       - id: EVID-001
         kind: diff
         ref: WI-0251-20000000#result/implementation
-        claim: "Read `git diff master...HEAD` in full at 44a7064b, merge base cd6838ac: the script, both documents, both test files and both records. Also read classify() around the start loop, the re-pinned tests, the WI-0188 recorded selectors, WI-0121's requirements on master, and the strategy's six test cases against their implementations. Each of the four executable cases has one marker directly above an `it(` whose title starts with its id and equals the recorded selector: tests/claude-entry-dispatch.test.ts lines 5375, 5400 and 5440, and tests/agent-definitions.test.ts line 1577. No WI-0251 test case was added during implementation. The implementer's fail-before output (.claude/.scratch/WI-0251/implementer-fail-before.txt) shows the 4 WI-0251 tests failing on the unchanged code."
+        claim: "Read `git diff master...HEAD` in full at df546214 (merge base cd6838ac) and the round 2 delta `git diff 23172886 df546214` (the two restored titles and the implementation record). Read classify() around the start loop, ROLE_OF_STAGE, the integrator cap and urgent-cap checks of sdlc-orchestrator-lib.mjs, the re-pinned tests, the WI-0188 recorded selectors, and the strategy's six test cases against their implementations. Each of the four executable cases has one marker directly above an `it(` whose title starts with its id and equals the recorded selector: tests/claude-entry-dispatch.test.ts lines 5375, 5400 and 5440, and tests/agent-definitions.test.ts line 1577. No marker line is removed and no existing title changes. No WI-0251 test case was added during implementation."
         tier: inspection
         source: repository
       - id: EVID-002
         kind: command
         ref: .docs/work-items/WI-0251/steps/WI-0251-20000000-implementation.yaml
-        claim: "At 44a7064b with a clean worktree, every gate ran through `STATE gate-run --work-item WI-0251 --agent sdlc-reviewer`. `STATE gates` prints yarn typecheck, yarn build and yarn test.
-          - yarn typecheck: exit 0 (.claude/.scratch/WI-0251/reviewer-yarn-typecheck.txt).
-          - yarn build: exit 0 (reviewer-yarn-build.txt).
-          - `yarn test --reporter=json`: exit 0 (reviewer-yarn-test.json). 956 tests: 955 passed, 0 failed, 1 skipped, the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA (`it.runIf` on SDLC_TEST_WITHOUT_LIVE_DATA). The four WI-0251 tests and the six re-pinned tests passed: WI-0188 TC-INTEGRATE-WHILE-PLANS-ARRIVE, TC-EQUAL-WAITING-TODAYS-ORDER and TC-PRIORITY-BEFORE-WAITING, WI-0086 TC-PLAN-INTEGRATE-NOT-HELD, WI-0095 TC-DECLINE-INTEGRATE, and WI-0091 TC-REPORT-PLANNING.
-          - `STATE validate --work-item WI-0251`: exit 0, no findings (reviewer-validate.txt)."
+        claim: "At df546214 with a clean worktree, every gate `STATE gates --work-item WI-0251` prints ran through `STATE gate-run --work-item WI-0251 --agent sdlc-reviewer`:
+          - yarn typecheck: exit 0 (.claude/.scratch/WI-0251/reviewer-r2-yarn-typecheck.txt).
+          - yarn build: exit 0 (reviewer-r2-yarn-build.txt).
+          - `yarn test --reporter=json --outputFile=.claude/.scratch/WI-0251/reviewer-r2-yarn-test.json`: exit 0. 956 tests: 955 passed, 0 failed, 1 skipped, the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA. The four WI-0251 tests and the six re-pinned tests passed.
+          - `STATE validate --work-item WI-0251`: exit 0, valid (reviewer-r2-validate.txt)."
         tier: cli-audit
         source: host
       - id: EVID-003
         kind: command
         ref: .docs/work-items/WI-0251/steps/WI-0251-10000000-test-strategy.yaml
-        claim: "`sdlc work-item trace --work-item WI-0251` exit 0 (.claude/.scratch/WI-0251/reviewer-trace.txt): 9 rows, 0 gaps, 0 unresolved references. Every acceptance criterion has a passing test case. TC-SKILL-DOCUMENT (inspection) and TC-EXISTING-AND-GATES (operational) have verification entries, which the reviewer reproduced (CRIT-002, EVID-002). `sdlc work-item trace --work-item WI-0188` exit 0 with 0 gaps (reviewer-trace-wi0188.txt), although the recorded selectors of TC-EQUAL-WAITING-TODAYS-ORDER and TC-PRIORITY-BEFORE-WAITING differ from the branch's titles. `work-item merge-check` is not registered in this build (`sdlc work-item --help`)."
+        claim: "`sdlc work-item trace --work-item WI-0251` exit 0 (.claude/.scratch/WI-0251/reviewer-r2-trace.txt): 9 rows, 0 gaps, 0 unresolved references. Every acceptance criterion has a passing test case; TC-SKILL-DOCUMENT (inspection) and TC-EXISTING-AND-GATES (operational) have verification entries, which the reviewer reproduced (CRIT-002, EVID-002). `work-item merge-check` is not registered in this build (`sdlc work-item --help`)."
         tier: cli-audit
+        source: host
+      - id: EVID-004
+        kind: test
+        ref: .claude/scripts/sdlc-dispatch-preview.mjs
+        claim: "Mutation spot-check: in a copy of the tree at df546214 (git archive into .claude/.scratch/WI-0251/reviewer-mutant, since removed), the line that skips a `plan-integrate` candidate while an integration can start was deleted, and `npx vitest run tests/claude-entry-dispatch.test.ts -t WI-0251` ran through `STATE gate-run`: exit 1, 3 failed, 147 skipped (.claude/.scratch/WI-0251/reviewer-r2-mutant-run.txt). Each WI-0251 classification test failed on its integrator-entry assertion, receiving the planning merge."
+        tier: integration
         source: host
     limitations:
       - "`work-item merge-check` is not registered in this build; no merge-check result exists."
-      - "Master moved after the merge base cd6838ac, to 781a4d6e, through WI-0121, WI-0128, WI-0167, WI-0217, WI-0181 and WI-0212. It changed SKILL.md and tests/agent-definitions.test.ts, which this branch also changes. The review covers tip 44a7064b on cd6838ac, not a rebased tree, so the integrator's rebase will need a re-review."
+      - "The branch is still based on cd6838ac. Master (ed54ac0c) has since changed all five source and test files this branch changes (.claude/agents/sdlc-claude-entry.md, .claude/scripts/sdlc-dispatch-preview.mjs, SKILL.md, tests/agent-definitions.test.ts, tests/claude-entry-dispatch.test.ts). `git merge-tree --write-tree master HEAD` reports no conflict, but this review covers tip df546214 on cd6838ac, not a rebased tree; the integrator's rebase will need a re-review."
       - "The tests classify temporary repositories. They do not run a dispatcher session or an integrator, so they do not show that integrations land sooner in a live session."
-      - "No mutation was run in a temporary copy. The fail-without-change proof is the implementer's recorded run, which the reviewer read; mutants were judged by reasoning."
     nonClaims:
       - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
     executionReceipt:
-      executionId: WI-0251-30000000_EXEC-REVIEW-R1
+      executionId: WI-0251-30000000_EXEC-REVIEW-R2
       status: succeeded
