@@ -448,6 +448,54 @@ task:
       fixtureRefs:
       - FIX-NEW-REPO
       limitations: []
+    - id: WI-0150-10000000_TC-FILER-ORIGIN
+      title: The request filer files an accepted draft with its origin
+      type: integration
+      requirementLevel: required
+      purpose: 'Added during implementation: positive case for WI-0150_REQ_001 (the documented invocations pass both options) and WI-0150_REQ_002_AC_001 on the request filer that WI-0232 added after planning. Agents no longer run the command themselves; they queue drafts, and the filer runs it for them, so the filer must pass `--authored-by` and `--from-repository`, taken from the draft header''s `requestedBy` and new `fromRepository` keys.'
+      procedure:
+        executionMode: executable
+        target: .claude/scripts/sdlc-request-filer.mjs --once on FIX-DRAFTS-REPO
+        steps:
+        - 'Put a draft in accepted/ whose `requestedBy` and `fromRepository` values contain `: ` and ` #`; run one filing pass; read the committed request from master.'
+      expectedOutcome: The draft is filed and the committed request states its origin.
+      passCriteria: 'The pass exits 0 and prints `filed <key> as WI-0001 at <tip>`; the committed front matter parses to exactly `{ title, priority, authoredBy, fromRepository }` in that order, one line per key, with `authoredBy` equal to the draft''s `requestedBy` and `fromRepository` equal to the draft''s `fromRepository`; the body is the draft body; the commit has the Request-Draft line; accepted/ is empty. The test fails if the filer does not pass both options, passes other values, or files nothing.'
+      evidenceTier: integration
+      fixtureRefs:
+      - FIX-DRAFTS-REPO
+      limitations: []
+    - id: WI-0150-10000000_TC-FILER-ORIGIN-REJECTED
+      title: The request filer refuses a draft without a valid fromRepository
+      type: integration
+      requirementLevel: required
+      purpose: 'Added during implementation: negative case for WI-0150_REQ_001 on the request filer: a draft that does not state the repository where the need was observed is invalid input; no value is substituted, nothing is filed, and a young draft is left alone as any draft that does not parse.'
+      procedure:
+        executionMode: executable
+        target: .claude/scripts/sdlc-request-filer.mjs --once on FIX-DRAFTS-REPO
+        steps:
+        - Put settled drafts in accepted/ whose `fromRepository` is absent, blank, spans two lines, or is a sequence, and a young draft without `fromRepository`; run one filing pass.
+      expectedOutcome: Every settled draft goes to failed/ with a reason naming `fromRepository`; the young draft stays; master does not move.
+      passCriteria: Each settled draft is in failed/ with its bytes and a reason containing `fromRepository`, with exactly one `failed <key>:` line naming `fromRepository`; the pass prints four lines; the young draft stays in accepted/ unnamed; master is unchanged, it holds no .docs path, and the main-checkout lock is free. The test fails if any such draft is filed, or fails for another reason, or if the young draft is touched.
+      evidenceTier: integration
+      fixtureRefs:
+      - FIX-DRAFTS-REPO
+      limitations: []
+    - id: WI-0150-10000000_TC-PREVIEW-ORIGIN
+      title: Dispatch reads the dependsOn of a request that states its origin
+      type: integration
+      requirementLevel: required
+      purpose: 'Added during implementation: positive and negative case for WI-0150_REQ_004 (dispatch behaves as before). The dispatch classification (.claude/scripts/sdlc-dispatch-preview.mjs) keeps its own copy of the request rule for the front-matter dependsOn of WI-0156, which refused any key outside title, priority and dependsOn; every request written with the two origin keys would then lose its dependsOn blocking. The strategy non-goal assumed dispatch reads requests through the CLI rule, which it does not.'
+      procedure:
+        executionMode: executable
+        target: classifyRepository of .claude/scripts/sdlc-dispatch-preview.mjs on FIX-QUEUE-REPO
+        steps:
+        - Commit a request with `authoredBy`, `fromRepository` and a dependsOn on a request-only work item, a second one like it whose `authoredBy` is empty, and the request-only dependency; classify; plan the dependency on master; classify again.
+      expectedOutcome: The request that states a valid origin waits for its dependency; the one that breaks the rule declares nothing.
+      passCriteria: The first request is `blocked` with dependsOn `[<dependency>]` and reason `waits for planning of <dependency>`, and is `plan` once the dependency has a work-item.json on master; the request with an empty `authoredBy` is `plan` with no dependency listed, as for any request that breaks the rule. The test fails if the origin keys make the preview ignore the dependsOn, or if an empty origin value is accepted.
+      evidenceTier: integration
+      fixtureRefs:
+      - FIX-QUEUE-REPO
+      limitations: []
     fixtures:
     - id: FIX-NEW-REPO
       name: work-item-new-repository
@@ -487,6 +535,20 @@ task:
       - WI-0150#work-item.json#requirement/WI-0150_REQ_001
       - WI-0150#work-item.json#requirement/WI-0150_REQ_003
       - WI-0150#work-item.json#requirement/WI-0150_REQ_004
+    - id: FIX-DRAFTS-REPO
+      name: request-drafts-repository
+      purpose: 'Added during implementation: a temporary main checkout on master with a commit trailer in its orchestrator configuration and a temporary HOME, as fixture() in tests/orchestrator-request-drafts.test.ts builds it; the filer files with the worktree''s built CLI.'
+      setup: Built by the existing helpers of tests/orchestrator-request-drafts.test.ts; no repository .docs data, HOME configuration, or network.
+      teardown: Removed by the file's afterEach.
+      sourceRefs:
+      - WI-0150#work-item.json#requirement/WI-0150_REQ_001
+    - id: FIX-QUEUE-REPO
+      name: dispatch-queue-repository
+      purpose: 'Added during implementation: a temporary repository on master classified with an explicit configuration, as queueRepository, commitOnPrimary, requested and rank in tests/claude-entry-dispatch.test.ts provide.'
+      setup: Built by the existing helpers of tests/claude-entry-dispatch.test.ts.
+      teardown: Removed by the file's afterEach.
+      sourceRefs:
+      - WI-0150#work-item.json#requirement/WI-0150_REQ_004
     coverage:
     - id: COV-001
       requirementRefs:
@@ -502,6 +564,8 @@ task:
       - WI-0150-10000000_TC-NEW-ORIGIN
       - WI-0150-10000000_TC-GUIDANCE
       - WI-0150-10000000_TC-NEW-FILE-ORIGIN-REJECTED
+      - WI-0150-10000000_TC-FILER-ORIGIN
+      - WI-0150-10000000_TC-FILER-ORIGIN-REJECTED
       rationale: Every way to omit or spoil an option is rejected without mutation, the usage line shows both as required, and the documented commands pass them.
     - id: COV-002
       requirementRefs:
@@ -517,6 +581,7 @@ task:
       - WI-0150-10000000_TC-READERS-ORIGIN
       - WI-0150-10000000_TC-REQUEST-SCHEMA-ORIGIN
       - WI-0150-10000000_TC-NEW-FILE-ORIGIN
+      - WI-0150-10000000_TC-FILER-ORIGIN
       rationale: The written front matter, the CLI rule for four-key, two-key, heading, and invalid documents, and the schema document are each asserted.
     - id: COV-003
       requirementRefs:
@@ -542,6 +607,7 @@ task:
       testCaseRefs:
       - WI-0150-10000000_TC-EDIT-KEEPS-ORIGIN
       - WI-0150-10000000_TC-SCOPE-AND-GATES
+      - WI-0150-10000000_TC-PREVIEW-ORIGIN
       rationale: Editing keeps the values without the new options, and the diff scope, existing tests, and gates show nothing else changed.
     minimumRequiredTestCaseRefs:
     - WI-0150-10000000_TC-NEW-ORIGIN
@@ -554,6 +620,9 @@ task:
     - WI-0150-10000000_TC-SCOPE-AND-GATES
     - WI-0150-10000000_TC-NEW-FILE-ORIGIN
     - WI-0150-10000000_TC-NEW-FILE-ORIGIN-REJECTED
+    - WI-0150-10000000_TC-FILER-ORIGIN
+    - WI-0150-10000000_TC-FILER-ORIGIN-REJECTED
+    - WI-0150-10000000_TC-PREVIEW-ORIGIN
     recommendedTestCaseRefs: []
     evidenceLimitations:
     - The strategy defines procedures and expected outcomes; it does not claim that any test has executed or passed.

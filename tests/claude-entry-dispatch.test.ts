@@ -5687,3 +5687,28 @@ describe('sdlc-claude-entry urgent caps (WI-0237)', () => {
     for (const summary of await summaries()) expect(summary, 'at caps: nothing').not.toMatch(/implementer [0-9]+\//u);
   }, WI0237_TIMEOUT);
 });
+
+// WI-0150: a request written by `sdlc work-item new` states its origin (`authoredBy`, `fromRepository`) in its
+// front matter; the classification still reads that request's front-matter dependsOn.
+
+describe('sdlc-claude-entry dispatch reads the dependsOn of a request that states its origin (WI-0150)', () => {
+  // SDLC-TEST-CASE: WI-0150-10000000_TC-PREVIEW-ORIGIN
+  it('WI-0150-10000000_TC-PREVIEW-ORIGIN holds a request that states its origin blocked on its front-matter dependsOn, and reads no dependsOn from one whose origin value is empty', async () => {
+    const root = await queueRepository();
+    const request = (id: string, authoredBy: string): string =>
+      `---\ntitle: ${id} request\npriority: medium\nauthoredBy: ${authoredBy}\nfromRepository: "other-repository: a #1"\ndependsOn:\n  - WI-0852\n---\n\nA request.\n`;
+    await commitOnPrimary(root, {
+      [`${ITEMS}/WI-0851/work-item-request.md`]: request('WI-0851', '"sdlc-reviewer WI-0007"'),
+      [`${ITEMS}/WI-0853/work-item-request.md`]: request('WI-0853', '""'),
+      ...requested('WI-0852', 'medium'),
+    }, 'WI-0851 and WI-0853 state their origin and wait on WI-0852');
+
+    const waiting = await rank(root);
+    expect(waiting.item('WI-0851'), 'blocked on WI-0852').toMatchObject({ stage: 'blocked', dependsOn: ['WI-0852'], reason: 'waits for planning of WI-0852' });
+    expect(waiting.item('WI-0853')?.stage, 'an empty origin value breaks the request rule: no dependsOn is read').toBe('plan');
+    expect(waiting.item('WI-0853')?.dependsOn ?? [], 'no dependency listed').toEqual([]);
+
+    await commitOnPrimary(root, { [`${ITEMS}/WI-0852/work-item.json`]: workItem('WI-0852', 'planned') }, 'WI-0852 planned');
+    expect((await rank(root)).item('WI-0851')?.stage, 'plan once WI-0852 is planned').toBe('plan');
+  }, WI0233_TIMEOUT);
+});

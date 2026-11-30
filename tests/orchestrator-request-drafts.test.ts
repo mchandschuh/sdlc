@@ -108,7 +108,9 @@ function draftPath(fx: Fixture, directory: string, name: string): string {
 }
 
 function draft(key: string, title: string, priority: string, header: Record<string, string> = {}): string {
-  const fields = { title: JSON.stringify(title), priority, requestedBy: JSON.stringify(`sdlc-implementer WI-0099 (${key})`), key, ...header };
+  const fields = {
+    title: JSON.stringify(title), priority, requestedBy: JSON.stringify(`sdlc-implementer WI-0099 (${key})`), fromRepository: 'request-drafts-fixture', key, ...header,
+  };
   const lines = Object.entries(fields).filter(([, value]) => value !== '').map(([name, value]) => `${name}: ${value}`);
   return ['---', ...lines, '---', '', `## Observed need`, '', `The need of ${key}.`, '', '## Required behavior', '', `The behavior of ${key}.`, '', '## Scope limits', '', 'Nothing else.', ''].join('\n');
 }
@@ -414,5 +416,77 @@ describe('the request filer (WI-0232)', () => {
     const seam = JSON.parse(await readFile(seamReport, 'utf8')) as { lockOwner?: { owner?: string } };
     expect(seam.lockOwner?.owner, 'the filer held the main-checkout lock').toBe('sdlc-request-filer');
     expect(existsSync(mainCheckoutLock(fx)), 'the lock is free after the pass').toBe(false);
+  }, TEST_TIMEOUT_MS);
+});
+
+// WI-0150: a draft states the repository where the need was observed (`fromRepository`), and the filer records
+// the origin in the request it commits: `requestedBy` as `authoredBy` and `fromRepository` as `fromRepository`.
+
+/** The front-matter lines and the parsed front matter of a committed request document. */
+function requestFrontMatter(text: string): { lines: string[]; header: Record<string, unknown> } {
+  const match = /^---\n([\s\S]*?)\n---\n/u.exec(text);
+  if (!match) throw new Error(`not a front-matter request document: ${text}`);
+  return { lines: match[1].split('\n'), header: YAML.parse(match[1]) as Record<string, unknown> };
+}
+
+describe('the request filer records the request origin (WI-0150)', () => {
+  // SDLC-TEST-CASE: WI-0150-10000000_TC-FILER-ORIGIN
+  it('WI-0150-10000000_TC-FILER-ORIGIN files an accepted draft with its requestedBy as authoredBy and its fromRepository as fromRepository', async () => {
+    const fx = await fixture();
+    const before = await masterTip(fx);
+    const requestedBy = 'sdlc-reviewer WI-0007: lesser finding #2';
+    const fromRepository = 'other-repository: a #1';
+    const content = draft('origin-key', 'A request with its origin', 'low', { requestedBy: JSON.stringify(requestedBy), fromRepository: JSON.stringify(fromRepository) });
+    await putDraft(fx, 'accepted', 'origin-key.md', content);
+
+    const pass = await filer(fx);
+    expect(pass.status, pass.stderr).toBe(0);
+    const tip = await masterTip(fx);
+    expect(tip, 'master moved').not.toBe(before);
+    expect(outputLines(pass), 'filed').toEqual([`filed origin-key as WI-0001 at ${tip}`]);
+    const committed = await git(fx, ['show', `${tip}:.docs/work-items/WI-0001/work-item-request.md`]);
+    const { lines, header } = requestFrontMatter(committed);
+    expect(header, 'the front matter holds the title, the priority and the origin').toEqual({ title: 'A request with its origin', priority: 'low', authoredBy: requestedBy, fromRepository });
+    expect(Object.keys(header), 'key order').toEqual(['title', 'priority', 'authoredBy', 'fromRepository']);
+    expect(lines, 'one line per key').toHaveLength(4);
+    expect(requestDocument(committed).body.trim(), 'the body').toBe(draftBody(content));
+    expect((await git(fx, ['log', '-1', '--format=%B', tip])).split('\n'), 'its Request-Draft line').toContain('Request-Draft: origin-key');
+    expect(await markdownFiles(join(fx.main, DRAFTS, 'accepted')), 'accepted/ is empty').toEqual([]);
+  }, TEST_TIMEOUT_MS);
+
+  // SDLC-TEST-CASE: WI-0150-10000000_TC-FILER-ORIGIN-REJECTED
+  it('WI-0150-10000000_TC-FILER-ORIGIN-REJECTED moves a settled draft without a non-empty single-line fromRepository to failed/ naming the key, leaves a young one, and files nothing', async () => {
+    const fx = await fixture();
+    const before = await masterTip(fx);
+    const old = new Date(Date.now() - HOUR_MS);
+    const future = new Date(Date.now() + HOUR_MS);
+    const invalid: Record<string, string> = {
+      'no-origin': draft('no-origin', 'No origin', 'medium', { fromRepository: '' }),
+      'blank-origin': draft('blank-origin', 'Blank origin', 'medium', { fromRepository: '"   "' }),
+      'two-line-origin': draft('two-line-origin', 'Two-line origin', 'medium', { fromRepository: '"first\\nsecond"' }),
+      'list-origin': draft('list-origin', 'List origin', 'medium', { fromRepository: '[a, b]' }),
+    };
+    for (const [key, content] of Object.entries(invalid)) {
+      const path = await putDraft(fx, 'accepted', `${key}.md`, content);
+      await utimes(path, old, old);
+    }
+    const young = draft('young-no-origin', 'Young without origin', 'medium', { fromRepository: '' });
+    const youngPath = await putDraft(fx, 'accepted', 'young-no-origin.md', young);
+    await utimes(youngPath, future, future);
+
+    const pass = await filer(fx);
+    expect(pass.status, pass.stderr).toBe(0);
+    const lines = outputLines(pass);
+    for (const [key, content] of Object.entries(invalid)) {
+      expect(await readFile(draftPath(fx, 'failed', `${key}.md`), 'utf8'), `${key}: moved to failed/ with its bytes`).toBe(content);
+      expect(await readFile(draftPath(fx, 'failed', `${key}.reason`), 'utf8'), `${key}: the reason names fromRepository`).toContain('fromRepository');
+      expect(lines.filter((line) => line.startsWith(`failed ${key}: `) && line.includes('fromRepository')), `${key}: one failure line naming fromRepository`).toHaveLength(1);
+    }
+    expect(lines, 'one line per settled draft').toHaveLength(4);
+    expect(await readFile(youngPath, 'utf8'), 'the young draft stays').toBe(young);
+    expect(pass.stdout, 'the young draft is not named').not.toContain('young-no-origin');
+    expect(await masterTip(fx), 'master unchanged').toBe(before);
+    expect(await git(fx, ['ls-tree', '-r', '--name-only', 'refs/heads/master', '--', '.docs']), 'no work-item directory').toBe('');
+    expect(existsSync(mainCheckoutLock(fx)), 'no lock left').toBe(false);
   }, TEST_TIMEOUT_MS);
 });
