@@ -15,7 +15,7 @@ export const HELP: CommandHelp = {
     { name: 'work-item', type: 'string', placeholder: 'work-item', description: 'Limit the output to one work-item ID.' },
     { name: 'status', type: 'string', placeholder: 'status', repeatable: true, description: 'Include only items with this status: a work-item status or written.' },
     { name: 'priority', type: 'string', placeholder: 'priority', repeatable: true, description: 'Include only items with this priority: urgent, high, medium, low, or nit; an item that states none is medium.' },
-    { name: 'search', type: 'string', placeholder: 'text', description: 'Include only items whose directory content contains this literal, case-sensitive text.' },
+    { name: 'search', type: 'string', placeholder: 'text', description: 'Include only items whose directory content contains this literal, case-sensitive text; field names (request front-matter keys, JSON property names, YAML keys) are not searched.' },
     { name: 'sort', type: 'string', placeholder: 'asc|desc', description: 'Order by work-item ID: asc (the default order) or desc.' },
     { name: 'limit', type: 'string', placeholder: 'number', description: 'List at most this many items, after filtering and sorting.' },
     { name: 'json', type: 'boolean', default: false, description: 'Emit the sdlc-cli-work-item-list/v1 JSON response.' },

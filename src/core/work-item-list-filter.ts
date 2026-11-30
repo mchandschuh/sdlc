@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { readFile, readdir, stat } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { basename, extname, join, resolve } from 'node:path';
+import YAML from 'yaml';
 import type { DiscoveryReport, WorkItemSummary } from './discovery.js';
 import { DEFAULT_REQUEST_PRIORITY, isRequestPriority, parseRequestDocument, REQUEST_PRIORITIES, type RequestPriority } from './work-item-request.js';
 
@@ -118,7 +119,117 @@ function compareIdentifiers(left: WorkItemSummary, right: WorkItemSummary): numb
   return left.workItemId.localeCompare(right.workItemId, undefined, { numeric: true });
 }
 
-/** True when `text` occurs, as a literal case-sensitive substring, in any regular file under `directory`. */
+/**
+ * The leaf values of a parsed JSON value, nested ones included, without its property names: a string as
+ * it is, a number, boolean, or null as String() gives it.
+ */
+function jsonValues(value: unknown, values: string[]): string[] {
+  if (Array.isArray(value)) {
+    for (const item of value) jsonValues(item, values);
+  } else if (value !== null && typeof value === 'object') {
+    for (const item of Object.values(value)) jsonValues(item, values);
+  } else {
+    values.push(String(value));
+  }
+  return values;
+}
+
+/** A range of a source text, from its start offset up to, not including, its end offset. */
+type SourceRange = readonly [start: number, end: number];
+
+/**
+ * The source ranges of the mapping keys of a YAML node, nested ones included: the key as written, quotes
+ * included, without the `:` that follows it. A key that is itself a collection is one range; the values,
+ * comments, and every other part of the source are not in a range.
+ */
+function yamlKeyRanges(node: unknown, ranges: SourceRange[]): SourceRange[] {
+  if (YAML.isMap(node) || YAML.isSeq(node)) {
+    for (const item of node.items) {
+      if (YAML.isPair(item)) {
+        const range = YAML.isNode(item.key) ? item.key.range : undefined;
+        if (range) ranges.push([range[0], range[1]]);
+        yamlKeyRanges(item.value, ranges);
+      } else {
+        yamlKeyRanges(item, ranges);
+      }
+    }
+  }
+  return ranges;
+}
+
+/**
+ * The source ranges of the mapping keys of every document of the YAML text that starts at `offset` of the
+ * file and ends at `end`, or undefined when any document has errors.
+ */
+function yamlTextKeyRanges(source: string, offset: number, end: number): SourceRange[] | undefined {
+  const documents = YAML.parseAllDocuments(source.slice(offset, end));
+  if (!Array.isArray(documents) || documents.some((document) => document.errors.length > 0)) return undefined;
+  const ranges: SourceRange[] = [];
+  for (const document of documents) yamlKeyRanges(document.contents, ranges);
+  return ranges.map(([start, stop]) => [start + offset, stop + offset] as const);
+}
+
+/**
+ * The offsets of the front matter of a request document, as parseRequestDocument finds it: the text after a
+ * first line `---` up to the start of the next line that is `---`; undefined when there is none.
+ */
+function frontMatterBounds(source: string): { readonly start: number; readonly end: number } | undefined {
+  const lineBreak = /\r?\n/gu;
+  const first = lineBreak.exec(source);
+  if (first === null || source.slice(0, first.index) !== '---') return undefined;
+  const start = first.index + first[0].length;
+  let lineStart = start;
+  for (;;) {
+    const match = lineBreak.exec(source);
+    if (source.slice(lineStart, match === null ? source.length : match.index) === '---') return { start, end: lineStart };
+    if (match === null) return undefined;
+    lineStart = match.index + match[0].length;
+  }
+}
+
+/** The parts of `source` between the given ranges, so that no text spanning a range is searched. */
+function withoutRanges(source: string, ranges: readonly SourceRange[]): string[] {
+  const parts: string[] = [];
+  let next = 0;
+  for (const [start, end] of [...ranges].sort((left, right) => left[0] - right[0])) {
+    if (start > next) parts.push(source.slice(next, start));
+    next = Math.max(next, end);
+  }
+  parts.push(source.slice(next));
+  return parts;
+}
+
+/**
+ * The texts of one file that `--search` matches against: the file without its field names. A
+ * work-item-request.md whose front matter parses gives its source with the front-matter keys cut out, so its
+ * front-matter values, whatever keys hold them, its comments, and its body are searched; a `.json` file gives
+ * its values; a `.yaml` or `.yml` file gives its source with its mapping keys cut out, so its values and
+ * comments are searched as written. A text is never matched across a cut. Every other file, a `# Title`
+ * request, and a request, JSON, or YAML file that does not parse give their whole text.
+ */
+function searchableTexts(path: string, source: string): readonly string[] {
+  const extension = extname(path);
+  if (basename(path) === 'work-item-request.md') {
+    const bounds = frontMatterBounds(source);
+    const ranges = bounds === undefined ? undefined : yamlTextKeyRanges(source, bounds.start, bounds.end);
+    if (ranges !== undefined) return withoutRanges(source, ranges);
+  } else if (extension === '.json') {
+    try {
+      return jsonValues(JSON.parse(source), []);
+    } catch {
+      return [source];
+    }
+  } else if (extension === '.yaml' || extension === '.yml') {
+    const ranges = yamlTextKeyRanges(source, 0, source.length);
+    if (ranges !== undefined) return withoutRanges(source, ranges);
+  }
+  return [source];
+}
+
+/**
+ * True when `text` occurs, as a literal case-sensitive substring, in the searchable texts of any regular
+ * file under `directory` (see searchableTexts): field names are not searched.
+ */
 async function directoryContains(directory: string, text: string): Promise<boolean> {
   const entries = (await readdir(directory, { withFileTypes: true }))
     .sort((left, right) => left.name.localeCompare(right.name, undefined, { numeric: true }));
@@ -126,7 +237,7 @@ async function directoryContains(directory: string, text: string): Promise<boole
     const path = join(directory, entry.name);
     if (entry.isDirectory()) {
       if (await directoryContains(path, text)) return true;
-    } else if (entry.isFile() && (await readFile(path, 'utf8')).includes(text)) {
+    } else if (entry.isFile() && searchableTexts(path, await readFile(path, 'utf8')).some((value) => value.includes(text))) {
       return true;
     }
   }
