@@ -1,0 +1,173 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0145",
+  "status": "planned",
+  "title": "Show the primary-gates-failed attention entry in sdlc-status and the dispatch watcher",
+  "type": "bugfix",
+  "priority": "low",
+  "objective": "Present the `primary-gates-failed` needs-user attention entry that WI-0097 adds to the dispatch classification (`{ kind, stage, branch, commit, gates, reason }`, with no `workItemId` and no `lock`) correctly in the three places that present attention entries. .claude/scripts/sdlc-status.mjs lists it under \"Waiting for you:\" by its branch and commit with its reason, instead of \"undefined lock\". The `actionableSignature` of .claude/scripts/sdlc-dispatch-watch.mjs signs it with its branch and commit, so a failing result for a new primary tip changes the signature and wakes the dispatcher, while the same failing tip does not. The dispatcher definition .claude/agents/sdlc-claude-entry.md names the entry among the needs-user attention entries it asks the user about. How the entry is produced and the integration hold stay as WI-0097 makes them.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0145-primary-gates-display",
+      "created": false,
+      "rationale": "Isolates the status label, the watcher signature, the dispatcher wording and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nFound in the round 1 review of WI-0097 (finding WI-0097-30000000_FIND-002). WI-0097 adds a needs-user\n`attention` entry `{ kind: 'primary-gates-failed', stage: 'needs-user', branch, commit, gates, reason }` to\nthe dispatch classification of .claude/scripts/sdlc-dispatch-preview.mjs. The entry has no `workItemId`\nand no `lock`, and the scripts that present attention entries assume one of the two:\n\n- .claude/scripts/sdlc-status.mjs lists a needs-user attention entry as\n  `` entry.workItemId ?? `${entry.lock} lock` ``, so the new entry is shown as \"undefined lock\" with its reason.\n- .claude/scripts/sdlc-dispatch-watch.mjs signs an entry as `${entry.kind}:${entry.lock ?? entry.workItemId ?? ''}`,\n  so the signature is `primary-gates-failed:` for every failing commit and branch; the watcher wakes the\n  dispatcher on a change of the start list, but not on a failing result for another commit alone.\n- .claude/agents/sdlc-claude-entry.md describes needs-user attention entries as \"stale locks and stale\n  claims\" only.\n\nThese files were outside WI-0097's owned paths (and agent definitions were a non-goal), so WI-0097 left\nthem unchanged; its implementation record lists the first two as limitations.\n\n## Required behavior\n\nsdlc-status.mjs shows a `primary-gates-failed` entry by its branch and commit with its reason, and the\ndispatch watcher's signature for the entry includes the branch and the commit, so a failure on a new\nprimary tip wakes the dispatcher. The dispatcher definition names the entry among the needs-user attention\nentries it asks the user about.\n\n## Scope limits\n\nNo change to how the entry is produced or to the hold itself. Tests use temporary repositories.\n",
+    "sha256": "3f1b0ecc07a1b8898782f0d97e8cce43706ce20534e1e6599cf2d563c7a8b975"
+  },
+  "dependsOn": [
+    "WI-0097"
+  ],
+  "scope": [
+    {
+      "name": "status-label",
+      "description": "In `status()` of .claude/scripts/sdlc-status.mjs, label a needs-user attention entry of kind `primary-gates-failed` by its branch and commit, so its line under \"Waiting for you:\" names both before its reason. Labels of other needs-user items and attention entries stay as they are.",
+      "reason": "Request, \"Required behavior\": \"sdlc-status.mjs shows a `primary-gates-failed` entry by its branch and commit with its reason\"."
+    },
+    {
+      "name": "watcher-signature",
+      "description": "In `actionableSignature` of .claude/scripts/sdlc-dispatch-watch.mjs, include the branch and the commit of a `primary-gates-failed` entry in its part of the signature.",
+      "reason": "Request, \"Required behavior\": \"the dispatch watcher's signature for the entry includes the branch and the commit, so a failure on a new primary tip wakes the dispatcher.\""
+    },
+    {
+      "name": "dispatcher-question-list",
+      "description": "In .claude/agents/sdlc-claude-entry.md, name `primary-gates-failed` wherever the definition lists the needs-user attention entries: the \"Ask about\" bullet for `attention` entries and the `attention` bullet of \"The classification\".",
+      "reason": "Request, \"Required behavior\": \"The dispatcher definition names the entry among the needs-user attention entries it asks the user about.\" \"Observed need\": the definition \"describes needs-user attention entries as \"stale locks and stale claims\" only\"."
+    },
+    {
+      "name": "tests",
+      "description": "Extend tests/claude-entry-dispatch.test.ts, which classifies temporary repositories and already tests `actionableSignature`, with the status and signature cases, building the failing result with the gate fixture WI-0097 adds to that file; extend tests/agent-definitions.test.ts with one marked test of the dispatcher's question list.",
+      "reason": "Request, \"Scope limits\": \"Tests use temporary repositories.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "entry-and-hold-unchanged",
+      "description": "Do not change how the `primary-gates-failed` entry is produced, its fields, the recorded primary-gates result, the `primary-gates` commands, or the integration hold.",
+      "reason": "Request, \"Scope limits\": \"No change to how the entry is produced or to the hold itself.\"",
+      "forbiddenFileWrites": [
+        ".claude/scripts/sdlc-dispatch-preview.mjs",
+        ".claude/scripts/sdlc-orchestrator-state.mjs",
+        ".claude/scripts/sdlc-orchestrator-lib.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "answer-list-and-other-definitions",
+      "description": "Do not change the list under \"Carry out the user's answer with the state script, and only with it\" in the dispatcher definition (WI-0144 adds the answers to a `primary-gates-failed` question there), any other agent definition, the watcher's printed line, or the status line (`--line`) output.",
+      "reason": "Not requested; WI-0144 owns the answers to the question.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-hook-guard-cli-or-schema-change",
+      "description": "Do not change the Git hooks, the agent guard, the orchestrator configuration, the sdlc CLI, or any schema.",
+      "reason": "The request concerns three orchestrator presentation files only.",
+      "forbiddenFileWrites": [
+        "scripts/git_hooks.mjs",
+        ".claude/hooks/",
+        ".claude/sdlc-orchestrator.json",
+        "src/",
+        "schemas/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data-and-external-publication",
+      "description": "Tests use temporary repositories and never read the repository's own .docs data, its live orchestrator state or event log, its configuration file, its real gates, the user's HOME configuration, or the network. Do not push, tag, or publish.",
+      "reason": "Request, \"Scope limits\": \"Tests use temporary repositories.\" Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0145_REQ_001",
+        "name": "status-shows-entry",
+        "description": "sdlc-status.mjs must show a `primary-gates-failed` attention entry by its branch and commit, with its reason.",
+        "reason": "Request, \"Required behavior\": \"sdlc-status.mjs shows a `primary-gates-failed` entry by its branch and commit with its reason\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0145_REQ_001_AC_001",
+            "description": "With a failing result recorded for the current tip of the primary branch of a temporary repository, the default output of `sdlc-status.mjs --repository <root>` has, under \"Waiting for you:\", exactly one line `  <label>: <reason>` for the entry, where `<reason>` is the entry's reason and `<label>` contains the branch name and the commit (its full id, or an abbreviation of at least 7 characters) and does not contain `undefined`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0145_REQ_002",
+        "name": "watcher-signs-branch-and-commit",
+        "description": "The dispatch watcher's signature for a `primary-gates-failed` entry must include its branch and its commit, so a failure on a new primary tip wakes the dispatcher.",
+        "reason": "Request, \"Required behavior\": \"the dispatch watcher's signature for the entry includes the branch and the commit, so a failure on a new primary tip wakes the dispatcher.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0145_REQ_002_AC_001",
+            "description": "`actionableSignature` of .claude/scripts/sdlc-dispatch-watch.mjs returns different signatures for two reports that differ only in the `commit` of their `primary-gates-failed` entry, and for two that differ only in its `branch`."
+          },
+          {
+            "id": "WI-0145_REQ_002_AC_002",
+            "description": "`actionableSignature` returns the same signature for two reports with the same `primary-gates-failed` entry, so a failing result for an unchanged tip does not wake the dispatcher again."
+          }
+        ]
+      },
+      {
+        "id": "WI-0145_REQ_003",
+        "name": "dispatcher-asks-about-entry",
+        "description": "The dispatcher definition must name the `primary-gates-failed` entry among the needs-user attention entries it asks the user about.",
+        "reason": "Request, \"Required behavior\": \"The dispatcher definition names the entry among the needs-user attention entries it asks the user about.\" \"Observed need\": .claude/agents/sdlc-claude-entry.md \"describes needs-user attention entries as \"stale locks and stale claims\" only\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0145_REQ_003_AC_001",
+            "description": "In .claude/agents/sdlc-claude-entry.md, the \"Ask about\" bullet for `attention` entries whose stage is `needs-user` and the `attention` bullet of \"The classification\" each name `primary-gates-failed`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0145_REQ_004",
+        "name": "entry-and-hold-unchanged",
+        "description": "How the `primary-gates-failed` entry is produced and the integration hold must not change.",
+        "reason": "Request, \"Scope limits\": \"No change to how the entry is produced or to the hold itself.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0145_REQ_004_AC_001",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists none of .claude/scripts/sdlc-dispatch-preview.mjs, .claude/scripts/sdlc-orchestrator-state.mjs and .claude/scripts/sdlc-orchestrator-lib.mjs."
+          }
+        ]
+      },
+      {
+        "id": "WI-0145_REQ_005",
+        "name": "existing-behavior-unchanged",
+        "description": "Existing behavior is otherwise unchanged: sdlc-status labels other needs-user entries as before, the existing tests pass with their assertions unchanged, and the quality gates pass.",
+        "reason": "The one permitted \"otherwise unchanged\" criterion.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0145_REQ_005_AC_001",
+            "description": "sdlc-status.mjs still labels a needs-user work item by its work-item id and a stale lock as `<lock> lock`; `git diff --name-only master...HEAD` lists none of scripts/git_hooks.mjs, .claude/hooks/, .claude/sdlc-orchestrator.json, src/ or schemas/; `yarn typecheck`, `yarn build`, `yarn test` (every existing test of tests/claude-entry-dispatch.test.ts and tests/agent-definitions.test.ts with its assertions unchanged) and `node ./bin/cli.js work-item validate --work-item WI-0145 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0145/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only the orchestrator's interim status and watcher scripts, the dispatcher definition and their tests change; no sdlc command, schema, hook, or published output contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
