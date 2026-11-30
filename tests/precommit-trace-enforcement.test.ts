@@ -690,3 +690,27 @@ async function legacyRepository(layout: Layout): Promise<string> {
   await installHooks(layout, root);
   return root;
 }
+
+// WI-0242: a failed trace check prints its finding lines first, each with its remediation, and not the per-marker
+// listing; the closing line follows the findings.
+describe('WI-0242 failed trace check output', () => {
+  // SDLC-TEST-CASE: WI-0242-10000000_TC-TRACE-FINDINGS-FIRST
+  it('WI-0242-10000000_TC-TRACE-FINDINGS-FIRST prints the finding lines of a failed trace check first, with their remediation, and no marker listing', async () => {
+    const layout = await createLayout();
+    const root = await hookedRepository(layout);
+    await stage(root, 'tests/a.test.ts', [marker(tc('A')), marker(tc('NOPE'))]);
+
+    const result = await expectBlocked(layout, root, ['TEST_CASE_UNDEFINED']);
+
+    const lines = result.output.split('\n');
+    expect(lines[0], result.output).toMatch(/^finding TEST_CASE_UNDEFINED /u);
+    expect(lines[0], result.output).toContain(tc('NOPE'));
+    expect(lines[0], result.output).toMatch(/Remediation:\s*\S/u);
+    const closingAt = lines.findIndex((line) => line.includes('Test-case trace check failed'));
+    expect(closingAt, result.output).toBeGreaterThan(0);
+    const listing = lines.filter((line) => /^(?:added|modified|deleted|malformed|skipped) /u.test(line));
+    expect(listing, result.output).toEqual([]);
+    expect(result.output).not.toContain(`added ${tc('A')} tests/a.test.ts:1`);
+    expect(result.output).not.toContain(`added ${tc('NOPE')} tests/a.test.ts:2`);
+  }, 30_000);
+});

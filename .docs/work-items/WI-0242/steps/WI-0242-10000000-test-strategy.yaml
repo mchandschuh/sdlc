@@ -54,7 +54,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: defined
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
@@ -461,6 +461,39 @@ task:
           - FIX-PRE-PUSH-REPO
         limitations:
           - A failure to prepare the index's schemas and a CLI run that cannot be started are not produced here; the code inspection of WI-0242-10000000_TC-SCOPE-AND-GATES covers them.
+      - id: WI-0242-10000000_TC-PRE-PUSH-NOTICE-AFTER-FINDING
+        title: A refused primary-branch push without package.json prints the finding first and the missing package.json notice after it
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: Negative case: covers WI-0242_REQ_003_AC_004 for the one pre-push refusal that also prints a notice (strategy review advisory SR-1). On main without package.json, a push that completes a work item and deletes a SemVer tag printed the missing package.json notice before the deletion finding; the notice must follow the finding, as WI-0242_REQ_003_AC_001 and AC_005 order the notices after the findings."
+        procedure:
+          executionMode: executable
+          target: the pre-push handler of a temporary repository built with createPrePushRepository(null) in tests/git-hooks.test.ts
+          steps:
+            - On main without package.json, push a range that completes a work item together with the deletion of a SemVer tag.
+        expectedOutcome: The push is refused; the output begins with the deletion finding and its `Remediation:`, and the only line after it is the missing package.json notice of the list.
+        passCriteria: "Exit 1; the output starts with `Deleting a primary-branch SemVer release tag is not allowed.`; that finding carries `Remediation:` and non-whitespace text and names the deleted tag ref; the output holds exactly one `Remediation:`; after the finding comes only the text of the package-json-missing entry of the notice list, followed by one newline. The case fails against today's hook, which prints the notice first."
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-PRE-PUSH-REPO
+        limitations: []
+      - id: WI-0242-10000000_TC-STUB-VALIDATION-FINDINGS
+        title: A failed stub validation prints its finding with a remediation and the stub's stderr, not the JSON report, and blocks the commit with the record still staged
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: Negative case: covers WI-0242_REQ_003_AC_001 with the stub CLI. Review finding WI-0242-30000000_FIND-006: the existing unmarked dispatcher test `prints the complete validation response, blocks the commit, and leaves staged files unchanged` pinned the JSON report that this work item removes; its assertions had to change form (a match of the finding and its remediation, and two absent JSON fragments), which under the WI-0121 rule is a modification, not a re-pin, so the test becomes a marked WI-0242 test of this case."
+        procedure:
+          executionMode: executable
+          target: the installed pre-commit hook of a temporary repository built with createRepository in tests/git-hooks.test.ts, whose stub CLI fails the validation of one work item
+          steps:
+            - Stage an invalid work-item.json of one work item and commit with the stub set to fail its validation.
+        expectedOutcome: The commit is blocked; the output holds the stub's finding with a `Remediation:` line, the stub's stderr text, and not the JSON report; the record stays staged with its content.
+        passCriteria: "The commit fails. The combined output has a line starting with `invalid fixture` that is followed directly by a line starting with `Remediation:` and non-whitespace text; it contains neither `\"workItemId\":\"WI-0099\"` nor `\"valid\":false`, and it contains `validation stderr for WI-0099`. The record's file content is unchanged and `git status --short` still shows it as added in the index. The case fails against the hook before this work item, which forwards the JSON report and prints no remediation."
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-STUB-HOOK-REPO
+        limitations:
+          - It does not pin the order of the finding and the closing line; WI-0242-10000000_TC-VALIDATION-FINDINGS-REMEDY and WI-0242-10000000_TC-FINDINGS-BEFORE-CLOSING-LINES do.
       - id: WI-0242-10000000_TC-GUIDE-CONTRACT
         title: SKILL.md section 7 lists the four notices and states the contract, and .cline/README.md agrees with it
         type: inspection
@@ -632,6 +665,30 @@ task:
         testCaseRefs:
           - WI-0242-10000000_TC-SCOPE-AND-GATES
         rationale: The diff inspection shows only output changed and the existing tests kept; the gates pass.
+      - id: COV-008
+        requirementRefs:
+          - REQ-003
+          - REQ-003-AC-004
+        invariantRefs:
+          - WI-0242-10000000_INV-001
+          - WI-0242-10000000_INV-002
+        objectiveRefs:
+          - WI-0242-10000000_OBJ-002
+        testCaseRefs:
+          - WI-0242-10000000_TC-PRE-PUSH-NOTICE-AFTER-FINDING
+        rationale: Added during implementation (strategy review advisory SR-1). The one pre-push refusal that also prints a notice prints its finding first and the notice after it.
+      - id: COV-009
+        requirementRefs:
+          - REQ-003
+          - REQ-003-AC-001
+        invariantRefs:
+          - WI-0242-10000000_INV-001
+          - WI-0242-10000000_INV-002
+        objectiveRefs:
+          - WI-0242-10000000_OBJ-002
+        testCaseRefs:
+          - WI-0242-10000000_TC-STUB-VALIDATION-FINDINGS
+        rationale: Added during implementation (review finding WI-0242-30000000_FIND-006). The existing dispatcher test of a failed validation, whose assertions this work item changes in form, proves with the stub CLI that the finding carries a remediation and the JSON report is gone.
     minimumRequiredTestCaseRefs:
       - WI-0242-10000000_TC-EVERY-HOOK-SILENT
       - WI-0242-10000000_TC-PASSING-COMMIT-SILENT
@@ -641,6 +698,8 @@ task:
       - WI-0242-10000000_TC-TRACE-FINDINGS-FIRST
       - WI-0242-10000000_TC-FINDINGS-BEFORE-CLOSING-LINES
       - WI-0242-10000000_TC-BLOCK-MESSAGES-REMEDY
+      - WI-0242-10000000_TC-PRE-PUSH-NOTICE-AFTER-FINDING
+      - WI-0242-10000000_TC-STUB-VALIDATION-FINDINGS
       - WI-0242-10000000_TC-GUIDE-CONTRACT
       - WI-0242-10000000_TC-SCOPE-AND-GATES
     recommendedTestCaseRefs: []

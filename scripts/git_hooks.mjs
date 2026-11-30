@@ -66,9 +66,118 @@ function repositoryRoot() {
   return git(process.cwd(), ['rev-parse', '--show-toplevel']);
 }
 
-function output(result, stream) {
-  const value = typeof result === 'string' ? result : result ? result.toString() : '';
-  if (value) stream.write(value);
+/**
+ * WI-0242: the output contract of every handler. A handler that succeeds prints nothing except a notice of
+ * HOOK_NOTICES. A handler that fails prints its findings first, one per problem, each carrying `Remediation:` and the
+ * action that makes the hook pass, then only the closing line of each failed check and the notices that apply.
+ *
+ * HOOK_NOTICES is the one list of the notices a hook may print. Each entry names its hook, says when it is printed,
+ * and gives its text, a function of the value it names. A new notice is added here and to the list in SKILL.md
+ * section 7, together; nothing else in this module prints on a success path.
+ */
+export const HOOK_NOTICES = Object.freeze([
+  Object.freeze({
+    id: 'post-merge-reminder',
+    hook: 'post-merge',
+    when: 'after every merge',
+    text: (branch) => `Post-merge reminder for ${branch}: verify completed work items, calculate the required SemVer impact, create the annotated release tag only on main/master, and push the primary branch and tag when a remote exists.`,
+  }),
+  Object.freeze({
+    id: 'tree-schemas',
+    hook: 'pre-commit',
+    when: 'when staged work items are validated with the schemas of the tree being committed because they differ from the main checkout\'s (WI-0187); after the findings of a refused commit',
+    text: (schemasDirectory) => `Validating staged work items with the schemas of the tree being committed (schemas/ in the index), not with the main checkout's schemas in ${schemasDirectory}, because they differ.`,
+  }),
+  Object.freeze({
+    id: 'release-policy-disabled',
+    hook: 'pre-push',
+    when: 'on a push from main or master in a clone with sdlc.releasePolicy false (WI-0146)',
+    text: () => 'sdlc.releasePolicy is false in the local Git configuration of this clone; the primary-branch release checks are skipped.',
+  }),
+  Object.freeze({
+    id: 'package-json-missing',
+    hook: 'pre-push',
+    when: 'on a push from main or master that needs the release version check in a repository without package.json (WI-0146); after the finding of a refused push',
+    text: () => 'package.json does not exist in this repository; the primary-branch release version check is skipped.',
+  }),
+]);
+
+/** Print the notice of HOOK_NOTICES with this id, the only way a handler prints on a success path. */
+function printNotice(id, ...values) {
+  const notice = HOOK_NOTICES.find((entry) => entry.id === id);
+  if (!notice) throw new Error(`Unknown hook notice: ${id}`);
+  process.stderr.write(`${notice.text(...values)}\n`);
+}
+
+/** One finding on one line: the problem, then `Remediation:` and the action that makes the hook pass. */
+function finding(problem, remediation) {
+  return `${problem} Remediation: ${remediation}`;
+}
+
+/** A finding taken from other output, verbatim, with the given remediation on a new line when it carries none. */
+function withRemediation(text, remediation) {
+  return /Remediation:\s*\S/u.test(text) ? text : `${text}\nRemediation: ${remediation}`;
+}
+
+/** Print findings, then closing lines, each ending with one newline; all hook output goes to stderr. */
+function printLines(lines) {
+  for (const line of lines) process.stderr.write(`${line.replace(/\s+$/u, '')}\n`);
+}
+
+function text(value) {
+  return typeof value === 'string' ? value : value ? value.toString() : '';
+}
+
+/**
+ * The findings of a failed `work-item validate --json` run. The report's findings are printed verbatim, in report
+ * order; one without `Remediation:` gets its object's `remediation` entry when that object's `findings` and
+ * `remediation` arrays have the same length, otherwise the general remediation. The stderr of a run whose report has
+ * findings is one more finding. A run without such a report is one finding of its whole output, so the cause of the
+ * block is never lost.
+ */
+function validationFindings(workItemId, result, cliPath) {
+  const remediation = `fix the problem in the records under .docs/work-items/${workItemId}/ and stage the fix (or unstage them), check it with node ${cliPath} work-item validate --work-item ${workItemId}, and commit again; if the sdlc CLI itself failed to run, rebuild it with yarn build in the sdlc checkout first.`;
+  const stderr = text(result.stderr).trim();
+  const fromReport = reportFindings(text(result.stdout), remediation);
+  if (fromReport) return stderr ? [...fromReport, withRemediation(stderr, remediation)] : fromReport;
+  const raw = [text(result.stdout).trim(), stderr].filter(Boolean).join('\n');
+  return [withRemediation(raw || `work-item validate --work-item ${workItemId} exited with status ${result.status ?? result.signal} and printed nothing.`, remediation)];
+}
+
+function reportFindings(stdout, remediation) {
+  let report;
+  try {
+    report = JSON.parse(stdout);
+  } catch {
+    return null;
+  }
+  const findings = report?.findings;
+  if (!Array.isArray(findings) || findings.length === 0 || !findings.every((entry) => typeof entry === 'string')) return null;
+  const paired = [];
+  for (const object of Array.isArray(report.objects) ? report.objects : []) {
+    if (!Array.isArray(object?.findings)) continue;
+    const remediations = Array.isArray(object.remediation) && object.remediation.length === object.findings.length ? object.remediation : [];
+    object.findings.forEach((entry, index) => paired.push({ finding: entry, remediation: typeof remediations[index] === 'string' ? remediations[index].trim() : '' }));
+  }
+  const aligned = paired.length === findings.length && paired.every((entry, index) => entry.finding === findings[index]);
+  return findings.map((entry, index) => withRemediation(entry, (aligned && paired[index].remediation) || remediation));
+}
+
+/**
+ * The findings of a failed `hook precommit testCase` run: its `finding ...` lines, which carry their remediation,
+ * without the per-marker listing; a finding line without one gets the general remediation on the same line. The
+ * stderr of a run with finding lines is one more finding; a run without finding lines is one finding of its output.
+ */
+function traceFindings(result, cliPath) {
+  const remediation = `fix the markers or task records named above and stage the fixes, check them with node ${cliPath} hook precommit testCase, and commit again.`;
+  const stderr = text(result.stderr).trim();
+  const lines = text(result.stdout).split('\n').filter((line) => line.startsWith('finding '));
+  if (lines.length > 0) {
+    const findings = lines.map((line) => (/Remediation:\s*\S/u.test(line) ? line : finding(line.trimEnd(), remediation)));
+    return stderr ? [...findings, withRemediation(stderr, remediation)] : findings;
+  }
+  const raw = [text(result.stdout).trim(), stderr].filter(Boolean).join('\n');
+  return [withRemediation(raw || `hook precommit testCase exited with status ${result.status ?? result.signal} and printed nothing.`, remediation)];
 }
 
 export function applypatchMsg() { return 0; }
@@ -77,7 +186,7 @@ export function postApplypatch() { return 0; }
 export function postMerge() {
   const root = repositoryRoot();
   const branch = currentBranch(root);
-  console.error(`Post-merge reminder for ${branch}: verify completed work items, calculate the required SemVer impact, create the annotated release tag only on main/master, and push the primary branch and tag when a remote exists.`);
+  printNotice('post-merge-reminder', branch);
   return 0;
 }
 
@@ -106,7 +215,10 @@ export function preCommit() {
   const outsidePlanning = planningBranchViolations(current, entries);
   if (outsidePlanning?.length) {
     const workItemId = PLANNING_BRANCH.exec(current)[1];
-    console.error(`${current} is a planning branch: commits there may only change files under .docs/work-items/${workItemId}/. Unstage these paths and retry:\n${outsidePlanning.map((path) => `  ${path}`).join('\n')}`);
+    printLines([...new Set(outsidePlanning)].map((path) => finding(
+      `${current} is a planning branch: commits there may only change files under .docs/work-items/${workItemId}/, but ${path} is staged. Commit blocked.`,
+      `unstage it with git restore --staged -- ${path}, and commit it on another branch.`,
+    )));
     return 1;
   }
   const planningWorkItem = PLANNING_BRANCH.exec(current ?? '')?.[1];
@@ -125,13 +237,19 @@ export function preCommit() {
     if (requestOnly.has(workItemId)) continue;
     const workItemPath = `.docs/work-items/${workItemId}/work-item.json`;
     if (!existsSync(resolve(root, workItemPath))) {
-      console.error(`Task processing for ${workItemId} is staged, but ${workItemPath} does not exist. Qualify the work item or unstage its task records. Commit blocked.`);
+      printLines([finding(
+        `Task processing for ${workItemId} is staged, but ${workItemPath} does not exist. Commit blocked.`,
+        `qualify the work item, or unstage its task records with git restore --staged -- .docs/work-items/${workItemId}/steps/.`,
+      )]);
       return 1;
     }
     const workItem = JSON.parse(readFileSync(resolve(root, workItemPath), 'utf8'));
     const expected = workItem.context?.branch?.name;
     if (current !== expected) {
-      console.error(`Task processing for ${workItemId} is staged on ${current || 'detached HEAD'}, but must be committed on ${expected}. Switch branches and retry.`);
+      printLines([finding(
+        `Task processing for ${workItemId} is staged on ${current || 'detached HEAD'}, but must be committed on ${expected}. Commit blocked.`,
+        `switch to ${expected} (the worktree of the work item) and commit the task records there, or unstage them with git restore --staged -- .docs/work-items/${workItemId}/steps/.`,
+      )]);
       return 1;
     }
   }
@@ -144,25 +262,34 @@ export function preCommit() {
     try {
       treeSchemas = treeSchemaRegistry(root);
     } catch (error) {
-      console.error(`Unable to prepare the schemas in the index for work-item validation: ${error instanceof Error ? error.message : String(error)}. Commit blocked.`);
+      printLines([finding(
+        `Unable to prepare the schemas in the index for work-item validation: ${error instanceof Error ? error.message : String(error)}. Commit blocked.`,
+        'fix the cause named here (an SDLC_CONFIG that names no absolute directory or whose config.json is not a JSON object, or schemas/ in the index that cannot be read or copied), then commit again.',
+      )]);
       return 1;
     }
   }
+  // WI-0242: a passing run prints nothing. The findings of every failed check are printed first, then the closing
+  // line of each failed check, then the notices that apply.
+  const findings = [];
+  const closingLines = [];
+  const cliFailure = (command) => `make the sdlc CLI at ${cliPath} runnable (node and a built sdlc checkout: yarn build there), check it with node ${cliPath} ${command}, and commit again.`;
   try {
-    if (treeSchemas) console.log(`Validating staged work items with the schemas of the tree being committed (schemas/ in the index), not with the main checkout's schemas in ${resolve(import.meta.dirname, '..', 'schemas')}, because they differ.`);
     for (const workItemId of toValidate) {
       const result = spawnSync(process.execPath, [cliPath, 'work-item', 'validate', '--work-item', workItemId, '--json'], {
         cwd: root,
         encoding: 'utf8',
         ...(treeSchemas ? { env: { ...process.env, SDLC_CONFIG: treeSchemas.configRoot } } : {}),
       });
-      output(result.stdout, process.stdout);
-      output(result.stderr, process.stderr);
       if (result.error) {
-        console.error(`Unable to run work-item validation for ${workItemId}: ${result.error.message}`);
+        const command = `work-item validate --work-item ${workItemId}`;
+        findings.push(finding(`Unable to run work-item validation for ${workItemId}: ${result.error.message}. Commit blocked.`, cliFailure(command)));
+        const raw = [text(result.stdout).trim(), text(result.stderr).trim()].filter(Boolean).join('\n');
+        if (raw) findings.push(withRemediation(raw, cliFailure(command)));
         status = status || 1;
       } else if (result.status !== 0) {
-        console.error(`Work-item validation failed for ${workItemId}. Commit blocked.`);
+        findings.push(...validationFindings(workItemId, result, cliPath));
+        closingLines.push(`Work-item validation failed for ${workItemId}. Commit blocked.`);
         status = status || (result.status ?? 1);
       }
     }
@@ -172,17 +299,20 @@ export function preCommit() {
   if (testCaseTraceCheckNeeded(root)) {
     // The CLI reads the index git hands this hook (GIT_INDEX_FILE), which is the tree being committed.
     const result = spawnSync(process.execPath, [cliPath, 'hook', 'precommit', 'testCase'], { cwd: root, encoding: 'utf8' });
-    // A passing check stays quiet; its per-marker listing would repeat on every commit that edits a test file.
-    if (result.status !== 0) output(result.stdout, process.stdout);
-    output(result.stderr, process.stderr);
     if (result.error) {
-      console.error(`Unable to run the test-case trace check: ${result.error.message}. Commit blocked.`);
+      findings.push(finding(`Unable to run the test-case trace check: ${result.error.message}. Commit blocked.`, cliFailure('hook precommit testCase')));
+      const raw = [text(result.stdout).trim(), text(result.stderr).trim()].filter(Boolean).join('\n');
+      if (raw) findings.push(withRemediation(raw, cliFailure('hook precommit testCase')));
       status = status || 1;
     } else if (result.status !== 0) {
-      console.error('Test-case trace check failed. Fix the findings above and stage the fixes; nothing was changed. Commit blocked.');
+      // The per-marker listing would bury the findings; only the finding lines are printed.
+      findings.push(...traceFindings(result, cliPath));
+      closingLines.push('Test-case trace check failed. Fix the findings above and stage the fixes; nothing was changed. Commit blocked.');
       status = status || (result.status ?? 1);
     }
   }
+  printLines([...findings, ...closingLines]);
+  if (treeSchemas) printNotice('tree-schemas', resolve(import.meta.dirname, '..', 'schemas'));
   return status;
 }
 
@@ -322,14 +452,18 @@ export function prePush(args = [], stdin = '') {
   });
   const pushedTags = updates.filter((update) => update.remoteRef?.startsWith('refs/tags/'));
   if (!/^(?:main|master)$/u.test(branch)) {
-    if (pushedTags.some((update) => SEMVER_TAG.test(update.remoteRef.slice('refs/tags/'.length)))) {
-      console.error(`Release tags are only allowed on the primary branch; current branch is ${branch || 'detached HEAD'}.`);
+    const releaseTags = pushedTags.map((update) => update.remoteRef.slice('refs/tags/'.length)).filter((name) => SEMVER_TAG.test(name));
+    if (releaseTags.length > 0) {
+      printLines([finding(
+        `Release tags are only allowed on the primary branch; current branch is ${branch || 'detached HEAD'}.`,
+        `push without the SemVer tag ${releaseTags.join(', ')}, and create and push the annotated release tag from main or master after the merge.`,
+      )]);
       return 1;
     }
     return 0;
   }
   if (releasePolicyDisabled(root)) {
-    console.error('sdlc.releasePolicy is false in the local Git configuration of this clone; the primary-branch release checks are skipped.');
+    printNotice('release-policy-disabled');
     return 0;
   }
 
@@ -342,20 +476,28 @@ export function prePush(args = [], stdin = '') {
   if (completed.length === 0 && !packageChanged) return validatePrimaryTagUpdates(root, updates, remoteName, localSha, null);
   const packagePath = resolve(root, 'package.json');
   if (!existsSync(packagePath)) {
-    console.error('package.json does not exist in this repository; the primary-branch release version check is skipped.');
-    return validatePrimaryTagUpdates(root, updates, remoteName, localSha, null);
+    // The notice follows the finding of a refused push (WI-0242).
+    const status = validatePrimaryTagUpdates(root, updates, remoteName, localSha, null);
+    printNotice('package-json-missing');
+    return status;
   }
   let packageVersion;
   try {
     packageVersion = JSON.parse(readFileSync(packagePath, 'utf8'))?.version;
   } catch {
-    console.error('package.json cannot be read or parsed as JSON; the primary-branch release version check cannot run. Fix package.json and push again.');
+    printLines([finding(
+      'package.json cannot be read or parsed as JSON; the primary-branch release version check cannot run.',
+      'fix package.json so that it is valid JSON with a "version", commit the fix, and push again.',
+    )]);
     return 1;
   }
   const impact = completed.reduce((highest, item) => Math.max(highest, { revision: 1, minor: 2, major: 3 }[item.impact] || 0), 0);
   const expected = completed.length > 0 ? nextVersion(releaseBaseline(root, baseSha), impact) : packageVersion;
   if (packageVersion !== expected) {
-    console.error(`Primary release version mismatch: completed work items require ${expected}, but package.json contains ${packageVersion}. Human intervention is required; the hook will not rewrite the version.`);
+    printLines([finding(
+      `Primary release version mismatch: completed work items require ${expected}, but package.json contains ${packageVersion}. Human intervention is required; the hook will not rewrite the version.`,
+      `set "version" in package.json to ${expected} and commit it, create the annotated tag ${expected} at that commit with git tag --annotate ${expected} -m "Release ${expected}", and push the branch together with the tag.`,
+    )]);
     return 1;
   }
   return validatePrimaryTagUpdates(root, updates, remoteName, localSha, expected);
@@ -441,7 +583,10 @@ export function dispatch(args = process.argv.slice(2), stdin = readFileSync(0, '
   const handler = HANDLERS.get(hookArgs[0]);
   if (!handler) {
     const supported = ALL_GIT_HOOKS.join(', ');
-    console.error(`Unknown Git hook "${hookArgs[0] ?? ''}". Supported hooks: ${supported}`);
+    printLines([finding(
+      `Unknown Git hook "${hookArgs[0] ?? ''}". Supported hooks: ${supported}.`,
+      `call the dispatcher with one of the supported hook names, or reinstall the hook wrappers with node ${resolve(import.meta.dirname, 'install.mjs')} --hooks.`,
+    )]);
     return 1;
   }
   return handler(hookArgs.slice(1), stdin);
@@ -470,9 +615,10 @@ function classifyRequestOnlyWorkItems(root, workItemIds) {
     .split('\0')
     .filter((path) => WORK_ITEM_RECORD_PATH.test(path));
   if (deletedRecords.length > 0) {
-    for (const path of deletedRecords) {
-      console.error(`Staged deletion of ${path} is not allowed: a work item keeps its work-item.json once qualified. Unstage the deletion and keep the worktree copy with git restore --staged -- ${path}; if the file is also missing from the worktree, then restore it with git restore --worktree -- ${path}. Commit blocked.`);
-    }
+    printLines(deletedRecords.map((path) => finding(
+      `Staged deletion of ${path} is not allowed: a work item keeps its work-item.json once qualified. Commit blocked.`,
+      `unstage the deletion and keep the worktree copy with git restore --staged -- ${path}; if the file is also missing from the worktree, then restore it with git restore --worktree -- ${path}.`,
+    )));
     return null;
   }
   const requestOnly = new Set();
@@ -485,14 +631,13 @@ function classifyRequestOnlyWorkItems(root, workItemIds) {
     requestOnly.add(workItemId);
   }
   if (invalidRequests.length > 0) {
-    for (const path of invalidRequests) {
-      console.error(`Invalid work-item request document: ${path} must start with a level-one heading such as "# Title" or with a closed front-matter block (--- lines) that has a title. Commit blocked.`);
-    }
+    printLines(invalidRequests.map((path) => finding(
+      `Invalid work-item request document: ${path} must start with a level-one heading such as "# Title" or with a closed front-matter block (--- lines) that has a title. Commit blocked.`,
+      'make its first line a "# Title" heading, or open it with a front-matter block that has a title: line and is closed by a --- line, and stage it again.',
+    )));
     return null;
   }
-  for (const workItemId of requestOnly) {
-    console.log(`${workItemId} is request-only (only .docs/work-items/${workItemId}/work-item-request.md is in the index); skipping work-item validation.`);
-  }
+  // WI-0242: a request-only work item is skipped without a notice.
   return requestOnly;
 }
 
@@ -576,8 +721,12 @@ function nextVersion(base, impact) {
 function validatePrimaryTagUpdates(root, updates, remoteName, localSha, expected) {
   const semverTagUpdates = updates.filter((update) => update.remoteRef?.startsWith('refs/tags/') && SEMVER_TAG.test(update.remoteRef.slice('refs/tags/'.length)));
   if (!expected) {
-    if (semverTagUpdates.some((update) => update.localSha === ZERO_SHA)) {
-      console.error('Deleting a primary-branch SemVer release tag is not allowed.');
+    const deletions = semverTagUpdates.filter((update) => update.localSha === ZERO_SHA);
+    if (deletions.length > 0) {
+      printLines([finding(
+        'Deleting a primary-branch SemVer release tag is not allowed.',
+        `leave the deletion of ${deletions.map((update) => update.remoteRef).join(', ')} out of the push; release tags are immutable.`,
+      )]);
       return 1;
     }
     return 0;
@@ -587,13 +736,19 @@ function validatePrimaryTagUpdates(root, updates, remoteName, localSha, expected
   const tagType = spawnSync('git', ['-C', root, 'cat-file', '-t', `refs/tags/${expected}`], { encoding: 'utf8' });
   const tagCommit = spawnSync('git', ['-C', root, 'rev-parse', `refs/tags/${expected}^{}`], { encoding: 'utf8' });
   if (tagType.status !== 0 || tagType.stdout.trim() !== 'tag' || tagCommit.stdout.trim() !== localSha || !tagUpdate || tagUpdate.localSha !== tagObject.stdout.trim()) {
-    console.error(`Primary release requires annotated tag ${expected} at the primary branch tip ${localSha}, and that exact tag must be included in the push.`);
+    printLines([finding(
+      `Primary release requires annotated tag ${expected} at the primary branch tip ${localSha}, and that exact tag must be included in the push.`,
+      `create it with git tag --annotate ${expected} -m "Release ${expected}" ${localSha} (unless an annotated tag ${expected} already points there), and push the branch together with refs/tags/${expected}.`,
+    )]);
     return 1;
   }
   for (const update of semverTagUpdates) {
     const name = update.remoteRef.slice('refs/tags/'.length);
     if (name !== expected || update.localSha === ZERO_SHA || (update.remoteSha !== ZERO_SHA && update.remoteSha !== update.localSha)) {
-      console.error(`SemVer tag update ${name} is not the required immutable primary release tag ${expected}.`);
+      printLines([finding(
+        `SemVer tag update ${name} is not the required immutable primary release tag ${expected}.`,
+        `leave ${update.remoteRef} out of the push, and push only the new annotated tag ${expected} with the branch; existing release tags are never moved or deleted.`,
+      )]);
       return 1;
     }
   }
