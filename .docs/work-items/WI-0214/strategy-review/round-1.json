@@ -1,0 +1,57 @@
+{
+  "workItemId": "WI-0214",
+  "round": 1,
+  "commit": "f44ea75981bc54173cec6f7893c52f3170ed03fc",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 6,
+      "subject": "WI-0214-10000000_TC-AMEND-RECORDED",
+      "problem": "TC-AMEND-RECORDED expects a start entry for WI-0009 with agent sdlc-reviewer on FIX-AMENDMENT-FIXTURE, which is scopeFixture plus two records. That entry cannot appear on that fixture. scopeFixture is built on fixture(), where WI-0005 is in stage `review`. The fixture's orchestrator config (.git/sdlc-orchestrator/config.json from pinRoundLimits) sets only reviewRounds and strategyRounds, so caps.reviewer keeps its DEFAULT_CONFIG value of 1 (.claude/scripts/sdlc-orchestrator-lib.mjs line 50). In the start loop of classify (.claude/scripts/sdlc-dispatch-preview.mjs, `if ((running[role] ?? 0) >= config.caps[role]) continue;`), candidates of equal priority sort by START_ORDER, and `review` comes before a stage placed after `scope-request-review`. WI-0005's review therefore takes the only reviewer slot, and WI-0009's amendment-review entry is skipped. The existing scope-request test does not hit this because scopeRequestReviewer has its own cap. A probe that builds the same fixture shape shows reviewer cap 1 and WI-0005 `review` started as sdlc-reviewer (.claude/.scratch/WI-0214/strategy-reviewer-cap-probe.mjs, output in strategy-reviewer-cap-probe.txt). REQ_001_AC_001 has the same gap: it says the next classification has the start entry, which holds only while a reviewer slot is free.",
+      "fix": "In FIX-AMENDMENT-FIXTURE, state that the fixture's own orchestrator config sets caps.reviewer to 2, so the start entry of WI-0009's amendment-review is not capped out by WI-0005's review. In REQ_001_AC_001 and the target of TC-AMEND-RECORDED, add the precondition \"while the reviewer cap is not reached\" to the start-entry clause. Nothing else changes."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0214-10000000_TC-IMPLEMENTER-AMENDMENT, WI-0214-10000000_TC-REVIEWER-AMENDMENT",
+      "problem": "The passCriteria of the text-pin cases list failure triggers that are a subset of what their criteria require. TC-IMPLEMENTER-AMENDMENT fails only when a case or an alternative is missing; it does not fail when the exit codes 0, 2 and 3 or the changed never-delete/rename/weaken rule are missing, and REQ_004_AC_001 names both. TC-REVIEWER-AMENDMENT does not fail when the adds-no-work check, the every-criterion-proven check, the STATE validate step or the Why/What/Decisions commit body is missing. The expectedOutcome names all of these, so a faithful implementer asserts them, but the passCriteria read as a weaker bar.",
+      "fix": "Replace the 'it fails when ...' sentence of each case with 'it fails when any element of the expected outcome is missing'."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0214_REQ_001",
+      "problem": "A test case's wording is \"a JSON object of the properties it replaces\", but the plan does not say whether a nested object such as `procedure` replaces the whole top-level property or is merged. The WI-0044 example the request cites changes only procedure.executionMode. If the implementer, the reviewer definition and SKILL.md read this rule differently, the reviewer could apply something other than \"exactly that change\".",
+      "fix": "State in WI-0214_REQ_001's reason (or implementation step 4) and in the reviewer step that each top-level property named in the object replaces that property whole, so the WI-0044 case passes the full `procedure` object with the new executionMode."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 10,
+      "subject": "dependsOn",
+      "problem": "Decisions treat WI-0119, which moves the classification into the CLI and retires .claude/scripts/sdlc-dispatch-preview.mjs, as ordering only and leave it to WI-0119 to carry the new stage. If WI-0119 lands first, this plan cannot be implemented: its stage code would belong in src/, which non-goal guard-cli-schemas-hooks forbids. Nothing in the implementation steps says what to do in that case.",
+      "fix": "Add one sentence to implementation step 1: if WI-0119 has landed and the interim script is retired, stop and flag the work item for re-planning instead of editing src/."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-2", "SR-3"],
+    "2": "pass",
+    "3": "pass",
+    "4": "pass",
+    "5": "pass",
+    "6": ["SR-1"],
+    "7": "pass",
+    "8": "pass",
+    "9": "pass",
+    "10": ["SR-4"]
+  },
+  "unverified": [
+    "No test was run. SR-1 rests on reading the start loop and DEFAULT_CONFIG and on a probe that builds the scopeFixture shape and imports the main checkout's dispatch preview (the planning worktree has no node_modules). The probe shows the reviewer cap and WI-0005's start entry; it does not run a classification with an amendment-review item, which does not exist yet.",
+    "WI-0212 is planned, not implemented. Its scope-request changes, which REQ_005 requires to stay passing, could not be checked against this plan beyond reading its acceptance criteria on master.",
+    "The agent-definition cases prove definition text only; whether an sdlc-reviewer run follows the new amendment-review section is not verifiable at planning."
+  ]
+}
