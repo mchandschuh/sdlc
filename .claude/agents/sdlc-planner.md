@@ -178,10 +178,13 @@ so that you plan against the plans that have landed since. Do all further work i
    estimate used to limit overlap between concurrent work items: list individual files, and use a
    directory only for new files whose names are not yet known. Include every test that pins what the
    change touches: a work item that adds or removes a CLI command also owns
-   `tests/command-discovery.test.ts` and `tests/agent-definitions.test.ts`. Find these tests by searching
+   `tests/command-discovery.test.ts`, `tests/agent-definitions.test.ts`,
+   `tests/support/cli-command-fixture.ts` and the golden help files under `tests/fixtures/cli-help/` (the
+   command group's listing file and the command's own file). Find these tests by searching
    the test directory for the function, list, command name or message the change touches; the files named
    here are examples, not the full set. An existing test that asserts the behavior the plan changes is
-   part of the plan: put its file in ownedPaths and say how its assertion changes. In the commit's
+   part of the plan: put its file in ownedPaths and say how its assertion changes. No non-goal's
+   forbiddenFileWrites covers a path in ownedPaths: a path the task must write is never forbidden. In the commit's
    Decisions section, name the
    other non-complete work items whose ownedPaths overlap these. Its objectives cite test cases as
    `<ID>-10000000#test-case/<id>`. Its steps require one `// SDLC-TEST-CASE: <id>` marker per test.

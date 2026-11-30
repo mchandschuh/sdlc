@@ -62,10 +62,13 @@
 //                 [--primary <branch>]
 //            Ask to add paths to the ownedPaths of an implementation or rework task. Give every path the
 //            work needs in one request. The deterministic checks run first (paths are repository-relative
-//            files or directories, not already owned, not under a non-goal's forbiddenFileWrites); any
+//            files or directories, not already owned, not under a non-goal's forbiddenFileReads); any
 //            failure refuses the whole request with exit 3. Paths that other planned or active work items
-//            also own are recorded as overlaps for the reviewer. An open request is refused with exit 2.
-//            An accepted request sends the item to scope-request-review.
+//            also own are recorded as overlaps for the reviewer. A path under a non-goal's
+//            forbiddenFileWrites is not refused: it is recorded in `forbidden`, one { path, entry, nonGoal }
+//            for each overlapped entry, for the scope-request reviewer to judge against that non-goal. The
+//            request, a refusal and scope-check carry `forbidden` only when it is not empty. An open
+//            request is refused with exit 2. An accepted request sends the item to scope-request-review.
 //   scope-check   --work-item <ID> [--primary <branch>]               Re-run the deterministic checks of the open request.
 //                                                  Exit 3 when any check fails.
 //   scope-resolve --work-item <ID> --decision <approved|rejected> --by <agent> [--reason <text>]
@@ -727,13 +730,15 @@ const commands = {
     }
     const primary = primaryBranch(root, options);
     const check = scopeRequestCheck(root, primary, id, task, paths);
+    // `forbidden` is written only when a requested path overlaps a forbiddenFileWrites entry.
+    const forbidden = check.forbidden?.length ? { forbidden: check.forbidden } : {};
     if (check.problems.length > 0) {
-      logEvent(root, { type: 'scope-request-refused', workItemId: id, task, paths, by, problems: check.problems });
-      print({ requested: false, problems: check.problems, overlaps: check.overlaps });
+      logEvent(root, { type: 'scope-request-refused', workItemId: id, task, paths, by, problems: check.problems, ...forbidden });
+      print({ requested: false, problems: check.problems, overlaps: check.overlaps, ...forbidden });
       return 3;
     }
     const scopeRequest = {
-      status: 'requested', task, taskPath: check.taskPath, branch: check.branch, paths: check.paths, overlaps: check.overlaps, reason, by,
+      status: 'requested', task, taskPath: check.taskPath, branch: check.branch, paths: check.paths, overlaps: check.overlaps, ...forbidden, reason, by,
       at: new Date().toISOString(),
     };
     updateItemState(root, id, (current) => ({ ...current, scopeRequest }));
@@ -747,7 +752,7 @@ const commands = {
     const open = readItemState(root, id).scopeRequest;
     if (open?.status !== 'requested') throw new UsageError(`${id} has no open scope request`);
     const check = scopeRequestCheck(root, primaryBranch(root, options), id, open.task, open.paths);
-    print({ request: open, problems: check.problems, overlaps: check.overlaps });
+    print({ request: open, problems: check.problems, overlaps: check.overlaps, ...(check.forbidden?.length ? { forbidden: check.forbidden } : {}) });
     return check.problems.length > 0 ? 3 : 0;
   },
 

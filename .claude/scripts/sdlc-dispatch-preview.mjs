@@ -899,7 +899,9 @@ function normalizePath(path) {
  * of `workItemId`? Read from committed Git objects only. Every problem is reported; the request is
  * all-or-nothing, so any problem refuses it. `overlaps` (paths another planned or active work item also
  * owns) are not problems: planning already lets items share files such as pinned command lists, so the
- * scope-request reviewer weighs them.
+ * scope-request reviewer weighs them. Neither is `forbidden`, one `{ path, entry, nonGoal }` for each
+ * requested path that overlaps a forbiddenFileWrites entry of a non-goal: the scope-request reviewer judges
+ * it against that non-goal. A requested path that overlaps a forbiddenFileReads entry is a problem.
  */
 export function scopeRequestCheck(root, primary, workItemId, taskUid, paths) {
   const objects = new CommittedObjects(root);
@@ -921,8 +923,12 @@ export function scopeRequestCheck(root, primary, workItemId, taskUid, paths) {
   if (!task) problems.push(`${taskUid} is not an implementation or rework task of ${workItemId} on ${branch}`);
   const owned = new Set();
   if (task) collectOwnedPaths(task.envelope, owned);
-  const forbidden = (Array.isArray(own.nonGoals) ? own.nonGoals : [])
-    .flatMap((goal) => (Array.isArray(goal?.forbiddenFileWrites) ? goal.forbiddenFileWrites.map((path) => ({ goal: goal.name, path: normalizePath(String(path)) })) : []));
+  const nonGoals = Array.isArray(own.nonGoals) ? own.nonGoals : [];
+  const entries = (key) => nonGoals
+    .flatMap((goal) => (Array.isArray(goal?.[key]) ? goal[key].map((path) => ({ goal: goal.name, path: normalizePath(String(path)) })) : []));
+  const forbiddenWrites = entries('forbiddenFileWrites');
+  const forbiddenReads = entries('forbiddenFileReads');
+  const forbidden = [];
 
   const requested = [];
   for (const raw of paths) {
@@ -934,8 +940,11 @@ export function scopeRequestCheck(root, primary, workItemId, taskUid, paths) {
     if (requested.includes(path)) continue;
     requested.push(path);
     if ([...owned].some((entry) => entry === path || path.startsWith(`${entry}/`))) problems.push(`${path} is already inside the ownedPaths of ${taskUid}`);
-    for (const entry of forbidden) {
-      if (pathsOverlap(path, entry.path)) problems.push(`${path} overlaps ${entry.path}, a forbiddenFileWrites path of non-goal "${entry.goal}"; forbidden paths can never be requested`);
+    for (const entry of forbiddenReads) {
+      if (pathsOverlap(path, entry.path)) problems.push(`${path} overlaps ${entry.path}, a forbiddenFileReads path of non-goal "${entry.goal}"; a path a non-goal forbids reading is never requested`);
+    }
+    for (const entry of forbiddenWrites) {
+      if (pathsOverlap(path, entry.path)) forbidden.push({ path, entry: entry.path, nonGoal: entry.goal });
     }
   }
 
@@ -967,7 +976,7 @@ export function scopeRequestCheck(root, primary, workItemId, taskUid, paths) {
     const shared = requested.filter((mine) => [...theirs].some((path) => pathsOverlap(mine, path)));
     if (shared.length > 0) overlaps.push({ workItemId: other, status: otherRecord.status, paths: shared });
   }
-  return { branch, taskPath: task?.path, paths: requested, problems, overlaps };
+  return { branch, taskPath: task?.path, paths: requested, problems, overlaps, forbidden };
 }
 
 function buildPrompt(root, primary, item) {

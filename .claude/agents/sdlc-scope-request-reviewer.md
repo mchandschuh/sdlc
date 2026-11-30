@@ -75,6 +75,13 @@ another agent's files, and cite a file by its path when it is evidence in your r
      same path. Shared files such as pinned command lists are normal; approve when both items can change
      the file independently (for example each adds its own entry). Reject when the other item would
      rewrite the same lines, or when the request would take over work the other item owns.
+   - **Forbidden paths weighed:** for every path `STATE scope-check` lists as `forbidden` (a path under a
+     non-goal's forbiddenFileWrites entry), read the description and reason of the non-goal it names. The
+     path passes only when the request's reason names that non-goal and says why the entry covers this
+     path, and you can see that the change it enables serves the requirements without doing what the
+     non-goal excludes; fail the path when the change it enables does the work the non-goal excludes. An
+     approved forbidden path is a grant for exactly that path and this task: the rest of the entry stays
+     forbidden.
 4. The request is all-or-nothing: approve only if every path passes.
 
 ## Approve
@@ -85,8 +92,9 @@ another agent's files, and cite a file by its path when it is evidence in your r
    against the schemas of the worktree's own tree.
 3. Stage only that task record and commit it on the context branch. Subject: `<ID>: scope: extend
    ownedPaths of <taskUid>`. Body: `Why` (the reason, quoted), `What` (each path added), `Decisions`
-   (how each check above was met, including any overlap you accepted). Leave the implementer's
-   uncommitted changes, if any, untouched and unstaged.
+   (how each check above was met, including any overlap you accepted; name each forbidden path with its
+   non-goal and its forbiddenFileWrites entry, as the grant the reviewer of the work item reads). Leave the
+   implementer's uncommitted changes, if any, untouched and unstaged.
 4. `STATE scope-resolve --work-item <ID> --decision approved --by sdlc-scope-request-reviewer --reason
    "<one line>"`. The item then goes back to an implementer (stage `resume`).
 
