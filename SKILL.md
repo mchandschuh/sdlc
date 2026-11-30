@@ -1264,9 +1264,9 @@ The important active handlers are:
     hook checks only for the title: priority values and the rest of the
     front-matter rule are checked by `work-item list` and `work-item summary`,
     not by the hook. A well-formed
-    request-only work item is not validated and skips the branch check; the hook
-    prints one notice line naming it. An unstaged or untracked `work-item.json`
-    draft does not change the classification.
+    request-only work item is not validated and skips the branch check, without
+    a notice. An unstaged or untracked `work-item.json` draft does not change
+    the classification.
   - A directory with any other indexed file (for example `steps/`) and no
     `work-item.json` is not request-only: it is validated, and `work-item
     validate` blocks it (section 3.3). A modified or deleted task record in such a
@@ -1282,12 +1282,12 @@ The important active handlers are:
     tree. When those differ from the main checkout's `schemas/` (the directory
     beside the dispatcher), the hook copies them into a temporary registry,
     selects it for the `work-item validate` runs through an `SDLC_CONFIG`
-    configuration layer that sets `schemaRegistryRoot`, and prints one line
-    saying that it validates with the schemas of the tree being committed. When
-    they are the same, it prints nothing about schemas. If the index's schemas
-    cannot be read or copied, the commit is blocked with one line; validation is
-    never skipped. A record that does not conform to the tree's schemas is
-    refused with the same findings as before.
+    configuration layer that sets `schemaRegistryRoot`, and prints the
+    tree-schemas notice (see "Hook output" below), after the findings when the
+    commit is refused. When they are the same, it prints nothing about schemas.
+    If the index's schemas cannot be read or copied, the commit is blocked with
+    one finding; validation is never skipped. A record that does not conform
+    to the tree's schemas is refused with the same findings as before.
   - In every other repository (a consumer), also one with a `schemas/`
     directory of its own, they are validated with the installed CLI's schemas;
     the hook sets no `SDLC_CONFIG` for it.
@@ -1305,11 +1305,13 @@ The important active handlers are:
 
   When a task record or a line containing `SDLC-TEST-CASE:` is staged, it also
   runs `sdlc hook precommit testCase` (the test-case trace rules in section 6)
-  and blocks the commit on findings. Read the emitted report and switch/repair the
-  branch or the markers; do not use `--no-verify`.
-- **post-merge** prints a reminder to verify completed work items, calculate the
-  release impact, create the annotated release tag only on `main`/`master`, and
-  push the primary branch and tag when a remote exists.
+  and blocks the commit on findings. A failed check prints its `finding ...`
+  lines, each with its remediation, not its per-marker listing. Follow the
+  remediations and switch/repair the branch or the markers; do not use
+  `--no-verify`.
+- **post-merge** prints the post-merge reminder notice: verify completed work
+  items, calculate the release impact, create the annotated release tag only on
+  `main`/`master`, and push the primary branch and tag when a remote exists.
 - **pre-push** forbids SemVer release tags from non-primary branches. On the
   primary branch it checks completed work-item impact, package version, annotated
   tag type, tag target, and tag ref updates. It does not rewrite `package.json` or
@@ -1323,17 +1325,45 @@ The important active handlers are:
     are never the baseline. A release still needs the annotated tag of the
     required version at the primary branch tip, included in the push.
   - In a repository without `package.json`, the release version check and the
-    release-tag requirement are skipped with one line saying so; a push that
-    deletes a SemVer tag is still refused. A `package.json` at the tip that
-    cannot be read or parsed refuses the push with one line naming it, never a
-    stack trace.
+    release-tag requirement are skipped with the missing `package.json` notice;
+    a push that deletes a SemVer tag is still refused, and the notice then
+    follows the finding. A `package.json` at the tip that cannot be read or
+    parsed refuses the push with one finding line naming it, never a stack
+    trace.
   - A clone opts out with `git config --local sdlc.releasePolicy false`. The
     setting lives in that clone's local Git configuration (`.git/config`), is
     not committed, and must be set in each clone; only the local value is read,
     and only `false` opts out. Every push from `main` or `master` then skips
     every primary-branch release check, including the refusal to delete a
-    SemVer tag, and prints one line naming the setting. Other branches are
+    SemVer tag, and prints the release-policy notice. Other branches are
     unchanged: SemVer release tags are still refused there.
+
+**Hook output.** Every handler of `scripts/git_hooks.mjs` follows one output
+contract, and writes all of its output to stderr:
+
+- A hook that succeeds prints nothing except the notices listed below.
+  Progress lines, banners, the request-only notice, and the output of a passing
+  `work-item validate` or `hook precommit testCase` run are not printed.
+- A hook that fails prints its findings first, one per problem, each followed by
+  `Remediation:` and the likely action that makes the hook pass: the command to
+  run or the change to make. A finding taken from the CLI is printed verbatim:
+  the findings of a failed `work-item validate --json` report (not the JSON
+  report itself) and the `finding ...` lines of a failed trace check. When such
+  a finding carries no `Remediation:` of its own, the hook adds one. After the
+  findings come only the closing line of each failed check (`Work-item
+  validation failed for <id>. Commit blocked.`, `Test-case trace check failed.
+  ...`) and the notices of the list that apply.
+
+The notices a successful hook may print are listed once in code, in the exported
+`HOOK_NOTICES` of `scripts/git_hooks.mjs`, and once here. A notice is added or
+removed in both lists together, as a deliberate decision:
+
+| Notice | Hook | When it is printed |
+| --- | --- | --- |
+| Post-merge reminder (`Post-merge reminder for <branch>: ...`) | post-merge | After every merge. |
+| Tree-schemas notice (`Validating staged work items with the schemas of the tree being committed ...`, WI-0187) | pre-commit | When staged work items are validated with the schemas in the index because they differ from the main checkout's; after the findings when the commit is refused. |
+| Release-policy notice (`sdlc.releasePolicy is false in the local Git configuration of this clone; ...`, WI-0146) | pre-push | On a push from `main` or `master` in a clone with `sdlc.releasePolicy` set to `false`. |
+| Missing `package.json` notice (`package.json does not exist in this repository; ...`, WI-0146) | pre-push | On a push from `main` or `master` that needs the release version check in a repository without `package.json`; after the finding when the push is refused. |
 
 Local hooks are client-side controls, not server-side security. A hook result is
 repository-local evidence and does not prove that a hosted remote accepted,
