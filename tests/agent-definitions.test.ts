@@ -687,12 +687,12 @@ describe('sdlc agent definitions', () => {
     const trace = definitionSection(reviewer, 'Trace gate');
     expect(numberedStep(trace, '1. '), 'reviewer trace-gate step 1').toMatch(/^1\. Run the full test suite yourself[^.]*`STATE gate-run/u);
     expect(numberedStep(trace, '3. '), 'reviewer trace-gate step 3: reproduced quality gates').toMatch(/which you reproduce for quality gates[^.]*`STATE gate-run/u);
-    const criterion = sectionBullets(definitionSection(reviewer, 'Review criteria (each criterion in the review task, plus)')).find((bullet) => bullet.startsWith('Every command that `STATE gates` prints')) ?? '';
+    const criterion = sectionBullets(definitionSection(reviewer, 'Review criteria (each criterion in the review task, plus)')).find((bullet) => /^Every command that `STATE gates(?: --work-item <ID>)?` prints/u.test(bullet)) ?? '';
     expect(criterion, 'reviewer gates criterion').toContain(gateRun);
 
     const integrate = definitionSection(integrator, 'Stage `integrate`: merge a completed work item');
     expect(numberedStep(integrate, '2. '), 'integrator gate step 2').toMatch(/When the rebase has finished, run the full test suite through `STATE gate-run/u);
-    expect(numberedStep(integrate, '4. '), 'integrator gate step 4').toMatch(/^4\. Run every command that `STATE gates` prints[^.]*`STATE gate-run/u);
+    expect(numberedStep(integrate, '4. '), 'integrator gate step 4').toMatch(/^4\. Run every command that `STATE gates(?: --work-item <ID>)?` prints[^.]*`STATE gate-run/u);
     expect(integrate, 'integrator suite run on the primary branch').toMatch(/Run the full test suite on the primary branch[^.]*`STATE gate-run/u);
 
     for (const [name, body] of [['implementer', implementer], ['reviewer', reviewer], ['integrator', integrator]] as const) {
@@ -757,6 +757,19 @@ describe('sdlc agent definitions', () => {
     expect(step, 'never derived').toContain('Never derive a dependency from identifiers, order, or prose alone.');
     expect(step, 'always written').toContain('Always write `dependsOn` in work-item.json, as `[]` when you checked and found none');
     expect(step, 'reasons recorded').toContain("Record the reason for each dependency, and each candidate you considered and rejected, in the commit's Decisions section.");
+  });
+
+  // SDLC-TEST-CASE: WI-0099-10000000_TC-DEFINITIONS-NAME-WORK-ITEM
+  it('WI-0099-10000000_TC-DEFINITIONS-NAME-WORK-ITEM has the implementer, reviewer and integrator read the gates and the review-round limit for their work item', async () => {
+    for (const file of ['sdlc-implementer.md', 'sdlc-reviewer.md', 'sdlc-integrator.md']) {
+      // Definitions wrap inside code spans, so every read is matched on the flattened body.
+      const reads = [...flat(await agentBody(file)).matchAll(/`STATE (?:gates|config)\b[^`]*`/gu)].map((match) => match[0]);
+      const gates = reads.filter((read) => /^`STATE gates\b/u.test(read));
+      const rounds = reads.filter((read) => /--key reviewRounds\b/u.test(read));
+      expect(gates.length, `${file} reads the gates`).toBeGreaterThan(0);
+      if (file === 'sdlc-reviewer.md') expect(rounds.length, `${file} reads the review-round limit`).toBeGreaterThan(0);
+      for (const read of [...gates, ...rounds]) expect(read, `${file}: ${read}`).toContain('--work-item <ID>');
+    }
   });
 });
 

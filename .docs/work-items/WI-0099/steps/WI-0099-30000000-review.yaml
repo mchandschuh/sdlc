@@ -4,7 +4,7 @@ taskUid: WI-0099-30000000
 orderKey: '30000000'
 parentTaskUid: WI-0099-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the orchestrator configuration reload
 objective: Independently review the WI-0099 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -58,7 +58,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -116,4 +116,329 @@ task:
       ref: .docs/work-items/WI-0099/steps/WI-0099-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: >-
+      Second re-review in round 2, of the rebased branch tip 38efea5d (WI-0099-live-config-reload, merge base
+      6e240edb on master; master tip 69877095 is two request-only commits ahead). The integrator rebased the
+      accepted branch (old tip 410b418d, old base af14b02) onto master and committed 38efea5d to add WI-0108's
+      gateConcurrency to the reload tests' complete fixture configuration. The decision stays accepted: no high
+      finding. For each of the ten files the integrator named, the reviewer established which master work
+      items changed it since af14b02 and why, and compared the WI-0099 change lines before and after the
+      rebase. They are identical for the entry definition, the lib, the state script and launch.mjs. The
+      implementer, integrator and reviewer definitions combine WI-0108's `STATE gate-run` instruction with
+      WI-0099's `STATE gates --work-item <ID>`. The preview's import list combines WI-0232's request-draft
+      helpers with reloadConfig. WI-0108's TC-AGENT-DEFINITIONS now accepts the optional `--work-item <ID>` in
+      two patterns and still fails without gate-run. Both work items' demands are served in every file. Gates
+      at 38efea5d: yarn typecheck, yarn build and yarn test pass, the test run in one attempt (927 tests, 926
+      passed, 1 skipped). Trace: 24 rows, 0 gaps. work-item validate and STATE validate are valid. Mutations
+      on the rebased code still fail the WI-0099 tests. Two new lesser findings (FIND-008, FIND-009) are not
+      pursued. No work item is filed. The test strategy, implementation and review tasks and the work item
+      stay complete.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: >-
+          Read again on the rebased tree. classify in sdlc-dispatch-preview.mjs calls reloadConfig(root)
+          unless options.config is given and classifies with its config; the hunk is unchanged by the rebase.
+          The master changes in the preview since af14b02 (WI-0201's re-review hold, WI-0188's integrator
+          start order, WI-0111's resume of started items, WI-0156's request dependsOn, WI-0232's request
+          drafts, WI-0233's effective-priority order) read the configuration only through the `config` this
+          hunk provides, so they classify with the reloaded values. The `config-invalid` entry is keyed
+          `config-invalid:` in the dispatch watch's signature, which WI-0232 extended with request keys, so a
+          lasting invalid file does not wake the session on every tick. All 8 WI-0099 dispatch tests pass at
+          38efea5d. Mutation M1 (reloadConfig returns loadConfig(root) at once) fails 7 of them; only
+          TC-LEGACY-SESSION-KEEPS-CONFIG passes, as it should (EVID-003).
+        evidenceRefs:
+          - WI-0099-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0099-30000000_FIND-001"
+          - "#finding/WI-0099-30000000_FIND-006"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: >-
+          claim still records config: loadConfig(root), and config and gates with --work-item read the claim's
+          pinned configuration. The implementer, reviewer and integrator definitions at 38efea5d read
+          `STATE gates --work-item <ID>` and run each gate through WI-0108's `STATE gate-run`; the reviewer
+          reads `STATE config --work-item <ID> --key reviewRounds`. No definition reads `STATE gates` or
+          reviewRounds without --work-item, by grep over .claude/agents. WI-0108's gate-run reads
+          gateConcurrency from the current configuration, not the claim's, and the implementer definition
+          names `STATE config --key gateConcurrency`. The reviewer judges that right: gateConcurrency limits
+          gate runs across all worktrees, so every agent must count against one value, and REQ_003 names only
+          the gates and the review-round limit. A reloaded gateConcurrency therefore applies to running agents
+          at the next classification. WI-0124's release-ended prints the released claim records whole,
+          including the pinned configuration (FIND-008). Mutation M2 (claim pins no configuration) fails
+          TC-RUNNING-AGENT-KEEPS-VALUES and TC-STATE-RECORDS (EVID-003). TC-DEFINITIONS-NAME-WORK-ITEM passes,
+          and fails when the reviewer's gates criterion drops --work-item.
+        evidenceRefs:
+          - WI-0099-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0099-30000000_FIND-005"
+          - "#finding/WI-0099-30000000_FIND-008"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: >-
+          .claude/sdlc-orchestrator.json is not in `git diff master...HEAD`, and no changed code writes it.
+          launch.mjs at 38efea5d is unchanged by the rebase in its WI-0099 lines; WI-0124 changed only the
+          launch message for a stale entry lock, which sits apart from recordSession. The advisor argument
+          still comes from the configuration resolved at launch. isStale, the stale-claim entries and release
+          are unchanged apart from release printing the claim without its configuration; WI-0124's
+          release-ended, new on master, is untouched by WI-0099. The diff touches no src/, schemas/ or
+          .claude/hooks/ path and none of the planner, strategy-reviewer, scope-request-reviewer or steward
+          definitions. All 14 changed paths are inside the tasks' ownedPaths, and none falls under a
+          forbiddenFileWrites entry. A caller-supplied configuration still short-circuits reloadConfig.
+        evidenceRefs:
+          - WI-0099-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0099-30000000_FIND-004"
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: >-
+          `node ./bin/cli.js work-item trace --work-item WI-0099 --json` exits 0 with 24 rows, 0 gaps and 0
+          unresolved references. `git grep` at 38efea5d finds exactly one marker for each of the nine
+          executable cases, directly above an it() whose title contains the id: 8 in
+          tests/claude-entry-dispatch.test.ts and 1 in tests/agent-definitions.test.ts. No marker is orphaned,
+          duplicated or undefined. TC-QUALITY-GATES (operational) was reproduced at 38efea5d through
+          `STATE gate-run` (EVID-002). Two tests of other work items are modified by the branch and keep their
+          markers and titles: WI-0091's TC-STATE-RECORDS (accepted in the previous re-review) and, new in this
+          rebase, WI-0108's TC-AGENT-DEFINITIONS, whose two `STATE gates` patterns now accept an optional
+          `--work-item <ID>`. Both changes are required by WI-0099's changes, sit in owned paths, and keep the
+          rest of each test; TC-AGENT-DEFINITIONS still fails when the integrator's step 4 loses
+          `STATE gate-run` (EVID-003). 38efea5d adds gateConcurrency to BASE_CONFIG; without it
+          TC-LEGACY-SESSION-KEEPS-CONFIG fails, as the commit says, because the printed configuration is merged
+          over DEFAULT_CONFIG, which WI-0108 extended. The tests use mkdtemp repositories and configuration
+          directories with isolated Git configuration; with the copy's own .claude/sdlc-orchestrator.json made
+          invalid JSON, all 11 focused tests still pass (EVID-003).
+        evidenceRefs:
+          - WI-0099-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0099-30000000_FIND-002"
+          - "#finding/WI-0099-30000000_FIND-003"
+          - "#finding/WI-0099-30000000_FIND-005"
+          - "#finding/WI-0099-30000000_FIND-007"
+          - "#finding/WI-0099-30000000_FIND-009"
+    findings:
+      - id: WI-0099-30000000_FIND-001
+        severity: required
+        status: resolved
+        message: >-
+          Round 1 (high): TC-INVALID-JSON-KEEPS-LAST-VALID and TC-INVALID-VALUES-THEN-VALID could not detect a
+          fallback to the built-in defaults for an invalid file. Resolved in round 2 by the rework commit. The
+          rebases did not change these tests. At 38efea5d, M1 still fails both through the missing
+          config-invalid entry (EVID-003).
+        requestedChange: None remaining.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - tests/claude-entry-dispatch.test.ts
+        evidenceRefs:
+          - EVID-003
+      - id: WI-0099-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: >-
+          Lesser, predates WI-0099. Under concurrent agent load, tests WI-0099 does not mark can time out at
+          the 5000 ms default (round 2: five suite runs failed on such timeouts before one passed). At 38efea5d,
+          the full suite passed in the first run at load averages 10 to 12. Not pursued: WI-0106 owns it.
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - tests/claude-entry-dispatch.test.ts
+        evidenceRefs:
+          - EVID-002
+      - id: WI-0099-30000000_FIND-003
+        severity: advisory
+        status: not-applicable
+        message: >-
+          Round 2 noted that a classification read the sdlc checkout's committed
+          .docs/process-reviews/state.json as steward state. Master's WI-0147 and WI-0170 moved that state:
+          stewardStateFile(root) gives ~/.sdlc/steward/state.json only for the sdlc repository and otherwise
+          <git-common-dir>/sdlc-orchestrator/steward.json, so the fixture repositories read their own steward
+          state, and the finding no longer applies.
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - .claude/scripts/sdlc-orchestrator-lib.mjs
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0099-30000000_FIND-004
+        severity: advisory
+        status: waived
+        message: >-
+          Lesser, unchanged. After a reload, config.json, and so `STATE config --key advisor`, carries the
+          file's advisor value, while the running session keeps the advisor model it was launched with. Not
+          pursued: the advisor model is out of scope by request, the entry definition states the exception,
+          and no agent or script reads that key during a session.
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - .claude/scripts/sdlc-orchestrator-lib.mjs
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0099-30000000_FIND-005
+        severity: advisory
+        status: waived
+        message: >-
+          Lesser, documentation. The comment in WI-0091's adapted TC-STATE-RECORDS says the claim's pinned
+          configuration "is read from the live configuration file". It is not: fixture() writes the fixture's
+          own config.json, and the test passes on a copy whose .claude/sdlc-orchestrator.json is invalid JSON
+          (EVID-003). Not pursued: only the comment is wrong, and the assertion depends on no live value.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - tests/claude-entry-dispatch.test.ts
+        evidenceRefs:
+          - EVID-003
+      - id: WI-0099-30000000_FIND-006
+        severity: advisory
+        status: waived
+        message: >-
+          Lesser, an interaction with master's WI-0097 and outside WI-0099's requirements. The primary-gates
+          result is cached per primary tip, so a gate list changed by a reload neither re-runs nor releases a
+          failing result recorded under the old list until the primary tip moves. Not pursued: WI-0144 already
+          covers re-running on an unchanged tip.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/scripts/sdlc-orchestrator-state.mjs
+          - .claude/scripts/sdlc-dispatch-preview.mjs
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0099-30000000_FIND-007
+        severity: informational
+        status: waived
+        message: >-
+          Lesser, records. The implementation result says no existing test changed and does not list the
+          integrator's change to WI-0091's TC-STATE-RECORDS (06500a32 at this tip). Not pursued: the
+          re-reviews record the change, its reason and its proof, and the commit body states it.
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - .docs/work-items/WI-0099/steps/WI-0099-20000000-implementation.yaml
+        evidenceRefs:
+          - EVID-004
+      - id: WI-0099-30000000_FIND-008
+        severity: advisory
+        status: waived
+        message: >-
+          Lesser, an interaction with master's WI-0124. WI-0099 leaves the pinned configuration out of what
+          `claim` and `release` print and of the claim event, but WI-0124's `release-ended` prints each
+          released claim record whole, so its output now carries one effective configuration per released
+          claim. WI-0124's criterion asks for exactly the released claim records, its tests pass, and its
+          event carries only the work item, stage, agent and ended session. Not pursued: the output is read
+          once per session start, the dispatcher's report names only the work item, stage and agent, and
+          trimming it would change WI-0124's stated output for a few hundred bytes per claim.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - .claude/scripts/sdlc-orchestrator-state.mjs
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0099-30000000_FIND-009
+        severity: informational
+        status: waived
+        message: >-
+          Lesser, records. The rebase onto 6e240edb changed, inside the replayed implementation commit
+          9c1574e1, WI-0108's TC-AGENT-DEFINITIONS (two `STATE gates` patterns accept an optional
+          `--work-item <ID>`), and 38efea5d added gateConcurrency to the reload fixture. Neither appears in the
+          implementation result. Not pursued: this re-review records both changes, why WI-0099 needs them, and
+          that the modified test still fails without gate-run (EVID-003, EVID-004).
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - .docs/work-items/WI-0099/steps/WI-0099-20000000-implementation.yaml
+          - tests/agent-definitions.test.ts
+        evidenceRefs:
+          - EVID-003
+          - EVID-004
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0099-20000000#result/implementation
+        claim: >-
+          The reviewer read `git diff master...HEAD` at 38efea5d (merge base 6e240edb) for every WI-0099 path.
+          For each re-review file it listed the master commits since the old base af14b02 with
+          `git log af14b029..6e240edb -- <file>` and read the merged regions and those work items' titles and,
+          where they touch WI-0099's code paths, their requirements. Entry definition: WI-0233, WI-0232,
+          WI-0124. Implementer and integrator definitions: WI-0232, WI-0108, WI-0153. Reviewer definition:
+          WI-0232, WI-0108. Preview: WI-0233, WI-0232, WI-0156, WI-0111, WI-0188, WI-0201. Lib: WI-0232,
+          WI-0108 (gateConcurrency in DEFAULT_CONFIG). State script: WI-0233, WI-0232, WI-0124 (release-ended),
+          WI-0108 (gate-run), WI-0201. launch.mjs: WI-0124. agent-definitions test: WI-0233, WI-0232, WI-0163,
+          WI-0126, WI-0124, WI-0114, WI-0108, WI-0153. Dispatch test: WI-0233, WI-0232, WI-0156, WI-0124,
+          WI-0111, WI-0188, WI-0201. The new sdlc-request-filer.mjs reads no claim or attention entry; claims
+          are read only by the preview, the lib and the state script. Master moved past 6e240edb only in the
+          request documents of WI-0240 and WI-0241, which no WI-0099 path overlaps.
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: WI-0099-20000000#result/implementation
+        claim: >-
+          Gates at 38efea5d in the WI-0099 worktree, each through `STATE gate-run --work-item WI-0099 --agent
+          sdlc-reviewer`. `STATE gates --work-item WI-0099` and `STATE gates` print yarn typecheck, yarn build
+          and yarn test. yarn typecheck and yarn build exited 0. `yarn test --reporter=json` exited 0 in its
+          first run: 927 tests, 926 passed, 0 failed, 1 skipped (WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA,
+          outside WI-0099). By name, all 9 WI-0099 tests, WI-0091's TC-STATE-RECORDS, WI-0108's
+          TC-AGENT-DEFINITIONS and WI-0124's seven tests passed. `node ./bin/cli.js work-item validate
+          --work-item WI-0099 --json`, run through gate-run, is valid with 0 findings and 0 pending
+          references. `STATE validate --work-item WI-0099` exits 0. `node ./bin/cli.js work-item trace
+          --work-item WI-0099 --json` exits 0 with 24 rows and 0 gaps. `sdlc work-item merge-check` is not
+          registered in this build: `node ./bin/cli.js work-item merge-check --work-item WI-0099` exits 2 with
+          'Unknown arguments: work-item, workItem, merge-check'. Outputs: .claude/.scratch/WI-0099/reviewer-r4-*,
+          deleted with the worktree.
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: WI-0099-20000000#result/implementation
+        claim: >-
+          Mutation checks on a copy of the tree at 38efea5d outside the worktree, in the session scratchpad
+          (.claude/scripts, .claude/agents, .claude/sdlc-orchestrator.json, src, SKILL.md, scripts, the
+          dispatch and agent-definitions tests, tests/support, the vitest configuration and a node_modules
+          link). Each run was `npx vitest run tests/claude-entry-dispatch.test.ts tests/agent-definitions.test.ts
+          -t 'WI-0099|TC-STATE-RECORDS|WI-0108-10000000_TC-AGENT-DEFINITIONS'`. Unmutated: 11 passed. M1,
+          reloadConfig returning { config: loadConfig(root) } at once: 7 WI-0099 tests failed (all but
+          TC-LEGACY-SESSION-KEEPS-CONFIG). M2, claim recording no configuration: TC-RUNNING-AGENT-KEEPS-VALUES
+          and TC-STATE-RECORDS failed. M3, BASE_CONFIG without gateConcurrency: TC-LEGACY-SESSION-KEEPS-CONFIG
+          failed. M4, the integrator's step 4 without `STATE gate-run`: WI-0108's TC-AGENT-DEFINITIONS failed.
+          M5, the reviewer's gates criterion without --work-item: TC-DEFINITIONS-NAME-WORK-ITEM failed. With
+          the copy's .claude/sdlc-orchestrator.json replaced by invalid JSON and no code mutated: 11 passed.
+          Each file was restored and compared byte for byte with HEAD, and the worktree was never mutated.
+          Outputs: .claude/.scratch/WI-0099/reviewer-r4-mutation-*.txt and
+          reviewer-r4-invalid-live-config-copy.txt.
+        tier: integration
+        source: agent
+      - id: EVID-004
+        kind: diff
+        ref: WI-0099-20000000#result/implementation
+        claim: >-
+          For each re-review file, the reviewer compared the sorted change lines of
+          `git diff -U0 af14b029 410b418d` (the accepted branch before this rebase) with those of
+          `git diff -U0 6e240edb HEAD`. They are identical for the entry definition, the lib, the state script
+          and launch.mjs. The implementer, integrator and reviewer definitions differ only in the context text
+          master's WI-0108 changed (each gate now runs through `STATE gate-run`). The preview differs only in
+          master's import list (WI-0232). tests/agent-definitions.test.ts differs by the two loosened patterns
+          in WI-0108's TC-AGENT-DEFINITIONS. The dispatch test differs only by 38efea5d's gateConcurrency line.
+        tier: inspection
+        source: repository
+    limitations:
+      - The reviewer is an agent working in a separate pass, not an independent human review.
+      - >-
+        Neither the tests nor the reviewer ran scripts/launch.mjs, a dispatcher session, the dispatch watch
+        or a live agent. The session recording in launch.mjs is verified by reading the code and through
+        recordSession, which the tests call.
+      - Concurrent classifications racing on one change, which the strategy excludes, were not examined beyond reading the code.
+      - >-
+        The branch is two commits behind master (69877095), which added only the request documents of WI-0240
+        and WI-0241. That is no overlap, but the integrator merges onto that tip, not onto 6e240edb.
+    nonClaims:
+      - This review does not approve deployment, remote publication, or production readiness.
+    executionReceipt:
+      executionId: WI-0099-30000000_EXEC-REVIEW-2-REREVIEW-2
+      status: succeeded

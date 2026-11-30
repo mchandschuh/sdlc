@@ -2,12 +2,16 @@
 // (scripts/launch.mjs, sdlc-dispatch-preview.mjs, sdlc-orchestrator-state.mjs, sdlc-agent-guard.mjs).
 //
 // Configuration: <sdlc>/.claude/sdlc-orchestrator.json, merged over DEFAULT_CONFIG. launch.mjs applies
-// its command-line overrides and writes the effective result into the target repository's Git common
-// directory, where every script and agent reads it.
+// its command-line overrides, writes the effective result into the target repository's Git common
+// directory, where every script and agent reads it, and records the file and the overrides next to it.
+// The dispatch classification recomputes the effective configuration from that record (reloadConfig), so
+// an edit to the file applies at the next classification of a running session; a claim keeps the
+// configuration in force when it was recorded, for the agent that holds it.
 //
 // Runtime state lives in the target repository's Git common directory, never in a working tree
 // (found with `commonDirectory`, remembered for the length of one operation by `withCommonDirectoryMemo`):
 //   sdlc-orchestrator/config.json       effective configuration for this repository
+//   sdlc-orchestrator/session.json      the configuration file and command-line overrides of the session
 //   sdlc-orchestrator/entry.lock/       held by launch.mjs for the life of the session (real pid)
 //   sdlc-orchestrator/claims/<ID>.json  one running agent per work item
 //   sdlc-orchestrator/items/<ID>.json   per-item facts Git cannot carry (upgrade and send-back requests,
@@ -37,6 +41,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realp
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 export const SDLC_ROOT = resolve(import.meta.dirname, '..', '..');
 export const CONFIG_FILE = join(SDLC_ROOT, '.claude', 'sdlc-orchestrator.json');
@@ -164,17 +169,87 @@ export function validateConfig(config) {
   return errors;
 }
 
-/** DEFAULT_CONFIG overlaid with <sdlc>/.claude/sdlc-orchestrator.json. Throws when the file is not valid JSON. */
-export function loadFileConfig() {
-  const file = readJsonFile(CONFIG_FILE);
-  if (file === null) throw new Error(`${CONFIG_FILE} is not valid JSON`);
+/** DEFAULT_CONFIG overlaid with the configuration file. Throws when the file is not valid JSON. */
+export function loadFileConfig(configFile = CONFIG_FILE) {
+  const file = readJsonFile(configFile);
+  if (file === null) throw new Error(`${configFile} is not valid JSON`);
   return mergeConfig(DEFAULT_CONFIG, file ?? {});
 }
 
-/** The effective configuration of `root`: what launch.mjs wrote, else the file configuration. */
-export function loadConfig(root) {
-  const effective = readJsonFile(join(stateDirectory(root), 'config.json'));
+/**
+ * DEFAULT_CONFIG, then the configuration file (a missing file adds nothing), then `overrides`, with the
+ * problems that make the result unusable. Never throws for the file's content and never writes it.
+ */
+export function resolveConfig(configFile, overrides = {}) {
+  const file = readJsonFile(configFile);
+  if (file === null) return { problems: ['it is not valid JSON'] };
+  if (file !== undefined && !isObject(file)) return { problems: ['it does not hold a JSON object'] };
+  const config = mergeConfig(mergeConfig(DEFAULT_CONFIG, file ?? {}), overrides);
+  const problems = validateConfig(config);
+  return problems.length > 0 ? { problems } : { config, problems };
+}
+
+function configPath(root) {
+  return join(stateDirectory(root), 'config.json');
+}
+
+function sessionPath(root) {
+  return join(stateDirectory(root), 'session.json');
+}
+
+/**
+ * Records a session's configuration for `root`, as scripts/launch.mjs does at every launch: the effective
+ * configuration (config.json) and what it is computed from (session.json: the configuration file and the
+ * command-line overrides), so reloadConfig can recompute it. Throws when the result is not valid.
+ */
+export function recordSession(root, { configFile = CONFIG_FILE, overrides = {} } = {}) {
+  const { config, problems } = resolveConfig(configFile, overrides);
+  if (!config) throw new Error(`invalid configuration (${configFile} plus options):\n  - ${problems.join('\n  - ')}`);
+  // JSON drops the options that were not given, so only given options are recorded.
+  writeJsonFile(sessionPath(root), { configFile, overrides: JSON.parse(JSON.stringify(overrides)) });
+  writeJsonFile(configPath(root), config);
+  return config;
+}
+
+/**
+ * The effective configuration of `root`: what launch.mjs wrote (or the last change reloadConfig stored),
+ * else the file configuration. With `workItemId`, the configuration recorded in that work item's claim,
+ * so a running agent keeps the values it was started with; without such a claim, the current one.
+ */
+export function loadConfig(root, workItemId) {
+  if (workItemId !== undefined) {
+    const claimed = readJsonFile(claimPath(root, workItemId))?.config;
+    if (isObject(claimed)) return mergeConfig(DEFAULT_CONFIG, claimed);
+  }
+  const effective = readJsonFile(configPath(root));
   return isObject(effective) ? mergeConfig(DEFAULT_CONFIG, effective) : loadFileConfig();
+}
+
+/**
+ * Applies a change of the configuration file to the session of `root`, for the dispatch classification.
+ * Returns { config, invalid? }:
+ * - No session record (no session, or one launched before sessions were recorded): the stored
+ *   configuration, unchanged; recomputing it would drop command-line options that were never recorded.
+ * - A valid file: the defaults, then the file, then the recorded overrides. When that differs from the
+ *   stored configuration it is stored and logged once as a `config-changed` event.
+ * - An invalid file: the stored configuration stays in force, and `invalid` names the file and the
+ *   problems. Nothing is written.
+ */
+export function reloadConfig(root) {
+  const session = readJsonFile(sessionPath(root));
+  if (!isObject(session) || typeof session.configFile !== 'string') return { config: loadConfig(root) };
+  const stored = readJsonFile(configPath(root));
+  const overrides = isObject(session.overrides) ? session.overrides : {};
+  const { config, problems } = resolveConfig(session.configFile, overrides);
+  if (!config) {
+    const kept = isObject(stored) ? stored : overrides;
+    return { config: mergeConfig(DEFAULT_CONFIG, kept), invalid: { file: session.configFile, problems } };
+  }
+  if (!isDeepStrictEqual(stored, config)) {
+    writeJsonFile(configPath(root), config);
+    logEvent(root, { type: 'config-changed', file: session.configFile, config });
+  }
+  return { config };
 }
 
 export function isAlive(pid) {

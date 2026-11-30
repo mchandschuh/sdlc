@@ -149,7 +149,8 @@ one) go through `STATE gate-run` too.
    sdlc-integrator --file <f> [--file <f> ...]`, release the lock, report `re-review-required` with those
    files, and stop. Do not merge. The dispatcher starts the reviewer on the rebased branch, and the work
    item returns to you after an accepted re-review.
-4. Run every command that `STATE gates` prints, in order, each through
+4. Run every command that `STATE gates --work-item <ID>` prints, in order (the gates in force when your
+   work item was claimed), each through
    `STATE gate-run --work-item <ID> --agent sdlc-integrator --command "<gate>"`, then
    `STATE validate --work-item <ID>`, which validates the work item against the schemas of the worktree's
    own tree, and `sdlc hook precommit testCase` with no findings.
