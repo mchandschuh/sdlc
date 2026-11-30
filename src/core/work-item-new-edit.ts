@@ -55,7 +55,7 @@ const LINE_BREAK_END = /\r?\n$/u;
 
 function invalidRequestDocument(requestPath: string): DiscoveryError {
   return new DiscoveryError(
-    `Invalid work-item request document on ${TARGET_BRANCH}: ${requestPath}; only a front-matter document with exactly a single-line title, a priority, and optionally single-line authoredBy and fromRepository values, or a legacy "# <title>" heading document, can be edited.`,
+    `Invalid work-item request document on ${TARGET_BRANCH}: ${requestPath}; only a front-matter document with exactly a single-line title, a priority, optionally single-line authoredBy and fromRepository values and a dependsOn sequence of distinct work-item identifiers, and no other key, or a legacy "# <title>" heading document, can be edited.`,
   );
 }
 

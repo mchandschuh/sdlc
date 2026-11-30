@@ -33,7 +33,7 @@ export const HELP: CommandHelp = {
   examples: [
     "sdlc work-item new --title 'Add a summary command' --authored-by sdlc-steward --from-repository sdlc",
     "sdlc work-item new --title 'Add a command' --authored-by sdlc-steward --from-repository sdlc --request bug.md --json",
-    "sdlc work-item new --title 'Plan after its dependency' --authored-by sdlc-steward --from-repository sdlc --depends-on WI-0001",
+    "sdlc work-item new --title 'Plan after it' --authored-by sdlc-steward --from-repository sdlc --depends-on WI-0001",
     'sdlc work-item new --file work-item-request.md --json',
   ],
   exitStatuses: [
