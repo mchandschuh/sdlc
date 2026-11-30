@@ -43,7 +43,9 @@ replaces it until this definition names one. Its report has:
   already applied. Each entry has `workItemId`, `stage`, `agent`, `prompt`, and sometimes `round` and
   `model`. Every entry except the steward's has `capacity`: `regular` when it takes a slot of its role's cap,
   `reserve` when it takes one of the slots the role's urgent cap keeps for work whose effective priority is
-  `urgent`.
+  `urgent`. The start list gives the integrator slot to an `integrate` entry before any `plan-integrate`
+  entry, whatever their priorities, unblocking and waiting times, and lists a `plan-integrate` entry only
+  when no integration can start.
 - `capacity`: for each role except the integrator, `running` (its running agents when the classification ran,
   before the `start` entries), `caps`, `urgentCaps` (the agents allowed on top of `caps` for urgent work), and
   `held`, the urgent work items not started because the role was full; `urgentCaps`, beside `caps`, holds the

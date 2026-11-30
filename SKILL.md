@@ -882,13 +882,16 @@ wait of a request-only work item, and through the re-review holds on
 integrations. Its effective priority is the highest priority among it and its
 unblocks, and its unblocks weight sums their own priorities (`nit` 0, `low` 1,
 `medium` 2, `high` 3, `urgent` 4); both rank higher first, and so does the
-count. The two integrator stages, `plan-integrate` and `integrate`, share one
-place in the stage order, and between two work items of these stages that are
-equal in effective priority, unblocks weight and unblocks count the one that has
-waited longest starts first: the one whose branch the integrator lands (the
-planning branch or the context branch) has the oldest tip author date. Equal
-author dates keep `plan-integrate` before `integrate`, then the lower work-item
-id. The classification reports these values on every item and start entry, and
+count. The one integrator serves the two integrator stages, `plan-integrate`
+and `integrate`, and an `integrate` candidate always starts before a
+`plan-integrate` candidate, whatever their effective priority, unblocks weight,
+unblocks count and waiting time: a `plan-integrate` candidate starts only when
+no `integrate` candidate can. Within each of the two stages the existing keys
+decide: effective priority, unblocks weight and unblocks count, then, between
+two work items equal in these, the one that has waited longest starts first,
+the one whose branch the integrator lands (the planning branch or the context
+branch) has the oldest tip author date, and equal author dates keep the lower
+work-item id. The classification reports these values on every item and start entry, and
 `counts.byEffectivePriority` breaks the startable and blocked items down by
 effective priority; none of it is written into a record.
 
