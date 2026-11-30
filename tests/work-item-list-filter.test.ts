@@ -701,3 +701,100 @@ describe('WI-0166 work-item list priority column', { timeout: 120_000 }, () => {
     for (const item of document.items) expect(Object.keys(item).sort(), item.workItemId).toEqual(['path', 'status', 'title', 'workItemId']);
   });
 });
+
+/**
+ * WI-0167: `sdlc work-item list --search` does not search field names.
+ *
+ * FIX-SEARCH-REPO is separate from the other fixtures so their id lists stay unchanged. WI-0001 to
+ * WI-0003 hold `priority` only as a field name (a request front-matter key, work-item.json property
+ * names, YAML task-record keys, nested ones included); WI-0004 mentions it in its request body.
+ * WI-0011 to WI-0015 hold SEARCH_VALUE_TOKEN once each: in a front-matter title value, a JSON value,
+ * a YAML value, and, in a field-name position, in a `.json` and a `.yaml` file that do not parse.
+ * WI-0021 declares WI-0042 only in its request front-matter `dependsOn`. WI-0031 and WI-0032 hold
+ * SEARCH_COMMENT_TOKEN only in a `#` comment: of a YAML task record, and of request front matter.
+ */
+const SEARCH_VALUE_TOKEN = 'kept-value-token';
+const SEARCH_COMMENT_TOKEN = 'kept-comment-token';
+
+function searchRequest(title: string, body: string): string {
+  return `---\ntitle: ${title}\npriority: high\n---\n\n${body}\n`;
+}
+
+const SEARCH_FIXTURE_FILES: Readonly<Record<string, string>> = {
+  '.docs/work-items/WI-0001/work-item-request.md': searchRequest('Fixture request WI-0001', 'Request body.'),
+  '.docs/work-items/WI-0002/work-item.json': record('WI-0002', 'planned', { priority: 'low', details: { priority: 'nit' } }),
+  '.docs/work-items/WI-0003/work-item.json': record('WI-0003', 'planned'),
+  '.docs/work-items/WI-0003/steps/WI-0003-10000000.yaml': 'taskUid: WI-0003-10000000\npriority: low\ntask:\n  intent:\n    priority: nit\n',
+  '.docs/work-items/WI-0004/work-item-request.md': searchRequest('Fixture request WI-0004', 'Raise the priority of the search.'),
+  '.docs/work-items/WI-0011/work-item-request.md': searchRequest(`Fixture request ${SEARCH_VALUE_TOKEN}`, 'Request body.'),
+  '.docs/work-items/WI-0012/work-item.json': record('WI-0012', 'planned', { details: { notes: ['other', SEARCH_VALUE_TOKEN] } }),
+  '.docs/work-items/WI-0013/work-item.json': record('WI-0013', 'planned'),
+  '.docs/work-items/WI-0013/steps/WI-0013-10000000.yaml': `taskUid: WI-0013-10000000\ntask:\n  intent:\n    - note: ${SEARCH_VALUE_TOKEN}\n`,
+  '.docs/work-items/WI-0014/work-item.json': record('WI-0014', 'planned'),
+  '.docs/work-items/WI-0014/notes/broken.json': `{ "${SEARCH_VALUE_TOKEN}": \n`,
+  '.docs/work-items/WI-0015/work-item.json': record('WI-0015', 'planned'),
+  '.docs/work-items/WI-0015/notes/broken.yaml': `${SEARCH_VALUE_TOKEN}: [unclosed\n`,
+  '.docs/work-items/WI-0021/work-item-request.md': '---\ntitle: Fixture request WI-0021\npriority: high\ndependsOn:\n  - WI-0042\n---\n\nRequest body.\n',
+  '.docs/work-items/WI-0031/work-item.json': record('WI-0031', 'planned'),
+  '.docs/work-items/WI-0031/steps/WI-0031-10000000.yaml': `# ${SEARCH_COMMENT_TOKEN} in a task-record comment\ntaskUid: WI-0031-10000000\ntask:\n  intent: {} # trailing comment\n`,
+  '.docs/work-items/WI-0032/work-item-request.md': `---\n# ${SEARCH_COMMENT_TOKEN} in a front-matter comment\ntitle: Fixture request WI-0032\npriority: high\n---\n\nRequest body.\n`,
+};
+
+/** The `--search` description of the help, its wrapped lines joined with single spaces. */
+function searchHelpDescription(help: string): string {
+  const lines = help.split('\n');
+  const start = lines.findIndex((line) => line.trimStart().startsWith('--search '));
+  expect(start, '--search help line').toBeGreaterThanOrEqual(0);
+  const block = [lines[start]!];
+  for (const line of lines.slice(start + 1)) {
+    if (!/^\s{20,}\S/u.test(line)) break;
+    block.push(line);
+  }
+  return block.join(' ').replace(/^\s*--search <text>/u, '').replace(/\s+/gu, ' ').trim();
+}
+
+describe('WI-0167 work-item list --search without field names', { timeout: 120_000 }, () => {
+  let root: string;
+
+  beforeAll(async () => {
+    root = await createWorkItemFixtureRepository({ prefix: 'sdlc-work-item-list-search-', files: SEARCH_FIXTURE_FILES });
+    await execFileAsync('git', ['-C', root, 'commit', '--quiet', '-m', 'fixture']);
+  }, 120_000);
+
+  afterAll(async () => {
+    await removeFixtureRepository(root);
+  }, 120_000);
+
+  // SDLC-TEST-CASE: WI-0167-10000000_TC-SEARCH-SKIPS-FIELD-NAMES
+  it('WI-0167-10000000_TC-SEARCH-SKIPS-FIELD-NAMES does not list items whose only occurrence of the searched text is a field name', async () => {
+    expect(await ids(root, ['--search', 'priority'])).toEqual(['WI-0004']);
+
+    const plain = await run(root, ['--search', 'priority']);
+    expect(plain.code).toBe(0);
+    expect(plain.stdout).toEqual(['Work items:', `  WI-0004  ${'written'.padEnd(12)} ${'high'.padEnd(6)} Fixture request WI-0004`]);
+    expect(plain.stderr).toEqual([]);
+  });
+
+  // SDLC-TEST-CASE: WI-0167-10000000_TC-SEARCH-KEEPS-VALUES
+  it('WI-0167-10000000_TC-SEARCH-KEEPS-VALUES keeps matching front-matter values, JSON and YAML values, and the text of files that do not parse', async () => {
+    expect(await ids(root, ['--search', SEARCH_VALUE_TOKEN])).toEqual(['WI-0011', 'WI-0012', 'WI-0013', 'WI-0014', 'WI-0015']);
+  });
+
+  // SDLC-TEST-CASE: WI-0167-10000000_TC-SEARCH-HELP
+  it('WI-0167-10000000_TC-SEARCH-HELP states in the --search help that field names are not searched', async () => {
+    const result = await run(root, ['--help']);
+    expect(result.code).toBe(0);
+    expect(searchHelpDescription(result.stdout.join('\n'))).toContain('field names');
+  });
+
+  // SDLC-TEST-CASE: WI-0167-10000000_TC-SEARCH-FRONT-MATTER-DEPENDS-ON
+  it('WI-0167-10000000_TC-SEARCH-FRONT-MATTER-DEPENDS-ON matches a request front-matter dependsOn entry but not its key', async () => {
+    expect(await ids(root, ['--search', 'WI-0042'])).toEqual(['WI-0021']);
+    expect(await ids(root, ['--search', 'dependsOn'])).toEqual([]);
+  });
+
+  // SDLC-TEST-CASE: WI-0167-10000000_TC-SEARCH-KEEPS-COMMENTS
+  it('WI-0167-10000000_TC-SEARCH-KEEPS-COMMENTS keeps matching comments of YAML task records and of request front matter', async () => {
+    expect(await ids(root, ['--search', SEARCH_COMMENT_TOKEN])).toEqual(['WI-0031', 'WI-0032']);
+  });
+});
