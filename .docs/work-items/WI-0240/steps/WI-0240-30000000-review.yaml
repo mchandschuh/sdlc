@@ -1,0 +1,108 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0240
+taskUid: WI-0240-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0240-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the redirected work-item new help call in the agent guard
+objective: Independently review the WI-0240 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0240/work-item.json
+    - .docs/work-items/WI-0240/steps/WI-0240-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0240/steps/WI-0240-20000000-implementation.yaml
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - tests/agent-definitions.test.ts
+  informational:
+    - .docs/work-items/WI-0157/work-item.json
+    - tests/support/cli-command-fixture.ts
+    - .cline/README.md
+dependsOn:
+  - WI-0240-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0240/steps/WI-0240-30000000-review.yaml
+  commitSubject: "WI-0240: review(agents): inspect the redirected work-item new help call"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0240
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the redirected help call of `work-item new` in the agent guard, the invocations it leaves blocked, the tests, scope, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0240-20000000
+      result:
+        ref: WI-0240-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: "For every role, the guard allows `<launcher> work-item new --help` and `-h`, alone and followed by `> <file>`, with the `sdlc` and `bin/cli.js` launchers, including the request's command."
+        purpose: Verify the exemption.
+        required: true
+        evidenceRefs:
+          - WI-0240-20000000#result/implementation
+      - id: CRIT-002
+        statement: "Every other invocation of `work-item new` (another argument, `--`, an option word in a redirection-target place before or after the help option, a running call next to a help call, `work-item new edit`) is blocked with the WI-0232 reason; no other command's help is exempted with redirection."
+        purpose: Verify that nothing beyond the requested form is allowed.
+        required: true
+        evidenceRefs:
+          - WI-0240-20000000#result/implementation
+      - id: CRIT-003
+        statement: The existing tests of tests/agent-definitions.test.ts are unchanged and pass, every executable test case has exactly one marker, the pre-change run shows TC-NEW-HELP-ALLOWED failing, TC-UNCHANGED-AND-GATES has a verification entry, only the owned files changed, the CLI is unchanged, and the gates pass.
+        purpose: Verify non-goals, traceability, scope, and gates.
+        required: true
+        evidenceRefs:
+          - WI-0240-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0240-20000000#result/implementation
+        purpose: Inspect the guard and test changes.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0240/steps/WI-0240-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
