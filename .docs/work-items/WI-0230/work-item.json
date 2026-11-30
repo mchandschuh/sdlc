@@ -1,0 +1,159 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0230",
+  "status": "planned",
+  "title": "Split: send every wrap-up to review and let the dispatcher withdraw a flagged split",
+  "type": "bug",
+  "priority": "medium",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "routine",
+    "testing": "routine"
+  },
+  "objective": "Close the two gaps in splitting a work item (WI-0160) that its round 1 review found (WI-0160-30000000_FIND-003 and FIND-004). `STATE split` refuses a work item whose context branch already records `complete`, with a message naming that, so a wrap-up commit in stage `split` can only be made on a branch that is not complete and always earns a review before integration. The dispatcher's answer list in .claude/agents/sdlc-claude-entry.md names `clear --work-item <ID> --key split` for a user's answer that withdraws a split, so a flagged split is withdrawn without leaving the dispatcher. The implementer's Lifecycle rule is left as it is.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0230-split-review-and-withdraw",
+      "created": false,
+      "rationale": "Isolates the split refusal, the dispatcher answer, the split documentation and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nFound in the round 1 review of WI-0160 (findings WI-0160-30000000_FIND-003 and WI-0160-30000000_FIND-004)\nin the sdlc repository, branch WI-0160-split-work-item, which adds splitting a work item (`STATE split`,\nstage `split`, `STATE split-done`).\n\n1. A wrap-up on a context branch whose work-item.json is already `complete` skips review. `split` accepts\n   any work item that is `planned` or `active` on the primary branch, including one whose context branch\n   already holds `status: complete` (an accepted review waiting for integration, or a branch the integrator\n   handed back). After a wrap-up commit there and `split-done`, `classifyBranch` in\n   .claude/scripts/sdlc-dispatch-preview.mjs returns `integrate` because the branch's work item is\n   `complete`, without looking at whether the implementation changed after the last review. Reproduced in a\n   temporary copy of the branch with the test fixture of tests/claude-entry-dispatch.test.ts: split WI-0007\n   (complete on its branch), commit a change to its implementation record on that branch, `split-done`, and\n   classify: the stage is `integrate`, with reason \"work item is complete on its context branch\". The\n   implementer definition's `Split` section makes this path unlikely (a branch whose every requirement is\n   met files nothing and flags the user), and its Lifecycle rule keeps a `complete` work item `complete`, so\n   nothing sends the wrap-up to review if the implementer does remove a requirement there. WI-0160's own\n   strategy invariant WI-0160-10000000_INV-001 says the split work item reaches the integrator only through\n   an accepting review.\n2. Withdrawing a split after its implementer flagged it needs a command the dispatcher cannot run. When no\n   requirement or every requirement is met, the `split` implementer flags the work item and the split stays\n   `requested` \"until the user withdraws it with `STATE clear --work-item <ID> --key split`\". The\n   dispatcher's answer list in .claude/agents/sdlc-claude-entry.md names `clear --key needs-user` but not\n   `clear --key split`; clearing only the flag sends the work item straight back to stage `split`, where the\n   next implementer flags it again.\n\n## Required behavior\n\n- A wrap-up commit in stage `split` always earns a review before integration: either `split` refuses a work\n  item whose context branch already records `complete` (with a message naming that), or the implementer's\n  `split` section sets a `complete` work item back to `active` in the wrap-up commit, as an exception to its\n  Lifecycle rule. Choose one and test it in a temporary repository.\n- The dispatcher's answer list names `clear --work-item <ID> --key split` for a user's answer that withdraws\n  a split, so a flagged split can be withdrawn without leaving the dispatcher.\n\n## Scope limits\n\nOnly .claude/scripts/sdlc-orchestrator-state.mjs or .claude/scripts/sdlc-dispatch-preview.mjs (for the\nrefusal), .claude/agents/sdlc-implementer.md (for the alternative), .claude/agents/sdlc-claude-entry.md,\nSKILL.md where it describes the split, and their tests. No sdlc command, schema, hook or guard change.\nDepends on WI-0160 being merged.\n",
+    "sha256": "83e23819db86ea9b40f1a8f8b501c06d8924526d77833e9b38dc149a02ef8ae8"
+  },
+  "dependsOn": [
+    "WI-0160"
+  ],
+  "scope": [
+    {
+      "name": "split-refuses-complete-branch",
+      "description": "In `splitCheck` of .claude/scripts/sdlc-dispatch-preview.mjs, which `split` of .claude/scripts/sdlc-orchestrator-state.mjs runs before it records anything, refuse a work item whose work-item.json at the tip of its context branch has status `complete`, with a problem naming the work item, that it is complete on its context branch, and the branch; `split` then exits 1 and records nothing, as for its other refusals. The usage comment of `split` in the state script and the `Refusals` bullet of the `Splitting a work item` subsection of SKILL.md name the refusal.",
+      "reason": "Request, Required behavior: \"A wrap-up commit in stage `split` always earns a review before integration: either `split` refuses a work item whose context branch already records `complete` (with a message naming that), or ... Choose one and test it in a temporary repository.\" Scope limits: \"Only .claude/scripts/sdlc-orchestrator-state.mjs or .claude/scripts/sdlc-dispatch-preview.mjs (for the refusal), ... SKILL.md where it describes the split, and their tests.\""
+    },
+    {
+      "name": "dispatcher-withdraws-split",
+      "description": "Add to the answer list of .claude/agents/sdlc-claude-entry.md a bullet for a user's answer that withdraws a split: `clear --work-item <ID> --key split`, and `clear --work-item <ID> --key needs-user` as well when the work item was flagged.",
+      "reason": "Request, Required behavior: \"The dispatcher's answer list names `clear --work-item <ID> --key split` for a user's answer that withdraws a split, so a flagged split can be withdrawn without leaving the dispatcher.\""
+    },
+    {
+      "name": "tests",
+      "description": "Marked tests in tests/claude-entry-dispatch.test.ts on the WI-0160 split fixture and helpers, and in tests/agent-definitions.test.ts with its `agentBody`, `bodyBetween` and `markdownSection` helpers. The WI-0007 entry of the case tables of WI-0160-10000000_TC-SPLIT-DONE, which splits a work item complete on its context branch, is replaced by a work item whose context branch is not complete.",
+      "reason": "Request, Required behavior: \"Choose one and test it in a temporary repository.\" and Scope limits: \"and their tests\"."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "implementer-lifecycle-unchanged",
+      "description": "Do not take the alternative of the request: the implementer definition, its `Split` section and its Lifecycle rule are unchanged; a `complete` work item is not set back to `active` in a wrap-up commit.",
+      "reason": "Request, Required behavior: \"Choose one\". This work item chooses the refusal in `split`.",
+      "forbiddenFileWrites": [
+        ".claude/agents/sdlc-implementer.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-command-schema-hook-guard-change",
+      "description": "Do not change any sdlc command, schema, Git hook or agent guard, including the CLI mirror of the classification in src/core/work-item-dispatch.ts.",
+      "reason": "Scope limits: \"No sdlc command, schema, hook or guard change.\"",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/",
+        "scripts/git_hooks.mjs",
+        ".claude/hooks/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-split-behaviour-unchanged",
+      "description": "Do not change the classification of a work item with a split record (stage `split`, the `Split:` prompt line, `classifyBranch`), `split-done`, `clear`, the reviewer and integrator definitions, sdlc-status (WI-0229) or the orchestrator configuration.",
+      "reason": "Scope limits: \"Only .claude/scripts/sdlc-orchestrator-state.mjs or .claude/scripts/sdlc-dispatch-preview.mjs (for the refusal), .claude/agents/sdlc-implementer.md (for the alternative), .claude/agents/sdlc-claude-entry.md, SKILL.md where it describes the split, and their tests.\"",
+      "forbiddenFileWrites": [
+        ".claude/agents/sdlc-reviewer.md",
+        ".claude/agents/sdlc-integrator.md",
+        ".claude/scripts/sdlc-status.mjs",
+        ".claude/scripts/sdlc-orchestrator-lib.mjs",
+        ".claude/sdlc-orchestrator.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data",
+      "description": "Tests do not read, copy or write the repository's own .docs data or orchestrator state, the user's HOME or configuration, or the network; they use temporary repositories.",
+      "reason": "Repository test policy.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0230_REQ_001",
+        "name": "split-refuses-complete-branch",
+        "description": "`STATE split` must refuse a work item whose context branch already records `complete`, with a message naming that, and record nothing, so that a wrap-up commit in stage `split` always earns a review before integration.",
+        "reason": "Request, Required behavior: \"A wrap-up commit in stage `split` always earns a review before integration: either `split` refuses a work item whose context branch already records `complete` (with a message naming that), or the implementer's `split` section sets a `complete` work item back to `active` in the wrap-up commit, as an exception to its Lifecycle rule. Choose one and test it in a temporary repository.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0230_REQ_001_AC_001",
+            "description": "In a temporary repository, for a work item that is `planned` or `active` on the primary branch, whose context branch has commits beyond it and whose work-item.json at the context branch tip has status `complete`, `split --work-item <ID> --by <agent> --reason <text>` exits 1, its stderr names the work item, says that it is complete on its context branch and names the branch, and no `split` record is written to the item state and no `split` event to the event log. A work item whose work-item.json at the context branch tip has another status, such as `active`, is still accepted (exit 0, `split` recorded with status `requested`)."
+          },
+          {
+            "id": "WI-0230_REQ_001_AC_002",
+            "description": "The usage comment of `split` in .claude/scripts/sdlc-orchestrator-state.mjs and the `Refusals` bullet of the `Splitting a work item` subsection of SKILL.md each state that `split` refuses a work item whose context branch records `complete`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0230_REQ_002",
+        "name": "dispatcher-withdraws-split",
+        "description": "The dispatcher's answer list must name `clear --work-item <ID> --key split` for a user's answer that withdraws a split, so a flagged split can be withdrawn without leaving the dispatcher.",
+        "reason": "Request, Required behavior: \"The dispatcher's answer list names `clear --work-item <ID> --key split` for a user's answer that withdraws a split, so a flagged split can be withdrawn without leaving the dispatcher.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0230_REQ_002_AC_001",
+            "description": "The answer list of .claude/agents/sdlc-claude-entry.md (from \"Carry out the user's answer with the state script, and only with it:\" to \"Anything the answer requires beyond these\") holds exactly one bullet naming `clear --work-item <ID> --key split`; that bullet is for a user's answer that withdraws a split and also names `clear --work-item <ID> --key needs-user` for a work item that was flagged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0230_REQ_003",
+        "name": "otherwise-unchanged",
+        "description": "Existing behavior must otherwise be unchanged: the other refusals and records of `split`, the implementer definition, and every existing test except the one case-table entry the refusal invalidates.",
+        "reason": "The one permitted \"otherwise unchanged\" criterion; Scope limits: \"No sdlc command, schema, hook or guard change.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0230_REQ_003_AC_001",
+            "description": "`yarn typecheck`, `yarn build`, `yarn test` and `node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0230` exit 0 after the final edit; the branch changes no path under src/, schemas/ or .claude/hooks/ and leaves .claude/agents/sdlc-implementer.md unchanged; the only change to an existing test is the replacement of the WI-0007 entry in the case tables of WI-0160-10000000_TC-SPLIT-DONE, whose marker, title and other assertions are unchanged."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0230/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only the split check of the orchestrator scripts, the dispatcher definition, SKILL.md and their tests change; no sdlc command, schema, hook or published output contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
