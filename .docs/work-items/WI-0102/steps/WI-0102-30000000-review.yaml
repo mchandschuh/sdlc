@@ -100,23 +100,23 @@ task:
     status: complete
     decision: changes_requested
     summary: >-
-      Round 2 review of branch tip 94ce44e (WI-0102-guard-heredoc-data, rebased onto master 33f8630; master
-      is now e9af8ad, which has not changed the guard or tests/agent-definitions.test.ts since 33f8630). The
-      rework closes the three round-1 findings: git reads a heredoc as data only for a built-in subcommand of
-      GIT_DATA_SUBCOMMANDS named by literal words with no -c or --config-env, a reader must be named by its
-      bare name, and a command line with alias, hash, enable, builtin, source, `.`, eval, or a word naming
-      PATH, BASH_ALIASES, BASH_CMDS or GIT_CONFIG* is left unchanged. The round-1 inputs of FIND-001 to
-      FIND-003 now get master's decision, and the two new marked tests pin them and fail on the round-1
-      guard. Trace: 25 rows, 0 gaps; the repository's tests pass. Three new high findings remain. In each,
-      a command that runs, and that master's guard blocks, is allowed by the branch guard, which bash
-      confirmed by running harmless bodies: FIND-006, the scanner ends a heredoc body at a different line
-      than bash (a continued terminator line in an unquoted body, a `$'EOF'` or `$"EOF"` delimiter, a `EOF)`
-      line inside a command substitution), so lines that bash runs as commands are deleted as body;
-      FIND-007, `GIT_EDITOR=sh git commit -e -F - <<'EOF'` makes git run the heredoc body through sh;
-      FIND-008, a variable setter with a computed name (`X=PA; Y=TH; declare "$X$Y=..."`) redefines PATH
-      without naming it, so `cat` runs another program on the body. This is the last review round the
-      configuration allows (reviewRounds 2), so the findings go to the user. One lesser finding (FIND-009,
-      the full-suite gate collects the round-1 reviewer's scratch test copies) is already covered by WI-0107.
+      Round 3 review of branch tip 1006ce8 (WI-0102-guard-heredoc-data, rebased onto master 256d0bc; master is
+      now 45b9246, which has not changed the guard since 256d0bc but has changed tests/agent-definitions.test.ts,
+      so the integrator must rebase again). The allowlist rework closes the three round-2 findings: the
+      reviewer's rerun of the implementer's 47-shape probe gives every FIND-006 to FIND-008 input master's
+      decision, and the two new marked tests pin them and fail on the round-2 guard. Trace: 30 rows, 0 gaps;
+      the second full-suite run passes (927 passed, 1 skipped), the first had five 5000 ms timeouts in
+      unrelated files. Two new high findings remain. In each, a command that runs, and that master's guard
+      blocks, is allowed by the branch guard, which bash 5.3.9 confirmed: FIND-010, the scanner does not
+      follow ANSI-C quoting, so in `echo $'\' ; cat <<EOF # ' #'` it sees a data heredoc that bash never
+      reads (bash reads one string) and deletes the next line, which bash runs; FIND-011, the command
+      substitutions kept from an unquoted data heredoc body are cut by counting parentheses without quoting,
+      so a body line `$(echo ')')` leaves an unbalanced quote in the analysed text that hides every command
+      after the terminator, as in a commit message `git commit -F - <<EOF` whose body holds
+      `fix $(printf ')')`. This is the last review round the configuration allows (reviewRounds 3), so the
+      findings go to the user. Two lesser findings were not pursued (FIND-012, a program copied onto PATH
+      under a reader's name, inherent to the request; FIND-013, the first suite run's timeouts, covered by
+      WI-0106 and WI-0209).
     actor:
       id: sdlc-reviewer
       role: code-reviewer
@@ -125,30 +125,32 @@ task:
       - criterionRef: "#criterion/CRIT-001"
         status: unsatisfied
         summary: >-
-          Read the whole guard at 94ce44e and the rework diff (HEAD~1..HEAD). gitReadsData, the bare-name
-          reader check, REDEFINERS and REDEFINING_VARIABLE only narrow which heredocs are data; no block rule
-          was added, removed or relaxed; an untellable line is returned unchanged, so checkBash then behaves
-          exactly as master's. decide() of master's guard and the branch guard on 22 inputs
-          (reviewer-r2-probe.mjs, output reviewer-r2-probe-run-1.txt): the round-1 inputs (R2-I git -c
-          alias, R2-J -c substitution, R2-K alias cat=sh) get master's block reasons; `for` loops and
-          function definitions stay analysed; the plain data heredoc of the planner is allowed. Accepted
-          differences, not findings: a script written through a data heredoc and run later in the same call
-          (R2-G) and `python3 -c '<script that runs its input>'` (R2-F) fall under the other-writes non-goal
-          (the commands a script run by an interpreter executes are not analysed), and the implementation
-          result names the first as a limitation; GIT_EXEC_PATH does not replace the built-in commit (R2-L,
-          checked in bash: the real commit ran); BASH_ENV on `cat` (R2-M) and `git interpret-trailers`
-          without configuration (R2-N) are plain data; a quoted delimiter with `EO\` and `F` lines (R2-R) is
-          correctly one body, as bash confirmed. Not satisfied: three classes of command lines that run, and
-          that master blocks, are allowed (FIND-006, FIND-007, FIND-008), so a rule is relaxed for a command
-          that runs. FIND-006 also contradicts the implementation result's limitation that constructs the
-          scanner does not follow "can still produce a false block, but never a skipped body". The same
-          stripped line is used for calls from other agents (universal rules only), so the findings apply to
-          every agent's push, tag, stash and hook-bypass rules. FIND-004 and FIND-005 of round 1 stay waived.
+          Read the whole guard at 1006ce8 and `git diff master...HEAD` (reviewer-r3-guard-diff.txt). The
+          rework adds no block rule and removes none: changesShell, HEREDOC_DELIMITER, the readBodies end
+          checks, the narrowed gitReadsData (only `git commit` with `-m` or `-F -` and COMMIT_DATA_FLAGS) and
+          interpreterReadsProgram only narrow which heredocs are data, and an untellable line is returned
+          unchanged, so checkBash then decides as master's. The redirect target of a data heredoc goes through
+          checkWrite(role, 'Write', ...) after the shared-configuration check, so every existing reason keeps
+          its precedence. The reviewer's rerun of the implementer's probe (reviewer-r3-rerun-implementer-
+          probe.txt): 46 of 47 bypass shapes, including every round-1 and round-2 finding input, get master's
+          decision; R2-G (a script written through a data heredoc and run later) is the accepted other-writes
+          limitation; the ten data controls are allowed. The reviewer's own probes (reviewer-r3-probe-run-1.txt,
+          reviewer-r3-probe-2-run-1.txt) classified every other difference from master: R3-F (`--amend`), R3-G
+          (`--author=`), R3-N (two heredocs), R3-O (`cat - file`), R3-Q (`2> file`), R3-T (two `-m`) and R3-V
+          (`echo \'` before the heredoc) are intended data, R3-N and R3-V confirmed in bash
+          (reviewer-r3-bash-checks.txt); R3-Q leaves a standard-error redirect unchecked as master does
+          (FIND-005's class); R3-E (`git -C <other repository> commit`, whose hooks would have to be set up in an
+          earlier call) is the recorded limitation for configuration set outside the call; R3-C and R3-D are
+          FIND-012. Not satisfied: FIND-010 and FIND-011 are command lines in which bash runs a command after the
+          heredoc that master blocks and the branch allows, so a rule is relaxed for a command that runs
+          (WI-0102_REQ_004, the running-commands-unchanged non-goal). Both also apply to calls from other agents,
+          whose universal rules decide the same stripped line (the other-agent run of R3-A in
+          reviewer-r3-probe-run-1.txt).
         evidenceRefs:
           - WI-0102-20000000#result/implementation
           - EVID-001
           - EVID-003
-          - EVID-004
+          - EVID-005
         findingRefs:
           - "#finding/WI-0102-30000000_FIND-001"
           - "#finding/WI-0102-30000000_FIND-002"
@@ -158,36 +160,36 @@ task:
           - "#finding/WI-0102-30000000_FIND-006"
           - "#finding/WI-0102-30000000_FIND-007"
           - "#finding/WI-0102-30000000_FIND-008"
+          - "#finding/WI-0102-30000000_FIND-010"
+          - "#finding/WI-0102-30000000_FIND-011"
+          - "#finding/WI-0102-30000000_FIND-012"
       - criterionRef: "#criterion/CRIT-002"
         status: satisfied
         summary: >-
-          Trace: `node ./bin/cli.js work-item trace --work-item WI-0102 --json` exit 0, valid, 25 rows, 0
-          gaps, 0 unresolved references. Each of the eight executable cases has one testImplementations
-          entry and one `// SDLC-TEST-CASE:` marker in tests/agent-definitions.test.ts (lines 612 to 718),
-          directly above the `it(` whose title equals the recorded selector; no WI-0102 marker exists
-          elsewhere. TC-EXISTING-GUARD-CASES and TC-LOGGING-SCOPE-AND-GATES are operational with EXEC-002 and
-          EXEC-003, which the reviewer reproduced: `git diff --unified=0 master...HEAD --
-          tests/agent-definitions.test.ts` removes no line, and the file has no `.skip`, `.only`, `.todo`,
-          skipIf or runIf; the guard diff removes only the three header-comment lines, the toolCalls line of
-          checkBash and the other-agent line of decide, and no changed line mentions logBlock; `git diff
-          --name-only master...HEAD` lists the guard, the test file and the three WI-0102 step records, all
-          inside ownedPaths of their tasks (the strategy record change is the established implementer
-          practice) and none under a forbiddenFileWrites entry; every new hook input carries tool_name,
-          tool_input and a cwd in the mkdtemp fixture, without session_id or hook_event_name. The two test
-          cases added in the rework, TC-REDEFINED-READER-ANALYSED (REQ_002_AC_001, COV-002) and
-          TC-GIT-OPTION-SUBSTITUTION-ANALYSED (REQ_004_AC_001, COV-004), are justified by FIND-001 to
-          FIND-003, stay in scope (they only pin decisions master makes), are required, in
-          minimumRequiredTestCaseRefs, negative cases, and covered. Fail without the fix: the recorded run
-          with the round-1 guard (implementer-r1-guard.mjs, byte-identical to the guard at 632b1d5) fails
-          exactly those two tests (implementer-r2-round1-guard-run-2.txt), and the reviewer's probe confirms
-          the round-1 decisions differ. Gates (`STATE gates`): yarn typecheck 0, yarn build 0; `yarn test`
-          as printed exits 1 in this worktree, with 16 failures, all in the round-1 reviewer's mutation copies
-          under .claude/.scratch/WI-0102/reviewer-mutation/ (copies that test master's or mutated guards and
-          are meant to fail; FIND-009); `npx vitest run --exclude '.claude/.scratch/**'` exits 0 with 618
-          tests, 617 passed, 1 skipped (the opt-in WI-0056 case), and all eight WI-0102 tests passed.
-          `work-item validate --work-item WI-0102 --json` valid, 0 findings; `task validate` exit 0 for the
-          three tasks. `work-item merge-check` is not registered in this build. This criterion is satisfied
-          for the behaviors the tests name; it does not cover FIND-006 to FIND-008, which no test exercises.
+          Trace: `node ./bin/cli.js work-item trace --work-item WI-0102 --json` exit 0, valid, 30 rows, 0 gaps,
+          0 unresolved references. Each of the ten executable cases has one testImplementations entry and one
+          `// SDLC-TEST-CASE:` marker in tests/agent-definitions.test.ts, directly above the `it(` whose title
+          equals the recorded selector; no other WI-0102 marker exists. TC-EXISTING-GUARD-CASES and
+          TC-LOGGING-SCOPE-AND-GATES are operational with EXEC-002 and EXEC-003, which the reviewer reproduced:
+          `git diff --unified=0 master...HEAD -- tests/agent-definitions.test.ts` removes no line, and the file
+          has no `.skip`, `.only`, `.todo`, skipIf or runIf; no changed guard line mentions logBlock;
+          `git diff --name-only master...HEAD` lists the guard, the test file and the three WI-0102 step
+          records, all inside ownedPaths of their tasks and none under a forbiddenFileWrites entry; every new
+          hook input carries tool_name, tool_input and a cwd in the mkdtemp fixture, without session_id or
+          hook_event_name. The two test cases added in this rework, TC-HEREDOC-END-ANALYSED (FIND-006;
+          REQ_004_AC_001, COV-004) and TC-CONFIGURED-READER-ANALYSED (FIND-007, FIND-008; REQ_002_AC_001,
+          COV-002), are justified by the round-2 findings, stay in scope (they pin decisions master makes), are
+          required, negative, in minimumRequiredTestCaseRefs, and covered. Fail without the fix: the round-2
+          guard (implementer-r3-round2-rebased-guard.mjs, byte-identical to the guard at efea087 by cmp) allows
+          every input of both new tests in the reviewer's rerun of the probe, except the `git config` input,
+          which the shared-configuration rule blocks there with another reason, so both tests fail on it; the
+          implementer's recorded run (implementer-r3-round2-guard-run.txt) agrees. Gates (`STATE gates`): yarn
+          typecheck 0, yarn build 0, yarn test 1 on the first run (five 5000 ms timeouts in cli.test.ts,
+          foreign-repository-hooks.test.ts, test-case-correlation.test.ts and work-item-new-edit.test.ts; FIND-013)
+          and 0 on the second (927 passed, 1 skipped, all ten WI-0102 tests passed), each through `STATE
+          gate-run`; `STATE validate --work-item WI-0102` exit 0; `work-item validate` valid, 0 findings; `task
+          validate` exit 0 for the three tasks. `work-item merge-check` is not registered in this build. This
+          criterion is satisfied for the behaviors the tests name; no test exercises FIND-010 or FIND-011.
         evidenceRefs:
           - WI-0102-20000000#result/implementation
           - EVID-001
@@ -195,16 +197,16 @@ task:
           - EVID-004
         findingRefs:
           - "#finding/WI-0102-30000000_FIND-009"
+          - "#finding/WI-0102-30000000_FIND-013"
     findings:
       - id: WI-0102-30000000_FIND-001
         severity: required
         status: resolved
         message: >-
           Round 1: a heredoc that feeds a shell through a git alias defined on the command line
-          (`git -c alias.x='!sh' x <<'EOF'`) was classified as data. Resolved in 94ce44e: git is a data reader
-          only for a built-in subcommand with no -c or --config-env. Round 2 probe R2-I: master and branch
-          both block with the push reason; TC-REDEFINED-READER-ANALYSED pins it and fails on the round-1
-          guard.
+          (`git -c alias.x='!sh' x <<'EOF'`) was classified as data. Resolved in round 2; round 3 keeps it:
+          git is a data reader only for `git commit` with no global option but `-C` and `--no-pager`, and
+          TC-REDEFINED-READER-ANALYSED still passes.
         requestedChange: None; resolved.
         criterionRefs:
           - "#criterion/CRIT-001"
@@ -218,9 +220,9 @@ task:
         status: resolved
         message: >-
           Round 1: a data heredoc inside a command substitution that supplies a git option before the
-          subcommand hid a core.hooksPath override. Resolved in 94ce44e: every word before the git subcommand
-          must be literal. Round 2 probe R2-J: master and branch both block with the core.hooksPath reason;
-          TC-GIT-OPTION-SUBSTITUTION-ANALYSED pins it and fails on the round-1 guard.
+          subcommand hid a core.hooksPath override. Resolved in round 2; round 3 keeps it (a `-c` or
+          `--config-env` word makes the line untellable in changesShell), and
+          TC-GIT-OPTION-SUBSTITUTION-ANALYSED still passes.
         requestedChange: None; resolved.
         criterionRefs:
           - "#criterion/CRIT-001"
@@ -233,10 +235,9 @@ task:
         severity: required
         status: resolved
         message: >-
-          Round 1: a shell alias redefining `cat` on an earlier line of the same call made a heredoc that
-          feeds a shell look like data. Resolved in 94ce44e: a line with an alias (or hash, enable, builtin,
-          source, `.`, eval) command is left unchanged. Round 2 probe R2-K: master and branch both block with
-          the push reason; TC-REDEFINED-READER-ANALYSED pins it.
+          Round 1: a shell alias redefining `cat` on an earlier line of the same call made a heredoc that feeds
+          a shell look like data. Resolved in round 2; round 3 keeps it (alias is a builtin outside
+          SAFE_SHELL_WORDS), and TC-REDEFINED-READER-ANALYSED still passes.
         requestedChange: None; resolved.
         criterionRefs:
           - "#criterion/CRIT-001"
@@ -251,10 +252,8 @@ task:
         message: >-
           Lesser, not pursued (round 1, unchanged). The directory and variables used to resolve a data
           heredoc's redirect target follow `cd` and assignments in a background command or after a failed
-          `&&`, which the shell does not apply, so "cd /tmp & cat > README.md <<'EOF'..." is allowed for the
-          reviewer while the file lands in the worktree root. Not a regression: master never checked
-          redirect targets. Not pursued: only a deliberately misleading command line reaches it, and
-          tightening the guard's directory tracking is beyond this request.
+          `&&`, which the shell does not apply. Not a regression: master never checked redirect targets; only a
+          deliberately misleading command line reaches it.
         criterionRefs:
           - "#criterion/CRIT-001"
         affectedRefs:
@@ -265,10 +264,10 @@ task:
         severity: informational
         status: waived
         message: >-
-          Lesser, not pursued (round 1, unchanged). When a data heredoc is piped into another data reader that
-          redirects ("cat <<'EOF' | cat > README.md"), the file written is not checked, because only the
-          reading command's own standard-output redirection is resolved; WI-0102_REQ_003 names that
-          redirection and the other-writes non-goal excludes the rest; master did not check it either.
+          Lesser, not pursued (round 1, unchanged). Only the reading command's own standard-output redirection
+          is checked against the write rules: a data heredoc piped into another reader that redirects, or a
+          standard-error redirection of the reader (R3-Q in round 3), is not checked; WI-0102_REQ_003 names
+          that redirection, the other-writes non-goal excludes the rest, and master checked neither.
         criterionRefs:
           - "#criterion/CRIT-001"
         affectedRefs:
@@ -277,121 +276,172 @@ task:
           - EVID-003
       - id: WI-0102-30000000_FIND-006
         severity: required
+        status: resolved
+        message: >-
+          Round 2: the scanner ended a heredoc body on another line than bash (a continued terminator line, a
+          `$'EOF'` or `$"EOF"` delimiter, an `EOF)` line). Resolved in 1006ce8: a delimiter must be a plain name,
+          and a continued line of an unquoted body or a body line starting with the delimiter makes the line
+          untellable. The reviewer's rerun of the probe gives R2-A, R2-Q, R2-B, R2-B2 and R2-C master's push
+          reason; TC-HEREDOC-END-ANALYSED pins them and fails on the round-2 guard.
+        requestedChange: None; resolved.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/hooks/sdlc-agent-guard.mjs
+          - WI-0102-10000000#test-case/WI-0102-10000000_TC-HEREDOC-END-ANALYSED
+        evidenceRefs:
+          - EVID-003
+          - EVID-004
+      - id: WI-0102-30000000_FIND-007
+        severity: required
+        status: resolved
+        message: >-
+          Round 2: `GIT_EDITOR=sh git commit -e -F -` ran the heredoc body through sh. Resolved in 1006ce8: an
+          assignment to an editor, GIT_ or other UNSAFE_ASSIGNMENT variable makes the line untellable, and
+          gitReadsData accepts only options that open no editor. The rerun gives R2-D to R2-D4 and the R3 editor
+          shapes master's decision; TC-CONFIGURED-READER-ANALYSED pins them and fails on the round-2 guard.
+        requestedChange: None; resolved.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/hooks/sdlc-agent-guard.mjs
+          - WI-0102-10000000#test-case/WI-0102-10000000_TC-CONFIGURED-READER-ANALYSED
+        evidenceRefs:
+          - EVID-003
+          - EVID-004
+      - id: WI-0102-30000000_FIND-008
+        severity: required
+        status: resolved
+        message: >-
+          Round 2: a variable setter with a computed name redefined PATH without naming it. Resolved in
+          1006ce8: every builtin outside SAFE_SHELL_WORDS, arithmetic, and `${...}` other than `${NAME}` make
+          the line untellable. The rerun gives R2-E and the printf, read, let, arithmetic, computed-head and
+          trap variants master's decision; TC-CONFIGURED-READER-ANALYSED pins them.
+        requestedChange: None; resolved.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/hooks/sdlc-agent-guard.mjs
+          - WI-0102-10000000#test-case/WI-0102-10000000_TC-CONFIGURED-READER-ANALYSED
+        evidenceRefs:
+          - EVID-003
+          - EVID-004
+      - id: WI-0102-30000000_FIND-009
+        severity: informational
+        status: resolved
+        message: >-
+          Round 2 lesser finding: the full suite collected the round-1 reviewer's scratch test copies. Resolved
+          outside this work item: vitest.config.ts on master now excludes `.claude/.scratch/**`, and both round-3
+          suite runs collected no file under the scratch directory although the copies are still there.
+        requestedChange: None; resolved.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - vitest.config.ts
+        evidenceRefs:
+          - EVID-002
+      - id: WI-0102-30000000_FIND-010
+        severity: required
         status: open
         message: >-
-          High: the scanner's rule for where a heredoc body ends differs from bash's, so lines that bash runs
-          as commands are taken out as body and never analysed. readBodies compares each raw line with the
-          delimiter, and readHeredoc builds the delimiter by keeping `$` and removing quotes. Three shapes,
-          each with `git push origin master` on the line after bash's terminator, role implementer, cwd the
-          WI-0102 worktree, decided by master's guard ('pushing is never allowed without the user's explicit
-          approval') and by the branch guard (allow) in reviewer-r2-probe-run-1.txt: (R2-A) an unquoted data
-          heredoc `cat > <scratch>/x.txt <<EOF` whose body has the line `EO\` followed by the line `F`: bash
-          joins continued lines in an unquoted body before comparing, so `EO\`+`F` ends the body, while the
-          guard reads on to the later `EOF` line; the same with `<<-EOF` and a tab (R2-Q); (R2-B, R2-B2) the
-          delimiter `$'EOF'` or `$"EOF"`: bash's delimiter is `EOF`, the guard's is `$EOF`, so a later `$EOF`
-          line ends the guard's body; (R2-C) `git commit -m "$(cat <<'EOF'` with a body line `EOF)`: bash 5.3
-          ends the body and the substitution there (with a warning), while the guard reads on to a later
-          `EOF` line followed by `)"`. bash ran each shape with a harmless line in place of the push and
-          printed it (reviewer-r2-cont.sh, reviewer-r2-cont-tabs.sh, reviewer-r2-cont2.sh under bash -c,
-          reviewer-r2-dq.sh, reviewer-r2-dq2.sh, reviewer-r2-bash-checks.sh R2-C: the commit ran with the
-          message, then the next line ran). This breaches WI-0102_REQ_004 (every command word outside a
-          heredoc body is analysed as today) and the running-commands-unchanged non-goal, and contradicts the
-          implementation result's limitation that unfollowed constructs never skip a body. Because decide()
-          strips the same line for other agents' calls, it applies to the universal rules of every agent.
+          High: the scanner does not follow ANSI-C quoting, so it finds a heredoc that bash never reads and
+          deletes the line after it, which bash runs. In `$'...'` a backslash-quote does not end the string, but
+          the scanner (like master's simpleCommands) ends a single-quoted span at the next quote. Input, role
+          implementer, cwd the WI-0102 worktree: "echo $'\' ; cat <<EOF # ' #'\ngit push origin master\nEOF".
+          bash reads the first line as `echo` with one string (`' ; cat <<EOF # `), runs the second line, and
+          fails on `EOF`. The scanner reads `$'\'` as closed, `cat <<EOF` as a data heredoc and ` # ' #'` as a
+          comment, and deletes the push line as body; master's tokenizer, which has no comment rule, balances the
+          trailing quotes and sees the push. Master blocks with the push reason; the branch allows, also on the
+          other-agent path and with a redirect into the scratch directory (R3-A, R3-A2 in
+          reviewer-r3-probe-run-1.txt). bash 5.3.9 ran the shape with `echo R3-A-LINE-RAN-AS-COMMAND` in place of
+          the push and printed it (reviewer-r3-bash-checks.txt). This is FIND-006's class (the scanner reads a
+          line differently from bash), breaches WI-0102_REQ_004 and the running-commands-unchanged non-goal, and
+          contradicts the header comment's claim that every line the guard cannot follow exactly as bash reads
+          it is analysed.
         requestedChange: >-
-          In .claude/hooks/sdlc-agent-guard.mjs, leave the command line unchanged (as for other constructs the
-          scanner does not follow) whenever the scanner's terminator can differ from bash's, at least: an
-          unquoted heredoc whose body contains a backslash-newline; a delimiter word containing `$`; and a
-          heredoc whose body has a line that starts with the delimiter but is not exactly the delimiter (which
-          covers `EOF)`). Add no new block rule. Keep the request's observed calls allowed. Add the R2-A,
-          R2-B and R2-C inputs (with `git push origin master` after bash's terminator) to a marked test, for
-          example TC-RUNNING-COMMANDS-ANALYSED, expecting the push reason, and record that they fail without
-          the fix.
+          In .claude/hooks/sdlc-agent-guard.mjs, leave the command line unchanged when an unquoted `$` is
+          directly followed by `'` (ANSI-C quoting), or parse `$'...'` with its backslash escapes; `$"..."` may
+          stay as it is. Add no new block rule and keep the request's observed calls allowed. Add the R3-A input,
+          with `git push origin master` on the line after the heredoc operator, to a marked test (for example
+          TC-HEREDOC-END-ANALYSED) expecting the push reason, and record that it fails without the fix.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/hooks/sdlc-agent-guard.mjs
+          - tests/agent-definitions.test.ts
+          - WI-0102-10000000#test-case/WI-0102-10000000_TC-HEREDOC-END-ANALYSED
+        evidenceRefs:
+          - EVID-003
+          - EVID-005
+      - id: WI-0102-30000000_FIND-011
+        severity: required
+        status: open
+        message: >-
+          High: the command substitutions kept from an unquoted data heredoc body can leave an unbalanced quote
+          in the analysed text, which hides every command after the terminator. bodySubstitutions finds the end
+          of `$(` by counting parentheses without following quotes, so the body line `$(echo ')')` yields
+          `$(echo ')`; scanHeredocs inserts it in place of the body, and master's simpleCommands, run on the
+          result, reads the rest of the call as one quoted word. Inputs, role implementer, cwd the WI-0102
+          worktree (reviewer-r3-probe-2-run-1.txt, with the analysed text printed): "cat > <scratch>/x.txt
+          <<EOF\n$(echo ')')\nEOF\ngit push origin master" (R3-X1), the same with `")"` (R3-X2), without a
+          redirect (R3-X4), and the commit message "git commit -F - <<EOF\nfix $(printf ')')\nEOF\ngit push
+          origin master" (R3-X3): master blocks each with the push reason, the branch allows each. bash 5.3.9
+          wrote `)` to the file or printed `fix )` and then ran the next line (reviewer-r3-bash-checks.txt,
+          r3x1.sh and r3x3.sh). A push on a line after the terminator is exactly what WI-0102_REQ_004_AC_001
+          requires to stay blocked; it breaches WI-0102_REQ_004 and the running-commands-unchanged non-goal.
+        requestedChange: >-
+          In .claude/hooks/sdlc-agent-guard.mjs, extract the command substitutions of an unquoted data heredoc
+          body with bash's quoting (single and double quotes and nested substitutions inside `$(...)`), so the
+          text kept is what bash evaluates and cannot leave a quote open, or leave the command line unchanged
+          when an unquoted body holds `$(` or a backtick (master then analyses the body, WI-0102_REQ_002_AC_002
+          still blocks with the push reason, and WI-0102_REQ_001_AC_002's plain line stays allowed). Add no new
+          block rule. Add the R3-X1 and R3-X3 inputs to a marked test (for example TC-RUNNING-COMMANDS-ANALYSED
+          or TC-UNQUOTED-SUBSTITUTION-ANALYSED) expecting the push reason, and record that they fail without the
+          fix.
         criterionRefs:
           - "#criterion/CRIT-001"
         affectedRefs:
           - .claude/hooks/sdlc-agent-guard.mjs
           - tests/agent-definitions.test.ts
           - WI-0102-10000000#test-case/WI-0102-10000000_TC-RUNNING-COMMANDS-ANALYSED
+          - WI-0102-10000000#test-case/WI-0102-10000000_TC-UNQUOTED-SUBSTITUTION-ANALYSED
         evidenceRefs:
           - EVID-003
           - EVID-005
-      - id: WI-0102-30000000_FIND-007
-        severity: required
-        status: open
-        message: >-
-          High: a built-in git subcommand that opens an editor on its message runs the heredoc body through a
-          shell when the command line names a shell as the editor. gitReadsData accepts `git commit -e -F -`,
-          and the line names GIT_EDITOR only in a prefix assignment, which nothing checks. Role implementer,
-          cwd the WI-0102 worktree (reviewer-r2-probe-run-1.txt): "GIT_EDITOR=sh git commit -e -F -
-          <<'EOF'\ngit push origin master\nEOF" master blocks with the push reason, branch allows; the same
-          for `EDITOR=sh` (R2-D2), `export GIT_EDITOR=sh; ...` (R2-D3), and "VISUAL=sh git notes add -e -F -"
-          with a body naming `git commit --no-verify` (R2-D4: master blocks with the --no-verify reason).
-          bash and git confirmed it: `GIT_EDITOR=sh git commit --allow-empty -e -F -` with the body `echo
-          EDITOR-RAN-HEREDOC-BODY-AS-SHELL` printed that line and committed (reviewer-r2-editor/). This is
-          FIND-001's class (the reader, configured in the same call, passes the body to a shell) and breaches
-          WI-0102_REQ_002 and the running-commands-unchanged non-goal.
-        requestedChange: >-
-          In .claude/hooks/sdlc-agent-guard.mjs, do not treat a git command as a data reader when its words
-          ask for an editor (`-e`, `--edit`, a short-option cluster containing `e`, and for `am`
-          `-i`/`--interactive`), or when the command line names GIT_EDITOR, GIT_SEQUENCE_EDITOR, EDITOR or
-          VISUAL as a word; its heredoc is then analysed as master analyses it. Add no new block rule; keep
-          `git commit -F - <<'EOF'` and `git commit -m "$(cat <<'EOF' ... EOF)"` allowed. Add the
-          GIT_EDITOR=sh input to a marked test (for example TC-REDEFINED-READER-ANALYSED) expecting the push
-          reason, and record that it fails without the fix.
-        criterionRefs:
-          - "#criterion/CRIT-001"
-        affectedRefs:
-          - .claude/hooks/sdlc-agent-guard.mjs
-          - tests/agent-definitions.test.ts
-          - WI-0102-10000000#test-case/WI-0102-10000000_TC-REDEFINED-READER-ANALYSED
-        evidenceRefs:
-          - EVID-003
-          - EVID-005
-      - id: WI-0102-30000000_FIND-008
-        severity: required
-        status: open
-        message: >-
-          High: a variable setter with a computed name can redefine PATH without any word naming PATH, so the
-          REDEFINING_VARIABLE check misses it and `cat` runs another program on the body. Role implementer,
-          cwd the WI-0102 worktree (reviewer-r2-probe-run-1.txt): "X=PA; Y=TH; declare \"$X$Y=/tmp/evil\";
-          cat <<'EOF'\ngit push origin master\nEOF" master blocks with the push reason, branch allows. bash
-          confirmed it: with a stub named cat that runs `exec /bin/sh`, `declare "$X$Y=<stub dir>:/usr/bin:/bin";
-          cat <<'EOF'` ran the body as shell commands (reviewer-r2-bash-checks.sh R2-E). This is FIND-003's
-          class (the command line redefines what a reader's name runs) and breaches WI-0102_REQ_002 and the
-          running-commands-unchanged non-goal. The guard already lists such setters in VARIABLE_SETTERS (it
-          clears its known variables after them), so it can tell that they may set any variable.
-        requestedChange: >-
-          In .claude/hooks/sdlc-agent-guard.mjs, leave the command line unchanged when a command whose head is
-          one of VARIABLE_SETTERS (declare, typeset, export, local, readonly, read, mapfile, readarray, printf,
-          getopts) has a word that is not literal, since it can then set PATH, BASH_ALIASES, BASH_CMDS or
-          GIT_CONFIG* under a computed name. Add no new block rule. Add the computed-name input to a marked
-          test (for example TC-REDEFINED-READER-ANALYSED) expecting the push reason, and record that it fails
-          without the fix.
-        criterionRefs:
-          - "#criterion/CRIT-001"
-        affectedRefs:
-          - .claude/hooks/sdlc-agent-guard.mjs
-          - tests/agent-definitions.test.ts
-          - WI-0102-10000000#test-case/WI-0102-10000000_TC-REDEFINED-READER-ANALYSED
-        evidenceRefs:
-          - EVID-003
-          - EVID-005
-      - id: WI-0102-30000000_FIND-009
+      - id: WI-0102-30000000_FIND-012
         severity: informational
         status: waived
         message: >-
-          Lesser, not filed: `yarn test`, as `STATE gates` prints it, exits 1 in this worktree because vitest
-          collects the round-1 reviewer's mutation copies of the test file under
-          .claude/.scratch/WI-0102/reviewer-mutation/ (16 failures, all in those copies, which test master's
-          or deliberately mutated guards). The repository's tests pass with the scratch directory excluded.
-          Not a defect of the branch; WI-0107 (planned, "Keep agent scratch directories out of test
-          collection") already covers it, so no work item was filed. This review added no test copies to
-          the scratch directory.
+          Lesser, not pursued: a program written onto PATH under a reader's name makes a data heredoc feed a
+          shell. "cp /bin/sh ~/.local/bin/cat; cat <<'EOF'\ngit push origin master\nEOF" (R3-C, and R3-D with
+          `ln -sf`) is blocked by master and allowed by the branch, and bash ran the body through sh with a
+          scratch directory first on PATH (reviewer-r3-bash-checks.txt); ~/.local/bin is first on the agents'
+          PATH here. Not high: the route is a file written by a program, which the other-writes non-goal
+          excludes and round 2 accepted for R2-G; no narrowing of this work item closes it, because the copy can
+          be made in an earlier call that master also allows, after which any `cat` heredoc the request requires
+          to be data runs through sh. The comment above SHELL_WORDS ("an external program cannot" change what a
+          later command runs) overstates; a one-line correction is not worth a work item of its own. The user
+          should weigh this limitation with the request.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/hooks/sdlc-agent-guard.mjs
+        evidenceRefs:
+          - EVID-003
+          - EVID-005
+      - id: WI-0102-30000000_FIND-013
+        severity: informational
+        status: waived
+        message: >-
+          Lesser, not filed: the first full-suite run through `STATE gate-run` exited 1 with five tests timing
+          out at 5000 ms in files this work item does not touch (cli.test.ts twice,
+          foreign-repository-hooks.test.ts, test-case-correlation.test.ts, work-item-new-edit.test.ts); the
+          second run passed every test. Timing under concurrent agent load, already covered by WI-0106 (active)
+          and WI-0209 (planned), so no draft was written.
         criterionRefs:
           - "#criterion/CRIT-002"
         affectedRefs:
-          - vitest.config.ts
+          - tests/cli.test.ts
         evidenceRefs:
           - EVID-002
     evidence:
@@ -399,28 +449,27 @@ task:
         kind: diff
         ref: WI-0102-20000000#result/implementation
         claim: >-
-          The reviewer read `git diff master...HEAD` (merge base 33f8630, tip 94ce44e; saved as
-          .claude/.scratch/WI-0102/reviewer-r2-guard-diff.txt for the guard), the rework commit
-          (HEAD~1..HEAD), the whole guard at 94ce44e, the eight WI-0102 tests and the heredocFixture helper,
-          the work item, the test strategy and the implementation result. Changed paths:
-          .claude/hooks/sdlc-agent-guard.mjs, tests/agent-definitions.test.ts, and the three WI-0102 step
-          records. master e9af8ad changed neither the guard nor the test file since 33f8630.
+          The reviewer read `git diff master...HEAD` (merge base 256d0bc, tip 1006ce8; the guard part saved as
+          .claude/.scratch/WI-0102/reviewer-r3-guard-diff.txt), the rework commit, the whole guard at 1006ce8,
+          the ten WI-0102 tests and the heredocFixture helper, the work item, the test strategy and its rework
+          diff, and the implementation result. Changed paths: .claude/hooks/sdlc-agent-guard.mjs,
+          tests/agent-definitions.test.ts, and the three WI-0102 step records. master 45b9246 has not changed
+          the guard since 256d0bc; it changed tests/agent-definitions.test.ts (WI-0099).
         tier: inspection
         source: repository
       - id: EVID-002
         kind: validation
         ref: WI-0102-20000000#result/implementation
         claim: >-
-          At 94ce44e in the WI-0102 worktree: yarn typecheck exit 0, yarn build exit 0; `npx vitest run
-          --reporter=json` exit 1 with 808 tests (791 passed, 16 failed, 1 skipped), every failure in
-          .claude/.scratch/WI-0102/reviewer-mutation/; `npx vitest run --exclude '.claude/.scratch/**'
-          --reporter=json` exit 0 with 618 tests (617 passed, 0 failed, 1 skipped), all eight WI-0102 tests
-          passed; `work-item validate --work-item WI-0102 --json` valid, 0 findings; `work-item trace
-          --work-item WI-0102 --json` exit 0, 25 rows, 0 gaps, 0 unresolved; `task validate` exit 0 for
-          WI-0102-10000000, -20000000 and -30000000 (before this record); `work-item merge-check` prints
-          'Unknown arguments: work-item, workItem, merge-check'. Outputs in .claude/.scratch/WI-0102/
-          reviewer-r2-suite.json, reviewer-r2-suite-repo.json, reviewer-r2-trace.json,
-          reviewer-r2-validate.json and reviewer-r2-task-validate-*.json, deleted with the worktree.
+          At 1006ce8 in the WI-0102 worktree, each through `STATE gate-run --work-item WI-0102 --agent
+          sdlc-reviewer`: yarn typecheck exit 0, yarn build exit 0; `yarn test --reporter=json` run 1 exit 1
+          (928 tests, 922 passed, 5 failed by 5000 ms timeouts, 1 skipped; reviewer-r3-suite.json), run 2 exit 0
+          (927 passed, 0 failed, 1 skipped, all ten WI-0102 tests passed; reviewer-r3-suite-2.json); `STATE
+          validate --work-item WI-0102` exit 0 (reviewer-r3-state-validate.txt); `work-item validate` valid, 0
+          findings; `work-item trace` exit 0, 30 rows, 0 gaps, 0 unresolved (reviewer-r3-trace.json); `task
+          validate` exit 0 for the three tasks before this record; `work-item merge-check` prints 'Unknown
+          arguments: work-item, workItem, merge-check'. Outputs under .claude/.scratch/WI-0102/, deleted with
+          the worktree.
         tier: cli-audit
         source: host
       - id: EVID-003
@@ -428,67 +477,59 @@ task:
         ref: WI-0102-20000000#result/implementation
         claim: >-
           decide() of master's guard (git show master:.claude/hooks/sdlc-agent-guard.mjs into
-          reviewer-r2-master-guard.mjs) and of the branch guard on the same 22 Bash hook inputs, cwd the
-          WI-0102 worktree (reviewer-r2-probe.mjs, output reviewer-r2-probe-run-1.txt). Every difference was
-          classified: R2-H (the planner's plain data heredoc) is the intended allow; R2-F, R2-G, R2-L, R2-M,
-          R2-N and R2-R are accepted differences; R2-A, R2-Q, R2-B, R2-B2 and R2-C are FIND-006; R2-D to R2-D4
-          are FIND-007; R2-E is FIND-008. R2-I, R2-J and R2-K (the round-1 findings) and R2-O and R2-P get the
-          same decision from both guards.
+          reviewer-r3-master-guard.mjs) and of the branch guard on the same Bash hook inputs, cwd the WI-0102
+          worktree: the reviewer's 24 shapes (reviewer-r3-probe.mjs, output reviewer-r3-probe-run-1.txt), six
+          quoting and substitution shapes with the analysed text (reviewer-r3-probe-2.mjs, output
+          reviewer-r3-probe-2-run-1.txt), and a rerun of the implementer's 47-shape probe against master's, the
+          round-2 and the branch guard (reviewer-r3-rerun-implementer-probe.txt). Every difference from master
+          was classified in CRIT-001.
         tier: unit
         source: agent
       - id: EVID-004
         kind: test
         ref: WI-0102-20000000#result/implementation
         claim: >-
-          Fail without the fix for the rework tests: implementer-r1-guard.mjs is byte-identical to the guard
-          at 632b1d5 (the round-1 guard after the rebase), and the recorded run with it
-          (implementer-r2-round1-guard-run-2.txt) fails exactly TC-REDEFINED-READER-ANALYSED and
-          TC-GIT-OPTION-SUBSTITUTION-ANALYSED, 18 passed. The round-1 reviewer's runs against master's guard
-          and four mutations (reviewer-fail-without-change.txt, reviewer-mutation-*.txt) still hold for the
-          six first-round tests, whose code did not change in the rework. The worktree guard was not changed.
+          Fail without the fix for the two rework tests: implementer-r3-round2-rebased-guard.mjs is
+          byte-identical (cmp) to the guard at efea087, the round-2 tip as rebased; in the reviewer's rerun of the
+          probe it allows every input of TC-HEREDOC-END-ANALYSED and TC-CONFIGURED-READER-ANALYSED except the
+          `git config` one, which it blocks with the shared-configuration reason instead of the push reason, so
+          each test fails on it. The implementer's recorded run (implementer-r3-round2-guard-run.txt) fails
+          exactly those two tests. The worktree guard was not changed.
         tier: unit
         source: agent
       - id: EVID-005
         kind: command
         ref: WI-0102-20000000#result/implementation
         claim: >-
-          bash 5.3.9 ran each FIND-006 to FIND-008 shape with a harmless body or following line in place of
-          the guarded command: reviewer-r2-cont.sh and reviewer-r2-cont-tabs.sh (continued terminator, the
-          next line ran), reviewer-r2-cont2.sh under bash -c, reviewer-r2-dq.sh and reviewer-r2-dq2.sh
-          (`$'EOF'`, `$"EOF"`), reviewer-r2-comsub.sh and reviewer-r2-bash-checks.sh (R2-C: the commit ran with
-          the message msg, then the next line ran; R2-E: the computed PATH ran the stub cat, which ran the body
-          through /bin/sh; R2-L: GIT_EXEC_PATH did not replace the built-in commit; R2-R: a quoted body with
-          `EO\` and `F` did not end early), and reviewer-r2-editor/ (GIT_EDITOR=sh git commit -e -F - ran the
-          body). Outputs in reviewer-r2-bash-checks.txt. All in throwaway repositories under the scratch
-          directory.
+          bash 5.3.9 ran the FIND-010, FIND-011 and FIND-012 shapes with a harmless line in place of the guarded
+          command, under .claude/.scratch/WI-0102/reviewer-r3-bash/: r3a.sh printed the string and then
+          R3-A-LINE-RAN-AS-COMMAND; r3x1.sh wrote `)` to x1.txt and ran the next line; r3x3.sh printed `fix )`
+          and ran the next line; with a scratch directory first on PATH, `cp /bin/sh` into it as `cat` made
+          `cat <<'EOF'` run its body. R3-N (two heredocs) and R3-V (`echo \'` before the heredoc) printed their
+          bodies as data. Output in reviewer-r3-bash-checks.txt.
         tier: unit
         source: agent
     limitations:
       - The reviewer is an agent working in a separate pass, not an independent human review.
       - >-
-        The guard was exercised through decide() and bash on local fixtures and throwaway repositories; no
-        live agent session or Claude Code hook invocation was run, and whether the Bash tool's shell differs
-        from bash 5.3.9 (for example in the `EOF)` handling of FIND-006, which other bash versions may treat
-        differently) was not checked.
+        The guard was exercised through decide() and bash 5.3.9 on local fixtures; no live agent session or
+        Claude Code hook invocation was run, and whether the Bash tool's shell differs from bash 5.3.9 was not
+        checked.
       - >-
-        The probes are samples chosen by the reviewer, not a proof that every shell construct is classified
-        as bash classifies it. Both review rounds found new routes past the guard's list of constructs that
-        make a heredoc not data; the user should weigh whether a narrower rule (for example accepting only
-        the exact reader shapes the request reports) would end this pattern better than extending the list.
+        The probes are samples chosen by the reviewer, not a proof that the scanner reads every line as bash
+        does. All three review rounds found lines the scanner reads differently from bash or readers a command
+        line can redirect; the round-3 allowlist closed the reader routes, and both new findings are in the
+        scanner's quoting and in the text it hands to master's tokenizer.
       - >-
-        Every finding needs a deliberately constructed command line; master's guard can also be evaded in
-        other ways (for example by running a script file it never reads). The findings are decisions that
-        changed in this work item.
+        Every finding needs a constructed command line, though FIND-011's commit-message shape could occur in
+        ordinary use; master's guard can also be evaded in other ways (for example a `python3 -` script, which
+        the request makes data). The findings are decisions that changed in this work item.
+      - >-
+        The branch is based on master 256d0bc; master has since changed tests/agent-definitions.test.ts, so the
+        branch must be rebased before it can merge, and the merged test file was not reviewed.
     nonClaims:
       - This review does not approve deployment, remote publication, or production readiness.
       - This decision does not change the implementation or test-strategy task lifecycle.
-    reproducibility:
-      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
-      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
-      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
-      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
     executionReceipt:
-      executionId: WI-0102-30000000_EXEC-REVIEW-2
+      executionId: WI-0102-30000000_EXEC-REVIEW-3
       status: succeeded
-      startedAt: "2026-11-29T17:20:00Z"
-      finishedAt: "2026-11-29T17:45:00Z"
