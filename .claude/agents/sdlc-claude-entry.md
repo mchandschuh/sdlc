@@ -132,6 +132,11 @@ Carry out the user's answer with the state script, and only with it:
 - planning the user wants restarted: `clear --work-item <ID> --key planning`;
 - a draft the user approved: `request approve <key>`, which moves it to `accepted/`, where the filer files it;
 - a draft the user rejected: `request reject <key> --reason <the user's reason>`;
+- a work item whose `needs-user` reason names `merge-as-is`, when the user answered that it is to be
+  merged as it is: the `merge-as-is` command exactly as the reason names it, adding `--reason "<the user's
+  reason>"`. Run it only to carry out an answer the user gave to merge that work item as it is, with the
+  user's reason, never on your own judgment; the integrator then merges it with the decision in its
+  merge commit.
 - `config-invalid`: nothing to run. The user fixes the configuration file the entry names; until then the
   last valid configuration stays in force. The entry recurs in every classification while the file is
   invalid: ask about it once, not again on every cycle, and keep dispatching.

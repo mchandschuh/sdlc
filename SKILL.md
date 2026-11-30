@@ -1423,11 +1423,14 @@ git show --stat --summary HEAD
 git status --short --branch
 ```
 
-Merge only after the implementation, review, and validation gates pass. Switch
-to the declared primary branch before merging. Every landing on the primary
-branch, of a context branch or a planning branch, is `git merge --no-ff
-<branch>`. Never fast-forward the primary branch: a merge commit records each
-landing.
+Merge only after the implementation, review, and validation gates pass. The
+one exception: a work item whose last allowed review round requested changes
+may be merged on the user's recorded `merge-as-is` decision instead of an
+accepting review, and every other gate still applies; the merge commit names
+that decision, its reason, and every finding still open. Switch to the declared
+primary branch before merging. Every landing on the primary branch, of a
+context branch or a planning branch, is `git merge --no-ff <branch>`. Never
+fast-forward the primary branch: a merge commit records each landing.
 
 Bring a **context branch** that is behind the primary branch up to date by
 rebasing it onto the primary branch in its own worktree (`git rebase

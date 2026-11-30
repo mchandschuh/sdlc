@@ -78,6 +78,18 @@
 //            Close the open request. approved returns the item to its implementer (stage resume);
 //            rejected (reason required) sends it to needs-user.
 //
+//   merge-as-is --work-item <ID> --review <path> --finding <id> [--finding <id> ...] --reason <text>
+//               [--primary <branch>]
+//            Record the user's decision to merge as it is a work item whose latest review record on its
+//            context branch requests changes in the last round `reviewRounds` allows. Run only to carry out
+//            an answer the user gave; the agent guard lets only the dispatcher run it. --review is the path of
+//            that latest review record, --finding names findings of it that are `open` (every open `blocker`
+//            and `required` one must be named), --reason is the user's reason. Records { workItemId,
+//            decidedBy: "user", review, round, reviewBlob, reviewCommit, acceptedFindings, openFindings,
+//            reason, at } as `mergeAsIs` in the item state and logs one event; the classification then lists
+//            the item `integrate` while the record's committed content is the one decided on. Refuses
+//            anything else with exit 1 and records nothing. Changes no file in a worktree, no index, no ref.
+//
 //   primary-gates      [--primary <branch>]
 //            Run every command `gates` prints, in order, on the tip of the primary branch (default: the
 //            classification's primary branch), in a temporary detached checkout of that commit outside the
@@ -153,7 +165,7 @@ import {
 import { constants as osConstants, tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { classifyRepository, fallbackPrimaryBranch, planningOverlap, scopeRequestCheck } from './sdlc-dispatch-preview.mjs';
+import { classifyRepository, fallbackPrimaryBranch, planningOverlap, reviewLimitState, scopeRequestCheck } from './sdlc-dispatch-preview.mjs';
 import { defaultTranscriptsDirectory, isDirectory, mainWorkingTree, planningTiers, runRecords, usageReport } from './sdlc-run-usage.mjs';
 import {
   acquireLock, claimPath, COMMITTED_STEWARD_STATE_PATH, entryOwner, git, isAlive, isStale, itemStatePath, listClaims, loadConfig, LOCK_NAMES,
@@ -167,7 +179,7 @@ const PLANNING_STATUSES = ['drafting', 'upgrade-requested', 'revise-requested', 
 const SCOPE_DECISIONS = ['approved', 'rejected'];
 const REPEATABLE = new Set(['path', 'file']);
 // Options that only some commands accept more than once; every other command keeps a single value.
-const REPEATABLE_FOR = { 'steward-reviewed': new Set([...REPEATABLE, 'work-item']), 'wait-planning': new Set([...REPEATABLE, 'on']) };
+const REPEATABLE_FOR = { 'steward-reviewed': new Set([...REPEATABLE, 'work-item']), 'wait-planning': new Set([...REPEATABLE, 'on']), 'merge-as-is': new Set([...REPEATABLE, 'finding']) };
 
 class UsageError extends Error {}
 
@@ -778,6 +790,32 @@ const commands = {
     });
     logEvent(root, { type: 'scope-resolve', workItemId: id, task: open.task, paths: open.paths, ...resolution });
     print({ resolved: true, request: open, ...resolution });
+  },
+
+  'merge-as-is'(root, options) {
+    const id = workItem(options);
+    const review = required(options, 'review');
+    const findings = options.finding ?? [];
+    if (findings.length === 0) throw new UsageError('missing --finding; name every open blocker and required finding of the review record, each with its own --finding');
+    const reason = required(options, 'reason').trim();
+    if (reason.length === 0) throw new UsageError('--reason must give the user\'s reason');
+    const facts = reviewLimitState(root, id, options.primary !== undefined ? { primary: options.primary } : {});
+    if (facts.problem) throw new Error(`${facts.problem}; nothing was recorded`);
+    const problems = [];
+    if (review !== facts.review) problems.push(`--review ${review} is not the latest review record of ${id}, ${facts.review}`);
+    const accepted = [...new Set(findings)];
+    const notOpen = accepted.filter((finding) => !facts.openFindings.includes(finding));
+    if (notOpen.length > 0) problems.push(`not an open finding of ${facts.review}: ${notOpen.join(', ')}`);
+    const unnamed = facts.blockingFindings.filter((finding) => !accepted.includes(finding));
+    if (unnamed.length > 0) problems.push(`open blocker or required finding(s) of ${facts.review} not named with --finding: ${unnamed.join(', ')}`);
+    if (problems.length > 0) throw new Error(`${problems.join('; ')}; nothing was recorded`);
+    const decision = {
+      workItemId: id, decidedBy: 'user', review: facts.review, round: facts.round, reviewBlob: facts.reviewBlob, reviewCommit: facts.reviewCommit ?? null,
+      acceptedFindings: accepted, openFindings: facts.openFindings, reason, at: new Date().toISOString(),
+    };
+    updateItemState(root, id, (current) => ({ ...current, mergeAsIs: decision }));
+    logEvent(root, { type: 'merge-as-is', ...decision });
+    print(decision);
   },
 
   'primary-gates'(root, options) {
