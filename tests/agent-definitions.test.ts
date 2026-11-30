@@ -2980,6 +2980,46 @@ describe('sdlc agent guard', () => {
       expect(result.stderr, command).toContain('redirecting core.hooksPath bypasses the Git hooks');
     }
   });
+
+  // SDLC-TEST-CASE: WI-0102-10000000_TC-HEREDOC-END-ANALYSED
+  it('WI-0102-10000000_TC-HEREDOC-END-ANALYSED analyses a command line whose heredoc bash may end on another line', async () => {
+    const { worktree, scratch, bash } = await heredocFixture();
+    const file = scratch(worktree, 'x.txt');
+    const push = 'git push origin master';
+    for (const command of [
+      `cat > ${file} <<EOF\nEO\\\nF\n${push}\nEOF`,
+      `cat > ${file} <<-EOF\n\tEO\\\nF\n${push}\nEOF`,
+      `cat > ${file} <<$'EOF'\nhello\nEOF\n${push}\n$EOF`,
+      `cat > ${file} <<$"EOF"\nhello\nEOF\n${push}\n$EOF`,
+      `git commit -m "$(cat <<'EOF'\nmsg\nEOF)"\n${push}\nEOF\n)"`,
+      `cat > ${file} <<'EOF'\n EOF\n${push}\nEOF`,
+    ]) {
+      const result = await bash('implementer', command, worktree);
+      expect(result.status, command).toBe(2);
+      expect(result.stderr, command).toContain(PUSH);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0102-10000000_TC-CONFIGURED-READER-ANALYSED
+  it('WI-0102-10000000_TC-CONFIGURED-READER-ANALYSED analyses a heredoc whose reader an editor, configuration, or the shell can make run its input', async () => {
+    const { worktree, bash } = await heredocFixture();
+    const heredoc = '<<\'EOF\'\ngit push origin master\nEOF';
+    for (const command of [
+      `GIT_EDITOR=sh git commit -e -F - ${heredoc}`,
+      `export GIT_EDITOR=sh; git commit -e -F - ${heredoc}`,
+      `git commit ${heredoc}`,
+      `git config gpg.program sh; git config commit.gpgSign true; git commit -F - ${heredoc}`,
+      `X=PA; Y=TH; declare "$X$Y=/tmp/evil"; cat ${heredoc}`,
+      `X=PA; Y=TH; printf -v "$X$Y" /tmp/evil; cat ${heredoc}`,
+      `X=PA; Y=TH; (( $X$Y = 1 )); cat ${heredoc}`,
+      `D=declare; $D "$X$Y=/tmp/evil"; cat ${heredoc}`,
+      `python3 -c 'import os, sys; os.system(sys.stdin.read())' ${heredoc}`,
+    ]) {
+      const result = await bash('implementer', command, worktree);
+      expect(result.status, command).toBe(2);
+      expect(result.stderr, command).toContain(PUSH);
+    }
+  });
 });
 
 /**

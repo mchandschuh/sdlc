@@ -45,17 +45,23 @@
 // state. Every role, the roles that otherwise change nothing included, may ask, resolve and withdraw a question; only the
 // dispatcher runs `answer`, and only to record an answer the user gave. `question list` and `question show` change nothing.
 //
-// The body of a heredoc that is data is not analysed: one read by `cat`, `python3`, `node`, or a built-in
-// `git` subcommand such as `commit` given no `-c` or `--config-env` (and piped only into such programs),
-// outside any group, loop, condition, or command substitution that the shell runs, such as a file written
-// with `cat > file <<'EOF'` or a commit message read with `git commit -F - <<'EOF'`. The command
-// substitutions in the body of an unquoted (`<<EOF`) data heredoc are still analysed, because the shell
-// runs them. The file a data heredoc is redirected into is decided by the role's write rules, as a Write
-// call to it would be. A heredoc that a shell reads or evaluates, whose reader the guard does not
-// recognise or that the command line may redefine (an alias, function, hash entry, eval, source, PATH, or
-// Git configuration in the same call), whose redirect target it cannot resolve, or that it cannot
-// otherwise follow is analysed as commands, like every command word outside a heredoc body. Aliases and
-// functions defined outside the call, such as in the shell's startup files, are not visible to the guard.
+// The body of a heredoc that is data is not analysed: one that `cat` reads, that `python3` or `node` reads
+// as its program (`python3 - <<'EOF'`), or that `git commit` reads as its message with no editor
+// (`git commit -F - <<'EOF'`, or `cat` inside `git commit -m "$(...)"`), each named as the first word of its
+// command and piped only into such programs, outside any group, loop, condition, or command substitution
+// that the shell runs. The command substitutions in the body of an unquoted (`<<EOF`) data heredoc are
+// still analysed, because the shell runs them. The file a data heredoc is redirected into is decided by the
+// role's write rules, as a Write call to it would be. Every other heredoc is analysed as commands, like
+// every command word outside a heredoc body: one that a shell or another program reads, and every heredoc
+// of a command line that the guard cannot follow exactly as bash reads it. That is a line with a builtin
+// that can change what a later command runs (anything but cd, echo, true, false, :, pwd, exit, and wait),
+// an alias, function, eval, or source, an expansion as a command name, an assignment to PATH, HOME, a
+// BASH_, GIT_, LD_ or XDG_ variable, or an editor or pager variable, arithmetic, an expansion other than
+// `$NAME` and `${NAME}`, a Git command that is given or writes configuration, a heredoc delimiter other
+// than a plain name, a body line that bash may take as its end (a continued line of an unquoted body, or a
+// line starting with the delimiter), or a redirect target the guard cannot resolve. Aliases, functions,
+// and Git configuration set outside the call, such as in the shell's startup files, are not visible to
+// the guard.
 //
 // The guard is a best-effort backstop, not a sandbox: other shell redirection, indirect writes, and
 // scripts that call Git themselves, including scripts written or read through a data heredoc, are not
@@ -443,23 +449,52 @@ function scan(command, keep, firstOnly, comments) {
   return result;
 }
 
-// Programs that read a heredoc as data, never as shell commands, when named by these bare words. Git is one
-// only as gitReadsData allows.
+// Programs that read a heredoc as data, never as shell commands, when named by these bare words as the first
+// word of their command. Git is one only as gitReadsData allows.
 const DATA_READERS = new Set(['cat', 'python', 'python3', 'node']);
-// Built-in Git subcommands that read standard input as data. Git ignores an alias named like a built-in
-// command, so no alias, wherever it is defined, can make these run their input through a shell.
-const GIT_DATA_SUBCOMMANDS = new Set(['commit', 'tag', 'notes', 'apply', 'am', 'hash-object', 'interpret-trailers', 'stripspace', 'check-ignore', 'check-attr']);
+// Interpreter options that neither name the program nor load other code; see interpreterReadsProgram.
+const INTERPRETER_OPTIONS = {
+  python: new Set(['-u', '-B', '-E', '-I', '-s', '-S', '-q', '-O', '-OO']),
+  node: new Set(['--input-type=module', '--input-type=commonjs']),
+};
 // Commands that can change what a reader's name runs (an alias, a function, the command hash table, a
 // loaded builtin), or that run text which can. A command line that uses one is left as it is.
 const REDEFINERS = new Set(['alias', 'hash', 'enable', 'source', '.', 'eval', 'builtin']);
 // Variables that change what a reader's name runs, or Git's configuration. A command line whose words
 // name one is left as it is.
 const REDEFINING_VARIABLE = /(?:^|[^A-Za-z0-9_])(?:PATH|BASH_ALIASES|BASH_CMDS|GIT_CONFIG[A-Za-z0-9_]*)(?![A-Za-z0-9_])/u;
+// Bash builtins and reserved words. Only a builtin runs in the shell itself and so can change what a later
+// command runs (a variable, an alias, a function, a trap, a shell option, an arithmetic assignment); an
+// external program cannot. A command line in which one of these, other than SAFE_SHELL_WORDS, is a command's
+// first word is left as it is.
+const SHELL_WORDS = new Set([
+  'alias', 'bg', 'bind', 'break', 'builtin', 'caller', 'cd', 'command', 'compgen', 'complete', 'compopt', 'continue',
+  'declare', 'dirs', 'disown', 'echo', 'enable', 'eval', 'exec', 'exit', 'export', 'false', 'fc', 'fg', 'getopts',
+  'hash', 'help', 'history', 'jobs', 'kill', 'let', 'local', 'logout', 'mapfile', 'popd', 'printf', 'pushd', 'pwd',
+  'read', 'readarray', 'readonly', 'return', 'set', 'shift', 'shopt', 'source', 'suspend', 'test', 'times', 'trap',
+  'true', 'type', 'typeset', 'ulimit', 'umask', 'unalias', 'unset', 'wait', '.', ':', '[', '[[', ']]', 'case', 'esac',
+  'for', 'select', 'in', 'function', 'coproc', 'time', 'if', 'then', 'else', 'elif', 'fi', 'while', 'until', 'do',
+  'done', '!', '{', '}',
+]);
+// Builtins and reserved words that change nothing a later command depends on, apart from the directory, which
+// the guard follows.
+const SAFE_SHELL_WORDS = new Set(['cd', 'echo', 'true', 'false', ':', 'pwd', 'exit', 'wait', 'fi', 'done']);
+// Reserved words that may start a command whose next word is a command of its own.
+const LEADING_RESERVED_WORDS = new Set(['if', 'then', 'else', 'elif', 'while', 'until', 'do', '!']);
+// Variables whose assignment can change what a reader's name runs or what it does with its input: command
+// lookup, the shell's own behaviour, the dynamic loader, and Git's configuration and editors.
+const UNSAFE_ASSIGNMENT = /^(?:PATH|BASH[A-Za-z0-9_]*|ENV|SHELLOPTS|IFS|CDPATH|GLOBIGNORE|PS4|PROMPT_COMMAND|HOME|XDG_[A-Za-z0-9_]+|GIT_[A-Za-z0-9_]+|LD_[A-Za-z0-9_]+|DYLD_[A-Za-z0-9_]+|[A-Za-z0-9_]*EDITOR|VISUAL|[A-Za-z0-9_]*PAGER|GCONV_PATH|LOCPATH)$/u;
+// Git subcommands after which a later Git command of the same line may run with another configuration.
+const GIT_CONFIGURING_SUBCOMMANDS = new Set(['config', 'init', 'clone']);
+// `git commit` options that neither open an editor nor run a program on the message; any other option makes
+// the commit not a data reader.
+const COMMIT_DATA_FLAGS = new Set(['-a', '--all', '-q', '--quiet', '-s', '--signoff', '--no-signoff', '--allow-empty', '--allow-empty-message', '--amend', '--no-edit']);
 const COMPOUND_OPENERS = new Set(['if', 'while', 'until', 'for', 'select']);
 const COMPOUND_CLOSERS = new Set(['fi', 'done']);
 // Commands that may change a shell variable without a plain NAME=value assignment.
 const VARIABLE_SETTERS = new Set(['export', 'declare', 'typeset', 'local', 'readonly', 'unset', 'read', 'mapfile', 'readarray', 'printf', 'getopts', 'source', '.', 'eval']);
 const STDOUT_REDIRECTS = new Set(['>', '>>', '>|', '&>', '&>>', '>&']);
+const HEREDOC_DELIMITER = /^(?:[A-Za-z_][A-Za-z0-9_]*|'[A-Za-z_][A-Za-z0-9_]*'|"[A-Za-z_][A-Za-z0-9_]*"|\\[A-Za-z_][A-Za-z0-9_]*)$/u;
 const ASSIGNMENT = /^([A-Za-z_][A-Za-z0-9_]*)=/u;
 
 /**
@@ -502,22 +537,93 @@ function literalWord(raw, variables) {
 }
 
 /**
- * Whether git, given the tokens after its name, reads a heredoc as data: its subcommand is one of
- * GIT_DATA_SUBCOMMANDS, every word up to it is literal (so no command substitution supplies a global
- * option or its value), and no configuration is given on the command line (`-c`, `--config-env`), which
- * could define an alias or make Git pass its input to a shell.
+ * Whether git, given the tokens after its name, reads a heredoc as data. Only `git commit` does, built in so
+ * that no alias can replace it, with every word literal except the value of `-m`, no global option but
+ * `-C <directory>` and `--no-pager` (so no `-c` or `--config-env` configuration), a message from `-m` or from
+ * standard input (`-F -`), and otherwise only COMMIT_DATA_FLAGS and pathspecs: an option that opens an editor
+ * (`-e`, `-c`, `-t`, no message) would let a configured editor run the message.
  */
 function gitReadsData(tokens) {
   const words = tokens.filter((token) => token.word);
-  for (let index = 0; index < words.length; index += 1) {
+  let index = 0;
+  for (; index < words.length && words[index].literal && words[index].value.startsWith('-'); index += 1) {
+    const { value } = words[index];
+    if (value === '-C' && words[index + 1]?.literal === true) index += 1;
+    else if (value !== '--no-pager') return false;
+  }
+  if (words[index]?.literal !== true || words[index].value !== 'commit') return false;
+  let message = false;
+  let pathspecs = false;
+  for (index += 1; index < words.length; index += 1) {
     const { value, literal } = words[index];
-    if (!literal || value.startsWith('-c') || value.startsWith('--config-env')) return false;
-    if (GIT_OPTIONS_WITH_VALUE.has(value)) {
-      if (words[index + 1]?.literal !== true) return false;
+    if (!pathspecs && (value === '-m' || value === '--message' || /^-[aqs]+m$/u.test(value)) && literal) {
+      // The message may come from a command substitution, as in `-m "$(cat <<'EOF' ... EOF)"`.
+      if (index + 1 >= words.length) return false;
+      message = true;
       index += 1;
-    } else if (!value.startsWith('-')) {
-      return GIT_DATA_SUBCOMMANDS.has(value);
+    } else if (!literal) {
+      return false;
+    } else if (pathspecs || !value.startsWith('-')) {
+      continue;
+    } else if (value === '--') {
+      pathspecs = true;
+    } else if (value === '-F' || value === '--file' || /^-[aqs]+F$/u.test(value)) {
+      if (words[index + 1]?.literal !== true || words[index + 1].value !== '-') return false;
+      message = true;
+      index += 1;
+    } else if (value === '-F-' || value === '--file=-') {
+      message = true;
+    } else if (!COMMIT_DATA_FLAGS.has(value) && !/^-[aqs]+$/u.test(value) && !/^--(?:cleanup|author|date)=/u.test(value)) {
+      return false;
     }
+  }
+  return message;
+}
+
+/**
+ * Whether an interpreter, given the tokens after its name, reads its program from standard input, so that a
+ * heredoc is the script itself: no word before an optional `-` but INTERPRETER_OPTIONS, every word literal.
+ * With `-c`, `-e`, `-m`, a script file, or a preloaded module, the program comes from elsewhere and may run
+ * its input through a shell.
+ */
+function interpreterReadsProgram(name, tokens) {
+  const options = INTERPRETER_OPTIONS[name === 'node' ? 'node' : 'python'];
+  for (const { value, literal } of tokens.filter((token) => token.word)) {
+    if (!literal) return false;
+    if (value === '-') return true;
+    if (!options.has(value)) return false;
+  }
+  return true;
+}
+
+/**
+ * Whether a simple command can change what a later command of the line runs: a builtin or reserved word that
+ * is not in SAFE_SHELL_WORDS, a first word the guard cannot read (an expansion, an option of a wrapper, an
+ * array assignment), an assignment of an UNSAFE_ASSIGNMENT variable, or a Git command that writes or
+ * creates configuration or is given configuration on the command line.
+ */
+function changesShell(tokens) {
+  const words = tokens.filter((token) => token.word);
+  let index = 0;
+  for (; index < words.length; index += 1) {
+    const { value, raw, literal } = words[index];
+    const assignment = /^([A-Za-z_][A-Za-z0-9_]*)(\[|\+?=)/u.exec(raw);
+    if (assignment) {
+      if (assignment[2] === '[' || UNSAFE_ASSIGNMENT.test(assignment[1])) return true;
+    } else if (!(literal && raw === value && (WRAPPERS.has(value) || LEADING_RESERVED_WORDS.has(value)))) {
+      break;
+    }
+  }
+  const head = words[index];
+  if (head === undefined) return false;
+  if (!head.literal || head.value.startsWith('-') || /[=[\]]/u.test(head.value)) return true;
+  if (SHELL_WORDS.has(head.value)) return !SAFE_SHELL_WORDS.has(head.value);
+  if (head.value !== 'git' && !head.value.endsWith('/git')) return false;
+  for (index += 1; index < words.length; index += 1) {
+    const { value, literal } = words[index];
+    if (!literal || value.startsWith('-c') || value.startsWith('--config-env')) return true;
+    if (GIT_OPTIONS_WITH_VALUE.has(value)) index += 1;
+    else if (!value.startsWith('-')) return GIT_CONFIGURING_SUBCOMMANDS.has(value);
   }
   return false;
 }
@@ -551,12 +657,14 @@ function bodySubstitutions(body) {
 /**
  * Find the heredocs of a command line and take out the bodies that are data, so the command rules never
  * see them. A heredoc is data when the program that reads it and every program its output is piped into
- * are DATA_READERS or git as gitReadsData allows, the command line uses no REDEFINERS and names no
- * REDEFINING_VARIABLE, it is not inside a group, loop, or condition, and it is not inside a command
- * substitution whose text the shell runs; its reader's standard-output redirections must resolve to
+ * are readers (`cat`, an interpreter as interpreterReadsProgram allows, git as gitReadsData allows) named
+ * by the first word of their command, it is not inside a group, loop, or condition, and it is not inside a
+ * command substitution whose text the shell runs; its reader's standard-output redirections must resolve to
  * files, which are returned in `writes` for the write rules. Of an unquoted data heredoc, the command
- * substitutions stay, because the shell runs them. Anything the scanner does not follow leaves the
- * command line exactly as it is, and so does an error in the scanner.
+ * substitutions stay, because the shell runs them. The command line is left exactly as it is when it uses
+ * REDEFINERS, names a REDEFINING_VARIABLE, has a command for which changesShell holds, or holds anything
+ * else the scanner does not follow as bash does (see the header comment), and so it is on an error in the
+ * scanner.
  */
 export function withoutDataHeredocs(command, cwd) {
   try {
@@ -618,8 +726,10 @@ function scanHeredocs(command, cwd) {
       const name = head === undefined ? undefined : current.tokens[head].value;
       // A case pattern's ')' and a function body, run later, are not followed.
       if (name === 'case' || name === 'function') untellable = true;
-      // An alias, function, hash entry, or PATH set in this call can make a reader's name run a shell.
+      // An alias, function, hash entry, or PATH set in this call can make a reader's name run a shell, and
+      // so can any other builtin that changes the shell or a Git command that changes Git's configuration.
       if (REDEFINERS.has(name) || current.tokens.some((token) => token.word && REDEFINING_VARIABLE.test(token.value))) untellable = true;
+      if (changesShell(current.tokens)) untellable = true;
       if (COMPOUND_OPENERS.has(name)) context.compound += 1;
       if (COMPOUND_CLOSERS.has(name)) context.compound -= 1;
       current.pipeline = context.pipeline;
@@ -674,6 +784,10 @@ function scanHeredocs(command, cwd) {
           position = next;
           break;
         }
+        // Where bash may end the body on another line than this scanner: a line of an unquoted body that
+        // ends in a backslash (bash joins it with the next line before comparing), or a line that starts
+        // with the delimiter without being it (bash ends a body inside a command substitution at `EOF)`).
+        if ((!heredoc.quoted && line.endsWith('\\')) || line.trim().startsWith(heredoc.delimiter)) return -1;
         position = next;
       }
     }
@@ -703,7 +817,9 @@ function scanHeredocs(command, cwd) {
         position += 1;
       }
     }
-    if (position === start || delimiter.length === 0 || delimiter.includes('\n')) return -1;
+    // Only a plain name, bare or quoted as a whole: any other form (`$'EOF'`, `E"O"F`, `E\OF`) is a
+    // delimiter whose value or quoting bash may read differently.
+    if (!HEREDOC_DELIMITER.test(command.slice(start, position))) return -1;
     const heredoc = { delimiter, quoted, stripTabs, command: context.command };
     context.command.heredocs.push(heredoc);
     heredocs.push(heredoc);
@@ -725,20 +841,23 @@ function scanHeredocs(command, cwd) {
     const character = command[index];
     const next = command[index + 1];
     const quote = context.quote;
+    // A heredoc body starts after the next newline that ends a line; a newline inside a quoted or skipped
+    // span, or a continued line, while a body is pending is not followed.
+    const spansLine = (end) => pending.length > 0 && command.slice(index, end).includes('\n');
     if (character === '\\' && next !== undefined) {
       if (next !== '\n') {
         const word = startWord(index);
         if (quote === '"' && !'$`"\\'.includes(next)) word.value += character;
         word.value += next;
+      } else if (pending.length > 0) {
+        untellable = true;
       }
       index += 1;
     } else if (character === '"' && quote === '"') {
       context.quote = null;
-    } else if (character === '$' && next === '(' && command[index + 2] === '(') {
-      const end = skipBalanced(index + 1, '(', ')');
-      if (end < 0 || command.slice(index, end).includes('<<')) untellable = true;
-      startWord(index).literal = false;
-      index = end;
+    } else if (character === '$' && ((next === '(' && command[index + 2] === '(') || next === '[')) {
+      // Arithmetic expansion can assign to a variable whose name is computed, such as PATH.
+      untellable = true;
     } else if (character === '$' && next === '(') {
       startWord(index).literal = false;
       context.word.value += '$(';
@@ -746,14 +865,16 @@ function scanHeredocs(command, cwd) {
       index += 1;
     } else if (character === '$' && next === '{') {
       const end = skipBalanced(index + 1, '{', '}');
-      if (end < 0 || command.slice(index, end).includes('<<')) untellable = true;
+      // Only `${NAME}`: other forms can assign (`${X:=v}`), evaluate arithmetic (`${X[i]}`, `${X:i}`), or
+      // expand text as a prompt (`${X@P}`).
+      if (end < 0 || !/^\$\{[A-Za-z_][A-Za-z0-9_]*\}$/u.test(command.slice(index, end + 1))) untellable = true;
       startWord(index).literal = false;
       context.word.value += command.slice(index, end + 1);
       index = end;
     } else if (character === '`') {
       let end = index + 1;
       while (end < command.length && command[end] !== '`') end += command[end] === '\\' ? 2 : 1;
-      if (end >= command.length || command.slice(index, end).includes('<<')) untellable = true;
+      if (end >= command.length || command.slice(index, end).includes('<<') || spansLine(end)) untellable = true;
       startWord(index).literal = false;
       context.word.value += command.slice(index, end + 1);
       index = end;
@@ -761,10 +882,11 @@ function scanHeredocs(command, cwd) {
       startWord(index).literal = false;
       context.word.value += character;
     } else if (quote === '"') {
+      if (character === '\n' && pending.length > 0) untellable = true;
       startWord(index).value += character;
     } else if (character === '\'') {
       const close = command.indexOf('\'', index + 1);
-      if (close < 0) untellable = true;
+      if (close < 0 || spansLine(close)) untellable = true;
       startWord(index).value += command.slice(index + 1, close);
       index = close;
     } else if (character === '"') {
@@ -818,7 +940,8 @@ function scanHeredocs(command, cwd) {
         context.redirect = { op: operator, fd };
       }
     } else if (character === '(') {
-      if (context.word || context.command.tokens.length > 0 || context.redirect) untellable = true;
+      // `((...))` is an arithmetic command, which can assign to a variable whose name is computed.
+      if (context.word || context.command.tokens.length > 0 || context.redirect || next === '(') untellable = true;
       context.command.group = true;
       context = newContext('group', context);
     } else if (character === ')') {
@@ -844,10 +967,14 @@ function scanHeredocs(command, cwd) {
     if (current.group) return false;
     const head = headIndex(current);
     if (head === undefined || !current.tokens[head].literal) return false;
+    // The reader is the command's first word: an assignment or wrapper before it could change what it runs.
+    if (current.tokens.slice(0, head).some((token) => token.word)) return false;
     // A bare name only: a path such as ./cat may name any program.
     const name = current.tokens[head].value;
     if (name === 'git') return gitReadsData(current.tokens.slice(head + 1));
-    return DATA_READERS.has(name);
+    if (!DATA_READERS.has(name)) return false;
+    if (name === 'cat') return true;
+    return interpreterReadsProgram(name, current.tokens.slice(head + 1));
   };
   // The reader, every program its output is piped into, and, inside a substitution, the command that
   // takes the substitution as an argument, all read data.
