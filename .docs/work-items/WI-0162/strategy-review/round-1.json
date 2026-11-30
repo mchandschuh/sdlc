@@ -1,0 +1,46 @@
+{
+  "workItemId": "WI-0162",
+  "round": 1,
+  "commit": "060d94f911fbdf817b65a92c9295bb9a76cd92d4",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0162_REQ_003_AC_001 (WI-0162-10000000_TC-ALLOC-GROWTH)",
+      "problem": "WI-0162_REQ_003_AC_001 requires the `work-item new` report for WI-12 and WI-00012 to validate against cli-work-item-new/v1, and WI-0162_REQ_003 requires that schema's `workItemId` and `requestPath` patterns to accept `WI-` followed by one or more digits. No case checks this: TC-ALLOC-GROWTH validates only the real WI-10000 and WI-10001 reports, and TC-ALLOC-ANY-WIDTH validates nothing. A cli-work-item-new/v1 pattern that encodes the allocation format, such as `^WI-(?:[0-9]{4}|[1-9][0-9]{4,})$` (a plausible reading of REQ_001), or `^WI-[0-9][0-9][0-9][0-9]+$`, passes TC-ALLOC-GROWTH (WI-10000 and WI-10001 accepted, WI-12a and the `WI-` path rejected). It also passes TC-SCHEMA-AUDIT, whose grep only matches `WI-` directly followed by `[0-9]{` or `\\\\d{` (verified on master: .claude/.scratch/WI-0162/strategy-reviewer-audit-grep.txt). That schema still rejects WI-12 and WI-00012, so the criterion passes while violated. The cli-work-item-new-edit/v1 half is covered, because TC-EDIT-ANY-WIDTH validates the real WI-12 and WI-00012 edit reports.",
+      "fix": "In TC-ALLOC-GROWTH, add to the second step and to expectedOutcome/passCriteria: copies of the WI-10000 report with `workItemId`, `requestPath` and `message` rewritten for WI-12 and for WI-00012 each validate against schemas/sdlc-cli-work-item-new/v1/sdlc-cli-work-item-new.schema.json with no findings. Add that the test fails if the schema accepts only four or more digits. No new test case is needed."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0162-10000000_TC-COMPAT-AND-GATES",
+      "problem": "The step `grep -nE 'four-digit|WI-####' SKILL.md ...` will still print SKILL.md lines 271, 273 and 352 after a correct edit. They use `WI-####` as a placeholder in `.docs/work-items/WI-####/work-item-request.md`, `WI-####: request: <title>` and `WI-####: request(edit): <resulting title>`. Only the expectedOutcome's judgment ('no line that describes the allocated or accepted identifier as four-digit or `WI-####` only') decides the case, and the recorded verification depends on how the implementer reads those lines.",
+      "fix": "State in expectedOutcome that the remaining placeholder lines (the request path and the two commit subjects) are acceptable. Alternatively, grep for the two phrases being replaced, `four-digit` and `canonical \\`WI-####\\` identifier`, in SKILL.md, plus `WI-####` in new.command.ts and tests/fixtures/cli-help/work-item-new.txt, and expect no output."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0162-10000000_TC-ALLOC-GROWTH, WI-0162-10000000_TC-ALLOC-ANY-WIDTH, WI-0162-10000000_TC-EDIT-ANY-WIDTH, WI-0162-10000000_TC-SCHEMA-AUDIT",
+      "problem": "passCriteria and expectedOutcome cite .claude/.scratch/WI-0162/planner-master-behavior.txt and planner-schema-scan.txt as evidence. Scratch files are git-ignored and are deleted with the planning worktree, so the implementer and the reviewer, working in the context-branch worktree, cannot read them.",
+      "fix": "Keep the quoted current-behavior facts (the error messages and the WI-0004 result), which the implementation step already has the implementer reproduce against the unchanged code, and drop the scratch-file paths, or describe them as planning-time observations only."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1"],
+    "2": "pass",
+    "3": "pass",
+    "4": ["SR-3"],
+    "5": "pass",
+    "6": ["SR-2"],
+    "7": "pass",
+    "8": "pass"
+  },
+  "unverified": [
+    "The test cases were not executed; the claimed failures against the unchanged code were checked only by reading src/core/work-item-new.ts (WORK_ITEM_DIRECTORY /^WI-(\\d{4})$/u, MAX_WORK_ITEM_NUMBER 9999) and src/core/work-item-new-edit.ts (WORK_ITEM_ID /^WI-[0-9]{4}$/u) and the planner's recorded run.",
+    "`sdlc work-item validate --work-item WI-0162 --json` was run with the installed sdlc binary (the planning worktree has no build): valid, 0 findings, 4 pending references (.claude/.scratch/WI-0162/strategy-reviewer-validate.json)."
+  ]
+}
