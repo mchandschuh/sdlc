@@ -1,14 +1,31 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { main } from '../src/cli/main.js';
 import { validateAgainstSchema } from '../src/core/work-item-validation.js';
 
+/** Paths returned by every mkdtemp call in this file's module graph, including validateWorkItem's own call. */
+const mkdtempRecorder = vi.hoisted(() => ({ paths: [] as string[] }));
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const original = await importOriginal<typeof import('node:fs/promises')>();
+  return {
+    ...original,
+    mkdtemp: async (...args: Parameters<typeof original.mkdtemp>) => {
+      const created = await original.mkdtemp(...args);
+      mkdtempRecorder.paths.push(String(created));
+      return created;
+    },
+  };
+});
+
 const execFileAsync = promisify(execFile);
+const VALIDATION_DIRECTORY_PREFIX = 'sdlc-work-item-validation-';
 const temporaryDirectories: string[] = [];
 const WORK_ITEM_VALIDATION_RESPONSE_SCHEMA = 'sdlc-work-item-validation/v2/sdlc-work-item-validation.schema.json';
 
@@ -150,5 +167,69 @@ describe('work-item validate for work items without work-item.json', { timeout: 
     expect(report.valid).toBe(true);
     expect(report.objectCount).toBeGreaterThanOrEqual(1);
     await expect(validateAgainstSchema(WORK_ITEM_VALIDATION_RESPONSE_SCHEMA, report)).resolves.toEqual([]);
+  });
+});
+
+interface TmpdirRun {
+  readonly result: RunResult;
+  readonly validationDirectories: string[];
+  readonly temporaryRoot: string;
+}
+
+/** Run main() with TMPDIR set to a fresh empty temporary directory D, restoring TMPDIR afterwards, even on failure. */
+async function runWithTmpdir(args: readonly string[]): Promise<TmpdirRun> {
+  const temporaryRoot = await realpath(await mkdtemp(join(tmpdir(), 'sdlc-validate-tmpdir-')));
+  temporaryDirectories.push(temporaryRoot);
+  const previous = process.env.TMPDIR;
+  mkdtempRecorder.paths.length = 0;
+  let result: RunResult;
+  try {
+    process.env.TMPDIR = temporaryRoot;
+    result = await run(args);
+  } finally {
+    if (previous === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = previous;
+  }
+  expect(process.env.TMPDIR).toBe(previous);
+  const validationDirectories = mkdtempRecorder.paths.filter((path) => basename(path).startsWith(VALIDATION_DIRECTORY_PREFIX));
+  return { result, validationDirectories, temporaryRoot };
+}
+
+/** Assert that the validation directory was created directly under D and that neither it nor a sibling remains. */
+async function expectCreatedUnderAndRemoved(run: TmpdirRun): Promise<void> {
+  const output = [...run.result.stdout, ...run.result.stderr].join('\n');
+  expect(run.validationDirectories, output).toHaveLength(1);
+  const [created] = run.validationDirectories;
+  expect(dirname(created ?? ''), output).toBe(run.temporaryRoot);
+  expect(existsSync(created ?? ''), output).toBe(false);
+  const leftovers = (await readdir(run.temporaryRoot)).filter((name) => name.startsWith(VALIDATION_DIRECTORY_PREFIX));
+  expect(leftovers, output).toEqual([]);
+}
+
+describe('work-item validate temporary directory', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0117-10000000_TC-VALIDATE-UNDER-TMPDIR
+  it('WI-0117-10000000_TC-VALIDATE-UNDER-TMPDIR creates the validation temporary directory under TMPDIR and removes it after a passing run', async () => {
+    const root = await createValidateRepository();
+    const tmpdirRun = await runWithTmpdir(['work-item', 'validate', '--work-item', 'WI-0003', '--repository-root', root, '--json']);
+    expect(tmpdirRun.result.code, [...tmpdirRun.result.stdout, ...tmpdirRun.result.stderr].join('\n')).toBe(0);
+    const report = JSON.parse(tmpdirRun.result.stdout.join('\n')) as { valid: boolean };
+    expect(report.valid).toBe(true);
+    await expectCreatedUnderAndRemoved(tmpdirRun);
+  });
+
+  // SDLC-TEST-CASE: WI-0117-10000000_TC-FAILED-VALIDATE-CLEANS-TMPDIR
+  it('WI-0117-10000000_TC-FAILED-VALIDATE-CLEANS-TMPDIR removes the validation temporary directory under TMPDIR after a failing run', async () => {
+    const root = await createValidateRepository();
+    // WI-0004 has a work-item.json that the schema rejects (no objective), so validation fails after the directory exists.
+    const { objective: _objective, ...invalidRecord } = qualifiedRecord(root, 'WI-0004');
+    await mkdir(join(root, '.docs', 'work-items', 'WI-0004', 'steps'), { recursive: true });
+    await writeFile(join(root, '.docs', 'work-items', 'WI-0004', 'work-item.json'), `${JSON.stringify(invalidRecord, null, 2)}\n`);
+    await git(root, ['add', '--', '.docs/work-items/WI-0004/work-item.json']);
+    await git(root, ['commit', '--quiet', '-m', 'invalid fixture']);
+    const tmpdirRun = await runWithTmpdir(['work-item', 'validate', '--work-item', 'WI-0004', '--repository-root', root, '--json']);
+    expect(tmpdirRun.result.code, [...tmpdirRun.result.stdout, ...tmpdirRun.result.stderr].join('\n')).not.toBe(0);
+    const report = JSON.parse(tmpdirRun.result.stdout.join('\n')) as { valid: boolean };
+    expect(report.valid).toBe(false);
+    await expectCreatedUnderAndRemoved(tmpdirRun);
   });
 });
