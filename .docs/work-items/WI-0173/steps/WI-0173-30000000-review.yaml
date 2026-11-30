@@ -4,7 +4,7 @@ taskUid: WI-0173-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0173-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review holding the work items a blocking inbox question blocks
 objective: Independently review the WI-0173 implementation against its requirements, non-goals, test strategy, and the WI-0123 design it reads, before merge.
 references:
@@ -54,7 +54,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -106,4 +106,124 @@ task:
         ref: .docs/work-items/WI-0173/steps/WI-0173-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 763f323c (WI-0173-inbox-blocker-dispatch, one implementation commit on merge base df5c7d08, the start commit; master is 9 commits ahead). classifyRepository of .claude/scripts/sdlc-dispatch-preview.mjs now reads .docs/human-questions/HQ-####.json from the primary branch's committed tree through CommittedObjects, as .docs/human-questions-design.md (WI-0123, complete) places and defines entries: open is `state: open`, blocking is a non-empty `blocks`, and the blocked work items are `blocks`. holdForOpenQuestions runs after every existing hold and before the waiting sets, and lists each item in a START_ORDER stage that an open blocking question names as `blocked` with the reason `waiting for the answer to HQ-####: <title>`, the reason rule 1 of the design gives, so the start list, which takes only START_ORDER stages, has no entry for it. Answered, resolved and withdrawn questions and questions with empty `blocks` hold nothing; items no such question names, including the item a question came from, are untouched. The three executable cases are marked once each, pass in the reviewer's full suite run, failed without the change as recorded, and killed five reviewer mutants. The diff touches only the implementation task's owned paths and two WI-0173 step records; the test file gains 131 lines and loses none. No high finding. One lesser finding (the design's precedence of an open blocking question over `needs-user`, which the work item's scope and strategy excluded) is queued as a request draft; three lesser findings are not pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: "#criterion/CRIT-001"
+      status: satisfied
+      summary: "Read in the diff and against .docs/human-questions-design.md. openBlockingQuestions lists the names under `.docs/human-questions` on the primary branch (fallbackPrimary) with the existing listNames, keeps the files matching /^(HQ-[0-9]{4,})\\.json$/u (the design's `<question id>.json`, `HQ-` and at least four digits), sorts them numerically, prefetches them in one batch and reads each with readJson from the committed tree only, as the design's \"Every command and the dispatch classification read entries from the primary branch's committed tree\" requires. An entry is kept when it is a JSON object, `state === 'open'`, and `blocks` is an array holding at least one work-item id; these are exactly the design's \"open\" (States table), \"blocking when its `blocks` array is not empty\", and \"`blocks`: the work-item ids the question holds\". No field, path or state value of WI-0173's own is introduced. holdForOpenQuestions changes `stage` to `blocked` and `reason` to one `waiting for the answer to <id>: <title>` clause per holding question for every item whose stage is in START_ORDER (all ten start-order stages, not only `implement` and `plan`; mutant M5, which restricts it to `implement`, is killed). It runs after holdIntegrationsWhilePrimaryFails and before waitingSets and the start list; the start list filters candidates by START_ORDER, so a held item has no start entry. The design's release on an answered question whatever its action is rule 2, which the design itself assigns to proposed item 5, not to WI-0173 (design lines 378-383), so releasing on `answered` meets WI-0173_REQ_001_AC_002. Tests: TC-BLOCKING-HOLDS pins A (WI-0002, `implement`) and B (request-only WI-0001, `plan`) as `blocked`, with reasons containing HQ-0001 and HQ-0002, and no start entry; TC-ANSWERED-RELEASES pins that answering HQ-0001 (state `answered`, action `continue`) restores A's stage, reason and start entry exactly, while B stays held. The precedence over `needs-user` that rule 1 and proposed item 4 of the design also state is not implemented; WI-0173's scope, WI-0173_REQ_001_AC_001, this criterion (\"whatever start-order stage\") and the strategy's non-goals all limit the hold to start-order stages, and no agent is started for a `needs-user`, `in-progress` or `blocked` item either way (FIND-001)."
+      evidenceRefs:
+      - WI-0173-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs:
+      - "#finding/WI-0173-30000000_FIND-001"
+      - "#finding/WI-0173-30000000_FIND-002"
+    - criterionRef: "#criterion/CRIT-002"
+      status: satisfied
+      summary: "A question is skipped unless `state` is `open`, so answered, resolved and withdrawn questions hold nothing; a question with empty `blocks` yields no blocked id and is skipped; an item is held only when a kept question's `blocks` includes its id. TC-NON-BLOCKING-RELEASES changes only HQ-0001's `blocks` from [WI-0002] to [] (still `state: open`, asserted from the committed entry) and pins A's stage, reason and start entry equal to those without the inbox. TC-BLOCKING-HOLDS asks HQ-0001 from C (origin.workItemId WI-0011, an `implement` item), which the design allows, and asserts that every work item other than A and B, C included, has the stage and reason of the run without the inbox and that the start list without A and B is deep-equal to the one without the inbox; C is still started. Mutants M1 (ignore `state`: killed by TC-ANSWERED-RELEASES) and M2 (every item held by any open blocking question: killed by TC-BLOCKING-HOLDS and TC-ANSWERED-RELEASES) show these tests fail when the distinction breaks."
+      evidenceRefs:
+      - WI-0173-20000000#result/implementation
+      - EVID-001
+      - EVID-003
+      findingRefs: []
+    - criterionRef: "#criterion/CRIT-003"
+      status: satisfied
+      summary: "Scope: `git diff --name-only master...HEAD` lists .claude/scripts/sdlc-dispatch-preview.mjs, tests/claude-entry-dispatch.test.ts (both in the implementation task's ownedPaths) and the WI-0173 test-strategy and implementation step records; no forbiddenFileWrites path (.docs/human-questions-design.md, .docs/human-questions/, .claude/agents/sdlc-claude-entry.md, schemas/, scripts/git_hooks.mjs, .claude/hooks/, .claude/sdlc-orchestrator.json) changes; sdlc-orchestrator-lib.mjs is owned and unchanged. `git diff --numstat` gives tests/claude-entry-dispatch.test.ts 131 added, 0 removed, so no existing test or assertion changed; the script loses one line, the first prefetch call, rewritten to add the inbox directory names. No stage (the existing `blocked` is reused), report field, wait, or DISPATCH_PREVIEW_SCHEMA change. Trace: `work-item trace --work-item WI-0173` exit 0, 8 rows, 0 gaps, 0 unresolved references; each of the three executable cases has exactly one testImplementations entry (path and selector equal to the test title) and exactly one marker directly above the `it(` whose title starts with its id (tests/claude-entry-dispatch.test.ts lines 5136, 5157, 5177); no test case was added during implementation. The operational TC-SCOPE-AND-GATES has verification entry EXEC-002, reproduced by the reviewer. Gates, each through `STATE gate-run`: yarn typecheck 0, yarn build 0, `yarn test --reporter=json` 0 (934 tests, 933 passed, 0 failed, 1 skipped: the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA); `work-item validate --work-item WI-0173 --json` 0, valid; `STATE validate --work-item WI-0173` 0. Tests classify a mkdtemp repository under the system temporary directory with a pinned orchestrator config (`.git/sdlc-orchestrator/config.json` of the fixture) and an explicit `config` option, and read no live .docs data, HOME configuration or network."
+      evidenceRefs:
+      - WI-0173-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-004
+      findingRefs:
+      - "#finding/WI-0173-30000000_FIND-003"
+      - "#finding/WI-0173-30000000_FIND-004"
+    findings:
+    - id: WI-0173-30000000_FIND-001
+      severity: advisory
+      status: waived
+      message: "Priority lesser; pursued as a request draft. Rule 1 of \"Dispatching\" in .docs/human-questions-design.md and its proposed item 4, which the design says WI-0173 would be, put an open blocking question ahead of `needs-user`: a flagged or round-limited item whose question was asked is `blocked` on it. holdForOpenQuestions skips every item outside START_ORDER, so a `needs-user` item named in `blocks` stays `needs-user` and its reason does not name the question (the implementer recorded this as limitation 1). Not high: WI-0173's scope (\"whatever start-order stage it would otherwise have\"), WI-0173_REQ_001_AC_001, CRIT-001 and the strategy's non-goals (\"Do not test precedence between a blocking question and a needs-user flag\"), accepted in strategy-review round 1, limit the work item to start-order stages, and no agent is started for a `needs-user` item either way. Value of following up: once agents and the dispatcher ask through the inbox, the dispatcher would ask again about an item that already has an open question. Queued as /home/michael/src/github/sdlc/.claude/.scratch/sdlc-work-item-new/requires-approval/WI-0173-sdlc-reviewer-question-hold-ahead-of-needs-user.md (priority low)."
+      requestedChange: "None in WI-0173; a separate work item, if the user approves the draft."
+      criterionRefs:
+      - "#criterion/CRIT-001"
+      affectedRefs:
+      - .claude/scripts/sdlc-dispatch-preview.mjs
+      - .docs/human-questions-design.md
+      evidenceRefs:
+      - EVID-001
+    - id: WI-0173-30000000_FIND-002
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. Strategy-review advisory SR-1 suggested also holding an item with branch commits (for example `rework`) in TC-BLOCKING-HOLDS; the tests cover only `implement` and `plan`, as WI-0173_REQ_001_AC_001 names. The code holds every START_ORDER stage through one generic check, and reviewer mutant M5 (hold only `implement`) is killed because B is `plan`. A mutant that held only `implement` and `plan` would survive, but the implementation does not special-case stages, so the residual risk is a future regression only; an extra assertion is not worth a separate work item."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-001"
+      affectedRefs:
+      - tests/claude-entry-dispatch.test.ts
+      evidenceRefs:
+      - EVID-003
+    - id: WI-0173-30000000_FIND-003
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. src/cli/commands/work-item/dispatch.command.ts (`sdlc work-item dispatch`, the CLI classification planned to replace the preview script) does not read the inbox, so it now differs from the preview script for repositories with open blocking questions. The dispatcher definition names the preview script as its only classification, the command is outside WI-0173's owned paths, and porting every preview rule is the replacing work item's job; the full suite, which includes the existing dispatch tests, passes."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-003"
+      affectedRefs:
+      - src/cli/commands/work-item/dispatch.command.ts
+      evidenceRefs:
+      - EVID-002
+    - id: WI-0173-30000000_FIND-004
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. The full suite run skips one marked test, WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA in tests/live-work-items-guard.test.ts, which runs only under `it.runIf(process.env.SDLC_TEST_WITHOUT_LIVE_DATA === '1')`. The file is unchanged on this branch and the opt-in skip predates this work item, as earlier reviews (WI-0158, WI-0166) recorded."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-003"
+      affectedRefs:
+      - tests/live-work-items-guard.test.ts
+      evidenceRefs:
+      - EVID-002
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0173-20000000#result/implementation
+      claim: "The reviewer read `git diff master...HEAD` at 763f323c (the preview script, the test file, the two step records), the work item, all three task records, strategy-review round 1, the whole of .docs/human-questions-design.md, the classify function around the new hold (other holds, waitingSets, start list), and the fixture, dispatchWithCaps and commitOnPrimary helpers of tests/claude-entry-dispatch.test.ts."
+      tier: inspection
+      source: repository
+    - id: EVID-002
+      kind: command
+      ref: .claude/.scratch/WI-0173/reviewer-suite-run-1.json
+      claim: "Every `STATE gates --work-item WI-0173` command at 763f323c, each through `STATE gate-run`: yarn typecheck exit 0 (.claude/.scratch/WI-0173/reviewer-typecheck.txt); yarn build exit 0 (reviewer-build.txt); `yarn test --reporter=json` exit 0, success true, 934 tests, 933 passed, 0 failed, 1 skipped (WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, opt-in); the three WI-0173 tests passed (reviewer-suite-run-1.json, reviewer-suite-run-1.txt)."
+      tier: cli-audit
+      source: host
+    - id: EVID-003
+      kind: test
+      ref: .claude/.scratch/WI-0173/reviewer-mutations.txt
+      claim: "Mutation spot-check on a scratch copy of the tree at 763f323c (git archive, deleted afterwards; worktree unchanged), running the three WI-0173 tests per mutant (.claude/.scratch/WI-0173/reviewer-mutate.sh, reviewer-mutant-*.txt). Unchanged copy: 3 passed. Killed: M1 ignore `state` (1 failed, TC-ANSWERED-RELEASES); M2 every item held by any open blocking question (2 failed); M3 reason without the question id (2 failed); M4 no hold (3 failed); M5 hold only `implement` (2 failed). The implementer's fail-before run (.claude/.scratch/WI-0173/implementer-fail-before.txt) shows all three failing on the unchanged classifier."
+      tier: unit
+      source: host
+    - id: EVID-004
+      kind: command
+      ref: .claude/.scratch/WI-0173/reviewer-validate.json
+      claim: "`work-item trace --work-item WI-0173` exit 0, 8 rows, 0 gaps, 0 unresolved references, markers at tests/claude-entry-dispatch.test.ts:5136, 5157, 5177 (reviewer-trace.txt); `work-item validate --work-item WI-0173 --json` exit 0, valid (reviewer-validate.json); `STATE validate --work-item WI-0173` exit 0 (reviewer-state-validate.txt); `git diff --name-only master...HEAD` and `git diff --numstat master...HEAD` reproduce TC-SCOPE-AND-GATES (131 added, 0 removed in the test file). `sdlc work-item merge-check` is not registered in this build (exit 2, unknown arguments)."
+      tier: cli-audit
+      source: host
+    limitations:
+    - "This build registers `work-item trace`, used for the trace gate, but not `work-item merge-check`; no merge-check result exists."
+    - "The branch is 9 commits behind master (merge base df5c7d08); the review covers 763f323c as it is. The integrator's rebase and gate run decide whether a re-review is needed."
+    - "No test exercises a held item with branch commits (for example `rework`) or an entry that is not a JSON object; the reviewer confirmed both by reading the code (FIND-002)."
+    - "Nothing writes inbox entries yet (WI-0205 and WI-0206 are request-only); the behavior is proven only on fixture entries written as the design defines them, without the future human-question/v1 schema."
+    - "The opt-in suite run without live work-item data (SDLC_TEST_WITHOUT_LIVE_DATA=1) was not run."
+    nonClaims:
+    - "This review does not approve deployment or publication; integration into master is the integrator's step."
+    executionReceipt:
+      executionId: WI-0173-30000000_EXEC-REVIEW-R1
+      status: succeeded
