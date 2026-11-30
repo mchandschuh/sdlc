@@ -160,15 +160,34 @@ one) go through `STATE gate-run` too.
    either a real problem or a merge-check defect.
 
 ### Merge (in the main checkout)
+The gated tip is the context-branch commit that the gates of steps 4 and 5 ran on: note its id
+(`git rev-parse HEAD` in the worktree) and keep it for the rest of the stage. Request filings and the
+implementers' start commits reach the primary branch without the integrator lock, so the primary branch
+may have moved since the gates. Before you merge, list the commits on the primary branch that the gated tip
+does not contain, each with the files it changes: the commits are `git rev-list <gated tip>..<primary>`,
+and a commit's files are `git diff --name-only <commit>^1 <commit>`, taken against its first parent. Do not
+use `git log --name-only` or `git diff-tree`, which print no files for a merge commit: a merge commit is
+never read as changing nothing.
+- When every one of them changes only files under the `.docs/work-items/<other ID>/` directory of a work
+  item other than the one being integrated, merge the gated tip without a new rebase and without running
+  the gates again. These commits are the landed records; when the list is empty, there are none.
+- When any of them changes a file outside another work item's `.docs/work-items/<other ID>/` directory,
+  including a file under `.docs/work-items/<ID>/` of the work item being integrated, do not merge: return
+  to step 1 of the Gate, rebase onto the new primary tip, and run every gate again before you merge.
+
 Run `git merge --no-ff <branch>`, never a fast-forward; use `sdlc work-item merge` instead once this build
 registers it. Read the commit trailer before you merge, and give the message one `-m` per paragraph: the
-subject `Merge branch '<branch>'`, then the trailer. A commit that is on the primary branch is never
-amended or replaced: if its message is wrong, leave it and say so in your report. Confirm
-the merge commit's tree equals the gated branch tip. If this repository is the sdlc repository itself,
-rebuild the main checkout, because the shared Git hooks run its built CLI. Run the full test suite on the
-primary branch, through `STATE gate-run` in the main checkout. If it fails, do not revert without instruction; the merge has already landed: clean up
-(see "Clean up after a merge"), then flag the item (below) with the failures, release the lock, and
-report.
+subject `Merge branch '<branch>'`, then, when there are landed records, a `Landed records:` paragraph that
+names each of those commits by its commit id and lists the paths it changed, then the trailer. A commit
+that is on the primary branch is never amended or replaced: if its message is wrong, leave it and say so in
+your report.
+Confirm that the merge commit's tree equals the gated tip's tree except for the paths of the commits that
+paragraph names: `git diff --name-only <gated tip> <merge commit>` lists no other path, and no path at all
+when it names none. If this repository is the sdlc repository itself, rebuild the main checkout, because
+the shared Git hooks run its built CLI. Run the full test suite on the primary branch, through
+`STATE gate-run` in the main checkout. If it fails, do not revert without instruction; the merge has
+already landed: clean up (see "Clean up after a merge"), then flag the item (below) with the failures,
+release the lock, and report.
 
 ### Clean up
 Clean up (see "Clean up after a merge") the work item's worktree and the context branch, then run
