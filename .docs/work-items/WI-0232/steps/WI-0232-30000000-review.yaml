@@ -4,7 +4,7 @@ taskUid: WI-0232-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0232-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review request drafts, their approval, and the lock-holding filer
 objective: Independently review the WI-0232 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -65,7 +65,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -165,4 +165,303 @@ task:
         ref: .docs/work-items/WI-0232/steps/WI-0232-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: |-
+      Round 1 review of branch WI-0232-request-drafts at tip 9ead3ffe (base e7e9f18). Decision: accepted, with no high finding. The diff (19 paths, all inside the implementation task's ownedPaths or .docs/work-items/WI-0232/) does what the requirements describe:
+      - A shared draft reader is added to the orchestrator library.
+      - The guard allows a Write of a new draft into requires-approval/ of a main checkout for every role, blocks `sdlc work-item new` for every role, and allows `request approve|reject` for the dispatcher only.
+      - The state script gains `request approve` and `request reject`.
+      - The classification reports `counts["requires-approval"]` and `requests`, and holds both integrator stages while sdlc-request-filer holds the main-checkout lock. The watcher signs `requests`.
+      - A new filer script is added.
+      - Eight agent definitions write requests as drafts, the dispatcher's approval loop is defined, and the integrator reports a held lock as waiting.
+      Gates, all run through STATE gate-run: yarn typecheck 0, yarn build 0, full suite 0 (45 files, 861 tests, 860 passed, 1 pre-existing conditional skip, all 16 WI-0232 tests and the re-pinned WI-0141 and WI-0091 tests passed). work-item trace reports 68 rows, 0 gaps and 0 unresolved references. STATE validate, work-item validate and task validate pass. merge-check is not registered.
+      Seven mutations, each made on a copy outside the worktree, each fail their test. The implementer's fail-without-change log shows all 16 WI-0232 tests failing against the start commit.
+      Five lesser findings: three filed as WI-0234, WI-0235 and WI-0236, and two not pursued. Master has since changed .claude/hooks/sdlc-agent-guard.mjs and tests/agent-definitions.test.ts (WI-0114), so a re-review follows the integrator's rebase.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: |-
+          Met in the code. The library defines:
+          - REQUEST_DRAFTS_DIRECTORY `.claude/.scratch/sdlc-work-item-new` with the four states;
+          - the key pattern;
+          - mainCheckout(), the first worktree `git worktree list --porcelain` prints;
+          - listRequestDrafts(), which returns [] for a missing directory;
+          - one parser, parseRequestDraft/readRequestDraft, for a front matter between `---` lines. It requires one-line non-empty `title` and `requestedBy`, a `priority` in urgent|high|medium|low|nit, and `key` equal to the file name.
+          The classification, the state script and the filer all use it. The state commands create accepted/ and rejected/ with mkdirSync recursive. `git diff master...HEAD -- .gitignore` is empty.
+          TC-PREVIEW-REQUESTS, TC-FILER-FILES and TC-FILER-PARSE-FAILURE exercise the header values and each invalid form: no requestedBy, priority huge, wrong key, no header, and a young draft with no title.
+          The parser does not check that the three body sections are present. A draft with a valid header and an empty body is passed to `work-item new`. WI-0232_REQ_001_AC_001 lists header failures only, so this is FIND-004, lesser and not pursued.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0232-30000000_FIND-004"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: |-
+          Met in the code.
+          - checkWrite now takes the tool name. Before every role rule, it allows only `Write` of a file matching /^[A-Za-z0-9][A-Za-z0-9._-]*\.md$/ whose canonical directory is `<root>/.claude/.scratch/sdlc-work-item-new/requires-approval` of a repository that is not a linked worktree. Edit and NotebookEdit keep the role rules.
+          - checkBash blocks `work-item new`, as sdlcAction reports it (indexOf('work-item'), so `sdlc --repository x work-item new` is caught too), for every role, after the universal rules.
+          - toolCalls reports `{ tool: 'state' }` for a word ending in sdlc-orchestrator-state.mjs. `request approve|reject` is blocked for every role but the dispatcher, and other state calls are skipped as before, when they were not reported at all.
+          TC-GUARD-DRAFT-WRITES and TC-GUARD-REQUEST-COMMANDS decide every role in ROLES. Mutations M-guard-worktree and M-guard-dispatcher-only each fail their test. The guard allows a Write that overwrites an existing draft in requires-approval/ (FIND-005, lesser).
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0232-30000000_FIND-005"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: |-
+          Met. The eight definitions with the Write tool (claude-entry, planner, strategy reviewer, implementer, reviewer, scope-request reviewer, integrator, steward) carry the same draft rule:
+          - resolve SDLC_REPO, check `sdlc work-item list`, print the path;
+          - Write `"$SDLC_REPO/.claude/.scratch/sdlc-work-item-new/requires-approval/<key>.md"` with title, priority, requestedBy and key, and the three sections citing where the problem was observed.
+          The reviewer queues a worthwhile lesser finding in requires-approval/ of the reviewed repository's main checkout, with no $SDLC_REPO. No definition names `sdlc work-item new`. The dispatcher has no "request text" wording. The integrator's opening names the request filer. sdlc-advisor.md is unchanged and still reports the complete request text.
+          TC-DEFINITIONS-WRITE-DRAFTS checks all of this, and the WI-0141 re-pins keep their markers. Those re-pinned tests keep their WI-0141 titles, which now describe the replaced behavior (FIND-003, lesser).
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0232-30000000_FIND-003"
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: |-
+          Met. `request` is handled before the option parser:
+          - requestArguments takes the action and the positional key;
+          - the key is tested against REQUEST_DRAFT_KEY;
+          - reject requires `--reason`;
+          - the source must be a regular file in requires-approval/ of the main checkout, and the target must not exist.
+          Then the target directory is created, the draft moved with one renameSync, rejected/<key>.reason written, and request-approved or request-rejected logged with the key (and reason). Every refusal throws before any write, which gives exit 1 with a stderr message. TC-REQUEST-APPROVE-REJECT and TC-REQUEST-COMMAND-ERRORS cover both commands. The latter ends by approving the same draft, so it fails without the change (EVID-004).
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-004
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-005"
+        status: satisfied
+        summary: |-
+          Met. pendingRequests(root) reads requires-approval/ of the main checkout once per classification. It gives key order, key/title/priority/requestedBy (null when unreadable) and the absolute path. counts["requires-approval"] is always set, and `requests` is added to the report. The header comment names the working-tree exception, and the schema id is kept.
+          actionableSignature adds the request keys. TC-PREVIEW-REQUESTS checks the result from the main checkout and from a linked worktree, and with no directory. TC-WATCH-SIGNATURE-REQUESTS checks the signature. Both fail against the start commit (EVID-004). Other report consumers were checked: sdlc-status.mjs does not read counts, and no schema pins the preview report.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-004
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-006"
+        status: satisfied
+        summary: |-
+          Met. In the dispatcher definition:
+          - Start step 2 starts a second Monitor on `node SCRIPTS/sdlc-request-filer.mjs` and reports its filed and failed lines.
+          - Report gives counts.requires-approval after each cycle.
+          - "Ask the user" asks with AskUserQuestion about each draft in `requests` (key, title, priority, requestedBy) and shows the file at `path` on request. It runs `request approve <key>` or `request reject <key> --reason <the user's reason>` only to carry out the user's answer.
+          - The relay rules in Dispatch cycle 3c and Report are removed.
+          AskUserQuestion and Monitor are in its tools list. TC-DISPATCHER-APPROVAL-LOOP checks each statement in its section.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-004
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-007"
+        status: satisfied
+        summary: |-
+          Met in the code, sdlc-request-filer.mjs. A pass reads only accepted/. Unparsable drafts older than SETTLE_MS (60 s) are moved to failed/ with a .reason. With no valid draft the pass ends without a lock.
+          - If the integrator or main-checkout lock is held, the pass prints `waiting for lock`. Otherwise it acquires the main-checkout lock as sdlc-request-filer, then re-checks the integrator lock. The integrator takes its lock before checking the main-checkout lock, so the two cannot both proceed.
+          - It requires master checked out with an empty `git status --porcelain --untracked-files=no`.
+          - For each draft in key order it runs bin/cli.js `work-item new --title --request <body file> --priority --json` in the main checkout, then rewrites C with commit-tree: same tree, parent and author, with the message `<subject>\n\nRequest-Draft: <key>\n\n<trailer>`. update-ref compares against C, `merge-base --is-ancestor` confirms the new commit is on master, and the draft is deleted.
+          - It prints one line per outcome, and the lock is released in a finally.
+          TC-FILER-FILES, TC-FILER-WAITS-FOR-LOCKS, TC-FILER-CHECKOUT-PRECONDITIONS and TC-FILER-ROLLBACK (which records the lock owner sdlc-request-filer through the seam) pass. Mutations removing the trailer or the integrator-lock check each fail their test. The crash window between `work-item new` and the rewrite is named in the script header and the implementation limitations, as the plan required; FIND-002 files the CLI option that would close it.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0232-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-008"
+        status: satisfied
+        summary: |-
+          Met as the acceptance criteria state.
+          - filedCommit greps master with --fixed-strings and then compares whole lines, so a prefix key does not match. M-filer-prefix fails TC-FILER-IDEMPOTENT.
+          - Parse failures are moved only after the settle period. M-filer-no-mtime fails TC-FILER-PARSE-FAILURE.
+          - undoFiling moves master back to `before` with a compare-and-swap when the tip is one of the filing's commits, or a lone request commit on `before`, and removes the request from the index and working tree. M-filer-no-remove fails TC-FILER-ROLLBACK.
+          One path drops a foreign commit. If a commit X reaches master between the filer's rev-parse and `work-item new`, the request commit's parent is X, and the `parent !== before` check throws. undoFiling then moves master from C back to `before`, dropping X.
+          No sdlc agent that follows its protocol can land X in that window:
+          - The integrator holds the integrator lock, which the filer re-checks after taking the main-checkout lock.
+          - `work-item start` runs under the main-checkout lock.
+          - The guard now blocks `work-item new` for every agent.
+          - The steward only waits for a free lock before committing; it does not hold it. But it commits its definition edits in the main checkout after editing and running the suite. While those edits are uncommitted, the filer's clean-checkout check refuses the pass, so by the time the filer sees a clean checkout, the steward's commit is already in `before`.
+          Only the user, or a process that edits and commits within milliseconds after that check, can reach the path. FIND-001 is lesser and filed.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0232-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-009"
+        status: satisfied
+        summary: |-
+          Met.
+          - The classification skips integrator candidates while `locks.mainCheckout?.owner === 'sdlc-request-filer'`. Other owners keep the old behavior, and a lock held over 15 minutes remains a needs-user attention entry, which bounds repeated waiting integrator runs.
+          - TC-HOLD-INTEGRATIONS-FOR-FILER covers both stages, another owner, and a free lock.
+          - The integrator's main-checkout precondition still waits 20 s up to 10 times. A lock still held after that is not a failed precondition: the integrator releases the integrator lock, reports waiting, and flags nothing. Its other preconditions are unchanged.
+          - Dispatch cycle step 4 does not count that report as a failed precondition.
+          TC-INTEGRATOR-LOCK-WAIT and TC-DISPATCHER-APPROVAL-LOOP check this.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-004
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-010"
+        status: satisfied
+        summary: |-
+          Met. The full suite passes through STATE gate-run: 45 files, 861 tests, 860 passed, 1 skipped, the pre-existing conditional WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA.
+          The changed existing expectations are only the planned re-pins:
+          - WI-0141: TC-FILING-ROLES-COMMANDS, TC-TARGET-REPOSITORY-FILING, TC-DISPATCHER-RELAYS-REQUESTS, TC-NO-BARE-SDLC-FILING and TC-GUARD-NOT-WIDENED, plus the FILING_ROLES and READ_ONLY_ROLES sets;
+          - WI-0091: the context-branches/base whole report, which gains "requires-approval": 0 and "requests": [].
+          Each keeps its marker and title. The diff removes no marker.
+          The guard's other decisions are unchanged: the state-call branch only `continue`s, and state calls were not reported before. The state script's other commands are unchanged apart from `request` in the unknown-command list.
+        evidenceRefs:
+          - EVID-002
+          - EVID-005
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-011"
+        status: satisfied
+        summary: |-
+          Met.
+          - Every changed path is in the implementation ownedPaths or .docs/work-items/WI-0232/. No path from any forbiddenFileWrites list is touched: no src/, schemas/, tests/fixtures/cli-help/, tests/support/cli-command-fixture.ts, .gitignore, scripts/install.mjs, scripts/repository-entry.mjs, scripts/launch.mjs, .claude/agents/sdlc-request-acceptor.md or .env.
+          - Each of the 16 executable cases has one testImplementations entry and one marker directly above an `it(` whose title holds the id, at the recorded path. No other WI-0232 marker exists, and no marker is orphaned or duplicated. No test case was added during implementation.
+          - The operational TC-EXISTING-TESTS-AND-GATES has verification entry EXEC-002, which this review reproduced.
+          - The filer's commit-message method is recorded with its crash window.
+          - `git merge-tree --write-tree HEAD master` is clean.
+        evidenceRefs:
+          - EVID-002
+          - EVID-005
+          - EVID-006
+        findingRefs: []
+    findings:
+      - id: WI-0232-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; filed as WI-0234 (priority low). In fileDraft, a request commit whose parent is not `before` makes the filing throw. undoFiling sees the tip equal to the request commit, treats it as its own, and runs update-ref master `before` <C>, which also drops any commit X that reached master between the filer's rev-parse and `work-item new`. Only the user, or a process that edits and commits within milliseconds after the filer's clean-checkout check, can land X in that window: see CRIT-008 for why the integrator, `work-item start` and the steward cannot. This is not high: WI-0232_REQ_008_AC_003 is met, and no protocol-following agent can reach the path."
+        requestedChange: None in this work item; WI-0234 has the undo remove only the filer's own request commit.
+        criterionRefs:
+          - "#criterion/CRIT-008"
+        affectedRefs:
+          - .claude/scripts/sdlc-request-filer.mjs
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0232-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: Priority lesser; filed as WI-0235 (priority low). `sdlc work-item new` cannot add lines to its commit message, so the filer rewrites the request commit afterwards. A crash between the two ref updates leaves the request on master without its Request-Draft line, and the next pass files the draft again. The implementation names this window in the script header and in its limitations, which the plan allowed. Changing the CLI was a non-goal of WI-0232.
+        requestedChange: None in this work item; WI-0235 adds a commit-message option to work-item new and drops the rewrite.
+        criterionRefs:
+          - "#criterion/CRIT-007"
+        affectedRefs:
+          - .claude/scripts/sdlc-request-filer.mjs
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0232-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The re-pinned WI-0141 tests keep titles that now describe the replaced behavior. Examples: TC-DISPATCHER-RELAYS-REQUESTS \"has the dispatcher give the user every sdlc request text in full\", TC-GUARD-NOT-WIDENED \"still blocks filing for the read-only roles and allows the filing commands for the others\", and TC-FILING-ROLES-COMMANDS \"...file sdlc tooling problems in the sdlc repository with the cd form\". The titles are WI-0141's recorded selectors, and the plan required each re-pin to keep its marker and title. Retitling would break WI-0141's trace."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - tests/agent-definitions.test.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0232-30000000_FIND-004
+        severity: informational
+        status: waived
+        message: Priority lesser; not pursued. parseRequestDraft checks the header only. A draft with a valid header but no "Observed need", "Required behavior" or "Scope limits" section, or with an empty body, is passed to `work-item new`, which files it. The filer passes `--request` as a path to a temporary file, and requestContent in src/core/work-item-new.ts reads that file without rejecting empty content, so an empty body is filed with an empty request (established by reading the code, not run). WI-0232_REQ_001_AC_001 lists only header failures. Every draft also passes the user's approval, which is where an incomplete body is seen.
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/scripts/sdlc-orchestrator-lib.mjs
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0232-30000000_FIND-005
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The guard cannot tell a new draft from an existing one: a Write to an existing requires-approval/<key>.md is allowed and overwrites it, while an Edit is blocked. Keys are `<ID>-<role>-<slug>` and the definitions forbid editing drafts. The guard is a declared best-effort backstop, and the user sees the text before approving. Key reuse is already a recorded limitation of the implementation."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - .claude/hooks/sdlc-agent-guard.mjs
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0232-20000000#result/implementation
+        tier: inspection
+        source: agent
+        claim: "The reviewer read work-item.json, the three task records, the strategy and the full `git diff master...HEAD` at 9ead3ffe: the library, guard, state, preview, watcher and filer code, the eight definitions and the three test files. It also checked the consumers of the report (sdlc-status.mjs, src/core/work-item-dispatch.ts) and the lock helpers (acquireLock, lockOwner, releaseLock)."
+      - id: EVID-002
+        kind: test
+        ref: tests/orchestrator-request-drafts.test.ts
+        tier: integration
+        source: host
+        claim: |-
+          Run through `STATE gate-run --work-item WI-0232 --agent sdlc-reviewer`:
+          - yarn typecheck: exit 0 (.claude/.scratch/WI-0232/reviewer-gate-typecheck.log);
+          - yarn build: exit 0 (.claude/.scratch/WI-0232/reviewer-gate-build.log);
+          - `yarn test --reporter=json`: exit 0, 45 files, 861 tests, 860 passed, 0 failed, 1 skipped (pre-existing WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA) (.claude/.scratch/WI-0232/reviewer-test-results.json, reviewer-gate-test.log).
+          All 16 WI-0232 tests, the WI-0141 re-pins and WI-0091-10000000_TC-REPORT-CONTEXT-BRANCHES passed.
+      - id: EVID-003
+        kind: test
+        ref: .claude/scripts/sdlc-request-filer.mjs
+        tier: integration
+        source: agent
+        claim: |-
+          Seven mutations, each run on a `git archive HEAD` copy in the session scratchpad outside the worktree with .claude/.scratch/WI-0232/reviewer-mutate.sh, each fail exactly their test (.claude/.scratch/WI-0232/reviewer-mutation-*.log):
+          - filer-prefix (startsWith instead of a whole-line compare) fails TC-FILER-IDEMPOTENT;
+          - filer-no-remove fails TC-FILER-ROLLBACK;
+          - filer-no-trailer fails TC-FILER-FILES;
+          - filer-no-mtime fails TC-FILER-PARSE-FAILURE;
+          - filer-lock-check (integrator lock ignored) fails TC-FILER-WAITS-FOR-LOCKS;
+          - guard-worktree (linked worktrees allowed) fails TC-GUARD-DRAFT-WRITES;
+          - guard-dispatcher-only (approve and reject allowed for all) fails TC-GUARD-REQUEST-COMMANDS.
+      - id: EVID-004
+        kind: test
+        ref: WI-0232-20000000#result/verification
+        tier: integration
+        source: agent
+        claim: "The implementer's fail-without-change logs were read. In .claude/.scratch/WI-0232/implementer-fail-without-change.log, the branch's three test files run against the start commit's production code: 3 files failed, 23 tests failed and 141 passed. The failures are 15 WI-0232 tests, 7 WI-0141 re-pins and WI-0091 TC-REPORT-CONTEXT-BRANCHES. In .claude/.scratch/WI-0232/implementer-fail-without-change-command-errors.log, TC-REQUEST-COMMAND-ERRORS also fails. This covers the classification, watcher, state-command and definition tests, which the reviewer's mutations did not touch."
+      - id: EVID-005
+        kind: command
+        ref: .docs/work-items/WI-0232/steps/WI-0232-20000000-implementation.yaml
+        tier: cli-audit
+        source: host
+        claim: |-
+          - `work-item trace --work-item WI-0232`: exit 0, 68 rows, 0 gaps, 0 unresolved references (.claude/.scratch/WI-0232/reviewer-trace.txt). `git grep` finds exactly one marker per WI-0232 case, directly above its test, 5 + 3 + 8, and the diff removes no marker.
+          - `STATE validate --work-item WI-0232`: exit 0, valid (.claude/.scratch/WI-0232/reviewer-validate.json). `work-item validate --json`: valid, 0 findings, 0 pending (reviewer-cli-validate.json). `task validate`: exit 0 for all three tasks.
+          - `git diff --name-only master...HEAD`: 19 paths, all owned (.claude/.scratch/WI-0232/reviewer-diff-names.txt). `git diff master...HEAD -- .gitignore` is empty.
+          - `work-item merge-check`: exits 2 with 'Unknown arguments', so it is not registered in this build (.claude/.scratch/WI-0232/reviewer-merge-check.txt).
+      - id: EVID-006
+        kind: command
+        ref: .claude/hooks/sdlc-agent-guard.mjs
+        tier: inspection
+        source: host
+        claim: "`git merge-tree --write-tree HEAD master` exits 0 with no conflict (.claude/.scratch/WI-0232/reviewer-merge-tree.txt). Master moved from e7e9f18 to e8b5af6 after the branch was cut. In between, WI-0114 changed .claude/hooks/sdlc-agent-guard.mjs (rebase branch detection in repository()) and tests/agent-definitions.test.ts, and WI-0233 changed planning records only."
+    limitations:
+      - Reviewed tip 9ead3ffe on base e7e9f18. Master has since changed .claude/hooks/sdlc-agent-guard.mjs and tests/agent-definitions.test.ts (WI-0114). The merge-tree is clean, but the integrator's rebase makes a re-review necessary.
+      - "Two active work items will meet this change, and the plan names both: WI-0150 makes --authored-by and --from-repository required on `sdlc work-item new`, which the filer calls without them; WI-0110 adds a guard role, stability-improver, whose plan runs `sdlc work-item new`, which this work item blocks for every role. Whichever of each pair lands second must reconcile them."
+      - The tests prove single filing passes, guard decisions for hook inputs, and definition text. They do not prove the long-running Monitor loop, a live dispatcher or AskUserQuestion exchange, or that Claude Code's permission layer lets a background agent write into another repository's main checkout.
+      - The guard decides tool calls only. A shell redirection or a script can still write into accepted/.
+      - "`work-item merge-check` is not registered in this build, so there is no merge-check result."
+    nonClaims:
+      - This review is not an approval to deploy or publish; integration into master is the integrator's step.
+    executionReceipt:
+      executionId: WI-0232-30000000_EXEC-REVIEW-R1
+      status: succeeded
