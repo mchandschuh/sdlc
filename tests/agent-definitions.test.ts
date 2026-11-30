@@ -913,6 +913,42 @@ describe('sdlc agent definitions', () => {
     expect(implementation, 'step 5: owns the re-pinned files').toMatch(/\bthe implementation task owns every existing test file it re-pins\b/u);
     expect(implementation, 'step 5: no marker for a re-pinned test').toMatch(/\bits steps require no marker for a re-pinned test\b/u);
   });
+
+  // SDLC-TEST-CASE: WI-0130-10000000_TC-COMMITTED-RECORD-STOPS
+  it('WI-0130-10000000_TC-COMMITTED-RECORD-STOPS stops the strategy reviewer for an existing record only when it is committed', async () => {
+    const preconditions = definitionSection(await agentBody('sdlc-strategy-reviewer.md'), 'Preconditions (stop and report if one fails)');
+    expect(preconditions, 'Preconditions section').not.toBe('');
+    expect(preconditions, 'the old precondition').not.toContain('does not exist yet');
+    // The stop condition is the one bullet about a committed record of the round, not the rule for an uncommitted one.
+    const stops = sectionBullets(preconditions).filter((bullet) => /\bcommitted record of round <n>/u.test(bullet) && !/\bnot committed\b/u.test(bullet));
+    expect(stops, 'one precondition naming a committed record of round <n>').toHaveLength(1);
+    expect(stops[0], 'reads the committed tree of the planning branch').toContain('`git ls-tree --name-only <ID>-planning -- .docs/work-items/<ID>/strategy-review/round-<n>.json`');
+    expect(stops[0], 'a committed record on the planning branch ends the round').toMatch(/A committed record of round <n> on the planning branch means the round is done/u);
+    expect(stops[0], 'only a committed record stops the reviewer').toMatch(/it is the only existing record that stops you\./u);
+  });
+
+  // SDLC-TEST-CASE: WI-0130-10000000_TC-UNCOMMITTED-RECORD-REPLACED
+  it('WI-0130-10000000_TC-UNCOMMITTED-RECORD-REPLACED has the strategy reviewer replace and commit an uncommitted record without using it', async () => {
+    const preconditions = definitionSection(await agentBody('sdlc-strategy-reviewer.md'), 'Preconditions (stop and report if one fails)');
+    const rules = sectionBullets(preconditions).filter((bullet) => /`round-<n>\.json` in the planning worktree that is not committed/u.test(bullet));
+    expect(rules, 'one rule for an uncommitted round-<n>.json').toHaveLength(1);
+    const rule = rules[0];
+    expect(rule, 'not a failed precondition').toMatch(/\bis not a failed precondition\b/u);
+    expect(rule, 'the user is not asked').toMatch(/\byou do not ask the user about it\b/u);
+    expect(rule, 'its own review').toMatch(/\bDo your own review\b/u);
+    expect(rule, 'replaces the file with its own record and commits it').toMatch(/\breplace that file with your own record and commit it\b/u);
+    expect(rule, 'never its record or evidence').toMatch(/\bNever use the uncommitted file as your record or as evidence\b/u);
+  });
+
+  // SDLC-TEST-CASE: WI-0130-10000000_TC-BLOCKED-COMMIT-REPORT
+  it('WI-0130-10000000_TC-BLOCKED-COMMIT-REPORT has a strategy reviewer whose commit is blocked report the uncommitted record and why', async () => {
+    const report = definitionSection(await agentBody('sdlc-strategy-reviewer.md'), 'Report');
+    expect(report, 'Report section').not.toBe('');
+    const sentences = report.split(/(?<=\.)\s+(?=[A-Z])/u).filter((sentence) => /\bcommit is blocked\b/u.test(sentence));
+    expect(sentences, 'one sentence about a blocked commit').toHaveLength(1);
+    expect(sentences[0], 'the record is in the worktree and not committed').toMatch(/\byour record is in the worktree and not committed\b/u);
+    expect(sentences[0], 'and why').toMatch(/\bwhy the commit was blocked\b/u);
+  });
 });
 
 /** The sentences of a one-line step: split after a period that a capital letter or backtick follows. */
@@ -1294,6 +1330,24 @@ describe('sdlc agent guard', () => {
     expect((await bash('git worktree add -b WI-0004-planning ../planning-4', main)).status, 'planning worktree add').toBe(0);
     expect((await bash('git commit -m plan', planning)).status, 'commit in planning worktree').toBe(0);
     expect((await bash('git commit -m plan', main)).status, 'commit in main checkout').toBe(2);
+  });
+
+  // SDLC-TEST-CASE: WI-0130-10000000_TC-GUARD-ALLOWS-REPLACEMENT
+  it('WI-0130-10000000_TC-GUARD-ALLOWS-REPLACEMENT lets the strategy reviewer replace and commit an uncommitted round record, but not unstage it', async () => {
+    const { main } = await fixtureRepository();
+    const planning = join(main, '..', 'planning');
+    await git(main, ['worktree', 'add', '--quiet', '-b', 'WI-0002-planning', planning]);
+    const record = '.docs/work-items/WI-0002/strategy-review/round-1.json';
+    await mkdir(join(planning, '.docs', 'work-items', 'WI-0002', 'strategy-review'), { recursive: true });
+    await writeFile(join(planning, record), '{"workItemId":"WI-0002","round":1}\n');
+    await git(planning, ['add', '--', record]);
+    expect(await git(planning, ['status', '--porcelain', '--', record]), 'staged and not committed').toBe(`A  ${record}`);
+    const write = await runGuard('strategy-reviewer', { tool_name: 'Write', tool_input: { file_path: join(planning, record) }, cwd: planning });
+    expect(write.status, `write: ${write.stderr}`).toBe(0);
+    const bash = (command: string) => runGuard('strategy-reviewer', { tool_name: 'Bash', tool_input: { command }, cwd: planning });
+    expect((await bash(`git add -- ${record}`)).status, 'git add').toBe(0);
+    expect((await bash('git commit -m "WI-0002: docs(planning): strategy review round 1 (accept)"')).status, 'git commit').toBe(0);
+    expect((await bash(`git restore --staged -- ${record}`)).status, 'git restore --staged').toBe(2);
   });
 
   it('lets every worktree agent write its own work item\'s scratch directory and nothing next to it', async () => {

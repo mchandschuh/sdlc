@@ -63,7 +63,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -123,4 +123,54 @@ task:
       - "Edit .claude/agents/sdlc-strategy-reviewer.md: replace the precondition that round-<n>.json does not exist yet with the committed-record condition; state the rule for an uncommitted round-<n>.json where the reviewer reads it (Preconditions or Record and commit); and add the blocked-commit sentence to the Report section. Claude Code's Write tool, per its description, refuses to overwrite an existing file the session has not read, so the rule may tell the reviewer to read the uncommitted file only to replace it, without using its content; the wording is the implementer's choice."
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0130-10000000_TC-* id, with the id in the test title."
       - Run the gates and the diff-scope check, and record a verification.tests entry for TC-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "The strategy-reviewer definition now stops for an existing record only when a record of round <n> is committed on the planning branch (checked with `git ls-tree` against the `<ID>-planning` branch); an uncommitted round-<n>.json in the planning worktree is no failed precondition and no question for the user: the reviewer does its own review, replaces the file with its own record and commits it, never using the uncommitted file as its record or as evidence; and a reviewer whose commit is blocked reports that its record is in the worktree and not committed, with its path and why. Three marked definition tests and one marked guard test were added to tests/agent-definitions.test.ts. The guard, the classification, the record format, the checklist, and every other agent definition are unchanged."
+      changes:
+        - id: WI-0130-20000000_CHANGE-001
+          type: documentation
+          summary: "In .claude/agents/sdlc-strategy-reviewer.md: the precondition that `.docs/work-items/<ID>/strategy-review/round-<n>.json` \"does not exist yet\" is replaced by \"No record of round <n> is committed on the planning branch\", checked with `git ls-tree --name-only <ID>-planning -- .docs/work-items/<ID>/strategy-review/round-<n>.json` (read-only; the unchanged guard allows it for the strategy-reviewer role), and the sentence that a committed record of round <n> on the planning branch means the round is done and is the only existing record that stops the reviewer. A new Preconditions bullet says an uncommitted round-<n>.json (staged or not, left by a run whose commit was blocked) is not a failed precondition and is not asked about; the reviewer does its own review, replaces the file with its own record and commits it, and never uses the uncommitted file as its record or as evidence, reading it, if the Write tool requires that before overwriting, for that alone and ignoring its content. \"Record and commit\" says the Write overwrites an uncommitted file of that name; the introduction says \"one file\" instead of \"one new file\" so it does not contradict the replacement. The Report section adds: if the commit is blocked, say the record is in the worktree and not committed, give its path, and say why the commit was blocked, quoting the error. The frontmatter, the findings record JSON, the checklist, and the severity rules are unchanged."
+          objectiveRefs: [WI-0130-20000000_OBJ-001, WI-0130-20000000_OBJ-002]
+          paths: [.claude/agents/sdlc-strategy-reviewer.md]
+        - id: WI-0130-20000000_CHANGE-002
+          type: test-code
+          summary: "Added to tests/agent-definitions.test.ts, each with one marker: TC-COMMITTED-RECORD-STOPS, TC-UNCOMMITTED-RECORD-REPLACED, and TC-BLOCKED-COMMIT-REPORT at the end of the `sdlc agent definitions` describe block, reading the definition through agentBody/loadAgents and isolating the one Preconditions bullet (definitionSection plus sectionBullets) or the one Report sentence each asserts, so text elsewhere in the body cannot satisfy them; and TC-GUARD-ALLOWS-REPLACEMENT in the `sdlc agent guard` describe block, which uses fixtureRepository with a linked WI-0002-planning worktree, stages an uncommitted .docs/work-items/WI-0002/strategy-review/round-1.json there (asserted as `A ` in git status), and checks the unchanged guard through runGuard: Write 0, `git add` 0, `git commit -m \"WI-0002: docs(planning): strategy review round 1 (accept)\"` 0, `git restore --staged` 2. No existing test or pinned list was changed."
+          objectiveRefs: [WI-0130-20000000_OBJ-001, WI-0130-20000000_OBJ-002, WI-0130-20000000_OBJ-003]
+          paths: [tests/agent-definitions.test.ts]
+      testImplementations:
+        - testCaseRef: WI-0130-10000000#test-case/WI-0130-10000000_TC-COMMITTED-RECORD-STOPS
+          path: tests/agent-definitions.test.ts
+          selector: WI-0130-10000000_TC-COMMITTED-RECORD-STOPS stops the strategy reviewer for an existing record only when it is committed
+          traceMarker: "SDLC-TEST-CASE: WI-0130-10000000_TC-COMMITTED-RECORD-STOPS"
+        - testCaseRef: WI-0130-10000000#test-case/WI-0130-10000000_TC-UNCOMMITTED-RECORD-REPLACED
+          path: tests/agent-definitions.test.ts
+          selector: WI-0130-10000000_TC-UNCOMMITTED-RECORD-REPLACED has the strategy reviewer replace and commit an uncommitted record without using it
+          traceMarker: "SDLC-TEST-CASE: WI-0130-10000000_TC-UNCOMMITTED-RECORD-REPLACED"
+        - testCaseRef: WI-0130-10000000#test-case/WI-0130-10000000_TC-BLOCKED-COMMIT-REPORT
+          path: tests/agent-definitions.test.ts
+          selector: WI-0130-10000000_TC-BLOCKED-COMMIT-REPORT has a strategy reviewer whose commit is blocked report the uncommitted record and why
+          traceMarker: "SDLC-TEST-CASE: WI-0130-10000000_TC-BLOCKED-COMMIT-REPORT"
+        - testCaseRef: WI-0130-10000000#test-case/WI-0130-10000000_TC-GUARD-ALLOWS-REPLACEMENT
+          path: tests/agent-definitions.test.ts
+          selector: WI-0130-10000000_TC-GUARD-ALLOWS-REPLACEMENT lets the strategy reviewer replace and commit an uncommitted round record, but not unstage it
+          traceMarker: "SDLC-TEST-CASE: WI-0130-10000000_TC-GUARD-ALLOWS-REPLACEMENT"
+    verification:
+      status: passed
+      objectiveRefs: [WI-0130-20000000_OBJ-001, WI-0130-20000000_OBJ-002, WI-0130-20000000_OBJ-003]
+      tests:
+        - id: WI-0130-20000000_EXEC-001
+          type: integration
+          testCaseRefs: [WI-0130-10000000#test-case/WI-0130-10000000_TC-COMMITTED-RECORD-STOPS, WI-0130-10000000#test-case/WI-0130-10000000_TC-UNCOMMITTED-RECORD-REPLACED, WI-0130-10000000#test-case/WI-0130-10000000_TC-BLOCKED-COMMIT-REPORT, WI-0130-10000000#test-case/WI-0130-10000000_TC-GUARD-ALLOWS-REPLACEMENT]
+          command: npx vitest run tests/agent-definitions.test.ts -t WI-0130
+          status: passed
+          result: "All 4 pass after the final edit, and within the full tests/agent-definitions.test.ts run (49 passed) and the final `yarn test` of EXEC-002. Fail-without-change proof, run with the tests added and the definition unchanged: 3 failed, 1 passed. TC-COMMITTED-RECORD-STOPS failed with `the old precondition: expected ' ## Preconditions (stop and report if…' not to contain 'does not exist yet'`; TC-UNCOMMITTED-RECORD-REPLACED with `one rule for an uncommitted round-<n>.json: expected [] to have a length of 1 but got +0`; TC-BLOCKED-COMMIT-REPORT with `one sentence about a blocked commit: expected [] to have a length of 1 but got +0`. TC-GUARD-ALLOWS-REPLACEMENT passes either way, as planned: the guard is unchanged (a non-goal) and decides by path, branch, and command, so the test pins its existing decisions for the staged-record state rather than proving a change."
+        - id: WI-0130-20000000_EXEC-002
+          type: operational
+          testCaseRefs: [WI-0130-10000000#test-case/WI-0130-10000000_TC-SCOPE-AND-GATES]
+          command: "git diff --name-only master...HEAD; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0130 --json; sdlc hook precommit testCase"
+          status: passed
+          result: "Run after the final definition and test edit. Before the commit the working tree against the branch point (0175aabc, the start commit) lists .claude/agents/sdlc-strategy-reviewer.md, tests/agent-definitions.test.ts, .docs/work-items/WI-0130/steps/WI-0130-10000000-test-strategy.yaml (status awaiting-review), and this record, none under a forbiddenFileWrites entry (.claude/hooks/, .claude/scripts/, src/, schemas/, scripts/, other agent definitions, .env*); `git diff --name-only master...HEAD` after the commit lists the same paths. yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 41 test files passed and 772 tests passed, 1 skipped (773); work-item validate exit 0 with valid true; sdlc hook precommit testCase exit 0 with no findings."
+    limitations:
+      - The definition tests prove what the strategy-reviewer definition says, not that a strategy-review run follows it.
+      - TC-GUARD-ALLOWS-REPLACEMENT pins the unchanged guard's decisions; it passes with or without this change.
