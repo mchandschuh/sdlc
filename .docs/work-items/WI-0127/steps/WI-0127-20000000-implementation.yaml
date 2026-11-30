@@ -76,7 +76,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: active
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -185,7 +185,7 @@ task:
     - Record fail-before evidence that TC-HOLDER-RELEASE, TC-REFUSED-OTHER-OWNER, TC-REFUSED-OTHER-WORK-ITEM and TC-DEFINITIONS-IDENTITY fail against the unchanged script and definitions, then pass after the change.
     - Run the gates after the final edit and record a verification.tests entry for TC-GATES (the diff leaves `lock`, `claim`, `release`, `acquireLock`, `lockOwner`, `isStale` and every forbidden path unchanged; the only changed existing assertions are the named re-pins; yarn typecheck, yarn build, yarn test, and work-item validate for WI-0127 exit 0).
   result:
-    status: partially-implemented
+    status: implemented
     implementation:
       summary: "`unlock` of .claude/scripts/sdlc-orchestrator-state.mjs now requires `--owner` and passes the caller ({ owner, workItemId? }) to `releaseLock` of .claude/scripts/sdlc-orchestrator-lib.mjs, which removes a held lock only when the owner record has that `owner` and, when the record holds a `workItemId`, that work item. Any other caller gets exit 2, `{ released: false, heldBy }`, an unchanged lock and an `unlock-refused` event; a free lock prints `{ released: false }` and exits 0; every `unlock` event records the lock, the caller's `owner`, its `workItemId` when given, and `released`. `--override <reason>` releases a lock whoever holds it, prints and logs the former holder as `heldBy`, and logs the reason. The implementer, integrator and steward definitions release with the identity of their own `STATE lock` command, and the dispatcher's stale-lock bullet uses the override with `--owner sdlc-claude-entry`. Five executable tests were added to tests/claude-entry-dispatch.test.ts and one to tests/agent-definitions.test.ts; the two named existing assertions were re-pinned."
       changes:
@@ -257,6 +257,16 @@ task:
             - tests/agent-definitions.test.ts
             - .claude/agents/sdlc-integrator.md
             - .docs/work-items/WI-0127/steps/WI-0127-20000000-implementation.yaml
+        - id: WI-0127-20000000_CHANGE-008
+          type: production-code
+          summary: "Rework round 1, after the scope extension of commit 4d685a20 was approved: .claude/scripts/sdlc-request-filer.mjs releases the main-checkout lock in the finally block of filingPass with `releaseLock(root, 'main-checkout', { owner: FILER_OWNER })`, the identity its acquireLock call takes the lock with (`{ owner: FILER_OWNER }`, no workItemId), so the filer releases the lock it holds and nothing else. tests/orchestrator-request-drafts.test.ts: re-pin of the two `unlock` calls of WI-0232-10000000_TC-FILER-WAITS-FOR-LOCKS to pass the holders' `--owner sdlc-integrator` and `--owner sdlc-implementer`, the owners of the `lock` calls they pair with (arguments only, as the planned re-pin of WI-0091-10000000_TC-STATE-RECORDS; expected values, marker and title unchanged). This resolves the last semantic conflict of the handoff; CHANGE-007 lists the others. The implementation task is back to implemented and the result to implemented."
+          objectiveRefs:
+            - WI-0127-20000000_OBJ-001
+            - WI-0127-20000000_OBJ-006
+          paths:
+            - .claude/scripts/sdlc-request-filer.mjs
+            - tests/orchestrator-request-drafts.test.ts
+            - .docs/work-items/WI-0127/steps/WI-0127-20000000-implementation.yaml
       testImplementations:
         - testCaseRef: WI-0127-10000000#test-case/WI-0127-10000000_TC-HOLDER-RELEASE
           path: tests/claude-entry-dispatch.test.ts
@@ -283,7 +293,7 @@ task:
           selector: WI-0127-10000000_TC-DEFINITIONS-IDENTITY has every agent definition that releases a lock pass its identity, and only the dispatcher use the override
           traceMarker: "SDLC-TEST-CASE: WI-0127-10000000_TC-DEFINITIONS-IDENTITY"
     verification:
-      status: failed
+      status: passed
       objectiveRefs:
         - WI-0127-20000000_OBJ-001
         - WI-0127-20000000_OBJ-002
@@ -330,6 +340,13 @@ task:
           command: "Rework round 1, after the rebase onto master ed54ac0c and the edits within ownedPaths, through STATE gate-run: yarn typecheck; yarn build; yarn test"
           status: failed
           result: "yarn typecheck exit 0; yarn build exit 0; yarn test exit 1 with 45 files (1 failed), 6 failed, 976 passed, 1 skipped. All six failures are in tests/orchestrator-request-drafts.test.ts and come from the two paths outside ownedPaths: WI-0232-10000000_TC-FILER-FILES, TC-FILER-CHECKOUT-PRECONDITIONS, TC-FILER-IDEMPOTENT, TC-FILER-ROLLBACK and WI-0150-10000000_TC-FILER-ORIGIN fail with 'sdlc-request-filer: Cannot read properties of undefined (reading 'owner')' (the filer's releaseLock call without a caller); WI-0232-10000000_TC-FILER-WAITS-FOR-LOCKS fails at its bare `unlock --name integrator` (exit 1 instead of 0). Every WI-0127 test and every other test passes. EXEC-003 describes the run before the rebase. Output: .claude/.scratch/WI-0127/implementer-rework1-test-1.txt (scratch, not committed)."
+        - id: WI-0127-20000000_EXEC-005
+          type: operational
+          testCaseRefs:
+            - WI-0127-10000000#test-case/WI-0127-10000000_TC-GATES
+          command: "Rework round 1, after the final edit (CHANGE-008), on the branch rebased onto master ed54ac0c (merge base f27a70fe), through STATE gate-run --work-item WI-0127 --agent sdlc-implementer: yarn typecheck; yarn build; yarn test; then STATE validate --work-item WI-0127 and sdlc hook precommit testCase on the staged commit"
+          status: passed
+          result: "Supersedes EXEC-004. yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 45 files passed, 982 passed, 1 skipped (the opt-in WI-0056 live-data case), including every WI-0127 test and WI-0232-10000000_TC-FILER-FILES, TC-FILER-WAITS-FOR-LOCKS, TC-FILER-CHECKOUT-PRECONDITIONS, TC-FILER-IDEMPOTENT, TC-FILER-ROLLBACK, TC-HOLD-INTEGRATIONS-FOR-FILER, TC-INTEGRATOR-LOCK-WAIT and WI-0150-10000000_TC-FILER-ORIGIN. STATE validate --work-item WI-0127 valid; sdlc hook precommit testCase no findings. Output: .claude/.scratch/WI-0127/implementer-rework1-yarn-typecheck-2.txt, implementer-rework1-yarn-build-2.txt, implementer-rework1-test-2.txt (scratch, not committed)."
     limitations:
       - "The holder check reads the owner record and then removes the lock in two steps; the request asks for no check-and-remove atomicity (planning Decisions)."
       - "An owner record that cannot be read ({}) is released only by --override; the request does not cover empty owner records."
