@@ -58,7 +58,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: defined
+  status: awaiting-review
   taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
@@ -674,6 +674,24 @@ task:
       fixtureRefs:
       - FIX-NEW-REPOSITORY
       limitations: []
+    - id: WI-0174-10000000_TC-FILE-OVERRIDES
+      title: work-item new applies the override refusals to a --file request
+      type: cli
+      requirementLevel: required
+      purpose: 'Added during implementation: negative and positive case for WI-0174_REQ_006_AC_001, WI-0174_REQ_006_AC_002 and WI-0174_REQ_007_AC_001 on the `--file` path. The request document rule now accepts `workItemOverrides`, so without this case a `--file` document could carry an override that `--override` is refused for (a refused member, a value the schema rejects, or `/dependsOn` beside a front-matter `dependsOn`), and `--file` with `--override` would have no defined meaning.'
+      procedure:
+        executionMode: executable
+        target: '`main` from src/cli/main.ts running `work-item new --file` in tests/work-item-new.test.ts'
+        steps:
+        - Run `work-item new --file <conforming request> --override '/type="x"'`.
+        - Run `work-item new --file` for documents whose `workItemOverrides` sets `status`, sets `context.branch.created` through a nested mapping, sets `versionSuggestion.impact` to `huge`, sets the undefined member `nonsense`, and sets `dependsOn` beside a front-matter `dependsOn`, recording master, the work-item directories and `git status --porcelain` before and after each run.
+        - Run `work-item new --file` for a document whose `workItemOverrides` sets `type` and `context.mergeTarget.branch` to accepted values.
+      expectedOutcome: Every refused run exits 1 with exactly one stderr line that names `--file` and `--override` for the combination, and the document and the pointer (`/status`, `/context/branch/created`, `/versionSuggestion/impact`, `/nonsense`, or both `dependsOn` and `/dependsOn`) for the documents, and changes nothing; the accepted document exits 0 and is committed unchanged, byte for byte.
+      passCriteria: The test passes when those exit codes, stderr lines, unchanged states and the committed bytes hold. It fails on an intake that commits a `--file` document without checking its overrides, and on one that accepts `--file` with `--override`.
+      evidenceTier: cli-audit
+      fixtureRefs:
+      - FIX-NEW-REPOSITORY
+      limitations: []
     - id: WI-0174-10000000_TC-SCOPE-AND-GATES
       title: Change only the owned files and pass the gates
       type: operational
@@ -887,6 +905,21 @@ task:
       testCaseRefs:
       - WI-0174-10000000_TC-SCOPE-AND-GATES
       rationale: Change only the owned files and pass the gates.
+    - id: COV-016
+      requirementRefs:
+      - REQ-006
+      - REQ-006-AC-001
+      - REQ-006-AC-002
+      - REQ-007
+      - REQ-007-AC-001
+      invariantRefs:
+      - WI-0174-10000000_INV-001
+      objectiveRefs:
+      - WI-0174-10000000_OBJ-006
+      - WI-0174-10000000_OBJ-007
+      testCaseRefs:
+      - WI-0174-10000000_TC-FILE-OVERRIDES
+      rationale: Added during implementation; the intake refusals also hold for the overrides of a --file request.
     minimumRequiredTestCaseRefs:
     - WI-0174-10000000_TC-NEW-OVERRIDES
     - WI-0174-10000000_TC-NEW-OVERRIDE-HELP
@@ -902,6 +935,7 @@ task:
     - WI-0174-10000000_TC-NEW-OVERRIDE-SCHEMA
     - WI-0174-10000000_TC-UNCHECKABLE-OVERRIDE
     - WI-0174-10000000_TC-DEPENDS-ON-CONFLICT
+    - WI-0174-10000000_TC-FILE-OVERRIDES
     - WI-0174-10000000_TC-SCOPE-AND-GATES
     recommendedTestCaseRefs: []
     evidenceLimitations:

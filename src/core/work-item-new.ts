@@ -1,10 +1,22 @@
 import { execFile } from 'node:child_process';
-import { lstat, mkdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
+import { cp, lstat, mkdir, mkdtemp, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { CommittedButNotStagedError } from '../git/git.js';
 import { Git } from '../git/index.js';
 import { DiscoveryError } from './discovery.js';
+import {
+  assertNoRefusedOverride,
+  overrideDocument,
+  overrideLeaves,
+  overridesDependsOn,
+  partialRecordSchema,
+  undefinedOverrideMember,
+  type WorkItemOverrides,
+} from './work-item-overrides.js';
+import { validateAgainstSchema } from './work-item-validation.js';
 import {
   DEFAULT_REQUEST_PRIORITY,
   REQUEST_DEPENDENCY_ID,
@@ -23,6 +35,9 @@ const REQUEST_PATH = 'work-item-request.md';
 const MAX_WORK_ITEM_NUMBER = 9999;
 const GIT_IDENTITY_FAILURE = /identity unknown|empty ident name|unable to auto-detect email address|auto-detection is disabled/iu;
 const execFileAsync = promisify(execFile);
+const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+/** The work-item schema overrides are checked against: the one planning writes new records in. */
+const WORK_ITEM_SCHEMA_PATH = 'work-item/v4/work-item.schema.json';
 
 export const WORK_ITEM_NEW_SCHEMA = 'https://schemas.handschuh.dev/sdlc/cli-work-item-new/v1';
 
@@ -93,11 +108,15 @@ export async function requestContent(value: string | undefined): Promise<string>
   }
 }
 
-/** A `--file` request: the file's bytes, committed unchanged, its front-matter title, and its front-matter dependsOn. */
+/**
+ * A `--file` request: the file's bytes, committed unchanged, its front-matter title, its front-matter dependsOn, and
+ * its front-matter workItemOverrides.
+ */
 export interface RequestFile {
   readonly title: string;
   readonly bytes: Buffer;
   readonly dependsOn: readonly string[];
+  readonly workItemOverrides: Readonly<Record<string, unknown>>;
 }
 
 /**
@@ -121,10 +140,73 @@ export async function requestFile(path: string): Promise<RequestFile> {
   const document = parseRequestDocument(bytes.toString('utf8'));
   if (document?.priority === undefined || document.authoredBy === undefined || document.fromRepository === undefined) {
     throw new DiscoveryError(
-      `Request file is not a front-matter work-item request document: ${path}; it must start with a --- line, hold a non-empty single-line title, a priority (one of ${REQUEST_PRIORITIES.join(', ')}), non-empty single-line authoredBy and fromRepository values, and optionally a dependsOn sequence of distinct work-item identifiers, and nothing else, and close with a --- line.`,
+      `Request file is not a front-matter work-item request document: ${path}; it must start with a --- line, hold a non-empty single-line title, a priority (one of ${REQUEST_PRIORITIES.join(', ')}), non-empty single-line authoredBy and fromRepository values, and optionally a dependsOn sequence of distinct work-item identifiers and a workItemOverrides mapping, and nothing else, and close with a --- line.`,
     );
   }
-  return { title: document.title, bytes, dependsOn: document.dependsOn ?? [] };
+  return { title: document.title, bytes, dependsOn: document.dependsOn ?? [], workItemOverrides: document.workItemOverrides ?? {} };
+}
+
+/** The first validator error line of a schema finding, as ` (<message>)`, or nothing. */
+function schemaFindingDetail(findings: readonly string[]): string {
+  for (const line of findings.join('\n').split('\n')) {
+    const match = /^\s+(\S*)\s+\[[A-Za-z]+\]\s+(.+)$/u.exec(line);
+    if (match) return ` (${match[2]!.trim()})`;
+  }
+  return '';
+}
+
+/**
+ * Refuse overrides the work-item/v4 schema rejects at their place (WI-0174): a member the schema does not define
+ * there, or an array or scalar its subschema there rejects. The overrides are validated as a partial record, with
+ * `required` removed only from the object schemas they descend through, so an array keeps every requirement of its
+ * items. Required members of the whole record, the branch policy and dependency resolution are left to the
+ * validation of the work-item.json planning writes. Every refusal is one line naming the pointer.
+ */
+async function assertOverridesFitSchema(overrides: Readonly<Record<string, unknown>>, source: string): Promise<void> {
+  if (Object.keys(overrides).length === 0) return;
+  const schema = JSON.parse(await readFile(join(packageRoot, 'schemas', WORK_ITEM_SCHEMA_PATH), 'utf8')) as unknown;
+  const undefinedMember = undefinedOverrideMember(schema, overrides);
+  if (undefinedMember !== undefined) {
+    throw new DiscoveryError(`${source} ${undefinedMember} names no member the work-item/v4 schema defines there; nothing was written or committed.`);
+  }
+  // A copy of the registry, so the partial record schema resolves the references of the work-item schema.
+  const registry = await mkdtemp(join(tmpdir(), 'sdlc-work-item-overrides-'));
+  try {
+    await cp(join(packageRoot, 'schemas'), join(registry, 'schemas'), { recursive: true });
+    const findingsFor = async (document: Readonly<Record<string, unknown>>): Promise<string[]> => {
+      await writeFile(join(registry, 'schemas', WORK_ITEM_SCHEMA_PATH), JSON.stringify(partialRecordSchema(schema, document), null, 2));
+      return validateAgainstSchema(WORK_ITEM_SCHEMA_PATH, document, registry);
+    };
+    if ((await findingsFor(overrides)).length === 0) return;
+    // Name the first value the schema rejects, checked alone.
+    for (const leaf of overrideLeaves(overrides)) {
+      const findings = await findingsFor(overrideDocument(leaf));
+      if (findings.length > 0) {
+        throw new DiscoveryError(`${source} ${leaf.pointer} sets ${JSON.stringify(leaf.value)}, which the work-item/v4 schema rejects there${schemaFindingDetail(findings)}; nothing was written or committed.`);
+      }
+    }
+    throw new DiscoveryError(`${source} sets values the work-item/v4 schema rejects together; nothing was written or committed.`);
+  } finally {
+    await rm(registry, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Check a request's overrides before anything is written (WI-0174): no refused member, every value accepted by the
+ * work-item/v4 schema at its place, and no override of `/dependsOn` beside a front-matter dependsOn. `source` names the
+ * overrides and `dependsOnSource` the dependencies in the refusal line.
+ */
+async function assertOverridesAccepted(
+  overrides: Readonly<Record<string, unknown>>,
+  dependencies: readonly string[],
+  source: string,
+  dependsOnSource: string,
+): Promise<void> {
+  assertNoRefusedOverride(overrides, source);
+  await assertOverridesFitSchema(overrides, source);
+  if (dependencies.length > 0 && overridesDependsOn(overrides)) {
+    throw new DiscoveryError(`${dependsOnSource} cannot be combined with an override of /dependsOn: the dependencies are a floor the planner extends, while an override replaces the planned value; nothing was written or committed.`);
+  }
 }
 
 /**
@@ -273,6 +355,7 @@ export async function createWorkItemNew(
   request?: string,
   priority?: string,
   dependsOn: readonly string[] = [],
+  workItemOverrides: WorkItemOverrides = {},
 ): Promise<WorkItemNewReport> {
   const normalizedTitle = titleValue(title);
   const requestOrigin: RequestOrigin = {
@@ -282,8 +365,9 @@ export async function createWorkItemNew(
   const requestPriority = priorityValue(priority);
   const dependencies = dependsOnValues(dependsOn);
   const content = await requestContent(request);
+  await assertOverridesAccepted(workItemOverrides, dependencies, '--override', '--depends-on');
   await assertDependenciesExist(repositoryRoot, dependencies, '--depends-on');
-  const markdown = formatRequestDocument(normalizedTitle, requestPriority, content, requestOrigin, dependencies);
+  const markdown = formatRequestDocument(normalizedTitle, requestPriority, content, requestOrigin, dependencies, workItemOverrides);
   return commitNewRequest(repositoryRoot, normalizedTitle, markdown);
 }
 
@@ -292,7 +376,8 @@ export async function createWorkItemNew(
  * unchanged as the next work item's request, with its front-matter title in the subject.
  */
 export async function createWorkItemNewFromFile(repositoryRoot: string, path: string): Promise<WorkItemNewReport> {
-  const { title, bytes, dependsOn } = await requestFile(path);
+  const { title, bytes, dependsOn, workItemOverrides } = await requestFile(path);
+  await assertOverridesAccepted(workItemOverrides, dependsOn, `The workItemOverrides of ${path}:`, `The dependsOn of ${path}`);
   await assertDependenciesExist(repositoryRoot, dependsOn, `The dependsOn of ${path}`);
   return commitNewRequest(repositoryRoot, title, bytes);
 }

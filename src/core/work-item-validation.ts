@@ -17,6 +17,8 @@ import { buildDependencyGraph } from './dependency-graph.js';
 import type { RepositoryRegistry } from './foreign-work-items.js';
 import { validateWorkItemDependencies } from './work-item-dependencies.js';
 import { amendsRefPaths, validateAmendmentLinks } from './work-item-amendments.js';
+import { isPlainObject, missingOverrides } from './work-item-overrides.js';
+import { parseRequestDocument } from './work-item-request.js';
 
 export const WORK_ITEM_VALIDATION_SCHEMA = 'https://schemas.handschuh.dev/sdlc/work-item-validation/v2';
 
@@ -696,6 +698,36 @@ function missingWorkItemRecordError(repositoryRoot: string, workItemId: string):
   return new DiscoveryError(`Work item record not found: ${directory}/work-item.json`);
 }
 
+/** The `Override policy:` findings of one work item and the remediation of each. */
+interface OverrideValidation {
+  readonly findings: readonly string[];
+  readonly remediation: readonly string[];
+}
+
+/**
+ * The `Override policy:` findings (WI-0174): one for every value the `workItemOverrides` of the work item's
+ * work-item-request.md sets that its work-item.json does not contain. The request is read from the same tree as
+ * work-item.json; a missing request, a legacy heading request, one without the member, and one that breaks the
+ * request document rule add nothing.
+ */
+async function overrideValidation(repositoryRoot: string, workItemId: string, workItemObject: unknown): Promise<OverrideValidation> {
+  const requestPath = `.docs/work-items/${workItemId}/work-item-request.md`;
+  let source: string;
+  try {
+    source = await readFile(resolve(repositoryRoot, requestPath), 'utf8');
+  } catch {
+    return { findings: [], remediation: [] };
+  }
+  const overrides = parseRequestDocument(source)?.workItemOverrides;
+  if (overrides === undefined) return { findings: [], remediation: [] };
+  const missing = missingOverrides(workItemObject, overrides);
+  const describe = (value: unknown): string => (isPlainObject(value) && Object.keys(value).length === 0 ? 'an object' : JSON.stringify(value));
+  return {
+    findings: missing.map((entry) => `Override policy: ${entry.pointer} must be ${describe(entry.expected)} as the workItemOverrides of ${requestPath} sets; work-item.json has ${entry.actual === undefined ? 'no value' : JSON.stringify(entry.actual.value)}.`),
+    remediation: missing.map((entry) => `Write the value that the workItemOverrides of ${requestPath} sets at ${entry.pointer} into .docs/work-items/${workItemId}/work-item.json, then rerun validation.`),
+  };
+}
+
 /** Optional inputs of {@link validateWorkItem} that callers take from their command context. */
 export interface WorkItemValidationOptions {
   /**
@@ -730,6 +762,9 @@ export async function validateWorkItem(
     const amendmentValidation = selectedTaskUid
       ? { findings: [], remediation: [] }
       : await validateAmendmentLinks(repositoryRoot, workItemId, workItemObject);
+    const overridePolicy = selectedTaskUid
+      ? { findings: [], remediation: [] }
+      : await overrideValidation(repositoryRoot, workItemId, workItemObject);
     const workItemReferenceFindings = [
       ...await discoverReferenceFindings(repositoryRoot, schemaRoot, workItemObject, '$', undefined, workItemExcludedReferencePaths(workItemObject)),
       ...dependencyValidation.references,
@@ -750,8 +785,8 @@ export async function validateWorkItem(
       path: `.docs/work-items/${workItemId}/work-item.json`,
       ...workItemIdentity,
       objectType: 'work-item',
-      valid: workItemFindings.length === 0 && !workItemReferenceFindings.some(isReferenceFailure) && (!branchPolicyApplies || branchFindings.length === 0) && versionFindings.length === 0 && dependencyValidation.findings.length === 0 && amendmentValidation.findings.length === 0,
-      findings: [...workItemFindings.map((finding) => `${finding}\nRemediation: ${remediationForSchema(`schemas/${workItemSchemaPath}`, workItemRepositoryPath)}`), ...workItemReferenceFindings.filter(isReferenceFailure).map((finding) => `${finding.path}: ${finding.reason}\nRemediation: ${finding.remediation}`), ...(branchPolicyApplies ? branchFindings : []), ...versionFindings, ...dependencyValidation.findings, ...amendmentValidation.findings],
+      valid: workItemFindings.length === 0 && !workItemReferenceFindings.some(isReferenceFailure) && (!branchPolicyApplies || branchFindings.length === 0) && versionFindings.length === 0 && dependencyValidation.findings.length === 0 && amendmentValidation.findings.length === 0 && overridePolicy.findings.length === 0,
+      findings: [...workItemFindings.map((finding) => `${finding}\nRemediation: ${remediationForSchema(`schemas/${workItemSchemaPath}`, workItemRepositoryPath)}`), ...workItemReferenceFindings.filter(isReferenceFailure).map((finding) => `${finding.path}: ${finding.reason}\nRemediation: ${finding.remediation}`), ...(branchPolicyApplies ? branchFindings : []), ...versionFindings, ...dependencyValidation.findings, ...amendmentValidation.findings, ...overridePolicy.findings],
       schemaFindings: [...workItemFindings, ...versionFindings],
       referenceFindings: workItemReferenceFindings,
       remediation: [
@@ -761,6 +796,7 @@ export async function validateWorkItem(
         ...versionFindings.map(() => `Add versionSuggestion with impact, rationale, and disclaimer to ${workItemRepositoryPath}, then rerun validation.`),
         ...dependencyValidation.remediation,
         ...amendmentValidation.remediation,
+        ...overridePolicy.remediation,
       ],
     });
     const taskReport = await discoverTasks(repositoryRoot, workItemId);

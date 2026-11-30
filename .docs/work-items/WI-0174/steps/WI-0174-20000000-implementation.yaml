@@ -4,7 +4,7 @@ taskUid: WI-0174-20000000
 orderKey: '20000000'
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Add work-item overrides to intake, the request document, validation and the planner
 objective: Add the repeatable `--override` option of `work-item new` with its checks and refusals, the `workItemOverrides` front-matter member with the work-item-request/v2 schema, byte-preserving `work-item new edit`, the `Override policy:` validation finding and the planner rule; update the help, characterization and usage literals the option changes, document it in SKILL.md, and add the marked tests.
 references:
@@ -94,7 +94,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -238,4 +238,203 @@ task:
     - Update tests/fixtures/cli-help/work-item-new.txt to the rendered help, the `work-item new` parser row of tests/support/cli-command-fixture.ts to the new option, and the expected `work-item new` usage literal of WI-0058-10000000_TC-NEW-MISSING-AND-EMPTY-TITLE in tests/cli-parse-failure.test.ts to the rendered usage; these follow the option and get no new marker. Change no other existing assertion.
     - 'Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0174-10000000_TC-* id, with the id in the test title.'
     - Run the gates, the schema gate of SKILL.md section 8, and the diff-scope check after the final edit, and record a verification.tests entry for TC-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: '`sdlc work-item new` takes a repeatable `--override <pointer>=<json>`: the pointer has the syntax of `work-item data --path`, the value is always JSON (no fallback for a bare word), and the overrides are written after the other keys as one nested `workItemOverrides` mapping of the request front matter. Before anything is written, intake refuses, each with one line naming `--override` and the pointer: a value without `=`, a rejected pointer, a value that is not JSON, two equal or nested pointers, a value set at or below `/workItemId`, `/status`, `/request`, `/context/branch/created`, `/title` or `/priority` (also through an object value), a member the work-item/v4 schema does not define at its place, and a value its subschema rejects there (checked as a partial record, `required` removed only along the objects the overrides descend through); `--depends-on` with an override of `/dependsOn` is refused naming both. A `--file` document gets the same checks, and `--file` cannot be combined with `--override`. The request document rule accepts an optional `workItemOverrides` mapping, documented by the new work-item-request/v2 schema (v1 unchanged). `work-item new edit --title` now replaces only the title scalar by its source range, so every other front-matter byte, including a hand-formatted `workItemOverrides`, is kept. `work-item validate` reads the request beside work-item.json and reports one `Override policy:` finding per overridden array, scalar or empty object work-item.json does not contain. Step 3 of the planner definition has the planner write every override (objects merge, arrays and scalars replace) and never deviate. SKILL.md sections 3.1 and 3.3 document it. Fifteen marked tests prove it.'
+      changes:
+      - id: WI-0174-20000000_CHANGE-001
+        type: production-code
+        summary: 'New src/core/work-item-overrides.ts: parseOverride (first `=`, parseDataPath, JSON.parse), overridesFromOptions (overlap refusal, nested mapping built with defineProperty), overrideLeaves (arrays, scalars and empty objects; non-empty objects merge), REFUSED_OVERRIDE_MEMBERS and assertNoRefusedOverride, overridesDependsOn, undefinedOverrideMember (walks `properties` with Object.hasOwn), partialRecordSchema and overrideDocument for the schema check, and missingOverrides (selectDataSegments and isDeepStrictEqual), which validation uses. It imports nothing from the validation module.'
+        objectiveRefs:
+        - WI-0174-20000000_OBJ-001
+        - WI-0174-20000000_OBJ-005
+        - WI-0174-20000000_OBJ-006
+        - WI-0174-20000000_OBJ-007
+        paths:
+        - src/core/work-item-overrides.ts
+      - id: WI-0174-20000000_CHANGE-002
+        type: production-code
+        summary: 'src/core/work-item-new.ts: createWorkItemNew takes the override mapping and, before the WI-0233 existence check and before anything is written, runs assertOverridesAccepted: the refused members, assertOverridesFitSchema (undefined member by the walk; otherwise the overrides are validated with validateAgainstSchema against a copy of the package schema registry whose work-item/v4 schema is the partial record schema, and on failure each leaf alone names the first rejected pointer with the validator message), and the `--depends-on` / `/dependsOn` conflict. createWorkItemNewFromFile applies the same checks to the document''s workItemOverrides and front-matter dependsOn; requestFile returns the overrides and its refusal text names the member. formatRequestDocument writes the mapping.'
+        objectiveRefs:
+        - WI-0174-20000000_OBJ-001
+        - WI-0174-20000000_OBJ-006
+        - WI-0174-20000000_OBJ-007
+        paths:
+        - src/core/work-item-new.ts
+      - id: WI-0174-20000000_CHANGE-003
+        type: production-code
+        summary: 'src/cli/commands/work-item/new.command.ts: the `override` option (string, repeatable, `global: false`, placeholder rendered as `<pointer>=<json>`) with a description that says the value is JSON and a string value is written as a quoted JSON string, an example, a description paragraph, the refusals in the exit-status text, and `--override` in the `--file` combination refusal. The handler reads every value with overridesFromOptions and passes the mapping to createWorkItemNew. The cli-work-item-new/v1 response is unchanged.'
+        objectiveRefs:
+        - WI-0174-20000000_OBJ-001
+        - WI-0174-20000000_OBJ-007
+        paths:
+        - src/cli/commands/work-item/new.command.ts
+      - id: WI-0174-20000000_CHANGE-004
+        type: production-code
+        summary: 'src/core/work-item-request.ts: parseRequestDocument accepts an optional `workItemOverrides` that is a mapping (a string, sequence or null breaks the rule) and returns it; formatRequestDocument writes it after `dependsOn` when it has a member; formatRequestTitle gives the title scalar exactly as formatRequestDocument writes it; the header comment names the v2 schema.'
+        objectiveRefs:
+        - WI-0174-20000000_OBJ-002
+        paths:
+        - src/core/work-item-request.ts
+      - id: WI-0174-20000000_CHANGE-005
+        type: schema
+        summary: 'New schemas/work-item-request/v2/work-item-request.schema.json: v1 with the v2 `$id`, `title`, `description` and `$comment`, every v1 property deep-equal, the same `required`, `additionalProperties: false`, an optional `workItemOverrides` of type object, and one more example. schemas/work-item-request/v1/ is unchanged.'
+        objectiveRefs:
+        - WI-0174-20000000_OBJ-002
+        paths:
+        - schemas/work-item-request/v2/work-item-request.schema.json
+      - id: WI-0174-20000000_CHANGE-006
+        type: production-code
+        summary: 'src/core/work-item-new-edit.ts: frontMatterWithTitle replaces the title scalar by its source range with formatRequestTitle instead of re-serializing the YAML document, so every other byte of the front matter stays; the check of the edited document also requires the same workItemOverrides (isDeepStrictEqual), and the invalid-document line names dependsOn and workItemOverrides. The legacy-heading and `--request` paths, options, help and response are unchanged.'
+        objectiveRefs:
+        - WI-0174-20000000_OBJ-003
+        paths:
+        - src/core/work-item-new-edit.ts
+      - id: WI-0174-20000000_CHANGE-007
+        type: production-code
+        summary: 'src/core/work-item-validation.ts: when the whole work item is validated (not `--task`), overrideValidation reads .docs/work-items/<id>/work-item-request.md from the same tree as work-item.json and adds one finding per missing override, `Override policy: <pointer> must be <JSON> as the workItemOverrides of <request path> sets; work-item.json has <JSON | no value>.`, with a remediation entry, to the work-item object, which becomes invalid. A missing, legacy, member-less or rule-breaking request adds nothing. The report shape is unchanged.'
+        objectiveRefs:
+        - WI-0174-20000000_OBJ-005
+        - WI-0174-20000000_OBJ-006
+        paths:
+        - src/core/work-item-validation.ts
+      - id: WI-0174-20000000_CHANGE-008
+        type: documentation
+        summary: '.claude/agents/sdlc-planner.md step 3 of section 3: after the priority sentence, the planner writes every value the request''s front-matter `workItemOverrides` sets into work-item.json (objects merge, arrays and scalars replace); an override wins over its own judgment; it may record a disagreement in the Decisions section but does not deviate; `work-item validate` reports a value work-item.json does not contain. SKILL.md: section 3.1 documents `--override`, the `workItemOverrides` bullet, its refusals, the `--file` checks, the v2 schema, and that the edit keeps the member and has no `--override`; section 3.3 documents the `Override policy:` finding.'
+        objectiveRefs:
+        - WI-0174-20000000_OBJ-004
+        - WI-0174-20000000_OBJ-008
+        paths:
+        - .claude/agents/sdlc-planner.md
+        - SKILL.md
+      - id: WI-0174-20000000_CHANGE-009
+        type: test-code
+        summary: 'Fifteen marked tests, each preceded by exactly one SDLC-TEST-CASE marker naming its WI-0174-10000000_TC-* id, which its title contains: nine in a new `work-item new --override (WI-0174)` describe block of tests/work-item-new.test.ts (with the helpers overrideFixtureState, expectOverrideRefusals, createdRequest and flat; the import line gains validateWorkItem and storedWorkItemFixtures), two in the WI-0072 front-matter describe block of tests/work-item-summary.test.ts, one in tests/work-item-new-edit.test.ts (YAML imported), two in a new describe block of tests/work-item-dependencies.test.ts, and one in tests/agent-definitions.test.ts. Re-pinned without a marker, as the strategy names them: the `work-item new` usage literal of WI-0058-10000000_TC-NEW-MISSING-AND-EMPTY-TITLE, the `work-item new` parser row of tests/support/cli-command-fixture.ts (key and type `override`), and tests/fixtures/cli-help/work-item-new.txt, rendered from the built help metadata. No existing test or assertion is removed or otherwise changed.'
+        objectiveRefs: &id001
+        - WI-0174-20000000_OBJ-001
+        - WI-0174-20000000_OBJ-002
+        - WI-0174-20000000_OBJ-003
+        - WI-0174-20000000_OBJ-004
+        - WI-0174-20000000_OBJ-005
+        - WI-0174-20000000_OBJ-006
+        - WI-0174-20000000_OBJ-007
+        - WI-0174-20000000_OBJ-008
+        paths:
+        - tests/work-item-new.test.ts
+        - tests/work-item-summary.test.ts
+        - tests/work-item-new-edit.test.ts
+        - tests/work-item-dependencies.test.ts
+        - tests/agent-definitions.test.ts
+        - tests/cli-parse-failure.test.ts
+        - tests/support/cli-command-fixture.ts
+        - tests/fixtures/cli-help/work-item-new.txt
+      - id: WI-0174-20000000_CHANGE-010
+        type: documentation
+        summary: 'Records: the test strategy WI-0174-10000000 gains WI-0174-10000000_TC-FILE-OVERRIDES (purpose starting "Added during implementation:"), coverage COV-016 and a minimumRequiredTestCaseRefs entry, and task.status defined to awaiting-review; this task planned to implemented with processingStatus processing_completed and this result. work-item.json was already active from the start commit and is unchanged.'
+        objectiveRefs:
+        - WI-0174-20000000_OBJ-008
+        paths:
+        - .docs/work-items/WI-0174/steps/WI-0174-10000000-test-strategy.yaml
+        - .docs/work-items/WI-0174/steps/WI-0174-20000000-implementation.yaml
+      testImplementations:
+      - testCaseRef: WI-0174-10000000#test-case/WI-0174-10000000_TC-NEW-OVERRIDES
+        path: tests/work-item-new.test.ts
+        selector: WI-0174-10000000_TC-NEW-OVERRIDES writes typed overrides into workItemOverrides
+        traceMarker: 'SDLC-TEST-CASE: WI-0174-10000000_TC-NEW-OVERRIDES'
+      - testCaseRef: WI-0174-10000000#test-case/WI-0174-10000000_TC-NEW-OVERRIDE-HELP
+        path: tests/work-item-new.test.ts
+        selector: WI-0174-10000000_TC-NEW-OVERRIDE-HELP documents --override and its JSON value in work-item new --help only
+        traceMarker: 'SDLC-TEST-CASE: WI-0174-10000000_TC-NEW-OVERRIDE-HELP'
+      - testCaseRef: WI-0174-10000000#test-case/WI-0174-10000000_TC-NEW-OVERRIDE-SYNTAX
+        path: tests/work-item-new.test.ts
+        selector: WI-0174-10000000_TC-NEW-OVERRIDE-SYNTAX refuses malformed overrides without mutation
+        traceMarker: 'SDLC-TEST-CASE: WI-0174-10000000_TC-NEW-OVERRIDE-SYNTAX'
+      - testCaseRef: WI-0174-10000000#test-case/WI-0174-10000000_TC-REQUEST-RULE-OVERRIDES
+        path: tests/work-item-summary.test.ts
+        selector: WI-0174-10000000_TC-REQUEST-RULE-OVERRIDES reads the title and request of a front matter with workItemOverrides
+        traceMarker: 'SDLC-TEST-CASE: WI-0174-10000000_TC-REQUEST-RULE-OVERRIDES'
+      - testCaseRef: WI-0174-10000000#test-case/WI-0174-10000000_TC-REQUEST-RULE-MALFORMED
+        path: tests/work-item-summary.test.ts
+        selector: WI-0174-10000000_TC-REQUEST-RULE-MALFORMED rejects a workItemOverrides that is not a mapping in list and summary
+        traceMarker: 'SDLC-TEST-CASE: WI-0174-10000000_TC-REQUEST-RULE-MALFORMED'
+      - testCaseRef: WI-0174-10000000#test-case/WI-0174-10000000_TC-REQUEST-SCHEMA-V2
+        path: tests/work-item-new.test.ts
+        selector: WI-0174-10000000_TC-REQUEST-SCHEMA-V2 adds workItemOverrides to every v1 property in the work-item-request/v2 schema
+        traceMarker: 'SDLC-TEST-CASE: WI-0174-10000000_TC-REQUEST-SCHEMA-V2'
+      - testCaseRef: WI-0174-10000000#test-case/WI-0174-10000000_TC-EDIT-KEEPS-OVERRIDES
+        path: tests/work-item-new-edit.test.ts
+        selector: WI-0174-10000000_TC-EDIT-KEEPS-OVERRIDES keeps a hand-formatted workItemOverrides byte for byte
+        traceMarker: 'SDLC-TEST-CASE: WI-0174-10000000_TC-EDIT-KEEPS-OVERRIDES'
+      - testCaseRef: WI-0174-10000000#test-case/WI-0174-10000000_TC-PLANNER-OVERRIDES
+        path: tests/agent-definitions.test.ts
+        selector: WI-0174-10000000_TC-PLANNER-OVERRIDES has the planner write every override and never deviate from one
+        traceMarker: 'SDLC-TEST-CASE: WI-0174-10000000_TC-PLANNER-OVERRIDES'
+      - testCaseRef: WI-0174-10000000#test-case/WI-0174-10000000_TC-VALIDATE-OVERRIDES-HELD
+        path: tests/work-item-dependencies.test.ts
+        selector: WI-0174-10000000_TC-VALIDATE-OVERRIDES-HELD accepts a record that contains every override
+        traceMarker: 'SDLC-TEST-CASE: WI-0174-10000000_TC-VALIDATE-OVERRIDES-HELD'
+      - testCaseRef: WI-0174-10000000#test-case/WI-0174-10000000_TC-VALIDATE-OVERRIDES-VIOLATED
+        path: tests/work-item-dependencies.test.ts
+        selector: WI-0174-10000000_TC-VALIDATE-OVERRIDES-VIOLATED reports each overridden value work-item.json lacks
+        traceMarker: 'SDLC-TEST-CASE: WI-0174-10000000_TC-VALIDATE-OVERRIDES-VIOLATED'
+      - testCaseRef: WI-0174-10000000#test-case/WI-0174-10000000_TC-NEW-OVERRIDE-REFUSED
+        path: tests/work-item-new.test.ts
+        selector: WI-0174-10000000_TC-NEW-OVERRIDE-REFUSED refuses overrides of identity and lifecycle members
+        traceMarker: 'SDLC-TEST-CASE: WI-0174-10000000_TC-NEW-OVERRIDE-REFUSED'
+      - testCaseRef: WI-0174-10000000#test-case/WI-0174-10000000_TC-NEW-OVERRIDE-SCHEMA
+        path: tests/work-item-new.test.ts
+        selector: WI-0174-10000000_TC-NEW-OVERRIDE-SCHEMA refuses overrides the work-item schema rejects at their place
+        traceMarker: 'SDLC-TEST-CASE: WI-0174-10000000_TC-NEW-OVERRIDE-SCHEMA'
+      - testCaseRef: WI-0174-10000000#test-case/WI-0174-10000000_TC-UNCHECKABLE-OVERRIDE
+        path: tests/work-item-new.test.ts
+        selector: WI-0174-10000000_TC-UNCHECKABLE-OVERRIDE writes a schema-valid merge target and leaves the branch policy to validation
+        traceMarker: 'SDLC-TEST-CASE: WI-0174-10000000_TC-UNCHECKABLE-OVERRIDE'
+      - testCaseRef: WI-0174-10000000#test-case/WI-0174-10000000_TC-DEPENDS-ON-CONFLICT
+        path: tests/work-item-new.test.ts
+        selector: WI-0174-10000000_TC-DEPENDS-ON-CONFLICT refuses --depends-on with an override of /dependsOn
+        traceMarker: 'SDLC-TEST-CASE: WI-0174-10000000_TC-DEPENDS-ON-CONFLICT'
+      - testCaseRef: WI-0174-10000000#test-case/WI-0174-10000000_TC-FILE-OVERRIDES
+        path: tests/work-item-new.test.ts
+        selector: WI-0174-10000000_TC-FILE-OVERRIDES applies the override refusals to a --file request and refuses --file with --override
+        traceMarker: 'SDLC-TEST-CASE: WI-0174-10000000_TC-FILE-OVERRIDES'
+    verification:
+      status: passed
+      objectiveRefs: *id001
+      tests:
+      - id: WI-0174-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0174-10000000#test-case/WI-0174-10000000_TC-NEW-OVERRIDES
+        - WI-0174-10000000#test-case/WI-0174-10000000_TC-NEW-OVERRIDE-HELP
+        - WI-0174-10000000#test-case/WI-0174-10000000_TC-NEW-OVERRIDE-SYNTAX
+        - WI-0174-10000000#test-case/WI-0174-10000000_TC-REQUEST-RULE-OVERRIDES
+        - WI-0174-10000000#test-case/WI-0174-10000000_TC-REQUEST-RULE-MALFORMED
+        - WI-0174-10000000#test-case/WI-0174-10000000_TC-REQUEST-SCHEMA-V2
+        - WI-0174-10000000#test-case/WI-0174-10000000_TC-EDIT-KEEPS-OVERRIDES
+        - WI-0174-10000000#test-case/WI-0174-10000000_TC-PLANNER-OVERRIDES
+        - WI-0174-10000000#test-case/WI-0174-10000000_TC-VALIDATE-OVERRIDES-HELD
+        - WI-0174-10000000#test-case/WI-0174-10000000_TC-VALIDATE-OVERRIDES-VIOLATED
+        - WI-0174-10000000#test-case/WI-0174-10000000_TC-NEW-OVERRIDE-REFUSED
+        - WI-0174-10000000#test-case/WI-0174-10000000_TC-NEW-OVERRIDE-SCHEMA
+        - WI-0174-10000000#test-case/WI-0174-10000000_TC-UNCHECKABLE-OVERRIDE
+        - WI-0174-10000000#test-case/WI-0174-10000000_TC-DEPENDS-ON-CONFLICT
+        - WI-0174-10000000#test-case/WI-0174-10000000_TC-FILE-OVERRIDES
+        target: the fifteen WI-0174 tests in the WI-0174 worktree
+        command: npx vitest run tests/work-item-new.test.ts tests/work-item-summary.test.ts tests/work-item-new-edit.test.ts tests/work-item-dependencies.test.ts tests/agent-definitions.test.ts -t WI-0174 (through STATE gate-run)
+        status: passed
+        result: 'With the change: 5 files, 15 passed (.claude/.scratch/WI-0174/implementer-new-tests-1.log), and all 15 pass again in the full suite run of EXEC-002. Fail-without-change proof (.claude/.scratch/WI-0174/implementer-fail-first.log): with the tests written and src/, schemas/ and the planner definition unchanged, the same command exited 1 with 13 failed and 2 passed (TC-FILE-OVERRIDES was added to that run before the strategy entry). Failed: TC-NEW-OVERRIDES, TC-NEW-OVERRIDE-HELP, TC-NEW-OVERRIDE-SYNTAX, TC-NEW-OVERRIDE-REFUSED, TC-NEW-OVERRIDE-SCHEMA, TC-UNCHECKABLE-OVERRIDE, TC-DEPENDS-ON-CONFLICT and TC-FILE-OVERRIDES (`--override` was an unknown option, whose refusal line names no pointer), TC-REQUEST-SCHEMA-V2 (no v2 schema), TC-REQUEST-RULE-OVERRIDES and TC-EDIT-KEEPS-OVERRIDES (the exact-keys rule refused the member), TC-VALIDATE-OVERRIDES-VIOLATED (the validator never read the request), and TC-PLANNER-OVERRIDES (no rule). Passed either way, as planned: TC-REQUEST-RULE-MALFORMED, because the old rule refused every extra key, so it guards only against a rule that accepts any value; and TC-VALIDATE-OVERRIDES-HELD, because the old validator reported nothing, so it guards against an over-strict containment check. Inside passing tests, the `--override` refusal of the edit and the edit help without `--override` hold either way.'
+      - id: WI-0174-20000000_EXEC-002
+        type: operational
+        testCaseRefs:
+        - WI-0174-10000000#test-case/WI-0174-10000000_TC-SCOPE-AND-GATES
+        target: the WI-0174 context branch worktree after the final edit
+        command: 'STATE gate-run for each of: yarn typecheck; yarn build; yarn test; HOME="$PWD/.schema-validate-home" env -u SDLC_CONFIG schema-validate --root schemas $(find schemas -type f -name ''*.schema.json'' -print | sort); then STATE validate --work-item WI-0174; node ./bin/cli.js work-item validate --work-item WI-0174 --json; sdlc hook precommit testCase; git diff --name-only master...HEAD and the diffs of the changed test files'
+        status: passed
+        result: 'After the final edit (the records included), in one run through STATE gate-run (.claude/.scratch/WI-0174/implementer-gates-run-2.txt): yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (45 files, 945 passed, 1 skipped: the pre-existing conditional skip in the unchanged tests/live-work-items-guard.test.ts); the schema gate of SKILL.md section 8 exit 0 (79 schemas PASS, including the new schemas/work-item-request/v2/work-item-request.schema.json); STATE validate --work-item WI-0174 exit 0; node ./bin/cli.js work-item validate --work-item WI-0174 --json exit 0 (valid, 4 objects, 4 valid, 0 invalid, 0 pending references). Run 1 (.claude/.scratch/WI-0174/implementer-gates-run-1.txt), after the final source and test edit and before the records were written, gave the same counts. sdlc hook precommit testCase on the staged index exit 0 with no findings: it lists the 15 added WI-0174 markers and reports the unchanged markers of edited test files as modified (.claude/.scratch/WI-0174/implementer-precommit-testcase.txt). Diff scope: git diff --name-only master...HEAD lists exactly the two WI-0174 step records, .claude/agents/sdlc-planner.md, SKILL.md, schemas/work-item-request/v2/work-item-request.schema.json, src/cli/commands/work-item/new.command.ts, src/core/work-item-new-edit.ts, src/core/work-item-new.ts, src/core/work-item-overrides.ts, src/core/work-item-request.ts, src/core/work-item-validation.ts, tests/agent-definitions.test.ts, tests/cli-parse-failure.test.ts, tests/fixtures/cli-help/work-item-new.txt, tests/support/cli-command-fixture.ts, tests/work-item-dependencies.test.ts, tests/work-item-new-edit.test.ts, tests/work-item-new.test.ts and tests/work-item-summary.test.ts, all within the task''s ownedPaths or .docs/work-items/WI-0174/; schemas/work-item-request/v1/ is unchanged. Removed lines in the changed test files: the `work-item new` usage literal of WI-0058-10000000_TC-NEW-MISSING-AND-EMPTY-TITLE (tests/cli-parse-failure.test.ts), the `work-item new` parser row (tests/support/cli-command-fixture.ts), and the import line of tests/work-item-new.test.ts, which gains validateWorkItem; no test, marker, title or other assertion is removed or changed. The golden help file changes only for the new option, its description paragraph, example and exit-status text.'
+    limitations:
+    - Intake checks an override only against the part of the work-item/v4 schema at its place; required members of the whole record, the branch policy (an override may carry a merge target other than main or master) and dependency resolution are checked when `work-item validate` checks the record the planner writes.
+    - The schema check copies the package schema registry (about 1.8 MB) to a temporary directory once per `work-item new` call that has overrides; calls without overrides do not.
+    - The planner-definition test proves the instruction text, not that a planner run follows it; enforcement is the `Override policy:` validation finding.
+    - 'Finding for the reviewer, not fixed (forbidden write): .claude/scripts/sdlc-dispatch-preview.mjs keeps its own copy of the request front-matter rule (REQUEST_KEYS and OPTIONAL_REQUEST_KEYS = [''dependsOn'']), so for a request that holds both a front-matter `dependsOn` and a `workItemOverrides` it reads no dependencies and may classify the request `plan` before its declared dependencies have a work-item.json; `work-item next`, which uses parseRequestDocument, is not affected.'
+    - Local checks do not establish remote publication, deployment, or production readiness.

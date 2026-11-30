@@ -2,12 +2,14 @@ import YAML from 'yaml';
 
 /**
  * The work-item-request.md document format (WI-0072), documented by
- * schemas/work-item-request/v1/work-item-request.schema.json. A request document is either:
+ * schemas/work-item-request/v2/work-item-request.schema.json (v1 without `workItemOverrides`). A request document
+ * is either:
  *
  * - a front-matter document: a first line `---`, a YAML mapping with the required keys `title` (a non-empty,
  *   single-line string) and `priority` (one of REQUEST_PRIORITIES), the optional origin keys `authoredBy` and
  *   `fromRepository` (each a non-empty, single-line string; WI-0150), optionally (WI-0156) `dependsOn` (a
- *   sequence of distinct bare work-item identifiers, the work items the request depends on), optionally `status`,
+ *   sequence of distinct bare work-item identifiers, the work items the request depends on), optionally (WI-0174) `workItemOverrides` (a mapping that
+ *   mirrors work-item.json, the values planning must write), optionally `status`,
  *   whose only allowed value is `withdrawn` (WI-0143), optionally (WI-0265) `acceptance`, the decision record of
  *   the request (see RequestAcceptance), and no other key, a closing `---` line, and a Markdown body that is the
  *   request. Without `status` and `acceptance` the work item is `written`; or
@@ -73,6 +75,11 @@ export interface RequestDocument {
    * front matter has no `dependsOn` and for a legacy heading document, which declare none.
    */
   readonly dependsOn?: readonly string[];
+  /**
+   * The front-matter `workItemOverrides` mapping (WI-0174): values the work-item.json planning writes must contain,
+   * nested as in work-item.json; undefined when the front matter has none and for a legacy heading document.
+   */
+  readonly workItemOverrides?: Readonly<Record<string, unknown>>;
   /** The front-matter status, `withdrawn` when the key is present; undefined when it is absent (the item is `written`). */
   readonly status?: typeof WITHDRAWN_STATUS;
   /** The front-matter `acceptance` mapping (WI-0265); undefined when it is absent (the request has not been checked). */
@@ -94,7 +101,7 @@ const LINE_BREAK = /\r?\n/gu;
 export const REQUEST_DEPENDENCY_ID = /^[A-Z]{1,10}-[0-9]+$/u;
 /** The front-matter keys a request document may hold. */
 const REQUIRED_KEYS = ['priority', 'title'] as const;
-const OPTIONAL_KEYS = [...REQUEST_ORIGIN_KEYS, 'dependsOn', 'status', 'acceptance'] as const;
+const OPTIONAL_KEYS = [...REQUEST_ORIGIN_KEYS, 'dependsOn', 'workItemOverrides', 'status', 'acceptance'] as const;
 /** The keys of an `acceptance` mapping that are always present, and its optional `clauses`. */
 const ACCEPTANCE_REQUIRED_KEYS = ['decision', 'reason', 'guidelinesVersion', 'decidedBy', 'decidedAt'] as const;
 /** An ISO 8601 UTC timestamp: the `decidedAt` pattern of the work-item-request/v1 schema. */
@@ -195,17 +202,35 @@ function parseFrontMatter(yamlText: string, body: string): RequestDocument | und
     if (acceptance === undefined) return undefined;
     decided.acceptance = acceptance;
   }
-  if (!('dependsOn' in record)) return { title, priority, ...origin, ...withdrawn, ...decided, body };
-  const dependsOn = declaredDependencies(record.dependsOn);
-  if (dependsOn === undefined) return undefined;
-  return { title, priority, ...origin, dependsOn, ...withdrawn, ...decided, body };
+  let dependsOn: readonly string[] | undefined;
+  if ('dependsOn' in record) {
+    dependsOn = declaredDependencies(record.dependsOn);
+    if (dependsOn === undefined) return undefined;
+  }
+  const workItemOverrides = record.workItemOverrides;
+  if ('workItemOverrides' in record && !isMapping(workItemOverrides)) return undefined;
+  return {
+    title,
+    priority,
+    ...origin,
+    ...(dependsOn === undefined ? {} : { dependsOn }),
+    ...(workItemOverrides === undefined ? {} : { workItemOverrides: workItemOverrides as Record<string, unknown> }),
+    ...withdrawn,
+    ...decided,
+    body,
+  };
+}
+
+/** A YAML mapping read as a plain object; a sequence, a scalar, and null are not mappings. */
+function isMapping(value: unknown): boolean {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 /**
  * Read a request document. Returns undefined when the document breaks the rule: a front-matter document that
  * is unclosed, is not valid YAML, does not hold a valid `title` and `priority`, holds an origin key whose value is
  * not a non-empty single-line string, holds a `dependsOn` that is not a sequence of distinct bare work-item
- * identifiers, holds a `status` other than `withdrawn`, holds an `acceptance` that is not a valid decision record
+ * identifiers, holds a `workItemOverrides` that is not a mapping, holds a `status` other than `withdrawn`, holds an `acceptance` that is not a valid decision record
  * (see declaredAcceptance), or holds any other key; or a document that starts with
  * neither `---` nor a level-one heading.
  */
@@ -226,7 +251,9 @@ export function parseRequestDocument(source: string): RequestDocument | undefine
 /**
  * Format a front-matter request document: the `title` and `priority` block, followed by `authoredBy` and
  * `fromRepository` when an origin is given, then `dependsOn` as a block sequence only when identifiers are given,
- * a blank line, and the body unchanged. Each scalar value stays on its one line, quoted where YAML needs it.
+ * then `workItemOverrides` as a nested block mapping only when it has a member (WI-0174), a blank line, and the
+ * body unchanged. Each scalar value stays on its one line, quoted where YAML needs it; a string override that YAML
+ * would read as another type (such as `"1"`) is quoted.
  */
 export function formatRequestDocument(
   title: string,
@@ -234,6 +261,7 @@ export function formatRequestDocument(
   body: string,
   origin?: RequestOrigin,
   dependsOn: readonly string[] = [],
+  workItemOverrides: Readonly<Record<string, unknown>> = {},
 ): string {
   const keys: Record<string, unknown> = { title, priority };
   if (origin !== undefined) {
@@ -241,6 +269,15 @@ export function formatRequestDocument(
     keys.fromRepository = origin.fromRepository;
   }
   if (dependsOn.length > 0) keys.dependsOn = [...dependsOn];
+  if (Object.keys(workItemOverrides).length > 0) keys.workItemOverrides = workItemOverrides;
   const frontMatter = YAML.stringify(keys, { lineWidth: 0 });
   return `${FRONT_MATTER_DELIMITER}\n${frontMatter}${FRONT_MATTER_DELIMITER}\n\n${body}`;
+}
+
+/**
+ * The YAML text `formatRequestDocument` writes for a title value on its `title:` line: the scalar alone, quoted where
+ * YAML needs it.
+ */
+export function formatRequestTitle(title: string): string {
+  return YAML.stringify({ title }, { lineWidth: 0 }).replace(/^title: /u, '').replace(/\n$/u, '');
 }

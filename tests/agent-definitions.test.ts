@@ -3084,3 +3084,18 @@ describe('one integrator per merge target (WI-0262)', () => {
     expect(flat(dispatcher), 'the dispatcher stays on the script').not.toContain('sdlc work-item dispatch');
   });
 });
+
+describe('work-item overrides in the planner definition (WI-0174)', () => {
+  // SDLC-TEST-CASE: WI-0174-10000000_TC-PLANNER-OVERRIDES
+  it('WI-0174-10000000_TC-PLANNER-OVERRIDES has the planner write every override and never deviate from one', async () => {
+    const step = flat(bodyBetween(await agentBody('sdlc-planner.md'), '3. work-item.json', '4. Test strategy'));
+    expect(step, 'section 3 step 3').not.toBe('');
+    expect(step, 'names the member').toContain("the request's front-matter `workItemOverrides`");
+    expect(step, 'every override is written').toMatch(/\bWrite every value the request's front-matter `workItemOverrides` sets into work-item\.json\b/u);
+    expect(step, 'objects merge').toMatch(/\bobjects merge\b/u);
+    expect(step, 'arrays and scalars replace').toMatch(/\barrays and scalars replace\b/u);
+    expect(step, 'an override wins').toMatch(/\bAn override wins over your own judgment\b/u);
+    expect(step, 'a disagreement goes to Decisions').toMatch(/\byou may record a disagreement in the Decisions section\b/u);
+    expect(step, 'but no deviation').toMatch(/\bbut you do not deviate from the override\b/u);
+  });
+});
