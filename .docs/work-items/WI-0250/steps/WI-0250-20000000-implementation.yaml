@@ -74,7 +74,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -157,4 +157,103 @@ task:
       - Write .docs/infrastructure/remote-agent-execution.md (new) with the baseline, the comparison of the five options against every criterion, and the closing summary.
       - In the implementation commit's Next section and in the final report, name .docs/infrastructure/remote-agent-execution.md and remind the user to review the options in it and decide which option, if any, to pursue.
       - This strategy has no executable test cases, so no `// SDLC-TEST-CASE:` marker is added. Record one verification.tests entry per inspection case with the inspection performed and its result, and one for TC-SCOPE-AND-GATES with each command run after the final edit, its exit code, and the test counts.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "Measured the local baseline of the dispatcher session of 2026-11-30 from the orchestrator event log (claim, release, agent-finished, gate-start and gate-end events), `sdlc-orchestrator-state.mjs usage`, master's merge history, one full `yarn test` run through STATE gate-run under /usr/bin/time -v with a process-tree memory sampler, the /proc counters of the dispatcher's claude process, a 15-minute whole-machine CPU and memory sample, a count of API error entries in the transcripts, and the dispatch preview. Read the orchestrator library, state script, dispatch preview, agent guard, entry definition, launch script and configuration on the context branch (rebased onto master 95e69434 before writing, which brought WI-0149's repository configuration layer and WI-0128). Read the public price pages of Anthropic (API and plans), GitHub (Actions runners, included usage, Codespaces), Hetzner (dedicated AX and cloud CCX) and AWS EC2 on 2026-11-30, and the Claude Code docs on the concurrent subagent limit and cloud sessions. Wrote one new document, .docs/infrastructure/remote-agent-execution.md: a sources table (CODE, R, PR, E1 to E10, D-SUB, D-CLOUD, D-GH); the baseline (gate run durations, agent runs and durations, 44 completed work items a day, the CPU and memory cost of one suite run and of one agent session, and a table naming for each of CPU, memory, the 20-subagent limit, the implementer cap, the integrator slot and model rate limits whether it limits throughput, with its evidence); nine facts about today's orchestrator that decide how an option fits; a dated price table P1 to P8; options A (gates on a remote runner), B1 and B2 (Claude Code cloud sessions; agent containers on a VM), C (one larger VM), D1 and D2 (GitHub Actions for gates; for whole work items) and E (local tuning), each with the same six headings (cost, throughput and latency, setup and maintenance, the six invariants by name, fit with claims, locks and dispatch preview, failure modes); a comparison matrix; and a closing summary with a preferred path (E, then A at roughly 99 EUR a month) presented as input to the user's decision. No code, configuration, infrastructure, account, credential, other work item or request draft changed; no cloud resource was created and no paid service was used. Review round 1 (WI-0250-30000000, changes_requested) found three numbers or conclusions that disagreed with their cited evidence; round 2 corrects them (CHANGE-003)."
+      changes:
+        - id: WI-0250-20000000_CHANGE-001
+          type: documentation
+          summary: "New .docs/infrastructure/remote-agent-execution.md. Finding (as corrected in round 2, CHANGE-003): throughput is limited by the single integrator (72 % busy from 18:42Z to 19:51Z; in the busy session running gates took 63 % of the integrations' run time and waiting for a gate turn another 14 %) and the implementer cap of 4 (31 items waiting in implement), with CPU contention behind the integrator (the integrator's full-suite runs took 33 to 36 s at low load and 42 to 277 s, median 76 s, at the session's caps; one suite run costs 321 CPU-seconds and vitest starts 17 workers per run); the 20-subagent limit bound for about 21 of 110 minutes and refused three Agent calls at 18:54Z; memory and model rate limits did not bind; the longest stall (33 minutes) was the dispatcher waiting for an answer to a question. API token cost per completed work item at P1 prices: median 7.86 to 9.46 USD."
+          objectiveRefs:
+            - WI-0250-20000000_OBJ-001
+            - WI-0250-20000000_OBJ-002
+            - WI-0250-20000000_OBJ-003
+            - WI-0250-20000000_OBJ-004
+          paths:
+            - .docs/infrastructure/remote-agent-execution.md
+        - id: WI-0250-20000000_CHANGE-002
+          type: documentation
+          summary: "Lifecycle: the test strategy WI-0250-10000000 moved from defined to awaiting-review; no test case was added, removed, or changed. This task moved from planned to implemented. The work item was already active from the `sdlc work-item start` commit 6168a7cd on master, so work-item.json is unchanged."
+          objectiveRefs:
+            - WI-0250-20000000_OBJ-005
+            - WI-0250-20000000_OBJ-006
+          paths:
+            - .docs/work-items/WI-0250/steps/WI-0250-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0250/steps/WI-0250-20000000-implementation.yaml
+        - id: WI-0250-20000000_CHANGE-003
+          type: documentation
+          summary: "Review round 2 rework of .docs/infrastructure/remote-agent-execution.md, addressing the three required findings of WI-0250-30000000 and two informational ones. FIND-001: new source key E10 (timestamps of the dispatcher transcript's 'Concurrent subagent limit reached' entries up to 20:27Z: 18:54:44Z twice and 18:54:54Z); section 2 fact 8 now says the refused-Agent-call case happened three times, matched by timing to the claims of WI-0213 and WI-0229 (18:54:39Z to 18:54:49Z) and WI-0242 (18:54:51Z to 18:54:56Z), released without agent-finished; the section 1.7 subagent row gives 20.9 minutes at 20 or more claims in spans from 18:42:53Z to 19:08:15Z, more than 20 claims (23 at most) in three spans between 18:54:16Z and 18:54:56Z, the roles holding the claims at nine sampled moments, that a claim count above 20 is not by itself a refusal, and 6 to 11 claims after 19:20Z; the conclusion, option E's caps lever, section 5 and the section 1.6 table (up to 23 claims, at most 20 running agents; three of the 142 claimed runs were refused Agent calls) follow. FIND-002: the integrator's gate share is given as run time (1,827 of 2,884 s, 63 %) and turn wait (393 s, 14 %) separately, 2,889 of 6,971 s (41 %) over all integrations, and WI-0166's integration as 1,202 s with 769 s running gates and 295 s waiting; section 1.2 states that the integrator's waits add up and come from gateConcurrency; section 1.7, the conclusion, option A and section 5 follow. FIND-003: one definition of the integrator's full-suite runs (yarn test and yarn build && yarn test, runMs rounded to whole seconds): 33 to 36 s in 11 runs at low load (15:20Z to 16:25Z) and 42 to 277 s, median 76 s, passing 42 to 249 s, in 14 runs at the session's caps (18:46Z to 19:52Z), used in sections 1.2, 1.7, 3.2 and 5; D1 and E compare with 33 to 52 s (sections 1.2 and 1.5) instead of an unsourced 33 to 60 s. FIND-004: the guard hook command ends in '<role> --agent <name>' and its matcher is Bash|Edit|Write|NotebookEdit. FIND-005: fact 9's sizes are remeasured with their commands (git archive 95e69434: 25,436,160 bytes; size-pack 14.6 MiB; du -sh node_modules 100 MB), and option E's memory lever says that the commands an agent runs could be bounded. Recomputed from the live event log and the E2 usage capture with .claude/.scratch/WI-0250/implementer-rework2-check.mjs and implementer-rework2-claims.mjs."
+          objectiveRefs:
+            - WI-0250-20000000_OBJ-001
+            - WI-0250-20000000_OBJ-002
+            - WI-0250-20000000_OBJ-004
+          paths:
+            - .docs/infrastructure/remote-agent-execution.md
+            - .docs/work-items/WI-0250/steps/WI-0250-20000000-implementation.yaml
+      testImplementations: []
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0250-20000000_OBJ-001
+        - WI-0250-20000000_OBJ-002
+        - WI-0250-20000000_OBJ-003
+        - WI-0250-20000000_OBJ-004
+        - WI-0250-20000000_OBJ-005
+        - WI-0250-20000000_OBJ-006
+      tests:
+        - id: WI-0250-20000000_EXEC-001
+          type: inspection
+          testCaseRefs:
+            - WI-0250-10000000#test-case/WI-0250-10000000_TC-LOCAL-BASELINE
+          target: Sections "Sources" and 1 of .docs/infrastructure/remote-agent-execution.md on the context branch
+          command: "Read section 1 and check each measurement the criterion names and the evidence key of every number and conclusion against the Sources table; recompute the numbers from the scratch captures (.claude/.scratch/WI-0250/implementer-events-analysis.json, implementer-usage-analysis.json, implementer-test-run-1.json and .time, implementer-window-sample.json, implementer-window-claude-before.txt and -after.txt, implementer-dispatch-preview.json)."
+          status: passed
+          result: "Present, each with its source and value: gate run durations from gate-end events (typecheck 81 runs median 1.6 s; build 88 runs median 1.8 s; yarn test 76 runs, 12 non-zero, passing median 43 s, p90 125 s, 33 to 234 s; waits, and the integrator's 393 s of turn waits in the 18:42 session; the integrator's full-suite runs at 33 to 36 s at low load and 42 to 277 s, median 76 s, at the session's caps; 4 to 8 suite runs per work item, 5, 8 and 11 for the three work items whose whole lifecycle is logged) (E1); agent run counts and durations per agent from `usage` (1,346 runs, 147.1 agent hours) with the event log's 1,360 claim, 1,351 release and 1,322 agent-finished events (E1, E2); throughput 94 completed work items in 2.14 days, 44 a day, daily range 4 to 74 (E3); one full yarn test run: 52.1 s wall, 321.4 CPU-seconds, about 2.8 GiB of available memory, 131 processes, at a load of 10.8 to 15.5 (E4); one agent session as its share of the dispatcher process (about 7 CPU-seconds and at most about 45 MiB per agent) and of the commands it runs (10.4 CPUs over the session, 7.3 in the quiet window; at least 3.43 CPUs measured below gate-run in the quiet window, and full-suite runs estimated at 33 % to 59 % of the session and 83 % to 88 % of the quiet window, both shares labeled as estimates) (E5, E6). The limiting-resource table names each of CPU, memory, the subagent limit, the implementer cap, the integrator slot and model rate limits with a finding and its evidence; the conclusion names the integrator slot and the implementer cap, with CPU behind the integrator. Round 2: rechecked against the live event log (cut-off 20:27Z) and the dispatcher transcript: 20.9 minutes at 20 or more claims to 19:08:15Z, up to 23 claims at 18:54Z, three 'Concurrent subagent limit reached' entries (E10) and the three claims released without agent-finished; integrator gate run time 1,827 s and turn waits 393 s of 2,884 s of integrations in the session, 2,889 of 6,971 s over all, WI-0166 769 s plus 295 s of 1,202 s; integrator full-suite durations as above (implementer-rework2-check.mjs, implementer-rework2-claims.mjs). Numbers the document could not reproduce (the request's 14 GB in use, WI-0166 holding the integrator for more than an hour) are attributed to the request (R) next to what the log shows."
+        - id: WI-0250-20000000_EXEC-002
+          type: inspection
+          testCaseRefs:
+            - WI-0250-10000000#test-case/WI-0250-10000000_TC-OPTIONS-COMPARISON
+          target: Sections 2, 3 and 4 of .docs/infrastructure/remote-agent-execution.md, against the source on the context branch at 95e69434
+          command: "Check that options A, B (B1, B2), C, D (D1, D2) and E each have the headings Cost, Throughput and latency, Setup and maintenance, Invariants (naming one integrator, main-checkout lock, agent guard, worktree isolation, no push without the user's approval, credentials kept off agents), Fit with claims, locks and dispatch preview, and Failure modes, and that the comparison matrix has a row for each; check every statement about today's orchestrator against its source."
+          status: passed
+          result: "All seven option variants have every heading and name all six invariants; the cost of each is given per completed work item and per month at 1,320 work items a month (44 a day). Statements checked against the source: state files and mkdir locks under the Git common directory (sdlc-orchestrator-lib.mjs header, acquireLock, lockDirectory); claim entryPid is the launch.mjs pid (launch.mjs owner pid, state script claim) and isStale/isAlive use process.kill(pid, 0); gate turns named <pid>-<runId> held while the pid lives (holdsTurn, takeGateTurn); gateConcurrency default 2 (DEFAULT_CONFIG) and gate-start/gate-end with waitMs, runMs, exitCode (gate-run); primary-gates runs runGates in a detached worktree with linked node_modules and takes no turn; caps.integrator must be 1 (validateConfig); the integrator merges with git merge --no-ff in the main checkout while holding the integrator lock, after checking that the main-checkout lock is free, and the main-checkout lock is taken by work-item start and the request filer (sdlc-integrator.md, sdlc-implementer.md); main-checkout lock reported stale after 15 minutes or a gone holder (MAIN_CHECKOUT_LOCK_MAX_AGE_MS, sdlc-dispatch-preview.mjs staleLock); the preview reads committed objects with git cat-file --batch plus state and drafts (preview header); guard hook command in the frontmatter of all nine .claude/agents/sdlc-*.md (grep) through ~/.claude/agents and its refusal of git push and tag writes (sdlc-agent-guard.mjs); claim before Agent start (sdlc-claude-entry.md step 2), with the consequence of a refused Agent call observed three times at 18:54Z (round 2: E1, E10); the guard hook command ends in '<role> --agent <name>' with matcher Bash|Edit|Write|NotebookEdit (round 2, frontmatter); release-ended run at the entry's start; launch.mjs runs `claude --agent sdlc-claude-entry`; caps and gates of .claude/sdlc-orchestrator.json and DEFAULT_CONFIG.urgentCaps; package.json file:../nodejs-common; vitest 2.1.9 default workers numCpus - 1 (node_modules resolveConfig). No contradiction found."
+        - id: WI-0250-20000000_EXEC-003
+          type: inspection
+          testCaseRefs:
+            - WI-0250-10000000#test-case/WI-0250-10000000_TC-PRICE-CITATIONS
+          target: Section 3 and the comparison matrix of .docs/infrastructure/remote-agent-execution.md
+          command: "List every price and every cost derived from a price and trace each to the price table P1 to P8 (URL and read date 2026-11-30), checking each against the page text captured under .claude/.scratch/WI-0250/prices/."
+          status: passed
+          result: "Every price is in the P1 to P8 table with its URL and the read date 2026-11-30: Anthropic API per-token prices (P1), Claude plans (P2), GitHub Actions per-minute rates and the larger-runner plan restriction (P3), included Actions usage (P4), Codespaces hourly rates (P5), Hetzner AX42 and AX102 monthly and setup prices (P6), Hetzner CCX33, CCX43 and CCX53 monthly caps and hourly rates (P7), AWS c7i and m7i hourly rates from the On-Demand page and the public data file it loads, with that file's publication date (P8). Every derived cost (per work item, per month, at 8 hours a day, per suite run on a 2-CPU runner) names the price it is derived from. EUR is not converted; storage, transfer, backup and VAT are stated as not priced."
+        - id: WI-0250-20000000_EXEC-004
+          type: inspection
+          testCaseRefs:
+            - WI-0250-10000000#test-case/WI-0250-10000000_TC-SUMMARY
+          target: Section 5, the final section of .docs/infrastructure/remote-agent-execution.md
+          command: "Read section 5 and check that it is the document's last section, summarizes every compared option with its trade-offs, and that the preferred option has a rough cost estimate and is presented as input to the user's decision."
+          status: passed
+          result: "Section 5 is last. It restates the measured limits and summarizes A, B (B1 and B2), C, D (D1 and D2) and E with cost and trade-offs. The preferred path, headed 'A preferred option, as input to your decision, not a decision', is E at no cost, then A at roughly 99 EUR a month plus 49 EUR setup (about 0.08 EUR per completed work item), with C at roughly 259 EUR a month plus 129 EUR setup as the alternative; it ends 'Which option, if any, to pursue is yours to decide.'"
+        - id: WI-0250-20000000_EXEC-005
+          type: inspection
+          testCaseRefs:
+            - WI-0250-10000000#test-case/WI-0250-10000000_TC-DECISION-REMINDER
+          target: The implementation commit message on the context branch and the review task WI-0250-30000000
+          command: "Read the Next section of the implementation commit (subject 'WI-0250: docs(infrastructure): research remote agent and gate execution'), and CRIT-003 of the review task's intent."
+          status: passed
+          result: "The Next section of the implementation commit names .docs/infrastructure/remote-agent-execution.md and asks the user to review the options in it and decide which option, if any, to pursue; the implementer's final report carries the same reminder. The review task's CRIT-003 requires the reviewer's final report and the Next section of the review commit to name the document and give the same reminder."
+        - id: WI-0250-20000000_EXEC-006
+          type: cli-audit
+          testCaseRefs:
+            - WI-0250-10000000#test-case/WI-0250-10000000_TC-SCOPE-AND-GATES
+          target: The WI-0250 context worktree after the final edit of the document, and the main checkout's request draft directories
+          command: "STATE gate-run --work-item WI-0250 --agent sdlc-implementer --command for each of yarn typecheck, yarn build, yarn test; STATE validate --work-item WI-0250 (node ./bin/cli.js work-item validate --work-item WI-0250 --json); sdlc hook precommit testCase with the changes staged; git diff --name-only master...HEAD after the commit; grep -rl WI-0250 in the main checkout's .claude/.scratch/sdlc-work-item-new/ and git log master --format=%B since the start commit for a Request-Draft trailer naming WI-0250."
+          status: passed
+          result: "After the final edit of the document, in one sequence through STATE gate-run: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 45 test files passed, 955 tests passed, 1 skipped, 0 failed. STATE validate --work-item WI-0250 exit 0 with valid true; sdlc hook precommit testCase exit 0 with no findings. git diff --name-only master...HEAD lists only .docs/infrastructure/remote-agent-execution.md and .docs/work-items/WI-0250/ paths. No draft under the main checkout's .claude/.scratch/sdlc-work-item-new/ names WI-0250 (accepted/ and requires-approval/ empty; rejected/ holds five drafts of other work items), and no commit on master since the start commit carries a Request-Draft trailer naming WI-0250. The search covers drafts up to this implementation; the reviewer's own compliance rests on review NON-002 and CRIT-002. Output: .claude/.scratch/WI-0250/implementer-gate-final-*.log. Round 2, after the final edit of the document, through STATE gate-run: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 45 test files passed, 955 tests passed, 1 skipped, 0 failed (implementer-r2-gate-typecheck.log, -build.log, -test.log); STATE validate --work-item WI-0250 exit 0, valid true, 4 of 4 objects valid (implementer-r2-validate.json); sdlc hook precommit testCase exit 0, no findings. The round 2 diff changes only .docs/infrastructure/remote-agent-execution.md and this record; no request draft was written."
+    limitations:
+      - "Measurements were taken once, on 2026-11-30, and the suite run (E4) and the 15-minute sample (E6) at 4 to 9 claims, below the session's peak; the session-wide CPU of the agents' commands is not attributed beyond the full-suite runs (section 1.6 states both possible causes). Load-dependent numbers will differ on another day."
+      - "Option costs are estimates from list prices read on 2026-11-30 and from today's throughput; no remote runner, VM, cloud session or workflow was tried, so remote suite times are inferred from the local low-load times."
+      - "Whether today's runs are billed by a Claude plan or per token, and whether the GitHub repository is private and owned by a personal account, were not checked; the document gives both cases where they matter."
+      - "Acceptance criterion WI-0250_REQ_001_AC_001 says the event log has no event named agent-finished; the log has 1,322 of them, logged by the dispatcher (sdlc-claude-entry.md, Dispatch cycle step 3). The document uses them together with claim, release and usage records; the criterion's parenthesis is a planning inaccuracy, reported here and in the final report, not changed."
+      - "Inspection proves that the document is complete, cites its evidence and agrees with the source; it does not prove that any option works or is the best choice, and nothing is adopted or filed."
+      - "No executable test case exists, so there is no test that fails without the change; the fail-without-change proof does not apply."
