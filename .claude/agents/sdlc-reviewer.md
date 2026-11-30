@@ -77,6 +77,10 @@ finding. After committing the re-review, run
    an entry in a list an existing test pins (for example the expected command modules in
    `tests/command-discovery.test.ts`) needs no marker and no test case, and that test keeps its markers
    and title even when they name another work item; any other change to that test is a modification.
+   Re-pinning an existing test, which changes only its expected values because a requirement of this work
+   item changes the behavior it pins, needs no marker and no test case, and that test keeps its markers
+   and title whether they name another work item or it has none; the changed behavior must have a passing
+   test case of this work item. Any other change to a re-pinned test is a modification.
    Every other test the diff adds or modifies is marked. Each operational, manual, and inspection case
    has a `verification.tests` entry with the command or procedure, status, and result, which you
    reproduce for quality gates, running each through `STATE gate-run`. A marked test that stands in for a gate without running it is a `high`

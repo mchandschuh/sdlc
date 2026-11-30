@@ -824,6 +824,95 @@ describe('sdlc agent definitions', () => {
       for (const read of [...gates, ...rounds]) expect(read, `${file}: ${read}`).toContain('--work-item <ID>');
     }
   });
+
+  // SDLC-TEST-CASE: WI-0121-10000000_TC-IMPLEMENTER-REPIN
+  it('WI-0121-10000000_TC-IMPLEMENTER-REPIN has the implementer add no marker, test case, or rename for a re-pin', async () => {
+    const markers = definitionSection(await agentBody('sdlc-implementer.md'), 'Test cases and trace markers');
+    // The general rule is the first bullet; it names re-pins as an exception, as it names pinned-list entries.
+    const general = sectionBullets(markers)[0] ?? '';
+    expect(general, 'general rule names re-pins').toMatch(/^Apart from a pinned-list entry and a re-pin\b/u);
+    expect(general, 'general rule kept').toContain('every test this work item adds or modifies carries exactly one');
+    // The re-pin rule is its own bullet, so a clause of the pinned-list bullet cannot satisfy it.
+    const rule = implementerRepinRule(markers);
+    expect(rule, 're-pin rule').not.toBe('');
+    expect(rule, 'what a re-pin is').toMatch(
+      /^Re-pinning an existing test means changing only the expected values it asserts, because a requirement of this work item changes the behavior that test pins\b/u,
+    );
+    expect(rule, 'no marker and no test case').toMatch(/\bAdd no marker and no test case for it\b/u);
+    expect(rule, 'renames nothing').toMatch(/\brename nothing\b/u);
+    expect(rule, 'keeps markers and title, also when there is none').toMatch(
+      /\bleave that test's markers and title as they are, whether they name another work item or the test has none\b/u,
+    );
+    expect(rule, 'own test case proves the change').toMatch(
+      /\ba test case of this work item's strategy, on a test that carries that case's marker, proves the changed behavior\b/u,
+    );
+  });
+
+  // SDLC-TEST-CASE: WI-0121-10000000_TC-REPIN-BOUNDARY
+  it('WI-0121-10000000_TC-REPIN-BOUNDARY sends any other change to a re-pinned test to the one-marker rule', async () => {
+    const implementer = implementerRepinRule(definitionSection(await agentBody('sdlc-implementer.md'), 'Test cases and trace markers'));
+    const reviewer = reviewerRepinRule(definitionSection(await agentBody('sdlc-reviewer.md'), 'Trace gate'));
+    const skill = skillRepinRule(await skillSection6());
+    // Each phrase names a re-pinned test, so the pinned-list sentences about "that test" cannot satisfy it.
+    expect(implementer, 'implementer').toMatch(/\bAny other change to a re-pinned test is a modification under the general one-marker rule\b/u);
+    expect(reviewer, 'reviewer').toMatch(/\bAny other change to a re-pinned test is a modification\./u);
+    expect(skill, 'SKILL.md').toMatch(
+      /\bAny other change to a re-pinned test is a modification: the test needs a marker of a test case of the changing work item\b/u,
+    );
+  });
+
+  // SDLC-TEST-CASE: WI-0121-10000000_TC-REVIEWER-REPIN
+  it('WI-0121-10000000_TC-REVIEWER-REPIN has the reviewer trace gate accept an unmarked re-pin and still require other markers', async () => {
+    const gate = definitionSection(await agentBody('sdlc-reviewer.md'), 'Trace gate');
+    // The rule's own span: from its opening phrase to the kept sentence for every other test.
+    const rule = reviewerRepinRule(gate);
+    expect(rule, 're-pin rule').not.toBe('');
+    expect(rule, 'what a re-pin is').toMatch(
+      /^Re-pinning an existing test, which changes only its expected values because a requirement of this work item changes the behavior it pins,/u,
+    );
+    expect(rule, 'no marker and no test case').toMatch(/\bneeds no marker and no test case\b/u);
+    expect(rule, 'keeps markers and title, also when there is none').toMatch(
+      /\bthat test keeps its markers and title whether they name another work item or it has none\b/u,
+    );
+    expect(rule, 'own passing test case').toMatch(/\bthe changed behavior must have a passing test case of this work item\b/u);
+    expect(gate, 'every other test is marked').toMatch(/Every other test the diff adds or modifies is marked\./u);
+  });
+
+  // SDLC-TEST-CASE: WI-0121-10000000_TC-SKILL-REPIN
+  it('WI-0121-10000000_TC-SKILL-REPIN has SKILL.md section 6 state the re-pin rule, its planning, and its fit with the pre-commit hook', async () => {
+    const section = await skillSection6();
+    expect(section, 'section 6').not.toBe('');
+    const rule = skillRepinRule(section);
+    expect(rule, 're-pin rule').not.toBe('');
+    expect(rule, 'what a re-pin is').toMatch(
+      /^Re-pinning an existing test means changing only the expected values it asserts, because a requirement of the changing work item changes the behavior that test pins\b/u,
+    );
+    expect(rule, 'no marker, no test case, no rename').toMatch(/\bA re-pin adds no marker and no test case, and renames nothing\./u);
+    expect(rule, 'keeps markers and title, also when there is none').toMatch(
+      /\bThe test keeps its markers and title as they are, whether they name another work item or the test has none\./u,
+    );
+    expect(rule, 'own test case proves the change').toMatch(
+      /\bThe changed behavior is proven by a test case of the changing work item, on a test that carries that case's marker\./u,
+    );
+    expect(rule, 'strategy plans no test case').toMatch(/\bThe test strategy plans no test case for a re-pin\b/u);
+    expect(rule, 'implementation task owns the files').toMatch(/\bthe implementation task owns the re-pinned test files\b/u);
+    expect(rule, 'no marker moves').toMatch(/\bA re-pin adds, removes, and moves no marker\b/u);
+    expect(rule, 'one marker per test case, one test case per marker').toMatch(/\beach test case keeps one marker and each marker names one test case\b/u);
+  });
+
+  // SDLC-TEST-CASE: WI-0121-10000000_TC-PLANNER-REPIN
+  it('WI-0121-10000000_TC-PLANNER-REPIN has the planner plan no test case and no marker for a re-pin', async () => {
+    const steps = definitionSection(await agentBody('sdlc-planner.md'), '3. Plan').split('\n');
+    // Step by step, so the pinned-list sentences of steps 4 and 5 cannot stand in for the re-pin rule.
+    const strategy = steps.find((line) => line.startsWith('4. ')) ?? '';
+    const implementation = steps.find((line) => line.startsWith('5. ')) ?? '';
+    expect(strategy, 'step 4: no test case for a re-pin').toMatch(
+      /\bPlan no test case for re-pinning an existing test, that is, for changing only the expected values of a test whose pinned behavior this work item changes\b/u,
+    );
+    expect(strategy, 'step 4: own test case proves the change').toMatch(/\ba test case of this work item proves the changed behavior\b/u);
+    expect(implementation, 'step 5: owns the re-pinned files').toMatch(/\bthe implementation task owns every existing test file it re-pins\b/u);
+    expect(implementation, 'step 5: no marker for a re-pinned test').toMatch(/\bits steps require no marker for a re-pinned test\b/u);
+  });
 });
 
 /** The sentences of a one-line step: split after a period that a capital letter or backtick follows. */
@@ -899,6 +988,36 @@ function definitionSection(body: string, heading: string): string {
 /** The top-level `- ` bullets of a section, each on one line. */
 function sectionBullets(section: string): string[] {
   return section.split(/\n- /u).slice(1).map((bullet) => bullet.trim());
+}
+
+/** The implementer's re-pin rule: the bullet of `Test cases and trace markers` that defines a re-pin; '' when none does. */
+function implementerRepinRule(section: string): string {
+  return sectionBullets(section).find((bullet) => bullet.startsWith('Re-pinning an existing test')) ?? '';
+}
+
+/** The reviewer's re-pin rule: the trace gate's text from `Re-pinning an existing test` up to the kept sentence for every other test. */
+function reviewerRepinRule(gate: string): string {
+  return /Re-pinning an existing test\b.*?(?=Every other test the diff adds or modifies is marked\.)/u.exec(gate)?.[0].trim() ?? '';
+}
+
+/** SKILL.md of the checkout under test from its `## 6.` heading up to its `## 7.` heading; '' when either is missing. */
+async function skillSection6(): Promise<string> {
+  const skill = await readFile(join(repositoryRoot, 'SKILL.md'), 'utf8');
+  const start = skill.indexOf('\n## 6. ');
+  const end = skill.indexOf('\n## 7. ', start + 1);
+  return start < 0 || end < 0 ? '' : skill.slice(start, end);
+}
+
+/**
+ * The re-pin rule of SKILL.md section 6, with its whitespace collapsed by flat(): the paragraph that starts with
+ * `Re-pinning an existing test` and the list items that directly follow it; '' when there is no such paragraph.
+ */
+function skillRepinRule(section: string): string {
+  const blocks = section.split(/\n[ \t]*\n/u).map((block) => block.trim());
+  const start = blocks.findIndex((block) => block.startsWith('Re-pinning an existing test'));
+  if (start < 0) return '';
+  const end = blocks.findIndex((block, index) => index > start && !block.startsWith('- '));
+  return flat(blocks.slice(start, end < 0 ? undefined : end).join('\n\n'));
 }
 
 describe('sdlc agent guard', () => {
