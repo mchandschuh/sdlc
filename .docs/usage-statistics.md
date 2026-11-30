@@ -112,7 +112,7 @@ the source on the WI-0181 context branch. Each names the file it comes from.
     (`logEvent` in `.claude/scripts/sdlc-orchestrator-lib.mjs`).
   - It is written by the state script, with events such as `claim`, `gate-start` and `gate-end`, and by
     the guard (`guard-block`). The dispatcher adds `agent-finished` events through the state script's
-    `event` command.
+    `event` command, and `scripts/launch.mjs` writes `entry-started` and `entry-stopped` events.
   - It records no sdlc CLI invocations.
 - **Agent run usage.**
   - `sdlc-orchestrator-state.mjs usage` (`.claude/scripts/sdlc-run-usage.mjs`, from WI-0096) builds one
@@ -249,8 +249,9 @@ anything. The rules, in order:
 4. **Otherwise none.** `agent`, `stage`, `round` and `workItemId` are `null`. This includes the steward,
    whose claim names no branch. Recording the steward is an open question (below).
 
-This needs no change to the agents, the prompts or the dispatcher. The CLI reads the orchestrator's
-state, which it does not read today.
+This needs no change to the agents, the prompts or the dispatcher. The CLI would read the claims and the
+main-checkout lock, which it does not read today; today it reads only the planner and integrator lock
+owner records, for `sdlc work-item dispatch`.
 
 ### Outside the agent process
 
