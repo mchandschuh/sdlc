@@ -1,0 +1,64 @@
+{
+  "workItemId": "WI-0232",
+  "round": 1,
+  "commit": "6e334cfd7faa103d610e672612cb4db94a237a82",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0232_REQ_007_AC_001",
+      "problem": "The criterion (from the request's \"A filer script ... watches only `accepted/`\") says drafts in `requires-approval/`, `rejected/` and `failed/` are left as they are, but no filer case runs a pass with a valid draft in `rejected/` or `failed/`. WI-0232-10000000_TC-FILER-FILES places an extra draft only in `requires-approval/`, and TC-FILER-PARSE-FAILURE only produces `failed/` drafts at the end of its single pass. A filer that also files drafts the user rejected (or that failed) passes every case.",
+      "fix": "In WI-0232-10000000_TC-FILER-FILES step 2, also write one valid draft into `rejected/` and one into `failed/` before the pass, and add to passCriteria that both keep their bytes and that no output line names them. The existing \"master gained exactly two commits\" then proves they were not filed. No new case is needed."
+    },
+    {
+      "id": "SR-2",
+      "severity": "required",
+      "checklistItem": 8,
+      "subject": "WI-0232-10000000_TC-FILER-PARSE-FAILURE",
+      "problem": "The young invalid draft is \"written just now\" and must stay in `accepted/`, while the settle period is a constant the implementer chooses with no lower bound (implementation step: \"a constant documented in the script\"). The outcome therefore depends on the wall-clock time between writing the file and the filer child process reading the current time: with a short settle period (a few seconds), child-process start-up under suite load, which the plan itself names as a known problem in these test files, moves the young draft to `failed/` and the case fails intermittently. The \"an hour ago\" half has a wide fixed margin and is fine.",
+      "fix": "In the step of WI-0232-10000000_TC-FILER-PARSE-FAILURE, give the young draft an explicit modification time one hour in the future (set with utimes) instead of \"written just now\", so it is younger than any settle period however long the pass takes to start; keep the passCriteria as they are."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0232_REQ_008",
+      "problem": "\"Never file a draft twice\" has a window no case covers: the CLI's request command commits by itself with only the subject `WI-NNNN: request: <title>` (src/core/work-item-new.ts, commitNewRequest), so until the filer rewrites the message with the `Request-Draft` line a crash leaves a request commit the history search cannot find, and a restart files the draft again. The plan names the window and asks the implementer to record it, which is proportionate; the root cause is that the CLI cannot add message lines, and src/ is forbidden here.",
+      "fix": "No change to this plan is needed. Keep the implementation step's instruction to name the window in the result; the caller may file the sdlc tooling request given in this reviewer's report so the CLI can add message lines and close the window."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0232_REQ_001_AC_001",
+      "problem": "The criterion says a draft whose header \"lacks one of them\" is never filed, but WI-0232-10000000_TC-FILER-PARSE-FAILURE exercises a missing field only for `title`; a header without `requestedBy` is not tried, so a reader that does not require `requestedBy` passes.",
+      "fix": "Optionally replace the old draft \"without a title\" in TC-FILER-PARSE-FAILURE with one without `requestedBy` (the young draft already lacks a title), keeping the case's size."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0232-20000000 (filer step)",
+      "problem": "Two design points of the filer step are not grounded in the request or the code: (a) the filer checks that the main checkout is on \"the primary branch (master, else main)\", but the CLI's request command always commits to `master` (src/core/work-item-new.ts:17, TARGET_BRANCH = 'master'), so in a `main` repository every filing fails; (b) a filing failure moves the draft to `failed/`, which the request reserves for header parse failures, and nothing moves a draft back out of `failed/`, so a transient failure (an index lock) parks an approved draft until the user moves the file by hand.",
+      "fix": "In the implementation step, say that a repository whose primary branch is `main` is refused with one `failed <key>: <reason>` line naming the CLI limitation, and state in Decisions that a filing failure parks the draft in `failed/` for the user (or keep it in `accepted/` and print the failure only when it changes). No test case needs to be added."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1", "SR-3", "SR-4"],
+    "2": "pass",
+    "3": "pass",
+    "4": ["SR-5"],
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": ["SR-2"],
+    "9": "pass"
+  },
+  "unverified": [
+    "Behaviour of the filer in a repository whose primary branch is `main`: inferred from src/core/work-item-new.ts (TARGET_BRANCH = 'master'), not run.",
+    "That Claude Code's permission layer lets a background agent Write into another repository's main checkout; the strategy records this as an evidence limitation.",
+    "Item 7 rests on the enums of schemas/sdlc-task-test-strategy/v1 (the type, executionMode and evidenceTier values used are in them) and on work-item validation of WI-0232 reporting valid with 0 findings, run with the master checkout's CLI against the planning worktree."
+  ]
+}
