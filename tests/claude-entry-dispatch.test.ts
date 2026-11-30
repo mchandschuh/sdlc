@@ -4679,12 +4679,33 @@ describe('sdlc-claude-entry repository orchestrator configuration (WI-0149)', ()
       const report = await reclassify(root);
       const entries = configInvalid(report);
       expect(entries, `classification ${run}: one config-invalid entry`).toHaveLength(1);
-      expect(entries[0].reason, `classification ${run}: names the repository file`).toContain(repositoryFile);
+      expect(entries[0].reason, `classification ${run}: names the repository file as the invalid file`).toContain(`configuration file ${repositoryFile} is not valid`);
       expect(entries[0].reason, `classification ${run}: names the key`).toContain('caps.implementer');
       expect(report.caps, `classification ${run}: the last valid caps`).toEqual((JSON.parse(lastValid) as { caps: Record<string, number> }).caps);
       expect(report.steward.every, `classification ${run}: the last valid steward interval`).toBe(6);
     }
     expect(await storedConfig(root), 'config.json keeps the last valid layered result').toBe(lastValid);
+  }, WI0149_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0149-10000000_TC-LEGACY-SESSION-NO-REPOSITORY-LAYER
+  it('WI-0149-10000000_TC-LEGACY-SESSION-NO-REPOSITORY-LAYER keeps a session recorded without a repository file as it was launched', async () => {
+    const root = await fixture();
+    const file = await configFile({ stewardEvery: 6 });
+    // session.json and config.json as the previous launch.mjs recorded them: the sdlc file and the overrides only.
+    const stored = { ...(await defaultConfig()), stewardEvery: 6, reviewRounds: 2 };
+    await write(root, '.git/sdlc-orchestrator/session.json', `${JSON.stringify({ configFile: file, overrides: { reviewRounds: 2 } }, null, 2)}\n`);
+    await write(root, '.git/sdlc-orchestrator/config.json', `${JSON.stringify(stored, null, 2)}\n`);
+    const bytes = await storedConfig(root);
+    await write(root, REPOSITORY_CONFIG, `${JSON.stringify({ stewardEvery: 9, caps: { implementer: 5 } })}\n`);
+
+    for (const run of [1, 2]) {
+      const report = await reclassify(root);
+      expect(report.steward.every, `classification ${run}: the session's steward interval`).toBe(6);
+      expect(report.caps.implementer, `classification ${run}: the session's implementer cap`).toBe((stored.caps as Record<string, number>).implementer);
+      expect(configInvalid(report), `classification ${run}: nothing reported`).toEqual([]);
+    }
+    expect(await storedConfig(root), 'config.json is not rewritten').toBe(bytes);
+    expect(await configChangedEvents(root), 'no change is logged').toEqual([]);
   }, WI0149_TIMEOUT);
 
   // SDLC-TEST-CASE: WI-0149-10000000_TC-WITHOUT-REPOSITORY-FILE

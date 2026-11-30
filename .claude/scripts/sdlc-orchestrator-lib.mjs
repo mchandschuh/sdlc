@@ -300,9 +300,8 @@ export function loadConfig(root, workItemId) {
  * Returns { config, invalid? }:
  * - No session record (no session, or one launched before sessions were recorded): the stored
  *   configuration, unchanged; recomputing it would drop command-line options that were never recorded.
- * - Valid files: the defaults, then the sdlc file, then the repository file (the one the session recorded,
- *   or `<root>/.claude/sdlc-orchestrator.json` for a session recorded before repository files), then the
- *   recorded overrides. When that differs from the stored configuration it is stored and logged once as a
+ * - Valid files: the defaults, then the sdlc file, then the repository file the session recorded (none for a
+ *   session recorded before repository files), then the recorded overrides. When that differs from the stored configuration it is stored and logged once as a
  *   `config-changed` event.
  * - An invalid file: the stored configuration stays in force, and `invalid` names the file that introduced
  *   the first problem, and the problems. Nothing is written.
@@ -312,7 +311,9 @@ export function reloadConfig(root) {
   if (!isObject(session) || typeof session.configFile !== 'string') return { config: loadConfig(root) };
   const stored = readJsonFile(configPath(root));
   const overrides = isObject(session.overrides) ? session.overrides : {};
-  const repositoryFile = typeof session.repositoryFile === 'string' ? session.repositoryFile : repositoryConfigFile(root);
+  // A session recorded before repository files has none and stays as it was launched: the classified root may
+  // be a linked worktree, whose copy of the repository file is its branch's, not the main checkout's.
+  const repositoryFile = typeof session.repositoryFile === 'string' ? session.repositoryFile : undefined;
   const { config, problems, files, file } = resolveConfig(session.configFile, overrides, repositoryFile);
   if (!config) {
     const kept = isObject(stored) ? stored : overrides;
