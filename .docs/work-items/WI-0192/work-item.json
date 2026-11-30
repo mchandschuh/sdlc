@@ -1,0 +1,122 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0192",
+  "status": "planned",
+  "title": "Assert the checkout's request in the request-edit moved-master test",
+  "type": "test",
+  "priority": "low",
+  "objective": "Add a test of the moved-master case of `sdlc work-item new edit` on a master checkout that asserts, after the run, that the checkout's request file holds the bytes of the edit commit and that the request's index entry is not the pre-edit blob, so that the test fails when the failed compare-and-swap branch of `rollBackEdit` in src/core/work-item-new-edit.ts restores the pre-edit request (finding WI-0125-30000000_FIND-001). The change is a new marked test in tests/work-item-new-edit.test.ts with its own WI-0192 test case; WI-0051's test WI-0051-10000000_TC-STAGING-FAILURE-MASTER-MOVED and the production code stay as they are.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0192-moved-master-checkout-test",
+      "created": false,
+      "rationale": "Isolates the new request-edit test from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nRepository: sdlc. Source: the round-1 review of WI-0125 (`.docs/work-items/WI-0125/steps/WI-0125-30000000-review.yaml`,\nfinding WI-0125-30000000_FIND-001), on branch `WI-0125-edit-staging-rollback` at e46a5f2.\n\nWhen `sdlc work-item new edit` on a master checkout commits the edit but staging it fails, and master moves past\nthe edit commit before the rollback, `rollBackEdit` in `src/core/work-item-new-edit.ts` must leave the checkout's\nrequest alone: it writes no pre-edit bytes to the request file and does not set the index entry to the pre-edit\ncommit (WI-0125_REQ_002_AC_002). The code does this today, and WI-0125 proved it by inspection only.\n\nNo test fails if that branch regresses. The reviewer mutated a copy of the tree so that the failed\ncompare-and-swap branch calls `restore()` and `stageAt(repositoryRoot, parent, requestPath)` before building its\nerror. All 27 tests of `tests/work-item-new-edit.test.ts` passed, including\nWI-0051-10000000_TC-STAGING-FAILURE-MASTER-MOVED (evidence: `.claude/.scratch/WI-0125/reviewer-mutation-restore-on-cas-failure.txt`\nin that worktree). That test asserts the exit code, the single line, master at the later commit, and the line's\ncontent, but not the request file's bytes, `git ls-files -s`, or `git status --porcelain` after the run. The\nindex half of the mutation is masked anyway, because the held `.git/index.lock` makes any `git reset` fail; the\nfile half is not detected at all. A regression would put the pre-edit request in the working tree while master\nholds the edit, which is the staged-reversion hazard WI-0125 was filed for.\n\n## Required behavior\n\nA test of the moved-master case asserts, after the run, that the request file in the master checkout holds the\nedited bytes (the bytes of the edit commit), and that the index entry of the request is not the pre-edit blob.\nThe test fails when the failed compare-and-swap branch restores the pre-edit request.\n\nThe natural place is WI-0051-10000000_TC-STAGING-FAILURE-MASTER-MOVED, which carries WI-0051's marker; how a work\nitem records a change to a test that carries another work item's marker is the open question of WI-0190. A new\ntest with its own marker and test case is the alternative.\n\n## Scope limits\n\nTests only: no change to `src/core/work-item-new-edit.ts` or `src/git/git.ts` unless the new assertion shows a\ndefect. No change to the request-filing path of `work-item new` (WI-0103).\n",
+    "sha256": "f198a506c7fdb6416e567bc886a9ec0a0f0adc996190cc937d9d6bd8bb8783d2"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "moved-master-checkout-test",
+      "description": "Add one test to tests/work-item-new-edit.test.ts, with its own marker and WI-0192 test case, that runs the request edit on a master checkout whose staging fails while master moves past the edit commit before the rollback, and asserts afterwards the checkout's request file bytes and the request's index entry. The index lock that makes the staging fail is released before the rollback runs, so the rollback's own index writes are not blocked and the index assertion is not masked.",
+      "reason": "Request: \"A test of the moved-master case asserts, after the run, that the request file in the master checkout holds the edited bytes (the bytes of the edit commit), and that the index entry of the request is not the pre-edit blob. The test fails when the failed compare-and-swap branch restores the pre-edit request.\" and \"A new test with its own marker and test case is the alternative.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "tests-only",
+      "description": "Do not change src/core/work-item-new-edit.ts or src/git/git.ts. Planning traced the code and expects the new test to pass on it; if the new assertion fails on the unchanged code, that is a defect, and the implementer requests the source path through a scope request instead of editing it.",
+      "reason": "Request scope limit: \"Tests only: no change to `src/core/work-item-new-edit.ts` or `src/git/git.ts` unless the new assertion shows a defect.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "request-filing-path-unchanged",
+      "description": "Do not change the request-filing path of `work-item new` (src/core/work-item-new.ts, WI-0103).",
+      "reason": "Request scope limit: \"No change to the request-filing path of `work-item new` (WI-0103).\"",
+      "forbiddenFileWrites": [
+        "src/core/work-item-new.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "existing-tests-and-markers",
+      "description": "Do not change WI-0051's test WI-0051-10000000_TC-STAGING-FAILURE-MASTER-MOVED, its marker, or any other existing test of the file, and do not decide how a work item records a change to a test that carries another work item's marker; that is WI-0190.",
+      "reason": "Request: \"how a work item records a change to a test that carries another work item's marker is the open question of WI-0190. A new test with its own marker and test case is the alternative.\"",
+      "forbiddenFileWrites": [
+        ".docs/work-items/WI-0051/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "test-isolation-and-publication",
+      "description": "Tests use temporary repositories only, never the repository's own .docs data, the user's HOME or configuration, or the network. Do not push, tag, or publish.",
+      "reason": "Repository test policy and delivery boundary.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0192_REQ_001",
+        "name": "moved-master-checkout-asserted",
+        "description": "A test of the moved-master case of the request edit must assert, after the run, that the request file in the master checkout holds the bytes of the edit commit and that the request's index entry is not the pre-edit blob.",
+        "reason": "Request: \"A test of the moved-master case asserts, after the run, that the request file in the master checkout holds the edited bytes (the bytes of the edit commit), and that the index entry of the request is not the pre-edit blob.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0192_REQ_001_AC_001",
+            "description": "A marked test in tests/work-item-new-edit.test.ts runs `work-item new edit --work-item WI-0001 --title <new title>` on a master checkout where staging the edit commit fails because `.git/index.lock` is held, master moves past the edit commit before the rollback, and the lock is released before the rollback runs. After the run it asserts that the command exits 1, that master is at the later commit whose parent is the edit commit, that the checkout's request file is byte-identical to the request blob of the edit commit, and that the request's entry in `git ls-files -s` names a blob other than the pre-edit request blob; the test passes on the current code."
+          }
+        ]
+      },
+      {
+        "id": "WI-0192_REQ_002",
+        "name": "restore-regression-detected",
+        "description": "The test must fail when the failed compare-and-swap branch of `rollBackEdit` restores the pre-edit request, in the working tree or in the index.",
+        "reason": "Request: \"The test fails when the failed compare-and-swap branch restores the pre-edit request.\" The observed need names both halves of the mutation (`restore()` and `stageAt(repositoryRoot, parent, requestPath)`) and says the index half was masked by the held lock.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0192_REQ_002_AC_001",
+            "description": "In a copy of the tree that is never committed, with only `restore()` added to the failed compare-and-swap branch of `rollBackEdit`, the WI-0192 test fails on its request-file assertion; with only `stageAt(repositoryRoot, parent, requestPath)` added there, it fails on its index-entry assertion."
+          }
+        ]
+      },
+      {
+        "id": "WI-0192_REQ_003",
+        "name": "tests-only-unchanged",
+        "description": "The change is tests only, existing tests are otherwise unchanged, and the gates pass.",
+        "reason": "Request scope limits: \"Tests only: no change to `src/core/work-item-new-edit.ts` or `src/git/git.ts` unless the new assertion shows a defect. No change to the request-filing path of `work-item new` (WI-0103).\" Also the one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0192_REQ_003_AC_001",
+            "description": "`git diff --name-only master...HEAD` lists only tests/work-item-new-edit.test.ts and paths under .docs/work-items/WI-0192/; the existing tests of that file, including WI-0051-10000000_TC-STAGING-FAILURE-MASTER-MOVED, keep their assertions and markers; `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0192 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0192/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only a test is added; no command, schema, Git hook, or published output contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}

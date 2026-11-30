@@ -1,0 +1,118 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0192
+taskUid: WI-0192-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Assert the checkout's request in a moved-master request-edit test
+objective: Add the marked test WI-0192-10000000_TC-MOVED-MASTER-KEEPS-EDIT to tests/work-item-new-edit.test.ts, prove with the reviewer's mutation split in two that it detects a restore of the pre-edit request, and record the scope and gate runs.
+references:
+  required:
+    - .docs/work-items/WI-0192/work-item.json
+    - .docs/work-items/WI-0192/steps/WI-0192-10000000-test-strategy.yaml
+    - src/core/work-item-new-edit.ts
+    - src/git/git.ts
+    - tests/work-item-new-edit.test.ts
+  informational:
+    - .docs/work-items/WI-0051/steps/WI-0051-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0125/work-item.json
+    - .docs/work-items/WI-0190/work-item-request.md
+dependsOn:
+  - WI-0192-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0192/steps/WI-0192-20000000-implementation.yaml
+    - tests/work-item-new-edit.test.ts
+  commitSubject: "WI-0192: test(work-item): pin the checkout request in the moved-master edit"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0192
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: Add one marked test of the moved-master request-edit case that asserts the checkout's request file bytes and index entry, with the index lock released before the rollback so the index assertion is not masked; prove it against both halves of the reviewer's mutation; change no source file.
+    changeTypes:
+      - test-code
+    changeIntent: maintenance
+    inputs:
+      - id: WI-0192-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0192#work-item.json#requirement/WI-0192_REQ_001
+        purpose: A test of the moved-master case must assert, after the run, that the checkout's request file holds the bytes of the edit commit and that the request's index entry is not the pre-edit blob.
+        required: true
+      - id: WI-0192-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0192#work-item.json#requirement/WI-0192_REQ_002
+        purpose: The test must fail when the failed compare-and-swap branch restores the pre-edit request, in the working tree or in the index.
+        required: true
+      - id: WI-0192-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0192#work-item.json#requirement/WI-0192_REQ_003
+        purpose: Tests only; existing tests are otherwise unchanged and the gates pass.
+        required: true
+    objectives:
+      - id: WI-0192-20000000_OBJ-001
+        statement: The marked test pins the checkout's request file and index entry after the moved-master run and fails against each half of a restore in the failed compare-and-swap branch.
+        inputRefs:
+          - WI-0192-20000000_INPUT-REQ-001
+          - WI-0192-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0192-10000000#test-case/WI-0192-10000000_TC-MOVED-MASTER-KEEPS-EDIT
+          - WI-0192-10000000#test-case/WI-0192-10000000_TC-RESTORE-MUTATION-DETECTED
+      - id: WI-0192-20000000_OBJ-002
+        statement: Only the test file changes, the existing tests keep their assertions and markers, and the gates pass.
+        inputRefs:
+          - WI-0192-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0192-10000000#test-case/WI-0192-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+      - tests/work-item-new-edit.test.ts
+    nonGoals:
+      - Do not change src/core/work-item-new-edit.ts, src/git/git.ts, or src/core/work-item-new.ts. If the new test fails on the unchanged code, that is a defect the request allows fixing; request src/core/work-item-new-edit.ts through a scope request instead of editing it.
+      - Do not change WI-0051's TC-STAGING-FAILURE-MASTER-MOVED test, its marker, or any other existing test.
+      - Do not read or write the real HOME, the repository's own .docs data, or the network in tests.
+    steps:
+      - "Ordering: tests/work-item-new-edit.test.ts is also owned by WI-0143, WI-0150, WI-0171 and WI-0174 (planned) and WI-0165 and WI-0183 (active). Rebase the context branch onto master first if master has moved (never merge master into it)."
+      - "Add WI-0192-10000000_TC-MOVED-MASTER-KEEPS-EDIT as a new test next to WI-0051's TC-STAGING-FAILURE-MASTER-MOVED in tests/work-item-new-edit.test.ts, built on `createEditFixture` and the file's existing helpers and its Git.commitToBranch seam. Release `.git/index.lock` after the failed staging and before the error reaches `rollBackEdit` (the held lock otherwise blocks every index write of the rollback and masks the index assertion). Precede the test with exactly one `// SDLC-TEST-CASE: WI-0192-10000000_TC-MOVED-MASTER-KEEPS-EDIT` line and put the id in its title. Assert what the test case's passCriteria name; the line's wording is not part of this case."
+      - "Run the new test against mutation A (only `restore()` added to the branch of `rollBackEdit` taken when the compare-and-swap fails) and mutation B (only `stageAt(repositoryRoot, parent, requestPath)` added there), each in an uncommitted copy of the tree under .claude/.scratch/WI-0192/; capture each run's output there and cite it in a verification.tests entry for WI-0192-10000000_TC-RESTORE-MUTATION-DETECTED."
+      - Run the gates after the final edit and record verification.tests entries for WI-0192-10000000_TC-SCOPE-AND-GATES.
+  result: null
