@@ -59,7 +59,8 @@ map of `~/.sdlc/config.json`, as `<directory name of the repository root>` =>
 `<absolute repository root>`, keeping the rest of the file. A registered
 repository can then be used from anywhere with `--repository <name>` as the first
 argument, for example `sdlc --repository sdlc work-item new --title <title>
---request <file>`; see `SKILL.md` §2 and §7.
+--authored-by <author> --from-repository <repository> --request <file>`; see
+`SKILL.md` §2 and §7.
 
 The schema set currently covers:
 

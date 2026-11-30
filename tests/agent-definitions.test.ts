@@ -571,7 +571,7 @@ describe('sdlc agent definitions', () => {
       }
       const statements = [
         '"$SDLC_REPO/.claude/.scratch/sdlc-work-item-new/requires-approval/<key>.md"',
-        '`title`', '`priority`', '`requestedBy`', '`key`',
+        '`title`', '`priority`', '`requestedBy`', '`fromRepository`', '`key`',
         '"Observed need"', '"Required behavior"', '"Scope limits"',
         'cites the repository and work item where the problem was observed',
       ];

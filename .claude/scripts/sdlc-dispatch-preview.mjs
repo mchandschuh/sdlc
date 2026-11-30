@@ -589,13 +589,16 @@ function requestPriority(text) {
 // The request document rule of src/core/work-item-request.ts (parseRequestDocument): the front-matter keys and the
 // title pattern. The script reads the rule here instead of importing the CLI build, as it duplicates PRIORITIES.
 const REQUEST_KEYS = ['title', 'priority'];
-const OPTIONAL_REQUEST_KEYS = ['dependsOn'];
+const OPTIONAL_REQUEST_KEYS = ['authoredBy', 'fromRepository', 'dependsOn'];
+/** The optional request-origin keys (WI-0150): each one present is a single-line string, as `title` is. */
+const REQUEST_ORIGIN_KEYS = ['authoredBy', 'fromRepository'];
 const REQUEST_TITLE = /^[^\r\n]*\S[^\r\n]*$/u;
 
 /**
  * The work items a work-item-request.md declares in its front-matter `dependsOn` (WI-0156), in declaration order,
  * as parseRequestDocument of src/core/work-item-request.ts reads them: a front matter holding a valid `title` and
- * `priority`, optionally a `dependsOn` that is a sequence of distinct bare work-item identifiers, and no other key.
+ * `priority`, optionally `authoredBy` and `fromRepository` (WI-0150), each a non-empty single-line string, and a
+ * `dependsOn` that is a sequence of distinct bare work-item identifiers, and no other key.
  * A request without the key, a `# Title` document, and a document that breaks the rule declare nothing.
  */
 function requestDependencies(text) {
@@ -616,6 +619,7 @@ function requestDependencies(text) {
   const keys = Object.keys(value);
   if (!REQUEST_KEYS.every((key) => keys.includes(key)) || !keys.every((key) => REQUEST_KEYS.includes(key) || OPTIONAL_REQUEST_KEYS.includes(key))) return [];
   if (typeof value.title !== 'string' || !REQUEST_TITLE.test(value.title) || !PRIORITIES.includes(value.priority)) return [];
+  if (!REQUEST_ORIGIN_KEYS.every((key) => !(key in value) || (typeof value[key] === 'string' && REQUEST_TITLE.test(value[key])))) return [];
   if (!('dependsOn' in value)) return [];
   const declared = value.dependsOn;
   if (!Array.isArray(declared)) return [];
