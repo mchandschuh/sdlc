@@ -1555,3 +1555,20 @@ describe('dependsOn duties, planning waits and the effective-priority breakdown 
     expect(counts, 'the breakdown beside it').toMatch(/`counts\.byEffectivePriority`, the breakdown of the startable items\b[^.]*\bthe `blocked` items by effective priority\b/u);
   });
 });
+
+describe('sdlc-claude-entry urgent caps (WI-0237)', () => {
+  // SDLC-TEST-CASE: WI-0237-10000000_TC-DISPATCHER-DEFINITION
+  it('WI-0237-10000000_TC-DISPATCHER-DEFINITION the dispatcher definition says the start list applies urgent caps and reports reserve use per role', async () => {
+    const body = await agentBody('sdlc-claude-entry.md');
+    const bullets = sectionBullets(definitionSection(body, 'The classification (your only source of truth)')).map(flat);
+    const start = bullets.find((bullet) => bullet.startsWith('`start`:')) ?? '';
+    expect(start, 'caps, urgent caps, claims and locks applied').toContain('The configured caps, the urgent caps, the claims and the locks are already applied.');
+    expect(start, 'the entry field capacity').toMatch(/`capacity`[^.]*`regular`[^.]*`reserve`/u);
+    const capacity = bullets.find((bullet) => bullet.startsWith('`capacity`:')) ?? '';
+    for (const key of ['`running`', '`caps`', '`urgentCaps`', '`held`']) expect(capacity, `the top-level capacity: ${key}`).toContain(key);
+    const report = flat(definitionSection(body, 'Report'));
+    expect(report, 'reserve use per role').toContain('`<role> <running>/<caps>+<urgentCaps>`');
+    expect(report, 'only for the roles over their caps').toMatch(/\bfor each role whose running agents, counting those you started in that cycle, exceed its caps\b/u);
+    expect(flat(body), 'the old sentence').not.toContain('The configured caps, the claims and the locks are already applied.');
+  });
+});
