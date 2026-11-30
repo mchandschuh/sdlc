@@ -36,7 +36,7 @@ export const HELP: CommandHelp = {
     { code: 0, description: 'The request was created and committed.' },
     {
       code: 1,
-      description: '--title is missing or empty without --file, --priority is not a known priority, a --depends-on value is not a work-item identifier or is given twice, --file is empty, is not a regular file, is not a front-matter request document, or is combined with --title, --request, --priority, or --depends-on, an option was given twice, the request cannot be created or committed, or an option or argument is not recognized.',
+      description: '--title is missing or empty without --file, --priority is not a known priority, a --depends-on value is not a work-item identifier or is given twice, a --depends-on value or an entry of the dependsOn of a --file document names a work item that has neither work-item-request.md nor work-item.json on master, --file is empty, is not a regular file, is not a front-matter request document, or is combined with --title, --request, --priority, or --depends-on, an option was given twice, the request cannot be created or committed, or an option or argument is not recognized.',
     },
   ],
 };

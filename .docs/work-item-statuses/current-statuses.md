@@ -160,9 +160,13 @@ To choose a per-item stage the classification reads:
    `planner.upgradeModel` and `planner.upgradeAfterFailedRounds`.
 
 To build the `start` list from the stages it also reads the role caps, the
-integrator lock, `START_ORDER` (closest to done first, then numeric
-identifier; within one priority `plan-integrate` and `integrate` share one
-place and start the work item that has waited longest first, oldest tip author
+integrator lock, the waiting items of every open item (WI-0233: `dependsOn`,
+a request's front-matter `dependsOn` and recorded planning wait, and the
+re-review holds), which give its effective priority, unblocks weight and
+unblocks count, the keys the candidates are ordered by first, `START_ORDER`
+after them (closest to done first, then numeric identifier; `plan-integrate`
+and `integrate` share one place, and between two of them equal in the three
+keys the work item that has waited longest starts first, oldest tip author
 date first, with equal dates in `START_ORDER` and then numeric identifier), the
 author date of the commit at the tip of the planning branch of each
 `plan-integrate` candidate and of the context branch of each `integrate`

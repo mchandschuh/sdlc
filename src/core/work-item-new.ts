@@ -80,10 +80,11 @@ export async function requestContent(value: string | undefined): Promise<string>
   }
 }
 
-/** A `--file` request: the file's bytes, committed unchanged, and its front-matter title. */
+/** A `--file` request: the file's bytes, committed unchanged, its front-matter title, and its front-matter dependsOn. */
 export interface RequestFile {
   readonly title: string;
   readonly bytes: Buffer;
+  readonly dependsOn: readonly string[];
 }
 
 /**
@@ -108,7 +109,32 @@ export async function requestFile(path: string): Promise<RequestFile> {
       `Request file is not a front-matter work-item request document: ${path}; it must start with a --- line, hold a non-empty single-line title, a priority (one of ${REQUEST_PRIORITIES.join(', ')}), and optionally a dependsOn sequence of distinct work-item identifiers, and nothing else, and close with a --- line.`,
     );
   }
-  return { title: document.title, bytes };
+  return { title: document.title, bytes, dependsOn: document.dependsOn ?? [] };
+}
+
+/**
+ * Refuse a front-matter `dependsOn` naming a work item that does not exist on master (WI-0233): one whose directory on
+ * master holds neither work-item-request.md nor work-item.json, whatever the working tree holds. Checked before anything
+ * is written; the refusal is one line naming every such identifier, in the given order.
+ */
+async function assertDependenciesExist(repositoryRoot: string, dependencies: readonly string[], source: string): Promise<void> {
+  if (dependencies.length === 0) return;
+  const git = Git.fromRepository(repositoryRoot);
+  const present = async (path: string): Promise<boolean> => {
+    try {
+      return (await git.readFileAtRef(MASTER_REF, path)) !== undefined;
+    } catch {
+      return false;
+    }
+  };
+  const missing: string[] = [];
+  for (const workItemId of dependencies) {
+    const directory = `.docs/work-items/${workItemId}`;
+    if (!(await present(`${directory}/${REQUEST_PATH}`)) && !(await present(`${directory}/work-item.json`))) missing.push(workItemId);
+  }
+  if (missing.length > 0) {
+    throw new DiscoveryError(`${source} names ${missing.length === 1 ? 'a work item' : 'work items'} that ${missing.length === 1 ? 'does' : 'do'} not exist on ${TARGET_BRANCH}: ${missing.join(', ')}; nothing was written or committed.`);
+  }
 }
 
 async function nextWorkItemId(repositoryRoot: string): Promise<string> {
@@ -236,6 +262,7 @@ export async function createWorkItemNew(
   const requestPriority = priorityValue(priority);
   const dependencies = dependsOnValues(dependsOn);
   const content = await requestContent(request);
+  await assertDependenciesExist(repositoryRoot, dependencies, '--depends-on');
   const markdown = formatRequestDocument(normalizedTitle, requestPriority, content, dependencies);
   return commitNewRequest(repositoryRoot, normalizedTitle, markdown);
 }
@@ -245,7 +272,8 @@ export async function createWorkItemNew(
  * unchanged as the next work item's request, with its front-matter title in the subject.
  */
 export async function createWorkItemNewFromFile(repositoryRoot: string, path: string): Promise<WorkItemNewReport> {
-  const { title, bytes } = await requestFile(path);
+  const { title, bytes, dependsOn } = await requestFile(path);
+  await assertDependenciesExist(repositoryRoot, dependsOn, `The dependsOn of ${path}`);
   return commitNewRequest(repositoryRoot, title, bytes);
 }
 

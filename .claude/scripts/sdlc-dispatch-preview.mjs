@@ -9,8 +9,8 @@
 //
 // Work-item facts come only from committed Git objects (the primary branch, each planning branch and each
 // context branch), never from a working tree, so another agent's uncommitted edits never change the
-// result. Facts Git cannot carry (claims, locks, flags, upgrade and send-back requests) come from the
-// orchestrator state in the Git common directory; see sdlc-orchestrator-lib.mjs.
+// result. Facts Git cannot carry (claims, locks, flags, upgrade and send-back requests, planning waits) come from
+// the orchestrator state in the Git common directory; see sdlc-orchestrator-lib.mjs.
 // The one exception to reading committed objects only: the request drafts awaiting approval (WI-0232) are
 // read from the working tree of the repository's main checkout, under the Git-ignored
 // .claude/.scratch/sdlc-work-item-new/requires-approval/, because drafts are never committed. They are
@@ -42,15 +42,26 @@ const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
 // defines it: the path names a work item and the selector names the work-item.json definition of the same work item.
 const GLOBAL_WORK_ITEM = /^sdlc:\/\/repo\/((?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+)\/([A-Z]{1,10}-[0-9]+)#work-item\.json%23work-item\/([A-Z]{1,10}-[0-9]+)$/u;
 
-// Start order (WI-0188): work-item priority first (urgent, high, medium, low, nit; `medium` when none is
-// stated, as WI-0072 defines it), then the stage order below, which finishes what is closest to done first
-// so worktrees and caps are freed early, then the work-item id. The two integrator stages, `plan-integrate`
-// and `integrate`, share the first place: one integrator serves both, and a fixed order between them let
-// planning merges that keep arriving keep every integration from starting, although an integration is the
-// one that completes a work item. Between two work items of these stages, the one that has waited longest
-// starts first: it waits since the author date of the commit at the tip of the branch the integrator lands
-// (the planning branch for `plan-integrate`, the context branch for `integrate`). Equal author dates keep
-// the order below (`plan-integrate` before `integrate`), then the work-item id.
+// Start order (WI-0233, after WI-0188), the same for every role:
+// 1. effective priority (urgent, high, medium, low, nit): the highest priority among the work item and every
+//    open work item that transitively waits on it (its `unblocks`), each priority as WI-0072 defines it,
+//    `medium` when none is stated;
+// 2. unblocks weight, higher first: the sum of the own priority weights of its `unblocks` (nit 0, low 1,
+//    medium 2, high 3, urgent 4), so one urgent waiter outranks three low ones;
+// 3. unblocks count, higher first, so a work item that unblocks only nit work still ranks above one that
+//    unblocks nothing;
+// 4. the stage order below, which finishes what is closest to done first so worktrees and caps are freed
+//    early. The two integrator stages, `plan-integrate` and `integrate`, share the first place: one
+//    integrator serves both, and a fixed order between them let planning merges that keep arriving keep
+//    every integration from starting, although an integration is the one that completes a work item;
+// 5. only between two work items of these integrator stages that are equal in the four keys above, the one
+//    that has waited longest starts first: it waits since the author date of the commit at the tip of the
+//    branch the integrator lands (the planning branch for `plan-integrate`, the context branch for
+//    `integrate`). Equal author dates keep the order below (`plan-integrate` before `integrate`);
+// 6. the work-item id.
+// A work item waits on another when its work-item.json `dependsOn` names it, while it is request-only when its
+// request's front-matter `dependsOn` or its recorded planning wait names it, and when a re-review hold keeps it
+// `blocked` for the other. The values are computed for each classification and never written into a record.
 const START_ORDER = ['plan-integrate', 'integrate', 'review', 'strategy-review', 'scope-request-review', 'rework', 'resume', 'implement', 'plan-revise', 'plan'];
 const INTEGRATOR_STAGES = ['plan-integrate', 'integrate'];
 // The work-item priorities of src/core/work-item-request.ts (REQUEST_PRIORITIES), highest first.
@@ -441,6 +452,84 @@ function incompleteDependencies(objects, primary, record, context) {
 /** The rank of a priority, 0 for `urgent` through 4 for `nit`; anything else ranks as `medium`. */
 function priorityRank(priority) {
   return PRIORITIES.indexOf(PRIORITIES.includes(priority) ? priority : DEFAULT_PRIORITY);
+}
+
+/** The weight a waiting work item adds to the unblocks weight of the work items it waits on: urgent 4 through nit 0. */
+function priorityWeight(rank) {
+  return PRIORITIES.length - 1 - rank;
+}
+
+function compareIds(left, right) {
+  return left.localeCompare(right, 'en', { numeric: true });
+}
+
+/** Adds `targets` to the work items `waiter` waits on, keeping the first occurrence of each. */
+function addWaits(waits, waiter, targets) {
+  if (!waits.has(waiter)) waits.set(waiter, []);
+  const list = waits.get(waiter);
+  for (const target of targets) if (!list.includes(target)) list.push(target);
+}
+
+/**
+ * The waiting set of every open work item (WI-0233): for each work item listed in `items`, `unblocks`, the open work
+ * items that transitively wait on it through `waits` (waiter to the work items it waits on), each once, never the item
+ * itself, in numeric id order; its own `priority`; its `effectivePriority`, the highest priority among it and
+ * `unblocks`, with `priorityFrom`, the lowest id of the waiters that have that priority, only when it ranks above its
+ * own; and `unblocksWeight`, the sum of the own priority weights of `unblocks`. A wait on a work item without an entry
+ * (complete or unknown) counts for nothing, and a cycle ends the walk.
+ */
+function waitingSets(items, waits, ranks) {
+  const open = new Set(items.map((item) => item.workItemId));
+  const waiters = new Map();
+  for (const [waiter, targets] of waits) {
+    if (!open.has(waiter)) continue;
+    for (const target of targets) {
+      if (target === waiter || !open.has(target)) continue;
+      if (!waiters.has(target)) waiters.set(target, new Set());
+      waiters.get(target).add(waiter);
+    }
+  }
+  const rankOf = (id) => ranks.get(id) ?? priorityRank(undefined);
+  const sets = new Map();
+  for (const id of open) {
+    const seen = new Set([id]);
+    const queue = [id];
+    while (queue.length > 0) {
+      for (const waiter of waiters.get(queue.shift()) ?? []) {
+        if (seen.has(waiter)) continue;
+        seen.add(waiter);
+        queue.push(waiter);
+      }
+    }
+    seen.delete(id);
+    const unblocks = [...seen].sort(compareIds);
+    const own = rankOf(id);
+    let effective = own;
+    let from;
+    for (const waiter of unblocks) {
+      if (rankOf(waiter) < effective) {
+        effective = rankOf(waiter);
+        from = waiter;
+      }
+    }
+    sets.set(id, {
+      effectiveRank: effective,
+      fields: {
+        priority: PRIORITIES[own], effectivePriority: PRIORITIES[effective], ...(from !== undefined ? { priorityFrom: from } : {}),
+        unblocks, unblocksCount: unblocks.length, unblocksWeight: unblocks.reduce((sum, waiter) => sum + priorityWeight(rankOf(waiter)), 0),
+      },
+    });
+  }
+  return sets;
+}
+
+/**
+ * The work items a request-only work item's recorded planning wait names (`wait-planning` of
+ * sdlc-orchestrator-state.mjs), in the order recorded; a state without one, or a malformed one, names none.
+ */
+function recordedPlanningWait(state) {
+  const on = state?.planningWait?.on;
+  return Array.isArray(on) ? on.filter((id) => typeof id === 'string' && WORK_ITEM_ID.test(id)) : [];
 }
 
 /** The place of a stage in the start order: the two integrator stages share the first place. */
@@ -892,7 +981,7 @@ function buildPrompt(root, primary, item) {
  * its re-review is accepted, `holdIntegrationsAfterAcceptedReReview` keeps the hold until it lands.
  * `plan-integrate` is never held: planning branches change only their own work-item directory.
  */
-function holdIntegrationsDuringReReview(root, fallbackPrimary, items) {
+function holdIntegrationsDuringReReview(root, fallbackPrimary, items, waits) {
   const waiting = items.filter((item) => item.stage === 'review' && item.reReview === true && typeof item.branch === 'string');
   if (waiting.length === 0) return;
   const changed = new Map();
@@ -907,6 +996,7 @@ function holdIntegrationsDuringReReview(root, fallbackPrimary, items) {
     const own = changedFiles(item);
     const waitsFor = waiting.filter((other) => [...changedFiles(other)].some((file) => own.has(file))).map((other) => other.workItemId);
     if (waitsFor.length === 0) continue;
+    addWaits(waits, item.workItemId, waitsFor);
     item.stage = 'blocked';
     item.reason = `waits for the re-review of ${waitsFor.join(', ')}: landing it now would outdate that re-review, because both branches change the same files`;
   }
@@ -954,7 +1044,7 @@ function acceptedReReviews(objects, fallbackPrimary, items, states) {
  * holds the other items it shares a file with. The hold ends when the accepted item is no longer
  * `integrate`: merged, sent to rework, handed to an implementer or flagged for the user.
  */
-function holdIntegrationsAfterAcceptedReReview(root, fallbackPrimary, integrating, accepted) {
+function holdIntegrationsAfterAcceptedReReview(root, fallbackPrimary, integrating, accepted, waits) {
   if (accepted.size === 0) return;
   const changed = new Map();
   const changedFiles = (item) => {
@@ -973,6 +1063,7 @@ function holdIntegrationsAfterAcceptedReReview(root, fallbackPrimary, integratin
       .filter((holder) => [...changedFiles(holder)].some((file) => own.has(file)))
       .map((holder) => holder.workItemId);
     if (waitsFor.length === 0) continue;
+    addWaits(waits, item.workItemId, waitsFor);
     const reason = `waits for ${waitsFor.join(', ')}, whose re-review was accepted, to be integrated first: landing it now would outdate that re-review, because both branches change the same files`;
     item.reason = item.stage === 'blocked' ? `${item.reason}; it also ${reason}` : reason;
     item.stage = 'blocked';
@@ -1067,6 +1158,8 @@ function classify(root, options) {
     }));
   }
   const states = new Map();
+  // The work items each work item waits on (WI-0233), collected while it is classified and from the holds.
+  const waits = new Map();
 
   for (const workItemId of workItemIds) {
     const base = `${WORK_ITEMS}/${workItemId}`;
@@ -1093,13 +1186,18 @@ function classify(root, options) {
         const request = show(objects, fallbackPrimary, `${base}/work-item-request.md`);
         priorityRanks.set(workItemId, priorityRank(requestPriority(request)));
         const planning = classifyPlanning(objects, fallbackPrimary, workItemId, state, config);
-        // A request is not planned while a work item it declares has no work-item.json on the primary branch,
-        // whatever that work item's status; a work-item.json on a planning branch does not count.
+        // The work items a request waits for: its front-matter `dependsOn` (WI-0156) in declaration order, then
+        // its recorded planning wait (WI-0233) in the order recorded, each once.
+        const waitsFor = [...new Set([...requestDependencies(request), ...recordedPlanningWait(state)])];
+        addWaits(waits, workItemId, waitsFor);
+        // A request is not planned while a work item it waits for has no work-item.json on the primary branch,
+        // whatever that work item's status; a work-item.json on a planning branch does not count. Once each has
+        // one the request is `plan` again; nothing is written when a wait ends.
         const unplanned = planning.stage === 'plan'
-          ? requestDependencies(request).filter((dependency) => readJson(objects, fallbackPrimary, `${WORK_ITEMS}/${dependency}/work-item.json`) === undefined)
+          ? waitsFor.filter((dependency) => readJson(objects, fallbackPrimary, `${WORK_ITEMS}/${dependency}/work-item.json`) === undefined)
           : [];
         push(unplanned.length > 0
-          ? { stage: 'blocked', reason: `request waits on dependencies without a work-item.json: ${unplanned.join(', ')}`, dependsOn: unplanned }
+          ? { stage: 'blocked', reason: `waits for planning of ${unplanned.join(', ')}`, dependsOn: unplanned }
           : planning);
       }
       continue;
@@ -1116,6 +1214,12 @@ function classify(root, options) {
       completed.push(workItemId);
       continue;
     }
+    // Every dependsOn entry naming a work item of this repository makes this work item wait on it.
+    addWaits(waits, workItemId, (Array.isArray(record.dependsOn) ? record.dependsOn : []).flatMap((entry) => {
+      if (typeof entry === 'string' && WORK_ITEM_ID.test(entry)) return [entry];
+      const dependency = context === undefined ? { kind: 'invalid' } : classifyDependency(entry, context.currentRepositoryId);
+      return dependency.kind === 'current' ? [dependency.workItemId] : [];
+    }));
     if (record.status !== 'planned' && record.status !== 'active') {
       push({ title, stage: 'other', reason: `status ${record.status} is outside the dispatch lifecycle` });
       continue;
@@ -1171,9 +1275,13 @@ function classify(root, options) {
   // Which items hold after an accepted re-review is decided before any hold changes a stage.
   const integrating = items.filter((item) => item.stage === 'integrate');
   const accepted = acceptedReReviews(objects, fallbackPrimary, integrating, states);
-  holdIntegrationsDuringReReview(root, fallbackPrimary, items);
-  holdIntegrationsAfterAcceptedReReview(root, fallbackPrimary, integrating, accepted);
+  holdIntegrationsDuringReReview(root, fallbackPrimary, items, waits);
+  holdIntegrationsAfterAcceptedReReview(root, fallbackPrimary, integrating, accepted, waits);
   holdIntegrationsWhilePrimaryFails(root, fallbackPrimary, items, attention);
+
+  // Waiting sets and effective priorities, once every hold has set the stages; reported, never written.
+  const ranking = waitingSets(items, waits, priorityRanks);
+  for (const item of items) Object.assign(item, ranking.get(item.workItemId).fields);
 
   // Locks. A lock whose entry session is gone, or that outlived its purpose, needs the user.
   const locks = { integrator: lockOwner(root, 'integrator'), mainCheckout: lockOwner(root, 'main-checkout'), steward: lockOwner(root, 'steward') };
@@ -1218,13 +1326,16 @@ function classify(root, options) {
     return waitingSince.get(item.workItemId);
   };
   const integrators = (left, right) => INTEGRATOR_STAGES.includes(left.stage) && INTEGRATOR_STAGES.includes(right.stage);
+  const effectiveRank = (item) => ranking.get(item.workItemId).effectiveRank;
   const candidates = items
     .filter((item) => START_ORDER.includes(item.stage) && !claimOf.has(item.workItemId))
-    .sort((left, right) => priorityRanks.get(left.workItemId) - priorityRanks.get(right.workItemId)
+    .sort((left, right) => effectiveRank(left) - effectiveRank(right)
+      || right.unblocksWeight - left.unblocksWeight
+      || right.unblocksCount - left.unblocksCount
       || startPlace(left.stage) - startPlace(right.stage)
       || (integrators(left, right) ? compareNumbers(waited(left), waited(right)) : 0)
       || START_ORDER.indexOf(left.stage) - START_ORDER.indexOf(right.stage)
-      || left.workItemId.localeCompare(right.workItemId, 'en', { numeric: true }));
+      || compareIds(left.workItemId, right.workItemId));
   for (const item of candidates) {
     const role = ROLE_OF_STAGE[item.stage];
     if ((running[role] ?? 0) >= config.caps[role]) continue;
@@ -1233,6 +1344,7 @@ function classify(root, options) {
     start.push({
       workItemId: item.workItemId, stage: item.stage, agent: AGENT_OF_ROLE[role], ...(item.round !== undefined ? { round: item.round } : {}),
       ...(item.model ? { model: item.model } : {}), prompt: buildPrompt(root, item.primaryBranch ?? fallbackPrimary, item),
+      ...ranking.get(item.workItemId).fields,
     });
   }
   if (steward.due && !locks.steward && !claimOf.has('steward')) {
@@ -1246,6 +1358,9 @@ function classify(root, options) {
   for (const item of items) counts[item.stage] = (counts[item.stage] ?? 0) + 1;
   const requests = pendingRequests(root);
   counts['requires-approval'] = requests.length;
+  // Startable: the start candidates (start-order stages that no claim holds), whether or not a cap lets them start.
+  const byEffectivePriority = (list) => Object.fromEntries(PRIORITIES.map((priority) => [priority, list.filter((item) => item.effectivePriority === priority).length]));
+  counts.byEffectivePriority = { startable: byEffectivePriority(candidates), blocked: byEffectivePriority(items.filter((item) => item.stage === 'blocked')) };
   return {
     schema: DISPATCH_PREVIEW_SCHEMA,
     repository: root,

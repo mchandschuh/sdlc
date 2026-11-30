@@ -4,7 +4,7 @@ taskUid: WI-0233-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Order dispatch by effective priority and weighted unblocking, and add planning waits
 objective: Compute the waiting set, effective priority and weights in the dispatch classification and order every role's start candidates by them; report them and the breakdown; add `wait-planning` and the planning-wait block; make `work-item new` refuse unknown `dependsOn` ids; update the planner, strategy-reviewer and dispatcher definitions, the comment and the documents; and add the tests of the WI-0233 strategy.
 references:
@@ -93,7 +93,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -254,4 +254,212 @@ task:
       - "Add one test per executable case (19): WI-0233-10000000_TC-INHERIT-CHAIN, WI-0233-10000000_TC-HIGHEST-WAITER, WI-0233-10000000_TC-WEIGHTS, WI-0233-10000000_TC-WAITING-SOURCES-RECORDS, WI-0233-10000000_TC-WAITING-SOURCES-HOLDS, WI-0233-10000000_TC-SET-RULES, WI-0233-10000000_TC-REPORT-FIELDS, WI-0233-10000000_TC-NO-RECORD-WRITES, WI-0233-10000000_TC-INTEGRATOR-ORDER, WI-0233-10000000_TC-CAPS-CLAIMS-STEWARD, WI-0233-10000000_TC-WAIT-BLOCKS-UNTIL-PLANNED, WI-0233-10000000_TC-WAIT-EXTENDED, WI-0233-10000000_TC-WAIT-PLANNING-REFUSED, WI-0233-10000000_TC-REQUEST-DEPENDS-BLOCKED, WI-0233-10000000_TC-NEW-UNKNOWN-DEPENDS, WI-0233-10000000_TC-PLANNER-DEPENDS-DUTIES, WI-0233-10000000_TC-PLANNER-WAITS-FOR-PLANNING, WI-0233-10000000_TC-REVIEWER-CHECKS-DEPENDS, WI-0233-10000000_TC-DISPATCHER-BREAKDOWN, each with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it and the id in its title, in new describe blocks of tests/claude-entry-dispatch.test.ts, tests/work-item-new.test.ts and tests/agent-definitions.test.ts built on their existing helpers. WI-0233-10000000_TC-REPORT-FIELDS and WI-0233-10000000_TC-CAPS-CLAIMS-STEWARD classify with the preview script of a disposableSdlc() checkout (sdlcPreview) and make the steward due through a `stewardEvery` in the explicit configuration and the fixture's own `.git/sdlc-orchestrator/steward.json` baseline, as WI-0147-10000000_TC-CONSUMER-DISPATCH does, because the steward lock is read from the sdlc checkout the script runs from."
       - Record fail-before evidence for WI-0233-10000000_TC-INHERIT-CHAIN, WI-0233-10000000_TC-WEIGHTS, WI-0233-10000000_TC-INTEGRATOR-ORDER, WI-0233-10000000_TC-WAIT-BLOCKS-UNTIL-PLANNED, WI-0233-10000000_TC-REQUEST-DEPENDS-BLOCKED and WI-0233-10000000_TC-NEW-UNKNOWN-DEPENDS against the unchanged code, and that every executable WI-0233 case passes after the change.
       - Run the gates after the final edit and record a verification.tests entry for WI-0233-10000000_TC-EXISTING-AND-GATES and the inspection outcome of WI-0233-10000000_TC-DOCUMENTS.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "The dispatch classification computes, for every open work item, the open work items that transitively wait on it (work-item.json dependsOn, a request's front-matter dependsOn and recorded planning wait, and the two re-review holds), its own and effective priority with the waiter that set it, and the unblocks count and weight, reports them on every items and non-steward start entry with `counts.byEffectivePriority`, and orders every role's candidates by effective priority, weight, count, stage (integrators' waited-longest rule after these keys) and id. `wait-planning` records planning waits; a request-only work item waiting for unplanned work items is `blocked` with `waits for planning of <ids>` until each has a work-item.json on the primary branch. `sdlc work-item new` refuses a front-matter dependsOn naming no work item on master. The planner, strategy-reviewer and dispatcher definitions, SKILL.md and the four status documents state the new behaviour. Nineteen marked tests; four named re-pins."
+      changes:
+        - id: WI-0233-20000000_CHANGE-001
+          type: production-code
+          summary: ".claude/scripts/sdlc-dispatch-preview.mjs: during the classification loop every work item records the work items it waits on (addWaits): the entries of work-item.json `dependsOn` naming this repository (bare ids, and global references classifyDependency reads as the current repository) of every non-complete record, and, for a request-only work item, its front-matter `dependsOn` (requestDependencies) followed by its recorded planning wait (`planningWait.on` of its orchestrator state), each once. holdIntegrationsDuringReReview and holdIntegrationsAfterAcceptedReReview take a `waits` map and record each held item against the items it waits for; which items they hold is unchanged. After every hold, waitingSets computes for every items entry `unblocks` (breadth-first over the reverse edges with a visited set, open items only, never the item itself, numeric id order), its own `priority`, `effectivePriority`, `priorityFrom` (the lowest-id waiter of the highest own priority, present only when it ranks above the item's own), `unblocksCount` and `unblocksWeight` (own priority weights nit 0 to urgent 4, unstated as medium); the six values are added to every items entry and every non-steward start entry. The candidates are sorted by effective priority, weight (descending), count (descending), startPlace, the tip author time between two integrator stages, the START_ORDER index and the id. `counts.byEffectivePriority` holds `startable` (the candidates: start-order stages that no claim holds) and `blocked`, each keyed urgent, high, medium, low, nit. A request-only work item in `plan` is `blocked` with `dependsOn` the waited-for ids that have no work-item.json on the primary branch and the reason `waits for planning of <ids>` (replacing WI-0156's reason text); nothing is written when the wait ends. The comment above START_ORDER states the new order, and the header names planning waits among the orchestrator-state facts. DISPATCH_PREVIEW_SCHEMA is unchanged; caps, claims, locks and the steward entry are unchanged."
+          objectiveRefs:
+            - WI-0233-20000000_OBJ-003
+            - WI-0233-20000000_OBJ-004
+            - WI-0233-20000000_OBJ-005
+          paths:
+            - .claude/scripts/sdlc-dispatch-preview.mjs
+        - id: WI-0233-20000000_CHANGE-002
+          type: production-code
+          summary: ".claude/scripts/sdlc-orchestrator-state.mjs: new command `wait-planning --work-item <ID> --on <ID> [--on <ID> ...] --by <agent> --reason <text>`; `on` is repeatable for this command only (REPEATABLE_FOR). Every option is checked before anything is written (missing option, a value that is not a work-item id, an --on naming the work item itself: exit 1 with one stderr line). It records `planningWait: { on, by, reason, at }` in the item state, adding the new ids to those already recorded, each once, in recorded order, logs a `wait-planning` event, and prints the recorded wait. Documented in the usage comment; no other command changes."
+          objectiveRefs:
+            - WI-0233-20000000_OBJ-003
+          paths:
+            - .claude/scripts/sdlc-orchestrator-state.mjs
+        - id: WI-0233-20000000_CHANGE-003
+          type: production-code
+          summary: "src/core/work-item-new.ts: assertDependenciesExist checks every front-matter `dependsOn` id, from --depends-on and from a --file document (RequestFile gains `dependsOn` from parseRequestDocument), against refs/heads/master with Git.readFileAtRef: an id whose directory on master holds neither work-item-request.md nor work-item.json is refused before the next id is allocated or anything is written, with one line naming every such id in the given order. src/cli/commands/work-item/new.command.ts: the exit-status 1 help names the refusal; tests/fixtures/cli-help/work-item-new.txt carries the re-wrapped text. tests/support/cli-command-fixture.ts pins no row of that text and is unchanged."
+          objectiveRefs:
+            - WI-0233-20000000_OBJ-002
+          paths:
+            - src/core/work-item-new.ts
+            - src/cli/commands/work-item/new.command.ts
+            - tests/fixtures/cli-help/work-item-new.txt
+        - id: WI-0233-20000000_CHANGE-004
+          type: documentation
+          summary: ".claude/agents/sdlc-planner.md step 2 (Dependencies): the planner is responsible for the accuracy and completeness of `dependsOn`, analyses the request, the design documents it cites and the open work items, and records each needed work item; the front-matter `dependsOn` is the requester's hint, input to confirm, extend or correct, not authoritative (the WI-0156 include-every-declared-item rule is removed); a needed work item without a work-item.json on the primary branch gets `STATE wait-planning --work-item <ID> --on <ID> [--on <ID> ...] --by sdlc-planner --reason \"...\"` with one --on per such item instead of `STATE flag`, then report and stop; a later run may record a new wait; `flag` is for questions only the user can answer. Every sentence pinned by the WI-0153 and WI-0163 kept-rules tests is kept. Section `2. Planning worktree`: a planning branch without commits of its own, as after a wait, is first brought to the current primary branch with `git merge <primary>`. sdlc-strategy-reviewer.md: checklist item 10 (Dependencies) checks `dependsOn` against the request, its front-matter list, cited design documents and open work items. sdlc-claude-entry.md: the `counts` bullet names `counts.byEffectivePriority`, and the Report line shows the startable and blocked items by effective priority."
+          objectiveRefs:
+            - WI-0233-20000000_OBJ-001
+            - WI-0233-20000000_OBJ-004
+          paths:
+            - .claude/agents/sdlc-planner.md
+            - .claude/agents/sdlc-strategy-reviewer.md
+            - .claude/agents/sdlc-claude-entry.md
+        - id: WI-0233-20000000_CHANGE-005
+          type: documentation
+          summary: "SKILL.md: section 3.1 no longer says planning copies every front-matter `dependsOn` entry; it says the planner owns `dependsOn`, treats the list as input to confirm, extend or correct, and records a planning wait for unplanned dependencies, and the `dependsOn` bullet names the refusal of an id with no work item on master (from --depends-on or a --file document). Section 5 states the new start order (effective priority, unblocks weight, unblocks count, stage, id; the waited-longest rule only after the three keys), the waiting sources, the reported values and the breakdown, and the planning-wait block with its reason and id order. .docs/work-item-statuses/README.md, approaches.md, current-statuses.md and recommended-statuses.md state the same order."
+          objectiveRefs:
+            - WI-0233-20000000_OBJ-001
+            - WI-0233-20000000_OBJ-002
+            - WI-0233-20000000_OBJ-005
+          paths:
+            - SKILL.md
+            - .docs/work-item-statuses/README.md
+            - .docs/work-item-statuses/approaches.md
+            - .docs/work-item-statuses/current-statuses.md
+            - .docs/work-item-statuses/recommended-statuses.md
+        - id: WI-0233-20000000_CHANGE-006
+          type: test-code
+          summary: "Nineteen marked WI-0233 tests: fourteen in two new describe blocks at the end of tests/claude-entry-dispatch.test.ts (on queueRepository, fixture, rereviewFixture, commitOnPrimary, commitOn, addIntegration, addPlanning, dispatch, state, stateResult, itemStateFile, disposableSdlc and sdlcPreview; TC-REPORT-FIELDS and TC-CAPS-CLAIMS-STEWARD classify with a disposable sdlc checkout's preview script and the fixture's own steward.json baseline with stewardEvery 1), one in a new describe block of tests/work-item-new.test.ts, four in a new describe block of tests/agent-definitions.test.ts. Re-pins, each keeping its marker line and the canonical id at the start of its title: (1) WI0091_EXPECTED of tests/claude-entry-dispatch.test.ts regenerated from the classification output: every items and start entry gains the six report keys and `context-branches/base` gains `counts.byEffectivePriority`; with those keys removed every label equals the previous literal, start order included (structural diff: .claude/.scratch/WI-0233/implementer-wi0091-diff.txt); (2) WI-0073-10000000_TC-DISPATCH-PRIORITY-BEFORE-STAGE commits WI-0003 without its dependency first, so WI-0002 and WI-0006 are equal in the three new keys (the new sort key unblocksWeight would otherwise start WI-0002, which WI-0003 waits on); its expectations are unchanged; (3) WI-0156-10000000_TC-NEW-DEPENDS-ON: its fixture also holds WI-0003 on master (the new refusal); (4) WI-0163-10000000_TC-PLANNER-FLAGS-UNPLANNED-DEPENDENCY asserts the `STATE wait-planning` command instead of `STATE flag` (the planner rule this item replaces), and its title text after the id now says `record a planning wait (WI-0233)` instead of `flag the item`. No other existing expectation changed and no test was removed."
+          objectiveRefs:
+            - WI-0233-20000000_OBJ-001
+            - WI-0233-20000000_OBJ-002
+            - WI-0233-20000000_OBJ-003
+            - WI-0233-20000000_OBJ-004
+            - WI-0233-20000000_OBJ-005
+            - WI-0233-20000000_OBJ-006
+          paths:
+            - tests/claude-entry-dispatch.test.ts
+            - tests/work-item-new.test.ts
+            - tests/agent-definitions.test.ts
+        - id: WI-0233-20000000_CHANGE-007
+          type: documentation
+          summary: "Task records: this implementation result (task implemented); test strategy WI-0233-10000000 moved from defined to awaiting-review. No test case was added to or changed in the strategy."
+          objectiveRefs:
+            - WI-0233-20000000_OBJ-006
+          paths:
+            - .docs/work-items/WI-0233/steps/WI-0233-20000000-implementation.yaml
+            - .docs/work-items/WI-0233/steps/WI-0233-10000000-test-strategy.yaml
+      testImplementations:
+        - testCaseRef: WI-0233-10000000#test-case/WI-0233-10000000_TC-INHERIT-CHAIN
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0233-10000000_TC-INHERIT-CHAIN inherits priority through one and several levels and starts the low item a chain of urgent work waits on"
+          traceMarker: "SDLC-TEST-CASE: WI-0233-10000000_TC-INHERIT-CHAIN"
+        - testCaseRef: WI-0233-10000000#test-case/WI-0233-10000000_TC-HIGHEST-WAITER
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0233-10000000_TC-HIGHEST-WAITER takes the highest priority among several waiters and names the waiter that set it"
+          traceMarker: "SDLC-TEST-CASE: WI-0233-10000000_TC-HIGHEST-WAITER"
+        - testCaseRef: WI-0233-10000000#test-case/WI-0233-10000000_TC-WEIGHTS
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0233-10000000_TC-WEIGHTS weights waiters by their own priority: one urgent outranks three low, nit adds nothing but counts, unstated counts as medium"
+          traceMarker: "SDLC-TEST-CASE: WI-0233-10000000_TC-WEIGHTS"
+        - testCaseRef: WI-0233-10000000#test-case/WI-0233-10000000_TC-WAITING-SOURCES-RECORDS
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0233-10000000_TC-WAITING-SOURCES-RECORDS counts work-item.json dependsOn, request front-matter dependsOn and recorded planning waits as waiting, also for waiters that are not blocked"
+          traceMarker: "SDLC-TEST-CASE: WI-0233-10000000_TC-WAITING-SOURCES-RECORDS"
+        - testCaseRef: WI-0233-10000000#test-case/WI-0233-10000000_TC-WAITING-SOURCES-HOLDS
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0233-10000000_TC-WAITING-SOURCES-HOLDS counts integrations held for a re-review and after an accepted re-review as waiting on the re-reviewed item"
+          traceMarker: "SDLC-TEST-CASE: WI-0233-10000000_TC-WAITING-SOURCES-HOLDS"
+        - testCaseRef: WI-0233-10000000#test-case/WI-0233-10000000_TC-SET-RULES
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0233-10000000_TC-SET-RULES ignores complete items, ends on cycles and counts a shared waiter once"
+          traceMarker: "SDLC-TEST-CASE: WI-0233-10000000_TC-SET-RULES"
+        - testCaseRef: WI-0233-10000000#test-case/WI-0233-10000000_TC-REPORT-FIELDS
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0233-10000000_TC-REPORT-FIELDS reports priority, effectivePriority, priorityFrom, unblocks, unblocksCount and unblocksWeight on every entry, and the breakdown in counts"
+          traceMarker: "SDLC-TEST-CASE: WI-0233-10000000_TC-REPORT-FIELDS"
+        - testCaseRef: WI-0233-10000000#test-case/WI-0233-10000000_TC-NO-RECORD-WRITES
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0233-10000000_TC-NO-RECORD-WRITES ordering writes nothing: no file, ref, index or orchestrator state changes and no record names the new values"
+          traceMarker: "SDLC-TEST-CASE: WI-0233-10000000_TC-NO-RECORD-WRITES"
+        - testCaseRef: WI-0233-10000000#test-case/WI-0233-10000000_TC-INTEGRATOR-ORDER
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0233-10000000_TC-INTEGRATOR-ORDER orders integrations and planning merges by the four keys before the waited-longest rule"
+          traceMarker: "SDLC-TEST-CASE: WI-0233-10000000_TC-INTEGRATOR-ORDER"
+        - testCaseRef: WI-0233-10000000#test-case/WI-0233-10000000_TC-CAPS-CLAIMS-STEWARD
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0233-10000000_TC-CAPS-CLAIMS-STEWARD keeps caps, claims, the integrator lock and the steward's last place under the new order"
+          traceMarker: "SDLC-TEST-CASE: WI-0233-10000000_TC-CAPS-CLAIMS-STEWARD"
+        - testCaseRef: WI-0233-10000000#test-case/WI-0233-10000000_TC-WAIT-BLOCKS-UNTIL-PLANNED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0233-10000000_TC-WAIT-BLOCKS-UNTIL-PLANNED wait-planning holds a request blocked until the plan it waits for lands on the primary branch, then returns it to plan"
+          traceMarker: "SDLC-TEST-CASE: WI-0233-10000000_TC-WAIT-BLOCKS-UNTIL-PLANNED"
+        - testCaseRef: WI-0233-10000000#test-case/WI-0233-10000000_TC-WAIT-EXTENDED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0233-10000000_TC-WAIT-EXTENDED a later wait-planning extends the recorded wait and blocks the request again"
+          traceMarker: "SDLC-TEST-CASE: WI-0233-10000000_TC-WAIT-EXTENDED"
+        - testCaseRef: WI-0233-10000000#test-case/WI-0233-10000000_TC-WAIT-PLANNING-REFUSED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0233-10000000_TC-WAIT-PLANNING-REFUSED wait-planning refuses missing options, malformed ids and a wait on itself, and records nothing"
+          traceMarker: "SDLC-TEST-CASE: WI-0233-10000000_TC-WAIT-PLANNING-REFUSED"
+        - testCaseRef: WI-0233-10000000#test-case/WI-0233-10000000_TC-REQUEST-DEPENDS-BLOCKED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0233-10000000_TC-REQUEST-DEPENDS-BLOCKED a request whose front-matter dependsOn names a request-only item is blocked before any planner runs"
+          traceMarker: "SDLC-TEST-CASE: WI-0233-10000000_TC-REQUEST-DEPENDS-BLOCKED"
+        - testCaseRef: WI-0233-10000000#test-case/WI-0233-10000000_TC-NEW-UNKNOWN-DEPENDS
+          path: tests/work-item-new.test.ts
+          selector: "WI-0233-10000000_TC-NEW-UNKNOWN-DEPENDS refuses a dependsOn naming no work item on master and writes nothing, and accepts existing ones"
+          traceMarker: "SDLC-TEST-CASE: WI-0233-10000000_TC-NEW-UNKNOWN-DEPENDS"
+        - testCaseRef: WI-0233-10000000#test-case/WI-0233-10000000_TC-PLANNER-DEPENDS-DUTIES
+          path: tests/agent-definitions.test.ts
+          selector: "WI-0233-10000000_TC-PLANNER-DEPENDS-DUTIES the planner owns dependsOn, analyses the request, cited design documents and open work items, and treats the front-matter list as a hint"
+          traceMarker: "SDLC-TEST-CASE: WI-0233-10000000_TC-PLANNER-DEPENDS-DUTIES"
+        - testCaseRef: WI-0233-10000000#test-case/WI-0233-10000000_TC-PLANNER-WAITS-FOR-PLANNING
+          path: tests/agent-definitions.test.ts
+          selector: "WI-0233-10000000_TC-PLANNER-WAITS-FOR-PLANNING the planner records a planning wait instead of a flag, commits nothing, and starts again from the current primary branch"
+          traceMarker: "SDLC-TEST-CASE: WI-0233-10000000_TC-PLANNER-WAITS-FOR-PLANNING"
+        - testCaseRef: WI-0233-10000000#test-case/WI-0233-10000000_TC-REVIEWER-CHECKS-DEPENDS
+          path: tests/agent-definitions.test.ts
+          selector: "WI-0233-10000000_TC-REVIEWER-CHECKS-DEPENDS the strategy reviewer checks dependsOn as part of its review"
+          traceMarker: "SDLC-TEST-CASE: WI-0233-10000000_TC-REVIEWER-CHECKS-DEPENDS"
+        - testCaseRef: WI-0233-10000000#test-case/WI-0233-10000000_TC-DISPATCHER-BREAKDOWN
+          path: tests/agent-definitions.test.ts
+          selector: "WI-0233-10000000_TC-DISPATCHER-BREAKDOWN the dispatcher shows the effective-priority breakdown in its report line"
+          traceMarker: "SDLC-TEST-CASE: WI-0233-10000000_TC-DISPATCHER-BREAKDOWN"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0233-20000000_OBJ-001
+        - WI-0233-20000000_OBJ-002
+        - WI-0233-20000000_OBJ-003
+        - WI-0233-20000000_OBJ-004
+        - WI-0233-20000000_OBJ-005
+        - WI-0233-20000000_OBJ-006
+      tests:
+        - id: WI-0233-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0233-10000000#test-case/WI-0233-10000000_TC-INHERIT-CHAIN
+            - WI-0233-10000000#test-case/WI-0233-10000000_TC-HIGHEST-WAITER
+            - WI-0233-10000000#test-case/WI-0233-10000000_TC-WEIGHTS
+            - WI-0233-10000000#test-case/WI-0233-10000000_TC-WAITING-SOURCES-RECORDS
+            - WI-0233-10000000#test-case/WI-0233-10000000_TC-WAITING-SOURCES-HOLDS
+            - WI-0233-10000000#test-case/WI-0233-10000000_TC-SET-RULES
+            - WI-0233-10000000#test-case/WI-0233-10000000_TC-REPORT-FIELDS
+            - WI-0233-10000000#test-case/WI-0233-10000000_TC-NO-RECORD-WRITES
+            - WI-0233-10000000#test-case/WI-0233-10000000_TC-INTEGRATOR-ORDER
+            - WI-0233-10000000#test-case/WI-0233-10000000_TC-CAPS-CLAIMS-STEWARD
+            - WI-0233-10000000#test-case/WI-0233-10000000_TC-WAIT-BLOCKS-UNTIL-PLANNED
+            - WI-0233-10000000#test-case/WI-0233-10000000_TC-WAIT-EXTENDED
+            - WI-0233-10000000#test-case/WI-0233-10000000_TC-WAIT-PLANNING-REFUSED
+            - WI-0233-10000000#test-case/WI-0233-10000000_TC-REQUEST-DEPENDS-BLOCKED
+            - WI-0233-10000000#test-case/WI-0233-10000000_TC-NEW-UNKNOWN-DEPENDS
+            - WI-0233-10000000#test-case/WI-0233-10000000_TC-PLANNER-DEPENDS-DUTIES
+            - WI-0233-10000000#test-case/WI-0233-10000000_TC-PLANNER-WAITS-FOR-PLANNING
+            - WI-0233-10000000#test-case/WI-0233-10000000_TC-REVIEWER-CHECKS-DEPENDS
+            - WI-0233-10000000#test-case/WI-0233-10000000_TC-DISPATCHER-BREAKDOWN
+          target: tests/claude-entry-dispatch.test.ts, tests/work-item-new.test.ts, tests/agent-definitions.test.ts
+          command: "npx vitest run tests/claude-entry-dispatch.test.ts tests/agent-definitions.test.ts tests/work-item-new.test.ts -t ' + WI-0233|WI-0073|WI-0091|WI-0156|WI-0163 + ' --reporter=verbose (through STATE gate-run), with and without the production change"
+          status: passed
+          result: "With the change all 19 WI-0233 tests pass, in the full suite run below. Fail-without-change (.claude/.scratch/WI-0233/implementer-fail-before.txt): the production diff (the two scripts, the two TypeScript sources and the three agent definitions, saved as .claude/.scratch/WI-0233/implementer-production.patch) was reverse-applied and the WI-0233, WI-0073, WI-0091, WI-0156 and WI-0163 tests of the three test files were run: 24 failed, 12 passed. Failing: 18 of the 19 WI-0233 tests (dispatch tests at their missing report keys or start entries and at `unknown command \"wait-planning\"`; TC-NEW-UNKNOWN-DEPENDS because the old code commits the request; the four definition tests at their missing statements), the five re-pinned WI-0091 tests (the new keys) and the re-pinned WI-0163 TC-PLANNER-FLAGS-UNPLANNED-DEPENDENCY. Passing either way: WI-0233-10000000_TC-CAPS-CLAIMS-STEWARD, a negative case proving that caps, claims, the integrator lock and the steward place did not change (the old order also starts the second-ranked high candidate, since there effective and own priority coincide); the re-pinned WI-0073 TC-DISPATCH-PRIORITY-BEFORE-STAGE (its fixture now has no waiting edge, so both orders agree) and WI-0156 TC-NEW-DEPENDS-ON (its fixture now names only existing ids); the other WI-0073, WI-0156 and WI-0091 tests, unchanged. The patch was re-applied and `git diff --stat` compared equal before and after (.claude/.scratch/WI-0233/implementer-diffstat-before.txt, implementer-diffstat-after.txt)."
+        - id: WI-0233-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0233-10000000#test-case/WI-0233-10000000_TC-EXISTING-AND-GATES
+          target: the WI-0233-dispatch-effective-priority worktree after the final edit
+          command: "git diff --name-only master...HEAD; git diff master...HEAD -- tests/; STATE gate-run for yarn typecheck, yarn build, yarn test; node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0233; sdlc hook precommit testCase"
+          status: passed
+          result: "Run after the final edit of code, definitions, documents and tests (the task records were written afterwards; STATE validate and the hook ran after them). Diff scope (`git diff --name-only master` before the commit, rechecked as `git diff --name-only master...HEAD` after it): the three agent definitions, the two .claude/scripts files, the four .docs/work-item-statuses documents, SKILL.md, src/core/work-item-new.ts, src/cli/commands/work-item/new.command.ts, tests/agent-definitions.test.ts, tests/claude-entry-dispatch.test.ts, tests/work-item-new.test.ts, tests/fixtures/cli-help/work-item-new.txt and the two WI-0233 task records: only ownedPaths and .docs/work-items/WI-0233/ (the start commit is on master); tests/support/cli-command-fixture.ts is unchanged. Test diff: no test and no marker removed (the one removed line is the old title of WI-0163-10000000_TC-PLANNER-FLAGS-UNPLANNED-DEPENDENCY, replaced in place), 19 markers added; existing expectations change only in the four re-pins named in CHANGE-006, each with the key or rule that requires it. Gates through STATE gate-run: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 45 test files, 918 tests: 917 passed, 1 skipped (tests/live-work-items-guard.test.ts, as on master), 0 failed (.claude/.scratch/WI-0233/implementer-gate-test-1.log). node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0233 exit 0, valid; sdlc hook precommit testCase exit 0 with no findings."
+        - id: WI-0233-20000000_EXEC-003
+          type: inspection
+          testCaseRefs:
+            - WI-0233-10000000#test-case/WI-0233-10000000_TC-DOCUMENTS
+          target: the comment above START_ORDER, SKILL.md, .docs/work-item-statuses/README.md, approaches.md, current-statuses.md, recommended-statuses.md, the work-item new help and tests/fixtures/cli-help/work-item-new.txt
+          command: "Read each text; grep -rn --include=*.md -i for waited longest, closest to done, priority, then, start list and START_ORDER outside .docs/work-items/ and .docs/process-reviews/"
+          status: passed
+          result: "The comment above START_ORDER lists effective priority, unblocks weight, unblocks count, the stage order, the waited-longest rule only between integrator candidates equal in the keys before it, then the id. SKILL.md section 5 states the same order and no longer says the start list orders the same way as work-item next by own priority first; section 3.1 no longer says planning copies every declared work item, says the planner treats the front-matter list as input to confirm, extend or correct, and its dependsOn bullet names the refusal of an id with no work item on master. The README.md, approaches.md, current-statuses.md and recommended-statuses.md statements give effective priority, unblocks weight and unblocks count before closeness to done and the waited-longest rule after them. The work-item new exit-status help (new.command.ts) and tests/fixtures/cli-help/work-item-new.txt name a --depends-on value or a --file dependsOn entry naming a work item with neither work-item-request.md nor work-item.json on master; tests/cli-help.test.ts passes against the built CLI. The search outside .docs/work-items/ and .docs/process-reviews/ found no other statement of the start order: .docs/inter-repository-notifications.md line 445 says an urgent work item is ahead of lower-priority items in the start list, which still holds (urgent is the highest effective priority), so it was left unchanged."
+    limitations:
+      - "A recorded planning wait stays in the item state after the wait ended and after the work item is planned; it is read only while the work item is request-only, so it then has no effect. No `clear` key removes it alone (`clear --key all` does): the request names no withdrawal, so none was added."
+      - "Waiting edges are taken from work-item.json `dependsOn` of every non-complete record with an items entry, including records in a status outside the dispatch lifecycle (`other`); a global reference counts only when some planned or active record holds a non-bare entry, because the current repository id is computed only then (dependencyContext), so a global reference in an `other` record alone is not counted."
+      - "The classification tests run on temporary repositories and do not run the dispatcher or any agent; they do not prove that the queue drains faster in a live session. The definition tests read text and do not prove that an agent follows it."
+      - "`wait-planning` does not check that the waiting work item is request-only or that the --on work items exist; the classification blocks on any named id without a work-item.json on the primary branch, as WI-0156 does for the front-matter list."

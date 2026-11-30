@@ -687,7 +687,8 @@ describe('work-item new --file', { timeout: 60_000 }, () => {
 describe('work-item new --depends-on (WI-0156)', { timeout: 60_000 }, () => {
   // SDLC-TEST-CASE: WI-0156-10000000_TC-NEW-DEPENDS-ON
   it('WI-0156-10000000_TC-NEW-DEPENDS-ON writes the --depends-on identifiers as the front-matter dependsOn', async () => {
-    const repositoryRoot = await createWorkItemFixture(['WI-0001']);
+    // WI-0233: every --depends-on identifier must name a work item on master, so the fixture holds WI-0003 too.
+    const repositoryRoot = await createWorkItemFixture(['WI-0001', 'WI-0003']);
     const output: string[] = [];
     vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
     const title = 'Plan after its dependencies';
@@ -758,5 +759,58 @@ describe('work-item new --depends-on (WI-0156)', { timeout: 60_000 }, () => {
     for (const dependsOn of ['WI-0001', ['wi-0001'], ['WI-0001', 'WI-0001']]) {
       expect((await validateAgainstSchema(REQUEST_SCHEMA_PATH, { ...base, dependsOn })).length, JSON.stringify(dependsOn)).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('work-item new checks the dependsOn identifiers against master (WI-0233)', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0233-10000000_TC-NEW-UNKNOWN-DEPENDS
+  it('WI-0233-10000000_TC-NEW-UNKNOWN-DEPENDS refuses a dependsOn naming no work item on master and writes nothing, and accepts existing ones', async () => {
+    // Master holds a request-only WI-0001, a planned WI-0002 and a complete WI-0003; WI-0098 exists only as an
+    // uncommitted directory of the checkout, and WI-0099 nowhere.
+    const repositoryRoot = await createWorkItemFixture(['WI-0002']);
+    const items = join(repositoryRoot, '.docs', 'work-items');
+    await mkdir(join(items, 'WI-0001'), { recursive: true });
+    await writeFile(join(items, 'WI-0001', 'work-item-request.md'), '---\ntitle: Request only\npriority: medium\n---\n\nA request.\n');
+    await mkdir(join(items, 'WI-0003'), { recursive: true });
+    await writeFile(join(items, 'WI-0003', 'work-item.json'), JSON.stringify({ workItemId: 'WI-0003', status: 'complete', title: 'WI-0003' }));
+    await git(repositoryRoot, ['add', '--', '.docs/work-items/WI-0001', '.docs/work-items/WI-0003']);
+    await git(repositoryRoot, ['commit', '--quiet', '-m', 'request-only and complete work items']);
+    await mkdir(join(items, 'WI-0098'), { recursive: true });
+    await writeFile(join(items, 'WI-0098', 'work-item-request.md'), '---\ntitle: Uncommitted\npriority: medium\n---\n\nNot on master.\n');
+    const outside = await mkdtemp(join(tmpdir(), 'sdlc-work-item-new-depends-'));
+    temporaryDirectories.push(outside);
+    const document = join(outside, 'request.md');
+    await writeFile(document, '---\ntitle: File request\npriority: medium\ndependsOn:\n  - WI-0002\n  - WI-0099\n---\n\nA request.\n');
+
+    const snapshot = async (): Promise<Record<string, unknown>> => ({
+      ...(await fileFixtureState(repositoryRoot)),
+      index: await gitOutput(repositoryRoot, ['ls-files', '--stage']),
+    });
+    const before = await snapshot();
+    const output: string[] = [];
+    const errors: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => errors.push(values.join(' ')));
+
+    for (const [label, args, named] of [
+      ['--depends-on', ['--title', 't', '--request', 'r', '--depends-on', 'WI-0002', '--depends-on', 'WI-0099', '--depends-on', 'WI-0098'], ['WI-0099', 'WI-0098']],
+      ['--file', ['--file', document], ['WI-0099']],
+    ] as const) {
+      errors.length = 0;
+      await expect(main(['work-item', 'new', ...args, '--repository-root', repositoryRoot]), label).resolves.toBe(1);
+      expect(errors, `${label}: one line`).toHaveLength(1);
+      expect(errors[0], `${label}: one line`).not.toContain('\n');
+      for (const id of named) expect(errors[0], `${label}: names ${id}`).toContain(id);
+      expect(errors[0], `${label}: an existing work item is not named`).not.toContain('WI-0002');
+      expect(await snapshot(), `${label}: nothing written, committed or staged`).toEqual(before);
+    }
+    expect(output, 'nothing reported as created').toEqual([]);
+
+    await expect(main([
+      'work-item', 'new', '--title', 't', '--depends-on', 'WI-0001', '--depends-on', 'WI-0002', '--depends-on', 'WI-0003', '--repository-root', repositoryRoot, '--json',
+    ])).resolves.toBe(0);
+    const created = JSON.parse(output.join('\n')) as { requestPath: string };
+    const committed = splitFrontMatter(await gitOutput(repositoryRoot, ['show', `master:${created.requestPath}`]));
+    expect(committed.frontMatter).toEqual({ title: 't', priority: 'medium', dependsOn: ['WI-0001', 'WI-0002', 'WI-0003'] });
   });
 });

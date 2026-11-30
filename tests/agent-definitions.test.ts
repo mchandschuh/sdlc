@@ -732,7 +732,7 @@ describe('sdlc agent definitions', () => {
   });
 
   // SDLC-TEST-CASE: WI-0163-10000000_TC-PLANNER-FLAGS-UNPLANNED-DEPENDENCY
-  it('WI-0163-10000000_TC-PLANNER-FLAGS-UNPLANNED-DEPENDENCY has the planner declare nothing, commit no plan and flag the item when a needed work item has no work-item.json', async () => {
+  it('WI-0163-10000000_TC-PLANNER-FLAGS-UNPLANNED-DEPENDENCY has the planner declare nothing, commit no plan and record a planning wait (WI-0233) when a needed work item has no work-item.json', async () => {
     const step = plannerDependencyStep(await agentBody('sdlc-planner.md'));
     expect(step, 'planner step 2').not.toBe('');
     // The condition is matched up to `primary branch`, so the sentence may go on to name the dependency's repository.
@@ -740,7 +740,8 @@ describe('sdlc agent definitions', () => {
     expect(rule, 'rule for a needed work item without work-item.json').toMatch(/^A work item this item needs that has no work-item\.json on the primary branch\b/u);
     expect(rule, 'not declared').toMatch(/\bdo not declare it in `dependsOn`/u);
     expect(rule, 'no plan written or committed').toMatch(/\bwrite and commit no plan\b/u);
-    expect(rule, 'flag naming the dependency').toMatch(/`STATE flag --work-item <ID> --by sdlc-planner --reason "<[^>"]*\bdependency\b[^>"]*>"`/u);
+    // WI-0233 replaces the flag with a planning wait naming the dependency.
+    expect(rule, 'planning wait naming the dependency').toMatch(/`STATE wait-planning --work-item <ID> --on <ID>[^`]* --by sdlc-planner --reason "<[^>"]*\bdependency\b[^>"]*>"`/u);
     expect(rule, 'report').toMatch(/\breport it\b/u);
     expect(rule, 'stop').toMatch(/\band stop\.$/u);
   });
@@ -1469,5 +1470,75 @@ describe('complexity ratings in the planning definitions', () => {
     expect(item, 'fit with the plan').toMatch(/\bfits the plan\b/u);
     expect(item, 'finding for a missing or unsupported rating').toMatch(/\bfinding\b[^.]*\bmissing or unsupported rating\b/u);
     expect(item, 'the finding names the rating and its value').toMatch(/names the rating and the value it should have/u);
+  });
+});
+
+describe('dependsOn duties, planning waits and the effective-priority breakdown in the definitions (WI-0233)', () => {
+  // SDLC-TEST-CASE: WI-0233-10000000_TC-PLANNER-DEPENDS-DUTIES
+  it('WI-0233-10000000_TC-PLANNER-DEPENDS-DUTIES the planner owns dependsOn, analyses the request, cited design documents and open work items, and treats the front-matter list as a hint', async () => {
+    const step = plannerDependencyStep(await agentBody('sdlc-planner.md'));
+    expect(step, 'planner step 2').not.toBe('');
+    const sentences = stepSentences(step);
+    expect(sentences.filter((sentence) => /\bresponsible for the accuracy and completeness of `dependsOn`/u.test(sentence)), 'ownership').toHaveLength(1);
+    expect(sentences.some((sentence) => /\bthe request, the design documents the request cites, and the open work items for every work item this one needs, and record each one\b/u.test(sentence)), 'what is analysed').toBe(true);
+    const hint = sentences.find((sentence) => /\bfront matter\b/u.test(sentence) && /\binput to confirm, extend or correct\b/u.test(sentence)) ?? '';
+    expect(hint, 'the front-matter list is a hint').toMatch(/\bnot authoritative\b/u);
+    expect(sentences.filter((sentence) => /\bthe only dependency a request states\b/u.test(sentence)), 'no "only dependency" rule').toEqual([]);
+    expect(sentences.filter((sentence) => /\bInclude every work item\b/u.test(sentence) && /\bfront matter\b/u.test(sentence)), 'no rule copying every declared work item').toEqual([]);
+    for (const kept of [
+      "Declare `dependsOn` only where this item needs another item's behavior or artifacts to exist first.",
+      'Files shared with another item are ordering notes, not dependencies.',
+      'Never derive a dependency from identifiers, order, or prose alone.',
+      'declare it in the global form `sdlc://repo/<repository-id>/<WI>#work-item.json%23work-item/<WI>`',
+      'This comparison includes the request-only work items and the most recently added work items, and looks for the work items this item needs whether or not its request names them.',
+      'Always write `dependsOn` in work-item.json, as `[]` when you checked and found none',
+      "Record the reason for each dependency, and each candidate you considered and rejected, in the commit's Decisions section.",
+    ]) expect(step, kept).toContain(kept);
+  });
+
+  // SDLC-TEST-CASE: WI-0233-10000000_TC-PLANNER-WAITS-FOR-PLANNING
+  it('WI-0233-10000000_TC-PLANNER-WAITS-FOR-PLANNING the planner records a planning wait instead of a flag, commits nothing, and starts again from the current primary branch', async () => {
+    const body = await agentBody('sdlc-planner.md');
+    const step = plannerDependencyStep(body);
+    const sentences = stepSentences(step);
+    const rule = sentences.find((sentence) => /^A work item this item needs that has no work-item\.json on the primary branch\b/u.test(sentence)) ?? '';
+    expect(rule, 'not declared').toMatch(/\bdo not declare it in `dependsOn`/u);
+    expect(rule, 'no plan written or committed').toMatch(/\bwrite and commit no plan\b/u);
+    expect(rule, 'the wait command').toContain('`STATE wait-planning --work-item <ID> --on <ID>');
+    expect(rule, 'by the planner').toMatch(/`STATE wait-planning [^`]*--by sdlc-planner --reason "[^`]*"`/u);
+    expect(rule, 'every such work item').toMatch(/\bone `--on` for every such work item\b/u);
+    expect(rule, 'report and stop').toMatch(/\breport it, and stop\.$/u);
+    expect(sentences.some((sentence) => /^A later run may record a new wait\b/u.test(sentence)), 'a later run may record a new wait').toBe(true);
+    expect(sentences.filter((sentence) => sentence.includes('`STATE flag')), 'no flag in step 2').toEqual([]);
+    expect(flat(body), 'flag is for user questions only').toMatch(/`flag` is for questions only the user can answer\./u);
+    const worktree = flat(definitionSection(body, '2. Planning worktree'));
+    expect(worktree, 'a branch without commits of its own is brought up to date').toMatch(/\bA planning branch that exists without commits of its own\b[^.]*\bis first brought to the current primary branch with `git merge <primary>`/u);
+  });
+
+  // SDLC-TEST-CASE: WI-0233-10000000_TC-REVIEWER-CHECKS-DEPENDS
+  it('WI-0233-10000000_TC-REVIEWER-CHECKS-DEPENDS the strategy reviewer checks dependsOn as part of its review', async () => {
+    const checklist = bodyBetween(await agentBody('sdlc-strategy-reviewer.md'), '## Checklist', '## Record and commit');
+    // The numbered list is the first paragraph after the heading, as in WI-0098-10000000_TC-STRATEGY-REVIEW-CHALLENGES.
+    const list = checklist.split(/\n\s*\n/u)[0]!.split('\n').slice(1).join('\n');
+    const items = list.split(/\n(?=\d+\. )/u).map(flat);
+    const checked = items.filter((item) => item.includes('`dependsOn` of work-item.json'));
+    expect(checked, 'one checklist item checks dependsOn').toHaveLength(1);
+    const item = checked[0]!;
+    expect(item, 'numbered').toMatch(/^\d+\. /u);
+    for (const source of ['the request', "the request's front-matter `dependsOn`", 'the design documents the request cites', 'the open work items']) expect(item, source).toContain(source);
+    expect(item, 'every needed work item declared with its reason').toMatch(/\bevery work item the plan needs is declared, with its reason\b/u);
+    expect(item, 'none declared without one').toMatch(/\bnone is declared without one\b/u);
+  });
+
+  // SDLC-TEST-CASE: WI-0233-10000000_TC-DISPATCHER-BREAKDOWN
+  it('WI-0233-10000000_TC-DISPATCHER-BREAKDOWN the dispatcher shows the effective-priority breakdown in its report line', async () => {
+    const body = await agentBody('sdlc-claude-entry.md');
+    const report = flat(definitionSection(body, 'Report'));
+    // The sentence that starts the report after each cycle; a period inside a code span such as `counts.requires-approval` does not end it.
+    const line = /After each cycle:.*?\.(?=\s+[A-Z]|\s*$)/u.exec(report)?.[0] ?? '';
+    expect(line, 'the report line after each cycle').toMatch(/\bthe startable and blocked items by effective priority from `counts\.byEffectivePriority`/u);
+    const counts = sectionBullets(definitionSection(body, 'The classification (your only source of truth)')).map(flat).find((bullet) => bullet.startsWith('`counts`:')) ?? '';
+    expect(counts, 'the number of items per stage').toMatch(/\bthe number of items per stage\b/u);
+    expect(counts, 'the breakdown beside it').toMatch(/`counts\.byEffectivePriority`, the breakdown of the startable items\b[^.]*\bthe `blocked` items by effective priority\b/u);
   });
 });
