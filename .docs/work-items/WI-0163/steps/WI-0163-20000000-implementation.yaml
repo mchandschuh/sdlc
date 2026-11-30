@@ -4,7 +4,7 @@ taskUid: WI-0163-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Have the planner review work items for undeclared dependencies and stop on an unplanned one
 objective: Add the two dependency rules to step 2 of the planner's `3. Plan` section, keep its existing sentences, and add the marked definition tests.
 references:
@@ -63,7 +63,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -124,4 +124,75 @@ task:
       - Edit step 2 of the `3. Plan` section of .claude/agents/sdlc-planner.md, adding the two rules as sentences of their own and keeping every existing sentence of the step as it is.
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0163-10000000_TC-* id, with the id in the test title. TC-SCOPE-AND-GATES (operational) gets no marker."
       - Run the gates and the diff-scope check, and record a verification.tests entry for TC-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "Step 2 (Dependencies) of the planner's `3. Plan` section gains two sentences of its own. Directly after the comparison sentence: 'This comparison includes the request-only work items and the most recently added work items, and looks for the work items this item needs whether or not its request names them.' Before 'Always write `dependsOn` ...': 'A work item this item needs that has no work-item.json on the primary branch of its own repository cannot be declared, because `work-item validate` rejects a `dependsOn` entry that names a request-only or missing work item: do not declare it in `dependsOn`, write and commit no plan, run `STATE flag --work-item <ID> --by sdlc-planner --reason \"<the dependency's ID and why this item needs it>\"`, report it, and stop.' Every existing sentence of step 2 keeps its wording. Three marked tests at the end of the `sdlc agent definitions` describe block pin the two rules and the kept rules; nothing else changes."
+      changes:
+        - id: WI-0163-20000000_CHANGE-001
+          type: documentation
+          summary: ".claude/agents/sdlc-planner.md, `## 3. Plan` step 2: the review sentence is inserted after 'Compare the request with every other work item that is not complete, on the primary branch.', and the stop rule after 'Every repository numbers its items `WI-####`, and a bare ID always names the current repository's work item.' and before 'Always write `dependsOn` in work-item.json, ...'. Only the line wrapping of 'Declare `dependsOn` only where ...' moved; no existing sentence changed, and no continuation line starts with `- ` or `<n>. `, so definitionSection and plannerDependencyStep still read the whole step. The stop rule says 'request-only or missing work item', not 'request-only work items', so it cannot be taken for the review sentence. It names the dependency's repository ('of its own repository') after the words 'primary branch', consistent with WI-0153's wording for foreign dependencies."
+          objectiveRefs:
+            - WI-0163-20000000_OBJ-001
+            - WI-0163-20000000_OBJ-002
+          paths:
+            - .claude/agents/sdlc-planner.md
+        - id: WI-0163-20000000_CHANGE-002
+          type: test-code
+          summary: "tests/agent-definitions.test.ts, additions only: three marked tests at the end of the `sdlc agent definitions` describe block and one helper after it, stepSentences(step), which splits the one-line step after a period followed by a capital letter or backtick. Each test reads step 2 through agentBody, definitionSection (via the existing plannerDependencyStep) and loadAgents. TC-PLANNER-REVIEWS-UNDECLARED takes the first sentence other than the comparison sentence that contains 'request-only work items' and requires 'This comparison includes', 'the request-only work items', 'the most recently added work items' and 'the work items this item needs whether or not its request names them' in it. TC-PLANNER-FLAGS-UNPLANNED-DEPENDENCY takes the sentence containing 'has no work-item.json on the primary branch' and requires it to start with 'A work item this item needs that has no work-item.json on the primary branch' and to contain 'do not declare it in `dependsOn`', 'write and commit no plan', the `STATE flag --work-item <ID> --by sdlc-planner --reason \"<...dependency...>\"` command, 'report it', and to end with 'and stop.'. TC-PLANNER-DEPENDENCY-RULES-KEPT matches the comparison up to 'not complete' and the five other kept sentences verbatim. No existing test, helper, assertion, marker or title changed (`git diff master...HEAD -- tests/agent-definitions.test.ts` has no removed line)."
+          objectiveRefs:
+            - WI-0163-20000000_OBJ-001
+            - WI-0163-20000000_OBJ-002
+            - WI-0163-20000000_OBJ-003
+          paths:
+            - tests/agent-definitions.test.ts
+        - id: WI-0163-20000000_CHANGE-003
+          type: documentation
+          summary: "Task records: the test strategy task is set from defined to awaiting-review (task.status; result.status stays defined); this implementation task records its result and is implemented. work-item.json is already `active` from the start commit (2b3cc92f) and is not edited. No strategy test case was added."
+          objectiveRefs:
+            - WI-0163-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0163/steps/WI-0163-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0163/steps/WI-0163-20000000-implementation.yaml
+      testImplementations:
+        - testCaseRef: WI-0163-10000000#test-case/WI-0163-10000000_TC-PLANNER-REVIEWS-UNDECLARED
+          path: tests/agent-definitions.test.ts
+          selector: sdlc agent definitions WI-0163-10000000_TC-PLANNER-REVIEWS-UNDECLARED has the planner review request-only and recent work items for dependencies the request does not name
+          traceMarker: "SDLC-TEST-CASE: WI-0163-10000000_TC-PLANNER-REVIEWS-UNDECLARED"
+        - testCaseRef: WI-0163-10000000#test-case/WI-0163-10000000_TC-PLANNER-FLAGS-UNPLANNED-DEPENDENCY
+          path: tests/agent-definitions.test.ts
+          selector: sdlc agent definitions WI-0163-10000000_TC-PLANNER-FLAGS-UNPLANNED-DEPENDENCY has the planner declare nothing, commit no plan and flag the item when a needed work item has no work-item.json
+          traceMarker: "SDLC-TEST-CASE: WI-0163-10000000_TC-PLANNER-FLAGS-UNPLANNED-DEPENDENCY"
+        - testCaseRef: WI-0163-10000000#test-case/WI-0163-10000000_TC-PLANNER-DEPENDENCY-RULES-KEPT
+          path: tests/agent-definitions.test.ts
+          selector: sdlc agent definitions WI-0163-10000000_TC-PLANNER-DEPENDENCY-RULES-KEPT keeps the planner's existing dependency rules beside the new ones
+          traceMarker: "SDLC-TEST-CASE: WI-0163-10000000_TC-PLANNER-DEPENDENCY-RULES-KEPT"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0163-20000000_OBJ-001
+        - WI-0163-20000000_OBJ-002
+        - WI-0163-20000000_OBJ-003
+      tests:
+        - id: WI-0163-20000000_EXEC-001
+          type: unit
+          testCaseRefs:
+            - WI-0163-10000000#test-case/WI-0163-10000000_TC-PLANNER-REVIEWS-UNDECLARED
+            - WI-0163-10000000#test-case/WI-0163-10000000_TC-PLANNER-FLAGS-UNPLANNED-DEPENDENCY
+            - WI-0163-10000000#test-case/WI-0163-10000000_TC-PLANNER-DEPENDENCY-RULES-KEPT
+          target: tests/agent-definitions.test.ts on the WI-0163 context branch
+          command: "Fail-without-change: npx vitest run tests/agent-definitions.test.ts -t WI-0163-10000000 with the tests written and .claude/agents/sdlc-planner.md unchanged; after the edit: npx vitest run tests/agent-definitions.test.ts, and the final yarn test gate (EXEC-002)."
+          status: passed
+          result: "Fail-without-change (.claude/.scratch/WI-0163/implementer-fail-without-change.txt): 2 failed, 1 passed, 52 skipped. TC-PLANNER-REVIEWS-UNDECLARED failed (step 2 had no sentence, other than the comparison sentence, containing 'request-only work items'); TC-PLANNER-FLAGS-UNPLANNED-DEPENDENCY failed (step 2 had no sentence containing 'has no work-item.json on the primary branch'). TC-PLANNER-DEPENDENCY-RULES-KEPT passed, as its pass criteria require: it pins the existing rules that must survive the change, so it passes either way and fails only if one of them is removed or reworded. After the edit the whole file passed: 55 tests (.claude/.scratch/WI-0163/implementer-agent-definitions-after.txt)."
+        - id: WI-0163-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0163-10000000#test-case/WI-0163-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0163 context-branch worktree after the final edit
+          command: "git diff --name-only master...HEAD together with git diff --name-only for the uncommitted change (before the commit), and git diff --name-only master...HEAD again after the commit; git diff master...HEAD -- tests/agent-definitions.test.ts checked for removed lines; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0163 --json (through STATE validate --work-item WI-0163); sdlc hook precommit testCase with the change staged."
+          status: passed
+          result: "The change touches only .claude/agents/sdlc-planner.md, tests/agent-definitions.test.ts and two records under .docs/work-items/WI-0163/steps/; the test-file diff has 0 removed lines. yarn typecheck exit 0 (.claude/.scratch/WI-0163/implementer-gate-typecheck.txt); yarn build exit 0 (implementer-gate-build.txt); yarn test exit 0: 42 test files passed, 817 tests passed, 1 skipped (the pre-existing conditional skip) (implementer-gate-test.txt); work-item validate exit 0, valid (implementer-validate.json); hook precommit testCase reported no findings. Only the two task records changed after the test gates ran, to record these results; validation and the testCase hook ran after that."
+    limitations:
+      - Text assertions on the definition prove what it says, not what a planner run does.
+      - "Strategy review advisory SR-1 (round 1) suggested reusing WI-0153's kept-rules matchers through a shared helper. Not done: extracting them would remove lines from WI-0153's existing test, which WI-0163_REQ_003_AC_001 forbids (no existing test removed or with an assertion changed), so TC-PLANNER-DEPENDENCY-RULES-KEPT carries its own assertions; a later rewording of step 2 updates both tests."
+      - "The request's first two sentences (the front-matter `dependsOn` key, `work-item new --depends-on`, and dispatch ordering) are planned by WI-0156, not here. When WI-0156's rule that copies a declared dependency into work-item.json lands, it shares step 2 with these sentences; whichever lands second rebases."
