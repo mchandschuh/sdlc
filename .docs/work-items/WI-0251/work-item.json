@@ -1,0 +1,177 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0251",
+  "status": "planned",
+  "title": "Dispatch: always start an integrate before a plan-integrate",
+  "type": "feature",
+  "priority": "urgent",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "moderate",
+    "testing": "moderate"
+  },
+  "objective": "Give the single integrator slot of the dispatch classification to an integration of completed, reviewed code before any planning merge: in the start list of .claude/scripts/sdlc-dispatch-preview.mjs an `integrate` entry starts whenever an `integrate` candidate can start, whatever the effective priorities, unblocking weights or waits of the planning merges, a `plan-integrate` entry starts only when no `integrate` candidate can, and the existing order still decides among integrations. The dispatcher definition and SKILL.md state the rule.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0251-integrate-before-plan-integrate",
+      "created": false,
+      "rationale": "Isolates the start-rule change of the dispatch script, the dispatcher definition and SKILL.md wording, and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nObserved in the sdlc repository (/home/michael/src/github/sdlc) during the dispatcher session of\n2026-11-30. The user asked that the dispatch classification always prefer `integrate` over\n`plan-integrate`.\n\nThere is one integrator slot. In `.claude/scripts/sdlc-dispatch-preview.mjs`, `startPlace` gives both\nintegrator stages the same first place (from WI-0188, which fixed the opposite starvation). Candidates are\nsorted by effective priority, then by unblocking weight and count, then by `startPlace`, then by how long an\nintegrator item has waited, and only then by `START_ORDER`. In `START_ORDER`, `plan-integrate` comes before\n`integrate`. So a planning merge with a higher effective priority, more unblocking weight or a longer wait\ntakes the slot ahead of an integration of completed, reviewed code. In the session, 14 to 15 work items\nwaited to integrate while 17 to 20 plans waited to be merged. Each planning merge that goes first also moves\nmaster, so pending integrations need more rebases and re-reviews.\n\nThe dispatcher cannot change the order itself. Its classification lists only one integrator entry because\nthe cap has already been applied, so skipping a plan-integrate entry would leave the slot idle rather than\nstart an integration.\n\n## Required behavior\n\n- Whenever at least one `integrate` candidate can start (integrator cap, integrator lock and\n  main-checkout lock allow it), the classification's `start` list gets an `integrate` entry and no\n  `plan-integrate` entry, whatever the effective priorities, unblocking weights or waits of the planning\n  merges.\n- Among `integrate` candidates the existing order (effective priority, unblocking, wait, ID) still decides.\n- A `plan-integrate` entry is started only when no `integrate` candidate can start.\n- The dispatcher definition and SKILL.md describe the rule wherever they describe the start order.\n- Tests in a temporary repository show:\n  - an `urgent` plan-integrate loses to a `low` integrate;\n  - a plan-integrate starts when no integrate is startable;\n  - the order among integrations is unchanged.\n\n## Scope limits\n\n- Only the order between the two integrator stages changes; other stages, caps, urgent reserves and\n  locks are unchanged.\n- No new configuration option is required. If the planner adds one, the default must be\n  integrate-first.\n- `sdlc work-item dispatch` must agree with the classification if it orders integrator stages.\n- The WI-0188 regression test must keep passing. Its scenario, where an integration is never started\n  because planning merges keep arriving, must stay fixed.\n",
+    "sha256": "e74c2317dec65d60f022a4c222abe784db75bb7ffdd265d349b1ba2c70e6a60f"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "integrate-first-start-rule",
+      "description": "In the start list of .claude/scripts/sdlc-dispatch-preview.mjs, give the integrator slot to an `integrate` candidate whenever one can start, and to a `plan-integrate` candidate only when none can; keep the existing order (effective priority, unblocks weight, unblocks count, waiting time, work-item id) within each of the two stages, and keep the start-order comment of the script in line with the code.",
+      "reason": "Request, Required behavior bullets 1 to 3."
+    },
+    {
+      "name": "documentation",
+      "description": "State the rule in the `start` bullet of the classification section of .claude/agents/sdlc-claude-entry.md and in the start-list paragraph of SKILL.md.",
+      "reason": "Request, Required behavior bullet 4."
+    },
+    {
+      "name": "tests",
+      "description": "Marked tests in tests/claude-entry-dispatch.test.ts on the temporary-repository helpers of the WI-0188 tests, a marked definition test in tests/agent-definitions.test.ts, and the update of the existing expectations that a planning merge starts while an integration can.",
+      "reason": "Request, Required behavior bullet 5 and the scope limit on the WI-0188 regression test."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "other-stages-caps-locks",
+      "description": "Do not change the order of the other stages, the caps, urgent reserves, claims, the integrator lock, the main-checkout lock, the re-review holds, the steward entry or merge procedures.",
+      "reason": "Scope limit: \"Only the order between the two integrator stages changes; other stages, caps, urgent reserves and locks are unchanged.\"",
+      "forbiddenFileWrites": [
+        ".claude/scripts/sdlc-orchestrator-state.mjs",
+        ".claude/agents/sdlc-integrator.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-configuration-option",
+      "description": "Add no configuration option: integrate-first is the fixed rule.",
+      "reason": "Scope limit: \"No new configuration option is required. If the planner adds one, the default must be integrate-first.\" This plan adds none.",
+      "forbiddenFileWrites": [
+        ".claude/scripts/sdlc-orchestrator-lib.mjs",
+        ".claude/sdlc-orchestrator.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "cli-dispatch",
+      "description": "Do not change `sdlc work-item dispatch`: it has no `plan-integrate` stage and builds no start list, so it orders no integrator stages and already agrees with the classification.",
+      "reason": "Scope limit: \"`sdlc work-item dispatch` must agree with the classification if it orders integrator stages.\" It does not order them (src/core/work-item-dispatch.ts, DISPATCH_STAGES).",
+      "forbiddenFileWrites": [
+        "src/core/work-item-dispatch.ts",
+        "src/cli/commands/work-item/dispatch.command.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data",
+      "description": "Tests do not read, copy or write the repository's own .docs data or orchestrator state, the user's HOME or configuration, or the network; they use temporary repositories.",
+      "reason": "Repository test policy.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0251_REQ_001",
+        "name": "integrate-first",
+        "description": "Whenever at least one `integrate` candidate can start (the integrator cap, the integrator lock and the main-checkout lock allow it), the classification's `start` list must get an `integrate` entry and no `plan-integrate` entry, whatever the effective priorities, unblocking weights or waits of the planning merges.",
+        "reason": "Request, Required behavior: \"Whenever at least one `integrate` candidate can start (integrator cap, integrator lock and main-checkout lock allow it), the classification's `start` list gets an `integrate` entry and no `plan-integrate` entry, whatever the effective priorities, unblocking weights or waits of the planning merges.\" Test: \"an `urgent` plan-integrate loses to a `low` integrate\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0251_REQ_001_AC_001",
+            "description": "When the classification has an `integrate` candidate (a work item in stage `integrate` that no claim holds) and the integrator cap and locks allow a start, the start list has exactly one sdlc-integrator entry, of stage `integrate`, and no entry of stage `plan-integrate`, also when a `plan-integrate` candidate ranks above every integration in effective priority, unblocks weight, unblocks count and waiting time, and also when candidates of other roles are in the list. The planning merge held back is reported as before: stage `plan-integrate` in `items`, counted in `counts['plan-integrate']` and among the `startable` items of `counts.byEffectivePriority`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0251_REQ_002",
+        "name": "integration-order-unchanged",
+        "description": "Among `integrate` candidates the existing order (effective priority, unblocking weight and count, waiting time, work-item id) must still decide which one starts.",
+        "reason": "Request, Required behavior: \"Among `integrate` candidates the existing order (effective priority, unblocking, wait, ID) still decides.\" Test: \"the order among integrations is unchanged\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0251_REQ_002_AC_001",
+            "description": "The `integrate` entry the start list gets is the `integrate` candidate that the existing order puts first: higher effective priority, then higher unblocking weight and count, then the longer wait (the older tip author date of its context branch), then the lower work-item id, whether or not `plan-integrate` candidates are present."
+          }
+        ]
+      },
+      {
+        "id": "WI-0251_REQ_003",
+        "name": "plan-integrate-only-without-integrate",
+        "description": "A `plan-integrate` entry must be started only when no `integrate` candidate can start.",
+        "reason": "Request, Required behavior: \"A `plan-integrate` entry is started only when no `integrate` candidate can start.\" Test: \"a plan-integrate starts when no integrate is startable\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0251_REQ_003_AC_001",
+            "description": "When the classification has no `integrate` candidate (no work item is in stage `integrate`, or each completed work item is held `blocked`) and the integrator cap and locks allow a start, the start list gets one `plan-integrate` entry."
+          }
+        ]
+      },
+      {
+        "id": "WI-0251_REQ_004",
+        "name": "documentation",
+        "description": "The dispatcher definition and SKILL.md must describe the rule wherever they describe the start order.",
+        "reason": "Request, Required behavior: \"The dispatcher definition and SKILL.md describe the rule wherever they describe the start order.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0251_REQ_004_AC_001",
+            "description": "In .claude/agents/sdlc-claude-entry.md, the `start` bullet of `## The classification (your only source of truth)` says that the start list gives the integrator slot to an `integrate` entry before any `plan-integrate` entry, and that a `plan-integrate` entry is listed only when no integration can start. The definition still does not contain `sdlc work-item dispatch`."
+          },
+          {
+            "id": "WI-0251_REQ_004_AC_002",
+            "description": "The SKILL.md paragraph on the orchestrator's dispatch start list says that an `integrate` candidate always starts before a `plan-integrate` candidate, whatever their effective priority, unblocks weight, unblocks count and waiting time, that a `plan-integrate` candidate starts only when no `integrate` candidate can, and that within each of the two stages the existing keys decide; it no longer says that the two stages share one place in the stage order or that equal author dates keep `plan-integrate` before `integrate`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0251_REQ_005",
+        "name": "otherwise-unchanged",
+        "description": "Apart from the order between the two integrator stages, the classification and the existing tests must behave as before: the order of the other stages, the caps, urgent reserves, claims and locks are unchanged, no configuration option is added, `sdlc work-item dispatch` is unchanged, the WI-0188 scenario in which planning merges that keep arriving keep an integration from starting stays fixed, and the gates pass.",
+        "reason": "Scope limits: \"Only the order between the two integrator stages changes; other stages, caps, urgent reserves and locks are unchanged.\", \"No new configuration option is required.\", \"`sdlc work-item dispatch` must agree with the classification if it orders integrator stages.\" and \"The WI-0188 regression test must keep passing. Its scenario, where an integration is never started because planning merges keep arriving, must stay fixed.\" This is the one criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0251_REQ_005_AC_001",
+            "description": "Every existing test passes with its expected values, except the expectations that a `plan-integrate` entry starts while an `integrate` candidate can start, which change to the `integrate` entry the new rule starts, each named in the implementation result. Known from reading tests/claude-entry-dispatch.test.ts when this plan was written: WI-0188-10000000_TC-INTEGRATE-WHILE-PLANS-ARRIVE (each classification that has an integration starts it, oldest first, and the planning merges start, oldest first, once no integration waits; the test still shows that planning merges that keep arriving do not keep an integration from starting), WI-0188-10000000_TC-EQUAL-WAITING-TODAYS-ORDER (the first classification starts the lower-id integration WI-0011), the first half of WI-0188-10000000_TC-PRIORITY-BEFORE-WAITING (the older medium integration starts before the newer high planning merge), WI-0086-10000000_TC-PLAN-INTEGRATE-NOT-HELD (the planning merge keeps stage `plan-integrate`, and the integrator entry is the unheld integration Y), WI-0095-10000000_TC-DECLINE-INTEGRATE (it reads the planning merge's prompt from its start entry, which the base fixture's startable integration WI-0007 now takes the slot from; the test keeps asserting that prompt where no integration can start) and the `planning` literal of WI0091_EXPECTED (WI-0014 gets no start entry, because the base fixture's WI-0007 is a startable integration). Re-pinned tests keep their markers and the canonical id at the start of their titles. `git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0251/, and `yarn typecheck`, `yarn build`, `yarn test` and `node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0251` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0251/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Fix in the orchestrator's dispatch script: the order of start candidates between the two integrator stages changes; no CLI command, option, schema, configuration key or report key changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
