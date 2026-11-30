@@ -1,0 +1,201 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0218",
+  "status": "planned",
+  "title": "Check each pushed release in pre-push by the release version rule",
+  "type": "feature",
+  "priority": "medium",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "moderate"
+  },
+  "objective": "Make the primary-branch pre-push check in scripts/git_hooks.mjs check each release a push carries by the release version rule from its own previous release, step 5 of the release path forward in .docs/release-methodology.md (WI-0159), so that several releases made locally can be pushed at once. Today prePush computes one release per push range: its baseline is the highest annotated SemVer tag reachable from the base of the pushed range, raised by the highest impact of every work item the range completes, and package.json at the tip must hold that version, so a push of two releases is refused although each was made by the rule. After the change, on main or master and unless sdlc.releasePolicy is false, every SemVer tag the push creates must be annotated, point at a commit on the pushed primary branch whose package.json version equals the tag name, and be named as the highest annotated SemVer tag reachable from that commit's parent raised by the highest versionSuggestion.impact of the work items completed between them; a tag that fails is refused with one line naming it and the version the rule gives. A push whose range completes work items must still end at a release: the pushed tip carries the annotated tag of a release that is part of the push or already on the remote. The refusals of SemVer tags from other branches, of deleting a SemVer tag, of moving a pushed release tag and WI-0172's release-remote rule stay. The post-merge reminder names `sdlc release check` and `sdlc release create` instead of the manual release steps, and SKILL.md section 7 and .docs/release-methodology.md describe the changed check. The hook never writes package.json and never creates, moves or deletes a tag or ref; pre-commit, non-primary branches and sdlc.releasePolicy do not change.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0218-pre-push-each-release",
+      "created": false,
+      "rationale": "Isolates the pre-push and post-merge change, the hook tests and the documentation from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nStep 5 of the release path forward in .docs/release-methodology.md (WI-0159). Releases are created\nlocally and pushed later by hand, so several releases can be pushed at once. The primary-branch pre-push\ncheck in scripts/git_hooks.mjs computes one release per push range: its baseline is the highest annotated\nSemVer tag reachable from the base of the pushed range, and it raises that by the highest impact of every\nwork item the range completes. Pushing two local releases at once therefore fails although each was made\nby the release rule. The post-merge reminder still describes the manual release steps.\n\n## Required behavior\n\nMust be complete before this work item starts: WI-0159, WI-0172 (which changes the same `prePush`\nfunction) and WI-0217.\n\n- On `main` or `master`, unless `sdlc.releasePolicy` is `false`, pre-push checks every SemVer tag the\n  push creates by the release rule from its own previous release: it is annotated, it points at a commit\n  on the pushed primary branch whose package.json version equals the tag name, and that version is the\n  highest annotated SemVer tag reachable from the commit's parent raised by the highest\n  `versionSuggestion.impact` of the work items completed between them. A tag that fails is refused with\n  one line naming it and the version the rule gives.\n- A push of the primary branch whose range completes work items must still end at a release, as today:\n  the pushed tip carries the annotated tag of a release that is part of the push or already on the\n  remote.\n- The refusals that exist today stay: SemVer tags from other branches, deleting a SemVer tag, moving a\n  pushed release tag, and the WI-0172 release-remote rule.\n- The post-merge reminder names `sdlc release check` and `sdlc release create` instead of the manual\n  steps.\n- SKILL.md section 7 and .docs/release-methodology.md describe the changed check.\n\nCoordinate with WI-0184, which concerns the pre-push skip lines.\n\n## Scope limits\n\n- The hook never writes package.json and never creates, moves or deletes a tag or ref.\n- No change to pre-commit, to non-primary branches, or to `sdlc.releasePolicy`.\n- Push nothing and create no tag; tests use temporary repositories and a local bare remote.\n",
+    "sha256": "039950a33d8a559876718a48afcdc829fad9855fa6dce4ccbe3cbd4b0c0f859e"
+  },
+  "dependsOn": [
+    "WI-0159",
+    "WI-0172",
+    "WI-0216",
+    "WI-0217"
+  ],
+  "scope": [
+    {
+      "name": "pre-push-each-release",
+      "description": "In prePush of scripts/git_hooks.mjs, on main or master and unless sdlc.releasePolicy is false: check every SemVer tag the push creates by the release version rule from its own previous release, and require a push whose range completes work items to end at a release that is part of the push or already on the remote, replacing the one-release-per-range version check; keep the existing refusals.",
+      "reason": "The request's first three Required behavior bullets."
+    },
+    {
+      "name": "post-merge-reminder",
+      "description": "Make the post-merge reminder name `sdlc release check` and `sdlc release create` instead of the manual release steps.",
+      "reason": "The request: \"The post-merge reminder names `sdlc release check` and `sdlc release create` instead of the manual steps.\""
+    },
+    {
+      "name": "hook-tests",
+      "description": "Add marked tests to tests/git-hooks.test.ts that run the pre-push and post-merge handlers in temporary repositories with a local bare remote, and change the existing pre-push assertions that pin the replaced version check (tests/git-hooks.test.ts, tests/foreign-repository-hooks.test.ts) so that they prove the same versions through the new check.",
+      "reason": "The request's scope limit: \"tests use temporary repositories and a local bare remote\"; the existing assertions pin the one-release-per-range check the request replaces."
+    },
+    {
+      "name": "documentation",
+      "description": "Describe the changed pre-push check and post-merge reminder in SKILL.md section 7 and in .docs/release-methodology.md.",
+      "reason": "The request: \"SKILL.md section 7 and .docs/release-methodology.md describe the changed check.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "hook-writes-nothing",
+      "description": "The hook never writes package.json and never creates, moves or deletes a tag or ref; nothing in this work item pushes or creates a tag in this repository.",
+      "reason": "Scope limits: \"The hook never writes package.json and never creates, moves or deletes a tag or ref.\" and \"Push nothing and create no tag\".",
+      "forbiddenFileWrites": [
+        "package.json",
+        "yarn.lock",
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    },
+    {
+      "name": "pre-commit-non-primary-release-policy",
+      "description": "Do not change pre-commit, what pre-push does from a branch other than main or master, or sdlc.releasePolicy (where it is read, which value opts out, and its one line).",
+      "reason": "Scope limit: \"No change to pre-commit, to non-primary branches, or to `sdlc.releasePolicy`.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-tools",
+      "description": "Do not change the sdlc CLI (including `sdlc release check` and `sdlc release create`), schemas, the installer, the hook wrappers or DISPATCHING_GIT_HOOKS, the agent definitions, the agent guard, or the orchestrator scripts.",
+      "reason": "The request changes the pre-push check, the post-merge reminder and their documentation only; the release commands are WI-0216 and WI-0217, the installer is step 6 (WI-0219).",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/",
+        "bin/",
+        "scripts/install.mjs",
+        ".claude/agents/",
+        ".claude/hooks/",
+        ".claude/scripts/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "test-isolation",
+      "description": "Tests use temporary repositories and a local bare remote; they never read or write this repository's own .docs data or tags, the user's HOME or Git configuration, a real remote, or the network.",
+      "reason": "Scope limit: \"tests use temporary repositories and a local bare remote\".",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0218_REQ_001",
+        "name": "each-pushed-release-by-the-rule",
+        "description": "On main or master, unless sdlc.releasePolicy is false, pre-push must check every SemVer tag the push creates by the release rule from its own previous release: the tag is annotated, it points at a commit on the pushed primary branch whose package.json version equals the tag name, and the tag name is the highest annotated SemVer tag reachable from the commit's parent raised by the highest `versionSuggestion.impact` of the work items completed between them. A tag that fails is refused with one line naming it and the version the rule gives.",
+        "reason": "The request: \"On `main` or `master`, unless `sdlc.releasePolicy` is `false`, pre-push checks every SemVer tag the push creates by the release rule from its own previous release: it is annotated, it points at a commit on the pushed primary branch whose package.json version equals the tag name, and that version is the highest annotated SemVer tag reachable from the commit's parent raised by the highest `versionSuggestion.impact` of the work items completed between them. A tag that fails is refused with one line naming it and the version the rule gives.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0218_REQ_001_AC_001",
+            "description": "In a repository on main whose remote `origin` (a local bare repository) holds main at a commit with package.json 1.0.0 and the annotated tag 1.0.0, a push of main that carries two releases made by the rule (a work item with impact `minor` completed, then a release commit with package.json 1.1.0 and the annotated tag 1.1.0; a work item with impact `revision` completed, then a release commit with package.json 1.1.1 and the annotated tag 1.1.1 at the tip), with both tags created by the push, exits 0 and prints nothing."
+          },
+          {
+            "id": "WI-0218_REQ_001_AC_002",
+            "description": "Each of these pushes exits 1 and prints exactly one line, which names the failing tag and the version the rule gives for its commit (or that the rule gives none), and no line for a tag that passes: an earlier release tagged 1.0.1 although its completed work item has impact `minor` (the rule gives 1.1.0), pushed together with a later release that is correct from 1.0.1; a release tag that is lightweight; an annotated release tag on a commit that is not on the pushed primary branch; an annotated tag whose commit has a package.json version other than the tag name while the checkout's package.json equals the tag name; and an annotated tag on a commit since whose previous release no work item with an impact was completed."
+          },
+          {
+            "id": "WI-0218_REQ_001_AC_003",
+            "description": "With `git config --local sdlc.releasePolicy false`, the refused push of the earlier release tagged 1.0.1 exits 0 and prints only the existing sdlc.releasePolicy line."
+          }
+        ]
+      },
+      {
+        "id": "WI-0218_REQ_002",
+        "name": "push-ends-at-a-release",
+        "description": "A push of the primary branch whose range completes work items must still end at a release: the pushed tip carries the annotated tag of a release that is part of the push or already on the remote.",
+        "reason": "The request: \"A push of the primary branch whose range completes work items must still end at a release, as today: the pushed tip carries the annotated tag of a release that is part of the push or already on the remote.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0218_REQ_002_AC_001",
+            "description": "A push of main whose range completes a work item with an impact and whose tip is a release commit carrying a correct annotated tag that exists only in the local repository, with no tag in the push, exits 1 with exactly one line naming the tip commit; the same push exits 0 and prints nothing when the remote `origin` already holds that tag with the same tag object; and a push that creates a correct release tag on an earlier commit and ends at a commit that completes another work item and carries no tag exits 1 with exactly one line naming that tip commit."
+          }
+        ]
+      },
+      {
+        "id": "WI-0218_REQ_003",
+        "name": "existing-refusals-stay",
+        "description": "The refusals that exist today must stay: SemVer tags pushed from other branches, deleting a SemVer tag, moving a pushed release tag, and the WI-0172 release-remote rule.",
+        "reason": "The request: \"The refusals that exist today stay: SemVer tags from other branches, deleting a SemVer tag, moving a pushed release tag, and the WI-0172 release-remote rule.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0218_REQ_003_AC_001",
+            "description": "Each exits 1 with the line of its refusal: the push of WI-0218_REQ_001_AC_001 with an added deletion of a SemVer tag; the push of WI-0218_REQ_001_AC_001 with an added update of the tag 1.0.0 that the remote holds to another object; a push that completes no work item and only updates the tag 1.0.0 the remote holds to another object; the push of WI-0218_REQ_001_AC_001 to the remote `backup`, with WI-0172's line naming `backup`, `origin` and `sdlc.releaseRemote`; and a push of an annotated SemVer tag from the branch `feature`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0218_REQ_004",
+        "name": "post-merge-names-release-commands",
+        "description": "The post-merge reminder must name `sdlc release check` and `sdlc release create` instead of the manual steps.",
+        "reason": "The request: \"The post-merge reminder names `sdlc release check` and `sdlc release create` instead of the manual steps.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0218_REQ_004_AC_001",
+            "description": "post-merge, run on main in a temporary repository, exits 0 and prints the reminder, which starts with `Post-merge reminder for main`, names `sdlc release check` and `sdlc release create`, and no longer tells the reader to calculate the SemVer impact or to create the annotated release tag by hand."
+          }
+        ]
+      },
+      {
+        "id": "WI-0218_REQ_005",
+        "name": "documentation",
+        "description": "SKILL.md section 7 and .docs/release-methodology.md must describe the changed check.",
+        "reason": "The request: \"SKILL.md section 7 and .docs/release-methodology.md describe the changed check.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0218_REQ_005_AC_001",
+            "description": "The pre-push bullet of SKILL.md section 7 states the per-tag release rule of WI-0218_REQ_001 with its one-line refusal, the requirement of WI-0218_REQ_002 that a push completing work items ends at a release that is part of the push or already on the remote, and the refusals of WI-0218_REQ_003, and no longer states that the baseline is taken from the base of the pushed range, that the tag must be included in the push, or that a range that only changes package.json needs a tag at the tip; its post-merge bullet names `sdlc release check` and `sdlc release create`. The parts of .docs/release-methodology.md that describe the pre-push hook and step 5 of the path forward describe the same check as implemented and no longer say that the check allows one release per push. Both agree with scripts/git_hooks.mjs."
+          }
+        ]
+      },
+      {
+        "id": "WI-0218_REQ_006",
+        "name": "otherwise-unchanged",
+        "description": "Apart from these changes the hooks must behave as before: the hook never writes package.json and never creates, moves or deletes a tag or ref; pre-commit, non-primary branches and sdlc.releasePolicy do not change; and the gates pass.",
+        "reason": "The request's scope limits: \"The hook never writes package.json and never creates, moves or deletes a tag or ref.\" and \"No change to pre-commit, to non-primary branches, or to `sdlc.releasePolicy`.\" This is the one criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0218_REQ_006_AC_001",
+            "description": "Every pre-push run of the WI-0218 tests leaves the package.json bytes of the checkout, `HEAD`, every ref of the repository and every ref of the bare remote as they were before the run."
+          },
+          {
+            "id": "WI-0218_REQ_006_AC_002",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0218/; existing assertions in tests/git-hooks.test.ts and tests/foreign-repository-hooks.test.ts change only where they pin the replaced one-release-per-range check, as the implementation task lists, and no existing test is deleted or skipped; and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0218 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0218/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Changes the behavior of the primary-branch pre-push check (several releases per push, each checked by its own previous release; the one-release-per-range version check and its messages are replaced) and the post-merge reminder text; no command, schema or record format changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final changes are larger or more breaking than expected."
+  }
+}
