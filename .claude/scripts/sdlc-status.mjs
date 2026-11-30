@@ -61,7 +61,7 @@ export function status(root) {
     if (WAITING_STAGES.includes(item.stage) && !claimed.has(item.workItemId)) waiting[item.stage] = (waiting[item.stage] ?? 0) + 1;
   }
   const blocked = report.items.filter((item) => item.stage === 'blocked').length;
-  return { repository: root, entry: report.entry, caps: report.caps, running, needsUser, waiting, blocked };
+  return { repository: root, entry: report.entry, caps: report.caps, capacity: report.capacity ?? {}, running, needsUser, waiting, blocked };
 }
 
 function clip(text, width) {
@@ -80,6 +80,11 @@ function summary(result) {
   if (waiting.length > 0) parts.push(`waiting: ${waiting.join(', ')}`);
   if (result.blocked > 0) parts.push(`${result.blocked} blocked`);
   if (result.needsUser.length > 0) parts.push(`${result.needsUser.length} need you`);
+  // Reserve use (WI-0237): each role running more agents than its caps, as `<role> <running>/<caps>+<urgentCaps>`.
+  const reserve = Object.entries(result.capacity ?? {})
+    .filter(([, role]) => role.running > role.caps)
+    .map(([name, role]) => `${name} ${role.running}/${role.caps}+${role.urgentCaps}`);
+  if (reserve.length > 0) parts.push(`reserve: ${reserve.join(', ')}`);
   return parts.join(' | ');
 }
 

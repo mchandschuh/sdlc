@@ -4,8 +4,8 @@
 // Usage: node <sdlc>/.claude/scripts/sdlc-dispatch-preview.mjs [--repository <path>] [--primary <branch>]
 //
 // Classifies every work item of one repository into the stage that needs an agent next, then applies the
-// configured caps, the claims and the locks to produce `start`: the exact agents the dispatcher starts
-// now, each with its complete prompt. The dispatcher decides nothing.
+// configured caps, the urgent caps, the claims and the locks to produce `start`: the exact agents the
+// dispatcher starts now, each with its complete prompt. The dispatcher decides nothing.
 //
 // Work-item facts come only from committed Git objects (the primary branch, each planning branch and each
 // context branch), never from a working tree, so another agent's uncommitted edits never change the
@@ -34,7 +34,7 @@ import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import YAML from 'yaml';
 import {
-  entryOwner, git, isStale, listClaims, listRequestDrafts, lockOwner, MAIN_CHECKOUT_LOCK_MAX_AGE_MS, readItemState,
+  effectiveUrgentCaps, entryOwner, git, isStale, listClaims, listRequestDrafts, lockOwner, MAIN_CHECKOUT_LOCK_MAX_AGE_MS, readItemState,
   readJsonFile, readPrimaryGates, readRequestDraft, reloadConfig, repositoryRoot, requestDraftDirectory, SDLC_ROOT, stewardCovered, withCommonDirectoryMemo,
 } from './sdlc-orchestrator-lib.mjs';
 
@@ -1324,12 +1324,20 @@ function classify(root, options) {
   const steward = { every: config.stewardEvery, baseline: Array.isArray(covered), completed: completed.length, completedSinceReview: uncovered, due: uncovered.length >= config.stewardEvery };
   if (!steward.baseline) attention.push({ kind: 'steward-baseline-missing', stage: 'info', reason: 'no steward baseline for this repository; scripts/launch.mjs creates one' });
 
-  // Start list: caps, claims and locks applied.
+  // Start list: caps, urgent caps, claims and locks applied.
   const running = {};
   for (const claim of claims) {
     const role = ROLE_OF_STAGE[claim.stage];
     if (role) running[role] = (running[role] ?? 0) + 1;
   }
+  // Urgent caps (WI-0237). A role's running agents are its claims, of every priority, and the agents this list has
+  // already started for it; no claim is labelled regular or reserve. A non-urgent candidate starts while they are
+  // below caps[role], a candidate whose effectivePriority (computed above, in this classification) is urgent while
+  // they are below caps[role] + urgentCaps[role], so urgent work fills the regular cap first and the reserve frees
+  // first. A skipped candidate does not stop later ones. The integrator has no urgent cap. `capacity` reports, per
+  // role with an urgent cap, the running count when classified and the urgent candidates held because both were full.
+  const urgentCaps = effectiveUrgentCaps(config);
+  const capacity = Object.fromEntries(Object.entries(urgentCaps).map(([role, reserved]) => [role, { running: running[role] ?? 0, caps: config.caps[role], urgentCaps: reserved, held: [] }]));
   const start = [];
   // Waiting times are read only for candidates of the two integrator stages, once each.
   const waitingSince = new Map();
@@ -1350,12 +1358,18 @@ function classify(root, options) {
       || compareIds(left.workItemId, right.workItemId));
   for (const item of candidates) {
     const role = ROLE_OF_STAGE[item.stage];
-    if ((running[role] ?? 0) >= config.caps[role]) continue;
+    const count = running[role] ?? 0;
+    const urgent = ranking.get(item.workItemId).fields.effectivePriority === 'urgent';
+    if (count >= config.caps[role] + (urgent ? urgentCaps[role] ?? 0 : 0)) {
+      if (urgent) capacity[role]?.held.push(item.workItemId);
+      continue;
+    }
     if (role === 'integrator' && (locks.integrator || locks.mainCheckout?.owner === REQUEST_FILER)) continue;
-    running[role] = (running[role] ?? 0) + 1;
+    running[role] = count + 1;
     start.push({
       workItemId: item.workItemId, stage: item.stage, agent: AGENT_OF_ROLE[role], ...(item.round !== undefined ? { round: item.round } : {}),
-      ...(item.model ? { model: item.model } : {}), prompt: buildPrompt(root, item.primaryBranch ?? fallbackPrimary, item),
+      ...(item.model ? { model: item.model } : {}), capacity: count < config.caps[role] ? 'regular' : 'reserve',
+      prompt: buildPrompt(root, item.primaryBranch ?? fallbackPrimary, item),
       ...ranking.get(item.workItemId).fields,
     });
   }
@@ -1379,6 +1393,8 @@ function classify(root, options) {
     primaryBranch: fallbackPrimary,
     entry,
     caps: config.caps,
+    urgentCaps,
+    capacity,
     locks,
     claims,
     steward,

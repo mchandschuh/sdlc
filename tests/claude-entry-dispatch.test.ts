@@ -1696,6 +1696,45 @@ const WI0091_EXPECTED: Record<string, unknown> = {
       "scopeRequestReviewer": 1,
       "integrator": 1
     },
+    "urgentCaps": {
+      "planner": 3,
+      "strategyReviewer": 3,
+      "implementer": 3,
+      "reviewer": 3,
+      "scopeRequestReviewer": 3
+    },
+    "capacity": {
+      "planner": {
+        "running": 0,
+        "caps": 2,
+        "urgentCaps": 3,
+        "held": []
+      },
+      "strategyReviewer": {
+        "running": 0,
+        "caps": 1,
+        "urgentCaps": 3,
+        "held": []
+      },
+      "implementer": {
+        "running": 1,
+        "caps": 2,
+        "urgentCaps": 3,
+        "held": []
+      },
+      "reviewer": {
+        "running": 0,
+        "caps": 1,
+        "urgentCaps": 3,
+        "held": []
+      },
+      "scopeRequestReviewer": {
+        "running": 0,
+        "caps": 1,
+        "urgentCaps": 3,
+        "held": []
+      }
+    },
     "claims": [
       {
         "workItemId": "WI-0002",
@@ -1849,6 +1888,7 @@ const WI0091_EXPECTED: Record<string, unknown> = {
         "stage": "review",
         "agent": "sdlc-reviewer",
         "round": 1,
+        "capacity": "regular",
         "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0005\nStage: review\nRound: 1",
         "priority": "medium",
         "effectivePriority": "medium",
@@ -1861,6 +1901,7 @@ const WI0091_EXPECTED: Record<string, unknown> = {
         "stage": "rework",
         "agent": "sdlc-implementer",
         "round": 2,
+        "capacity": "regular",
         "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0006\nStage: rework\nRound: 2\nRecord: .docs/work-items/WI-0006/steps/WI-0006-30000000-review.yaml",
         "priority": "medium",
         "effectivePriority": "medium",
@@ -1872,6 +1913,7 @@ const WI0091_EXPECTED: Record<string, unknown> = {
         "workItemId": "WI-0001",
         "stage": "plan",
         "agent": "sdlc-planner",
+        "capacity": "regular",
         "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0001\nStage: plan\nPlanning branch: WI-0001-planning",
         "priority": "medium",
         "effectivePriority": "medium",
@@ -1942,6 +1984,7 @@ const WI0091_EXPECTED: Record<string, unknown> = {
         "stage": "review",
         "agent": "sdlc-reviewer",
         "round": 0,
+        "capacity": "regular",
         "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0007\nStage: review\nRound: 0\nRe-review: the primary branch also changed README.md, src/shared.ts",
         "priority": "medium",
         "effectivePriority": "medium",
@@ -1973,6 +2016,7 @@ const WI0091_EXPECTED: Record<string, unknown> = {
         "stage": "review",
         "agent": "sdlc-reviewer",
         "round": 1,
+        "capacity": "regular",
         "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0011\nStage: review\nRound: 1\nRe-review: the primary branch also changed src/shared.ts",
         "priority": "medium",
         "effectivePriority": "medium",
@@ -1998,6 +2042,7 @@ const WI0091_EXPECTED: Record<string, unknown> = {
         "workItemId": "WI-0001",
         "stage": "plan",
         "agent": "sdlc-planner",
+        "capacity": "regular",
         "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0001\nStage: plan\nPlanning branch: WI-0001-planning",
         "priority": "medium",
         "effectivePriority": "medium",
@@ -2025,6 +2070,7 @@ const WI0091_EXPECTED: Record<string, unknown> = {
         "stage": "strategy-review",
         "agent": "sdlc-strategy-reviewer",
         "round": 1,
+        "capacity": "regular",
         "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0012\nStage: strategy-review\nRound: 1\nPlanning branch: WI-0012-planning\nCommit: <commit WI-0012: docs(planning): plan>",
         "priority": "medium",
         "effectivePriority": "medium",
@@ -2052,6 +2098,7 @@ const WI0091_EXPECTED: Record<string, unknown> = {
         "stage": "plan-revise",
         "agent": "sdlc-planner",
         "round": 2,
+        "capacity": "regular",
         "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0013\nStage: plan-revise\nRound: 2\nPlanning branch: WI-0013-planning\nRecord: .docs/work-items/WI-0013/strategy-review/round-1.json\nFindings round: 1",
         "priority": "medium",
         "effectivePriority": "medium",
@@ -2079,6 +2126,7 @@ const WI0091_EXPECTED: Record<string, unknown> = {
         "stage": "plan-integrate",
         "agent": "sdlc-integrator",
         "round": 1,
+        "capacity": "regular",
         "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0014\nStage: plan-integrate\nRound: 1\nPlanning branch: WI-0014-planning\nCommit: <commit WI-0014: docs(planning): plan>",
         "priority": "medium",
         "effectivePriority": "medium",
@@ -2353,6 +2401,7 @@ const WI0091_EXPECTED: Record<string, unknown> = {
           "workItemId": "WI-0009",
           "stage": "scope-request-review",
           "agent": "sdlc-scope-request-reviewer",
+          "capacity": "regular",
           "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0009\nStage: scope-request-review\nBranch: WI-0009-branch\nTask: WI-0009-20000000\nRequested by: sdlc-implementer\nRequested paths:\n- tests/pinned.test.ts\n- docs/guide.md\n- docs/new.md\nReason: pinned lists fail",
           "priority": "medium",
           "effectivePriority": "medium",
@@ -4780,7 +4829,8 @@ describe('sdlc-claude-entry effective priority and weighted unblocking (WI-0233)
       ...planned('WI-0332', 'urgent'), ...planned('WI-0333', 'urgent', ['WI-0332']),
       ...planned('WI-0334', 'low', ['WI-0331']), ...planned('WI-0335', 'low', ['WI-0331']), ...planned('WI-0336', 'low', ['WI-0331']),
     }, 'one urgent waiter against three low ones');
-    const first = await rank(urgentWaiter, { implementer: 1 });
+    // WI-0237: with urgentCaps 0 the two urgent candidates still share the one implementer slot.
+    const first = await rank(urgentWaiter, { implementer: 1 }, { urgentCaps: { implementer: 0 } });
     expect(first.item('WI-0331')?.stage).toBe('rework');
     expect(first.item('WI-0332')?.stage).toBe('implement');
     expect([first.item('WI-0332')?.unblocksWeight, first.item('WI-0332')?.unblocksCount], 'X: one urgent waiter').toEqual([4, 1]);
@@ -5065,4 +5115,333 @@ describe('sdlc-claude-entry planning waits (WI-0233)', () => {
     await commitOnPrimary(root, { [`${ITEMS}/WI-0833/work-item.json`]: workItem('WI-0833', 'planned'), [`${ITEMS}/WI-0831/work-item.json`]: workItem('WI-0831', 'planned') }, 'A and B planned');
     expect((await rank(root)).item('WI-0832')?.stage, 'plan once both plans landed').toBe('plan');
   }, WI0233_TIMEOUT);
+});
+
+// WI-0237: urgent caps. A non-urgent candidate starts only while its role's running agents are below caps[role]; a
+// candidate whose effectivePriority is urgent starts while they are below caps[role] + urgentCaps[role].
+
+interface RoleCapacity {
+  readonly running: number;
+  readonly caps: number;
+  readonly urgentCaps: number;
+  readonly held: readonly string[];
+}
+
+interface CapacityEntry extends RankedEntry {
+  readonly capacity?: string;
+}
+
+type Reserved = Omit<Ranked, 'start'> & {
+  readonly caps: Record<string, number>;
+  readonly urgentCaps: Record<string, number>;
+  readonly capacity: Record<string, RoleCapacity>;
+  readonly start: readonly CapacityEntry[];
+};
+
+interface UrgentCapsLib {
+  readonly DEFAULT_CONFIG: Record<string, unknown> & { readonly urgentCaps?: Record<string, number> };
+  validateConfig(config: unknown): string[];
+  loadConfig(root: string): Record<string, unknown> & { readonly urgentCaps?: Record<string, number> };
+}
+
+const URGENT_CAPS_DEFAULT = { planner: 3, strategyReviewer: 3, implementer: 3, reviewer: 3, scopeRequestReviewer: 3 };
+
+/** Classify with an explicit configuration: `caps` over the default caps and, when given, `urgentCaps` as the configured map. */
+async function reserve(root: string, caps: Record<string, number>, urgentCaps?: Record<string, number>): Promise<Reserved> {
+  return await rank(root, caps, urgentCaps === undefined ? {} : { urgentCaps }) as unknown as Reserved;
+}
+
+/** The start entries of `agent` as [work item, capacity] pairs, in start-list order. */
+function capacities(result: Reserved, agent: string): Array<[string, string | undefined]> {
+  return result.start.filter((entry) => entry.agent === agent).map((entry) => [entry.workItemId, entry.capacity]);
+}
+
+async function claimAs(root: string, ids: readonly string[], stage = 'implement', agent = 'sdlc-implementer'): Promise<void> {
+  for (const id of ids) expect((await state(root, ['claim', '--work-item', id, '--stage', stage, '--agent', agent])).status, `claim ${id}`).toBe(0);
+}
+
+/** An agent finished: its claim is released and its work item is complete on the primary branch. */
+async function finish(root: string, id: string): Promise<void> {
+  expect((await state(root, ['release', '--work-item', id])).status, `release ${id}`).toBe(0);
+  await commitOnPrimary(root, { [`${ITEMS}/${id}/work-item.json`]: workItem(id, 'complete', { priority: 'medium' }) }, `${id} complete`);
+}
+
+/** `ids` as planned medium work items, each claimed by an implementer. */
+async function mediumImplementations(root: string, ids: readonly string[]): Promise<void> {
+  await commitOnPrimary(root, Object.assign({}, ...ids.map((id) => planned(id, 'medium'))) as Record<string, string>, 'medium implementations');
+  await claimAs(root, ids);
+}
+
+const WI0237_TIMEOUT = 120_000;
+
+describe('sdlc-claude-entry urgent caps (WI-0237)', () => {
+  // SDLC-TEST-CASE: WI-0237-10000000_TC-URGENT-CAPS-CONFIG
+  it('WI-0237-10000000_TC-URGENT-CAPS-CONFIG defaults urgentCaps to 3 per non-integrator role, lets a configured value override one role, and reports the effective map', async () => {
+    const { DEFAULT_CONFIG, validateConfig, loadConfig } = await orchestratorLib() as unknown as UrgentCapsLib;
+    expect(DEFAULT_CONFIG.urgentCaps, 'the defaults').toEqual(URGENT_CAPS_DEFAULT);
+    expect(DEFAULT_CONFIG.urgentCaps, 'no integrator key').not.toHaveProperty('integrator');
+    expect(validateConfig(DEFAULT_CONFIG), 'DEFAULT_CONFIG').toEqual([]);
+    const zero = Object.fromEntries(Object.keys(URGENT_CAPS_DEFAULT).map((role) => [role, 0]));
+    expect(validateConfig({ ...structuredClone(DEFAULT_CONFIG), urgentCaps: zero }), 'every role 0').toEqual([]);
+
+    const root = await queueRepository();
+    const { classifyRepository } = await preview() as unknown as { classifyRepository(root: string): Record<string, unknown> };
+    const keyAfterCaps = (report: Record<string, unknown>): string | undefined => Object.keys(report)[Object.keys(report).indexOf('caps') + 1];
+    expect(loadConfig(root).urgentCaps, 'no urgentCaps in the effective configuration').toEqual(URGENT_CAPS_DEFAULT);
+    const defaults = classifyRepository(root);
+    expect(defaults.urgentCaps, 'the report: defaults').toEqual(URGENT_CAPS_DEFAULT);
+    expect(keyAfterCaps(defaults), 'urgentCaps after caps').toBe('urgentCaps');
+
+    await write(root, '.git/sdlc-orchestrator/config.json', `${JSON.stringify({ ...ROUND_LIMITS, urgentCaps: { implementer: 1 } }, null, 2)}\n`);
+    const overridden = { ...URGENT_CAPS_DEFAULT, implementer: 1 };
+    expect(loadConfig(root).urgentCaps, 'one role configured, the others default').toEqual(overridden);
+    const configured = classifyRepository(root);
+    expect(configured.urgentCaps, 'the report: one role configured').toEqual(overridden);
+    expect(keyAfterCaps(configured), 'urgentCaps after caps').toBe('urgentCaps');
+  }, WI0237_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0237-10000000_TC-URGENT-CAPS-INVALID
+  it('WI-0237-10000000_TC-URGENT-CAPS-INVALID rejects urgentCaps.integrator, an unknown role, and a negative, fractional or non-number value', async () => {
+    const { DEFAULT_CONFIG, validateConfig } = await orchestratorLib() as unknown as UrgentCapsLib;
+    const changes: Array<[string, Record<string, unknown>, string]> = [
+      ['integrator 0', { integrator: 0 }, 'urgentCaps.integrator'],
+      ['integrator 1', { integrator: 1 }, 'urgentCaps.integrator'],
+      ['an unknown role', { tester: 1 }, 'urgentCaps.tester'],
+      ['a negative value', { implementer: -1 }, 'urgentCaps.implementer'],
+      ['a fraction', { implementer: 1.5 }, 'urgentCaps.implementer'],
+      ['a string', { reviewer: '3' }, 'urgentCaps.reviewer'],
+    ];
+    for (const [label, change, name] of changes) {
+      const config = { ...structuredClone(DEFAULT_CONFIG), urgentCaps: { ...DEFAULT_CONFIG.urgentCaps, ...change } };
+      const errors = validateConfig(config);
+      expect(errors.filter((error) => error.includes(name)), `${label}: an error names ${name}`).not.toEqual([]);
+      expect(errors.filter((error) => !error.includes('urgentCaps')), `${label}: no other error`).toEqual([]);
+    }
+  }, WI0237_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0237-10000000_TC-URGENT-REGULAR-FIRST
+  it('WI-0237-10000000_TC-URGENT-REGULAR-FIRST starts an urgent candidate within the regular cap without entering the reserve', async () => {
+    const root = await queueRepository();
+    await mediumImplementations(root, ['WI-0901']);
+    await commitOnPrimary(root, { ...planned('WI-0902', 'urgent'), ...planned('WI-0903', 'urgent') }, 'two urgent implementations');
+    const result = await reserve(root, { implementer: 2 }, { implementer: 3 });
+    expect(capacities(result, 'sdlc-implementer'), 'the last regular slot, then the reserve').toEqual([['WI-0902', 'regular'], ['WI-0903', 'reserve']]);
+    expect(result.capacity.implementer, 'running counts the claims only').toEqual({ running: 1, caps: 2, urgentCaps: 3, held: [] });
+  }, WI0237_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0237-10000000_TC-RESERVE-LIMIT
+  it('WI-0237-10000000_TC-RESERVE-LIMIT with the regular cap full, starts urgent candidates in the reserve up to caps + urgentCaps and no further', async () => {
+    const root = await queueRepository();
+    await mediumImplementations(root, ['WI-0911']);
+    const urgent = ['WI-0912', 'WI-0913', 'WI-0914', 'WI-0915'];
+    await commitOnPrimary(root, Object.assign({}, ...urgent.map((id) => planned(id, 'urgent'))) as Record<string, string>, 'four urgent implementations');
+    const limited = await reserve(root, { implementer: 1 }, { implementer: 2 });
+    expect(capacities(limited, 'sdlc-implementer'), 'two reserve starts').toEqual([['WI-0912', 'reserve'], ['WI-0913', 'reserve']]);
+    expect(limited.capacity.implementer, 'the other two are held').toEqual({ running: 1, caps: 1, urgentCaps: 2, held: ['WI-0914', 'WI-0915'] });
+
+    const disabled = await reserve(root, { implementer: 1 }, { implementer: 0 });
+    expect(capacities(disabled, 'sdlc-implementer'), 'urgentCaps 0: no reserve').toEqual([]);
+    expect(disabled.capacity.implementer, 'all four held').toEqual({ running: 1, caps: 1, urgentCaps: 0, held: urgent });
+  }, WI0237_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0237-10000000_TC-NON-URGENT-HELD
+  it('WI-0237-10000000_TC-NON-URGENT-HELD with the regular cap full, starts no non-urgent candidate, also when there are no urgent candidates', async () => {
+    const root = await queueRepository();
+    await mediumImplementations(root, ['WI-0921', 'WI-0922']);
+    await commitOnPrimary(root, { ...planned('WI-0923', 'medium'), ...planned('WI-0924', 'low') }, 'medium and low implementations');
+    const full = await reserve(root, { implementer: 2 }, { implementer: 3 });
+    expect(capacities(full, 'sdlc-implementer'), 'the idle reserve is not used').toEqual([]);
+    expect(full.capacity.implementer, 'no urgent candidate is held').toEqual({ running: 2, caps: 2, urgentCaps: 3, held: [] });
+
+    await finish(root, 'WI-0922');
+    const below = await reserve(root, { implementer: 2 }, { implementer: 3 });
+    expect(capacities(below, 'sdlc-implementer'), 'below caps again: the first non-urgent candidate').toEqual([['WI-0923', 'regular']]);
+  }, WI0237_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0237-10000000_TC-REPLENISHMENT
+  it('WI-0237-10000000_TC-REPLENISHMENT follows the replenishment example step by step', async () => {
+    const root = await queueRepository();
+    await mediumImplementations(root, ['WI-0931', 'WI-0932', 'WI-0933', 'WI-0934']);
+    await commitOnPrimary(root, { ...planned('WI-0935', 'medium'), ...planned('WI-0941', 'urgent') }, 'M and U1');
+    const caps = { implementer: 4 };
+    const urgentCaps = { implementer: 3 };
+    const first = await reserve(root, caps, urgentCaps);
+    expect(capacities(first, 'sdlc-implementer'), 'four medium running: U1 starts as the fifth').toEqual([['WI-0941', 'reserve']]);
+
+    await claimAs(root, ['WI-0941']);
+    await finish(root, 'WI-0934');
+    await commitOnPrimary(root, planned('WI-0942', 'urgent'), 'U2');
+    const second = await reserve(root, caps, urgentCaps);
+    expect(second.capacity.implementer.running, 'running 4').toBe(4);
+    expect(capacities(second, 'sdlc-implementer'), 'a medium finished: M waits, U2 starts').toEqual([['WI-0942', 'reserve']]);
+
+    await claimAs(root, ['WI-0942']);
+    await finish(root, 'WI-0932');
+    await finish(root, 'WI-0933');
+    const third = await reserve(root, caps, urgentCaps);
+    expect(third.capacity.implementer.running, 'running 3').toBe(3);
+    expect(capacities(third, 'sdlc-implementer'), 'running 3: M starts').toEqual([['WI-0935', 'regular']]);
+  }, WI0237_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0237-10000000_TC-INHERITED-URGENT-RESERVE
+  it('WI-0237-10000000_TC-INHERITED-URGENT-RESERVE lets a low or medium item that an urgent item waits on use the reserve, for each record source and through several levels', async () => {
+    const qualified = (entry: CapacityEntry | undefined): Record<string, unknown> => ({
+      agent: entry?.agent, capacity: entry?.capacity, effectivePriority: entry?.effectivePriority, priorityFrom: entry?.priorityFrom,
+    });
+    const startOf = (result: Reserved, id: string): CapacityEntry | undefined => result.start.find((entry) => entry.workItemId === id);
+
+    const dependsOn = await queueRepository();
+    await mediumImplementations(dependsOn, ['WI-0950']);
+    await commitOnPrimary(dependsOn, { ...planned('WI-0951', 'low'), ...planned('WI-0952', 'urgent', ['WI-0951']) }, '(a) W depends on X');
+    const a = await reserve(dependsOn, { implementer: 1 }, { implementer: 1 });
+    expect(qualified(startOf(a, 'WI-0951')), '(a) work-item.json dependsOn').toEqual({ agent: 'sdlc-implementer', capacity: 'reserve', effectivePriority: 'urgent', priorityFrom: 'WI-0952' });
+    expect(a.item('WI-0952')?.stage, '(a) W is blocked').toBe('blocked');
+    expect(startOf(a, 'WI-0952'), '(a) W is not started').toBeUndefined();
+
+    const frontMatter = await queueRepository();
+    await mediumImplementations(frontMatter, ['WI-0950']);
+    await commitOnPrimary(frontMatter, { ...planned('WI-0951', 'low'), ...requested('WI-0952', 'urgent', ['WI-0951']) }, '(b) W requests on X');
+    const b = await reserve(frontMatter, { implementer: 1 }, { implementer: 1 });
+    expect(qualified(startOf(b, 'WI-0951')), '(b) request front-matter dependsOn').toEqual({ agent: 'sdlc-implementer', capacity: 'reserve', effectivePriority: 'urgent', priorityFrom: 'WI-0952' });
+
+    const planningWait = await queueRepository();
+    await commitOnPrimary(planningWait, { ...requested('WI-0950', 'medium'), ...requested('WI-0951', 'low'), ...requested('WI-0952', 'urgent') }, '(c) requests');
+    await claimAs(planningWait, ['WI-0950'], 'plan', 'sdlc-planner');
+    const recorded = await waitPlanning(planningWait, 'WI-0952', ['WI-0951']);
+    expect(recorded.status, recorded.stderr).toBe(0);
+    const c = await reserve(planningWait, { planner: 1 }, { planner: 1 });
+    expect(qualified(startOf(c, 'WI-0951')), '(c) recorded planning wait').toEqual({ agent: 'sdlc-planner', capacity: 'reserve', effectivePriority: 'urgent', priorityFrom: 'WI-0952' });
+    expect(c.item('WI-0952')?.stage, '(c) W is blocked').toBe('blocked');
+    expect(startOf(c, 'WI-0952'), '(c) W is not started').toBeUndefined();
+
+    const levels = await queueRepository();
+    await mediumImplementations(levels, ['WI-0950']);
+    await commitOnPrimary(levels, { ...planned('WI-0951', 'low'), ...planned('WI-0952', 'medium', ['WI-0951']), ...planned('WI-0953', 'urgent', ['WI-0952']) }, '(d) U waits on M waits on X');
+    const d = await reserve(levels, { implementer: 1 }, { implementer: 1 });
+    expect(qualified(startOf(d, 'WI-0951')), '(d) several levels').toEqual({ agent: 'sdlc-implementer', capacity: 'reserve', effectivePriority: 'urgent', priorityFrom: 'WI-0953' });
+    expect(startOf(d, 'WI-0952'), '(d) M is not started').toBeUndefined();
+    expect(startOf(d, 'WI-0953'), '(d) U is not started').toBeUndefined();
+  }, WI0237_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0237-10000000_TC-REREVIEW-HOLD-RESERVE
+  it('WI-0237-10000000_TC-REREVIEW-HOLD-RESERVE lets the item whose re-review holds an urgent integration use the reviewer reserve', async () => {
+    const root = await rereviewFixture();
+    await commitOnPrimary(root, {
+      [`${ITEMS}/${W}/work-item.json`]: workItem(W, 'planned', { priority: 'low' }), [`${ITEMS}/${X}/work-item.json`]: workItem(X, 'planned', { priority: 'urgent' }),
+    }, 'W low, X urgent');
+    await requestReReview(root);
+    await claimAs(root, ['WI-0005'], 'review', 'sdlc-reviewer');
+    const result = await reserve(root, { reviewer: 1, integrator: 1 }, { reviewer: 1 });
+    expect(result.item(X)?.stage, 'X is held during the re-review').toBe('blocked');
+    expect(result.item(X)?.reason).toContain(W);
+    const started = result.start.find((entry) => entry.workItemId === W);
+    expect({ agent: started?.agent, capacity: started?.capacity, effectivePriority: started?.effectivePriority, priorityFrom: started?.priorityFrom }, 'W in the reviewer reserve').toEqual({
+      agent: 'sdlc-reviewer', capacity: 'reserve', effectivePriority: 'urgent', priorityFrom: X,
+    });
+    expect(result.capacity.reviewer, 'the reviewer cap is full of the claim').toEqual({ running: 1, caps: 1, urgentCaps: 1, held: [] });
+  }, WI0237_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0237-10000000_TC-NOT-URGENT-NO-RESERVE
+  it('WI-0237-10000000_TC-NOT-URGENT-NO-RESERVE keeps an item no urgent item waits on out of the reserve, also after its urgent waiter completes or stops waiting', async () => {
+    const root = await queueRepository();
+    await mediumImplementations(root, ['WI-0960']);
+    await commitOnPrimary(root, {
+      ...planned('WI-0961', 'medium'), ...requested('WI-0962', 'urgent'), ...planned('WI-0963', 'low'), ...planned('WI-0964', 'urgent', ['WI-0963']),
+    }, 'Y, the urgent request U, X and its urgent waiter W');
+    const startOf = (result: Reserved, id: string): CapacityEntry | undefined => result.start.find((entry) => entry.workItemId === id);
+    const waiting = await reserve(root, { implementer: 1 });
+    expect(waiting.item('WI-0962')?.stage, 'an urgent item elsewhere').toBe('plan');
+    expect(startOf(waiting, 'WI-0963')?.capacity, '(a) X while W waits on it').toBe('reserve');
+    expect(startOf(waiting, 'WI-0961'), '(a) Y').toBeUndefined();
+
+    const expectRegularOnly = (result: Reserved, label: string): void => {
+      expect(result.item('WI-0963')?.effectivePriority, `${label}: X is not urgent`).not.toBe('urgent');
+      expect(startOf(result, 'WI-0963'), `${label}: X is not started`).toBeUndefined();
+      expect(result.capacity.implementer.held, `${label}: X is not held`).not.toContain('WI-0963');
+      expect(startOf(result, 'WI-0961'), `${label}: Y`).toBeUndefined();
+    };
+    const complete = await queueRepository();
+    await mediumImplementations(complete, ['WI-0960']);
+    await commitOnPrimary(complete, {
+      ...planned('WI-0961', 'medium'), ...requested('WI-0962', 'urgent'), ...planned('WI-0963', 'low'),
+      [`${ITEMS}/WI-0964/work-item.json`]: workItem('WI-0964', 'complete', { dependsOn: ['WI-0963'], priority: 'urgent' }),
+    }, 'W complete');
+    expectRegularOnly(await reserve(complete, { implementer: 1 }), '(b) W complete');
+
+    await commitOnPrimary(root, planned('WI-0964', 'urgent', []), 'W no longer waits on X');
+    expectRegularOnly(await reserve(root, { implementer: 1 }), '(c) W stopped waiting');
+  }, WI0237_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0237-10000000_TC-INTEGRATOR-ONE
+  it('WI-0237-10000000_TC-INTEGRATOR-ONE never starts more than one integrator, whatever the urgent candidates, and keeps the integrator lock', async () => {
+    const root = await queueRepository();
+    await addIntegration(root, 'WI-0971', 1, 'urgent');
+    await addIntegration(root, 'WI-0972', 2, 'urgent');
+    await addPlanning(root, 'WI-0973', 3, 'urgent');
+    const caps = { integrator: 1 };
+    const free = await reserve(root, caps);
+    expect(free.urgentCaps, 'every other urgent cap 3').toEqual(URGENT_CAPS_DEFAULT);
+    expect(capacities(free, 'sdlc-integrator'), 'one integrator, regular').toEqual([['WI-0971', 'regular']]);
+    expect(free.capacity, 'no integrator capacity').not.toHaveProperty('integrator');
+
+    await claimAs(root, ['WI-0979'], 'integrate', 'sdlc-integrator');
+    const claimed = await reserve(root, caps);
+    expect(capacities(claimed, 'sdlc-integrator'), 'an integrator claim').toEqual([]);
+    expect(claimed.capacity, 'no integrator capacity').not.toHaveProperty('integrator');
+
+    expect((await state(root, ['release', '--work-item', 'WI-0979'])).status).toBe(0);
+    expect((await state(root, ['lock', '--name', 'integrator', '--owner', 'sdlc-integrator', '--work-item', 'WI-0971'])).status).toBe(0);
+    const locked = await reserve(root, caps);
+    expect(capacities(locked, 'sdlc-integrator'), 'the integrator lock').toEqual([]);
+    expect(locked.capacity, 'no integrator capacity').not.toHaveProperty('integrator');
+  }, WI0237_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0237-10000000_TC-CLAIMS-NO-WRITES
+  it('WI-0237-10000000_TC-CLAIMS-NO-WRITES does not start a claimed urgent candidate, counts its claim, and writes nothing', async () => {
+    const root = await queueRepository();
+    await commitOnPrimary(root, { ...planned('WI-0981', 'urgent'), ...planned('WI-0982', 'urgent'), ...planned('WI-0983', 'medium') }, 'U, U2 and M');
+    await claimAs(root, ['WI-0981']);
+    const snapshot = async (): Promise<Record<string, unknown>> => {
+      const directory = join(root, ORCHESTRATOR);
+      const files: Record<string, string> = {};
+      const walk = async (path: string): Promise<void> => {
+        for (const entry of await readdir(path, { withFileTypes: true })) {
+          if (entry.isDirectory()) await walk(join(path, entry.name));
+          else files[relative(directory, join(path, entry.name))] = await readFile(join(path, entry.name), 'utf8');
+        }
+      };
+      await walk(directory);
+      return {
+        refs: await git(root, ['for-each-ref', '--format=%(refname) %(objectname)']),
+        index: await git(root, ['ls-files', '--stage']),
+        status: await git(root, ['status', '--porcelain', '--untracked-files=all']),
+        files,
+      };
+    };
+    const before = await snapshot();
+    const result = await reserve(root, { implementer: 1 }, { implementer: 1 });
+    expect(capacities(result, 'sdlc-implementer'), 'only U2, in the reserve').toEqual([['WI-0982', 'reserve']]);
+    expect(result.capacity.implementer.running, 'the claim counts').toBe(1);
+    expect(await snapshot(), 'nothing changed').toEqual(before);
+  }, WI0237_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0237-10000000_TC-STATUS-RESERVE
+  it('WI-0237-10000000_TC-STATUS-RESERVE shows reserve use per role in the sdlc-status summary line', async () => {
+    const root = await queueRepository();
+    await write(root, '.git/sdlc-orchestrator/config.json', `${JSON.stringify({ ...ROUND_LIMITS, caps: { implementer: 4, reviewer: 3 }, urgentCaps: { implementer: 3 } }, null, 2)}\n`);
+    await claimAs(root, ['WI-0991', 'WI-0992', 'WI-0993', 'WI-0994', 'WI-0995']);
+    await claimAs(root, ['WI-0996', 'WI-0997'], 'review', 'sdlc-reviewer');
+    const summaries = async (): Promise<[string, string]> => {
+      const run = async (args: readonly string[]): Promise<string> => (await execFileAsync('node', [join(scripts, 'sdlc-status.mjs'), '--repository', root, ...args], { encoding: 'utf8', env: gitEnvironment })).stdout;
+      const line = (await run(['--line'])).split('\n')[0] ?? '';
+      const full = (await run([])).split('\n')[1] ?? '';
+      return [line, full];
+    };
+    for (const summary of await summaries()) {
+      expect(summary, 'the implementer reserve').toContain('implementer 5/4+3');
+      expect(summary, 'nothing for the reviewer').not.toMatch(/reviewer [0-9]+\//u);
+    }
+    expect((await state(root, ['release', '--work-item', 'WI-0995'])).status).toBe(0);
+    for (const summary of await summaries()) expect(summary, 'at caps: nothing').not.toMatch(/implementer [0-9]+\//u);
+  }, WI0237_TIMEOUT);
 });
