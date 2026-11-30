@@ -1,6 +1,6 @@
 ---
 title: Let a request name the work items it depends on, and plan it only after they are planned
-priority: medium
+priority: urgent
 ---
 
 ## Observed need
