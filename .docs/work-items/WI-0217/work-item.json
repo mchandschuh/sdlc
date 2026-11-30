@@ -1,0 +1,253 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0217",
+  "status": "planned",
+  "title": "Add sdlc release create: make the release commit and annotated tag locally after the gates pass",
+  "type": "feature",
+  "priority": "medium",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "high"
+  },
+  "objective": "Add `sdlc release create` (with `--json`), step 4 of the release path forward in .docs/release-methodology.md (WI-0159): run by a person in a checkout of the sdlc repository on `master`, it runs the checks of `sdlc release check` (WI-0216, gates R1 to R4) and stops, changing nothing, when one fails; builds the release commit on the `master` tip `T` with an isolated index and without moving `master` (subject `chore(release): release X.Y.Z`, changing only the `version` of package.json, its body listing the completed work items with their impacts); runs gates R5 and R6 in a temporary checkout of that commit outside the development checkout's directory and removes it; and only when every gate passes moves `master` to the release commit with a compare-and-swap against `T`, brings the checkout of `master` in line and creates the annotated tag `X.Y.Z` with the message `Release X.Y.Z` and the same list. Any failure leaves `master`, the tags, the checkout and the index as they were, with one line naming the gate or step that failed. The agent guard refuses the command for every agent role. SKILL.md and the release methodology describe it. Tests use temporary repositories and stub gate commands. The command never pushes or contacts a remote and never moves or deletes an existing tag; no pre-push or installer change, and no release is made in this repository.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0217-release-create",
+      "created": false,
+      "rationale": "Isolates the release create command, its response schema, the agent guard rule, the documentation, help files and tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nStep 4 of the release path forward in .docs/release-methodology.md (WI-0159). After `sdlc release\ncheck` (WI-0216) computes the release version and checks gates R1 to R4, the release itself (a release\ncommit and an annotated tag on `master`) is still made by hand. The methodology makes it one command run\nby the operator, locally, after every gate has passed.\n\n## Required behavior\n\nMust be complete before this work item starts: WI-0159, WI-0215 and WI-0216.\n\nAdd `sdlc release create` (with `--json`), run by a person in the sdlc repository's checkout on `master`:\n\n- runs the checks of `sdlc release check` (R1 to R4) and stops, changing nothing, when one fails;\n- builds, with an isolated index and without moving `master`, the release commit on the tip `T`: subject\n  `chore(release): release X.Y.Z`, changing only the `version` of package.json to `X.Y.Z`, its body\n  listing the completed work items with their impacts;\n- runs gates R5 (`yarn install --frozen-lockfile`, `yarn typecheck`, `yarn build`, `yarn test` and the\n  schema gate of SKILL.md section 8) and R6 (it installs and builds outside the development checkout's\n  directory, and `bin/cli.js --version` prints exactly `X.Y.Z`) in a temporary checkout of that commit\n  outside the development checkout's directory, never in the operator's working tree, and removes it\n  afterwards;\n- only when every gate passes, moves `master` to the release commit with a compare-and-swap against `T`\n  (a `master` that moved fails with nothing changed), brings a checkout of `master` in line, and creates\n  the annotated tag `X.Y.Z` on the release commit with the message `Release X.Y.Z` and the same list;\n- on any failure leaves `master`, the tags, the checkout and the index as they were, with one line naming\n  the gate or step that failed;\n- the agent guard refuses `sdlc release create` for every agent role, as it refuses creating tags and\n  pushing.\n\nSKILL.md and .docs/release-methodology.md describe the command. Tests use temporary repositories and stub\ngate commands.\n\n## Scope limits\n\n- The command never pushes, never contacts a remote, and never moves or deletes an existing tag.\n- No pre-push or installer change; those are later steps.\n- Running the command on the sdlc repository itself is the operator's decision, not part of this work\n  item: push nothing and create no tag in this repository.\n",
+    "sha256": "753aab1a5ebdb551ea370e442c623135272c66e75056bc02da795bd6c9c84642"
+  },
+  "dependsOn": [
+    "WI-0159",
+    "WI-0215",
+    "WI-0216"
+  ],
+  "scope": [
+    {
+      "name": "release-create-command",
+      "description": "Add src/core/release-create.ts (run the release check, build the release commit, run R5 and R6 in a temporary checkout, move master, bring the checkout in line, create the tag, and restore everything on failure), the command module src/cli/commands/release/create.command.ts (`release create`, option `--json`), and the response schema schemas/sdlc-cli-release-create/v1/sdlc-cli-release-create.schema.json. src/core/release-check.ts (WI-0216) is reused for R1 to R4 and changes only if an export is needed, without changing `release check`.",
+      "reason": "Request: \"Add `sdlc release create` (with `--json`), run by a person in the sdlc repository's checkout on `master`\" and its first five bullets."
+    },
+    {
+      "name": "agent-guard",
+      "description": "Make .claude/hooks/sdlc-agent-guard.mjs refuse `sdlc release create` for every guard role, among the rules that hold for every agent, beside the push and tag rules.",
+      "reason": "Request: \"the agent guard refuses `sdlc release create` for every agent role, as it refuses creating tags and pushing.\""
+    },
+    {
+      "name": "documentation",
+      "description": "Describe the command in SKILL.md (a section 2 command table row and a description) and in .docs/release-methodology.md (WI-0159).",
+      "reason": "Request: \"SKILL.md and .docs/release-methodology.md describe the command.\""
+    },
+    {
+      "name": "help-standard-and-tests",
+      "description": "Declare the command's help metadata, add tests/fixtures/cli-help/release-create.txt, list the command in tests/fixtures/cli-help/release.txt (WI-0216), add characterization rows in tests/support/cli-command-fixture.ts, add the command module to the pinned lists of tests/command-discovery.test.ts and tests/collection-list-removal.test.ts, add tests/release-create.test.ts with temporary repositories and stub gate commands, and add the guard test to tests/agent-definitions.test.ts.",
+      "reason": "Request: \"Tests use temporary repositories and stub gate commands.\" SKILL.md section 2 requires the golden help file and characterization rows of every new command; without them the coverage guard of tests/cli-help.test.ts fails."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-push-no-remote",
+      "description": "The command never pushes, never fetches or otherwise contacts a Git remote, and never moves or deletes an existing tag.",
+      "reason": "Scope limit: \"The command never pushes, never contacts a remote, and never moves or deletes an existing tag.\"",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    },
+    {
+      "name": "no-hook-or-installer-change",
+      "description": "Do not change the Git hooks (pre-push, post-merge), scripts/install.mjs, the repository entry script, the launcher or the orchestrator scripts.",
+      "reason": "Scope limit: \"No pre-push or installer change; those are later steps.\" (WI-0218 changes pre-push and post-merge, WI-0219 the installer.)",
+      "forbiddenFileWrites": [
+        "scripts/",
+        "bin/",
+        ".claude/scripts/",
+        ".claude/agents/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-release-in-this-repository",
+      "description": "Do not run `sdlc release create` in this repository, create no tag, push nothing, and do not change this repository's package.json or yarn.lock; no test case runs the command outside a temporary repository.",
+      "reason": "Scope limit: \"Running the command on the sdlc repository itself is the operator's decision, not part of this work item: push nothing and create no tag in this repository.\"",
+      "forbiddenFileWrites": [
+        "package.json",
+        "yarn.lock"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-commands-unchanged",
+      "description": "Do not change the behavior of `sdlc release check` or of any other existing command, and do not change how `sdlc -v` reports the version (WI-0222).",
+      "reason": "The request adds one command and reuses the checks of `sdlc release check`.",
+      "forbiddenFileWrites": [
+        "src/cli/commands/release/check.command.ts",
+        "src/cli/commands/work-item/",
+        "src/cli/commands/task/",
+        "src/cli/commands/ref/",
+        "src/cli/commands/hook/",
+        "src/cli/main.ts",
+        "src/core/work-item-validation.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data-and-real-gates",
+      "description": "Tests never read or write this repository's own .docs data or tags, the user's HOME or Git configuration, or the network, and never run the real gate commands; they use temporary repositories and stub gate commands.",
+      "reason": "Request: \"Tests use temporary repositories and stub gate commands.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0217_REQ_001",
+        "name": "release-check-first",
+        "description": "`sdlc release create`, with or without `--json`, run in a checkout on `master`, must first run the checks of `sdlc release check` for the `master` tip `T` (its refusal without a baseline and gates R1 to R4) and, when the check refuses or a gate fails, stop: exit 1 with one line naming the first failing gate or the refusal, run no R5 or R6 command, and change no ref, file or index entry.",
+        "reason": "Request: \"Add `sdlc release create` (with `--json`), run by a person in the sdlc repository's checkout on `master`: runs the checks of `sdlc release check` (R1 to R4) and stops, changing nothing, when one fails\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0217_REQ_001_AC_001",
+            "description": "With R1 failing (a tracked file has an uncommitted change on `master`), with R4 failing (a tag named as the computed version exists) and with no annotated SemVer tag reachable from `master`, each run, with and without `--json`, exits 1, prints nothing on stdout and exactly one line on stderr, naming R1, R4, or the missing baseline respectively; no R5 or R6 command is run; and the refs, `HEAD`, index entries and working tree are the same as before the run."
+          }
+        ]
+      },
+      {
+        "id": "WI-0217_REQ_002",
+        "name": "release-commit",
+        "description": "When R1 to R4 pass, the command must build the release commit on `T` with an isolated index and without moving `master`: its only parent is `T`, its subject is `chore(release): release X.Y.Z` for the version `X.Y.Z` the check computed, it changes only the `version` value of package.json to `X.Y.Z`, and its body lists every work item of the completed set with its impact.",
+        "reason": "Request: \"builds, with an isolated index and without moving `master`, the release commit on the tip `T`: subject `chore(release): release X.Y.Z`, changing only the `version` of package.json to `X.Y.Z`, its body listing the completed work items with their impacts\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0217_REQ_002_AC_001",
+            "description": "After a successful run, `master` points at a commit whose only parent is `T` and whose subject is exactly `chore(release): release X.Y.Z`; its diff against `T` names only package.json, whose bytes are the bytes at `T` with only the `version` value replaced by `X.Y.Z` (in a package.json whose formatting a re-serialization would change); and its body has one line for each work item of the completed set, naming the work item and its impact (or that it has none), and no line for any other work item."
+          },
+          {
+            "id": "WI-0217_REQ_002_AC_002",
+            "description": "While gates R5 and R6 run, `master` still points at `T`, and the operator's checkout has the `HEAD`, index entries and working tree it had before the run."
+          }
+        ]
+      },
+      {
+        "id": "WI-0217_REQ_003",
+        "name": "gates-in-temporary-checkout",
+        "description": "The command must run gate R5 (`yarn install --frozen-lockfile`, `yarn typecheck`, `yarn build`, `yarn test` and the schema gate of SKILL.md section 8) and then gate R6 (`bin/cli.js --version` prints exactly `X.Y.Z`) in a temporary checkout of the release commit that lies outside the development checkout's directory, never in the operator's working tree, stop at the first gate command that fails, and remove the temporary checkout afterwards, whether the gates pass or fail.",
+        "reason": "Request: \"runs gates R5 (`yarn install --frozen-lockfile`, `yarn typecheck`, `yarn build`, `yarn test` and the schema gate of SKILL.md section 8) and R6 (it installs and builds outside the development checkout's directory, and `bin/cli.js --version` prints exactly `X.Y.Z`) in a temporary checkout of that commit outside the development checkout's directory, never in the operator's working tree, and removes it afterwards\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0217_REQ_003_AC_001",
+            "description": "In a successful run the gate commands run in this order: `yarn install --frozen-lockfile`, `yarn typecheck`, `yarn build`, `yarn test`, `schema-validate` with `--root schemas` followed by every `*.schema.json` file under schemas/ of the checkout in sorted order, run without `SDLC_CONFIG` and with `HOME` set to a directory that does not exist, and then `bin/cli.js --version`; each runs in the same directory, which is not inside the development checkout's directory and is a checkout whose `HEAD` is the release commit. After the run that directory no longer exists and `git worktree list` lists the same worktrees as before the run."
+          },
+          {
+            "id": "WI-0217_REQ_003_AC_002",
+            "description": "When any one of the five R5 commands exits with a non-zero status (one run per command), the command exits 1 with one line naming R5; no later gate command runs; no tag `X.Y.Z` exists; `master`, every other ref, `HEAD`, the index entries and the working tree are as before the run; and the temporary checkout no longer exists."
+          },
+          {
+            "id": "WI-0217_REQ_003_AC_003",
+            "description": "When the temporary checkout's `bin/cli.js --version` prints `X.Y.Z` followed by build metadata (for example `X.Y.Z+g1234567`), or prints the baseline version, the command exits 1 with one line naming R6; no tag `X.Y.Z` exists; `master`, every other ref, `HEAD`, the index entries and the working tree are as before the run; and the temporary checkout no longer exists."
+          }
+        ]
+      },
+      {
+        "id": "WI-0217_REQ_004",
+        "name": "publish-locally",
+        "description": "Only when every gate passes, the command must move `master` to the release commit with a compare-and-swap against `T`, bring the checkout of `master` in line with it, and create the annotated tag `X.Y.Z` on the release commit with the message `Release X.Y.Z` followed by the same list as the commit body, then exit 0; with `--json` it prints a cli-release-create/v1 report naming the version, the release commit, the tag and the completed work items with their impacts. A `master` that moved after `T` was read fails the command with nothing changed. The command never pushes, never contacts a remote, and never moves or deletes an existing tag.",
+        "reason": "Request: \"only when every gate passes, moves `master` to the release commit with a compare-and-swap against `T` (a `master` that moved fails with nothing changed), brings a checkout of `master` in line, and creates the annotated tag `X.Y.Z` on the release commit with the message `Release X.Y.Z` and the same list\" and the scope limit \"The command never pushes, never contacts a remote, and never moves or deletes an existing tag.\" The response schema gives the requested `--json` output its contract, as every other `--json` report of the CLI has one.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0217_REQ_004_AC_001",
+            "description": "A successful run, once without and once with `--json`, exits 0; `master` points at the release commit; `X.Y.Z` is an annotated tag whose object points at the release commit and whose message is `Release X.Y.Z` followed by the same work-item lines as the commit body; the checkout of `master` has `HEAD` at the release commit, its package.json and its index entry match the release commit, and `git status --porcelain` prints nothing; every other branch and tag is unchanged; the refs of a configured local remote and the repository's remote-tracking refs are unchanged; the human output names the version, the release commit and the tag; and the `--json` report is valid against schemas/sdlc-cli-release-create/v1/sdlc-cli-release-create.schema.json and holds the version, the release commit, the tag and each work item of the completed set with its impact."
+          },
+          {
+            "id": "WI-0217_REQ_004_AC_002",
+            "description": "When `master` moves to another commit after the gates passed and before the command moves `master`, the command fails with one line naming `master`; `master` points at the commit it was moved to; no tag `X.Y.Z` exists; no commit with the subject `chore(release): release X.Y.Z` is reachable from any branch; the checkout's files and index entries are as the move left them; and the temporary checkout no longer exists."
+          }
+        ]
+      },
+      {
+        "id": "WI-0217_REQ_005",
+        "name": "failure-leaves-everything",
+        "description": "On any failure, also one after `master` moved (bringing the checkout in line, creating the tag), the command must leave `master`, the tags, the checkout and the index as they were before the run, and print one line naming the gate or step that failed.",
+        "reason": "Request: \"on any failure leaves `master`, the tags, the checkout and the index as they were, with one line naming the gate or step that failed\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0217_REQ_005_AC_001",
+            "description": "In one run the checkout of `master` cannot be brought in line because its index lock is held from right after `master` moved; in another, the tag cannot be created because a tag named `X.Y.Z` on another commit was created after R4 passed. Each run fails with one line naming the step that failed; afterwards `master` points at `T`; the tag created in the second run still points at the object it pointed at and no other tag was created or changed; and the checkout's package.json bytes, `git status --porcelain --ignored` and `git ls-files -s` are the same as before the run (compared after the test removed the lock it created); and the temporary checkout no longer exists."
+          }
+        ]
+      },
+      {
+        "id": "WI-0217_REQ_006",
+        "name": "agent-guard-refuses",
+        "description": "The agent guard must refuse `sdlc release create` for every agent role, as it refuses creating tags and pushing: for every guard role, and also for a call made by an agent other than the one whose definition declares the hook.",
+        "reason": "Request: \"the agent guard refuses `sdlc release create` for every agent role, as it refuses creating tags and pushing.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0217_REQ_006_AC_001",
+            "description": "For every role in ROLES of .claude/hooks/sdlc-agent-guard.mjs, the Bash calls `sdlc release create`, `sdlc release create --json`, `node ./bin/cli.js release create` and `sdlc --repository sdlc release create` are blocked (exit status 2) and `sdlc release check --json` is allowed (exit status 0); for a call whose `agent_type` names an agent other than the one given with `--agent`, `sdlc release create` is blocked and `sdlc release check` is allowed."
+          }
+        ]
+      },
+      {
+        "id": "WI-0217_REQ_007",
+        "name": "documentation",
+        "description": "SKILL.md and .docs/release-methodology.md must describe `sdlc release create`.",
+        "reason": "Request: \"SKILL.md and .docs/release-methodology.md describe the command.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0217_REQ_007_AC_001",
+            "description": "The SKILL.md section 2 command table has a `release create` row, and SKILL.md describes the command: that it runs the checks of `sdlc release check` and stops on a failure, the release commit it builds without moving `master`, gates R5 and R6 in a temporary checkout outside the development checkout that it removes, that it then moves `master` with a compare-and-swap, brings the checkout in line and creates the annotated tag, that any failure leaves `master`, the tags, the checkout and the index as they were with one line naming the gate or step, that it never pushes or contacts a remote, and that the agent guard refuses it for every role. .docs/release-methodology.md names `sdlc release create` as implemented for step 4 and describes the same behavior where it describes the release commit, the tag and gates R5 and R6. Both agree with the implementation."
+          }
+        ]
+      },
+      {
+        "id": "WI-0217_REQ_008",
+        "name": "help-standard",
+        "description": "The command must follow the command help standard of SKILL.md section 2: help metadata in its command module, a golden help file, and characterization rows that include a success row.",
+        "reason": "Request: \"Add `sdlc release create` (with `--json`)\". SKILL.md section 2 requires a golden help file and characterization rows for every new command; without them the coverage guard of tests/cli-help.test.ts fails and the gates do not pass.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0217_REQ_008_AC_001",
+            "description": "src/cli/commands/release/create.command.ts exports its help metadata with a summary, the `--json` option, examples and exit statuses 0 and 1; tests/fixtures/cli-help/release-create.txt exists and matches the rendered help, and tests/fixtures/cli-help/release.txt lists `release create`; tests/support/cli-command-fixture.ts has characterization rows for `release create`, among them a success row that exits 0 with stub gate commands; and tests/cli-help.test.ts and tests/cli-command-behavior.test.ts pass."
+          }
+        ]
+      },
+      {
+        "id": "WI-0217_REQ_009",
+        "name": "otherwise-unchanged",
+        "description": "Apart from the new command, the guard rule and the documentation, existing behavior must stay unchanged; no hook, installer, package.json or tag of this repository changes, nothing is pushed, and the gates pass.",
+        "reason": "This is the one criterion that existing behavior is otherwise unchanged, with the scope limits \"No pre-push or installer change; those are later steps.\" and \"push nothing and create no tag in this repository.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0217_REQ_009_AC_001",
+            "description": "`git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0217/, none under a forbiddenFileWrites entry; existing tests keep their assertions apart from the `release create` entries added to the pinned lists of tests/command-discovery.test.ts and tests/collection-list-removal.test.ts and the rows, fixture and group entries added to tests/support/cli-command-fixture.ts; the repository's tags are the same before and after the work; and `yarn typecheck`, `yarn build`, `yarn test`, the schema-validate gate over every schemas/**/*.schema.json, and `node ./bin/cli.js work-item validate --work-item WI-0217 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0217/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds a new command, `sdlc release create`, its response schema, and an agent guard rule that refuses it; no existing command, schema or record changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final changes are larger or more breaking than expected."
+  }
+}
