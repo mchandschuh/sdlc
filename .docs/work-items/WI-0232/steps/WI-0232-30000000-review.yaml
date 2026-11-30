@@ -169,16 +169,16 @@ task:
     status: complete
     decision: accepted
     summary: |-
-      Round 1 review of branch WI-0232-request-drafts at tip 9ead3ffe (base e7e9f18). Decision: accepted, with no high finding. The diff (19 paths, all inside the implementation task's ownedPaths or .docs/work-items/WI-0232/) does what the requirements describe:
-      - A shared draft reader is added to the orchestrator library.
-      - The guard allows a Write of a new draft into requires-approval/ of a main checkout for every role, blocks `sdlc work-item new` for every role, and allows `request approve|reject` for the dispatcher only.
-      - The state script gains `request approve` and `request reject`.
-      - The classification reports `counts["requires-approval"]` and `requests`, and holds both integrator stages while sdlc-request-filer holds the main-checkout lock. The watcher signs `requests`.
-      - A new filer script is added.
-      - Eight agent definitions write requests as drafts, the dispatcher's approval loop is defined, and the integrator reports a held lock as waiting.
-      Gates, all run through STATE gate-run: yarn typecheck 0, yarn build 0, full suite 0 (45 files, 861 tests, 860 passed, 1 pre-existing conditional skip, all 16 WI-0232 tests and the re-pinned WI-0141 and WI-0091 tests passed). work-item trace reports 68 rows, 0 gaps and 0 unresolved references. STATE validate, work-item validate and task validate pass. merge-check is not registered.
-      Seven mutations, each made on a copy outside the worktree, each fail their test. The implementer's fail-without-change log shows all 16 WI-0232 tests failing against the start commit.
-      Five lesser findings: three filed as WI-0234, WI-0235 and WI-0236, and two not pursued. Master has since changed .claude/hooks/sdlc-agent-guard.mjs and tests/agent-definitions.test.ts (WI-0114), so a re-review follows the integrator's rebase.
+      Round 1 re-review after rebase. The integrator rebased the branch onto master ae355121; the reviewed tip is 7e928c50 (implementation commit 0027a40d, round-1 review commit 7e928c50). The round-1 review accepted tip 9ead3ffe on base e7e9f18. Decision: accepted, with no high finding.
+      `git range-diff e7e9f18..9ead3ffe master..HEAD` shows the implementation commit unchanged apart from the context of five master commits, which changed the seven files the re-review names:
+      - WI-0114 (313ef65b, REQ_001-003): the guard takes the branch from a rebase in progress (.claude/hooks/sdlc-agent-guard.mjs, tests/agent-definitions.test.ts).
+      - WI-0124 (68b915d7, REQ_001-005): `release-ended` in the state script, a new Start step 1 and a Report line in the dispatcher definition, and their tests (.claude/scripts/sdlc-orchestrator-state.mjs, .claude/agents/sdlc-claude-entry.md, tests/agent-definitions.test.ts, tests/claude-entry-dispatch.test.ts).
+      - WI-0126 (e0c68c8d, REQ_001-006): checkSharedConfig blocks shared Git configuration writes (guard, tests/agent-definitions.test.ts).
+      - WI-0156 (1f714d9c, REQ_001-007): the dispatch preview classifies a request-only item blocked while a front-matter dependsOn has no work-item.json, the planner copies that dependsOn, and `work-item new` gains --depends-on (.claude/scripts/sdlc-dispatch-preview.mjs, .claude/agents/sdlc-planner.md, tests/claude-entry-dispatch.test.ts).
+      - WI-0163 (eeb194e8, REQ_001-003): planner dependency step 2 looks for undeclared dependencies and flags an unplanned one (.claude/agents/sdlc-planner.md, tests/agent-definitions.test.ts).
+      None makes a competing demand, and the merged content serves both sides (EVID-007). Each change sits in a different region, apart from the dispatcher's Start list and Report section, where WI-0124's step 1 and first-cycle line are kept and WI-0232's steps follow as 2 to 5. WI-0232's guard additions run after checkUniversal and before checkSharedConfig, which still runs on every path that is not blocked earlier. The filer runs the rebuilt CLI, including WI-0156's `work-item new`, in TC-FILER-*.
+      Gates on the tip, all run through STATE gate-run: yarn typecheck 0, yarn build 0, full suite 0 (45 files, 899 tests, 898 passed, 1 pre-existing conditional skip). All 16 WI-0232 tests, the WI-0141 and WI-0091 re-pins, and the WI-0114, WI-0124, WI-0126, WI-0156 and WI-0163 tests pass. work-item trace: 68 rows, 0 gaps, 0 unresolved. STATE validate, work-item validate and task validate pass. merge-check is not registered. Three new mutations on the rebased code each fail their test.
+      One new lesser finding, FIND-006, is not pursued: a draft cannot carry WI-0156's front-matter dependsOn. Round-1 findings FIND-001 to FIND-005 stand, with WI-0234, WI-0235 and WI-0236 already filed.
     actor:
       id: sdlc-reviewer
       role: code-reviewer
@@ -196,12 +196,14 @@ task:
           The classification, the state script and the filer all use it. The state commands create accepted/ and rejected/ with mkdirSync recursive. `git diff master...HEAD -- .gitignore` is empty.
           TC-PREVIEW-REQUESTS, TC-FILER-FILES and TC-FILER-PARSE-FAILURE exercise the header values and each invalid form: no requestedBy, priority huge, wrong key, no header, and a young draft with no title.
           The parser does not check that the three body sections are present. A draft with a valid header and an empty body is passed to `work-item new`. WI-0232_REQ_001_AC_001 lists header failures only, so this is FIND-004, lesser and not pursued.
+          Re-review: unchanged by the rebase. The parser ignores header keys other than title, priority, requestedBy and key, so a `dependsOn` that WI-0156 allows in a work-item-request.md is dropped from a draft (FIND-006, lesser, not pursued).
         evidenceRefs:
           - EVID-001
           - EVID-002
           - EVID-003
         findingRefs:
           - "#finding/WI-0232-30000000_FIND-004"
+          - "#finding/WI-0232-30000000_FIND-006"
       - criterionRef: "#criterion/CRIT-002"
         status: satisfied
         summary: |-
@@ -210,6 +212,7 @@ task:
           - checkBash blocks `work-item new`, as sdlcAction reports it (indexOf('work-item'), so `sdlc --repository x work-item new` is caught too), for every role, after the universal rules.
           - toolCalls reports `{ tool: 'state' }` for a word ending in sdlc-orchestrator-state.mjs. `request approve|reject` is blocked for every role but the dispatcher, and other state calls are skipped as before, when they were not reported at all.
           TC-GUARD-DRAFT-WRITES and TC-GUARD-REQUEST-COMMANDS decide every role in ROLES. Mutations M-guard-worktree and M-guard-dispatcher-only each fail their test. The guard allows a Write that overwrites an existing draft in requires-approval/ (FIND-005, lesser).
+          Re-review: after WI-0126, checkBash ends with `return checkSharedConfig(calls, cwd)`. The `work-item new` block returns its own reason, and the state-call branch only `continue`s, so checkSharedConfig still runs on every path that is not blocked earlier. The draft allowance in checkWrite reaches only the requires-approval/ directory of a main checkout, through repository(), which WI-0114 changed to take the branch from a rebase in progress; `linkedWorktree` is still returned and decides as before. Mutations rr-guard-no-new-block and rr-guard-state-continue-dropped fail TC-GUARD-REQUEST-COMMANDS (and the first also fails the WI-0141 TC-GUARD-NOT-WIDENED re-pin) (EVID-008).
         evidenceRefs:
           - EVID-001
           - EVID-002
@@ -224,6 +227,7 @@ task:
           - Write `"$SDLC_REPO/.claude/.scratch/sdlc-work-item-new/requires-approval/<key>.md"` with title, priority, requestedBy and key, and the three sections citing where the problem was observed.
           The reviewer queues a worthwhile lesser finding in requires-approval/ of the reviewed repository's main checkout, with no $SDLC_REPO. No definition names `sdlc work-item new`. The dispatcher has no "request text" wording. The integrator's opening names the request filer. sdlc-advisor.md is unchanged and still reports the complete request text.
           TC-DEFINITIONS-WRITE-DRAFTS checks all of this, and the WI-0141 re-pins keep their markers. Those re-pinned tests keep their WI-0141 titles, which now describe the replaced behavior (FIND-003, lesser).
+          Re-review: in the merged planner definition, WI-0163's step 2 and WI-0156's front-matter dependsOn rule stand next to WI-0232's draft rule in "sdlc defects and missing features". WI-0163 sends a needed but unplanned work item to the user with STATE flag. That does not conflict with queuing a draft. `git grep 'work-item new'` over the agent definitions finds only the "your guard blocks `work-item new`" sentences, and no definition on master uses --depends-on.
         evidenceRefs:
           - EVID-001
           - EVID-002
@@ -257,12 +261,12 @@ task:
       - criterionRef: "#criterion/CRIT-006"
         status: satisfied
         summary: |-
-          Met. In the dispatcher definition:
-          - Start step 2 starts a second Monitor on `node SCRIPTS/sdlc-request-filer.mjs` and reports its filed and failed lines.
-          - Report gives counts.requires-approval after each cycle.
+          Met. In the rebased dispatcher definition:
+          - Start step 1 is WI-0124's `release-ended`. Step 2 starts the watcher Monitor. Step 3 starts a second Monitor on `node SCRIPTS/sdlc-request-filer.mjs` and reports its filed and failed lines.
+          - Report gives counts.requires-approval after each cycle, next to WI-0124's first-cycle line.
           - "Ask the user" asks with AskUserQuestion about each draft in `requests` (key, title, priority, requestedBy) and shows the file at `path` on request. It runs `request approve <key>` or `request reject <key> --reason <the user's reason>` only to carry out the user's answer.
           - The relay rules in Dispatch cycle 3c and Report are removed.
-          AskUserQuestion and Monitor are in its tools list. TC-DISPATCHER-APPROVAL-LOOP checks each statement in its section.
+          AskUserQuestion and Monitor are in its tools list. TC-DISPATCHER-APPROVAL-LOOP checks each statement in its section, and passes on the rebased tip next to WI-0124's tests.
         evidenceRefs:
           - EVID-001
           - EVID-002
@@ -312,6 +316,7 @@ task:
           - The integrator's main-checkout precondition still waits 20 s up to 10 times. A lock still held after that is not a failed precondition: the integrator releases the integrator lock, reports waiting, and flags nothing. Its other preconditions are unchanged.
           - Dispatch cycle step 4 does not count that report as a failed precondition.
           TC-INTEGRATOR-LOCK-WAIT and TC-DISPATCHER-APPROVAL-LOOP check this.
+          Re-review: the filer hold is one condition in the start loop of classify. WI-0156's change is in the request-only classification, which runs before it, so the two do not interact. Mutation rr-preview-no-filer-hold fails TC-HOLD-INTEGRATIONS-FOR-FILER (EVID-008).
         evidenceRefs:
           - EVID-001
           - EVID-002
@@ -320,12 +325,12 @@ task:
       - criterionRef: "#criterion/CRIT-010"
         status: satisfied
         summary: |-
-          Met. The full suite passes through STATE gate-run: 45 files, 861 tests, 860 passed, 1 skipped, the pre-existing conditional WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA.
-          The changed existing expectations are only the planned re-pins:
+          Met on the rebased tip. The full suite passes through STATE gate-run: 45 files, 899 tests, 898 passed, 1 skipped, the pre-existing conditional WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA. The tests of the five master work items that changed the shared files all pass: WI-0114 (3), WI-0124 (7), WI-0126 (8), WI-0156 (9), WI-0163 (3).
+          The changed existing expectations are still only the planned re-pins:
           - WI-0141: TC-FILING-ROLES-COMMANDS, TC-TARGET-REPOSITORY-FILING, TC-DISPATCHER-RELAYS-REQUESTS, TC-NO-BARE-SDLC-FILING and TC-GUARD-NOT-WIDENED, plus the FILING_ROLES and READ_ONLY_ROLES sets;
           - WI-0091: the context-branches/base whole report, which gains "requires-approval": 0 and "requests": [].
-          Each keeps its marker and title. The diff removes no marker.
-          The guard's other decisions are unchanged: the state-call branch only `continue`s, and state calls were not reported before. The state script's other commands are unchanged apart from `request` in the unknown-command list.
+          Each keeps its marker and title. The lines the diff removes from the two shared test files are those re-pins only, and the diff removes no marker.
+          The guard's other decisions are unchanged: the state-call branch only `continue`s, and checkSharedConfig still runs last. The state script's other commands, including WI-0124's `release-ended`, are unchanged apart from `request` in the unknown-command list.
         evidenceRefs:
           - EVID-002
           - EVID-005
@@ -333,12 +338,12 @@ task:
       - criterionRef: "#criterion/CRIT-011"
         status: satisfied
         summary: |-
-          Met.
-          - Every changed path is in the implementation ownedPaths or .docs/work-items/WI-0232/. No path from any forbiddenFileWrites list is touched: no src/, schemas/, tests/fixtures/cli-help/, tests/support/cli-command-fixture.ts, .gitignore, scripts/install.mjs, scripts/repository-entry.mjs, scripts/launch.mjs, .claude/agents/sdlc-request-acceptor.md or .env.
-          - Each of the 16 executable cases has one testImplementations entry and one marker directly above an `it(` whose title holds the id, at the recorded path. No other WI-0232 marker exists, and no marker is orphaned or duplicated. No test case was added during implementation.
-          - The operational TC-EXISTING-TESTS-AND-GATES has verification entry EXEC-002, which this review reproduced.
+          Met on the rebased tip.
+          - `git diff --name-only master...HEAD` lists 21 paths, every one in the implementation ownedPaths or .docs/work-items/WI-0232/. No path matches a forbiddenFileWrites entry (src/, schemas/, tests/fixtures/cli-help/, tests/support/cli-command-fixture.ts, .gitignore, scripts/install.mjs, scripts/repository-entry.mjs, scripts/launch.mjs, .claude/agents/sdlc-request-acceptor.md, .env, .env.*).
+          - Each of the 16 executable cases has one testImplementations entry and one marker directly above an `it(` whose title holds the id: 5 + 3 + 8 in the three test files. No marker is duplicated or orphaned. No test case was added during implementation.
+          - The operational TC-EXISTING-TESTS-AND-GATES (EXEC-002) was reproduced through STATE gate-run.
           - The filer's commit-message method is recorded with its crash window.
-          - `git merge-tree --write-tree HEAD master` is clean.
+          - master ae355121 is an ancestor of the tip, and `git merge-tree --write-tree HEAD master` is clean.
         evidenceRefs:
           - EVID-002
           - EVID-005
@@ -400,6 +405,18 @@ task:
           - .claude/hooks/sdlc-agent-guard.mjs
         evidenceRefs:
           - EVID-001
+      - id: WI-0232-30000000_FIND-006
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. WI-0156, which reached master after round 1, lets a work-item-request.md declare a front-matter `dependsOn`, and `work-item new` write it with --depends-on. A request draft cannot carry one. parseRequestDraft reads only title, priority, requestedBy and key, and silently ignores any other header key. The filer calls `work-item new` without --depends-on, and the guard blocks every agent from running `work-item new` itself. This is not a competing demand: WI-0156 requires the capability of the CLI and the planner, not of agents, and no agent definition on master uses --depends-on. The value is low, because the front-matter dependsOn only holds back planning while a declared work item has no work-item.json. A draft is filed after the work item that wrote it already has one, and the planner looks for undeclared dependencies anyway (WI-0163)."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/scripts/sdlc-orchestrator-lib.mjs
+          - .claude/scripts/sdlc-request-filer.mjs
+        evidenceRefs:
+          - EVID-007
     evidence:
       - id: EVID-001
         kind: diff
@@ -413,11 +430,12 @@ task:
         tier: integration
         source: host
         claim: |-
-          Run through `STATE gate-run --work-item WI-0232 --agent sdlc-reviewer`:
-          - yarn typecheck: exit 0 (.claude/.scratch/WI-0232/reviewer-gate-typecheck.log);
-          - yarn build: exit 0 (.claude/.scratch/WI-0232/reviewer-gate-build.log);
-          - `yarn test --reporter=json`: exit 0, 45 files, 861 tests, 860 passed, 0 failed, 1 skipped (pre-existing WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA) (.claude/.scratch/WI-0232/reviewer-test-results.json, reviewer-gate-test.log).
-          All 16 WI-0232 tests, the WI-0141 re-pins and WI-0091-10000000_TC-REPORT-CONTEXT-BRANCHES passed.
+          Round 1 (tip 9ead3ffe): typecheck 0, build 0, full suite 0 (45 files, 861 tests, 860 passed, 1 skipped) (.claude/.scratch/WI-0232/reviewer-gate-*.log, reviewer-test-results.json).
+          Re-review (tip 7e928c50 on master ae355121), run through `STATE gate-run --work-item WI-0232 --agent sdlc-reviewer`:
+          - yarn typecheck: exit 0 (.claude/.scratch/WI-0232/reviewer-rereview-typecheck.log);
+          - yarn build: exit 0 (.claude/.scratch/WI-0232/reviewer-rereview-build.log);
+          - `yarn test --reporter=json`: exit 0, 45 files, 899 tests, 898 passed, 0 failed, 1 skipped (pre-existing WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA) (.claude/.scratch/WI-0232/reviewer-rereview-test-results.json, reviewer-rereview-test.log).
+          All 16 WI-0232 tests, the WI-0141 re-pins and WI-0091-10000000_TC-REPORT-CONTEXT-BRANCHES passed, as did the WI-0114, WI-0124, WI-0126, WI-0156 and WI-0163 tests.
       - id: EVID-003
         kind: test
         ref: .claude/scripts/sdlc-request-filer.mjs
@@ -444,24 +462,49 @@ task:
         tier: cli-audit
         source: host
         claim: |-
-          - `work-item trace --work-item WI-0232`: exit 0, 68 rows, 0 gaps, 0 unresolved references (.claude/.scratch/WI-0232/reviewer-trace.txt). `git grep` finds exactly one marker per WI-0232 case, directly above its test, 5 + 3 + 8, and the diff removes no marker.
-          - `STATE validate --work-item WI-0232`: exit 0, valid (.claude/.scratch/WI-0232/reviewer-validate.json). `work-item validate --json`: valid, 0 findings, 0 pending (reviewer-cli-validate.json). `task validate`: exit 0 for all three tasks.
-          - `git diff --name-only master...HEAD`: 19 paths, all owned (.claude/.scratch/WI-0232/reviewer-diff-names.txt). `git diff master...HEAD -- .gitignore` is empty.
-          - `work-item merge-check`: exits 2 with 'Unknown arguments', so it is not registered in this build (.claude/.scratch/WI-0232/reviewer-merge-check.txt).
+          Re-review, tip 7e928c50:
+          - `work-item trace --work-item WI-0232`: exit 0, 68 rows, 0 gaps, 0 unresolved references (.claude/.scratch/WI-0232/reviewer-rereview-trace.txt). `git grep` finds exactly one marker per WI-0232 case, 5 + 3 + 8, and the diff removes no marker.
+          - `STATE validate --work-item WI-0232` through STATE gate-run: exit 0 (.claude/.scratch/WI-0232/reviewer-rereview-state-validate.json). `work-item validate --json`: valid, 0 findings, 0 pending (.claude/.scratch/WI-0232/reviewer-rereview-cli-validate.json). `task validate`: exit 0 for all three tasks.
+          - `git diff --name-only master...HEAD`: 21 paths, all owned and none forbidden (.claude/.scratch/WI-0232/reviewer-rereview-diff-names.txt).
+          - `work-item merge-check`: exits 2 with 'Unknown arguments', so it is not registered in this build (.claude/.scratch/WI-0232/reviewer-rereview-merge-check.txt).
       - id: EVID-006
         kind: command
         ref: .claude/hooks/sdlc-agent-guard.mjs
         tier: inspection
         source: host
-        claim: "`git merge-tree --write-tree HEAD master` exits 0 with no conflict (.claude/.scratch/WI-0232/reviewer-merge-tree.txt). Master moved from e7e9f18 to e8b5af6 after the branch was cut. In between, WI-0114 changed .claude/hooks/sdlc-agent-guard.mjs (rebase branch detection in repository()) and tests/agent-definitions.test.ts, and WI-0233 changed planning records only."
+        claim: "Round 1: `git merge-tree --write-tree HEAD master` was clean against e8b5af6 (.claude/.scratch/WI-0232/reviewer-merge-tree.txt). Re-review: master ae355121 is an ancestor of the tip (`git merge-base --is-ancestor` exit 0), and `git merge-tree --write-tree HEAD master` exits 0."
+      - id: EVID-007
+        kind: diff
+        ref: .claude/hooks/sdlc-agent-guard.mjs
+        tier: inspection
+        source: agent
+        claim: |-
+          The reviewer read the rebased diff `git diff master...HEAD` and `git range-diff e7e9f18..9ead3ffe master..HEAD` (.claude/.scratch/WI-0232/reviewer-rereview-range-diff.txt). It also read the master commits that changed the named files (313ef65b WI-0114, 68b915d7 WI-0124, e0c68c8d WI-0126, 1f714d9c WI-0156, eeb194e8 WI-0163) and the requirements in each work-item.json. Per file:
+          - sdlc-agent-guard.mjs: WI-0114 changes repository() and WI-0126 adds checkSharedConfig and the configCwd parameter of toolCalls. WI-0232's state-call detection, `work-item new` block and draft Write allowance merge around them, and the toolCalls doc comment combines both sides.
+          - sdlc-orchestrator-state.mjs: WI-0124 adds `release-ended` and imports isStale. WI-0232 adds `request` and mainCheckout/REQUEST_DRAFT_KEY/requestDraftDirectory; the import line keeps isStale.
+          - sdlc-dispatch-preview.mjs: WI-0156 changes the request-only classification. WI-0232 changes the import line, the integrator start condition and the report tail.
+          - sdlc-claude-entry.md: WI-0124's Start step 1 and first-cycle Report line are kept. WI-0232's steps are renumbered 2 to 5, and its Report text follows WI-0124's line.
+          - sdlc-planner.md: WI-0156 and WI-0163 change Plan step 2. WI-0232 changes the scratch and "sdlc defects" sections.
+          - tests/agent-definitions.test.ts and tests/claude-entry-dispatch.test.ts: master adds tests. The branch removes only the planned WI-0141 and WI-0091 re-pin lines.
+      - id: EVID-008
+        kind: test
+        ref: .claude/hooks/sdlc-agent-guard.mjs
+        tier: integration
+        source: agent
+        claim: |-
+          Three mutations on a `git archive HEAD` copy of the rebased tip in the session scratchpad, outside the worktree, run with .claude/.scratch/WI-0232/reviewer-mutate.sh (.claude/.scratch/WI-0232/reviewer-mutation-rr-*.log):
+          - rr-guard-no-new-block (the `work-item new` block disabled) fails WI-0232 TC-GUARD-REQUEST-COMMANDS and WI-0141 TC-GUARD-NOT-WIDENED;
+          - rr-guard-state-continue-dropped (request decisions allowed for every role) fails TC-GUARD-REQUEST-COMMANDS;
+          - rr-preview-no-filer-hold (the filer-owner condition removed) fails TC-HOLD-INTEGRATIONS-FOR-FILER.
+          TC-FILER-* run the worktree's built bin/cli.js (dist rebuilt by the yarn build gate on the rebased tree), so they exercise WI-0156's `work-item new`.
     limitations:
-      - Reviewed tip 9ead3ffe on base e7e9f18. Master has since changed .claude/hooks/sdlc-agent-guard.mjs and tests/agent-definitions.test.ts (WI-0114). The merge-tree is clean, but the integrator's rebase makes a re-review necessary.
-      - "Two active work items will meet this change, and the plan names both: WI-0150 makes --authored-by and --from-repository required on `sdlc work-item new`, which the filer calls without them; WI-0110 adds a guard role, stability-improver, whose plan runs `sdlc work-item new`, which this work item blocks for every role. Whichever of each pair lands second must reconcile them."
+      - "Re-review of tip 7e928c50 on master ae355121 (round-1 review: tip 9ead3ffe on e7e9f18). A later change to master needs another re-review if it touches the same files."
+      - Two active or pending work items will meet this change, and the plan names both. WI-0150 makes --authored-by and --from-repository required on `sdlc work-item new`, which the filer calls without them. WI-0110 adds a guard role, stability-improver, whose plan runs `sdlc work-item new`, which this work item blocks for every role. Whichever of each pair lands second must reconcile them.
       - The tests prove single filing passes, guard decisions for hook inputs, and definition text. They do not prove the long-running Monitor loop, a live dispatcher or AskUserQuestion exchange, or that Claude Code's permission layer lets a background agent write into another repository's main checkout.
-      - The guard decides tool calls only. A shell redirection or a script can still write into accepted/.
+      - The guard decides tool calls only. A shell redirection or a script can still write into accepted/, and a command passed to `STATE gate-run --command` is one word that the guard does not analyse as an sdlc call.
       - "`work-item merge-check` is not registered in this build, so there is no merge-check result."
     nonClaims:
       - This review is not an approval to deploy or publish; integration into master is the integrator's step.
     executionReceipt:
-      executionId: WI-0232-30000000_EXEC-REVIEW-R1
+      executionId: WI-0232-30000000_EXEC-REREVIEW-R1
       status: succeeded
