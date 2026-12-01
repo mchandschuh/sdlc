@@ -4,7 +4,7 @@ taskUid: WI-0173-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Hold the work items an open blocking inbox question blocks in the dispatch classification
 objective: Make `classifyRepository` of .claude/scripts/sdlc-dispatch-preview.mjs list every work item an open blocking question of the human-questions inbox blocks as `blocked`, with a reason naming the question and no `start` entry, read exactly as .docs/human-questions-design.md (WI-0123) defines the inbox; leave non-blocking and answered questions and every other work item without effect; add the tests of the WI-0173 strategy.
 references:
@@ -70,7 +70,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -138,4 +138,77 @@ task:
       - "Add one test per executable case, WI-0173-10000000_TC-BLOCKING-HOLDS, WI-0173-10000000_TC-NON-BLOCKING-RELEASES and WI-0173-10000000_TC-ANSWERED-RELEASES, in a new describe block of tests/claude-entry-dispatch.test.ts, built on its `fixture`, `write`, `commitOnPrimary`, `workItem` and `dispatchWithCaps` helpers (read `reason` from the returned items). Each has exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it and the id in its title. Leave every existing test and its assertions unchanged."
       - Record fail-before evidence that the three executable cases fail against the unchanged classifier, and pass after the change.
       - Run the gates after the final edit and record a verification.tests entry for WI-0173-10000000_TC-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "`classifyRepository` of .claude/scripts/sdlc-dispatch-preview.mjs now reads the human-questions inbox, .docs/human-questions/HQ-####.json on the primary branch's committed tree, exactly as .docs/human-questions-design.md (WI-0123) defines it: a question is open while `state` is `open`, blocking when `blocks` is a non-empty array, and it blocks the work items in `blocks`. After every existing hold, each work item in a start-order stage that an open blocking question names in `blocks` is listed `blocked` with the reason `waiting for the answer to HQ-####: <title>` (one clause per holding question, in id order, joined by `; `), so it has no `start` entry. Non-blocking, answered, resolved and withdrawn questions hold nothing, and every work item no open blocking question names, including the one a question came from, is classified as before. Three marked integration tests in a new WI-0173 describe block of tests/claude-entry-dispatch.test.ts prove it; no existing test changed."
+      changes:
+        - id: WI-0173-20000000_CHANGE-001
+          type: production-code
+          summary: ".claude/scripts/sdlc-dispatch-preview.mjs: constants HUMAN_QUESTIONS ('.docs/human-questions') and QUESTION_FILE (/^(HQ-[0-9]{4,})\\.json$/u); openBlockingQuestions(objects, primary) lists the entry files of the inbox directory on the primary branch through CommittedObjects, reads them with one prefetch batch, and keeps the entries whose `state` is `open` and whose `blocks` holds at least one work-item id, skipping anything that is not a JSON object; holdForOpenQuestions(objects, primary, items) runs in classify after holdIntegrationsWhilePrimaryFails and before waitingSets, and changes only `stage` and `reason` of an item in a START_ORDER stage that such a question blocks. The inbox directory names are added to the first existing prefetch batch, so a repository without an inbox needs no extra git process. The header comment names the inbox as a committed source. No stage, report field, wait, schema constant (DISPATCH_PREVIEW_SCHEMA) or other rule changed; sdlc-orchestrator-lib.mjs is unchanged because the design keeps entries in committed objects, not in the orchestrator state."
+          objectiveRefs:
+            - WI-0173-20000000_OBJ-001
+            - WI-0173-20000000_OBJ-002
+            - WI-0173-20000000_OBJ-003
+          paths:
+            - .claude/scripts/sdlc-dispatch-preview.mjs
+        - id: WI-0173-20000000_CHANGE-002
+          type: test-code
+          summary: "tests/claude-entry-dispatch.test.ts: appended the describe block `sdlc-claude-entry work items held by open blocking inbox questions (WI-0173)` with local helpers (question, inboxRepository, classified, others, reasonOf) and three tests, each with exactly one SDLC-TEST-CASE marker directly above it and its id in the title. FIX-INBOX-DISPATCH-REPO is the existing fixture() repository plus a planned WI-0011 committed with commitOnPrimary: A = WI-0002 (`implement`), B = the request-only WI-0001 (`plan`), C = WI-0011 (`implement`), classified with dispatchWithCaps and caps implementer 10, planner 10. Entries are committed with commitOnPrimary as .docs/human-questions/HQ-0001.json and HQ-0002.json with every required field of the design's entry table (every required field of the design's entry table: schema, questionId, state, title, text, options with actions, allowOther, origin with its six fields, blocks, answer, resolution, withdrawal; the optional otherAction, recommendation and key are omitted, as allowOther is false); A's question comes from C (origin.workItemId WI-0011, blocks [WI-0002]), which the design allows. The answered entry has `state: answered` and an answer whose action is `continue`. No existing line of the file changed (131 lines added, 0 removed)."
+          objectiveRefs:
+            - WI-0173-20000000_OBJ-001
+            - WI-0173-20000000_OBJ-002
+            - WI-0173-20000000_OBJ-003
+          paths:
+            - tests/claude-entry-dispatch.test.ts
+        - id: WI-0173-20000000_CHANGE-003
+          type: documentation
+          summary: "Records: test strategy WI-0173-10000000 task.status defined to awaiting-review; this task planned to implemented, processingStatus processing_completed, with this result. work-item.json was already `active` from the start commit and is unchanged. No strategy test case was added."
+          objectiveRefs:
+            - WI-0173-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0173/steps/WI-0173-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0173/steps/WI-0173-20000000-implementation.yaml
+      testImplementations:
+        - testCaseRef: WI-0173-10000000#test-case/WI-0173-10000000_TC-BLOCKING-HOLDS
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0173-10000000_TC-BLOCKING-HOLDS holds exactly the work items open blocking questions block and keeps dispatching the others
+          traceMarker: "SDLC-TEST-CASE: WI-0173-10000000_TC-BLOCKING-HOLDS"
+        - testCaseRef: WI-0173-10000000#test-case/WI-0173-10000000_TC-NON-BLOCKING-RELEASES
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0173-10000000_TC-NON-BLOCKING-RELEASES releases a work item when its open question becomes non-blocking
+          traceMarker: "SDLC-TEST-CASE: WI-0173-10000000_TC-NON-BLOCKING-RELEASES"
+        - testCaseRef: WI-0173-10000000#test-case/WI-0173-10000000_TC-ANSWERED-RELEASES
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0173-10000000_TC-ANSWERED-RELEASES releases a work item when the blocking question that held it is answered
+          traceMarker: "SDLC-TEST-CASE: WI-0173-10000000_TC-ANSWERED-RELEASES"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0173-20000000_OBJ-001
+        - WI-0173-20000000_OBJ-002
+        - WI-0173-20000000_OBJ-003
+      tests:
+        - id: WI-0173-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0173-10000000#test-case/WI-0173-10000000_TC-BLOCKING-HOLDS
+            - WI-0173-10000000#test-case/WI-0173-10000000_TC-NON-BLOCKING-RELEASES
+            - WI-0173-10000000#test-case/WI-0173-10000000_TC-ANSWERED-RELEASES
+          target: tests/claude-entry-dispatch.test.ts in the WI-0173 worktree
+          command: npx vitest run tests/claude-entry-dispatch.test.ts -t WI-0173
+          status: passed
+          result: "With the change: 3 passed, 127 skipped (.claude/.scratch/WI-0173/implementer-pass-after.txt). Fail-without-change proof: with the tests appended and .claude/scripts/sdlc-dispatch-preview.mjs unchanged, the same command exited 1 with all 3 failing (.claude/.scratch/WI-0173/implementer-fail-before.txt): TC-BLOCKING-HOLDS at `A is held` (expected 'implement' to be 'blocked'), TC-NON-BLOCKING-RELEASES at `A is held by the blocking question`, and TC-ANSWERED-RELEASES at `WI-0002 is held`, because the unchanged classifier ignores the inbox. No new test passes either way; their first-classification assertions (stages and `start` entries without the inbox) held before and after the change."
+        - id: WI-0173-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0173-10000000#test-case/WI-0173-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0173 context branch worktree after the final edit
+          command: "STATE gate-run for yarn typecheck, yarn build, yarn test; STATE validate --work-item WI-0173; node ./bin/cli.js work-item validate --work-item WI-0173 --json; sdlc hook precommit testCase; git diff --name-only master...HEAD; git diff --numstat master...HEAD -- tests/claude-entry-dispatch.test.ts"
+          status: passed
+          result: "After the final edit, in one run (.claude/.scratch/WI-0173/implementer-gates-run-4.txt), each gate through STATE gate-run: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (45 files, 933 passed, 1 skipped: the pre-existing conditional skip outside this work item). Runs 1 and 2 (.claude/.scratch/WI-0173/implementer-gates-run-1.txt and -run-2.txt), before the last record wording edit, gave the same results. Run 3 (-run-3.txt), on the same code, failed yarn test with one timeout in an unrelated, unchanged test, tests/foreign-repository-hooks.test.ts WI-0053-10000000_TC-FOREIGN-WRAPPER-PATH (Test timed out in 5000ms, 932 passed), while other worktrees ran gates; run 4 repeated every gate to tell a timing failure from a real one. STATE validate --work-item WI-0173 exit 0; node ./bin/cli.js work-item validate --work-item WI-0173 --json exit 0 (valid, 4 objects, 4 valid, 0 invalid, 0 pending references; .claude/.scratch/WI-0173/implementer-validate.json). sdlc hook precommit testCase on the staged index exit 0 with no findings: it lists the 3 added WI-0173 markers and reports the unchanged markers of the edited test file as moved or modified (.claude/.scratch/WI-0173/implementer-precommit-testcase.txt). Diff scope against the merge base df5c7d08 (the start commit): the changed paths are exactly .claude/scripts/sdlc-dispatch-preview.mjs (52 added, 1 removed: the first prefetch line, rewritten to add the inbox directory), tests/claude-entry-dispatch.test.ts (131 added, 0 removed, so no existing test or assertion changed), and the two WI-0173 step records; .claude/scripts/sdlc-orchestrator-lib.mjs is owned but unchanged, and no forbiddenFileWrites path is touched."
+    limitations:
+      - "Open precedence question for the reviewer or the user: the hold applies to items in a start-order stage only, as the work item's scope (`whatever start-order stage it would otherwise have`), WI-0173_REQ_001_AC_001 and step 3 of this task say. Rule 1 of \"Dispatching\" in .docs/human-questions-design.md, and its proposed item 4, which the design says WI-0173 would be, also put an open blocking question ahead of `needs-user` (a flagged or round-limited item becomes `blocked` on the question). That precedence is not implemented, and the strategy's non-goals exclude testing it. As a result, a work item named in `blocks` that is `needs-user`, `in-progress`, `other` or already `blocked` keeps its stage and reason, and its reason does not name the question."
+      - "An answered question holds nothing, whatever its action; holding until an answer is carried out (rule 2 of the design) is proposed item 5."
+      - "Entries are read without schema validation, since schemas/human-question/v1 does not exist yet (proposed item 1); an entry that is not a JSON object, or whose `blocks` names no work-item id, holds nothing."
+      - Local checks do not establish remote publication, deployment, or production readiness.

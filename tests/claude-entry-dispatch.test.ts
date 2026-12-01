@@ -6934,3 +6934,134 @@ describe('sdlc-stability-improver cadence (WI-0110)', () => {
     expect(existsSync(join(root, COVERAGE)), 'no record created').toBe(false);
   }, STABILITY_TIMEOUT);
 });
+
+// WI-0173: an open blocking question of the human-questions inbox (.docs/human-questions-design.md, WI-0123) holds
+// exactly the work items in its `blocks`. Entries are committed on the primary branch as
+// .docs/human-questions/HQ-####.json, with every required field of the design's entry table.
+describe('sdlc-claude-entry work items held by open blocking inbox questions (WI-0173)', () => {
+  const WI0173_TIMEOUT = 60_000;
+  const QUESTIONS = '.docs/human-questions';
+  // FIX-INBOX-DISPATCH-REPO: A is the planned WI-0002 (`implement`), B the request-only WI-0001 (`plan`), and C a
+  // planned WI-0011 (`implement`) that no question blocks, from which A's question comes.
+  const A = 'WI-0002';
+  const B = 'WI-0001';
+  const C = 'WI-0011';
+  const CAPS = { implementer: 10, planner: 10 };
+
+  interface QuestionOrigin { readonly agent: string; readonly stage: string; readonly workItemId: string }
+
+  /** One inbox entry as the design defines it: `open` unless an answer is given, blocking the work items in `blocks`. */
+  function question(id: string, blocks: readonly string[], origin: QuestionOrigin, answered = false): Record<string, string> {
+    const entry = {
+      schema: 'https://schemas.handschuh.dev/sdlc/human-question/v1',
+      questionId: id,
+      state: answered ? 'answered' : 'open',
+      title: `${origin.workItemId}: which way should the work go on?`,
+      text: 'The work can go on in two ways; the evidence is in the branch.',
+      options: [
+        { id: 'A', label: 'Go on as recommended', action: { kind: 'continue' } },
+        { id: 'B', label: 'Something else', action: { kind: 'user' } },
+      ],
+      allowOther: false,
+      origin: { ...origin, round: null, priority: 'medium', askedAt: '2026-11-30T00:00:00Z' },
+      blocks,
+      answer: answered
+        ? { optionId: 'A', text: 'Go on as recommended.', action: { kind: 'continue' }, by: 'user', via: 'cli', answeredAt: '2026-11-30T01:00:00Z' }
+        : null,
+      resolution: null,
+      withdrawal: null,
+    };
+    return { [`${QUESTIONS}/${id}.json`]: `${JSON.stringify(entry, null, 2)}\n` };
+  }
+
+  const FROM_C: QuestionOrigin = { agent: 'sdlc-implementer', stage: 'implement', workItemId: C };
+  const FROM_B: QuestionOrigin = { agent: 'sdlc-planner', stage: 'plan', workItemId: B };
+
+  async function inboxRepository(): Promise<string> {
+    const root = await fixture();
+    await commitOnPrimary(root, { [`${ITEMS}/${C}/work-item.json`]: workItem(C, 'planned', { dependsOn: [] }) }, `${C} planned`);
+    return root;
+  }
+
+  type Dispatched = Awaited<ReturnType<typeof dispatchWithCaps>>;
+
+  /** Each work item's stage and reason, as the classification lists them. */
+  function classified(result: Dispatched): Record<string, { stage: string; reason?: string }> {
+    return Object.fromEntries(result.items.map((entry) => [entry.workItemId, { stage: entry.stage, reason: (entry as { reason?: string }).reason }]));
+  }
+
+  function others(result: Dispatched, held: readonly string[]): { items: Record<string, unknown>; start: unknown[] } {
+    return {
+      items: Object.fromEntries(Object.entries(classified(result)).filter(([id]) => !held.includes(id))),
+      start: result.start.filter((entry) => !held.includes(entry.workItemId)),
+    };
+  }
+
+  function reasonOf(result: Dispatched, id: string): string | undefined {
+    return classified(result)[id]?.reason;
+  }
+
+  // SDLC-TEST-CASE: WI-0173-10000000_TC-BLOCKING-HOLDS
+  it('WI-0173-10000000_TC-BLOCKING-HOLDS holds exactly the work items open blocking questions block and keeps dispatching the others', async () => {
+    const root = await inboxRepository();
+    const before = await dispatchWithCaps(root, CAPS);
+    expect(before.stageOf(A), 'A implements').toBe('implement');
+    expect(before.stageOf(C), 'C implements').toBe('implement');
+    expect(before.stageOf(B), 'B is planned').toBe('plan');
+    for (const id of [A, B, C]) expect(before.startOf(id), `${id} starts without the inbox`).toBeDefined();
+
+    await commitOnPrimary(root, { ...question('HQ-0001', [A], FROM_C), ...question('HQ-0002', [B], FROM_B) }, 'HQ-0001 and HQ-0002: question');
+    const after = await dispatchWithCaps(root, CAPS);
+    expect(after.stageOf(A), 'A is held').toBe('blocked');
+    expect(after.stageOf(B), 'B is held').toBe('blocked');
+    expect(reasonOf(after, A), 'A names its question').toContain('HQ-0001');
+    expect(reasonOf(after, B), 'B names its question').toContain('HQ-0002');
+    expect(after.startOf(A), 'A is not started').toBeUndefined();
+    expect(after.startOf(B), 'B is not started').toBeUndefined();
+    expect(others(after, [A, B]), 'every other work item, C included, is classified and started as before').toEqual(others(before, [A, B]));
+    expect(after.startOf(C), 'C, where the question came from, still starts').toMatchObject({ workItemId: C, stage: 'implement' });
+  }, WI0173_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0173-10000000_TC-NON-BLOCKING-RELEASES
+  it('WI-0173-10000000_TC-NON-BLOCKING-RELEASES releases a work item when its open question becomes non-blocking', async () => {
+    const root = await inboxRepository();
+    const before = await dispatchWithCaps(root, CAPS);
+    expect(before.startOf(A), 'A starts without the inbox').toBeDefined();
+
+    await commitOnPrimary(root, question('HQ-0001', [A], FROM_C), 'HQ-0001: question');
+    const held = await dispatchWithCaps(root, CAPS);
+    expect(held.stageOf(A), 'A is held by the blocking question').toBe('blocked');
+    expect(held.startOf(A), 'A is not started').toBeUndefined();
+
+    await commitOnPrimary(root, question('HQ-0001', [], FROM_C), 'HQ-0001: no longer blocking');
+    const entry = JSON.parse(await git(root, ['show', `master:${QUESTIONS}/HQ-0001.json`])) as { state: string; blocks: unknown[] };
+    expect(entry, 'the question is still open and blocks nothing').toMatchObject({ state: 'open', blocks: [] });
+    const released = await dispatchWithCaps(root, CAPS);
+    expect(classified(released)[A], 'A has its stage and reason without the question').toEqual(classified(before)[A]);
+    expect(released.stageOf(A)).toBe('implement');
+    expect(released.startOf(A), 'A starts again').toEqual(before.startOf(A));
+  }, WI0173_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0173-10000000_TC-ANSWERED-RELEASES
+  it('WI-0173-10000000_TC-ANSWERED-RELEASES releases a work item when the blocking question that held it is answered', async () => {
+    const root = await inboxRepository();
+    const before = await dispatchWithCaps(root, CAPS);
+    expect(before.startOf(A), 'A starts without the inbox').toBeDefined();
+
+    await commitOnPrimary(root, { ...question('HQ-0001', [A], FROM_C), ...question('HQ-0002', [B], FROM_B) }, 'HQ-0001 and HQ-0002: question');
+    const held = await dispatchWithCaps(root, CAPS);
+    for (const id of [A, B]) {
+      expect(held.stageOf(id), `${id} is held`).toBe('blocked');
+      expect(held.startOf(id), `${id} is not started`).toBeUndefined();
+    }
+
+    await commitOnPrimary(root, question('HQ-0001', [A], FROM_C, true), 'HQ-0001: answer');
+    const answered = await dispatchWithCaps(root, CAPS);
+    expect(classified(answered)[A], 'A has its stage and reason without the question').toEqual(classified(before)[A]);
+    expect(answered.stageOf(A)).toBe('implement');
+    expect(answered.startOf(A), 'A starts again').toEqual(before.startOf(A));
+    expect(answered.stageOf(B), 'B is still held').toBe('blocked');
+    expect(reasonOf(answered, B), 'B still names its question').toContain('HQ-0002');
+    expect(answered.startOf(B), 'B is still not started').toBeUndefined();
+  }, WI0173_TIMEOUT);
+});
