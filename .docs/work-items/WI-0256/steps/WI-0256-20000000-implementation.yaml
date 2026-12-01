@@ -1,0 +1,127 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0256
+taskUid: WI-0256-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Set the release version in package.json
+objective: Compute the release version the release rule gives for master, set the `version` of package.json to it, prove the built CLI reports it, and tell the user in the implementation commit which annotated tag to create at the merge commit.
+references:
+  required:
+    - .docs/work-items/WI-0256/work-item.json
+    - .docs/work-items/WI-0256/steps/WI-0256-10000000-test-strategy.yaml
+    - package.json
+    - scripts/git_hooks.mjs
+  informational:
+    - src/cli/main.ts
+    - .docs/work-items/WI-0050/work-item.json
+    - .docs/work-items/WI-0150/work-item.json
+    - .docs/work-items/WI-0250/steps/WI-0250-20000000-implementation.yaml
+dependsOn:
+  - WI-0256-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0256/steps/WI-0256-20000000-implementation.yaml
+    - .docs/work-items/WI-0256/steps/WI-0256-10000000-test-strategy.yaml
+    - package.json
+  commitSubject: "WI-0256: chore(release): set the release version in package.json"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0256
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: The `version` of package.json becomes the release version the release rule gives for master (1.0.0 at planning), which `sdlc --version` reports; the implementation commit's Next section tells the user which annotated tag to create at the merge commit. Nothing else changes.
+    changeTypes:
+      - configuration
+    changeIntent: maintenance
+    inputs:
+      - id: WI-0256-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0256#work-item.json#requirement/WI-0256_REQ_001
+        purpose: The release version in package.json and the CLI.
+        required: true
+      - id: WI-0256-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0256#work-item.json#requirement/WI-0256_REQ_002
+        purpose: The tag instruction for the user.
+        required: true
+      - id: WI-0256-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0256#work-item.json#requirement/WI-0256_REQ_003
+        purpose: The minimal change and the gates.
+        required: true
+    objectives:
+      - id: WI-0256-20000000_OBJ-001
+        statement: package.json declares the version the release rule gives for the master commit the context branch is based on, no existing tag names it, it is above every SemVer tag, and `node ./bin/cli.js --version` prints it after `yarn build`.
+        inputRefs:
+          - WI-0256-20000000_INPUT-REQ-001
+        testCaseRefs:
+          - WI-0256-10000000#test-case/WI-0256-10000000_TC-RELEASE-VERSION
+      - id: WI-0256-20000000_OBJ-002
+        statement: The Next section of the implementation commit names the version and the `git tag --annotate` command for the master commit that merges WI-0256, and says that no agent creates or pushes the tag.
+        inputRefs:
+          - WI-0256-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0256-10000000#test-case/WI-0256-10000000_TC-TAG-INSTRUCTION
+      - id: WI-0256-20000000_OBJ-003
+        statement: Only the version line of package.json and WI-0256 records change, and the gates pass.
+        inputRefs:
+          - WI-0256-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0256-10000000#test-case/WI-0256-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+      - .docs/work-items/WI-0256/steps/WI-0256-20000000-implementation.yaml
+      - .docs/work-items/WI-0256/steps/WI-0256-10000000-test-strategy.yaml
+      - package.json
+    nonGoals:
+      - Change nothing in package.json but the `version` value, and no other file but the WI-0256 records; see the work item's non-goals.
+      - Create, move or push no tag and push no branch; the user creates the tag after the merge.
+      - Do not rebind other repositories; their pins are the user's step.
+    steps:
+      - "Ordering: WI-0159 (active, release methodology) and WI-0215 (planned, build without a sibling nodejs-common) also own package.json; WI-0215 changes its dependencies, not its version. If either lands on master first, rebase the context branch onto master (never merge master into it) and recompute the version."
+      - Compute the release version for `git merge-base master HEAD` with a script in the scratch directory, applying the rule of WI-0256_REQ_001_AC_001. The baseline is the highest annotated SemVer tag reachable from that commit, the impact is the highest versionSuggestion.impact of the work items complete there and not complete (or absent) at the baseline, and the version is the baseline raised by that impact as nextVersion in scripts/git_hooks.mjs raises it. At planning the rule gave 1.0.0 (baseline 0.12.0; WI-0050 and WI-0150 are major). If it gives a version that an existing tag names or that is not above every SemVer tag, stop and report it instead of choosing another version.
+      - Set the `version` value of package.json to that version and change no other byte of the file.
+      - Run `yarn build` and `node ./bin/cli.js --version`, then the gates after the final edit.
+      - "In the implementation commit's Next section and the final report: the release version; the command `git tag --annotate <version> -m \"Release <version>\" <commit>` with the version filled in, to run on master where <commit> is the master commit that merges WI-0256; that no agent creates or pushes the tag; and that repositories bound to an earlier sdlc version (.sdlc/version.json) refuse to run their entry scripts until `node <sdlc checkout>/scripts/install.mjs` is run in them on main or master."
+      - This strategy has no executable test cases, so no `// SDLC-TEST-CASE:` marker is added. Record one verification.tests entry per test case with the commands or inspection performed, exit codes, and test counts.
+  result: null
