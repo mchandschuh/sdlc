@@ -16,7 +16,7 @@ export const HELP: CommandHelp = {
   options: [
     { name: 'work-item', type: 'string', placeholder: 'work-item', description: 'Work-item ID.', required: true },
     { name: 'repository-root', type: 'string', placeholder: 'path', description: 'Use an explicit repository root instead of the current directory.' },
-    { name: 'json', type: 'boolean', default: false, description: 'Emit the sdlc-cli-work-item-trace/v1 JSON response.' },
+    { name: 'json', type: 'boolean', default: false, description: 'Emit the sdlc-cli-work-item-trace/v2 JSON response.' },
   ],
   examples: [
     'sdlc work-item trace --work-item WI-0001',

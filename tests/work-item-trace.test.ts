@@ -18,8 +18,8 @@ import { main } from '../src/cli/main.js';
 import { validateAgainstSchema } from '../src/core/work-item-validation.js';
 
 const execFileAsync = promisify(execFile);
-const TRACE_RESPONSE_SCHEMA = 'sdlc-cli-work-item-trace/v1/sdlc-cli-work-item-trace.schema.json';
-const TRACE_SCHEMA_ID = 'https://schemas.handschuh.dev/sdlc/cli-work-item-trace/v1';
+const TRACE_RESPONSE_SCHEMA = 'sdlc-cli-work-item-trace/v2/sdlc-cli-work-item-trace.schema.json';
+const TRACE_SCHEMA_ID = 'https://schemas.handschuh.dev/sdlc/cli-work-item-trace/v2';
 const TIMEOUT = 60_000;
 
 const WI = 'WI-0001';
@@ -513,13 +513,13 @@ describe('WI-0065 sdlc work-item trace', () => {
       [null, tc('B')],
     ]);
     expect(codes(rowOf(report, ac(1, 1), tc('A')))).toEqual([]);
-    expect(codes(rowOf(report, ac(1, 1), tc('SHARED')))).toEqual(['MARKER_MISSING']);
-    expect(codes(rowOf(report, ac(1, 3), tc('SHARED')))).toEqual(['MARKER_MISSING']);
+    expect(codes(rowOf(report, ac(1, 1), tc('SHARED')))).toEqual(['MARKER_MISSING', 'TEST_SELECTOR_UNMATCHED']);
+    expect(codes(rowOf(report, ac(1, 3), tc('SHARED')))).toEqual(['MARKER_MISSING', 'TEST_SELECTOR_UNMATCHED']);
     expect(codes(rowOf(report, ac(1, 1), tc('GHOST')))).toEqual(['TEST_CASE_UNDEFINED']);
     expect(rowOf(report, ac(1, 1), tc('GHOST')).testCase).toMatchObject({ id: tc('GHOST'), defined: false });
     expect(codes(rowOf(report, ac(1, 2), null))).toEqual(['ACCEPTANCE_CRITERION_UNCOVERED']);
     expect(codes(rowOf(report, null, tc('B')))).toEqual(['TEST_CASE_UNTRACED']);
-    expect(report.gapCount).toBe(5);
+    expect(report.gapCount).toBe(7);
     expect(report.rowCount).toBe(6);
     for (const row of report.rows) {
       for (const entry of row.gaps) {
@@ -566,7 +566,7 @@ describe('WI-0065 sdlc work-item trace', () => {
     expect(result.code).toBe(1);
     const one = caseRow(report, tc('ONE'));
     expect(one.testImplementations).toEqual([{ taskUid: IMPLEMENTATION, testCaseRef: oneEntry.ref, path: oneEntry.path, selector: oneEntry.selector, traceMarker: oneEntry.traceMarker }]);
-    expect(codes(one)).toEqual([]);
+    expect(codes(one)).toEqual(['TEST_PATH_MISSING']);
     const two = caseRow(report, tc('TWO'));
     expect(two.testImplementations.map((entry) => entry.taskUid)).toEqual([IMPLEMENTATION, SECOND_IMPLEMENTATION]);
     expect(codes(two)).toEqual(['TEST_IMPLEMENTATION_DUPLICATE']);
@@ -618,10 +618,10 @@ describe('WI-0065 sdlc work-item trace', () => {
     expect(markersOf('TWO-FILES')).toEqual({ count: 2, locations: [{ path: 'tests/two-a.test.ts', line: 1 }, { path: 'tests/two-b.test.ts', line: 2 }] });
     for (const name of ['ZERO', 'WORKTREE', 'STAGED', 'FENCED', 'MALFORMED']) {
       expect(markersOf(name), name).toEqual({ count: 0, locations: [] });
-      expect(codes(caseRow(report, tc(name))), name).toEqual(['MARKER_MISSING']);
+      expect(codes(caseRow(report, tc(name))), name).toEqual(['MARKER_MISSING', 'TEST_PATH_MISSING']);
     }
-    for (const name of ['ONE', 'ONE-MORE', 'DELETED']) expect(codes(caseRow(report, tc(name))), name).toEqual([]);
-    for (const name of ['SAME-FILE', 'TWO-FILES']) expect(codes(caseRow(report, tc(name))), name).toEqual(['MARKER_DUPLICATE']);
+    for (const name of ['ONE', 'ONE-MORE', 'DELETED']) expect(codes(caseRow(report, tc(name))), name).toEqual(['TEST_PATH_MISSING']);
+    for (const name of ['SAME-FILE', 'TWO-FILES']) expect(codes(caseRow(report, tc(name))), name).toEqual(['MARKER_DUPLICATE', 'TEST_PATH_MISSING']);
     for (const row of report.rows) for (const location of row.markers.locations) expect(location.path.startsWith('.docs/')).toBe(false);
   }, TIMEOUT);
 
@@ -634,7 +634,7 @@ describe('WI-0065 sdlc work-item trace', () => {
     expect(report.rows).toHaveLength(5);
     for (const row of report.rows) {
       expect(row.markers).toEqual({ count: 0, locations: [] });
-      expect(codes(row)).toEqual(['MARKER_MISSING']);
+      expect(codes(row)).toEqual(['MARKER_MISSING', 'TEST_PATH_MISSING']);
     }
     expect(await validateAgainstSchema(TRACE_RESPONSE_SCHEMA, report)).toEqual([]);
   }, TIMEOUT);
@@ -705,13 +705,15 @@ describe('WI-0065 sdlc work-item trace', () => {
     expect(result.code).toBe(1);
     expect(result.stderr).toBe('');
     const lines = result.stdout.split('\n');
-    expect(lines[0]).toBe(`Trace for ${WI}: 6 rows, 5 gaps, 0 unresolved references`);
+    expect(lines[0]).toBe(`Trace for ${WI}: 6 rows, 7 gaps, 0 unresolved references`);
     expect(lines.filter((line) => /^\s*row /u.test(line))).toHaveLength(6);
     expect(textGaps(result.stdout)).toEqual([
       ['MARKER_MISSING', ac(1, 1), tc('SHARED')],
+      ['TEST_SELECTOR_UNMATCHED', ac(1, 1), tc('SHARED')],
       ['TEST_CASE_UNDEFINED', ac(1, 1), tc('GHOST')],
       ['ACCEPTANCE_CRITERION_UNCOVERED', ac(1, 2), '-'],
       ['MARKER_MISSING', ac(1, 3), tc('SHARED')],
+      ['TEST_SELECTOR_UNMATCHED', ac(1, 3), tc('SHARED')],
       ['TEST_CASE_UNTRACED', '-', tc('B')],
     ]);
 
@@ -820,5 +822,334 @@ describe('WI-0065 sdlc work-item trace', () => {
       expect(await snapshot(root)).toEqual(before);
       expect([text.code, jsonRun.code]).toEqual(build === buildUnpairedRows ? [1, 1] : [0, 0]);
     }
+  }, TIMEOUT);
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// WI-0155: recorded test paths, selectors, titles, and marker positions (FIX-TRACE-REPO)
+
+const TRACE_RESPONSE_SCHEMA_V1 = 'sdlc-cli-work-item-trace/v1/sdlc-cli-work-item-trace.schema.json';
+const NEW_GAP_CODES = ['TEST_PATH_MISSING', 'TEST_SELECTOR_UNMATCHED', 'TEST_TITLE_ID_MISSING', 'MARKER_NOT_ABOVE_TEST'];
+const OTHER_MARKER = 'WI-0002-10000000_TC-OTHER';
+
+/** One acceptance criterion covered by every test case of `ids`, each with a passed execution. */
+function locationFiles(ids: readonly string[], entries: readonly EntrySpec[], files: Readonly<Record<string, string>>): Record<string, string> {
+  return {
+    [workItemPath()]: json(workItemRecord(WI, { 1: [1] })),
+    [strategyPath()]: YAML.stringify(strategyTask(simpleStrategy([ac(1, 1)], ids.map((id) => ({ id })), [{ criteria: [ac(1, 1)], testCases: ids }]))),
+    [implementationPath()]: YAML.stringify(implementationTask(IMPLEMENTATION, entries, [{ id: '001', refs: ids.map(qualified), status: 'passed' }])),
+    ...files,
+  };
+}
+
+/** A complete test case, one test case for each of the four new gaps, and the recorded test file, after `prelude`. */
+function newGapFiles(prelude = ''): Record<string, string> {
+  const ids = ['OK', 'GONE', 'UNMATCHED', 'NO-ID', 'STACKED'].map(tc);
+  return locationFiles(ids, [
+    entryFor(tc('OK')),
+    { ...entryFor(tc('GONE')), path: 'tests/gone.test.ts' },
+    { ...entryFor(tc('UNMATCHED')), selector: `${tc('UNMATCHED')} work` },
+    { ...entryFor(tc('NO-ID')), selector: 'handles the wrapper contract' },
+    entryFor(tc('STACKED')),
+  ], {
+    'tests/fixture.test.ts': [
+      prelude,
+      testFile([tc('OK'), tc('GONE'), tc('UNMATCHED')]),
+      markerLine(tc('NO-ID')),
+      "it('handles the wrapper contract', () => {});",
+      markerLine(tc('STACKED')),
+      markerLine(OTHER_MARKER),
+      `it('${tc('STACKED')} works', () => {});`,
+      '',
+    ].join('\n'),
+  });
+}
+
+/** The schema with its identity, descriptions, examples, schema constant, and gap-code enum removed. */
+function schemaShape(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(schemaShape);
+  if (!value || typeof value !== 'object') return value;
+  const shape: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (['$id', 'title', 'description', 'examples', 'const', 'enum'].includes(key)) continue;
+    shape[key] = schemaShape(entry);
+  }
+  return shape;
+}
+
+async function readSchema(path: string): Promise<Record<string, any>> {
+  return JSON.parse(await readFile(new URL(`../schemas/${path}`, import.meta.url), 'utf8')) as Record<string, any>;
+}
+
+describe('WI-0155 sdlc work-item trace test locations', () => {
+  // SDLC-TEST-CASE: WI-0155-10000000_TC-PATH-MISSING
+  it('WI-0155-10000000_TC-PATH-MISSING reports a recorded test path that is not a file in HEAD', async () => {
+    const ids = ['OK', 'GONE', 'CHECKOUT'].map(tc);
+    const root = await repository(locationFiles(ids, [
+      entryFor(tc('OK')),
+      { ...entryFor(tc('GONE')), path: 'tests/gone.test.ts' },
+      { ...entryFor(tc('CHECKOUT')), path: 'tests/checkout.test.ts' },
+    ], { 'tests/fixture.test.ts': testFile(ids) }));
+    await writeFiles(root, { 'tests/checkout.test.ts': testFile([tc('CHECKOUT')]) });
+    await git(root, ['add', '--', 'tests/checkout.test.ts']);
+
+    const { run: result, report } = await traceJson(root);
+    expect(result.code).toBe(1);
+    expect(codes(caseRow(report, tc('OK')))).toEqual([]);
+    expect(codes(caseRow(report, tc('GONE')))).toEqual(['TEST_PATH_MISSING']);
+    expect(codes(caseRow(report, tc('CHECKOUT')))).toEqual(['TEST_PATH_MISSING']);
+    expect(caseRow(report, tc('CHECKOUT')).gaps[0]!.message).toContain('tests/checkout.test.ts');
+    expect(report.gapCount).toBe(2);
+  }, TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0155-10000000_TC-SELECTOR-UNMATCHED
+  it('WI-0155-10000000_TC-SELECTOR-UNMATCHED reports a selector that selects no test at the recorded path', async () => {
+    const ids = ['OK', 'INSERTED', 'TRUNCATED', 'NO-SELECTOR'].map(tc);
+    const withoutSelector: EntrySpec = { ref: qualified(tc('NO-SELECTOR')), path: 'tests/fixture.test.ts', traceMarker: `SDLC-TEST-CASE: ${tc('NO-SELECTOR')}` };
+    const root = await repository(locationFiles(ids, [
+      entryFor(tc('OK')),
+      entryFor(tc('INSERTED')),
+      { ...entryFor(tc('TRUNCATED')), selector: `${tc('TRUNCATED')} works` },
+      withoutSelector,
+    ], {
+      'tests/fixture.test.ts': [
+        testFile([tc('OK')]),
+        markerLine(tc('INSERTED')),
+        `it('${tc('INSERTED')} ${OTHER_MARKER} works', () => {});`,
+        markerLine(tc('TRUNCATED')),
+        `it('${tc('TRUNCATED')} works well', () => {});`,
+        markerLine(tc('NO-SELECTOR')),
+        `it('${tc('NO-SELECTOR')} works', () => {});`,
+        '',
+      ].join('\n'),
+    }));
+    const { run: result, report } = await traceJson(root);
+    expect(result.code).toBe(1);
+    expect(codes(caseRow(report, tc('OK')))).toEqual([]);
+    for (const name of ['INSERTED', 'TRUNCATED', 'NO-SELECTOR']) expect(codes(caseRow(report, tc(name))), name).toEqual(['TEST_SELECTOR_UNMATCHED']);
+    expect(report.gapCount).toBe(3);
+  }, TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0155-10000000_TC-SELECTOR-FORMS
+  it('WI-0155-10000000_TC-SELECTOR-FORMS selects a test by its title, its full name, or an it.each placeholder title', async () => {
+    const ids = ['TITLE', 'NESTED', 'EACH'].map(tc);
+    const root = await repository(locationFiles(ids, [
+      entryFor(tc('TITLE')),
+      { ...entryFor(tc('NESTED')), selector: `outer group inner group works for ${tc('NESTED')}` },
+      { ...entryFor(tc('EACH')), selector: `${tc('EACH')} handles %s` },
+    ], {
+      'tests/fixture.test.ts': [
+        "describe('outer group', () => {",
+        "  describe('inner group', () => {",
+        `    ${markerLine(tc('NESTED'))}`,
+        `    it('works for ${tc('NESTED')}', () => {});`,
+        '  });',
+        '});',
+        markerLine(tc('TITLE')),
+        `it('${tc('TITLE')} works', () => {});`,
+        markerLine(tc('EACH')),
+        "it.each([['a'], ['b']])(",
+        `  '${tc('EACH')} handles %s',`,
+        '  () => {},',
+        ');',
+        '',
+      ].join('\n'),
+    }));
+    const { run: result, report } = await traceJson(root);
+    expect(report.rows.map((row) => [row.testCase?.id, codes(row)])).toEqual(ids.map((id) => [id, []]));
+    expect([result.code, report.valid, report.gapCount]).toEqual([0, true, 0]);
+    const text = await trace(root);
+    expect(text.code).toBe(0);
+    expect(textGaps(text.stdout)).toEqual([]);
+  }, TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0155-10000000_TC-ESCAPED-TITLE
+  it('WI-0155-10000000_TC-ESCAPED-TITLE selects a test by its title with escape sequences decoded', async () => {
+    const ids = ['APOSTROPHE', 'BACKTICK', 'AS-WRITTEN'].map(tc);
+    const root = await repository(locationFiles(ids, [
+      { ...entryFor(tc('APOSTROPHE')), selector: `${tc('APOSTROPHE')} reads the repository's records` },
+      { ...entryFor(tc('BACKTICK')), selector: `${tc('BACKTICK')} prints \`sdlc\` usage` },
+      { ...entryFor(tc('AS-WRITTEN')), selector: `${tc('AS-WRITTEN')} reads the repository\\'s records` },
+    ], {
+      'tests/fixture.test.ts': [
+        markerLine(tc('APOSTROPHE')),
+        `it('${tc('APOSTROPHE')} reads the repository\\'s records', () => {});`,
+        markerLine(tc('BACKTICK')),
+        `it(\`${tc('BACKTICK')} prints \\\`sdlc\\\` usage\`, () => {});`,
+        markerLine(tc('AS-WRITTEN')),
+        `it('${tc('AS-WRITTEN')} reads the repository\\'s records', () => {});`,
+        '',
+      ].join('\n'),
+    }));
+    const { run: result, report } = await traceJson(root);
+    expect(result.code).toBe(1);
+    expect(codes(caseRow(report, tc('APOSTROPHE')))).toEqual([]);
+    expect(codes(caseRow(report, tc('BACKTICK')))).toEqual([]);
+    expect(codes(caseRow(report, tc('AS-WRITTEN')))).toEqual(['TEST_SELECTOR_UNMATCHED']);
+    expect(report.gapCount).toBe(1);
+  }, TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0155-10000000_TC-TITLE-ID-MISSING
+  it('WI-0155-10000000_TC-TITLE-ID-MISSING reports a selected test whose own title lacks the test-case id', async () => {
+    const ids = ['OK', 'NO-ID', 'DESCRIBED'].map(tc);
+    const root = await repository(locationFiles(ids, [
+      entryFor(tc('OK')),
+      { ...entryFor(tc('NO-ID')), selector: 'handles the wrapper contract' },
+      { ...entryFor(tc('DESCRIBED')), selector: `${tc('DESCRIBED')} group handles the group` },
+    ], {
+      'tests/fixture.test.ts': [
+        testFile([tc('OK')]),
+        markerLine(tc('NO-ID')),
+        "it('handles the wrapper contract', () => {});",
+        `describe('${tc('DESCRIBED')} group', () => {`,
+        `  ${markerLine(tc('DESCRIBED'))}`,
+        "  it('handles the group', () => {});",
+        '});',
+        '',
+      ].join('\n'),
+    }));
+    const { run: result, report } = await traceJson(root);
+    expect(result.code).toBe(1);
+    expect(codes(caseRow(report, tc('OK')))).toEqual([]);
+    for (const name of ['NO-ID', 'DESCRIBED']) expect(codes(caseRow(report, tc(name))), name).toEqual(['TEST_TITLE_ID_MISSING']);
+    expect(report.gapCount).toBe(2);
+  }, TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0155-10000000_TC-MARKER-NOT-ABOVE
+  it('WI-0155-10000000_TC-MARKER-NOT-ABOVE reports a marker that is not on the line directly above its selected test', async () => {
+    const ids = ['OK', 'STACKED', 'SPACED', 'ELSEWHERE'].map(tc);
+    const fixture = [
+      testFile([tc('OK')]),
+      markerLine(tc('STACKED')),
+      markerLine(OTHER_MARKER),
+      `it('${tc('STACKED')} works', () => {});`,
+      markerLine(tc('SPACED')),
+      '',
+      `it('${tc('SPACED')} works', () => {});`,
+      `it('${tc('ELSEWHERE')} works', () => {});`,
+      '',
+    ].join('\n');
+    // The marker of ELSEWHERE sits on the line number directly before its selected test in the recorded file, but in another file.
+    const selectedLine = fixture.split('\n').findIndex((line) => line.includes(`it('${tc('ELSEWHERE')} works'`)) + 1;
+    const other = [...Array.from({ length: selectedLine - 2 }, () => ''), markerLine(tc('ELSEWHERE')), `it('${tc('ELSEWHERE')} works', () => {});`, ''].join('\n');
+    expect(other.split('\n').indexOf(markerLine(tc('ELSEWHERE'))) + 1).toBe(selectedLine - 1);
+    const root = await repository(locationFiles(ids, ids.map((id) => entryFor(id)), {
+      'tests/fixture.test.ts': fixture,
+      'tests/other.test.ts': other,
+    }));
+    const { run: result, report } = await traceJson(root);
+    expect(result.code).toBe(1);
+    expect(codes(caseRow(report, tc('OK')))).toEqual([]);
+    for (const name of ['STACKED', 'SPACED', 'ELSEWHERE']) {
+      const row = caseRow(report, tc(name));
+      expect(row.markers.count, name).toBe(1);
+      expect(codes(row), name).toEqual(['MARKER_NOT_ABOVE_TEST']);
+    }
+    expect(report.gapCount).toBe(3);
+  }, TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0155-10000000_TC-GAP-OUTPUT
+  it('WI-0155-10000000_TC-GAP-OUTPUT prints every new gap with its remediation and exits 1', async () => {
+    const root = await repository(newGapFiles());
+    const { run: jsonRun, report } = await traceJson(root);
+    const text = await trace(root);
+    expect([text.code, jsonRun.code]).toEqual([1, 1]);
+    expect(text.stderr).toBe('');
+    const triples = textGaps(text.stdout);
+    expect(triples).toEqual(jsonGaps(report));
+    expect(triples).toEqual([
+      ['TEST_PATH_MISSING', ac(1, 1), tc('GONE')],
+      ['TEST_SELECTOR_UNMATCHED', ac(1, 1), tc('UNMATCHED')],
+      ['TEST_TITLE_ID_MISSING', ac(1, 1), tc('NO-ID')],
+      ['MARKER_NOT_ABOVE_TEST', ac(1, 1), tc('STACKED')],
+    ]);
+    expect(text.stdout.split('\n')[0]).toBe(`Trace for ${WI}: 5 rows, ${report.gapCount} gaps, 0 unresolved references`);
+    expect(report.gapCount).toBe(4);
+    for (const entry of report.rows.flatMap((row) => row.gaps)) {
+      expect(entry.message.length, entry.code).toBeGreaterThan(0);
+      expect(entry.remediation.length, entry.code).toBeGreaterThan(0);
+      expect(text.stdout).toContain(` ${entry.message} Remediation: ${entry.remediation}`);
+    }
+  }, TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0155-10000000_TC-RESPONSE-SCHEMA-V2
+  it('WI-0155-10000000_TC-RESPONSE-SCHEMA-V2 emits JSON that conforms to the closed cli-work-item-trace/v2 schema', async () => {
+    const v2Id = 'https://schemas.handschuh.dev/sdlc/cli-work-item-trace/v2';
+    const v2Path = 'sdlc-cli-work-item-trace/v2/sdlc-cli-work-item-trace.schema.json';
+    const reports: Report[] = [];
+    for (const root of [await repository(newGapFiles()), await buildCleanMatrix()]) {
+      const { report } = await traceJson(root);
+      expect(report.schema).toBe(v2Id);
+      expect(await validateAgainstSchema(v2Path, report)).toEqual([]);
+      reports.push(report);
+    }
+    const [gapped] = reports as [Report, Report];
+    expect(jsonGaps(gapped).map(([code]) => code)).toEqual(NEW_GAP_CODES);
+    const mutated = structuredClone(gapped) as any;
+    mutated.rows.find((row: Row) => row.gaps.length > 0).gaps[0].code = 'NOT_A_GAP';
+    expect((await validateAgainstSchema(v2Path, mutated)).length).toBeGreaterThan(0);
+
+    const v1 = await readSchema(TRACE_RESPONSE_SCHEMA_V1);
+    const v2 = await readSchema(v2Path);
+    expect(v2.$id).toBe(v2Id);
+    expect(v2.properties.schema.const).toBe(v2Id);
+    expect(new Set(v2.$defs.GapCode.enum)).toEqual(new Set([...v1.$defs.GapCode.enum, ...NEW_GAP_CODES]));
+    expect(v2.$defs.GapCode.enum).toHaveLength(v1.$defs.GapCode.enum.length + NEW_GAP_CODES.length);
+    expect(schemaShape(v2)).toEqual(schemaShape(v1));
+  }, TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0155-10000000_TC-PINNED-LIST-NO-GAP
+  it('WI-0155-10000000_TC-PINNED-LIST-NO-GAP reports no gap for a test that keeps the marker and title of another work item or has no marker', async () => {
+    const other = 'WI-0002';
+    const otherStrategy = `${other}-10000000`;
+    const otherImplementation = `${other}-20000000`;
+    const otherCase = `${otherStrategy}_TC-PINNED`;
+    const otherCriterion = ac(1, 1, other);
+    const shared = 'tests/shared.test.ts';
+    const ids = ['FIRST', 'SECOND'].map(tc);
+    const root = await repository({
+      ...locationFiles(ids, ids.map((id) => ({ ...entryFor(id), path: shared })), {}),
+      [workItemPath(other)]: json(workItemRecord(other, { 1: [1] })),
+      [strategyPath(otherStrategy)]: YAML.stringify(strategyTask({
+        inputs: [{ id: 'INPUT-AC-1', kind: 'acceptanceCriterion', ref: acRef(otherCriterion, other) }],
+        requirements: [{ id: 'REQ-AC-1', kind: 'acceptanceCriterion', inputRefs: ['INPUT-AC-1'] }],
+        testCases: [{ id: otherCase }],
+        coverage: [{ id: 'COV-001', requirementRefs: ['REQ-AC-1'], testCaseRefs: [otherCase] }],
+      }, otherStrategy)),
+      [implementationPath(otherImplementation)]: YAML.stringify(implementationTask(otherImplementation,
+        [{ ref: `${otherStrategy}#test-case/${otherCase}`, path: shared, selector: `${otherCase} keeps the pinned command list`, traceMarker: `SDLC-TEST-CASE: ${otherCase}` }],
+        [{ id: '001', refs: [`${otherStrategy}#test-case/${otherCase}`], status: 'passed' }])),
+      [shared]: [
+        testFile([tc('FIRST')]),
+        markerLine(otherCase),
+        `it('${otherCase} keeps the pinned command list', () => {});`,
+        "it('re-pinned expected bytes', () => {});",
+        testFile([tc('SECOND')]),
+      ].join('\n'),
+    });
+    const { run: first, report: firstReport } = await traceJson(root);
+    expect([first.code, firstReport.valid, firstReport.gapCount]).toEqual([0, true, 0]);
+    const second = await run(['work-item', 'trace', '--work-item', other, '--repository-root', root, '--json']);
+    const secondReport = JSON.parse(second.stdout) as Report;
+    expect([second.code, secondReport.valid, secondReport.gapCount, secondReport.rowCount]).toEqual([0, true, 0, 1]);
+  }, TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0155-10000000_TC-READ-ONLY
+  it('WI-0155-10000000_TC-READ-ONLY leaves the repository unchanged and runs no recorded test', async () => {
+    const outside = await realpath(await mkdtemp(join(tmpdir(), 'sdlc-trace-sentinel-')));
+    temporaryDirectories.push(outside);
+    const sentinel = join(outside, 'sentinel.txt');
+    const prelude = `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(sentinel)}, 'loaded');\n`;
+    const root = await repository(newGapFiles(prelude));
+    await writeFile(join(root, 'tests/fixture.test.ts'), `${await readFile(join(root, 'tests/fixture.test.ts'), 'utf8')}\n// unstaged edit\n`);
+    await writeFile(join(root, 'untracked.txt'), 'untracked\n');
+    const before = await snapshot(root);
+    const text = await trace(root);
+    expect(await snapshot(root)).toEqual(before);
+    const jsonRun = await trace(root, '--json');
+    expect(await snapshot(root)).toEqual(before);
+    expect([text.code, jsonRun.code]).toEqual([1, 1]);
+    expect(NEW_GAP_CODES.every((code) => jsonGaps(JSON.parse(jsonRun.stdout) as Report).some(([found]) => found === code))).toBe(true);
+    await expect(lstat(sentinel)).rejects.toMatchObject({ code: 'ENOENT' });
   }, TIMEOUT);
 });
