@@ -1,0 +1,214 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0277",
+  "status": "planned",
+  "title": "PERF: INTEGRATOR: split tests and fixtures by work item to avoid rebase conflicts, and have strategy review encourage it",
+  "type": "maintenance",
+  "priority": "urgent",
+  "authoredBy": "sdlc-claude-entry WI-0262",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "moderate",
+    "testing": "moderate"
+  },
+  "objective": "Give the tests of a work item a place that no other work item edits, so two work items that change no line of each other's tests rebase onto each other without a conflict in a test file: dispatch tests go in `tests/claude-entry-dispatch/<work-item id>.test.ts` with helpers in tests/support/claude-entry-dispatch.ts (the layout of WI-0203), the rows, captured literals and parser entry of a CLI command go in a contribution file of its own that a registry under tests/support/cli-command-fixtures/ reads from the directory instead of in the three tables of tests/support/cli-command-fixture.ts, the strategy reviewer raises an advisory finding for a plan that adds tests to a hot shared test file when a new file would do, and the planner and implementer definitions and SKILL.md say that each work item adds its own test file. The four existing test files that are named stay byte for byte as they are.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0277-split-tests-by-work-item",
+      "created": false,
+      "rationale": "Isolates the new test locations, the fixture registry, the guidance that names them and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nIn the sdlc repository on 2026-12-01 most conflicting rebases were in the same few files: `tests/agent-definitions.test.ts`,\n`tests/claude-entry-dispatch.test.ts`, `tests/support/cli-command-fixture.ts`, `.claude/scripts/sdlc-dispatch-preview.mjs`\nand `.claude/scripts/sdlc-orchestrator-state.mjs`. Many conflicts were two work items each appending a block at the end\nof the same file. Each conflict costs a rebase, a re-review and a second trip through the integrator.\n\nWI-0203 gives definition and guard tests one file per work item (`tests/agent-definitions/<ID>.test.ts`) and tells\nplanners to do so. It leaves `tests/claude-entry-dispatch.test.ts` and `tests/support/cli-command-fixture.ts` as\nthey are.\n\n## Required behavior\n\n- Tests are split by work item: each work item adds its own test file, and an existing shared test file changes\n  only when the work item changes behaviour that file already pins.\n- Extend the WI-0203 layout to `tests/claude-entry-dispatch.test.ts`, and replace the single shared fixture list in\n  `tests/support/cli-command-fixture.ts` with a registry in which each command or work item contributes its own\n  fixture file, so adding a command row no longer edits a shared file.\n- The strategy reviewer gets a checklist item: a plan that adds tests to a hot shared file, when a new file would\n  do, gets an advisory finding. The planner and implementer definitions and SKILL.md say the same.\n- Existing tests, markers and titles stay as they are; moving them is not part of this request.\n\n## Scope limits\n\n- Do not change what any test asserts. Moves must keep each marker above its test and keep `work-item trace` free of gaps.\n- Splitting the two large scripts is a separate matter (WI-0119 moves the dispatch classification into a CLI command).\n- Build on WI-0203 rather than duplicate it; plan after it lands.\n",
+    "sha256": "c49c2d2d851ec130de8d3484a9fa420ac52100b26eb7a32afaa13774cde4a85f"
+  },
+  "dependsOn": [
+    "WI-0203"
+  ],
+  "scope": [
+    {
+      "name": "dispatch-test-location",
+      "description": "Tests that a work item adds about the dispatch preview, the state script or the dispatch classification go in `tests/claude-entry-dispatch/<work-item id>.test.ts`; a new module tests/support/claude-entry-dispatch.ts exports copies of the helpers of tests/claude-entry-dispatch.test.ts that such a file needs; this work item's own dispatch tests are the first file there. tests/claude-entry-dispatch.test.ts is not written.",
+      "reason": "Request: \"Extend the WI-0203 layout to `tests/claude-entry-dispatch.test.ts`\". A new file cannot import the existing test file without registering its tests again, so the shared helpers need a module of their own, as in WI-0203."
+    },
+    {
+      "name": "fixture-registry",
+      "description": "tests/support/cli-command-fixture.ts keeps the fixture repositories, the runner and the row functions, and exports the same names; its three per-command tables (MODULE_ROWS, PARSER_SNAPSHOT, CAPTURED_ROWS) are replaced by a registry that assembles them from one contribution file per command or work item under tests/support/cli-command-fixtures/, found by reading the directory. The existing entries move into such files unchanged.",
+      "reason": "Request: \"replace the single shared fixture list ... with a registry in which each command or work item contributes its own fixture file\". The registry finds files by directory because an index file would be a new shared insertion point."
+    },
+    {
+      "name": "guidance",
+      "description": "One new checklist item in .claude/agents/sdlc-strategy-reviewer.md; the rule sentences in the planner definition (the \"Follow an established pattern\" bullet and the step 5 sentence for a work item that adds or removes a CLI command), in the implementer definition (its test-case rules) and in SKILL.md (the section 3.3 paragraph on following the closest completed work item's test file, and the section 2 sentence on a new command's characterization rows). Every existing rule stays.",
+      "reason": "Request: \"The strategy reviewer gets a checklist item ... The planner and implementer definitions and SKILL.md say the same.\" These are the texts that say which test file a plan extends and where a new command's rows go."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "existing-tests-and-assertions",
+      "description": "Do not change, move, rename or re-mark any existing test, and weaken or remove no assertion: tests/claude-entry-dispatch.test.ts, tests/agent-definitions.test.ts, tests/cli-help.test.ts and tests/cli-command-behavior.test.ts are not written at all. The wording of the planner sentence that tests/agent-definitions.test.ts pins for a work item that adds or removes a CLI command is chosen so that this test keeps passing.",
+      "reason": "Request: \"Existing tests, markers and titles stay as they are; moving them is not part of this request.\" and \"Do not change what any test asserts.\"",
+      "forbiddenFileWrites": [
+        "tests/claude-entry-dispatch.test.ts",
+        "tests/agent-definitions.test.ts",
+        "tests/cli-help.test.ts",
+        "tests/cli-command-behavior.test.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "large-scripts",
+      "description": "Do not split or change .claude/scripts/sdlc-dispatch-preview.mjs or .claude/scripts/sdlc-orchestrator-state.mjs, or any source, schema, hook or agent guard.",
+      "reason": "Request scope limit: \"Splitting the two large scripts is a separate matter (WI-0119 moves the dispatch classification into a CLI command).\"",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/",
+        "scripts/",
+        ".claude/hooks/",
+        ".claude/scripts/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "wi-0203-layout",
+      "description": "Do not redo or change what WI-0203 adds: tests/support/agent-definitions.ts, tests/agent-definitions/WI-0203.test.ts and its rule sentences stay as they are; this work item imports the helper module for its own guidance tests and adds its own sentences beside the existing ones.",
+      "reason": "Request scope limit: \"Build on WI-0203 rather than duplicate it; plan after it lands.\"",
+      "forbiddenFileWrites": [
+        "tests/support/agent-definitions.ts",
+        "tests/agent-definitions/WI-0203.test.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "agent-rules",
+      "description": "No agent definition changes its rules: the only changes to a definition are the rule sentences about where tests go and the one new strategy reviewer checklist item.",
+      "reason": "Existing behavior stays unchanged apart from the guidance the request asks for.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0277_REQ_001",
+        "name": "dispatch-test-files",
+        "description": "A test that a work item adds about the dispatch preview, the state script or the dispatch classification must go in `tests/claude-entry-dispatch/<work-item id>.test.ts`, a file of that work item alone, with the helpers such files share in a module of their own, so two such work items rebase onto each other without a conflict in a test file.",
+        "reason": "Request: \"Extend the WI-0203 layout to `tests/claude-entry-dispatch.test.ts`\" and \"each work item adds its own test file\". WI-0203 gives definition and guard tests `tests/agent-definitions/<ID>.test.ts` with helpers in `tests/support/agent-definitions.ts`; the dispatch tests need the same two parts.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0277_REQ_001_AC_001",
+            "description": "A module tests/support/claude-entry-dispatch.ts exports copies of the helpers of tests/claude-entry-dispatch.test.ts that a new file needs to build a fixture repository, commit work-item records and classify the repository with the dispatch preview. A test file under tests/claude-entry-dispatch/ that uses only these helpers, and does not import tests/claude-entry-dispatch.test.ts, classifies the fixture repository the existing dispatch tests start from into the stages those tests pin for it: its written work item `plan`, its planned work item `implement`, and the planned work item that depends on a planned one `blocked`."
+          },
+          {
+            "id": "WI-0277_REQ_001_AC_002",
+            "description": "In a temporary Git repository whose first commit holds tests/claude-entry-dispatch.test.ts as it is in the checkout under test, two branches cut from that commit each add a file `tests/claude-entry-dispatch/<work-item id>.test.ts` under a different work-item id; rebasing one branch onto the other completes without a conflict. Two branches that each append a block at the end of tests/claude-entry-dispatch.test.ts instead stop the rebase on a conflict in that file."
+          }
+        ]
+      },
+      {
+        "id": "WI-0277_REQ_002",
+        "name": "fixture-registry",
+        "description": "The characterization rows, the captured output literals and the parser snapshot entries of the CLI commands, which a new command today adds to three tables of the one file tests/support/cli-command-fixture.ts, must be contributed by one file per command or work item to a registry that reads its contribution files from a directory, so adding a command row no longer edits a shared file.",
+        "reason": "Request: \"replace the single shared fixture list in `tests/support/cli-command-fixture.ts` with a registry in which each command or work item contributes its own fixture file, so adding a command row no longer edits a shared file.\" The file holds the three tables MODULE_ROWS, PARSER_SNAPSHOT and CAPTURED_ROWS; a new command adds an entry to each.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0277_REQ_002_AC_001",
+            "description": "The rows, captured literals and parser snapshot entry of each command are contributed by a file of their own under tests/support/cli-command-fixtures/, which the registry finds by reading that directory, so no file lists the contribution files. For every command module the CLI discovers, the registry reports a contribution file under that directory as the source of its rows, its captured literals and its parser entry; none of them has tests/support/cli-command-fixture.ts as its source, no contribution file is the source for the rows of two different command modules (the rows of the root and of command groups may share a file), and the text of tests/support/cli-command-fixture.ts contains none of the captured row ids."
+          },
+          {
+            "id": "WI-0277_REQ_002_AC_002",
+            "description": "Given a directory that holds the contribution files of two commands and no other file, the registry returns the rows, the captured literals and the parser snapshot entries of both commands, and nothing else; adding such a file to the registry directory is the only change a new command needs for its rows, literals and parser entry to appear in characterizationRows(), CAPTURED_ROWS and PARSER_SNAPSHOT."
+          },
+          {
+            "id": "WI-0277_REQ_002_AC_003",
+            "description": "The assembled characterizationRows(), CAPTURED_ROWS and PARSER_SNAPSHOT hold exactly the rows, literals and entries they hold on master, under the same exported names from tests/support/cli-command-fixture.ts, so tests/cli-command-behavior.test.ts and tests/cli-help.test.ts pass without a change."
+          }
+        ]
+      },
+      {
+        "id": "WI-0277_REQ_003",
+        "name": "existing-tests-kept",
+        "description": "The existing tests of tests/claude-entry-dispatch.test.ts, tests/agent-definitions.test.ts, tests/cli-help.test.ts and tests/cli-command-behavior.test.ts must keep their ids, markers, titles and assertions, and `sdlc work-item trace` must report for the work items whose markers are in them what it reports without this change.",
+        "reason": "Request: \"Existing tests, markers and titles stay as they are; moving them is not part of this request.\" and scope limit \"Do not change what any test asserts. Moves must keep each marker above its test and keep `work-item trace` free of gaps.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0277_REQ_003_AC_001",
+            "description": "`git diff master...HEAD` for tests/claude-entry-dispatch.test.ts, tests/agent-definitions.test.ts, tests/cli-help.test.ts and tests/cli-command-behavior.test.ts prints nothing."
+          },
+          {
+            "id": "WI-0277_REQ_003_AC_002",
+            "description": "For each work item with an `SDLC-TEST-CASE` marker in those four files, `sdlc work-item trace --work-item <id> --json`, run with one CLI build in the context worktree and in a checkout of master, has the same exit status, the same gaps and the same marker count per test case."
+          }
+        ]
+      },
+      {
+        "id": "WI-0277_REQ_004",
+        "name": "strategy-reviewer-checklist",
+        "description": "The strategy reviewer definition must gain a checklist item that makes a plan which adds tests to a hot shared test file, when a new file would do, draw an advisory finding.",
+        "reason": "Request: \"The strategy reviewer gets a checklist item: a plan that adds tests to a hot shared file, when a new file would do, gets an advisory finding.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0277_REQ_004_AC_001",
+            "description": "The numbered checklist of .claude/agents/sdlc-strategy-reviewer.md has one more item, numbered after the last existing item and inside the numbered list, that tells the reviewer to raise an advisory finding, never a required one, for a plan that adds tests or fixture rows to a shared test file when a test file or fixture file of the work item's own would do, and that names tests/agent-definitions.test.ts, tests/claude-entry-dispatch.test.ts and tests/support/cli-command-fixture.ts as such shared files. The existing checklist items are unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0277_REQ_005",
+        "name": "planning-and-implementing-guidance",
+        "description": "The planner definition, the implementer definition and SKILL.md must say that each work item adds its own test file, that an existing shared test file changes only when the work item changes behavior that file already pins, and where the dispatch tests and a command's fixture rows go.",
+        "reason": "Request: \"Tests are split by work item: each work item adds its own test file, and an existing shared test file changes only when the work item changes behaviour that file already pins.\" and \"The planner and implementer definitions and SKILL.md say the same.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0277_REQ_005_AC_001",
+            "description": "The planner definition states the rule where it tells a plan which test file to extend and where it lists the files a work item that adds or removes a CLI command owns: a work item's tests go in a test file of its own, `tests/claude-entry-dispatch/<work-item id>.test.ts` for dispatch tests, an existing shared test file changes only when the work item changes behavior that file pins, and a command's rows, captured literals and parser entry go in a contribution file of its own under tests/support/cli-command-fixtures/ and not into tests/support/cli-command-fixture.ts, which a command still edits only for a new fixture-repository kind its rows need."
+          },
+          {
+            "id": "WI-0277_REQ_005_AC_002",
+            "description": "The implementer definition (in its test-case rules) and SKILL.md (the paragraph of section 3.3 on following the closest completed work item's test file, and the sentence of section 2 that says where a new command's characterization rows go) state the same rule, and none of the sentences that say where a new command's rows or a new dispatch test go (in the planner and implementer definitions and SKILL.md) still sends them to tests/support/cli-command-fixture.ts or tests/claude-entry-dispatch.test.ts."
+          }
+        ]
+      },
+      {
+        "id": "WI-0277_REQ_006",
+        "name": "otherwise-unchanged",
+        "description": "No assertion is weakened or removed, no agent definition changes its rules, and the quality gates pass.",
+        "reason": "Request scope limit: \"Do not change what any test asserts.\" This is the one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0277_REQ_006_AC_001",
+            "description": "`git diff --name-only master...HEAD` lists only the paths of this work item's implementation task and paths under .docs/work-items/WI-0277/; `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0277 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0277/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only the test layout, test support modules and planning guidance in three agent definitions and SKILL.md change; no command, schema, hook, or output contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
