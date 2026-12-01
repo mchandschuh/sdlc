@@ -239,16 +239,16 @@ task:
       - FIX-GUARD-REPO
       limitations: []
     - id: WI-0198-10000000_TC-SUBSTITUTION-IN-EXPANSION-SPLITS
-      title: A command substitution inside an unquoted ${...} stays visible to the guard rules
+      title: A command inside an unquoted ${...} (substitution, command block, process substitution) stays visible to the guard rules
       type: unit
       requirementLevel: required
-      purpose: 'Added during implementation: Negative case for WI-0198_REQ_003_AC_001 (and a boundary of WI-0198_REQ_001_AC_001): an unquoted `${...}` that holds a command substitution (`$(` or a backquote) is split as before, so the commands inside it stay separate simple commands and every guard rule that reads them decides as it did before the change. Review round 1 found that keeping such an expansion in one word hid a merge-as-is call and a push with a nested substitution that the guard blocked before.'
+      purpose: 'Added during implementation: Negative case for WI-0198_REQ_003_AC_001 (and a boundary of WI-0198_REQ_001_AC_001): an unquoted `${...}` that holds a character that ends a simple command (`;`, `|`, `&`, a parenthesis, a backquote or a newline: a command substitution, a `${ command; }` block, a process substitution) is split as before, so the commands inside it stay separate simple commands and every guard rule that reads them decides as it did before the change. Review round 1 found that keeping such an expansion in one word hid a merge-as-is call and a push with a nested substitution that the guard blocked before; the implementer''s check of the fix found that a `${ command; }` block and a process substitution were hidden the same way.'
       procedure:
         executionMode: executable
         target: The guard module's exported `simpleCommands` and ROLES, and the guard's `decide` through runGuard, hook working directory in the main checkout of FIX-GUARD-REPO
         steps:
-        - Split `echo ${x:-$(git push origin master)}`, its backquote form and `echo ${x:-${y:-$(git push origin master)}}`, and `git -C ${HOME}/x push origin master`.
-        - For every role in ROLES, decide `echo $(git push origin master $(date))`, the same call inside `${x:-...}` and a backquote push inside `${x:-...}`, and a merge-as-is call of the state script inside `${x:-$(...)}` and inside `${x:-` + backquotes + `}`.
+        - Split `echo ${x:-$(git push origin master)}`, its backquote form, `echo ${x:-${y:-$(git push origin master)}}`, `echo ${ git push origin master; }`, `echo ${x:-<(git push origin master)}`, and `git -C ${HOME}/x push origin master`.
+        - For every role in ROLES, decide `echo $(git push origin master $(date))`, the same call inside `${x:-...}`, a backquote push inside `${x:-...}`, the block and process-substitution pushes, and a merge-as-is call of the state script inside `${x:-$(...)}` and inside `${x:-` + backquotes + `}`.
       expectedOutcome: The inner command is its own simple command; every role is blocked on the pushes with the reason of the plain substitution form, and every role except the dispatcher on the merge-as-is calls.
       passCriteria: 'Each split of a substitution form contains `["git","push","origin","master"]` as one simple command; the last split still equals exactly `[["git","-C","${HOME}/x","push","origin","master"]]`; for each role the two push decisions in an expansion have status 2 and the reason of `echo $(git push origin master $(date))`, and the two merge-as-is decisions have status 2 (0 for the dispatcher). The test fails on the first version of the change, which kept the whole expansion in one word.'
       evidenceTier: unit
