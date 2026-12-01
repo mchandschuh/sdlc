@@ -2226,3 +2226,80 @@ describe('scope requests that name forbidden paths (WI-0212)', () => {
     expect(step, 'no forbiddenFileWrites covers an owned path').toMatch(/\bNo non-goal's forbiddenFileWrites covers a path in ownedPaths\b/u);
   });
 });
+
+/** The `### Amendment requests` subsection of SKILL.md section 6, with its whitespace collapsed by flat(); '' when missing. */
+async function skillAmendments(): Promise<string> {
+  const section = await skillSection6();
+  const start = section.indexOf('\n### Amendment requests');
+  return start < 0 ? '' : flat(section.slice(start));
+}
+
+/** The usage comment of `amend-request` and `amend-resolve` in the state script, without its `//` prefixes, on one line. */
+async function amendmentUsage(): Promise<string> {
+  const script = await readFile(join(repositoryRoot, '.claude', 'scripts', 'sdlc-orchestrator-state.mjs'), 'utf8');
+  const start = script.indexOf('//   amend-request ');
+  const end = script.indexOf('//   merge-as-is ', start + 1);
+  if (start < 0 || end < 0) return '';
+  return flat(script.slice(start, end).replace(/^\/\/ ?/gmu, ''));
+}
+
+describe('amendment requests in the definitions, SKILL.md and the usage comment (WI-0214)', () => {
+  // SDLC-TEST-CASE: WI-0214-10000000_TC-REVIEWER-AMENDMENT
+  it('WI-0214-10000000_TC-REVIEWER-AMENDMENT has the reviewer review amendment requests in stage amendment-review and apply exactly the requested wording or ask the user', async () => {
+    const reviewer = (await loadAgents()).find((agent) => agent.file === 'sdlc-reviewer.md');
+    expect(String(reviewer?.frontmatter.description), 'front-matter description').toMatch(/\bamendment-review\b/u);
+    const section = flat(definitionSection(reviewer?.body ?? '', 'Amendment review (stage `amendment-review`)'));
+    expect(section, 'amendment-review section').not.toBe('');
+    expect(section, 'it is needed').toMatch(/\bIt is needed: the reason names what the work cannot meet\b/u);
+    expect(section, 'nothing taken from the request is removed').toMatch(/\bIt never removes a requirement or acceptance criterion taken from the request: the amended criterion still asks everything the request sentence it traces to asks\b/u);
+    expect(section, 'no added work').toMatch(/\bIt adds no work the request does not ask for\b/u);
+    expect(section, 'every criterion stays proven').toMatch(/\bEvery acceptance criterion stays proven by a required test case\b/u);
+    expect(section, 'exactly the requested wording').toMatch(/\bReplace exactly the named criteria's descriptions and the named test cases' properties with the requested wording, and change nothing else\b/u);
+    expect(section, 'validation').toContain('`STATE validate --work-item <ID>`');
+    expect(section, 'the commit').toMatch(/\bCommit only work-item\.json and the changed test-strategy record on the context branch\b/u);
+    expect(section, 'Why, What and Decisions').toMatch(/`Why` \(the reason, quoted\), `What` \(each target, its old wording and its new wording\) and `Decisions` \(how each check was met\)/u);
+    expect(section, 'the review record is left alone').toMatch(/\bNever touch the review task record\b/u);
+    expect(section, 'approval').toMatch(/`STATE amend-resolve --work-item <ID> --decision approved --by sdlc-reviewer\b/u);
+    expect(section, 'rejection changes nothing').toMatch(/\bChange no file, and run `STATE amend-resolve --work-item <ID> --decision rejected --by sdlc-reviewer --reason "<the question for the user>"`/u);
+  });
+
+  // SDLC-TEST-CASE: WI-0214-10000000_TC-IMPLEMENTER-AMENDMENT
+  it('WI-0214-10000000_TC-IMPLEMENTER-AMENDMENT says in the implementer definition when to request an amendment instead of a scope request or a needs-user flag, and how', async () => {
+    const body = await agentBody('sdlc-implementer.md');
+    const amendments = flat(definitionSection(body, 'Amendments'));
+    expect(amendments, 'Amendments section').not.toBe('');
+    expect(amendments, 'when').toMatch(/\bRequest an amendment when an acceptance criterion or a test case of your own work item states something the work cannot meet\b/u);
+    expect(amendments, 'a file list that predates a later merge').toContain('a file list in a criterion that predates a later merge');
+    expect(amendments, 'an execution mode no marked test can honor').toContain('an execution mode that no marked test can honor');
+    expect(amendments, 'a criterion that excludes a scope-request change').toContain('a criterion that excludes a change an approved scope request needs');
+    expect(amendments, 'a scope request is for paths').toMatch(/\bA scope request is for paths outside ownedPaths, when only paths are missing\b/u);
+    expect(amendments, 'a flag is for a requirement or a user decision').toMatch(/\bA needs-user flag [^.]*is for a requirement that cannot be met, or a decision only the user can make\b/u);
+    expect(amendments, 'the limits').toMatch(/\bAn amendment never removes a requirement or acceptance criterion taken from the request and never adds work the request does not ask for\b/u);
+    expect(amendments, 'the command').toContain('`STATE amend-request --work-item <ID> --target <id> --text <wording>');
+    for (const code of ['0', '2', '3']) expect(amendments, `exit ${code}`).toMatch(new RegExp(`- Exit ${code}: `, 'u'));
+    const rule = flat(definitionSection(body, 'Test cases and trace markers')).match(/Never delete, rename, or weaken an existing test case\..*?(?= A test case that needs two tests)/u)?.[0] ?? '';
+    expect(rule, 'the test-case rule').not.toBe('');
+    expect(rule, 'the rule names the amendment request').toContain('only by an amendment request');
+    expect(flat(definitionSection(body, 'When you cannot finish')), 'the flag list names the amendment request').toContain('an amendment request was refused');
+  });
+
+  // SDLC-TEST-CASE: WI-0214-10000000_TC-SKILL-AMENDMENT
+  it('WI-0214-10000000_TC-SKILL-AMENDMENT describes amendment requests in SKILL.md section 6 and in the usage comment of the state script', async () => {
+    const skill = await skillAmendments();
+    expect(skill, 'SKILL.md amendments subsection').not.toBe('');
+    expect(skill, 'the choice').toMatch(/\bAn amendment is for wording of an acceptance criterion or a test case that cannot be met\. A scope request is for paths outside the task's ownedPaths, when only paths are missing\. A needs-user flag [^.]*is for a requirement that cannot be met, or a decision only the user can make\b/u);
+    expect(skill, 'the command').toContain('STATE amend-request --work-item WI-0135');
+    expect(skill, 'exit 3 and exit 2').toMatch(/refused with exit 3 if any target names no acceptance criterion or test case of the work item.*A request while one is open is refused \(exit 2\)/u);
+    expect(skill, 'the stage and the agent').toMatch(/puts the work item in stage `amendment-review`, and the dispatcher starts `sdlc-reviewer`/u);
+    expect(skill, 'approved').toMatch(/`STATE amend-resolve --decision approved`; the work item returns to an implementer \(stage `resume`\)/u);
+    expect(skill, 'rejected').toMatch(/`amend-resolve --decision rejected --reason <question>`, which sends the work item to the user \(stage `needs-user`\) with the question/u);
+    expect(skill, 'the limits').toMatch(/\bAn amendment never removes a requirement or acceptance criterion taken from the request, and never adds work the request does not ask for\b/u);
+
+    const usage = await amendmentUsage();
+    expect(usage, 'usage comment').not.toBe('');
+    expect(usage, 'amend-request').toMatch(/\bamend-request --work-item <ID> --target <id> --text <wording>/u);
+    expect(usage, 'amend-resolve').toMatch(/\bamend-resolve --work-item <ID> --decision <approved\|rejected> --by <agent>/u);
+    expect(usage, 'the stage').toContain('amendment-review');
+    expect(usage, 'the limits').toMatch(/\bnever removes a requirement or acceptance criterion taken from the request and never adds work the request does not ask for\b/u);
+  });
+});
