@@ -89,7 +89,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: active
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -198,4 +198,230 @@ task:
       - "Run the existing tests of tests/claude-entry-dispatch.test.ts after `yarn build`. Change only expected values this work item changes (re-pins under the WI-0121 rule, such as the `schema` value of an expected report) and, only if the adapter cannot keep it working, the helper that obtains the classification; list each re-pinned line in the result. Add the new command module to the pinned lists of tests/command-discovery.test.ts and tests/collection-list-removal.test.ts; those entries get no marker."
       - "Mark each new executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it, for its WI-0119-10000000_TC-* id, with the id in the test title. Re-pinned tests and pinned-list entries get no marker."
       - Run the gates, the single-file schema-validate with HOME set to an empty directory, `sdlc hook precommit testCase`, and the diff-scope and inspection checks, and record verification.tests entries for TC-DISPATCH-TESTS-THROUGH-COMMAND and TC-SCOPE-AND-GATES. Record in the result why the interim module and tests/claude-entry-dispatch.test.ts stay.
-  result: null
+  result:
+    status: partially-implemented
+    implementation:
+      summary: Adds the read-only command `sdlc work-item dispatch agents [--json]` with the closed cli-work-item-dispatch-agents/v1 response. Its
+        core module src/core/work-item-dispatch-agents.ts is a synchronous port of the classification of .claude/scripts/sdlc-dispatch-preview.mjs
+        as it was on master when implementation started (with the rules of WI-0073, WI-0097, WI-0099, WI-0110 and WI-0111), applying the review-round
+        and strategy-round limits of the repository's effective configuration and writing nothing. sdlc-claude-entry runs it through `SDLC`. The interim
+        script is reduced to an adapter whose classifyRepository and reviewLimitState return the code of the command from the same checkout's dist/,
+        keeping the one write the old classification made (the configuration reload) before it delegates, and planningOverlap and scopeRequestCheck
+        unchanged. The eight marked tests pass. The golden help files and characterization rows of the new command are outside ownedPaths and wait
+        for an approved scope request.
+      changes:
+      - id: WI-0119-20000000_CHANGE-001
+        type: production-code
+        objectiveRefs:
+        - WI-0119-20000000_OBJ-001
+        - WI-0119-20000000_OBJ-004
+        paths:
+        - src/core/work-item-dispatch-agents.ts
+        summary: 'New core module. `classifyRepositoryAgents(root, { primary, config })` is the script''s classify() ported 1:1 (the same CommittedObjects
+          batching with execFileSync, the same git commands, the same stages, rounds, reasons, records, prompts, models, hold rules, ranking fields,
+          caps, urgent caps, claims, locks, steward and stability-improver entries, counts and report keys) and returns the same report except for
+          `schema` (the cli-work-item-dispatch-agents/v1 URL). The orchestrator state, the stored configuration, the steward state, the steward lock,
+          the stability coverage and the request drafts are read through sdlc-orchestrator-lib.mjs of the checkout the module belongs to (createRequire
+          at call time, so the lock, the steward state and the configuration file are those of the sdlc checkout the CLI runs from, as the script
+          read its own). The configuration is computed read-only by `currentConfiguration`: what `reloadConfig` of the library computes (session,
+          sdlc file, repository file, overrides, and the `config-invalid` result), without its store and its `config-changed` event. `reviewLimitState`
+          (merge-as-is) is ported too, and `formatAgentsReport` prints one `start` line per start entry and one `needs-user` line per item and attention
+          entry that needs the user.'
+      - id: WI-0119-20000000_CHANGE-002
+        type: production-code
+        objectiveRefs:
+        - WI-0119-20000000_OBJ-001
+        paths:
+        - src/cli/commands/work-item/dispatch-agents.command.ts
+        summary: New command module `work-item dispatch agents` with `--json` as its only option, discovered as new-edit.command.ts is, and help metadata
+          with both exit statuses. It resolves the repository with resolveCommandContext (which throws outside a repository, so the runner prints
+          the error on stderr, nothing on stdout, and exits 1), prints the report or the lines, and returns 0 whenever the classification ran.
+      - id: WI-0119-20000000_CHANGE-003
+        type: schema
+        objectiveRefs:
+        - WI-0119-20000000_OBJ-001
+        paths:
+        - schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json
+        summary: 'New closed response schema, id https://schemas.handschuh.dev/sdlc/cli-work-item-dispatch-agents/v1: closed at the top level and
+          on items, start entries, attention entries, claims, locks, capacity, steward, requests and counts; every stage the classification computes
+          is an enum (items, and start entries with steward and stability-improver); start entries require workItemId, stage, agent and prompt; every
+          field has a description and an example, and schema-validate passes. Every report that the existing tests/claude-entry-dispatch.test.ts produced
+          (242 distinct reports, collected by a scratch-only probe in the adapter, removed before the commit) validates, and they hold the rare properties
+          reReview, sharedFiles, userDecision, scopeRequest, declined, tier, the five attention kinds and the steward and stability-improver start
+          entries.'
+      - id: WI-0119-20000000_CHANGE-004
+        type: production-code
+        objectiveRefs:
+        - WI-0119-20000000_OBJ-002
+        paths:
+        - .claude/scripts/sdlc-dispatch-preview.mjs
+        summary: 'The script is an adapter. classifyRepository(root, options) is synchronous with its options (config, primary): unless the caller
+          passes a configuration it calls reloadConfig (the one write the old classification made: store a changed configuration and log `config-changed`),
+          then returns classifyRepositoryAgents of ../../dist/core/work-item-dispatch-agents.js, loaded with createRequire on first use (a missing
+          build is reported with the `yarn build` remedy). reviewLimitState delegates the same way. Every classification function (stages, rounds,
+          prompts, caps, start order, holds, dependencies, ranking, planning, configuration reload bookkeeping) is removed; CommittedObjects, tasksAt,
+          planningOverlap, scopeRequestCheck, fallbackPrimaryBranch and the command-line tail stay as they were. The header says what the module now
+          is and why it and tests/claude-entry-dispatch.test.ts stay, and the stale sentence about `sdlc work-item dispatch --json` is gone. The module
+          no longer exports DISPATCH_PREVIEW_SCHEMA, ACTIONABLE_STAGES, STRATEGY_REVIEWS and planningBranch, which nothing imported.'
+      - id: WI-0119-20000000_CHANGE-005
+        type: documentation
+        objectiveRefs:
+        - WI-0119-20000000_OBJ-003
+        paths:
+        - .claude/agents/sdlc-claude-entry.md
+        summary: Defines `SDLC` as node "$(cd "$HOME/.claude/agents" && pwd -P)/../../bin/cli.js" beside `SCRIPTS`, and makes `## The classification`
+          begin "Run `SDLC work-item dispatch agents --json`. It is the only classification you use." with the unchanged description of start, capacity,
+          items, attention, counts and requests. The definition names the interim script nowhere. The command is written only as `SDLC work-item dispatch
+          agents`, so the unchanged `not.toContain('sdlc work-item dispatch')` tests still hold.
+      - id: WI-0119-20000000_CHANGE-006
+        type: documentation
+        objectiveRefs:
+        - WI-0119-20000000_OBJ-001
+        paths:
+        - src/core/work-item-dispatch.ts
+        summary: Doc comment of classifyWorkItems names src/core/work-item-dispatch-agents.ts instead of the script. What `sdlc work-item dispatch`
+          reports does not change.
+      - id: WI-0119-20000000_CHANGE-007
+        type: test-code
+        objectiveRefs:
+        - WI-0119-20000000_OBJ-001
+        - WI-0119-20000000_OBJ-002
+        - WI-0119-20000000_OBJ-003
+        - WI-0119-20000000_OBJ-004
+        paths:
+        - tests/work-item-dispatch.test.ts
+        - tests/claude-entry-dispatch.test.ts
+        - tests/agent-definitions.test.ts
+        - tests/command-discovery.test.ts
+        - tests/collection-list-removal.test.ts
+        summary: 'Eight marked tests (below), a describe block each in tests/work-item-dispatch.test.ts (six, with helpers that store a configuration
+          in each fixture''s Git common directory), tests/claude-entry-dispatch.test.ts (one) and tests/agent-definitions.test.ts (one). Re-pins,
+          which carry no marker and keep their titles: (1) tests/claude-entry-dispatch.test.ts, the expected `schema` value of the WI0091_EXPECTED
+          literal, from sdlc-claude-entry/dispatch-preview/v2 to the cli-work-item-dispatch-agents/v1 URL (one line); (2) tests/agent-definitions.test.ts,
+          WI-0070-10000000_TC-DISPATCHER-STAYS-ON-SCRIPT, the expected instruction regular expression of the classification section (one line); (3)
+          the pinned command-file lists of tests/command-discovery.test.ts and tests/collection-list-removal.test.ts (one entry each, no marker).
+          Helper change the adapter requires: disposableSdlc() of tests/claude-entry-dispatch.test.ts copies this checkout''s package.json and dist/
+          into the disposable checkout (untracked), because the copied adapter loads the build of its own checkout; eight WI-0147, WI-0170 and WI-0233
+          tests failed without it with `The dispatch classification is not built`. The imports of vi and main were added for the adapter test.'
+      testImplementations:
+      - testCaseRef: WI-0119-10000000#test-case/WI-0119-10000000_TC-AGENTS-REPORT
+        path: tests/work-item-dispatch.test.ts
+        selector: WI-0119-10000000_TC-AGENTS-REPORT carries the start list, the orchestrator-state stages, the attention entries and the counts
+        traceMarker: 'SDLC-TEST-CASE: WI-0119-10000000_TC-AGENTS-REPORT'
+      - testCaseRef: WI-0119-10000000#test-case/WI-0119-10000000_TC-AGENTS-SCHEMA-CLOSED
+        path: tests/work-item-dispatch.test.ts
+        selector: WI-0119-10000000_TC-AGENTS-SCHEMA-CLOSED rejects a response with an unknown property, a stage outside the enum, a start entry without
+          a prompt or no start list
+        traceMarker: 'SDLC-TEST-CASE: WI-0119-10000000_TC-AGENTS-SCHEMA-CLOSED'
+      - testCaseRef: WI-0119-10000000#test-case/WI-0119-10000000_TC-AGENTS-OUTSIDE-REPOSITORY
+        path: tests/work-item-dispatch.test.ts
+        selector: WI-0119-10000000_TC-AGENTS-OUTSIDE-REPOSITORY exits 1 with an error on stderr and nothing on stdout outside a Git repository
+        traceMarker: 'SDLC-TEST-CASE: WI-0119-10000000_TC-AGENTS-OUTSIDE-REPOSITORY'
+      - testCaseRef: WI-0119-10000000#test-case/WI-0119-10000000_TC-CONFIGURED-ROUND-LIMITS
+        path: tests/work-item-dispatch.test.ts
+        selector: WI-0119-10000000_TC-CONFIGURED-ROUND-LIMITS applies the configured review and strategy round limits, and the dispatch command keeps
+          its fixed limit
+        traceMarker: 'SDLC-TEST-CASE: WI-0119-10000000_TC-CONFIGURED-ROUND-LIMITS'
+      - testCaseRef: WI-0119-10000000#test-case/WI-0119-10000000_TC-AGENTS-READ-ONLY
+        path: tests/work-item-dispatch.test.ts
+        selector: WI-0119-10000000_TC-AGENTS-READ-ONLY changes no file, ref, index entry or state record, also when the session configuration file
+          changed
+        traceMarker: 'SDLC-TEST-CASE: WI-0119-10000000_TC-AGENTS-READ-ONLY'
+      - testCaseRef: WI-0119-10000000#test-case/WI-0119-10000000_TC-REWORK-RECORD-NEXT-ROUND
+        path: tests/work-item-dispatch.test.ts
+        selector: WI-0119-10000000_TC-REWORK-RECORD-NEXT-ROUND yields review with the next round for a rework record committed implemented after a
+          review that requested changes
+        traceMarker: 'SDLC-TEST-CASE: WI-0119-10000000_TC-REWORK-RECORD-NEXT-ROUND'
+      - testCaseRef: WI-0119-10000000#test-case/WI-0119-10000000_TC-ADAPTER-EQUALS-COMMAND
+        path: tests/claude-entry-dispatch.test.ts
+        selector: WI-0119-10000000_TC-ADAPTER-EQUALS-COMMAND returns the report of the dispatch agents command, also for a given configuration
+        traceMarker: 'SDLC-TEST-CASE: WI-0119-10000000_TC-ADAPTER-EQUALS-COMMAND'
+      - testCaseRef: WI-0119-10000000#test-case/WI-0119-10000000_TC-ENTRY-RUNS-COMMAND
+        path: tests/agent-definitions.test.ts
+        selector: WI-0119-10000000_TC-ENTRY-RUNS-COMMAND has the dispatcher run sdlc work-item dispatch agents as its only classification, and the
+          guard allows it
+        traceMarker: 'SDLC-TEST-CASE: WI-0119-10000000_TC-ENTRY-RUNS-COMMAND'
+    verification:
+      status: partial
+      objectiveRefs:
+      - WI-0119-20000000_OBJ-001
+      - WI-0119-20000000_OBJ-002
+      - WI-0119-20000000_OBJ-003
+      - WI-0119-20000000_OBJ-004
+      tests:
+      - id: WI-0119-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0119-10000000#test-case/WI-0119-10000000_TC-AGENTS-REPORT
+        - WI-0119-10000000#test-case/WI-0119-10000000_TC-AGENTS-SCHEMA-CLOSED
+        - WI-0119-10000000#test-case/WI-0119-10000000_TC-AGENTS-OUTSIDE-REPOSITORY
+        - WI-0119-10000000#test-case/WI-0119-10000000_TC-CONFIGURED-ROUND-LIMITS
+        - WI-0119-10000000#test-case/WI-0119-10000000_TC-AGENTS-READ-ONLY
+        - WI-0119-10000000#test-case/WI-0119-10000000_TC-REWORK-RECORD-NEXT-ROUND
+        - WI-0119-10000000#test-case/WI-0119-10000000_TC-ADAPTER-EQUALS-COMMAND
+        - WI-0119-10000000#test-case/WI-0119-10000000_TC-ENTRY-RUNS-COMMAND
+        target: tests/work-item-dispatch.test.ts, tests/claude-entry-dispatch.test.ts, tests/agent-definitions.test.ts on temporary repositories after
+          yarn build
+        command: yarn vitest run tests/work-item-dispatch.test.ts tests/claude-entry-dispatch.test.ts tests/agent-definitions.test.ts tests/command-discovery.test.ts
+          tests/collection-list-removal.test.ts
+        status: passed
+        result: 'All files passed on the committed tree before the interim commit: 21 tests in tests/work-item-dispatch.test.ts (15 existing and the
+          6 new), 178 in tests/claude-entry-dispatch.test.ts (177 existing and the adapter test), 116 in tests/agent-definitions.test.ts (the 115
+          existing and the definition test), and the two pinned-list files. Fail-without-change proof: the eight tests were first run against the
+          unchanged production code (no command, no schema, the master definition) with `-t WI-0119`: seven failed (`Unknown option: agents` for the
+          five work-item-dispatch tests, `expected 1 to be +0` in the adapter test, the missing `SDLC` definition in the definition test) and TC-AGENTS-OUTSIDE-REPOSITORY
+          passed, because an unknown command also exits 1 with an error on stderr and nothing on stdout; its assertion was then strengthened to require
+          that the stderr does not say the command is unknown, and it fails on the unchanged code. TC-AGENTS-READ-ONLY was shown to detect a write
+          by replacing the read-only configuration computation with the library''s reloadConfig: it failed. Evidence: .claude/.scratch/WI-0119/implementer-red-run.json
+          (worktree scratch, not committed).'
+      - id: WI-0119-20000000_EXEC-002
+        type: inspection
+        testCaseRefs:
+        - WI-0119-10000000#test-case/WI-0119-10000000_TC-DISPATCH-TESTS-THROUGH-COMMAND
+        target: tests/claude-entry-dispatch.test.ts through the adapter after yarn build
+        command: yarn vitest run tests/claude-entry-dispatch.test.ts --reporter=json; git diff master...HEAD -- tests/claude-entry-dispatch.test.ts
+          .claude/scripts/sdlc-dispatch-preview.mjs
+        status: passed
+        result: 'All 178 tests passed after yarn build (.claude/.scratch/WI-0119/implementer-claude-entry-run-2.json). The first run, with the adapter
+          and no helper change, failed nine tests: the schema value of one expected report and eight tests that run the copied scripts of disposableSdlc()
+          (re-pins and helper change listed in CHANGE-007). The diff of that file is the re-pinned schema line, the helper change, the vi and main
+          imports and the appended adapter test; no marker, title or other line of an existing test changed. The adapter holds no stage, round, prompt,
+          cap or start-order rule: it delegates classifyRepository and reviewLimitState and keeps CommittedObjects, tasksAt, planningOverlap, scopeRequestCheck
+          and fallbackPrimaryBranch. Why the module and the test file stay: the header of the module and the limitations below.'
+      - id: WI-0119-20000000_EXEC-003
+        type: operational
+        testCaseRefs:
+        - WI-0119-10000000#test-case/WI-0119-10000000_TC-SCOPE-AND-GATES
+        target: the WI-0119 context branch
+        command: yarn typecheck; yarn build; yarn test
+        status: blocked
+        result: 'yarn typecheck and yarn build exit 0. yarn test: 1053 passed, 10 failed, 1 skipped (.claude/.scratch/WI-0119/implementer-suite-run-1.txt);
+          the ten failures are the cli-help and cli-command-behavior tests that need the golden help files tests/fixtures/cli-help/work-item-dispatch-agents.txt
+          (new), work-item-dispatch.txt and work-item.txt and the rows of the new command in tests/support/cli-command-fixture.ts, which are outside
+          ownedPaths. A scope request names those four paths. The final gate run and the diff-scope check follow the approved request.'
+    limitations:
+    - 'Not finished: the four files outside ownedPaths that the cli-help and cli-command-behavior tests need (golden help files of the new command
+      and of its two parent commands, and the characterization rows of tests/support/cli-command-fixture.ts) wait for a scope request. The final gates,
+      the schema gate run after the final edit, the hook checks, the diff-scope check and the strategy status follow it.'
+    - 'The module and tests/claude-entry-dispatch.test.ts stay, and the interim script is not deleted: the watcher, the status script and the state
+      script (non-goal orchestrator-scripts) import classifyRepository, planningOverlap, scopeRequestCheck, reviewLimitState and fallbackPrimaryBranch
+      synchronously from its path; planningOverlap and scopeRequestCheck back state-script subcommands that are not classification; and the tests
+      of the dispatcher''s rules carry the markers of WI-0073, WI-0086, WI-0091, WI-0097, WI-0099, WI-0110, WI-0111 and others, which moving them
+      would modify.'
+    - 'The adapter needs the build: classifyRepository loads dist/core/work-item-dispatch-agents.js of its own checkout, so the watcher, the status
+      script, the state script and launch.mjs fail with a message that names `yarn build` until it exists, and a checkout whose dist/ is older than
+      its source classifies with the old code. After this branch is merged, run yarn build in the main checkout. The gates run yarn build before yarn
+      test, so the suite always runs against a fresh build.'
+    - The core module reads sdlc-orchestrator-lib.mjs with createRequire (require of an ES module), which needs Node 22.12 or later without a flag;
+      package.json declares node >=22. It keeps one source of truth for the state formats the state script writes instead of a second copy in TypeScript.
+    - '`pendingRequests` reads the request drafts from the working tree of the repository''s main checkout (Git-ignored files), as the script did,
+      although the scope says the classification reads committed objects; the report''s `requests` and `counts.requires-approval` need it for parity
+      with the script, and they change no stage and no start entry.'
+    - 'The configured review and strategy round limits are applied, not reported as keys: the report keeps the keys of the script''s report (the scope
+      lists them), so there is no `reviewRounds` or `strategyRounds` property.'
+    - 'The characterization rows of the new command can only cover the human output and the unknown-option row: the `--json` report of a fixture repository
+      holds the caps of the sdlc checkout''s .claude/sdlc-orchestrator.json and the steward lock of the sdlc checkout, so it is not stable; the human
+      rows depend on those caps only through the planner and implementer caps being at least 2.'
+    - The tests run on temporary repositories and in process; they do not show that a live dispatcher session started by scripts/launch.mjs behaves
+      the same, which is not tested here. The first live run of `SDLC work-item dispatch agents --json` on this repository (read-only) printed the
+      report with the live session, claims and caps.

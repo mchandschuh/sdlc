@@ -442,9 +442,10 @@ export interface ClassifyWorkItemsOptions {
  * Classify every work item of the repository at `root` into the stage that needs an agent next.
  *
  * Work-item facts come only from committed Git objects at `refs/heads/<primary>` and at each work item's
- * context branch, never from a working tree or the index. The stage rules are those of `classifyRepository`
- * and `classifyBranch` of .claude/scripts/sdlc-dispatch-preview.mjs with empty orchestrator state, except
- * that every request-only item is `plan` (or `other` when its request is withdrawn, or, as in the script, `blocked`
+ * context branch, never from a working tree or the index. The stage rules are those of `classify` and
+ * `classifyBranch` of src/core/work-item-dispatch-agents.ts (the classification `sdlc work-item dispatch agents`
+ * reports, and the interim script's before it became an adapter) with empty orchestrator state, except
+ * that every request-only item is `plan` (or `other` when its request is withdrawn, or, as in that module, `blocked`
  * while a work item its request declares in its front-matter `dependsOn` has no work-item.json on the primary branch),
  * a complete branch is `integrate` without a re-review check, the review limit is fixed at three rounds, and an
  * in-progress item stays `in-progress`. A dependency on another repository's work item is read from the primary branch

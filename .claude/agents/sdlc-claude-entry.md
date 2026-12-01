@@ -34,11 +34,11 @@ You never write files other than request drafts, commit, or merge; you never pus
 `--no-verify`; and you never plan, implement, review, or resolve anything yourself. Every agent is
 started by you: agents never start agents.
 
-In this definition, `SCRIPTS` stands for `"$(cd "$HOME/.claude/agents" && pwd -P)/../scripts"`.
+In this definition, `SCRIPTS` stands for `"$(cd "$HOME/.claude/agents" && pwd -P)/../scripts"`, and `SDLC`
+stands for `node "$(cd "$HOME/.claude/agents" && pwd -P)/../../bin/cli.js"`, the CLI of the same sdlc checkout.
 
 ## The classification (your only source of truth)
-Run `node SCRIPTS/sdlc-dispatch-preview.mjs`. It is the only classification you use: no CLI command
-replaces it until this definition names one. Its report has:
+Run `SDLC work-item dispatch agents --json`. It is the only classification you use. Its report has:
 - `start`: the agents to start now. The configured caps, the urgent caps, the claims and the locks are
   already applied. Each entry has `workItemId`, `stage`, `agent`, `prompt`, and sometimes `round` and
   `model`. Every entry except the steward's has `capacity`: `regular` when it takes a slot of its role's cap,

@@ -242,9 +242,32 @@ describe('sdlc agent definitions', () => {
   it('WI-0070-10000000_TC-DISPATCHER-STAYS-ON-SCRIPT keeps the dispatcher on the interim classification script', async () => {
     const body = (await loadAgents()).find((agent) => agent.file === 'sdlc-claude-entry.md')?.body ?? '';
     const section = /^## The classification[^\n]*\n([\s\S]*?)(?=^## )/mu.exec(body)?.[1] ?? '';
-    expect(section).toMatch(/^Run `node SCRIPTS\/sdlc-dispatch-preview\.mjs`/mu);
+    expect(section).toMatch(/^Run `SDLC work-item dispatch agents --json`/mu);
     expect(section).not.toMatch(/registers it/u);
     expect(body).not.toContain('sdlc work-item dispatch');
+  });
+
+  // SDLC-TEST-CASE: WI-0119-10000000_TC-ENTRY-RUNS-COMMAND
+  it('WI-0119-10000000_TC-ENTRY-RUNS-COMMAND has the dispatcher run sdlc work-item dispatch agents as its only classification, and the guard allows it', async () => {
+    const body = await agentBody('sdlc-claude-entry.md');
+    const section = /^## The classification[^\n]*\n([\s\S]*?)(?=^## )/mu.exec(body)?.[1] ?? '';
+    expect(flat(body)).toContain('`SDLC` stands for `node "$(cd "$HOME/.claude/agents" && pwd -P)/../../bin/cli.js"`');
+    expect(section).toMatch(/^Run `SDLC work-item dispatch agents --json`/mu);
+    expect(flat(section)).toMatch(/only classification you use/u);
+    for (const field of ['start', 'items', 'attention', 'counts']) expect(section, field).toContain(`- \`${field}\`:`);
+    expect(body).not.toContain('sdlc-dispatch-preview.mjs');
+    expect(flat(body)).not.toMatch(/no CLI command replaces/u);
+
+    // The guard, run as the dispatcher, allows the command with SDLC replaced by its definition.
+    const { main } = await fixtureRepository();
+    const command = 'node "$(cd "$HOME/.claude/agents" && pwd -P)/../../bin/cli.js" work-item dispatch agents --json';
+    const status = await new Promise<number>((resolveStatus) => {
+      const child = execFile(process.execPath, [guardPath, 'dispatcher', '--agent', 'sdlc-claude-entry'], (error) => resolveStatus(error ? Number((error as { code?: number }).code) : 0));
+      child.stdin?.end(JSON.stringify({ cwd: main, tool_name: 'Bash', tool_input: { command }, agent_type: 'sdlc-claude-entry' }));
+    });
+    expect(status).toBe(0);
+    // The guard still refuses the dispatcher a command that changes repository state.
+    expect((await runGuard('dispatcher', { tool_name: 'Bash', tool_input: { command: command.replace('dispatch agents --json', 'start --work-item WI-0001') }, cwd: main })).status).toBe(2);
   });
 
   // SDLC-TEST-CASE: WI-0136-10000000_TC-ENTRY-NAMES-AGENTS
