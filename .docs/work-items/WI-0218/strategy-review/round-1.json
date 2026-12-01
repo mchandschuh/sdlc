@@ -1,0 +1,66 @@
+{
+  "workItemId": "WI-0218",
+  "round": 1,
+  "commit": "7d44166c96a6212129d043be800d74afb62c3fd0",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0218-20000000 step 'Adapt the existing assertions that pin the replaced check'",
+      "problem": "Several of the listed adaptations change test inputs as well as expected values, so they are modifications, not re-pins, under SKILL.md section 6. A modified test needs the marker of a test case of the changing work item, and no WI-0218 case can provide one, because each WI-0218 case already maps to one new test. 'rejects a primary push when package.json is ahead of calculated impact', TC-ANNOTATED-TAG-PRECEDENCE, the first push of TC-UNPARSABLE-PACKAGE-JSON and expectPackageJsonBaseline (TC-LIGHTWEIGHT-TAGS, TC-NO-TAGS) can only name 0.8.0, 0.1.0 or 0.4.0 in 'the refusal of a wrongly versioned annotated release tag' if a tag and a stdin line are added. In expectPackageJsonBaseline the change also breaks the accepted run. An annotated tag added on the 'complete work item' commit is reachable from the parent of the 0.4.0 release commit, so it becomes that release's previous release. The rule then gives no version (WI-0099 is already complete at the tag), and the accepted push the step says 'stays' would be refused.",
+      "fix": "Make every adaptation a pure re-pin and change only expected values. Where the replaced line was asserted for an untagged tip ('rejects a primary push when package.json is ahead', the first run of expectPackageJsonBaseline, the first push of TC-UNPARSABLE-PACKAGE-JSON, TC-ANNOTATED-TAG-PRECEDENCE, TC-RELEASE-POLICY-OPT-OUT's enforced push, WI-0053 TC-FOREIGN-PREPUSH-DATA's rejected push and WI-0242's 'release version mismatch' and 'release without its annotated tag' rows), assert the end-at-a-release refusal naming the tip commit. Leave their inputs and the accepted pushes unchanged; the accepted 0.4.0 push of expectPackageJsonBaseline still proves the fallback version. Change REQ_006_AC_002 and the step's wording to match: existing tests are re-pinned and no input changes."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0218_REQ_001 / WI-0218-10000000_TC-SEVERAL-RELEASES",
+      "problem": "The request's rule raises the previous release 'by the highest versionSuggestion.impact of the work items completed between them'. In every case of the strategy, each release completes exactly one work item. An implementation that takes the first or the last completed work item's impact instead of the highest passes every case.",
+      "fix": "In TC-SEVERAL-RELEASES, make the commit before the 1.1.0 release complete three work items: a `revision`, a `minor` and a `revision` (for example WI-0101, WI-0102 and WI-0103, so the `minor` one is neither first nor last in path order). Add to passCriteria that an implementation taking any impact other than the highest computes 1.0.1 for the tag 1.1.0 and fails. No new case is needed."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "FIX-PRE-PUSH-RELEASES / non-goal test-isolation",
+      "problem": "The fixture and the test-isolation non-goal state that no HOME or user Git configuration is read. The helpers the plan reuses, git() and runDispatcher() of tests/git-hooks.test.ts, pass the inherited process environment. The new steps (`git tag --annotate`, `git init --bare`, `git remote add`, giving the bare remote its refs, and the hook's `git ls-remote`) therefore read the user's global and system Git configuration, for example tag.gpgSign or url.<base>.insteadOf. The WI-0146 block has the same exposure, so this is a latent risk rather than a new dependency.",
+      "fix": "In the new describe block, run git and the dispatcher with GIT_CONFIG_GLOBAL set to a file in the temporary directory and GIT_CONFIG_NOSYSTEM=1, for example through an env option on a helper beside runPrePush. Otherwise, drop the claim that the user's Git configuration is not read from the fixture purpose."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0218-20000000 step 'Ordering'",
+      "problem": "The step calls WI-0242 'active, likely to land first' and makes its instructions conditional ('When it has landed'). WI-0242 is now complete on master, 77 commits ahead of the planning branch. Its HOOK_NOTICES entry 'post-merge-reminder', its finding() and printNotice() helpers, and the pushRow rows 'release version mismatch', 'release without its annotated tag' and 'SemVer tag update other than the release tag' in tests/git-hooks.test.ts are in place. All of them are inside the owned paths.",
+      "fix": "State that WI-0242 has landed. Name its three pushRow rows in the list of adaptations: the first two take the end-at-a-release refusal naming the tip, and the third takes the per-tag refusal of 0.9.9 naming 0.4.0. Make the HOOK_NOTICES and finding() instructions unconditional."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 3,
+      "subject": "Decision 'Fallback without an annotated previous release' / WI-0218_REQ_005_AC_001",
+      "problem": "The plan keeps WI-0146's fallback for a tag without an annotated previous release: the X.Y.Z of package.json in the parent, otherwise 0.0.0. The release rule in .docs/release-methodology.md (WI-0159 branch, 'How the version is chosen' step 1) says that without such a tag 'there is no baseline and the release command refuses', and its 'Release gates' section says the pre-push hook holds a release 'to the same rule'. REQ_005 requires the methodology to agree with scripts/git_hooks.mjs. The implementation step asks for the fallback in SKILL.md only and does not ask for it in the methodology.",
+      "fix": "In the documentation step, require .docs/release-methodology.md to state where it describes the pre-push check that, without an annotated previous release, the hook takes the X.Y.Z of package.json in the tagged commit's parent (otherwise 0.0.0) as the baseline, unlike `sdlc release check`, which refuses. Add that statement to the items TC-DOCUMENTATION inspects."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-2"],
+    "2": "pass",
+    "3": ["SR-5"],
+    "4": ["SR-4"],
+    "5": "pass",
+    "6": ["SR-1"],
+    "7": "pass",
+    "8": ["SR-3"],
+    "9": "pass",
+    "10": "pass"
+  },
+  "unverified": [
+    "How Git fills pre-push stdin for a tag the remote already holds (the planner could not verify it either); the cases give stdin lines and remote state explicitly, so the tests prove the handler, not a real push.",
+    "WI-0172's release-remote rule, its one-line refusal and its tests do not exist yet (WI-0172 is planned); TC-REFUSALS-STAY Run D and the adaptation of WI-0172's mismatch case were checked against WI-0172's acceptance criteria on master only.",
+    ".docs/release-methodology.md was read from the unmerged branch WI-0159-release-tagging-strategy (WI-0159 is active); its pre-push and step 5 text may change before it lands.",
+    "`sdlc release check` and `sdlc release create` (WI-0216, WI-0217) are not implemented yet; the reminder text naming them was not checked against their final command names beyond the planned work items."
+  ]
+}
