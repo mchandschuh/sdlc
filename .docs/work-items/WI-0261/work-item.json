@@ -1,0 +1,202 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0261",
+  "status": "planned",
+  "title": "Support --add-dependency and --remove-dependency in work-item new edit",
+  "priority": "urgent",
+  "authoredBy": "michael",
+  "fromRepository": "sdlc",
+  "type": "feature",
+  "complexity": {
+    "planning": "high",
+    "implementation": "moderate",
+    "testing": "moderate"
+  },
+  "objective": "Let `sdlc work-item new edit` change the front-matter `dependsOn` of a request-only work item's request on master. The request has no body; its title is the whole request, and `request.text` is a prose restatement of that title. The edit gains two repeatable options: `--add-dependency <work-item-id>` appends each work item that is not declared yet to `dependsOn`, under the rule `work-item new --depends-on` applies to its values (a bare work-item identifier, each given once, naming a work item that has a request or a work-item.json on master), and `--remove-dependency <work-item-id>` removes each declared one, dropping the `dependsOn` key when none is left. Both can be combined with each other and with `--title` and `--request` in one commit; every other front-matter line and the body are kept; a result identical to master's request commits nothing, as today. A legacy `# Title` request, which has no front matter, is refused for both options. The cli-work-item-new-edit/v1 report names the edit as the field `dependsOn`, and that schema's `fields` accepts the new value in place.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0261-edit-request-dependencies",
+      "created": false,
+      "rationale": "Isolates the two new `work-item new edit` options, the response schema change, the help and SKILL.md text, and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "Support the `--add-dependency` and `--remove-dependency` options in `sdlc work-item new edit`.",
+    "sha256": "3733ad6d902694a67e81a97120490e739c81c8812641525e193f2bda09cfe9e9"
+  },
+  "dependsOn": [
+    "WI-0156",
+    "WI-0233"
+  ],
+  "scope": [
+    {
+      "name": "add-dependency-option",
+      "description": "`sdlc work-item new edit` (src/cli/commands/work-item/new-edit.command.ts, src/core/work-item-new-edit.ts) accepts a repeatable, non-global `--add-dependency <work-item-id>`. Each value must be a bare work-item identifier (the `--depends-on` rule of `work-item new`), given once, other than the edited work item, and must name a work item whose directory on master holds a work-item-request.md or a work-item.json, checked on master as `work-item new` checks `--depends-on` (src/core/work-item-new.ts). Values not yet in the request's front-matter `dependsOn` are appended after the declared entries in the given order; a request without the key gets it after its other keys; a value already declared stays where it is.",
+      "reason": "The request title: \"Support --add-dependency ... in work-item new edit\". The value rule is the existing rule for request dependencies (SKILL.md section 3.1), so an added dependency is one that `work-item new` would have accepted."
+    },
+    {
+      "name": "remove-dependency-option",
+      "description": "`sdlc work-item new edit` accepts a repeatable, non-global `--remove-dependency <work-item-id>`. Each value must be a bare work-item identifier given once; it need not exist on master. Each declared value is removed from `dependsOn`, the other entries keep their order, and when no entry is left the `dependsOn` key is removed, as `work-item new` writes no key without dependencies. A value that is not declared removes nothing.",
+      "reason": "The request title: \"Support ... --remove-dependency in work-item new edit\"."
+    },
+    {
+      "name": "edit-contract",
+      "description": "The two options join `--title` and `--request`: at least one of the four is required, and any combination is one commit with the existing subject `<id>: request(edit): <resulting title>`. A value given to both options is refused. A legacy `# Title` request is refused when either option is given. Every refusal is one stderr line, exit 1, before anything is written or committed. The edited front matter keeps every other key, its value, comments, and the key order. A result byte-identical to master's request reports `changed: false` without a commit. The JSON report lists `dependsOn` in `fields` (after `title` and `request`) when either option is given; schemas/sdlc-cli-work-item-new-edit/v1 adds `dependsOn` to the `fields` enum and allows three items, in place. The command help (summary, usage, options, exit statuses) and the `work-item new edit` text of SKILL.md describe the options.",
+      "reason": "The request names the two options of an existing command, so they follow that command's contract: one commit per edit, no commit for an unchanged result, one-line refusals with no mutation, and a report of the edited fields. The response schema is widened in place for an additive value, as work-item-request/v1 and work-item/v4 were widened in place for new optional keys (WI-0150, WI-0156)."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-request-rule-change",
+      "description": "Do not change the request document rule, the work-item-request/v1 schema, the pre-commit hook, or `work-item validate`; `dependsOn` stays a sequence of distinct bare identifiers, with no global references or other repositories' work items.",
+      "reason": "The request adds edit options for the existing front-matter key; it does not change what the key may hold.",
+      "forbiddenFileWrites": [
+        "src/core/work-item-request.ts",
+        "schemas/work-item-request/",
+        "scripts/git_hooks.mjs",
+        "src/core/work-item-validation.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-intake-or-reader-change",
+      "description": "Do not change `work-item new` (its options, `--depends-on`, help, output, or cli-work-item-new/v1 response), `work-item next`, `work-item list`, `work-item summary`, or the dispatch classification; they already read the front-matter `dependsOn` an edit writes.",
+      "reason": "The request names only `work-item new edit`.",
+      "forbiddenFileWrites": [
+        "src/cli/commands/work-item/new.command.ts",
+        "schemas/sdlc-cli-work-item-new/",
+        "src/core/work-item-next.ts",
+        "src/core/work-item-dispatch.ts",
+        ".claude/scripts/sdlc-dispatch-preview.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-qualified-or-other-field-edits",
+      "description": "Do not edit the `dependsOn` of a qualified work item's work-item.json or of a planning branch, and do not add edit options for `priority`, `authoredBy`, or `fromRepository`; a work item with work-item.json on master stays refused.",
+      "reason": "`work-item new edit` edits request-only work items; the planner owns `dependsOn` of work-item.json, and `work-item update-priority` owns the priority.",
+      "forbiddenFileWrites": [
+        "src/core/work-item-update-priority.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-agent-or-filer-change",
+      "description": "Do not change the agent guard, the agent definitions, the request filer, or request and edit drafts (WI-0243); agents keep not running `work-item new edit` themselves.",
+      "reason": "The request changes the command, not who may run it or how drafts reach it.",
+      "forbiddenFileWrites": [
+        ".claude/hooks/",
+        ".claude/agents/",
+        ".claude/scripts/sdlc-request-filer.mjs",
+        ".claude/scripts/sdlc-orchestrator-lib.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-work-item-data-in-tests",
+      "description": "Tests do not read or copy the repository's own .docs/work-items data, the user's HOME or configuration, or the network; they use temporary repositories.",
+      "reason": "Repository test policy (WI-0056).",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0261_REQ_001",
+        "name": "add-dependency",
+        "description": "`work-item new edit` must accept a repeatable `--add-dependency <work-item-id>` that adds work items to the front-matter `dependsOn` of a request-only work item's request on master, accepting only values `work-item new --depends-on` would accept.",
+        "reason": "The request title: \"Support --add-dependency ... in work-item new edit\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0261_REQ_001_AC_001",
+            "description": "On a front-matter request without `dependsOn`, `--add-dependency A --add-dependency B` (both work items on master) commits a request whose front matter parses with `dependsOn` `[A, B]` as its last key; on a request declaring `[A]` in the block form `work-item new` writes, `--add-dependency B --add-dependency A` gives `[A, B]`. Every line outside the `dependsOn` block (including comments and key order) and the body are byte-identical to master's request before the edit; the commit changes only the request path, its subject is `<id>: request(edit): <title>`, and the `--json` report has `changed: true` and `fields` `[\"dependsOn\"]` and validates against cli-work-item-new-edit/v1; `work-item list` reports no finding that names the edited request's path."
+          },
+          {
+            "id": "WI-0261_REQ_001_AC_002",
+            "description": "`--add-dependency` with a value that is not a bare work-item identifier, with a value given twice, with the edited work item's own identifier, or with a work item whose directory on master holds neither work-item-request.md nor work-item.json (also when the checkout's working tree or another branch has one) exits 1 with one stderr line naming `--add-dependency` and, for missing work items, each such identifier; master, the work-item directories on master, `git status --porcelain`, and the index are unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0261_REQ_002",
+        "name": "remove-dependency",
+        "description": "`work-item new edit` must accept a repeatable `--remove-dependency <work-item-id>` that removes work items from the front-matter `dependsOn` of a request-only work item's request on master.",
+        "reason": "The request title: \"Support ... --remove-dependency in work-item new edit\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0261_REQ_002_AC_001",
+            "description": "On a request declaring `[A, B, C]`, `--remove-dependency B` commits `dependsOn` `[A, C]`; then `--remove-dependency A --remove-dependency C` commits a request with no `dependsOn` key, whose other front-matter lines and body are byte-identical to master's request before the edit. A declared value whose work item has no directory on master is removed. Each `--json` report has `changed: true` and `fields` `[\"dependsOn\"]`."
+          },
+          {
+            "id": "WI-0261_REQ_002_AC_002",
+            "description": "`--remove-dependency` with a value that is not a bare work-item identifier, or with a value given twice, exits 1 with one stderr line naming `--remove-dependency`, and nothing is written or committed (master, `git status --porcelain`, and the index unchanged)."
+          }
+        ]
+      },
+      {
+        "id": "WI-0261_REQ_003",
+        "name": "edit-contract",
+        "description": "The two options must follow the existing `work-item new edit` contract: combined with each other and with `--title` and `--request` in one commit, no commit for an unchanged result, one-line refusals without mutation, the edited field in the report, and the options in the help and SKILL.md.",
+        "reason": "The request title adds the options to the existing command \"work-item new edit\", whose contract (SKILL.md section 3.1) every edit follows.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0261_REQ_003_AC_001",
+            "description": "One invocation with `--title`, `--request`, `--add-dependency`, and `--remove-dependency` advances master by exactly one commit that holds the new title, the new body, and the changed `dependsOn`; its `--json` report has `fields` `[\"title\", \"request\", \"dependsOn\"]` and validates against cli-work-item-new-edit/v1, whose `fields` enum is `title`, `request`, `dependsOn` and whose `maxItems` is 3."
+          },
+          {
+            "id": "WI-0261_REQ_003_AC_002",
+            "description": "An invocation that only adds declared work items, only removes undeclared ones, or both, exits 0 and reports `changed: false`, `fields` `[\"dependsOn\"]`, and null `commit` and `message`; master, `git status --porcelain`, and the index are unchanged."
+          },
+          {
+            "id": "WI-0261_REQ_003_AC_003",
+            "description": "Each of these exits 1 with one stderr line, and master, `git status --porcelain`, and the index are unchanged: the same value given to `--add-dependency` and `--remove-dependency` (the line names both options); `--work-item` alone (the line names `--title`, `--request`, `--add-dependency`, and `--remove-dependency`); and `--add-dependency` or `--remove-dependency`, alone or with `--title`, on a legacy `# Title` request (the line names the request path)."
+          },
+          {
+            "id": "WI-0261_REQ_003_AC_004",
+            "description": "`work-item new edit --help` shows `[--add-dependency <work-item-id>]...` and `[--remove-dependency <work-item-id>]...` in its usage and describes both options; the `work-item new edit` text of SKILL.md section 3.1 shows both options in its usage block and describes what each does, that at least one of the four edit options is required, that added values follow the `--depends-on` rule (including existence on master), that a value given to both options and a legacy `# Title` request are refused, and that the report lists `dependsOn` in `fields`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0261_REQ_004",
+        "name": "existing-behavior-unchanged",
+        "description": "Apart from these changes, `work-item new edit` and the rest of the CLI must behave as before, and the gates must pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0261_REQ_004_AC_001",
+            "description": "`--title`, and `--request`, without the new options on a front-matter request that declares `dependsOn` in the block form `work-item new` writes keep the `dependsOn` lines byte-identical and report `fields` without `dependsOn`; on the context branch, `git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0261/ and none of the non-goals' forbiddenFileWrites; no existing test is removed, existing assertions change only to expect the new usage, help, and missing-option message; and `yarn typecheck`, `yarn build`, `yarn test`, schema-validate of the changed response schema, and `node ./bin/cli.js work-item validate --work-item WI-0261 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0261/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds two backward-compatible options to `sdlc work-item new edit` and an additive value to the `fields` enum of its cli-work-item-new-edit/v1 response; existing invocations and their output are unchanged except the message for an edit without any edit option, which now names the four options.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
