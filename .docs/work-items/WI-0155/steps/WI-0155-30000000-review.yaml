@@ -53,7 +53,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: reviewed
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -105,4 +105,142 @@ task:
         ref: .docs/work-items/WI-0155/steps/WI-0155-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: changes_requested
+    summary: "Round 1 review of branch tip 2f27c565 (WI-0155-trace-test-position; merge base f2e0d7cb, master has since moved to 7a393fb5 and none of its changes touches a file this work item changes; not a re-review). The decision is changes_requested because of one high finding, WI-0155-30000000_FIND-001: the test for a marker in a file other than the recorded path does not pin the path check, so a mutated copy of the branch without that check passes all 23 tests of tests/work-item-trace.test.ts (EVID-006). Everything else holds. src/core/work-item-trace.ts reads each recorded path of an executable test case once from HEAD and reports TEST_PATH_MISSING (also for an entry without a path and on an unborn HEAD), else TEST_SELECTOR_UNMATCHED (also for an entry without a selector), else TEST_TITLE_ID_MISSING when no selected test's own title holds the id, and MARKER_NOT_ABOVE_TEST when the case has exactly one marker unless it is in the recorded file on the line before a selected test's it/test call line. The new src/core/test-declarations.ts finds tests in the file text with a tokenizer; my probe (reviewer-fixture.txt, reviewer-probe.mjs) found it, test.each, it.skip, it.runIf(...)(...), tagged-template it.each, a multi-line it( call, describe full names and a test after a division, and skipped comments, string contents, regular expressions, template literals with substitutions, x.test(...) and a concatenated title. The v2 schema differs from v1 only in identity text, the four codes (enum and description) and examples; v1 is untouched. The WI-0065 tests change only expected values and the schema constants; the two cli-command-fixture rows and the help line change one v1 to v2 each, as the approved scope request 5b246009 allowed. Gates at 2f27c565 through STATE gate-run: typecheck, build and the full suite exit 0 (194 suites, 1030 passed, 0 failed, 1 skipped; all ten WI-0155 tests passed), the schema gate and work-item validate exit 0, STATE validate exits 0, and work-item trace for WI-0155 shows 22 rows, 0 gaps, 0 unresolved references, with each executable case's marker directly above a test whose title holds its id. work-item merge-check is not registered in this build. Four mutations are caught by the intended tests (title check on the full name, a prefix selector, undecoded escapes, a marker anchor that also accepts the title line); the fifth, dropping the recorded-path equality of the marker check, survives."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: unsatisfied
+        summary: "The code reports the four gaps as REQ_001 to REQ_004 state, reading only HEAD: git cat-file -t and blob of HEAD:<path>, equality of the selector with the title or the full name, the title check on the selected test's own title, and the call-start line anchor (a TEST_SELECTOR_FORMS case has an it.each title on the line after the call and its marker on the line before the call). The FIND-006, FIND-012 and FIND-001 shapes are tested (the inserted-id title, the stacked marker, the title without the id). The reviewer's survey of every work item in the worktree reports WI-0088 (TEST_TITLE_ID_MISSING 5) and WI-0055 (MARKER_NOT_ABOVE_TEST 33) among others, and the three selector gaps of WI-0147 and the one of WI-0163 are real renamed titles, not tokenizer misses. The criterion is unsatisfied only because the required proof of the other-file half of REQ_004_AC_001 is missing: the test passes with the path check removed (FIND-001)."
+        evidenceRefs:
+          - EVID-001
+          - EVID-004
+          - EVID-005
+          - EVID-006
+        findingRefs:
+          - "#finding/WI-0155-30000000_FIND-001"
+          - "#finding/WI-0155-30000000_FIND-002"
+          - "#finding/WI-0155-30000000_FIND-004"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "Text mode prints each new gap through the existing gap line with message and remediation, counts it in the summary line, and exits 1 (TC-GAP-OUTPUT compares the text triples with the JSON gaps and each ' <message> Remediation: <remediation>' substring). WORK_ITEM_TRACE_SCHEMA is the v2 id and TRACE_GAP_CODES holds the four codes. `diff` of the two schema files shows v2 is v1 with the identity, descriptions, schema constant, the four enum codes and examples changed; TC-RESPONSE-SCHEMA-V2 compares the closed shape of both, the enum as a set, validates a gapped and a clean report, and rejects an unknown code. schemas/sdlc-cli-work-item-trace/v1/ is not in the diff."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "The checks look only at the test case's own entries, the tests their selectors select and its own marker, so another work item's marked test and an unmarked test in the same file give no gap (TC-PINNED-LIST-NO-GAP traces both work items with exit 0; it is a positive case that also passes on master, as the result states). The command writes nothing and runs no test: TC-READ-ONLY compares the snapshot after text and JSON runs and checks that a recorded file with top-level code that writes a sentinel is not run; the code only calls git rev-parse, cat-file -t and cat-file blob. The WI-0065 test diff changes only expected gap codes, counts, lines and the two schema constants; no title, marker or fixture builder changes. `git diff --name-only master...HEAD` lists the three records of this work item, the v2 schema, test-declarations.ts, work-item-trace.ts, the test file and the three paths the approved scope request 5b246009 added to the task's ownedPaths; no forbiddenFileWrites path (scripts/, hook modules, .claude/, .cline/, the v1 schema directory) changes. The gates pass (EVID-002). The strategy file edit (TC-ESCAPED-TITLE and awaiting-review) is what the implementer definition prescribes for a case added during implementation."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+          - EVID-007
+        findingRefs:
+          - "#finding/WI-0155-30000000_FIND-003"
+    findings:
+      - id: WI-0155-30000000_FIND-001
+        severity: required
+        status: open
+        message: "Priority high (a test cannot fail for the behavior it names). WI-0155_REQ_004 and its acceptance criterion say a marker 'in a file other than the recorded path' is a MARKER_NOT_ABOVE_TEST gap, and the code checks it with `normalizedPath(entry.path) === location.path` (src/core/work-item-trace.ts, entryGaps). The test case WI-0155-10000000_TC-MARKER-NOT-ABOVE proves it with one row, ELSEWHERE: its marker is line 1 of tests/other.test.ts and its selected test is line 10 of tests/fixture.test.ts. The line numbers do not coincide, so the row reports the gap on the line comparison alone. In a copy of the branch in which that equality is removed (const above = selected.some(...) only), all 23 tests of tests/work-item-trace.test.ts pass (.claude/.scratch/WI-0155/reviewer-mutation-path-equality.txt). A trace that accepts a marker in another file whose line is one before the selected test's line is not detected by any test, and the other four mutations I ran are each caught."
+        requestedChange: "In the ELSEWHERE row of WI-0155-10000000_TC-MARKER-NOT-ABOVE (tests/work-item-trace.test.ts), build the fixture so the marker of the other file is on the line number directly before the selected test's call line in the recorded file, for example by putting the ELSEWHERE test as the second line of tests/fixture.test.ts (after one other line) and its marker on line 1 of tests/other.test.ts. Then rerun the mutation that removes the path equality and record that the test fails with it and passes without it. Change nothing else: the marker, title, selector and testImplementations entry of the case stay."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - tests/work-item-trace.test.ts
+          - src/core/work-item-trace.ts
+          - WI-0155-10000000#test-case/WI-0155-10000000_TC-MARKER-NOT-ABOVE
+        evidenceRefs:
+          - EVID-006
+      - id: WI-0155-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: Priority lesser; not pursued. WI-0155_REQ_002 says a title is 'that literal's text as written in the source'. The implementation decodes escape sequences (the title of 'repository\'s test' is repository's), and TC-ESCAPED-TITLE, added during implementation, pins it, including that a selector recorded with the backslash as written is unmatched. This follows the purpose of the requirement (the selector must select the test, and a runner reports the decoded title) and is justified by the implementer's evidence of about 30 false gaps on master's own records; the added case is in scope (REQ_002_AC_002), covered (COV-002) and fails without the decoding (EVID-005, mutation 'undecoded escapes'). Only the wording of the requirement is imprecise, and the record of the work item is not edited by a review.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .docs/work-items/WI-0155/work-item.json
+          - src/core/test-declarations.ts
+        evidenceRefs:
+          - EVID-005
+      - id: WI-0155-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: Priority lesser; not pursued. The passCriteria of WI-0155-10000000_TC-SCOPE-AND-GATES list the allowed diff paths as written before the scope approval 5b246009, so they omit tests/support/cli-command-fixture.ts, src/cli/commands/work-item/trace.command.ts and tests/fixtures/cli-help/work-item-trace.txt. The implementation result's EXEC-002 names the deviation and the approval commit grants the three paths, each changed by one v1 to v2 substitution (checked in the diff). Not worth a record edit.
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - WI-0155-10000000#test-case/WI-0155-10000000_TC-SCOPE-AND-GATES
+        evidenceRefs:
+          - EVID-002
+          - EVID-007
+      - id: WI-0155-30000000_FIND-004
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. With the new build, work-item trace reports new gaps for historical work items already on master: WI-0013 (TEST_TITLE_ID_MISSING 8), WI-0047 (89 and TEST_SELECTOR_UNMATCHED 7), WI-0048 (47), WI-0055 (MARKER_NOT_ABOVE_TEST 33), WI-0061 (2), WI-0088 (5), WI-0147 (selector 3) and WI-0163 (selector 1) (.claude/.scratch/WI-0155/reviewer-survey.txt). I read the WI-0147 and WI-0163 gaps against the files: the selectors name titles that later work items renamed, so they are true reports, not tokenizer misses. This is the stated purpose of the work item (a branch that passed the command may now report gaps, as its versionSuggestion says); no hook calls the trace, and the work item's non-goals leave historical records alone."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .docs/work-items/WI-0147/steps
+          - .docs/work-items/WI-0163/steps
+        evidenceRefs:
+          - EVID-004
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0155-20000000#result/implementation
+        claim: "git diff master...HEAD read in full: src/core/test-declarations.ts (new tokenizer), src/core/work-item-trace.ts (four gaps in entryGaps, committedTestFiles, v2 id and codes), the v2 schema, tests/work-item-trace.test.ts (ten marked WI-0155 tests, re-pinned WI-0065 expected values), the two cli-command-fixture rows, the --json help line and its golden file, the strategy addition and the implementation record. The diff of the v1 schema directory, scripts/, .claude/ and .cline/ is empty."
+        tier: static
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: .claude/.scratch/WI-0155/reviewer-test-results.json
+        claim: "Through STATE gate-run at 2f27c565: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (reviewer-test-results.json: 194 suites, 1030 passed, 0 failed, 1 skipped; the ten WI-0155 tests passed), the schema gate exit 0 (reviewer-schema-gate.txt, every schema PASS), node ./bin/cli.js work-item validate --work-item WI-0155 --json valid, STATE validate --work-item WI-0155 exit 0."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: .claude/.scratch/WI-0155/reviewer-trace.txt
+        claim: "node ./bin/cli.js work-item trace --work-item WI-0155 on the rebuilt branch (the new checks included) exits 0 with 22 rows, 0 gaps and 0 unresolved references: each executable case has one testImplementations entry at its path and selector, one marker directly above a test whose title holds its id."
+        tier: cli-audit
+        source: agent
+      - id: EVID-004
+        kind: command
+        ref: .claude/.scratch/WI-0155/reviewer-survey.txt
+        claim: A survey of work-item trace --json over every work item of the worktree lists the new gap codes of eight historical work items; the WI-0147 and WI-0163 selector gaps are renamed titles (tests/claude-entry-dispatch.test.ts:3393, tests/agent-definitions.test.ts:889), not tokenizer misses.
+        tier: cli-audit
+        source: agent
+      - id: EVID-005
+        kind: command
+        ref: .claude/.scratch/WI-0155/reviewer-probe.mjs
+        claim: "A probe of findTestDeclarations over a fixture of edge forms (reviewer-fixture.txt) returns the expected tests, titles, full names and lines, and skips the comment, string, regular-expression, substitution-template, x.test and concatenated forms. Mutations in a git-ignored copy outside the git tree: the title check on the full name fails TC-TITLE-ID-MISSING; a prefix selector fails TC-SELECTOR-UNMATCHED and three more; undecoded escapes fail TC-ESCAPED-TITLE; a marker anchor that also accepts the title line fails TC-MARKER-NOT-ABOVE and three more."
+        tier: unit
+        source: agent
+      - id: EVID-006
+        kind: test
+        ref: .claude/.scratch/WI-0155/reviewer-mutation-path-equality.txt
+        claim: "In a copy of the branch with `normalizedPath(entry.path) === location.path &&` removed from the marker check, npx vitest run tests/work-item-trace.test.ts reports 23 passed, 0 failed: no test fails when a marker in another file is accepted."
+        tier: unit
+        source: agent
+      - id: EVID-007
+        kind: diff
+        ref: .claude/.scratch/WI-0155/reviewer-test-diff.txt
+        claim: The diff of tests/work-item-trace.test.ts changes the WI-0065 tests only in expected values (gap code lists, counts 5 to 7, the TEST_SELECTOR_UNMATCHED text lines) and the two schema constants, and appends the WI-0155 describe block of ten marked tests; no WI-0065 title, marker or fixture builder is changed.
+        tier: static
+        source: repository
+    limitations:
+      - Mutations ran in a git-ignored copy of the branch under .claude/.scratch/WI-0155/reviewer-mutation, with node_modules linked to the worktree's; only tests/work-item-trace.test.ts was run against them, not the full suite.
+      - The tokenizer was probed on the edge forms in reviewer-fixture.txt and by the survey of this repository's own work items, not against every JavaScript syntax; a test written through an alias, a computed title or a template literal with substitutions gets TEST_SELECTOR_UNMATCHED, which the implementation result states as a limitation.
+      - The review did not merge, rebase or cherry-pick. The branch is behind master (merge base f2e0d7cb, master 7a393fb5); a diff of the two shows no master change to a file this work item changes.
+      - work-item merge-check is not registered in this build, so no merge-check result exists.
+    nonClaims:
+      - This review does not approve deployment, remote publication, or production readiness.
+    executionReceipt:
+      executionId: WI-0155-30000000_EXEC-REVIEW-R1
+      status: succeeded
