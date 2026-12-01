@@ -38,6 +38,7 @@ const expectedCommandFiles = [
   'cli/commands/work-item/trace.command.ts',
   'cli/commands/work-item/update-priority.command.ts',
   'cli/commands/work-item/validate.command.ts',
+  'cli/commands/work-item/withdraw.command.ts',
 ];
 
 describe('dynamic command discovery', () => {

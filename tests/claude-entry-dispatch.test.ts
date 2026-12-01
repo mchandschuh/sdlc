@@ -6593,3 +6593,30 @@ describe('WI-0131 merge-as-is decision', () => {
     expect(edit(`${ITEMS}/${ALSO_AT_LIMIT}/work-item.json`), 'another work item\'s record').toBe(2);
   }, DECISION_TIMEOUT);
 });
+
+describe('WI-0143 dispatch preview of withdrawn work items', () => {
+  // SDLC-TEST-CASE: WI-0143-10000000_TC-PREVIEW-WITHDRAWN
+  it('WI-0143-10000000_TC-PREVIEW-WITHDRAWN gives a withdrawn request stage other in the dispatch preview and starts no agent for it', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'sdlc-dispatch-preview-withdrawn-'));
+    temporaryDirectories.push(root);
+    await git(root, ['init', '--quiet', '--initial-branch=master']);
+    await pinRoundLimits(root);
+    await write(root, `${ITEMS}/WI-0001/work-item-request.md`, '---\ntitle: Withdrawn request\npriority: urgent\nstatus: withdrawn\n---\n\nBody.\n');
+    await write(root, `${ITEMS}/WI-0002/work-item-request.md`, '---\ntitle: Written request\npriority: medium\n---\n\nBody.\n');
+    await write(root, `${ITEMS}/WI-0003/work-item.json`, workItem('WI-0003', 'withdrawn'));
+    await write(root, `${ITEMS}/WI-0004/work-item.json`, workItem('WI-0004', 'planned', { dependsOn: ['WI-0003'] }));
+    await commitAll(root, 'withdrawn fixture');
+
+    const { classifyRepository } = await preview();
+    const result = classifyRepository(root) as unknown as {
+      items: Array<{ workItemId: string; stage: string; reason: string }>;
+      start: Array<{ workItemId: string; stage: string }>;
+    };
+    const stages = Object.fromEntries(result.items.map((item) => [item.workItemId, item.stage]));
+    expect(stages).toEqual({ 'WI-0001': 'other', 'WI-0002': 'plan', 'WI-0003': 'other', 'WI-0004': 'blocked' });
+    expect(result.items.find((item) => item.workItemId === 'WI-0001')?.reason).toContain('withdrawn');
+    const started = result.start.map((entry) => entry.workItemId);
+    expect(started).not.toContain('WI-0001');
+    expect(started).toContain('WI-0002');
+  });
+});

@@ -7,8 +7,9 @@ import YAML from 'yaml';
  * - a front-matter document: a first line `---`, a YAML mapping with the required keys `title` (a non-empty,
  *   single-line string) and `priority` (one of REQUEST_PRIORITIES), the optional origin keys `authoredBy` and
  *   `fromRepository` (each a non-empty, single-line string; WI-0150), optionally (WI-0156) `dependsOn` (a
- *   sequence of distinct bare work-item identifiers, the work items the request depends on), and no other key, a
- *   closing `---` line, and a Markdown body that is the request; or
+ *   sequence of distinct bare work-item identifiers, the work items the request depends on), optionally `status`,
+ *   whose only allowed value is `withdrawn` (WI-0143), and no other key, a closing `---` line, and a Markdown body
+ *   that is the request. Without `status` the work item is `written`; or
  * - a legacy heading document: a first line that is a level-one heading `# Title`, followed by the request. It
  *   states no priority.
  *
@@ -32,6 +33,8 @@ export interface RequestOrigin {
 
 /** The optional origin keys of the front matter, in the order `work-item new` writes them after `priority`. */
 export const REQUEST_ORIGIN_KEYS = ['authoredBy', 'fromRepository'] as const;
+/** The only value the optional front-matter `status` key allows: the work item will not be done. */
+export const WITHDRAWN_STATUS = 'withdrawn';
 
 export interface RequestDocument {
   readonly title: string;
@@ -46,6 +49,8 @@ export interface RequestDocument {
    * front matter has no `dependsOn` and for a legacy heading document, which declare none.
    */
   readonly dependsOn?: readonly string[];
+  /** The front-matter status, `withdrawn` when the key is present; undefined when it is absent (the item is `written`). */
+  readonly status?: typeof WITHDRAWN_STATUS;
   /** Everything after the closing `---` line, or after the heading line, unchanged. */
   readonly body: string;
 }
@@ -63,7 +68,7 @@ const LINE_BREAK = /\r?\n/gu;
 export const REQUEST_DEPENDENCY_ID = /^[A-Z]{1,10}-[0-9]+$/u;
 /** The front-matter keys a request document may hold. */
 const REQUIRED_KEYS = ['priority', 'title'] as const;
-const OPTIONAL_KEYS = [...REQUEST_ORIGIN_KEYS, 'dependsOn'] as const;
+const OPTIONAL_KEYS = [...REQUEST_ORIGIN_KEYS, 'dependsOn', 'status'] as const;
 
 function isSingleLineValue(value: unknown): value is string {
   return typeof value === 'string' && FRONT_MATTER_TITLE.test(value);
@@ -118,17 +123,23 @@ function parseFrontMatter(yamlText: string, body: string): RequestDocument | und
     if (!isSingleLineValue(originValue)) return undefined;
     origin[key] = originValue;
   }
-  if (!('dependsOn' in record)) return { title, priority, ...origin, body };
+  const withdrawn: { status?: typeof WITHDRAWN_STATUS } = {};
+  if ('status' in record) {
+    if (record.status !== WITHDRAWN_STATUS) return undefined;
+    withdrawn.status = WITHDRAWN_STATUS;
+  }
+  if (!('dependsOn' in record)) return { title, priority, ...origin, ...withdrawn, body };
   const dependsOn = declaredDependencies(record.dependsOn);
   if (dependsOn === undefined) return undefined;
-  return { title, priority, ...origin, dependsOn, body };
+  return { title, priority, ...origin, dependsOn, ...withdrawn, body };
 }
 
 /**
  * Read a request document. Returns undefined when the document breaks the rule: a front-matter document that
  * is unclosed, is not valid YAML, does not hold a valid `title` and `priority`, holds an origin key whose value is
  * not a non-empty single-line string, holds a `dependsOn` that is not a sequence of distinct bare work-item
- * identifiers, or holds any other key; or a document that starts with neither `---` nor a level-one heading.
+ * identifiers, holds a `status` other than `withdrawn`, or holds any other key; or a document that starts with
+ * neither `---` nor a level-one heading.
  */
 export function parseRequestDocument(source: string): RequestDocument | undefined {
   const lines = sourceLines(source);

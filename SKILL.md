@@ -139,6 +139,7 @@ The current command registry exposes these families:
 | `work-item list` | List complete work-item records and request-only intake entries. |
 | `work-item new` | Create and commit a titled request artifact on `master`. |
 | `work-item new edit` | Rewrite the title, the body, or both of a request-only work item's request on `master`, in either request document format. |
+| `work-item withdraw` | Withdraw a request-only work item, or a `planned` one whose context branch does not exist, that will not be done: one commit on `master` sets its status to `withdrawn` (section 3.5). |
 | `work-item update-priority` | Set the priority of one work item in its `work-item-request.md` and `work-item.json` on `master` and on its existing context branch together, bringing the checkouts of both branches in line (section 3.4). |
 | `work-item next` | Select, among the non-complete work items whose `dependsOn` work items are all `complete`, the one with the highest priority (`urgent`, `high`, `medium`, `low`, `nit`; `medium` when none is stated), discovery order breaking ties; skip an item while any work item in its `dependsOn` is not `complete`, whatever its priority, and report the blocking dependencies in that order. A dependency on another repository's work item must be `complete` on that repository's primary branch, read through the `repositories` registry. A request-only work item waits while a work item its request's front-matter `dependsOn` declares has no `work-item.json`. |
 | `work-item summary` | Print, read-only and wrapped to 120 characters per line, `<id>: <title>`, `Status: <status>` (`written` for a request-only work item), `Objective: <objective>` from `work-item.json`, a table of the task records under its `stepsPath` with each task's type, `task.status`, and title in `task list` order (or `Tasks: none`), and the request; taken from `work-item.json` when it exists, otherwise from `work-item-request.md`. A record without `status`, `objective`, or `stepsPath`, or an unreadable task record, fails the command. `--json` emits the same information as `cli-work-item-summary/v2`, with the unwrapped request. |
@@ -322,9 +323,9 @@ The request, in Markdown.
 ```
 
 - The first line is `---`; a YAML mapping with the required keys `title` and
-  `priority`, the optional keys `authoredBy`, `fromRepository` and `dependsOn`,
-  and no other key follows, and a closing `---` line ends it. The Markdown body
-  below the closing line is the request.
+  `priority`, the optional keys `authoredBy`, `fromRepository`, `dependsOn` and
+  `status`, and no other key follows, and a closing `---` line ends it. The
+  Markdown body below the closing line is the request.
 - `title` is a non-empty, single-line string. Quote it in YAML when it contains
   `: ` or ` #`; `work-item new` quotes it as needed and keeps it on one line.
 - `priority` is one of `urgent`, `high`, `medium`, `low`, and `nit`, from highest
@@ -361,6 +362,10 @@ The request, in Markdown.
   matter. The CLI checks the same rule in code: `work-item list` reports a
   document that breaks it as `Invalid work-item request document: <path>` and
   exits 1, and `work-item summary` fails with that message.
+- `status` is optional, and its only allowed value is `withdrawn`: the work
+  item will not be done, and `work-item withdraw` (section 3.5) sets it. Without
+  the key the work item is `written`; `written` is never a stored value, and any
+  other `status` value breaks the rule.
 - A legacy document whose first line is a level-one heading `# Title`, followed
   by the request, stays valid. It states no priority. Existing requests are not
   migrated.
@@ -398,8 +403,8 @@ is refused, because qualification has copied the request into `request.text`
 with its digest. It edits both request document formats:
 
 - In a front-matter document, `--title` replaces the `title` value, quoted as
-  `work-item new` quotes it, and keeps the `priority` value, the key order, and
-  every byte from the closing `---` line on. `--request` keeps the front matter
+  `work-item new` quotes it, and keeps the `priority` value, a `status:
+  withdrawn` line, the key order, and every byte from the closing `---` line on. `--request` keeps the front matter
   byte for byte and replaces everything below the closing `---` line with a
   blank line and the new content.
 - In a legacy document, `--title` replaces the first line with `# <title>` and
@@ -601,6 +606,52 @@ changes no ref, file, or index entry, when:
 
 The agent guard treats the command as a change to repository state, as it
 treats `work-item new` and `work-item start`.
+
+### 3.5 Withdraw a work item
+
+`work-item withdraw` records that a work item will not be done:
+
+```bash
+node ./bin/cli.js work-item withdraw \
+  --work-item <id> \
+  [--reason "<why it will not be done>"] \
+  [--json]
+```
+
+- **What it withdraws.** A request-only work item gets the line
+  `status: withdrawn` directly before the closing `---` of its front matter;
+  its title, priority, and body are kept byte for byte. A legacy `# Title`
+  request is converted to front matter: the heading's title, `priority:
+  medium`, `status: withdrawn`, then every byte after the heading line. A
+  `planned` work item whose context branch does not exist gets
+  `"status": "withdrawn"` in its `work-item.json`, every other byte kept.
+- **One commit on `master`.** The command reads the record from `master` only
+  and commits only that record, as `work-item new edit` commits an edit: with
+  an isolated index, a compare-and-swap on the `master` tip it read, and the
+  same rollback when staging fails in a `master` checkout. Like that edit, it
+  fails when `master` is checked out in another worktree, and a `master`
+  checkout with uncommitted changes to the record is refused. The subject is
+  `<id>: withdraw: <title>`; `--reason` becomes the commit body, and without it
+  the message has no body. The JSON report (`cli-work-item-withdraw/v1`) names
+  the work item, the record `path`, `changed`, the `commit`, and the full
+  commit `message`.
+- **Refusals.** It exits 1 with one line naming the cause, and changes nothing,
+  while the planning branch `<id>-planning` exists, for a started work item
+  (`active`, or its context branch exists), for `complete` and any other
+  status, for a work-item/v2 record (which has no `withdrawn`), and for a work
+  item with no record on `master`.
+- **Already withdrawn.** A work item that is already withdrawn succeeds without
+  a commit and reports `changed: false` with a null `commit` and `message`.
+
+The status `withdrawn` is the same in both kinds of directory: the optional
+front-matter key of section 3.1, and a value of the work-item/v3 and
+work-item/v4 `status`. `work-item list` shows it for both and accepts
+`--status withdrawn`. `work-item next` and dispatch pass over a withdrawn work
+item: dispatch gives a withdrawn request stage `other` instead of `plan`, so no
+planner is started for it, and `withdrawn` never satisfies `dependsOn`.
+Abandoning a started work item is outside this command. The agent guard treats
+`work-item withdraw` as a change to repository state, as it treats `work-item
+new`.
 
 ## 4. Branch-safe work-item processing
 
@@ -851,7 +902,9 @@ to another repository as belonging to that repository, and every reference
 field other than a work item's `dependsOn` resolves only in the current
 repository.
 
-`work-item next` walks the non-complete work items by priority, highest first
+`work-item next` passes over `withdrawn` work items as it passes over `complete`
+ones: it never selects one and does not list it in `skipped`. It walks the
+non-complete work items by priority, highest first
 (`urgent`, `high`, `medium`, `low`, `nit`), and in discovery order within one
 priority. The priority is the `priority` of the work item's `work-item.json`, or
 for a request-only work item the front-matter `priority` of its
@@ -862,8 +915,9 @@ whose declared dependencies are all `complete`: the ready work item with the
 highest priority, discovery order breaking ties. A dependency is selected at its
 own priority; priority is not inherited. Only the item's own `dependsOn` entries
 are checked, using the same entries validation resolves; a dependency that is
-missing, request-only (`written`), unreadable, the item itself, or part of a
-cycle is not `complete`, so it blocks. The command reports every skipped item
+missing, request-only (`written`), `withdrawn`, unreadable, the item itself, or
+part of a cycle is not `complete`, so it blocks: `withdrawn` never satisfies
+`dependsOn`. The command reports every skipped item
 with its blocking dependencies and their statuses, in the order of the walk: in
 the `skipped` array of its `cli-work-item-next/v3` JSON response, and as one line
 per skipped item in human output. Blockers are not findings and do not change the

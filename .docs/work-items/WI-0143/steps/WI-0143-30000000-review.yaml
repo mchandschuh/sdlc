@@ -4,7 +4,7 @@ taskUid: WI-0143-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0143-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the withdraw command and the withdrawn status
 objective: Independently review the WI-0143 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -51,7 +51,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -103,4 +103,229 @@ task:
         ref: .docs/work-items/WI-0143/steps/WI-0143-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Re-review (the same round 1) of branch WI-0143-withdraw-work-items at tip c34cff6e, after the integrator rebase onto master 1c4cf3bf stopped on conflicts in eleven files and the implementer finished it (rework commit c34cff6e: two WI-0143 tests moved to master contracts, implementation task back to implemented). No high finding; decision accepted. For each of the eleven shared files I established why master changed it and read the merged content: WI-0150 (request origin keys), WI-0156 (request front-matter dependsOn, its wait in next and both classifiers), WI-0152 (foreign dependencies, cli-work-item-next/v3 blockers), WI-0233 (effective priority and unblocks ranking in the preview), WI-0166/WI-0167 (list filter), WI-0183 (new --file) and WI-0101 (summary status). `status` is one more optional key beside authoredBy, fromRepository and dependsOn in parseRequestDocument, the preview rule and new edit; the request schema diff against master is only the `status` property; a withdrawn request is stage `other` before the WI-0156 request-dependsOn wait in both classifiers; `next` filters CLOSED_STATUSES before reading facts and still reports a withdrawn dependency as a blocker in the v3 shape. A scratch repository on the built CLI (EVID-009) shows `work-item new` with origin and two dependsOn entries, then `withdraw` (the diff is exactly one inserted line, the commit subject and body are right), `list` (withdrawn), `new edit --title` (only the title line changes) and `next` and `dispatch` (WI-0004 stage other). The reviewer re-ran typecheck 0, build 0, the full suite through STATE gate-run 0 (1044 tests: 1043 passed, 0 failed, 1 opt-in skip, which was then run with SDLC_TEST_WITHOUT_LIVE_DATA=1 and passed), the schema gate 0, work-item trace 0 (53 rows, 0 gaps), work-item validate and STATE validate valid; merge-check is not registered. Two competing-demand findings between WI-0143 and the merged work items are lesser and filed as drafts: FIND-007 (summary of a withdrawn request says Status: written, as WI-0101_REQ_001_AC_002 and WI-0143_REQ_008_AC_002 each require literally) and FIND-008 (a withdrawn work-item.json still raises the effective priority of its dependencies in the preview, as WI-0233 counts every listed item). FIND-009 is a recorded limitation. FIND-001 of the original review (rebase and the next-v3 contract) is resolved by the rebase and the test update. Original review before the rebase: Round 1 review of branch WI-0143-withdraw-work-items at tip 013566a7 (merge base 3940038a). The work-item-request/v1 schema and parseRequestDocument accept one optional front-matter key, `status`, whose only value is `withdrawn`; work-item/v3 and v4 gain `withdrawn` identically in enum, oneOf and examples. `sdlc work-item withdraw` reads master only and makes one master commit through commitFileToMaster, the commit path that `work-item new edit` used before and now shares (isolated staging, compare-and-swap on the master tip read, rollback when staging fails in a master checkout). For a front-matter request it inserts `status: withdrawn` before the closing `---`; a legacy request is converted to front matter; for a planned work-item.json without a context branch it replaces only the top-level status value. It refuses the planning-branch, started, complete, other-status, v2 and missing cases, and it is a no-op for an item that is already withdrawn. Discovery, the list filter, `work-item next`, both dispatch classifiers, `new edit`, the guard and the planner precondition handle the status; SKILL.md and the statuses index document it. The reviewer re-ran typecheck 0, build 0, the full suite 0 (785 tests: 784 passed, 0 failed, 1 opt-in skip, which was then run separately and passed), the schema gate 0, `work-item trace` 0 (53 rows, 0 gaps), `work-item validate` and `STATE validate` valid. In a scratch copy outside the worktree, eight mutations each failed their targeted WI-0143 test. Built-CLI smoke runs covered CRLF, no trailing newline, a block-scalar title, legacy CRLF and flow-style front matter. Every changed path is inside ownedPaths, and no path under a forbiddenFileWrites entry changed. No high finding. Six lesser findings: FIND-002 is filed as WI-0225; FIND-001, FIND-003, FIND-004, FIND-005 and FIND-006 are not pursued. FIND-001: the branch was not rebased as the plan's Ordering step asks. `git merge-tree` against master 419f06a9 reports four conflicts; all are imports, doc comments or end-of-file appends. TC-NEXT-PASSES-OVER-WITHDRAWN still pins cli-work-item-next/v2, so it must move to v3 when the integrator rebases."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Read in the code, not the result summary. Status values: parseFrontMatter (src/core/work-item-request.ts) accepts exactly {title, priority} or {title, priority, status} and returns status only when it equals `withdrawn`, so any other value is still a rule break. The request schema adds `status` with const `withdrawn`, and `required` and `additionalProperties: false` are kept. Both work-item schemas gain `withdrawn` in enum, oneOf and examples, with equal definitions (TC-WORK-ITEM-STATUS-SCHEMA compares them). work-item/v2 is untouched. Command (src/core/work-item-withdraw.ts): it reads the master tip once (rev-parse refs/heads/master) and reads the record with readFileAtRef at that commit. A work-item.json takes precedence over the request. recordWithdrawal returns a no-op for `withdrawn`, then refuses, in this order: the planning branch, a v2 schema, `active`, `complete`, any status other than `planned`, and an existing context branch. withdrawnRecord replaces only the byte range of the top-level `status` value and checks by deep equality that nothing else changed. For a request, requestWithdrawal refuses an invalid document and returns a no-op when it is already withdrawn. It then refuses an existing planning branch, and withdrawnRequest inserts the line, or converts a legacy request with YAML.stringify as formatRequestDocument does, and re-parses the result against the expected title, priority, status and body. The commit goes through commitFileToMaster with `expectedParent: parent`; CommittedButNotStagedError is rolled back by rollBackEdit with withdraw wording. The `new edit` default wording is byte-identical to before, and the existing WI-0051 tests still pass. The subject is `<id>: withdraw: <title>`, and the trimmed --reason is the body. Tests: TC-WITHDRAW-REQUEST-ONLY, -PLANNED, -REPORT-AND-MASTER-ONLY, -COMMIT-SAFETY, -REFUSALS, -ALREADY-WITHDRAWN and -V2-REFUSED assert exact committed bytes, single-path commits with the parent, raw messages, schema-valid reports, and full snapshots of branches, worktrees, files, index and status. The checks are with and without --json where the criteria ask. Smoke runs (EVID-005): CRLF front matter keeps CRLF and inserts `status: withdrawn\\r\\n`; a document without a final newline and a block-scalar title are withdrawn correctly; a flow-style front matter is refused safely with exit 1 (FIND-003); a legacy CRLF request gets an LF head (FIND-005)."
+        evidenceRefs:
+          - WI-0143-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+          - EVID-004
+          - EVID-005
+        findingRefs:
+          - "#finding/WI-0143-30000000_FIND-003"
+          - "#finding/WI-0143-30000000_FIND-005"
+          - "#finding/WI-0143-30000000_FIND-006"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: discovery.ts reports `document.status ?? 'written'` for a request. `withdrawn` joins WORK_ITEM_LIST_STATUSES. work-item-next.ts filters CLOSED_STATUSES {complete, withdrawn} out of the walk and out of the facts read, while dependencies are still satisfied only by `complete`, so a withdrawn dependency blocks with status `withdrawn`. classifyWorkItem (src/core/work-item-dispatch.ts) gives a withdrawn request stage `other` with the reason "work item is withdrawn (request only)". A withdrawn work-item.json falls into the existing "outside the dispatch lifecycle" `other` branch, and a planned dependant is `blocked` because only `complete` satisfies a dependency. The preview's classifyRepository does the same through a lightweight front-matter read (FIND-004). editedRequest also compares the status, and frontMatterWithTitle keeps the other keys. The sdlcAction of sdlc-agent-guard.mjs adds `withdraw`, and the planner precondition says that a withdrawn request is not `written` and is reported. SKILL.md adds the section 2 row, the section 3.1 `status` bullet, the `new edit` wording, section 3.5 and the `work-item next` paragraph, which meets REQ_009_AC_001. The README index has the do-not-work.md row, and do-not-work.md exists on master. Nothing beyond the request was added. The v2 refusal follows from the only-withdrawn non-goal, and the help, characterization and golden files were added under the approved scope request 3913b415. Each behavior is asserted by its marked test (TC-LIST-WITHDRAWN, TC-NEXT-PASSES-OVER-WITHDRAWN, TC-DISPATCH-WITHDRAWN, TC-PREVIEW-WITHDRAWN, TC-EDIT-KEEPS-STATUS, TC-REQUEST-STATUS-READERS, TC-GUARD-WITHDRAW), and the reviewer's mutations show each one fails when its behavior is removed (EVID-004). Three descriptions outside the owned paths, the list help and the list and next response schemas, still say a request-only entry is `written` (FIND-002, filed as WI-0225).
+        evidenceRefs:
+          - WI-0143-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0143-30000000_FIND-002"
+          - "#finding/WI-0143-30000000_FIND-004"
+          - "#finding/WI-0143-30000000_FIND-007"
+          - "#finding/WI-0143-30000000_FIND-008"
+          - "#finding/WI-0143-30000000_FIND-009"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "Trace: `work-item trace --work-item WI-0143 --json` exits 0 with 53 rows, 0 gaps and 0 unresolved references. Each of the 16 executable cases has one testImplementations entry and exactly one committed marker (`git grep -c`: 7 in tests/work-item-withdraw.test.ts and 1 in each of nine other test files). Each marker sits directly above an `it(` whose title contains the id, at the recorded path and selector, and each case passed in the reviewer's full-suite run. TC-DOCS-AND-PLANNER (inspection) and TC-SCOPE-AND-GATES (operational) have verification entries, EXEC-002 and EXEC-003. The reviewer reproduced both: the inspection by reading the three files, and the gates and scope by EVID-002 and EVID-003. Red proof: .claude/.scratch/WI-0143/implementer-red-run.txt shows all 16 WI-0143 tests failing against the unchanged production code, as recorded. Added case TC-WITHDRAW-V2-REFUSED is justified: work-item/v2 cannot hold `withdrawn` under the only-withdrawn non-goal, and REQ_002_AC_003 requires the committed record to validate. It is in scope, covered by COV-002 and in minimumRequiredTestCaseRefs, and passes. Existing tests: `git diff master...HEAD -- tests/` removes no line. The only additions to existing tests are the new marked tests, the command module in the two pinned lists (unmarked, as allowed), and the withdraw rows, captured literals and parser snapshot entry in tests/support/cli-command-fixture.ts plus the golden help files, which only add entries for the new command. Scope: every changed path is in the implementation ownedPaths or under .docs/work-items/WI-0143/. Nothing under schemas/work-item/v2/, src/core/work-item-start.ts, the abandon paths, scripts/git_hooks.mjs or .env changed, and no other work item's record changed. Determinism: the new tests build mkdtemp repositories under the system temporary directory, isolate HOME, XDG_CONFIG_HOME and SDLC_CONFIG, and read only package schemas and stored fixtures. The opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, run by the reviewer, passed with the whole suite in a worktree without live work items (EVID-002)."
+        evidenceRefs:
+          - WI-0143-20000000#result/implementation
+          - EVID-002
+          - EVID-003
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0143-30000000_FIND-001"
+    findings:
+      - id: WI-0143-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The implementation task's Ordering step says to rebase the context branch when one of the named overlapping work items has landed first. WI-0098 merged to master at 15:42 and WI-0152 at 15:45, and the first implementation commit is 15:55, but tip 013566a7 still sits on merge base 3940038a, now 53 commits behind master 419f06a9. `git merge-tree --write-tree master HEAD` exits 1 with four conflicts (.claude/.scratch/WI-0143/reviewer-merge-tree.txt). In src/core/work-item-dispatch.ts the conflicts are the import block (master's foreign-work-item imports against WI-0143's parseRequestDocument import, so keep both) and the classifyWorkItems doc comment. In tests/claude-entry-dispatch.test.ts and tests/work-item-dispatch.test.ts, both sides append describe blocks at the end of the file, so keep both. In src/core/work-item-next.ts the conflict is the selectNextWorkItem doc comment. The WI-0143 code itself merges without conflict into master's rewritten functions (CLOSED_STATUSES at the walk filter and the facts loop, and the withdrawn-request branch in classifyWorkItem; .claude/.scratch/WI-0143/reviewer-merge-tree-next.ts, reviewer-merge-tree-dispatch.ts). tests/work-item-next.test.ts merges cleanly, but TC-NEXT-PASSES-OVER-WITHDRAWN pins NEXT_SCHEMA_V2 and a blockedBy of {workItemId, status}. Master's `work-item next` emits cli-work-item-next/v3, whose blockers also carry `dependency` and `reason`, so this test will fail on the rebased tree until it asserts v3 and `dependency: 'WI-0002', reason: 'incomplete'`. The branch as reviewed meets every criterion. Not pursued because the integrator's gate rebases, resolves conflicts while keeping both sides' intent, runs the suite, and hands off when real work is needed, and its re-review rule covers every file both sides changed."
+        requestedChange: "None in this round. At integration: resolve the four conflicts as described, move TC-NEXT-PASSES-OVER-WITHDRAWN to the cli-work-item-next/v3 response, run the suite, and re-review the shared files."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - src/core/work-item-dispatch.ts
+          - src/core/work-item-next.ts
+          - tests/claude-entry-dispatch.test.ts
+          - tests/work-item-dispatch.test.ts
+          - tests/work-item-next.test.ts
+        evidenceRefs:
+          - EVID-006
+      - id: WI-0143-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: Priority lesser; filed as WI-0225. The description of `sdlc work-item list` (src/cli/commands/work-item/list.command.ts and its golden help) still says "a request-only entry has the status written". The `status` descriptions of the list response schema and the next response schema say "or written for a request-only intake entry". A request withdrawn by WI-0143 is listed as `withdrawn`. These paths are outside WI-0143's ownedPaths and its acceptance criteria. Only the wording is stale; the behavior is right.
+        requestedChange: None in this work item. WI-0225 "Say in the work-item list help and response schemas that a withdrawn request is withdrawn" (low) was filed from .claude/.scratch/WI-0143/reviewer-request-list-help-withdrawn.md.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - src/cli/commands/work-item/list.command.ts
+          - schemas/sdlc-cli-work-item-list/v1/sdlc-cli-work-item-list.schema.json
+          - schemas/sdlc-cli-work-item-next/v2/sdlc-cli-work-item-next.schema.json
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0143-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: 'Priority lesser; not pursued. A valid front matter written in flow style (`{title: Flow, priority: low}`) cannot take the inserted line. The command refuses it with exit 1 and "The withdrawn <path> would not keep its title, priority, and body, so nothing was written or committed.", which does not name the cause. It changes nothing (EVID-005). `work-item new` and `update-priority` write block style, so a flow-style request is hand-written and rare. A safe refusal is the behavior the result check intends.'
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - src/core/work-item-withdraw.ts
+        evidenceRefs:
+          - EVID-005
+      - id: WI-0143-30000000_FIND-004
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. As the implementer recorded, `sdlc work-item dispatch` reads the request strictly (parseRequestDocument), while the preview reads only the front-matter `status` key. A malformed request that also carries `status: withdrawn` is therefore `plan` in one and `other` in the other. Such a request already fails `work-item list` and `summary`, so neither classification leads to planning it successfully. WI-0119 (planned) moves the preview classification into `sdlc work-item dispatch agents`, which removes the duplication."
+        requestedChange: None; WI-0119 owns the consolidation.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - .claude/scripts/sdlc-dispatch-preview.mjs
+          - src/core/work-item-dispatch.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0143-30000000_FIND-005
+        severity: informational
+        status: waived
+        message: Priority lesser; not pursued. A legacy `# Title` request with CRLF line breaks is converted to a front-matter head with LF line breaks, while the CRLF body after the heading line is kept byte for byte (EVID-005). This matches REQ_002_AC_002, which fixes the bytes after the closing `---` and not the head's line breaks. The mixed document parses and lists correctly, and legacy CRLF requests are rare.
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - src/core/work-item-withdraw.ts
+        evidenceRefs:
+          - EVID-005
+      - id: WI-0143-30000000_FIND-006
+        severity: informational
+        status: waived
+        message: Priority lesser; not pursued. `--reason` is trimmed before it becomes the commit body (reasonValue), so `--reason "  why  "` commits the body `why` and reports the same `message` (EVID-005). A whitespace-only reason is refused. REQ_002_AC_001 says the body is the text; surrounding whitespace is the only difference, and Git would not keep it in a cleaned message either. The `--title` path of `work-item new` trims in the same way.
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - src/core/work-item-withdraw.ts
+        evidenceRefs:
+          - EVID-005
+      - id: WI-0143-30000000_FIND-007
+        severity: informational
+        status: waived
+        message: "Priority lesser; filed as draft WI-0143-sdlc-reviewer-summary-status-of-withdrawn-request. After the rebase, `work-item summary` of a withdrawn request prints `Status: written` and gives status `written` in --json, while `work-item list` shows `withdrawn` (EVID-009). The merged content satisfies both criteria literally: WI-0101_REQ_001_AC_002 (a request-only item is `Status: written`) and WI-0143_REQ_008_AC_002 (the --json equals the one of the same request without status; WI-0143 wrote it before WI-0101 added the summary status). It contradicts the generic wording of WI-0101_REQ_001 and of the summary v2 schema description ('as work-item list reports it'). No acceptance criterion is unmet, nothing in .claude/agents or .claude/scripts reads the summary status, and a fix changes WI-0143_REQ_008_AC_002 and the pinned expectation of TC-REQUEST-STATUS-READERS, so it is a new work item."
+        requestedChange: None in this work item. The draft asks that summary report `withdrawn`.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - src/core/work-item-summary.ts
+          - tests/work-item-summary.test.ts
+        evidenceRefs:
+          - EVID-009
+      - id: WI-0143-30000000_FIND-008
+        severity: informational
+        status: waived
+        message: "Priority lesser; filed as draft WI-0143-sdlc-reviewer-withdrawn-waits-rank-dispatch. In .claude/scripts/sdlc-dispatch-preview.mjs a withdrawn work-item.json still adds its dependsOn entries as waits (as a deferred record does) before the status check, so WI-0233's waiting sets count it: in a scratch repository an urgent withdrawn WI-0003 that depends on a low planned WI-0001 gives WI-0001 effectivePriority urgent and puts it before a medium planned WI-0002 in `start`, while `work-item next` selects WI-0002 (EVID-010). A withdrawn request adds no waits, so the two kinds of withdrawn item differ. WI-0143_REQ_007 covers selection, stage and blocking, and WI-0233_REQ_007_AC_006 excludes only complete items, so no criterion is unmet. This is an ordering distortion, not a selection of withdrawn work; the implementer recorded it as a finding too."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - .claude/scripts/sdlc-dispatch-preview.mjs
+        evidenceRefs:
+          - EVID-010
+      - id: WI-0143-30000000_FIND-009
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. Two readings of a withdrawn dependency follow from the other work items' rules. WI-0156 lets a request-only item be planned once each work item its front matter declares has a work-item.json, whatever its status (SKILL.md section 5), so a request that declares a withdrawn work-item.json is `plan` and is selectable by `next`; the planner then records the dependency in work-item.json and the planned item is `blocked`, as WI-0143_REQ_007 requires after planning. A request that declares a withdrawn request-only item (no work-item.json) waits, which is also what WI-0156 says. Separately, a foreign withdrawn request-only dependency is reported by `next` with status `written` (ForeignWorkItemReader reports only 'request-only'); it blocks, so `withdrawn` still never satisfies dependsOn. The classifier difference for a malformed request carrying `status: withdrawn` (the original FIND-004) is unchanged. Not pursued because each outcome is consistent with the rule that governs it and none selects withdrawn work."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - src/core/work-item-next.ts
+          - src/core/foreign-work-items.ts
+        evidenceRefs:
+          - EVID-009
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0143-20000000#result/implementation
+        claim: Read `git diff master...HEAD` in full at 013566a7 (34 files). Also read the unchanged callers of parseRequestDocument (work-item-update-priority.ts, work-item-summary.ts, work-item-list-filter.ts, work-item-next.ts) and the dispatch record branches, and checked the response schemas for closed status enums (none). The step records, the strategy diff (the added TC-WITHDRAW-V2-REFUSED) and the scope-request commit 3913b415 were read too.
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: command
+        ref: .docs/work-items/WI-0143/steps/WI-0143-20000000-implementation.yaml
+        claim: "On 013566a7 with a clean worktree: `yarn typecheck` exit 0 (.claude/.scratch/WI-0143/reviewer-typecheck.txt) and `yarn build` exit 0 (reviewer-build.txt). `npx vitest run --reporter=json` exit 0 (reviewer-suite-run-1.json): 141 suites, 785 tests, 784 passed, 0 failed, 1 skipped. All 16 WI-0143 tests passed. The skip is the env-gated WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, which the reviewer then ran with SDLC_TEST_WITHOUT_LIVE_DATA=1 and which passed (reviewer-without-live-data.json). The schema-validate gate of SKILL.md section 8 exits 0, every schema PASS (reviewer-schema-validate.txt). `work-item validate --work-item WI-0143 --json` is valid with 0 findings and 0 pending (reviewer-validate.json), and `STATE validate --work-item WI-0143` exits 0 (reviewer-state-validate.txt). `git diff master...HEAD --check` is clean. `STATE gates` prints yarn typecheck, yarn build and yarn test, all reproduced."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0143/steps/WI-0143-10000000-test-strategy.yaml
+        claim: "`work-item trace --work-item WI-0143 --json` exit 0 (.claude/.scratch/WI-0143/reviewer-trace.json): 53 rows, 0 gaps, 0 unresolved references. `git grep -c 'SDLC-TEST-CASE: WI-0143' HEAD` finds 16 markers, each directly above its titled test. `work-item merge-check` is not registered in this build: exit 2, \"Unknown arguments: work-item, workItem, merge-check\" (reviewer-merge-check.txt)."
+        tier: cli-audit
+        source: host
+      - id: EVID-004
+        kind: test
+        ref: .docs/work-items/WI-0143/steps/WI-0143-10000000-test-strategy.yaml
+        claim: Eight single-point mutations in a git-archive copy of 013566a7 outside the worktree (session scratchpad), each run with `vitest run -t WI-0143` on the affected files. In set A, CLOSED_STATUSES without `withdrawn` fails TC-NEXT-PASSES-OVER-WITHDRAWN; the preview withdrawn branch disabled fails TC-PREVIEW-WITHDRAWN; `withdraw` removed from the guard's sdlcAction fails TC-GUARD-WITHDRAW; and the request planning-branch check disabled fails TC-WITHDRAW-REFUSALS. In set B, discovery always reporting `written` fails TC-LIST-WITHDRAWN, TC-EDIT-KEEPS-STATUS and TC-WITHDRAW-REQUEST-ONLY; the dispatch withdrawn branch disabled fails TC-DISPATCH-WITHDRAWN; dropping `expectedParent` from commitFileToMaster fails TC-WITHDRAW-COMMIT-SAFETY and WI-0051-10000000_TC-MASTER-MOVED-BEFORE-COMMIT; and the context-branch check disabled fails TC-WITHDRAW-REFUSALS. No mutation survived. The recorded red run (.claude/.scratch/WI-0143/implementer-red-run.txt) shows all 16 WI-0143 tests failing on unchanged production code.
+        tier: unit
+        source: host
+      - id: EVID-005
+        kind: command
+        ref: src/core/work-item-withdraw.ts
+        claim: 'Fresh-process smoke with the built bin/cli.js in a scratch repository on master (.claude/.scratch/WI-0143/reviewer-smoke). A CRLF front-matter request exits 0 with `status: withdrawn\r\n` inserted before `---\r\n`. A front matter without a final newline exits 0 with the line inserted before the final `---`. A block-scalar title (`title: |-`) exits 0 and is kept. A legacy CRLF request exits 0 and gets an LF head over the CRLF body (FIND-005). A flow-style front matter exits 1 with one line and is left unchanged (FIND-003). `--reason "  why  "` gives the message body `why` (FIND-006). `work-item list --json` then lists the four withdrawn items as `withdrawn` and the flow-style one as `written`, with no findings, and `git status --porcelain` is empty.'
+        tier: cli-audit
+        source: host
+      - id: EVID-006
+        kind: command
+        ref: src/core/work-item-next.ts
+        claim: "`git merge-tree --write-tree --name-only master HEAD` with master at 419f06a9 exits 1 (.claude/.scratch/WI-0143/reviewer-merge-tree.txt). It reports conflicts in src/core/work-item-dispatch.ts (import block, classifyWorkItems doc comment), src/core/work-item-next.ts (selectNextWorkItem doc comment), and tests/claude-entry-dispatch.test.ts and tests/work-item-dispatch.test.ts (end-of-file appends). The other shared files auto-merge: the planner definition, the preview script, SKILL.md, both work-item schemas, agent-definitions, cli-command-fixture, work-item-dependencies, new-edit, new and next tests. Master's src/core/work-item-next.ts declares cli-work-item-next/v3 with blockers {workItemId, dependency, status, reason}."
+        tier: inspection
+        source: host
+      - id: EVID-007
+        kind: command
+        ref: .docs/work-items/WI-0143/steps/WI-0143-20000000-implementation.yaml
+        claim: "Re-review on c34cff6e (merge base 1c4cf3bf, clean worktree), each through STATE gate-run: `yarn typecheck` exit 0 (.claude/.scratch/WI-0143/reviewer-rr-typecheck.txt), `yarn build` exit 0 (reviewer-rr-build.txt), `yarn test --reporter=json` exit 0 (reviewer-rr-suite-run-1.json): 201 suites, 1044 tests, 1043 passed, 0 failed, 1 skipped; all 16 WI-0143 tests passed. The skip is the env-gated WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, run with SDLC_TEST_WITHOUT_LIVE_DATA=1 through STATE gate-run: exit 0 (reviewer-rr-without-live-data.json). The schema-validate gate of SKILL.md section 8 exits 0 with every schema PASS (reviewer-rr-schema-gate.txt). `work-item validate --work-item WI-0143 --json` exit 0, valid (reviewer-rr-validate.json); `STATE validate --work-item WI-0143` exit 0 (reviewer-rr-state-validate.txt). `STATE gates` prints yarn typecheck, yarn build and yarn test."
+        tier: cli-audit
+        source: host
+      - id: EVID-008
+        kind: command
+        ref: .docs/work-items/WI-0143/steps/WI-0143-10000000-test-strategy.yaml
+        claim: "`work-item trace --work-item WI-0143 --json` exit 0 on c34cff6e (.claude/.scratch/WI-0143/reviewer-rr-trace.json): 53 rows, 0 gaps, 0 unresolved references. `git grep` finds 16 WI-0143 test markers in tests/, each directly above an `it(` whose title contains its id, one per case (7 in tests/work-item-withdraw.test.ts, 1 in each of nine other files). `git diff master...HEAD --numstat -- tests/` shows 0 deleted lines. Every changed path is in the implementation ownedPaths or is a WI-0143 record, and none is under a forbiddenFileWrites entry. `work-item merge-check` is not registered: exit 2, 'Unknown arguments: work-item, workItem, merge-check' (reviewer-rr-merge-check.txt)."
+        tier: cli-audit
+        source: host
+      - id: EVID-009
+        kind: command
+        ref: src/core/work-item-withdraw.ts
+        claim: "Fresh-process smoke with the built bin/cli.js in a scratch repository (.claude/.scratch/WI-0143/reviewer-rr-smoke.sh, output reviewer-rr-smoke-output.txt, isolated HOME). `work-item new` with --authored-by, --from-repository, --priority high and two --depends-on entries writes the front matter title, priority, authoredBy, fromRepository, dependsOn. `work-item withdraw --reason` exits 0; the committed request differs from the previous one by exactly one inserted line `status: withdrawn`, and the commit is `WI-0004: withdraw: <title>` with body `not needed`. `work-item list` shows WI-0004 withdrawn. `work-item new edit --title` exits 0 and changes only the title line. `work-item summary` of the edited request prints `Status: written` (FIND-007). `work-item next` selects WI-0001 and does not list the withdrawn item; `work-item dispatch` gives WI-0004 stage `other` with the reason 'work item is withdrawn (request only)'. `git status --porcelain` shows only the two untracked scratch comparison files."
+        tier: cli-audit
+        source: host
+      - id: EVID-010
+        kind: command
+        ref: .claude/scripts/sdlc-dispatch-preview.mjs
+        claim: "Preview on a scratch repository (.claude/.scratch/WI-0143/reviewer-rr-rank.sh, output reviewer-rr-rank-output.txt): WI-0003 withdrawn urgent depends on WI-0001 planned low; WI-0002 is planned medium; WI-0004 is a low request that declares WI-0003. WI-0001 gets effectivePriority urgent with priorityFrom WI-0003 and unblocks WI-0003 and WI-0004, and `start` lists WI-0001 before WI-0002 (FIND-008). `work-item next` selects WI-0002. WI-0004 is `plan`, as WI-0156 says for a request whose declared work item has a work-item.json (FIND-009). Mutations in a git-archive copy of c34cff6e outside the worktree (session scratchpad): CLOSED_STATUSES without `withdrawn` fails TC-NEXT-PASSES-OVER-WITHDRAWN, and the preview withdrawn-request branch disabled fails TC-PREVIEW-WITHDRAWN; the other six mutations of EVID-004 were not repeated on the rebased tree."
+        tier: unit
+        source: host
+    limitations:
+      - "Re-review: the suite now ran on the rebased tree c34cff6e (EVID-007), with master at 2bc6f51b 69 commits past the merge base 1c4cf3bf, all of them changing only paths under .docs/ (`git diff --name-only 1c4cf3bf master` lists nothing else). Only the files named in the re-review record and the criteria were read against the other work items; the orchestrator-only commits to the preview (WI-0144, WI-0131, WI-0122, WI-0212, WI-0251, WI-0237, WI-0099, WI-0232, WI-0111, WI-0188, WI-0201) were checked only through the full suite and the withdrawn-request hunk, not hunk by hunk."
+      - "Noted at re-review, as the first review asked: with WI-0183 (`work-item new --file`) and this work item both on the branch tree, `work-item new --file` accepts a front-matter request that already carries `status: withdrawn`, because it checks the same request rule. This is consistent with the rule and was not changed."
+      - "`work-item merge-check` is not registered in this build; no merge-check result exists."
+      - Encodings other than UTF-8, symbolic links at the record path, and master checked out in another linked worktree (documented as a failure, like `new edit`) were not exercised by the reviewer.
+    nonClaims:
+      - This review is not an approval to deploy or publish; integration into master is the integrator's step.
+    executionReceipt:
+      executionId: WI-0143-30000000_EXEC-REVIEW-R1-REREVIEW-C34CFF6E
+      status: succeeded

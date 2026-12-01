@@ -549,6 +549,42 @@ describe('work-item list and summary front-matter requests', { timeout: 60_000 }
       }
     }
   });
+
+  // SDLC-TEST-CASE: WI-0143-10000000_TC-REQUEST-STATUS-READERS
+  it('WI-0143-10000000_TC-REQUEST-STATUS-READERS summarizes a withdrawn request and rejects any other front-matter status in summary and list', async () => {
+    const body = 'Withdrawn body line.\n';
+    const withdrawn = await createRepository();
+    await writeFixture(withdrawn, requestPath('WI-0001'), `---\ntitle: Withdrawn request\npriority: high\nstatus: withdrawn\n---\n\n${body}`);
+    const written = await createRepository();
+    await writeFixture(written, requestPath('WI-0001'), `---\ntitle: Withdrawn request\npriority: high\n---\n\n${body}`);
+
+    const plain = await summary(withdrawn, 'WI-0001');
+    expect(plain.code).toBe(0);
+    expect(plain.stderr).toBe('');
+    expect(plain.stdout).toEqual(['WI-0001: Withdrawn request', 'Status: written', '', 'Tasks: none', '', 'Withdrawn body line.']);
+    const json = await summary(withdrawn, 'WI-0001', true);
+    expect(json.code).toBe(0);
+    expect(json.stderr).toBe('');
+    const reference = await summary(written, 'WI-0001', true);
+    expect(reference.code).toBe(0);
+    expect(JSON.parse(json.stdout.join('\n'))).toEqual(JSON.parse(reference.stdout.join('\n')));
+
+    for (const status of ['written', 'deferred']) {
+      const root = await createRepository();
+      await writeFixture(root, requestPath('WI-0001'), `---\ntitle: Other status\npriority: high\nstatus: ${status}\n---\n\n${body}`);
+      for (const asJson of [false, true]) {
+        const result = await summary(root, 'WI-0001', asJson);
+        expect(result.code, status).toBe(1);
+        expect(result.stdout, status).toEqual([]);
+        expect(result.stderr, status).toBe('Invalid work-item request document: .docs/work-items/WI-0001/work-item-request.md');
+      }
+      const list = await run(['work-item', 'list', '--json'], root);
+      expect(list.code, status).toBe(1);
+      const report = listReport(list);
+      expect(report.items.map((item) => item.workItemId), status).not.toContain('WI-0001');
+      expect(report.findings.some((finding) => finding.startsWith('Invalid work-item request document: ') && finding.endsWith(`/${requestPath('WI-0001')}`)), `${status}\n${report.findings.join('\n')}`).toBe(true);
+    }
+  });
 });
 
 interface TaskFixture {

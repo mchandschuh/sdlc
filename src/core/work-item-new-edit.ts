@@ -39,7 +39,7 @@ type PathSnapshot =
   | { readonly kind: 'file'; readonly content: Buffer }
   | { readonly kind: 'absent' };
 
-function workItemIdValue(value: string): string {
+export function workItemIdValue(value: string): string {
   if (!WORK_ITEM_ID.test(value)) {
     throw new DiscoveryError(`--work-item must be a work-item identifier such as WI-0001: ${JSON.stringify(value)}`);
   }
@@ -55,7 +55,7 @@ const LINE_BREAK_END = /\r?\n$/u;
 
 function invalidRequestDocument(requestPath: string): DiscoveryError {
   return new DiscoveryError(
-    `Invalid work-item request document on ${TARGET_BRANCH}: ${requestPath}; only a front-matter document with exactly a single-line title, a priority, optionally single-line authoredBy and fromRepository values and a dependsOn sequence of distinct work-item identifiers, and no other key, or a legacy "# <title>" heading document, can be edited.`,
+    `Invalid work-item request document on ${TARGET_BRANCH}: ${requestPath}; only a front-matter document with exactly a single-line title, a priority, optionally single-line authoredBy and fromRepository values, a dependsOn sequence of distinct work-item identifiers and a \`status: withdrawn\`, and no other key, or a legacy "# <title>" heading document, can be edited.`,
   );
 }
 
@@ -65,7 +65,7 @@ function invalidRequestDocument(requestPath: string): DiscoveryError {
  * follows the work-item-request rule is decided by parseRequestDocument, the check `work-item
  * list` and `work-item summary` apply; the body bytes after the head are kept as they are.
  */
-function readRequestDocument(current: Buffer, requestPath: string): { readonly document: RequestDocument; readonly head: string; readonly body: Buffer } {
+export function readRequestDocument(current: Buffer, requestPath: string): { readonly document: RequestDocument; readonly head: string; readonly body: Buffer } {
   const source = current.toString('utf8');
   const document = parseRequestDocument(source);
   if (document === undefined) throw invalidRequestDocument(requestPath);
@@ -87,10 +87,10 @@ function frontMatterWithTitle(frontMatter: string, title: string): string {
 /**
  * Build the edited request from master's bytes. In a front-matter document `--title` replaces
  * the `title` value and keeps the `priority`, the origin keys, the key order, and every byte from the closing
- * `---` line on; in a legacy heading document it replaces the heading line with `# <title>` and
- * keeps every byte from its line break on. `--request` keeps the head (or the retitled head) and
+ * `---` line on (a `status: withdrawn` line included); in a legacy heading document it replaces the heading line with
+ * `# <title>` and keeps every byte from its line break on. `--request` keeps the head (or the retitled head) and
  * replaces everything below it with a blank line and the content. The result is checked against
- * the request document rule and against the intended title, priority, origin, and body before it is used.
+ * the request document rule and against the intended title, priority, origin, status, and body before it is used.
  */
 function editedRequest(current: Buffer, requestPath: string, title: string | undefined, content: string | undefined): { readonly bytes: Buffer; readonly title: string } {
   const { document, head, body } = readRequestDocument(current, requestPath);
@@ -118,6 +118,7 @@ function editedRequest(current: Buffer, requestPath: string, title: string | und
     || result.priority !== document.priority
     || result.authoredBy !== document.authoredBy
     || result.fromRepository !== document.fromRepository
+    || result.status !== document.status
     || result.body !== expectedBody
   ) {
     throw new DiscoveryError(`The edited ${requestPath} would not keep the requested title, the priority, the origin, and the body, so nothing was written or committed.`);
@@ -125,11 +126,36 @@ function editedRequest(current: Buffer, requestPath: string, title: string | und
   return { bytes, title: expectedTitle };
 }
 
-async function snapshotPath(path: string, requestPath: string): Promise<PathSnapshot> {
+/**
+ * The words that name one kind of master commit in its messages: the `work-item new edit` wording is the
+ * default, and `work-item withdraw` (src/core/work-item-withdraw.ts) supplies its own.
+ */
+export interface MasterCommitWording {
+  /** What is committed: `request edit` in "Unable to commit the <id> request edit to master". */
+  readonly subject: string;
+  /** The changed file: `request` in "staging the request in this checkout failed". */
+  readonly file: string;
+  /** The commit: `edit commit` in "edit commit <sha> was rolled back". */
+  readonly commitNoun: string;
+  /** The change: `edit` in "Run the edit again" and "if the edit is unwanted". */
+  readonly change: string;
+  /** The refusal for a dirty master checkout: `editing the request` in "before editing the request". */
+  readonly action: string;
+}
+
+const EDIT_WORDING: MasterCommitWording = {
+  subject: 'request edit',
+  file: 'request',
+  commitNoun: 'edit commit',
+  change: 'edit',
+  action: 'editing the request',
+};
+
+async function snapshotPath(path: string, requestPath: string, wording: MasterCommitWording): Promise<PathSnapshot> {
   try {
     const metadata = await lstat(path);
     if (!metadata.isFile()) {
-      throw new DiscoveryError(`Cannot stage the request edit because the working-tree path is not a regular file: ${requestPath}`);
+      throw new DiscoveryError(`Cannot stage the ${wording.subject} because the working-tree path is not a regular file: ${requestPath}`);
     }
     return { kind: 'file', content: await readFile(path) };
   } catch (error) {
@@ -172,10 +198,10 @@ function stagingCause(error: CommittedButNotStagedError): string {
 }
 
 /**
- * Undo an edit whose commit reached master but could not be staged in this master checkout:
- * move master back to `parent` with a compare-and-swap, restore the request bytes, and make the
- * index entry match `parent`. When master moved past the edit commit in the meantime, master is
- * left alone, the checkout keeps the edited request, and the error names the commit to revert.
+ * Undo a change whose commit reached master but could not be staged in this master checkout:
+ * move master back to `parent` with a compare-and-swap, restore the file bytes, and make the
+ * index entry match `parent`. When master moved past the commit in the meantime, master is
+ * left alone, the checkout keeps the changed file, and the error names the commit to revert.
  * Every outcome is one line.
  */
 async function rollBackEdit(
@@ -185,13 +211,14 @@ async function rollBackEdit(
   parent: string,
   error: CommittedButNotStagedError,
   restore: () => Promise<void>,
+  wording: MasterCommitWording,
 ): Promise<DiscoveryError> {
-  const prefix = `Unable to commit the ${workItemId} request edit to ${TARGET_BRANCH}: staging the request in this checkout failed (${stagingCause(error)})`;
+  const prefix = `Unable to commit the ${workItemId} ${wording.subject} to ${TARGET_BRANCH}: staging the ${wording.file} in this checkout failed (${stagingCause(error)})`;
   const resetHint = `run \`git reset -- ${requestPath}\` in this checkout`;
-  const rolledBack = await gitOptional(repositoryRoot, ['update-ref', '-m', `${workItemId}: roll back request edit`, MASTER_REF, parent, error.commit]) !== null;
+  const rolledBack = await gitOptional(repositoryRoot, ['update-ref', '-m', `${workItemId}: roll back ${wording.subject}`, MASTER_REF, parent, error.commit]) !== null;
   if (!rolledBack) {
     const indexHint = await stageAt(repositoryRoot, 'HEAD', requestPath) ? '' : `, and ${resetHint}`;
-    return new DiscoveryError(`${prefix}, and ${TARGET_BRANCH} moved after edit commit ${error.commit}, so the edit could not be rolled back; revert ${error.commit} on ${TARGET_BRANCH} if the edit is unwanted${indexHint}.`);
+    return new DiscoveryError(`${prefix}, and ${TARGET_BRANCH} moved after ${wording.commitNoun} ${error.commit}, so the ${wording.change} could not be rolled back; revert ${error.commit} on ${TARGET_BRANCH} if the ${wording.change} is unwanted${indexHint}.`);
   }
   const left: string[] = [];
   try {
@@ -201,9 +228,58 @@ async function rollBackEdit(
   }
   if (!(await stageAt(repositoryRoot, parent, requestPath))) left.push(resetHint);
   if (left.length > 0) {
-    return new DiscoveryError(`${prefix}; edit commit ${error.commit} was rolled back and nothing was committed, but the checkout still differs: ${left.join('; ')}.`);
+    return new DiscoveryError(`${prefix}; ${wording.commitNoun} ${error.commit} was rolled back and nothing was committed, but the checkout still differs: ${left.join('; ')}.`);
   }
-  return new DiscoveryError(`${prefix}; nothing was committed: ${TARGET_BRANCH}, the working tree, and the index are unchanged. Run the edit again once the cause is resolved.`);
+  return new DiscoveryError(`${prefix}; nothing was committed: ${TARGET_BRANCH}, the working tree, and the index are unchanged. Run the ${wording.change} again once the cause is resolved.`);
+}
+
+/** One commit to master that changes exactly one file of a work item. */
+export interface MasterFileCommit {
+  readonly workItemId: string;
+  /** The repository-relative path of the file. */
+  readonly path: string;
+  /** The new bytes of the file. */
+  readonly bytes: Buffer;
+  /** The full commit message. */
+  readonly message: string;
+  /** The master commit the file was read from; the commit is a compare-and-swap on it. */
+  readonly parent: string;
+}
+
+/**
+ * Commit one changed file to master through Git.commitToBranch, which stages the file from the
+ * working tree: the path is written for the commit and restored afterwards unless master is
+ * checked out in this worktree, where the checkout then holds the committed file. A master
+ * checkout with uncommitted changes to the path is refused, a master that moved since `parent`
+ * fails the commit, and a commit that reached master but could not be staged in this master
+ * checkout is rolled back. Every failure is one line.
+ */
+export async function commitFileToMaster(repositoryRoot: string, change: MasterFileCommit, wording: MasterCommitWording = EDIT_WORDING): Promise<string> {
+  const { workItemId, path, bytes, message, parent } = change;
+  const git = Git.fromRepository(repositoryRoot);
+  const masterHere = await git.isCheckedOutHere(TARGET_BRANCH);
+  if (masterHere && await git.hasLocalChanges([path])) {
+    throw new DiscoveryError(`${path} has uncommitted changes on ${TARGET_BRANCH}; commit, stash, or discard them before ${wording.action}.`);
+  }
+
+  const fullPath = resolve(repositoryRoot, path);
+  const snapshot = await snapshotPath(fullPath, path, wording);
+  const createdDirectory = await mkdir(dirname(fullPath), { recursive: true });
+  let commit: string;
+  try {
+    await writeFile(fullPath, bytes);
+    commit = await git.commitToBranch({ branch: TARGET_BRANCH, files: [path], message, expectedParent: parent });
+  } catch (error) {
+    // Master already holds the commit; only staging it in this master checkout failed.
+    if (error instanceof CommittedButNotStagedError) {
+      throw await rollBackEdit(repositoryRoot, workItemId, path, parent, error, () => restorePath(fullPath, snapshot, createdDirectory), wording);
+    }
+    await restorePath(fullPath, snapshot, createdDirectory);
+    throw commitFailure(workItemId, error, wording.subject);
+  }
+  // The change now lives on master; only a master worktree keeps the changed copy.
+  if (!masterHere) await restorePath(fullPath, snapshot, createdDirectory);
+  return commit;
 }
 
 /**
@@ -245,28 +321,7 @@ export async function editWorkItemRequest(repositoryRoot: string, options: WorkI
   const report = { schema: WORK_ITEM_NEW_EDIT_SCHEMA, workItemId, requestPath, fields } as const;
   if (edited.bytes.equals(current)) return { ...report, changed: false, commit: null, message: null };
 
-  const masterHere = await git.isCheckedOutHere(TARGET_BRANCH);
-  if (masterHere && await git.hasLocalChanges([requestPath])) {
-    throw new DiscoveryError(`${requestPath} has uncommitted changes on ${TARGET_BRANCH}; commit, stash, or discard them before editing the request.`);
-  }
-
-  const fullRequestPath = resolve(repositoryRoot, requestPath);
-  const snapshot = await snapshotPath(fullRequestPath, requestPath);
   const message = `${workItemId}: request(edit): ${edited.title}`;
-  const createdDirectory = await mkdir(dirname(fullRequestPath), { recursive: true });
-  let commit: string;
-  try {
-    await writeFile(fullRequestPath, edited.bytes);
-    commit = await git.commitToBranch({ branch: TARGET_BRANCH, files: [requestPath], message, expectedParent: parent });
-  } catch (error) {
-    // Master already holds the edit commit; only staging it in this master checkout failed.
-    if (error instanceof CommittedButNotStagedError) {
-      throw await rollBackEdit(repositoryRoot, workItemId, requestPath, parent, error, () => restorePath(fullRequestPath, snapshot, createdDirectory));
-    }
-    await restorePath(fullRequestPath, snapshot, createdDirectory);
-    throw commitFailure(workItemId, error, 'request edit');
-  }
-  // The edit now lives on master; only a master worktree keeps the edited copy.
-  if (!masterHere) await restorePath(fullRequestPath, snapshot, createdDirectory);
+  const commit = await commitFileToMaster(repositoryRoot, { workItemId, path: requestPath, bytes: edited.bytes, message, parent });
   return { ...report, changed: true, commit, message };
 }

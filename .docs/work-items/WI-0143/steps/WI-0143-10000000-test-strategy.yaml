@@ -55,7 +55,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: defined
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
@@ -725,6 +725,23 @@ task:
         fixtureRefs:
           - FIX-WITHDRAW-REPO
         limitations: []
+      - id: WI-0143-10000000_TC-WITHDRAW-V2-REFUSED
+        title: Refuse a planned work-item/v2 record, which has no withdrawn status, without changing anything
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: Negative case: covers WI-0143_REQ_002_AC_003. A committed withdrawn record must validate against its own schema, and work-item/v2 cannot gain `withdrawn` (non-goal only-withdrawn forbids changing it), so a planned v2 record is refused instead of being committed invalid."
+        procedure:
+          executionMode: executable
+          target: "`sdlc work-item withdraw` run through main() on FIX-WITHDRAW-REPO, from tests/work-item-withdraw.test.ts"
+          steps:
+            - With and without `--json`, run the command for a planned work-item/v2 record (cloned from the stored WI-0026 fixture record).
+            - Snapshot master, every branch tip, the worktree list, the working tree, the index and `git status --porcelain` before and after each run.
+        expectedOutcome: Each run exits 1 with one stderr line that names work-item/v2 and nothing on stdout; every snapshot is unchanged.
+        passCriteria: The test passes when both runs exit 1 with that line and unchanged snapshots. It fails when a v2 record is committed with status `withdrawn`, or anything changes.
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-WITHDRAW-REPO
+        limitations: []
       - id: WI-0143-10000000_TC-LIST-WITHDRAWN
         title: Show withdrawn for both kinds of directory and filter them with --status withdrawn
         type: integration
@@ -934,6 +951,7 @@ task:
           - WI-0143-10000000_TC-WITHDRAW-REQUEST-ONLY
           - WI-0143-10000000_TC-WITHDRAW-PLANNED
           - WI-0143-10000000_TC-WITHDRAW-REPORT-AND-MASTER-ONLY
+          - WI-0143-10000000_TC-WITHDRAW-V2-REFUSED
         rationale: Every acceptance criterion of WI-0143_REQ_002 is asserted by these cases, each of which fails when its criterion is violated.
       - id: COV-003
         requirementRefs:
@@ -1053,6 +1071,7 @@ task:
       - WI-0143-10000000_TC-WITHDRAW-COMMIT-SAFETY
       - WI-0143-10000000_TC-WITHDRAW-REFUSALS
       - WI-0143-10000000_TC-WITHDRAW-ALREADY-WITHDRAWN
+      - WI-0143-10000000_TC-WITHDRAW-V2-REFUSED
       - WI-0143-10000000_TC-LIST-WITHDRAWN
       - WI-0143-10000000_TC-NEXT-PASSES-OVER-WITHDRAWN
       - WI-0143-10000000_TC-DISPATCH-WITHDRAWN

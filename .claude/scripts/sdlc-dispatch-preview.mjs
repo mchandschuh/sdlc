@@ -597,7 +597,7 @@ function requestPriority(text) {
 // The request document rule of src/core/work-item-request.ts (parseRequestDocument): the front-matter keys and the
 // title pattern. The script reads the rule here instead of importing the CLI build, as it duplicates PRIORITIES.
 const REQUEST_KEYS = ['title', 'priority'];
-const OPTIONAL_REQUEST_KEYS = ['authoredBy', 'fromRepository', 'dependsOn'];
+const OPTIONAL_REQUEST_KEYS = ['authoredBy', 'fromRepository', 'dependsOn', 'status'];
 /** The optional request-origin keys (WI-0150): each one present is a single-line string, as `title` is. */
 const REQUEST_ORIGIN_KEYS = ['authoredBy', 'fromRepository'];
 const REQUEST_TITLE = /^[^\r\n]*\S[^\r\n]*$/u;
@@ -606,7 +606,8 @@ const REQUEST_TITLE = /^[^\r\n]*\S[^\r\n]*$/u;
  * The work items a work-item-request.md declares in its front-matter `dependsOn` (WI-0156), in declaration order,
  * as parseRequestDocument of src/core/work-item-request.ts reads them: a front matter holding a valid `title` and
  * `priority`, optionally `authoredBy` and `fromRepository` (WI-0150), each a non-empty single-line string, and a
- * `dependsOn` that is a sequence of distinct bare work-item identifiers, and no other key.
+ * `dependsOn` that is a sequence of distinct bare work-item identifiers, optionally `status: withdrawn` (WI-0143), and no
+ * other key.
  * A request without the key, a `# Title` document, and a document that breaks the rule declare nothing.
  */
 function requestDependencies(text) {
@@ -628,11 +629,29 @@ function requestDependencies(text) {
   if (!REQUEST_KEYS.every((key) => keys.includes(key)) || !keys.every((key) => REQUEST_KEYS.includes(key) || OPTIONAL_REQUEST_KEYS.includes(key))) return [];
   if (typeof value.title !== 'string' || !REQUEST_TITLE.test(value.title) || !PRIORITIES.includes(value.priority)) return [];
   if (!REQUEST_ORIGIN_KEYS.every((key) => !(key in value) || (typeof value[key] === 'string' && REQUEST_TITLE.test(value[key])))) return [];
+  if ('status' in value && value.status !== 'withdrawn') return [];
   if (!('dependsOn' in value)) return [];
   const declared = value.dependsOn;
   if (!Array.isArray(declared)) return [];
   if (!declared.every((entry, index) => typeof entry === 'string' && WORK_ITEM_ID.test(entry) && declared.indexOf(entry) === index)) return [];
   return declared;
+}
+
+/**
+ * The front-matter `status` of a work-item-request.md (WI-0143): `withdrawn` when the work item will not be
+ * done. A `# Title` document, an unclosed block, invalid YAML, or a front matter without the key has none.
+ */
+function requestStatus(text) {
+  if (typeof text !== 'string') return undefined;
+  const lines = text.split(/\r?\n/u);
+  if (lines[0] !== '---') return undefined;
+  const end = lines.indexOf('---', 1);
+  if (end < 0) return undefined;
+  try {
+    return YAML.parse(lines.slice(1, end).join('\n'))?.status;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Every task envelope of one work item at `ref`, grouped by taskType, in file-name order. */
@@ -1355,6 +1374,11 @@ function classify(root, options) {
       if (listNames(objects, fallbackPrimary, base).includes('work-item-request.md')) {
         const request = show(objects, fallbackPrimary, `${base}/work-item-request.md`);
         priorityRanks.set(workItemId, priorityRank(requestPriority(request)));
+        // A withdrawn request will not be done: it is not planned, no agent is started for it, and it waits for nothing.
+        if (requestStatus(request) === 'withdrawn') {
+          push({ stage: 'other', reason: 'work item is withdrawn (request only)' });
+          continue;
+        }
         const planning = classifyPlanning(objects, fallbackPrimary, workItemId, state, config);
         // The work items a request waits for: its front-matter `dependsOn` (WI-0156) in declaration order, then
         // its recorded planning wait (WI-0233) in the order recorded, each once.

@@ -19,11 +19,14 @@ export interface WorkItemSummary {
   readonly path: string;
 }
 
-/** The title of a front-matter or `# Title` request document (src/core/work-item-request.ts). */
-function requestDocumentTitle(source: string, path: string): string {
+/**
+ * The title and status of a front-matter or `# Title` request document (src/core/work-item-request.ts): the
+ * status is `withdrawn` when the front matter says so, otherwise `written`.
+ */
+function requestDocumentSummary(source: string, path: string): { readonly title: string; readonly status: string } {
   const document = parseRequestDocument(source);
   if (!document) throw new DiscoveryError(`Invalid work-item request document: ${path}`);
-  return document.title;
+  return { title: document.title, status: document.status ?? 'written' };
 }
 
 export interface TaskSummary {
@@ -182,8 +185,8 @@ export async function discoverWorkItems(repositoryRoot: string): Promise<Discove
         }
         items.push({ workItemId, status, title, path: repositoryRelative(repositoryRoot, path) });
       } else if (existsSync(requestPath)) {
-        const title = requestDocumentTitle(await readFile(requestPath, 'utf8'), requestPath);
-        items.push({ workItemId: entry.name, status: 'written', title, path: repositoryRelative(repositoryRoot, requestPath) });
+        const { title, status } = requestDocumentSummary(await readFile(requestPath, 'utf8'), requestPath);
+        items.push({ workItemId: entry.name, status, title, path: repositoryRelative(repositoryRoot, requestPath) });
       } else {
         throw new DiscoveryError(`Work item record not found: ${path}`);
       }
