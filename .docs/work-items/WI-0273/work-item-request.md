@@ -30,6 +30,8 @@ Related mechanisms already exist: WI-0097 reports a failing gate on the primary 
     broken master.
 - The signal clears when the gates pass at a later tip. The failure is shown to the user as an attention entry, as
   `primary-gates-failed` is today.
+- The deterministic process needs to be non-blocking and not prevent agents from continuing. It's purpose is to
+  increase merge to master throughput by offloading final master merge full test suite runs.
 
 ## Scope limits
 
