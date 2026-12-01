@@ -1,0 +1,151 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0213",
+  "status": "planned",
+  "title": "Remove the kept re-review tip once a work item is merged",
+  "type": "bug",
+  "priority": "low",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "routine",
+    "testing": "moderate"
+  },
+  "objective": "Make `STATE clear --work-item <ID> --key rereview` of .claude/scripts/sdlc-orchestrator-state.mjs keep no re-review tip (`clearedReReview`) for a work item that is merged, that is, whose work-item.json on the primary branch has status `complete`: the clear the integrator already runs after a merge then leaves no kept tip, so the state file of a merged work item with no other recorded state is removed as before WI-0201, and `STATE status` no longer lists it. Other recorded state of the merged work item is kept. For a work item that is not merged, `clear --key rereview` behaves exactly as now, so the WI-0201 hold keeps reading the kept tip. No agent definition and no dispatch classification code changes.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0213-drop-kept-rereview-after-merge",
+      "created": false,
+      "rationale": "Isolates the change to the state script's clear command and its tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nRepository: sdlc. Work item: WI-0201 (hold integrations after an accepted re-review), reviewed at branch tip\n9eac4750 of `WI-0201-hold-after-accepted-rereview`.\n\nWI-0201 makes `STATE clear --work-item <ID> --key rereview` (.claude/scripts/sdlc-orchestrator-state.mjs)\nkeep the tip of the request it removes as `clearedReReview` in the item state, so that the dispatch\nclassification still recognizes the accepted re-review. Nothing ever removes that key except\n`clear --key all`:\n\n- the reviewer clears the request after committing the re-review (.claude/agents/sdlc-reviewer.md), which\n  writes `clearedReReview`;\n- after the merge, the integrator runs `STATE clear --work-item <ID> --key rereview` again\n  (.claude/agents/sdlc-integrator.md, \"Clean up\"). With no open request it now leaves `clearedReReview`\n  alone, so the item state no longer becomes empty and `updateItemState` in\n  .claude/scripts/sdlc-orchestrator-lib.mjs no longer deletes `.git/sdlc-orchestrator/items/<ID>.json`.\n\nBefore WI-0201 that post-merge clear removed the state file of a re-reviewed work item. After it, every\nwork item that was ever re-reviewed keeps a state file after it is merged, and `STATE status` lists it among\nthe items, although the kept tip is read only for work items in stage `integrate` (`acceptedReReviews` in\n.claude/scripts/sdlc-dispatch-preview.mjs) and a merged work item is never listed again. The event log of\n2026-11-29 shows 14 work items with two or more `rereview` events, so the files accumulate quickly.\n\n## Required behavior\n\n- Once a work item is merged into the primary branch, its kept `clearedReReview` no longer remains in the\n  item state, so the state file of a merged work item with no other recorded state is removed as before\n  WI-0201.\n- `STATE status` does not list a merged work item only because of a kept re-review tip.\n- While the work item is not merged, the kept tip stays readable for the WI-0201 hold exactly as now.\n\n## Scope limits\n\n- Do not change when a re-review is required, the WI-0201 hold, or what the reviewer and integrator run,\n  unless the chosen fix needs one changed command in an agent definition; state it in the plan.\n- Tests use temporary repositories and their own orchestrator state, never the live state.\n",
+    "sha256": "a1571e993b4755e562e81e67255c5573e6ee1b25070de3783d3d7fea03177fc4"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "clear-after-merge",
+      "description": "In .claude/scripts/sdlc-orchestrator-state.mjs, `clear --work-item <ID> --key rereview` on a work item that is merged (its work-item.json committed on the primary branch, read as the dispatch classification reads it, has status `complete`) removes the kept `clearedReReview` and keeps no new one from an open request it removes, leaving every other recorded key as it is; `updateItemState` then removes the state file when nothing else is recorded. On a work item that is not merged, or whose work-item.json cannot be read on the primary branch, the command behaves as now. The `clear` usage line says so. The integrator's existing post-merge `STATE clear --work-item <ID> --key rereview` (.claude/agents/sdlc-integrator.md, \"Clean up\") is the call that removes the tip; no agent definition changes.",
+      "reason": "Request, \"Required behavior\", bullets 1 and 3; \"Scope limits\": no change to what the reviewer and integrator run unless the fix needs it, which this fix does not."
+    },
+    {
+      "name": "tests",
+      "description": "Add marked tests to tests/claude-entry-dispatch.test.ts beside the WI-0201 block, built on its helpers (`rereviewFixture`, `requestReReview`, `commitReview`, `acceptAndClearReReview`, `state`, `dispatch`, `expectHeld`) in temporary repositories with their own orchestrator state.",
+      "reason": "Request, \"Scope limits\": \"Tests use temporary repositories and their own orchestrator state, never the live state.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "rereview-rule-hold-and-agent-steps",
+      "description": "Do not change when a re-review is required, the WI-0201 hold or any other part of the dispatch classification, or what the reviewer and the integrator run: no agent definition changes, and .claude/scripts/sdlc-dispatch-preview.mjs is not changed.",
+      "reason": "Request, \"Scope limits\": \"Do not change when a re-review is required, the WI-0201 hold, or what the reviewer and integrator run, unless the chosen fix needs one changed command in an agent definition\"; the chosen fix needs none.",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/scripts/sdlc-dispatch-preview.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-sweep-or-status-filter",
+      "description": "Do not sweep state files that merges before this change left behind, and do not add a filter to `STATE status`; `status` stops listing a merged work item because its state file is removed. A file left behind earlier is removed by running `STATE clear --work-item <ID> --key rereview` for that work item once.",
+      "reason": "The request asks that the kept tip no longer remains once a work item is merged and names no migration of existing files; \"Required behavior\" bullet 2 follows from the removal in bullet 1.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-state",
+      "description": "Tests never read or write this repository's live orchestrator state or .docs data, the user's HOME or configuration, or the network.",
+      "reason": "Request, \"Scope limits\": \"Tests use temporary repositories and their own orchestrator state, never the live state.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0213_REQ_001",
+        "name": "no-kept-tip-after-merge",
+        "description": "Once a work item is merged (its work-item.json committed on the primary branch, read as the dispatch classification reads it, has status `complete`), `STATE clear --work-item <ID> --key rereview` must leave no `clearedReReview` in its item state, neither one kept earlier nor one taken from an open request the command removes; every other recorded key must stay, and the state file must be removed when nothing else is recorded.",
+        "reason": "Request, \"Required behavior\": \"Once a work item is merged into the primary branch, its kept `clearedReReview` no longer remains in the item state, so the state file of a merged work item with no other recorded state is removed as before WI-0201.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0213_REQ_001_AC_001",
+            "description": "After W's re-review request is recorded, an accepted review commit follows it and the request is cleared, and W's branch is then merged into the primary branch with W's work-item.json `complete`: `STATE clear --work-item W --key rereview` exits 0, prints an empty `state`, and W's item state file no longer exists."
+          },
+          {
+            "id": "WI-0213_REQ_001_AC_002",
+            "description": "When W's re-review request is still open when W is merged, `STATE clear --work-item W --key rereview` exits 0 and W's item state file no longer exists: the removed request leaves no `clearedReReview`."
+          },
+          {
+            "id": "WI-0213_REQ_001_AC_003",
+            "description": "When merged W also has another recorded key (W was flagged with `STATE flag`), `STATE clear --work-item W --key rereview` leaves W's item state file in place holding the `needsUser` record unchanged and no `clearedReReview` or `reReview`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0213_REQ_002",
+        "name": "status-omits-merged",
+        "description": "`STATE status` must not list a merged work item only because of a kept re-review tip.",
+        "reason": "Request, \"Required behavior\": \"`STATE status` does not list a merged work item only because of a kept re-review tip.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0213_REQ_002_AC_001",
+            "description": "After the clear of WI-0213_REQ_001_AC_001 and of WI-0213_REQ_001_AC_002, the `items` of `STATE status` has no entry for W; after the clear of WI-0213_REQ_001_AC_003 its entry for W holds only the `needsUser` record."
+          }
+        ]
+      },
+      {
+        "id": "WI-0213_REQ_003",
+        "name": "unmerged-unchanged",
+        "description": "While the work item is not merged, the kept tip must stay readable for the WI-0201 hold exactly as now, including after a further `clear --key rereview` without an open request.",
+        "reason": "Request, \"Required behavior\": \"While the work item is not merged, the kept tip stays readable for the WI-0201 hold exactly as now.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0213_REQ_003_AC_001",
+            "description": "With W's re-review accepted and its request cleared, and W not merged (its work-item.json on the primary branch not `complete`), a second `STATE clear --work-item W --key rereview`, run in a checkout of W's own branch (where W's work-item.json is already `complete`), exits 0 and W's item state still holds `clearedReReview` with the tip of the recorded request; W is listed `integrate`, and X, an `integrate` work item of higher priority whose branch changes a file W's branch also changes, is listed `blocked` with a reason containing W's id and has no start entry."
+          }
+        ]
+      },
+      {
+        "id": "WI-0213_REQ_004",
+        "name": "otherwise-unchanged",
+        "description": "Nothing else changes: every existing test passes with its expected values unchanged, the change stays in the implementation task's ownedPaths, and the gates pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged; request, \"Scope limits\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0213_REQ_004_AC_001",
+            "description": "Every existing test of tests/claude-entry-dispatch.test.ts, including the WI-0086 and WI-0201 re-review tests, passes with its expected values unchanged; `git diff --name-only master...HEAD` lists only .claude/scripts/sdlc-orchestrator-state.mjs, tests/claude-entry-dispatch.test.ts and paths under .docs/work-items/WI-0213/; and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0213 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0213/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Bug fix in the orchestrator state script's bookkeeping of a cleared re-review request; no CLI command, option, schema or response contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}

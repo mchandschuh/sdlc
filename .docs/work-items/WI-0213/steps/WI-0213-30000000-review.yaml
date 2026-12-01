@@ -1,0 +1,107 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0213
+taskUid: WI-0213-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0213-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the removal of the kept re-review tip after a merge
+objective: Independently review the WI-0213 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0213/work-item.json
+    - .docs/work-items/WI-0213/steps/WI-0213-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0213/steps/WI-0213-20000000-implementation.yaml
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - tests/claude-entry-dispatch.test.ts
+  informational:
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+    - .claude/agents/sdlc-integrator.md
+dependsOn:
+  - WI-0213-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0213/steps/WI-0213-30000000-review.yaml
+  commitSubject: "WI-0213: review(orchestrator): inspect the re-review tip removal after a merge"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0213
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the merged-work-item rule of `clear --key rereview`, the usage line, the four new tests and their fail-before evidence, the operational record, the non-goals, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0213-20000000
+      result:
+        ref: WI-0213-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: For a work item whose work-item.json committed on the primary branch is `complete`, `clear --key rereview` leaves no `clearedReReview` (kept or from an open request), keeps every other key, and the state file is removed when nothing else is recorded, so `STATE status` does not list the work item for a kept tip; the tests prove the cleared-request, open-request and other-state cases, and the fail-before run is recorded.
+        purpose: Verify WI-0213_REQ_001 and WI-0213_REQ_002.
+        required: true
+        evidenceRefs:
+          - WI-0213-20000000#result/implementation
+      - id: CRIT-002
+        statement: For a work item that is not merged, `clear --key rereview` behaves as before, including a repeated clear without an open request, and the WI-0201 hold still holds.
+        purpose: Verify WI-0213_REQ_003.
+        required: true
+        evidenceRefs:
+          - WI-0213-20000000#result/implementation
+      - id: CRIT-003
+        statement: The diff changes only .claude/scripts/sdlc-orchestrator-state.mjs, tests/claude-entry-dispatch.test.ts and .docs/work-items/WI-0213/; no agent definition or dispatch classification code changes; no existing test line changes; each executable WI-0213 test case has exactly one marker; the gates pass.
+        purpose: Verify WI-0213_REQ_004, the non-goals and traceability.
+        required: true
+        evidenceRefs:
+          - WI-0213-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0213-20000000#result/implementation
+        purpose: Inspect the state-script and test-file changes.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0213/steps/WI-0213-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
