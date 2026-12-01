@@ -32,7 +32,9 @@
 //                                       <pid>-<runId>; a file whose pid is dead holds nothing
 //   sdlc-orchestrator/stability-improver.json   the stability improver's coverage: { reviewedAt, covered:
 //                                       [work-item ids] }, written only by the state script
-//   sdlc-integrator.lock/               one integrator per repository
+//   sdlc-integrator.lock/               the integrator lock of the primary branch (master when refs/heads/master exists,
+//                                       otherwise main): one integrator at a time per merge target
+//   sdlc-integrator.lock.<branch>/      the integrator lock of any other merge target; the branch name is URI-encoded
 //   sdlc-main-checkout.lock/            short mutex for commands that switch the main checkout
 //   sdlc-steward.lock/                  (sdlc repository only) one steward across all repositories
 //
@@ -59,7 +61,7 @@ export const LOCK_NAMES = ['integrator', 'main-checkout', 'steward'];
 export const MAIN_CHECKOUT_LOCK_MAX_AGE_MS = 15 * 60 * 1000;
 
 export const DEFAULT_CONFIG = {
-  caps: { planner: 2, strategyReviewer: 1, implementer: 2, reviewer: 1, scopeRequestReviewer: 1, integrator: 1 },
+  caps: { planner: 2, strategyReviewer: 1, implementer: 2, reviewer: 1, scopeRequestReviewer: 1, integratorPerTarget: 1 },
   // Agents of a role reserved for urgent work on top of `caps` (WI-0237): a candidate whose effective priority is
   // urgent may start while the role runs fewer than caps + urgentCaps agents. The integrator has none.
   urgentCaps: { planner: 3, strategyReviewer: 3, implementer: 3, reviewer: 3, scopeRequestReviewer: 3 },
@@ -165,7 +167,7 @@ export function validateConfig(config) {
   for (const role of Object.keys(DEFAULT_CONFIG.caps)) {
     if (!positive(config.caps?.[role])) errors.push(`caps.${role} must be an integer of at least 1`);
   }
-  if (config.caps?.integrator !== 1) errors.push('caps.integrator must be 1: one integrator per repository is an invariant');
+  if (config.caps?.integratorPerTarget !== 1) errors.push('caps.integratorPerTarget must be 1: one integrator per merge target is an invariant');
   // urgentCaps: a missing map or role means the default; a role present must be an integer of at least 0.
   if (config.urgentCaps !== undefined && !isObject(config.urgentCaps)) errors.push('urgentCaps must be an object of integers per role');
   for (const key of Object.keys(isObject(config.urgentCaps) ? config.urgentCaps : {})) {
@@ -358,19 +360,40 @@ export function isStale(record, entry) {
   return entry !== null && Number.isInteger(entry.pid) && entry.pid !== record.entryPid;
 }
 
-function lockDirectory(root, name) {
+const INTEGRATOR_LOCK = 'sdlc-integrator.lock';
+
+/** The primary branch of the repository at `root`: master when refs/heads/master exists, otherwise main. */
+export function defaultPrimaryBranch(root) {
+  return git(root, ['rev-parse', '--verify', '--quiet', 'refs/heads/master']) === undefined ? 'main' : 'master';
+}
+
+/**
+ * The directory name of the integrator lock of merge target `target` when `primary` is the primary branch: the
+ * `sdlc-integrator.lock` of today for the primary branch (and for no target), `sdlc-integrator.lock.<branch>`
+ * with the branch URI-encoded for any other, so no branch name leaves the Git common directory.
+ */
+export function integratorLockName(target, primary) {
+  return target === undefined || target === primary ? INTEGRATOR_LOCK : `${INTEGRATOR_LOCK}.${encodeURIComponent(target)}`;
+}
+
+function lockDirectory(root, name, target) {
   if (!LOCK_NAMES.includes(name)) throw new Error(`unknown lock "${name}"; expected one of ${LOCK_NAMES.join(', ')}`);
+  if (target !== undefined && name !== 'integrator') throw new Error(`only the integrator lock has a merge target; "${name}" has none`);
   const repository = name === 'steward' ? SDLC_ROOT : root;
   const common = commonDirectory(repository);
   if (!common) throw new Error(`Not inside a Git repository: ${repository}`);
+  if (name === 'integrator') return join(common, integratorLockName(target, defaultPrimaryBranch(repository)));
   return join(common, `sdlc-${name}.lock`);
 }
 
-/** null when the lock is free; otherwise its owner record (possibly empty). */
-export function lockOwner(root, name) {
+/**
+ * null when the lock is free; otherwise its owner record (possibly empty). The integrator lock is one lock per
+ * merge target: `target` names it, and without one it is the primary branch's lock.
+ */
+export function lockOwner(root, name, target) {
   let lock;
   try {
-    lock = lockDirectory(root, name);
+    lock = lockDirectory(root, name, target);
   } catch {
     return null;
   }
@@ -378,9 +401,31 @@ export function lockOwner(root, name) {
   return readJsonFile(join(lock, 'owner.json')) ?? {};
 }
 
-/** Atomic: returns { acquired: true } or { acquired: false, owner }. */
-export function acquireLock(root, name, owner) {
-  const lock = lockDirectory(root, name);
+/** The held integrator locks: an object from each merge target whose lock is held, in name order, to its owner record. */
+export function integratorLocks(root) {
+  const common = commonDirectory(root);
+  if (!common || !existsSync(common)) return {};
+  const primary = defaultPrimaryBranch(root);
+  const held = [];
+  for (const entry of readdirSync(common)) {
+    let target;
+    if (entry === INTEGRATOR_LOCK) target = primary;
+    else if (entry.startsWith(`${INTEGRATOR_LOCK}.`)) {
+      try {
+        target = decodeURIComponent(entry.slice(INTEGRATOR_LOCK.length + 1));
+      } catch {
+        continue;
+      }
+    } else continue;
+    held.push([target, entry]);
+  }
+  return Object.fromEntries(held.sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+    .map(([target, entry]) => [target, readJsonFile(join(common, entry, 'owner.json')) ?? {}]));
+}
+
+/** Atomic: returns { acquired: true } or { acquired: false, owner }. `target` is the integrator lock's merge target. */
+export function acquireLock(root, name, owner, target) {
+  const lock = lockDirectory(root, name, target);
   mkdirSync(resolve(lock, '..'), { recursive: true });
   try {
     mkdirSync(lock);
@@ -393,8 +438,8 @@ export function acquireLock(root, name, owner) {
   return { acquired: true, owner: record };
 }
 
-export function releaseLock(root, name) {
-  const lock = lockDirectory(root, name);
+export function releaseLock(root, name, target) {
+  const lock = lockDirectory(root, name, target);
   const held = existsSync(lock);
   rmSync(lock, { recursive: true, force: true });
   return held;
