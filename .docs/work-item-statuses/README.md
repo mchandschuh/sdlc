@@ -14,6 +14,7 @@ command, hook, agent definition or script, and no work item's status.
 | [current-statuses.md](current-statuses.md) | Every work-item/v3 status value and the request-only state; which agents in `.claude/agents` and which dispatch stages of `.claude/scripts/sdlc-dispatch-preview.mjs` read or set each; the facts other than the status that dispatch reads; observations. |
 | [recommended-statuses.md](recommended-statuses.md) | The recommended statuses with their meaning, acting agent and transitions; where each is recorded; how the next work item is chosen from status and priority; the mapping from today's values; what selects each of today's dispatch stages; what adoption would change. |
 | [approaches.md](approaches.md) | Four approaches (derived stage, fixed enum, dynamic values, fixed categories with dynamic values) with pros, cons, and their fit for simpler and more complex agentic systems; the recommended approach and why. |
+| [do-not-work.md](do-not-work.md) | How a work item that will not be done is marked: options for a do-not-work status that has one value whether the directory holds only `work-item-request.md` or also `work-item.json`, how `work-item list` shows it and selection passes over it, and the chosen option (written for WI-0100; `withdrawn` and `sdlc work-item withdraw`, implemented by WI-0143). |
 
 ## Summary
 

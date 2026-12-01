@@ -52,6 +52,9 @@ export interface WorkItemNextReport extends WorkItemSelection {
   readonly findings: readonly string[];
 }
 
+/** Statuses that end a work item: it is never selected, walked, or listed in `skipped`; only `complete` satisfies a dependency. */
+const CLOSED_STATUSES: ReadonlySet<string> = new Set(['complete', 'withdrawn']);
+
 /** The rank of a priority: 0 for `urgent` through 4 for `nit`; anything else ranks as `medium`, the WI-0072 default. */
 export function priorityRank(priority: unknown): number {
   return REQUEST_PRIORITIES.indexOf(isRequestPriority(priority) ? priority : DEFAULT_REQUEST_PRIORITY);
@@ -59,7 +62,8 @@ export function priorityRank(priority: unknown): number {
 
 /**
  * Select the non-complete work item with the highest priority whose declared dependencies are all `complete`, the
- * first in the given order among equal priorities. The non-complete items are walked by priority, highest first,
+ * first in the given order among equal priorities. A `withdrawn` item is passed over as a `complete` one is, and never
+ * satisfies a dependency. The non-complete items are walked by priority, highest first,
  * keeping the given order within a priority; every item passed over before the selection because of an unsatisfied
  * dependency is returned in `skipped`, in that walk order, with its unsatisfied dependencies in declaration order,
  * each entry once. Only each item's own dependencies are checked. `dependenciesOf` gives each dependency's entry, the
@@ -82,7 +86,7 @@ export function selectNextWorkItem(
   const skipped: SkippedWorkItem[] = [];
   // Array.prototype.sort is stable, so equal priorities keep the given (discovery) order.
   const walk = items
-    .filter((item) => item.status !== 'complete')
+    .filter((item) => !CLOSED_STATUSES.has(item.status))
     .map((item) => ({ item, rank: priorityRank(priorityOf(item)) }))
     .sort((left, right) => left.rank - right.rank)
     .map(({ item }) => item);
@@ -201,7 +205,7 @@ export async function nextWorkItem(repositoryRoot: string, options: NextWorkItem
   const currentRepositoryId = await repositoryIdentifier(repositoryRoot);
   const facts = new Map<string, SelectionFacts>();
   for (const item of report.items) {
-    if (item.status !== 'complete') facts.set(item.workItemId, await readSelectionFacts(repositoryRoot, currentRepositoryId, item));
+    if (!CLOSED_STATUSES.has(item.status)) facts.set(item.workItemId, await readSelectionFacts(repositoryRoot, currentRepositoryId, item));
   }
 
   // Every foreign work item any candidate names, read per repository with one reader.

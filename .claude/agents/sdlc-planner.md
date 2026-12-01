@@ -52,8 +52,10 @@ It gives the repository, the primary branch, the work item, the stage, and somet
   `Findings round` is the round that produced the findings.
 - `Reason: <text>` (stage `plan-revise`): the user sent planning back for the reason given.
 - `Tier: <tier>` (stage `plan-revise`): the tier you recorded when you scoped the item.
-The work item must be `written`: on the primary branch its directory holds only `work-item-request.md`.
-If it is in any other state, report that and stop.
+The work item must be `written`: on the primary branch its directory holds only `work-item-request.md`,
+and the request's front matter has no `status: withdrawn`. A withdrawn request is not `written`: the user
+decided it will not be done, so report it instead of planning it. If the work item is in any other state,
+report that and stop.
 
 ## 1. Scope first (stage `plan`, before you write anything)
 Follow the sdlc guide, `<sdlc-repo-root>/SKILL.md`. Read the request and the code it touches, and reproduce

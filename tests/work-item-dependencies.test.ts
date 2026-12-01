@@ -440,6 +440,27 @@ describe('work-item v4 schema', { timeout: 60_000 }, () => {
     expect(planning).toMatch(/v2 and v3 records keep theirs/u);
     expect(skill).not.toContain('WI-0085 removes');
   });
+
+  // SDLC-TEST-CASE: WI-0143-10000000_TC-WORK-ITEM-STATUS-SCHEMA
+  it('WI-0143-10000000_TC-WORK-ITEM-STATUS-SCHEMA accepts withdrawn as a work-item status in v3 and v4 with the same status definition', async () => {
+    type Schema = { properties: { status: { enum: string[]; oneOf: Array<{ const: string }>; examples: string[] } } };
+    const v3 = JSON.parse(await readFile(join(packageRoot, 'schemas', 'work-item', 'v3', 'work-item.schema.json'), 'utf8')) as Schema;
+    const v4 = JSON.parse(await readFile(join(packageRoot, 'schemas', 'work-item', 'v4', 'work-item.schema.json'), 'utf8')) as Schema;
+    expect(v4.properties.status).toEqual(v3.properties.status);
+    expect(v3.properties.status.enum).toContain('withdrawn');
+    expect(v3.properties.status.oneOf.map((entry) => entry.const)).toContain('withdrawn');
+    expect(v3.properties.status.examples).toContain('withdrawn');
+
+    const template = JSON.parse(await readFile(join(storedWorkItemFixtures, 'WI-0055', 'work-item.json'), 'utf8')) as Record<string, unknown>;
+    const previous = ['planned', 'accepted', 'active', 'blocked', 'implemented', 'implemented-unproven', 'complete', 'deferred'];
+    for (const status of [...previous, 'withdrawn']) {
+      const v3Record = { ...structuredClone(template), schema: WORK_ITEM_V3, status };
+      expect(await validateAgainstSchema('work-item/v3/work-item.schema.json', v3Record, packageRoot), `v3 ${status}`).toEqual([]);
+      const v4Record: Record<string, unknown> = { ...structuredClone(template), schema: WORK_ITEM_V4, status };
+      delete v4Record.baseline;
+      expect(await validateAgainstSchema('work-item/v4/work-item.schema.json', v4Record, packageRoot), `v4 ${status}`).toEqual([]);
+    }
+  });
 });
 
 /** A repository ID that is never the fixture repository's own. */

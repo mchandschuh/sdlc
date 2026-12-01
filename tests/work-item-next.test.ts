@@ -940,3 +940,28 @@ describe('work-item next waits for the work items a request declares (WI-0156)',
     expect(after.response).toEqual({ schema: NEXT_SCHEMA_V3, selection: 'selected', workItem: requestSummary('WI-0003'), skipped: [], findings: [] });
   });
 });
+
+describe('work-item next passes over withdrawn work items (WI-0143)', { timeout: 120_000 }, () => {
+  // SDLC-TEST-CASE: WI-0143-10000000_TC-NEXT-PASSES-OVER-WITHDRAWN
+  it('WI-0143-10000000_TC-NEXT-PASSES-OVER-WITHDRAWN passes over withdrawn items and keeps their dependants blocked', async () => {
+    const root = await createNextRepository({
+      'WI-0002': { status: 'withdrawn', priority: 'urgent' },
+      'WI-0003': { status: 'planned', priority: 'medium' },
+      'WI-0004': { status: 'planned', priority: 'high', dependsOn: ['WI-0002'] },
+    });
+    await mkdir(join(root, '.docs', 'work-items', 'WI-0001'), { recursive: true });
+    await writeFile(join(root, '.docs', 'work-items', 'WI-0001', 'work-item-request.md'), '---\ntitle: Request WI-0001\npriority: urgent\nstatus: withdrawn\n---\n\nFixture request body.\n');
+    await git(root, ['add', '--', '.']);
+    await git(root, ['commit', '--quiet', '-m', 'withdrawn request']);
+
+    const { code, response } = await nextJson(root);
+    expect(code).toBe(0);
+    expect(response).toEqual({
+      schema: NEXT_SCHEMA_V3,
+      selection: 'selected',
+      workItem: summary('WI-0003', 'planned'),
+      skipped: [{ ...summary('WI-0004', 'planned'), blockedBy: [blocker('WI-0002', 'withdrawn')] }],
+      findings: [],
+    });
+  });
+});
