@@ -1,0 +1,144 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0238",
+  "status": "planned",
+  "title": "Support array traversal",
+  "type": "feature",
+  "priority": "low",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "routine",
+    "testing": "moderate"
+  },
+  "objective": "Let the data paths of `sdlc work-item data` and `sdlc task data` index into arrays as RFC 6901 JSON Pointer does: a segment that is an array index (`0`, or a digit 1 to 9 followed by digits) selects that element of an array, and the following segments continue from it, so `--path /requirements/items/0/acceptanceCriteria` prints the first requirement's acceptance criteria. An index past the end of the array is a not-found finding, and any other segment at an array is a boundary finding that says array elements are selected by index instead of saying that array traversal is not supported. SKILL.md describes the new rule. Path parsing, object and scalar selection, and the commands' options, help and response schema are unchanged.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0238-data-path-array-index",
+      "created": false,
+      "rationale": "Isolates the array-index selection in src/core/data-path.ts, its tests and the SKILL.md rule from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n# Details\n\n> sdlc work-item data --work-item WI-0232 --path /requirements/items/acceptanceCriteria\nFinding: Data path /requirements/items/acceptanceCriteria cannot continue at /requirements/items, which is an array; array traversal is not supported.\n\nWe should support indexing into arrays/objects/etc.",
+    "sha256": "84ea4bd9b39c9357f85ae5b2bfe44228f46f8f71149950decc78583d72c973b6"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "array-index-selection",
+      "description": "In `selectDataSegments` of src/core/data-path.ts, select the element of an array named by an array-index segment and continue traversal from it; report an index past the end as a missing-path finding and any other segment at an array as a boundary finding that names the array and says elements are selected by index. Update the module's header comment.",
+      "reason": "Request: \"We should support indexing into arrays/objects/etc.\" and the quoted finding \"array traversal is not supported\"."
+    },
+    {
+      "name": "skill-rule",
+      "description": "Replace the \"Array indexing is not supported\" rule of the \"Reading record data\" section of SKILL.md with the array-index rule.",
+      "reason": "SKILL.md documents the behavior the request changes; left as it is, it would state the opposite."
+    },
+    {
+      "name": "tests",
+      "description": "Marked tests in tests/data-path.test.ts and tests/data-command.test.ts on their existing in-memory document and temporary-repository fixtures, and the re-pin of the array paths in WI-0045-10000000_TC-SCALAR-ARRAY-BOUNDARY.",
+      "reason": "Prove the new selection and findings, and keep the existing test that pins the old array boundary in line with the change."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-projection-or-new-syntax",
+      "description": "Do not map a property over every element of an array (a non-index segment at an array stays a finding, so `/requirements/items/acceptanceCriteria` is still rejected), do not index strings, and do not change path parsing: `parseDataPath`, its accepted and rejected segments, the RFC 6901 escapes and the JSONPath rejections stay as they are; `-` (RFC 6901's past-the-end element) selects nothing.",
+      "reason": "The request asks for indexing; the path is a JSON Pointer, whose array reference is a numeric index. WI-0174 builds its `--override` pointers on `parseDataPath`.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "commands-help-and-schema",
+      "description": "Do not change the options, help text, golden help files, characterization rows or the sdlc-cli-data/v1 response schema of `work-item data` and `task data`, or the task path root rule (`/intent` or `/result`).",
+      "reason": "Indexing changes only which values a path selects; the request asks for nothing else.",
+      "forbiddenFileWrites": [
+        "src/cli/commands/work-item/data.command.ts",
+        "src/cli/commands/task/data.command.ts",
+        "schemas/sdlc-cli-data/",
+        "tests/fixtures/cli-help/work-item-data.txt",
+        "tests/fixtures/cli-help/task-data.txt",
+        "tests/support/cli-command-fixture.ts"
+      ],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0238_REQ_001",
+        "name": "array-index-selection",
+        "description": "A data path segment that is an array index (`0`, or a digit 1 to 9 followed by any digits, as RFC 6901 defines it) must, when the value reached so far is an array, select the element at that zero-based position, and the remaining segments must continue from that element. This applies to `sdlc work-item data` and `sdlc task data`, which share the selection. A segment at an object keeps selecting the object's own property of that name, digits included.",
+        "reason": "Request: \"We should support indexing into arrays/objects/etc.\", with the example `sdlc work-item data --work-item WI-0232 --path /requirements/items/acceptanceCriteria` showing the need to reach values inside `/requirements/items`.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0238_REQ_001_AC_001",
+            "description": "`selectDataPath` selects an array element by index and continues from it: an element at the end of the path (an object, a scalar, or a null element, which is found with the value null), a property of an element, and an element of an array inside an element; the first element is index 0. A digit segment at an object still selects the object's own property of that name."
+          },
+          {
+            "id": "WI-0238_REQ_001_AC_002",
+            "description": "`sdlc work-item data --path /requirements/items/0/acceptanceCriteria` exits 0 and prints the first requirement's acceptance criteria as two-space JSON, and with `--json` gives a `valid: true` response whose `data` is that array and which conforms to sdlc-cli-data/v1; `sdlc task data` with an indexed path below `/intent` exits 0 and prints the selected element's value."
+          }
+        ]
+      },
+      {
+        "id": "WI-0238_REQ_002",
+        "name": "array-path-findings",
+        "description": "A path that cannot be selected through an array must stay a finding: an array index at or past the array's length is a missing-path finding naming the path, and a segment at an array that is not an array index (for example the request's `acceptanceCriteria`, or `length`, `-`, `01`, `-1`) is a boundary finding naming the path and the array's location that says array elements are selected by index and no longer says that array traversal is not supported. The commands exit 1 with that finding and no `data`, as for any other finding.",
+        "reason": "Request: the quoted finding \"Data path /requirements/items/acceptanceCriteria cannot continue at /requirements/items, which is an array; array traversal is not supported.\", which becomes untrue once \"We should support indexing into arrays/objects/etc.\" is implemented.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0238_REQ_002_AC_001",
+            "description": "`selectDataPath` reports an index equal to or greater than the array's length, at the end of the path or followed by further segments, and an index into an empty array, as `found: false` with a `missing-path` finding whose message contains the quoted path; no value is returned."
+          },
+          {
+            "id": "WI-0238_REQ_002_AC_002",
+            "description": "`selectDataPath` reports `acceptanceCriteria`, `length`, `-`, `01` and `-1` at an array as `found: false` with a `boundary` finding whose message contains the quoted path and the quoted location of the array, contains the word `index`, and does not contain `array traversal is not supported`; `length` does not select the array's length and `01` does not select element 1."
+          },
+          {
+            "id": "WI-0238_REQ_002_AC_003",
+            "description": "`sdlc work-item data --path /requirements/items/acceptanceCriteria` (the request's command) and `--path` with an index past the end of `/requirements/items` exit 1 with empty stdout and one `Finding:` line on stderr containing the quoted path, the first containing `index` and not `array traversal is not supported`; with `--json` each gives a `valid: false` response without `data` that conforms to sdlc-cli-data/v1."
+          }
+        ]
+      },
+      {
+        "id": "WI-0238_REQ_003",
+        "name": "skill-rule",
+        "description": "The \"Reading record data\" section of SKILL.md must describe the array-index rule in place of the statement that array indexing is not supported.",
+        "reason": "Request: \"We should support indexing into arrays/objects/etc.\"; SKILL.md states \"Array indexing is not supported\" and gives `/requirements/items/0` as a boundary finding, which the change makes untrue.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0238_REQ_003_AC_001",
+            "description": "The section says that a segment that is an array index selects the element at that zero-based position of an array, gives an indexed example such as `/requirements/items/0/acceptanceCriteria`, and says that an index past the end and any other segment at an array are findings; it no longer says that array indexing is not supported, that the path selects object properties only, or that `/requirements/items/0` is a boundary finding."
+          }
+        ]
+      },
+      {
+        "id": "WI-0238_REQ_004",
+        "name": "otherwise-unchanged",
+        "description": "Apart from selection through arrays, the two commands and the data path reader must behave as before: path parsing and its invalid-path findings, object property selection, scalar and null boundaries, the task path root rule and the command options, help and response schema; existing tests change only in the re-pin of WI-0045-10000000_TC-SCALAR-ARRAY-BOUNDARY, and the gates pass.",
+        "reason": "The one criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0238_REQ_004_AC_001",
+            "description": "On the context branch, `yarn typecheck`, `yarn build` and `yarn test` exit 0 after the final edit; the diff against master changes only the implementation task's ownedPaths and .docs/work-items/WI-0238/; and the only changed expectation of an existing test is that WI-0045-10000000_TC-SCALAR-ARRAY-BOUNDARY no longer lists `/arr/0`, `/arr/0/x` and `/kinds/array/3/k` as boundaries and checks its array message on a non-index path, with its marker and title unchanged."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0238/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "`work-item data` and `task data` select values through arrays that they rejected before; every path that selected a value before selects the same value.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
