@@ -4,8 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { main } from '../src/cli/main.js';
+import { afterEach, describe, expect, it } from 'vitest';
 import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { chmod, cp, symlink } from 'node:fs/promises';
@@ -7735,7 +7734,30 @@ describe('WI-0127 unlock releases a lock only for its holder', () => {
 // agents` for the repository, in process and synchronously, so the watcher, the status script and the state script
 // keep their import; the tests above prove the rules through it.
 
+import { vi } from 'vitest';
+import { main } from '../src/cli/main.js';
+
 const WI0119_TIMEOUT = 120_000;
+
+/**
+ * Runs `operation` with HOME an empty temporary directory and SDLC_CONFIG unset, so neither the command nor the adapter
+ * reads the user's ~/.sdlc/config.json or ~/.sdlc/steward/state.json, and restores both afterwards.
+ */
+async function withIsolatedHome<T>(operation: () => Promise<T>): Promise<T> {
+  const home = await mkdtemp(join(tmpdir(), 'sdlc-dispatch-agents-home-'));
+  temporaryDirectories.push(home);
+  const saved = { HOME: process.env.HOME, SDLC_CONFIG: process.env.SDLC_CONFIG };
+  process.env.HOME = home;
+  delete process.env.SDLC_CONFIG;
+  try {
+    return await operation();
+  } finally {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+}
 
 /** The `--json` report of `sdlc work-item dispatch agents`, run in process through `main` from `root`. */
 async function wi0119Command(root: string): Promise<Report> {
@@ -7756,7 +7778,7 @@ async function wi0119Command(root: string): Promise<Report> {
 
 describe('the dispatch preview script as an adapter over work-item dispatch agents (WI-0119)', () => {
   // SDLC-TEST-CASE: WI-0119-10000000_TC-ADAPTER-EQUALS-COMMAND
-  it('WI-0119-10000000_TC-ADAPTER-EQUALS-COMMAND returns the report of the dispatch agents command, also for a given configuration', async () => {
+  it('WI-0119-10000000_TC-ADAPTER-EQUALS-COMMAND returns the report of the dispatch agents command, also for a given configuration', () => withIsolatedHome(async () => {
     const root = await fixture();
     // Orchestrator state: a planning branch, a needs-user flag, a claim, and the claim of an ended entry session.
     await commitOn(root, 'WI-0001-planning', { [`${ITEMS}/WI-0001/work-item.json`]: workItem('WI-0001', 'planned', { note: 'planned' }) }, 'WI-0001 planning', 'master');
@@ -7779,5 +7801,5 @@ describe('the dispatch preview script as an adapter over work-item dispatch agen
     const config = library.loadConfig(root);
     expect(config.reviewRounds).toBe(3);
     expect(withoutSteward(classifyRepository(root, { config }))).toEqual(fromCommand);
-  }, WI0119_TIMEOUT);
+  }), WI0119_TIMEOUT);
 });
