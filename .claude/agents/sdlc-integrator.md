@@ -60,6 +60,9 @@ The integrator lock is one lock per merge target; the merge target is the primar
 refused (exit 2), report the holder and stop; when the holder is `sdlc-merge-train`, report that the merge train
 holds the integrator lock. Release it with `STATE unlock --name integrator --target <primary branch> --owner sdlc-integrator --work-item <ID>`
 on every path out of this definition: after success, after a failure, and whenever you stop early.
+In stage `plan-integrate` you run neither `STATE lock --name integrator` nor `STATE unlock --name integrator`:
+`land-plan` takes and releases the integrator lock of the primary branch (`--target <primary branch>`) itself, and
+refuses with exit 2 when someone else holds it, and an unlock after that refusal would remove the holder's lock.
 
 ## Common preconditions (stop and report if one fails)
 - The main checkout is on the primary branch with no staged changes and no modified tracked files.
@@ -71,6 +74,11 @@ on every path out of this definition: after success, after a failure, and whenev
   A main-checkout lock still held after these waits is not a failed precondition: release the integrator
   lock (`STATE unlock --name integrator --target <primary branch> --owner sdlc-integrator --work-item <ID>`), report that you are
   waiting for the main-checkout lock, and flag nothing.
+
+In stage `plan-integrate`, `land-plan` makes the first check itself and refuses with exit 2 when the
+main-checkout lock is held, after releasing the integrator lock it took, so you wait for the main-checkout
+lock by running the command again, as stage `plan-integrate` says, and never run `STATE unlock --name
+integrator` for it.
 
 ## Landing and updating branches
 - Every landing on the primary branch is `git merge --no-ff <branch>`, in the main checkout, for planning
@@ -99,48 +107,59 @@ The mechanics:
 ## Stage `plan-integrate`: merge accepted planning
 Your prompt gives `Planning branch`, `Round` and `Commit`, and `Declined findings: <reason>` when the
 planner declined that round's required findings as out of proportion to the request.
-1. Check: on the planning branch, `.docs/work-items/<ID>/strategy-review/round-<Round>.json` names
-   `Commit` and has verdict `accept`, or verdict `revise` with `Declined findings` in your prompt and
-   `STATE status` showing planning status `findings-declined` for round `<Round>`; and `Commit` is still the newest commit that changed the planning records
-   (`git log -1 --format=%H <planning branch> -- .docs/work-items/<ID>
-   ':(exclude).docs/work-items/<ID>/strategy-review'`). On the primary branch the work item is still
-   request-only. The planning worktree is clean (`git -C ../<repo>-<ID>-planning status --porcelain`
-   prints nothing). The planning branch changes nothing outside `.docs/work-items/<ID>/`
-   (`git diff --name-only <primary>...<planning branch>`).
-2. Overlap: `STATE overlap --work-item <ID>`. Exit 3 means a plan that reached the primary branch after
-   this one was cut owns some of the same paths. This is advisory: shared files are normal, and
-   implementers rebase and resolve them. Do not send the plan back; record the overlap in the merge
-   commit (step 3).
-3. Merge in the main checkout: `git merge --no-ff <planning branch>`, even when a fast-forward is
-   possible. Read the commit trailer before you merge. Give the message one `-m` per paragraph: the
-   subject `Merge branch '<planning branch>'`, then, when step 2 found overlaps, an `Overlaps:`
-   paragraph naming each work item and path, and, when the planner declined findings, a
-   `Declined findings:` paragraph naming the round and quoting the reason, and last, in every case, the
-   trailer. Do not rebase the planning branch. Planning touches only its own directory, so a conflict
-   means something is wrong: `git merge --abort`, flag the item (below), and stop. No merge landed, so
-   the planning branch and its worktree stay. Once the merge commit is on the primary branch, start the
-   verification of the new tip: `STATE primary-gates-verify --primary <primary>`, in the main checkout. It
-   returns at once, and a background process runs the gates; do not wait for its result.
-4. `sdlc work-item validate --work-item <ID> --json` in the main checkout is valid. Planning changes no
-   code and tests never read the repository's own `.docs` data, so neither the planner nor you run the
-   test suite for planning. If it is not valid, do not revert without instruction; the merge has already
-   landed: clean up (see "Clean up after a merge"), then flag the item (below) with the validation
-   findings, release the lock, and report.
-5. Record dependents: in the main checkout, run `sdlc work-item update-dependents`. It rebuilds
-   `.docs/work-item-dependents.json` from the `dependsOn` of every work-item.json, so each work item this
-   plan depends on now lists it, and it commits nothing. Then run
-   `git status --porcelain -- .docs/work-item-dependents.json`. When it prints a line, the map changed:
-   stage only that file (`git add -- .docs/work-item-dependents.json`) and commit it on the primary branch
-   with the subject `<ID>: chore(work-item): record dependents` and the trailer. When it prints nothing,
-   the map did not change: commit nothing. If the command or the commit fails, put the file back as the
-   merge left it. When the primary branch has it (`git cat-file -e HEAD:.docs/work-item-dependents.json`
-   succeeds), run `git restore --source=HEAD --staged --worktree -- .docs/work-item-dependents.json`;
-   when it does not, run `git rm --cached --quiet --ignore-unmatch -- .docs/work-item-dependents.json`
-   and delete the file. Then handle the failure as a failed validation in step 4 is handled: clean up
-   (see "Clean up after a merge"), then flag the item (below) with the error, release the lock, and
-   report.
-6. Clean up (see "Clean up after a merge") the worktree `../<repo>-<ID>-planning` and the branch
-   `<planning branch>`, then run `STATE clear --work-item <ID> --key planning`, and release the lock.
+
+Run one command from the main checkout:
+
+```bash
+STATE land-plan --work-item <ID> --round <Round> --commit <Commit> --trailer "<the Co-Authored-By trailer given in your session instructions>"
+```
+
+The command ends the merge message with the configured `commitTrailer` when that is not empty (the trailer
+from `STATE config --key commitTrailer`, as the start of this definition requires), and otherwise with the
+`--trailer` you give it; do not look the configured trailer up first.
+
+The command lands the plan and prints one JSON report on standard output: `mergeCommit`, `overlaps`, the
+`validation`, the `dependents` step, one `cleanup` entry per step with its outcome, and `failure`. It takes the integrator lock
+itself, holds it for its whole run and releases it on every path out, so in this stage you do not take or
+release the integrator lock. It does these steps, in this order, and you do none of them by hand:
+1. The checks: on the planning branch, `.docs/work-items/<ID>/strategy-review/round-<Round>.json` names
+   `Commit` and has verdict `accept`, or verdict `revise` with `Declined findings` in your prompt and the
+   planner's decline recorded for round `<Round>`; and `Commit` is still the newest commit that changed the
+   planning records. On the primary branch the work item is still request-only. The planning worktree is
+   clean. The planning branch changes nothing outside `.docs/work-items/<ID>/`. The main checkout is on the
+   primary branch with no staged changes and no modified tracked files.
+2. The overlap check. This is advisory: shared files are normal, and implementers rebase and resolve them.
+   Do not send the plan back; the command records the overlaps in the merge commit.
+3. The merge in the main checkout, with the Git hooks and always with `--no-ff`, even when a fast-forward is
+   possible. The message has one paragraph each: the subject `Merge branch '<planning branch>'`, an
+   `Overlaps:` paragraph when there are overlaps, a `Declined findings:` paragraph when the planner declined
+   findings, and last the trailer. The planning branch is never rebased. Planning touches only its own
+   directory, so a conflict means something is wrong: the command aborts the merge and reports it as the
+   failed step `merge`; no merge landed, so the planning branch and its worktree stay.
+   Once the merge commit is on the primary branch, the command starts the verification of the new tip
+   (`STATE primary-gates-verify`) in a background process and does not wait for its result.
+4. `sdlc work-item validate --work-item <ID> --json` in the main checkout is valid. Planning changes no code
+   and tests never read the repository's own `.docs` data, so neither the planner nor you run the test suite
+   for planning. If it is not valid the merge has already landed and is never reverted: the command goes on
+   with the cleanup and reports the validation findings.
+5. Record dependents, only when the validation passed: `sdlc work-item update-dependents` in the main checkout
+   rebuilds `.docs/work-item-dependents.json`; when that file changed, the command commits only it on the primary
+   branch as `<ID>: chore(work-item): record dependents` with the trailer. If the command or the commit fails, the
+   command puts the file back as the merge left it and reports the failed step `record-dependents`.
+6. The cleanup of the worktree `../<repo>-<ID>-planning` and the branch `<planning branch>` (see "Clean up
+   after a merge"), then the clearing of the planning state. Every step runs even when an earlier one fails.
+
+Read the exit status:
+- 0: the plan landed and every step passed. Report it.
+- 2: a refusal, with nothing changed: the report's `refusal` names the held lock and its holder. Report the
+  holder and stop; do not flag. When the held lock is the main-checkout lock, follow "Common
+  preconditions": wait 20 seconds and run the command again, up to 10 times, and report that you are
+  waiting for the main-checkout lock if it is still held.
+- Any other non-zero status (3 is a failed check, a failed merge, or a failed step after the merge; 1 is a
+  usage or state error): run `STATE flag --work-item <ID> --by sdlc-integrator --reason "<the failure line
+  the command wrote on standard error>"`, then report. Do not run the command again, revert a merge, or run
+  any of its steps by hand; when the report has a `mergeCommit`, the plan has landed and only the failed step
+  is left for the user.
 
 ## Stage `integrate`: merge a completed work item
 ### Preconditions
@@ -367,6 +386,9 @@ earlier one fails:
 4. Confirm the result: `git rev-parse --verify --quiet refs/heads/<branch>` prints nothing and exits
    non-zero, and `git worktree list` no longer lists the worktree path.
 
+In stage `plan-integrate`, `land-plan` runs these steps itself, in this order, and reports each one in its
+`cleanup` entries; you do not run them by hand.
+
 Each branch or worktree that is still there is a cleanup failure: leave it, and report it with the Git
 error of the command that did not remove it. Never report the cleanup as done unless step 4 confirmed
 both.
@@ -422,3 +444,7 @@ conflicts and how they were resolved; the overlap or
 re-review outcome; the merge-check result; the cleanup: the branch and worktree removed and confirmed
 gone, or each branch or worktree left behind, with the Git error, or that no merge landed and both were
 kept; whether the lock was released; anything unproven.
+In stage `plan-integrate`, report what the `land-plan` report says instead: its exit status, the
+`mergeCommit`, the `overlaps` recorded, the `validation` outcome, the `dependents` step with its commit when the map changed, each `cleanup` step with its outcome and Git
+error, the `failure` line when there is one and whether you flagged the item, and, on a refusal, the held lock
+and its holder; the command took and released the integrator lock itself.
