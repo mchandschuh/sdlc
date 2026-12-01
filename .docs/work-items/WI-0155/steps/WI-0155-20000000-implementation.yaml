@@ -4,7 +4,7 @@ taskUid: WI-0155-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Check recorded test paths, selectors, titles, and marker positions in work-item trace
 objective: Add the TEST_PATH_MISSING, TEST_SELECTOR_UNMATCHED, TEST_TITLE_ID_MISSING, and MARKER_NOT_ABOVE_TEST checks to src/core/work-item-trace.ts, emit the new closed v2 response schema, add the marked tests to tests/work-item-trace.test.ts, and re-pin the WI-0065 tests the new gaps change.
 references:
@@ -30,6 +30,9 @@ governance:
     - src/core/test-declarations.ts
     - schemas/sdlc-cli-work-item-trace/v2/sdlc-cli-work-item-trace.schema.json
     - tests/work-item-trace.test.ts
+    - tests/support/cli-command-fixture.ts
+    - src/cli/commands/work-item/trace.command.ts
+    - tests/fixtures/cli-help/work-item-trace.txt
   commitSubject: "WI-0155: feat(work-item): trace test paths, selectors, titles, markers"
   commitBody:
     requiredSections:
@@ -69,7 +72,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -126,6 +129,7 @@ task:
           - WI-0155-10000000#test-case/WI-0155-10000000_TC-PATH-MISSING
           - WI-0155-10000000#test-case/WI-0155-10000000_TC-SELECTOR-UNMATCHED
           - WI-0155-10000000#test-case/WI-0155-10000000_TC-SELECTOR-FORMS
+          - WI-0155-10000000#test-case/WI-0155-10000000_TC-ESCAPED-TITLE
       - id: WI-0155-20000000_OBJ-002
         statement: For an entry that selects a test, the trace reports TEST_TITLE_ID_MISSING when no selected title contains the id, and, when the test case has exactly one marker, MARKER_NOT_ABOVE_TEST unless it is at the recorded path on the line directly before a selected test's call line; other tests in the file are not checked.
         inputRefs:
@@ -158,6 +162,9 @@ task:
       - src/core/test-declarations.ts
       - schemas/sdlc-cli-work-item-trace/v2/sdlc-cli-work-item-trace.schema.json
       - tests/work-item-trace.test.ts
+      - tests/support/cli-command-fixture.ts
+      - src/cli/commands/work-item/trace.command.ts
+      - tests/fixtures/cli-help/work-item-trace.txt
     nonGoals:
       - Do not change hooks, scripts/, src/core/test-case-correlation.ts, src/core/staged-test-case-markers.ts, the v1 response schema, record schemas, agent definitions, or SKILL.md.
       - Do not report unmarked tests or add gap severities.
@@ -171,4 +178,141 @@ task:
       - "Re-pin, under WI-0121's rule (expected values only; titles, markers, and fixtures unchanged), the WI-0065 tests the new gaps change: TRACE_SCHEMA_ID and TRACE_RESPONSE_SCHEMA (v2), TC-UNPAIRED-ROWS and TC-TEXT-GAP-OUTPUT (TEST_SELECTOR_UNMATCHED on both SHARED rows and the gap counts), TC-TEST-IMPLEMENTATION-MATCHING (TEST_PATH_MISSING for tests/one.test.ts), TC-COMMITTED-MARKERS (TEST_PATH_MISSING on every row, since tests/fixture.test.ts is not in that fixture), and TC-UNBORN-HEAD (TEST_PATH_MISSING on every row). The title of TC-JSON-RESPONSE-SCHEMA keeps \"v1\"."
       - "Mark each new executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0155-10000000_TC-* id, with the id in the test title. The re-pinned WI-0065 tests get no new marker."
       - Run the gates, the schema gate of SKILL.md section 8, and the diff-scope check after the final edit, and record a verification.tests entry for TC-SCOPE-AND-GATES and a testImplementations entry per executable test case.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "`sdlc work-item trace` now checks every testImplementations entry of an executable test case against the committed tree (HEAD): TEST_PATH_MISSING when the recorded path is not a file there, otherwise TEST_SELECTOR_UNMATCHED when no test in that file has a title or full name equal to the selector (or the entry has none), otherwise TEST_TITLE_ID_MISSING when no selected test's own title contains the test-case id and, when the case has exactly one marker, MARKER_NOT_ABOVE_TEST unless that marker is in the recorded file on the line directly before a selected test's it/test line. Tests are found in the text of the HEAD blob by a small tokenizer in the new src/core/test-declarations.ts; nothing is compiled, imported, or run. The JSON response moves to the new closed schema cli-work-item-trace/v2 (v1 unchanged). Ten marked WI-0155 tests were added to tests/work-item-trace.test.ts and the WI-0065 tests the new gaps change were re-pinned (expected values only)."
+      changes:
+        - id: WI-0155-20000000_CHANGE-001
+          type: production-code
+          summary: "New src/core/test-declarations.ts: findTestDeclarations(source) tokenizes JavaScript/TypeScript text (skipping comments, string and template literals with nested substitutions, and regular-expression literals) and returns every call of the bare identifier it or test (not a property such as x.test), directly or through a chain of property accesses and calls (it.each(table), it.skip, it.runIf(c)), whose first argument is a string literal or a template literal without substitutions, with its title (the literal's text with escape sequences decoded; it.each placeholders kept), its full name (enclosing describe titles outermost first and the title, joined by single spaces; a describe encloses a test when the test's identifier lies inside the describe call's argument parentheses), and the 1-based line of the it/test identifier."
+          objectiveRefs:
+            - WI-0155-20000000_OBJ-001
+            - WI-0155-20000000_OBJ-002
+          paths:
+            - src/core/test-declarations.ts
+        - id: WI-0155-20000000_CHANGE-002
+          type: production-code
+          summary: "src/core/work-item-trace.ts: WORK_ITEM_TRACE_SCHEMA is the v2 id; TRACE_GAP_CODES gains TEST_PATH_MISSING, TEST_SELECTOR_UNMATCHED, TEST_TITLE_ID_MISSING and MARKER_NOT_ABOVE_TEST. committedTestFiles() reads each distinct recorded path of an executable test case's entries once from HEAD (git cat-file -t, then cat-file blob; a path that is not a blob, or any path when HEAD is unborn, is missing). For each entry of an executable test case, entryGaps() adds, after the MARKER_* gaps and before the EXECUTION_* gaps of the row, TEST_PATH_MISSING (and stops), else TEST_SELECTOR_UNMATCHED (and stops), else TEST_TITLE_ID_MISSING when no selected title contains the id, and, only when the case has exactly one marker, MARKER_NOT_ABOVE_TEST unless the marker's path equals the normalized recorded path and its line is one before a selected test's line. Each gap has a message and remediation naming the entry's task, path, and selector. Records are still read from the working tree and markers from HEAD; nothing is written."
+          objectiveRefs:
+            - WI-0155-20000000_OBJ-001
+            - WI-0155-20000000_OBJ-002
+            - WI-0155-20000000_OBJ-003
+            - WI-0155-20000000_OBJ-004
+          paths:
+            - src/core/work-item-trace.ts
+        - id: WI-0155-20000000_CHANGE-003
+          type: schema
+          summary: "New schemas/sdlc-cli-work-item-trace/v2/sdlc-cli-work-item-trace.schema.json: the v1 schema with $id, title, the schema const and its example, and the top-level example moved to v2; the four codes added to the GapCode enum (after MARKER_DUPLICATE) and described there; an example code and a MARKER_NOT_ABOVE_TEST gap example added. Every other keyword is the same as v1, closed at every object level. schemas/sdlc-cli-work-item-trace/v1/ is unchanged."
+          objectiveRefs:
+            - WI-0155-20000000_OBJ-003
+          paths:
+            - schemas/sdlc-cli-work-item-trace/v2/sdlc-cli-work-item-trace.schema.json
+        - id: WI-0155-20000000_CHANGE-004
+          type: test-code
+          summary: "tests/work-item-trace.test.ts: a new describe block 'WI-0155 sdlc work-item trace test locations' with ten marked tests, one per executable WI-0155 test case, built with the file's existing helpers plus locationFiles() and newGapFiles(); fixture marker lines are assembled with markerLine(). Re-pins of WI-0065 tests under WI-0121's rule (expected values only, no title, marker, or fixture builder changed): TRACE_RESPONSE_SCHEMA and TRACE_SCHEMA_ID now name v2; TC-UNPAIRED-ROWS and TC-TEXT-GAP-OUTPUT expect TEST_SELECTOR_UNMATCHED on both SHARED rows and 7 gaps; TC-TEST-IMPLEMENTATION-MATCHING expects TEST_PATH_MISSING for tests/one.test.ts; TC-COMMITTED-MARKERS and TC-UNBORN-HEAD expect TEST_PATH_MISSING on every row. Round 2 (review finding WI-0155-30000000_FIND-001): in the ELSEWHERE row of TC-MARKER-NOT-ABOVE the marker in tests/other.test.ts is now on the line number directly before the selected test in tests/fixture.test.ts (computed from the fixture and asserted in the test), so the row reports MARKER_NOT_ABOVE_TEST only through the path equality of the marker check; the marker, title, selector and entry of the case are unchanged."
+          objectiveRefs:
+            - WI-0155-20000000_OBJ-001
+            - WI-0155-20000000_OBJ-002
+            - WI-0155-20000000_OBJ-003
+            - WI-0155-20000000_OBJ-004
+          paths:
+            - tests/work-item-trace.test.ts
+        - id: WI-0155-20000000_CHANGE-005
+          type: documentation
+          summary: "Strategy addition on the branch: WI-0155-10000000_TC-ESCAPED-TITLE (required, in COV-002 and minimumRequiredTestCaseRefs). A trace of every work item on master with titles compared as undecoded source text reported TEST_SELECTOR_UNMATCHED for correctly recorded entries whose titles contain an escaped apostrophe (for example WI-0151 TC-FOREIGN-RESOLVED, WI-0233 TC-CAPS-CLAIMS-STEWARD); the case pins that titles are compared with escape sequences decoded. The test-strategy task moves to awaiting-review."
+          objectiveRefs:
+            - WI-0155-20000000_OBJ-001
+          paths:
+            - .docs/work-items/WI-0155/steps/WI-0155-10000000-test-strategy.yaml
+        - id: WI-0155-20000000_CHANGE-006
+          type: test-code
+          summary: "After the approved scope request (commit 5b246009): re-pins under WI-0121's rule, expected values only. tests/support/cli-command-fixture.ts: the captured stdout of the rows 'json @traced : work-item trace --work-item WI-0905 --json' and 'invalid #gaps : work-item trace --work-item WI-0901 --json' names https://schemas.handschuh.dev/sdlc/cli-work-item-trace/v2 instead of v1; nothing else in either row changes (their fixtures record no testImplementations entry, so no new gap appears). tests/fixtures/cli-help/work-item-trace.txt: the --json line names sdlc-cli-work-item-trace/v2."
+          objectiveRefs:
+            - WI-0155-20000000_OBJ-003
+          paths:
+            - tests/support/cli-command-fixture.ts
+            - tests/fixtures/cli-help/work-item-trace.txt
+        - id: WI-0155-20000000_CHANGE-007
+          type: production-code
+          summary: "src/cli/commands/work-item/trace.command.ts: the --json option description reads 'Emit the sdlc-cli-work-item-trace/v2 JSON response.' (was v1), matching the schema the command now emits; SKILL.md section 2 requires the help metadata and its golden help file to change together."
+          objectiveRefs:
+            - WI-0155-20000000_OBJ-003
+          paths:
+            - src/cli/commands/work-item/trace.command.ts
+      testImplementations:
+        - testCaseRef: WI-0155-10000000#test-case/WI-0155-10000000_TC-PATH-MISSING
+          path: tests/work-item-trace.test.ts
+          selector: "WI-0155-10000000_TC-PATH-MISSING reports a recorded test path that is not a file in HEAD"
+          traceMarker: "SDLC-TEST-CASE: WI-0155-10000000_TC-PATH-MISSING"
+        - testCaseRef: WI-0155-10000000#test-case/WI-0155-10000000_TC-SELECTOR-UNMATCHED
+          path: tests/work-item-trace.test.ts
+          selector: "WI-0155-10000000_TC-SELECTOR-UNMATCHED reports a selector that selects no test at the recorded path"
+          traceMarker: "SDLC-TEST-CASE: WI-0155-10000000_TC-SELECTOR-UNMATCHED"
+        - testCaseRef: WI-0155-10000000#test-case/WI-0155-10000000_TC-SELECTOR-FORMS
+          path: tests/work-item-trace.test.ts
+          selector: "WI-0155-10000000_TC-SELECTOR-FORMS selects a test by its title, its full name, or an it.each placeholder title"
+          traceMarker: "SDLC-TEST-CASE: WI-0155-10000000_TC-SELECTOR-FORMS"
+        - testCaseRef: WI-0155-10000000#test-case/WI-0155-10000000_TC-ESCAPED-TITLE
+          path: tests/work-item-trace.test.ts
+          selector: "WI-0155-10000000_TC-ESCAPED-TITLE selects a test by its title with escape sequences decoded"
+          traceMarker: "SDLC-TEST-CASE: WI-0155-10000000_TC-ESCAPED-TITLE"
+        - testCaseRef: WI-0155-10000000#test-case/WI-0155-10000000_TC-TITLE-ID-MISSING
+          path: tests/work-item-trace.test.ts
+          selector: "WI-0155-10000000_TC-TITLE-ID-MISSING reports a selected test whose own title lacks the test-case id"
+          traceMarker: "SDLC-TEST-CASE: WI-0155-10000000_TC-TITLE-ID-MISSING"
+        - testCaseRef: WI-0155-10000000#test-case/WI-0155-10000000_TC-MARKER-NOT-ABOVE
+          path: tests/work-item-trace.test.ts
+          selector: "WI-0155-10000000_TC-MARKER-NOT-ABOVE reports a marker that is not on the line directly above its selected test"
+          traceMarker: "SDLC-TEST-CASE: WI-0155-10000000_TC-MARKER-NOT-ABOVE"
+        - testCaseRef: WI-0155-10000000#test-case/WI-0155-10000000_TC-GAP-OUTPUT
+          path: tests/work-item-trace.test.ts
+          selector: "WI-0155-10000000_TC-GAP-OUTPUT prints every new gap with its remediation and exits 1"
+          traceMarker: "SDLC-TEST-CASE: WI-0155-10000000_TC-GAP-OUTPUT"
+        - testCaseRef: WI-0155-10000000#test-case/WI-0155-10000000_TC-RESPONSE-SCHEMA-V2
+          path: tests/work-item-trace.test.ts
+          selector: "WI-0155-10000000_TC-RESPONSE-SCHEMA-V2 emits JSON that conforms to the closed cli-work-item-trace/v2 schema"
+          traceMarker: "SDLC-TEST-CASE: WI-0155-10000000_TC-RESPONSE-SCHEMA-V2"
+        - testCaseRef: WI-0155-10000000#test-case/WI-0155-10000000_TC-PINNED-LIST-NO-GAP
+          path: tests/work-item-trace.test.ts
+          selector: "WI-0155-10000000_TC-PINNED-LIST-NO-GAP reports no gap for a test that keeps the marker and title of another work item or has no marker"
+          traceMarker: "SDLC-TEST-CASE: WI-0155-10000000_TC-PINNED-LIST-NO-GAP"
+        - testCaseRef: WI-0155-10000000#test-case/WI-0155-10000000_TC-READ-ONLY
+          path: tests/work-item-trace.test.ts
+          selector: "WI-0155-10000000_TC-READ-ONLY leaves the repository unchanged and runs no recorded test"
+          traceMarker: "SDLC-TEST-CASE: WI-0155-10000000_TC-READ-ONLY"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0155-20000000_OBJ-001
+        - WI-0155-20000000_OBJ-002
+        - WI-0155-20000000_OBJ-003
+        - WI-0155-20000000_OBJ-004
+      tests:
+        - id: WI-0155-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0155-10000000#test-case/WI-0155-10000000_TC-PATH-MISSING
+            - WI-0155-10000000#test-case/WI-0155-10000000_TC-SELECTOR-UNMATCHED
+            - WI-0155-10000000#test-case/WI-0155-10000000_TC-SELECTOR-FORMS
+            - WI-0155-10000000#test-case/WI-0155-10000000_TC-ESCAPED-TITLE
+            - WI-0155-10000000#test-case/WI-0155-10000000_TC-TITLE-ID-MISSING
+            - WI-0155-10000000#test-case/WI-0155-10000000_TC-MARKER-NOT-ABOVE
+            - WI-0155-10000000#test-case/WI-0155-10000000_TC-GAP-OUTPUT
+            - WI-0155-10000000#test-case/WI-0155-10000000_TC-RESPONSE-SCHEMA-V2
+            - WI-0155-10000000#test-case/WI-0155-10000000_TC-PINNED-LIST-NO-GAP
+            - WI-0155-10000000#test-case/WI-0155-10000000_TC-READ-ONLY
+          target: tests/work-item-trace.test.ts
+          command: "yarn test through STATE gate-run (the full suite after the final edit); before the production change, npx vitest run tests/work-item-trace.test.ts -t WI-0155 with src/core/work-item-trace.ts replaced by its master version"
+          status: passed
+          result: "Fail-without-change proof (.claude/.scratch/WI-0155/implementer-fail-without-change-2.txt, src/core/work-item-trace.ts replaced by its master version, new src/core/test-declarations.ts and v2 schema present): 8 of the 10 WI-0155 tests fail - TC-PATH-MISSING, TC-SELECTOR-UNMATCHED, TC-ESCAPED-TITLE, TC-TITLE-ID-MISSING, TC-MARKER-NOT-ABOVE, TC-GAP-OUTPUT, TC-RESPONSE-SCHEMA-V2 and TC-READ-ONLY, because master reports none of the four gaps and emits the v1 schema id. TC-SELECTOR-FORMS and TC-PINNED-LIST-NO-GAP pass either way: they are positive cases whose fixtures have no gap, which master also reports as none; they fail against an implementation that matches only titles, compares expanded it.each names, anchors the marker on the title line, requires the id at the start of the title, or flags another work item's marked test or an unmarked test. TC-ESCAPED-TITLE also fails with the decoding of escape sequences removed (.claude/.scratch/WI-0155/implementer-fail-without-decoding.txt: APOSTROPHE row gets TEST_SELECTOR_UNMATCHED). With the change, npx vitest run tests/work-item-trace.test.ts: 23 passed (13 WI-0065 tests, 10 WI-0155 tests). Round 2 mutation proof for finding WI-0155-30000000_FIND-001 (.claude/.scratch/WI-0155/implementer-mutation-path-equality-fixed.txt): with `normalizedPath(entry.path) === location.path &&` removed from the marker check in src/core/work-item-trace.ts, npx vitest run tests/work-item-trace.test.ts through STATE gate-run exits 1 with 1 failed and 22 passed, the failing test being TC-MARKER-NOT-ABOVE; with the check restored it passes (23 passed). After the final edit, yarn test through STATE gate-run exited 0 with tests/work-item-trace.test.ts 23 passed (.claude/.scratch/WI-0155/implementer-gate-yarn-test-2.txt)."
+        - id: WI-0155-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0155-10000000#test-case/WI-0155-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0155 context branch
+          command: "git diff --name-only master...HEAD; git diff master...HEAD -- tests/work-item-trace.test.ts; STATE gate-run for yarn typecheck, yarn build, yarn test; HOME=$PWD/.schema-validate-home env -u SDLC_CONFIG schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort); STATE validate --work-item WI-0155; node ./bin/cli.js work-item validate --work-item WI-0155 --json; sdlc hook precommit testCase"
+          status: passed
+          result: "Run after the final edit (scratch logs under .claude/.scratch/WI-0155/). STATE gate-run yarn typecheck: exit 0 (implementer-gate-yarn-typecheck-2.txt). STATE gate-run yarn build: exit 0 (implementer-gate-yarn-build-2.txt). STATE gate-run yarn test: exit 0, 45 test files passed, 1030 tests passed and 1 skipped (implementer-gate-yarn-test-2.txt), including tests/work-item-trace.test.ts 23 passed, tests/cli-command-behavior.test.ts 5 passed (the re-pinned trace rows), and tests/cli-help.test.ts 19 passed (the work-item-trace golden help). Schema gate: exit 0, every schema PASS (implementer-schema-gate-2.txt). STATE validate --work-item WI-0155: exit 0. node ./bin/cli.js work-item validate --work-item WI-0155 --json: exit 0. sdlc hook precommit testCase: exit 0, no findings. git diff --name-only master...HEAD lists only ownedPaths of this task and the strategy task record (its TC-ESCAPED-TITLE addition and awaiting-review status). Round 2, after the final edit (logs implementer-gate-*-3.txt, implementer-schema-gate-3.txt): STATE gate-run yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (45 test files, 1030 passed, 1 skipped, tests/work-item-trace.test.ts 23 passed); schema gate exit 0, no FAIL; STATE validate --work-item WI-0155 exit 0; work-item validate --json exit 0; sdlc hook precommit testCase exit 0. Only tests/work-item-trace.test.ts and this record changed in round 2. Deviation from the literal passCriteria list of TC-SCOPE-AND-GATES, which was written before the scope approval: the list also holds tests/support/cli-command-fixture.ts, src/cli/commands/work-item/trace.command.ts and tests/fixtures/cli-help/work-item-trace.txt, granted to this task by the approved scope request (commit 5b246009), each changed by one v1 -> v2 substitution. git diff --stat master...HEAD -- schemas/sdlc-cli-work-item-trace/v1 is empty (v1 byte-identical to master); no path under scripts/, the hook modules, or .claude/ changes. git diff master...HEAD -- tests/work-item-trace.test.ts (.claude/.scratch/WI-0155/implementer-wi0065-diff.txt) removes only the TRACE_RESPONSE_SCHEMA and TRACE_SCHEMA_ID values and expected gap codes and counts of WI-0065 tests; no WI-0065 title, marker, or fixture builder changes."
+    limitations:
+      - "Tests are found by a tokenizer, not a parser: a test call written through an alias (const t = it), a computed title, or a title that is a template literal with substitutions is not found, so its entry gets TEST_SELECTOR_UNMATCHED; the cases cover the forms this repository's recorded selectors use."
