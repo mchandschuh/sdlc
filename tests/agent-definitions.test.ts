@@ -2501,6 +2501,33 @@ describe('sdlc agent guard', () => {
     expect(grouped.status, 'grouped commit in the main checkout').toBe(2);
     expect(grouped.stderr, 'the same reason').toBe(plain.stderr);
   });
+
+  // SDLC-TEST-CASE: WI-0198-10000000_TC-SUBSTITUTION-IN-EXPANSION-SPLITS
+  it('WI-0198-10000000_TC-SUBSTITUTION-IN-EXPANSION-SPLITS keeps a command substitution inside an unquoted ${...} visible to the guard rules', async () => {
+    const { simpleCommands, ROLES } = await import(guardPath) as { simpleCommands(command: string): string[][]; ROLES: readonly string[] };
+    const push = ['git', 'push', 'origin', 'master'];
+    expect(simpleCommands('echo ${x:-$(git push origin master)}'), 'substitution').toContainEqual(push);
+    expect(simpleCommands('echo ${x:-`git push origin master`}'), 'backquotes').toContainEqual(push);
+    expect(simpleCommands('echo ${x:-${y:-$(git push origin master)}}'), 'nested expansion and substitution').toContainEqual(push);
+    expect(simpleCommands('git -C ${HOME}/x push origin master'), 'an expansion without a substitution is still kept').toEqual([['git', '-C', '${HOME}/x', 'push', 'origin', 'master']]);
+    const { main } = await fixtureRepository();
+    const decide = (role: string, command: string) => runGuard(role, { tool_name: 'Bash', tool_input: { command }, cwd: main });
+    const script = join(repositoryRoot, '.claude', 'scripts', 'sdlc-orchestrator-state.mjs');
+    const mergeAsIs = `node ${script} merge-as-is --work-item WI-0001 --reason "the user decided"`;
+    for (const role of ROLES) {
+      const nestedPush = 'git push origin master $(date)';
+      const reference = await decide(role, `echo $(${nestedPush})`);
+      expect(reference.status, `${role}: push in a substitution`).toBe(2);
+      for (const command of [`echo \${x:-$(${nestedPush})}`, `echo \${x:-\`git push origin master\`}`]) {
+        const result = await decide(role, command);
+        expect(result.status, `${role}: ${command}`).toBe(2);
+        expect(result.stderr, `${role}: ${command} reason`).toBe(reference.stderr);
+      }
+      for (const command of [`echo \${x:-$(${mergeAsIs})}`, `echo \${x:-\`${mergeAsIs}\`}`]) {
+        expect((await decide(role, command)).status, `${role}: ${command}`).toBe(role === 'dispatcher' ? 0 : 2);
+      }
+    }
+  });
 });
 
 /**

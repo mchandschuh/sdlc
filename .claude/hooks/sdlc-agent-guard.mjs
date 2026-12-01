@@ -210,11 +210,23 @@ function expansionEnd(command, start) {
 }
 
 /**
+ * The index of the `}` that closes the unquoted `${...}` expansion beginning at `start` when the splitter keeps
+ * it in its word, otherwise -1: the expansion is not terminated, or it holds a command substitution (`$(` or a
+ * backquote), which is split as before so that the guard's rules keep seeing the commands inside it.
+ */
+function keptExpansionEnd(command, start) {
+  const end = expansionEnd(command, start);
+  if (end === -1 || /\$\(|`/u.test(command.slice(start, end + 1))) return -1;
+  return end;
+}
+
+/**
  * Split a shell command line into simple commands, each a list of unquoted words. An unquoted command
  * substitution, `$(...)` or a backquoted command, stays part of the word it occurs in, as written, so the
  * simple command continues after it; the substitution's own simple commands follow the simple command that
- * contains it, so every command inside it, nested substitutions included, is analysed too.
- * An unquoted `${...}` parameter expansion also stays, as its source text, in the word it is part of.
+ * contains it, so every command inside it, nested substitutions included, is analysed too. An unquoted
+ * `${...}` parameter expansion that holds no command substitution also stays, as its source text, in the word
+ * it is part of.
  */
 export function simpleCommands(command) {
   const result = [];
@@ -253,8 +265,8 @@ export function simpleCommands(command) {
       word += command.slice(index, end + 1);
       started = true;
       index = end;
-    } else if (character === '$' && command[index + 1] === '{' && expansionEnd(command, index) !== -1) {
-      const end = expansionEnd(command, index);
+    } else if (character === '$' && command[index + 1] === '{' && keptExpansionEnd(command, index) !== -1) {
+      const end = keptExpansionEnd(command, index);
       word += command.slice(index, end + 1);
       started = true;
       index = end;
