@@ -1,0 +1,138 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0240",
+  "status": "planned",
+  "title": "BUG: the agent guard blocks the read-only sdlc work-item new --help",
+  "type": "bug",
+  "priority": "low",
+  "complexity": {
+    "planning": "high",
+    "implementation": "routine",
+    "testing": "routine"
+  },
+  "objective": "Let the agent guard, .claude/hooks/sdlc-agent-guard.mjs, allow for every role the help call of `sdlc work-item new` that the request observed being refused: `node bin/cli.js work-item new --help > tests/fixtures/cli-help/work-item-new.txt`, the documented way to regenerate the golden help file. WI-0157 (planned) plans to allow the bare help-only call `<launcher> work-item new --help` and `-h` for every role, but keeps a help call with redirection words blocked, so the observed command stays refused after WI-0157. This work item builds on WI-0157 and also allows `work-item new` with one help option followed by output redirection to a file. Every invocation of `work-item new` that can create a request, every other form of it, and every other guard decision stay as they are; the CLI does not change.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0240-guard-new-help-redirect",
+      "created": false,
+      "rationale": "Isolates the agent-guard change and its guard tests from master until the gates pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nIn repository /home/michael/src/github/sdlc, while implementing WI-0233 in the worktree\n/home/michael/src/github/sdlc-WI-0233-dispatch-effective-priority, the implementer changed the exit-status\nhelp of `sdlc work-item new` (src/cli/commands/work-item/new.command.ts) and had to update the golden help\nfile tests/fixtures/cli-help/work-item-new.txt. The documented way is to print the help of the built CLI:\n\n    node bin/cli.js work-item new --help > tests/fixtures/cli-help/work-item-new.txt\n\nThe agent guard (.claude/hooks/sdlc-agent-guard.mjs, role implementer) refused the command with\n\"blocked: no agent files work-item requests: write the request as a draft into\n.claude/.scratch/sdlc-work-item-new/requires-approval/ of the main checkout; the request filer files the\ndrafts the user approves.\" The `--help` invocation prints text and writes, commits and files nothing.\nThe implementer re-wrapped the golden file by hand instead, and tests/cli-help.test.ts confirmed it against\nthe built CLI. Every work item that changes the `work-item new` help hits the same refusal.\n\n## Required behavior\n\n- The guard allows `sdlc work-item new --help` and `-h` (and `node <sdlc>/bin/cli.js work-item new --help`)\n  for every role, as it allows other read-only CLI calls.\n- Every invocation of `work-item new` that can create a request stays blocked as today.\n\n## Scope limits\n\n- Only the `--help`/`-h` case of `work-item new`; the WI-0232 draft rule and every other guard decision are\n  unchanged.\n- No change to the CLI itself.\n",
+    "sha256": "09364451f8f0296d1754365dcf77ed3804a58728e055ecd0591b3ddfdda7eeb5"
+  },
+  "dependsOn": [
+    "WI-0157"
+  ],
+  "scope": [
+    {
+      "name": "help-call-with-redirection",
+      "description": "In .claude/hooks/sdlc-agent-guard.mjs, extend the help-only exemption that WI-0157 adds for `work-item new` so that an sdlc call made of the launcher, `work-item new`, one `--help` or `-h`, and output redirection to a file (`> <file>`) is not treated as the `work-item new` action, for every role.",
+      "reason": "Required behavior: \"The guard allows `sdlc work-item new --help` and `-h` (and `node <sdlc>/bin/cli.js work-item new --help`) for every role, as it allows other read-only CLI calls.\" Observed need: the refused command is `node bin/cli.js work-item new --help > tests/fixtures/cli-help/work-item-new.txt`."
+    },
+    {
+      "name": "guard-tests",
+      "description": "Extend the `sdlc agent guard` describe block of tests/agent-definitions.test.ts, with its runGuard and fixtureRepository helpers, with the marked tests of the test strategy.",
+      "reason": "The guard tests live there, including WI-0232-10000000_TC-GUARD-REQUEST-COMMANDS, which pins the `work-item new` refusal this work item narrows."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "creating-and-other-calls-unchanged",
+      "description": "Do not change the decision for any invocation of `work-item new` other than one help option with output redirection, the WI-0232 draft rule (Write of a draft into requires-approval/, request approve and reject), or any other guard decision; do not change, remove or skip an existing assertion of tests/agent-definitions.test.ts.",
+      "reason": "Required behavior: \"Every invocation of `work-item new` that can create a request stays blocked as today.\" Scope limits: \"Only the `--help`/`-h` case of `work-item new`; the WI-0232 draft rule and every other guard decision are unchanged.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-help-forms",
+      "description": "Do not extend the redirection exemption to the help of any other command (`work-item new edit`, `work-item start`, `ref migrate-*`, or actions other work items add), and do not exempt a help call with any argument other than one help option and output redirection.",
+      "reason": "Scope limits: \"Only the `--help`/`-h` case of `work-item new`.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-cli-change",
+      "description": "Do not change the CLI, its help or its golden help files, the agent definitions, the orchestrator scripts, schemas or SKILL.md.",
+      "reason": "Scope limits: \"No change to the CLI itself.\"",
+      "forbiddenFileWrites": [
+        "src/",
+        "bin/",
+        "tests/fixtures/cli-help/",
+        ".claude/agents/",
+        ".claude/scripts/",
+        "schemas/",
+        "SKILL.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0240_REQ_001",
+        "name": "new-help-allowed",
+        "description": "For every guard role, an sdlc call of `work-item new` whose only arguments are one help option, `--help` or `-h`, alone or followed by output redirection to a file (`> <file>`), must be allowed, with the `sdlc` launcher and the `node <path>/bin/cli.js` launchers.",
+        "reason": "Required behavior: \"The guard allows `sdlc work-item new --help` and `-h` (and `node <sdlc>/bin/cli.js work-item new --help`) for every role, as it allows other read-only CLI calls.\" The observed need names the refused command `node bin/cli.js work-item new --help > tests/fixtures/cli-help/work-item-new.txt`. The bare forms are WI-0157's behavior; the redirected form is what this work item adds.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0240_REQ_001_AC_001",
+            "description": "For each of the nine guard roles (read-only, dispatcher, strategy-reviewer, planner, implementer, reviewer, scope-request-reviewer, integrator, steward), each launcher `sdlc`, `node bin/cli.js` and `node <absolute path>/bin/cli.js`, and each help option `--help` and `-h`, the Bash calls `<launcher> work-item new <help option>` and `<launcher> work-item new <help option> > <file>`, and the request's command `node bin/cli.js work-item new --help > tests/fixtures/cli-help/work-item-new.txt`, with a working directory in a temporary fixture repository, are allowed: the guard returns no reason. The guard on master blocks all of them, and WI-0157's plan keeps every redirected call blocked, each with the reason `no agent files work-item requests: write the request as a draft into .claude/.scratch/sdlc-work-item-new/requires-approval/ of the main checkout; the request filer files the drafts the user approves`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0240_REQ_002",
+        "name": "other-new-calls-blocked",
+        "description": "Every other invocation of `work-item new`, including every invocation that can create a request and every form the guard cannot tell carries no other argument, must stay blocked with the reason it gets today.",
+        "reason": "Required behavior: \"Every invocation of `work-item new` that can create a request stays blocked as today.\" Scope limits: \"Only the `--help`/`-h` case of `work-item new`; the WI-0232 draft rule and every other guard decision are unchanged.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0240_REQ_002_AC_001",
+            "description": "For each of the nine guard roles, with a working directory in a temporary fixture repository, each of these Bash calls is blocked with the reason `no agent files work-item requests: write the request as a draft into .claude/.scratch/sdlc-work-item-new/requires-approval/ of the main checkout; the request filer files the drafts the user approves`: `sdlc work-item new --title t --request r.md > out`; `sdlc work-item new --json --help > out`; `sdlc work-item new -- --help > out`; `sdlc work-item new --help '>' --title=t` and `sdlc work-item new '>' --title=t '>' -- --help` (option words in the places the guard reads as redirection targets, since it drops quoting); `sdlc work-item new --help > out && sdlc work-item new --title t`; and `sdlc work-item new edit --help > out`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0240_REQ_003",
+        "name": "existing-behavior-unchanged",
+        "description": "Apart from WI-0240_REQ_001, the guard must decide every call as before, the CLI must not change, and the gates must pass.",
+        "reason": "Scope limits: \"the WI-0232 draft rule and every other guard decision are unchanged.\" and \"No change to the CLI itself.\" This is the one criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0240_REQ_003_AC_001",
+            "description": "On the context branch, every existing test of tests/agent-definitions.test.ts passes with no existing assertion changed, removed or skipped; `git diff --name-only master...HEAD` lists only .claude/hooks/sdlc-agent-guard.mjs, tests/agent-definitions.test.ts and paths under .docs/work-items/WI-0240/; and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0240 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0240/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "A bug fix in the agent guard: the redirected help call of `work-item new` is allowed; no CLI command, option, output, schema or Git hook changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
