@@ -1199,6 +1199,10 @@ export function fallbackPrimaryBranch(root) {
  * every `integrate` item of that primary branch is listed `blocked` with the same reason. Only the
  * recorded result is read; no gate is run. A passing result, a result for an earlier commit, or no result
  * holds nothing. No other stage changes.
+ *
+ * An item the user admitted with `primary-gates-admit` for that branch and that failing tip stays
+ * `integrate`, unchanged, so it gets the ordinary integrator start entry: the integrator's own gate run on
+ * the rebased branch decides its merge. An admission for another branch or commit holds as before.
  */
 function holdIntegrationsWhilePrimaryFails(root, fallbackPrimary, items, attention) {
   const failing = new Map();
@@ -1211,15 +1215,18 @@ function holdIntegrationsWhilePrimaryFails(root, fallbackPrimary, items, attenti
     if (!tip || result.commit !== tip) continue;
     const gates = result.gates.filter((gate) => gate?.passed !== true).map((gate) => String(gate?.command));
     const reason = `the gates fail on the tip ${tip} of the primary branch ${branch}: ${gates.join(', ')}; every integration waits until that branch passes them`;
-    failing.set(branch, reason);
+    failing.set(branch, { tip, reason });
     attention.push({ kind: 'primary-gates-failed', stage: 'needs-user', branch, commit: tip, gates, reason });
   }
   if (failing.size === 0) return;
   for (const item of items) {
-    const reason = item.stage === 'integrate' ? failing.get(item.primaryBranch ?? fallbackPrimary) : undefined;
-    if (reason === undefined) continue;
+    const branch = item.primaryBranch ?? fallbackPrimary;
+    const hold = item.stage === 'integrate' ? failing.get(branch) : undefined;
+    if (hold === undefined) continue;
+    const admission = readItemState(root, item.workItemId).primaryGatesAdmission;
+    if (admission?.branch === branch && admission?.commit === hold.tip) continue;
     item.stage = 'blocked';
-    item.reason = reason;
+    item.reason = hold.reason;
   }
 }
 
