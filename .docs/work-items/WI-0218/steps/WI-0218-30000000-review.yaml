@@ -1,0 +1,102 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0218
+taskUid: WI-0218-30000000
+orderKey: '30000000'
+parentTaskUid: WI-0218-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the per-release pre-push check
+objective: Independently review the WI-0218 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+  - .docs/work-items/WI-0218/work-item.json
+  - .docs/work-items/WI-0218/steps/WI-0218-10000000-test-strategy.yaml
+  - .docs/work-items/WI-0218/steps/WI-0218-20000000-implementation.yaml
+  - scripts/git_hooks.mjs
+  - tests/git-hooks.test.ts
+  - tests/foreign-repository-hooks.test.ts
+  - SKILL.md
+  informational:
+  - .docs/work-items/WI-0146/steps/WI-0146-20000000-implementation.yaml
+dependsOn:
+- WI-0218-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0218/steps/WI-0218-30000000-review.yaml
+  commitSubject: 'WI-0218: review(hooks): inspect the per-release pre-push check'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0218
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the per-tag release check, the end-at-a-release rule, the kept refusals, the post-merge reminder, the adapted assertions, the new tests, the documentation, scope, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0218-20000000
+      result:
+        ref: WI-0218-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+    - id: CRIT-001
+      statement: On main or master and unless sdlc.releasePolicy is false, every SemVer tag the push creates is checked by the release rule from its own previous release (annotated, its commit on the pushed primary branch, package.json in that commit equal to the tag name, the tag name equal to the version the rule gives) and a failing tag is refused in one line naming it and that version; a push whose range completes work items ends at a release in the push or on the remote; deleting and moving SemVer tags, tags from other branches and the release-remote rule are still refused; the post-merge reminder names `sdlc release check` and `sdlc release create`; and the hook writes no file, tag or ref.
+      purpose: Verify the requested behavior.
+      required: true
+      evidenceRefs:
+      - WI-0218-20000000#result/implementation
+    - id: CRIT-002
+      statement: SKILL.md section 7 and .docs/release-methodology.md describe the check in agreement with the code; pre-commit, non-primary branches and sdlc.releasePolicy are unchanged; existing assertions change only where the implementation task lists them, and no test is deleted or skipped; every executable test case has exactly one marker; the new tests fail without the change as recorded and use only temporary repositories and local bare remotes; TC-DOCUMENTATION and TC-SCOPE-AND-GATES have their evidence; no forbidden path changed; and the gates pass.
+      purpose: Verify the documentation, scope, traceability, and gates.
+      required: true
+      evidenceRefs:
+      - WI-0218-20000000#result/implementation
+    evidenceRequirements:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0218-20000000#result/implementation
+      purpose: Inspect prePush, postMerge, the tests, the adapted assertions and the documentation.
+      required: true
+      minimumTier: inspection
+    nonGoals:
+    - id: NON-001
+      statement: This review does not approve a release, a push, deployment, remote publication, or production readiness.
+    context:
+    - id: CTX-001
+      kind: other
+      ref: .docs/work-items/WI-0218/steps/WI-0218-10000000-test-strategy.yaml
+      purpose: Check each test case against its implementation and evidence.
+      required: true
+  result: null
