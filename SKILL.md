@@ -151,6 +151,8 @@ The current command registry exposes these families:
 | `work-item abandon` | Abandon a started (`active`) work item: commit `status: abandoned` to the merge target, then remove the worktree that has its context branch checked out and delete the branch, naming the branch tip in the commit (section 4). |
 | `guidelines validate` | Validate `.docs/repository-guidelines.md` in the committed tree of the primary branch, or the file given with `--file`, against the repository guidelines format (section 3.6): exit 0 when it validates, exit 1 with each finding as `Finding: <finding>` on stderr when it does not; `--json` emits `cli-guidelines-validate/v1`. Read-only. |
 | `work-item trace` | Read-only matrix of one work item's acceptance criteria against its test cases, testImplementations entries, `SDLC-TEST-CASE` markers in the committed tree (HEAD), and recorded executions; prints each gap with remediation and exits 1 when any gap or unresolved reference remains. |
+| `question list` | Read-only: list the valid entries of the human-questions inbox, `open` ones by default (`--state open\|answered\|resolved\|withdrawn\|all`, `--work-item <ID>`), ordered by priority, asked-at time, and question id; an invalid entry is a finding and exits 1 (section 2, "The human-questions inbox"). |
+| `question show` | Read-only: print one inbox entry whole, with its options, who carries each out, the answer, the resolution, and the withdrawal; `--json` emits `cli-question-show/v1`. |
 | `task list` | Discover task envelopes under the selected work item's `stepsPath`. |
 | `task linearize` | Validate and topologically order explicit `dependsOn` relationships. |
 | `task next` | Select the first non-complete task whose explicit dependencies are complete. |
@@ -239,6 +241,87 @@ value is in `data`; otherwise there is no `data` property and `findings` names
 the problem. An invalid path, a missing property, an array or scalar boundary,
 or a missing record exits 1; without `--json` its findings are printed to
 stderr.
+
+### The human-questions inbox
+
+`sdlc question list` and `sdlc question show` read the human-questions inbox
+that `.docs/human-questions-design.md` defines. They write nothing; the commands
+that write entries (`ask`, `answer`, `resolve`, `withdraw`) are a separate work
+item.
+
+- **Where entries live.** One file per question, `.docs/human-questions/HQ-####.json`
+  (`HQ-` and at least four digits), with no subdirectory and no index file. Both
+  commands read the entries from the committed tree of the primary branch
+  (`master`, otherwise `main`), never from a working tree or the index, so the
+  main checkout and every linked worktree read the same inbox; an uncommitted
+  file, or an entry committed only on another branch, is not listed or shown. A
+  repository with neither branch makes both commands exit 1 with one line.
+- **The entry.** A closed JSON object that validates against
+  `https://schemas.handschuh.dev/sdlc/human-question/v1`
+  (`schemas/human-question/v1/human-question.schema.json`): `schema`, `questionId`
+  (equal to the file name without `.json`), `state`, `title` (one line), `text`
+  (Markdown), `options` (each `id` of one capital letter, `label`, optional
+  `description`, and `action`), `allowOther` with `otherAction` (required when
+  `allowOther` is `true`), optional `recommendation` (`optionId`, `reason`) and
+  `key`, `origin` (`agent`, `stage`, `round`, `workItemId`, `priority`, `askedAt`,
+  all required, `null` where a value does not apply), `blocks` (work-item ids),
+  `answer`, `resolution`, and `withdrawal`. An action is `{ kind, ... }` with a
+  kind of `continue`, `clear-flag`, `restart-planning`, `release-claim`, `unlock`
+  (`lock`), `merge-as-is` (`openFindings`), `close` (`reason`, optional
+  `duplicateOf`), `steward` (`proposal`), or `user`.
+- **The four states.** `open` (`answer`, `resolution`, and `withdrawal` are
+  `null`), `answered` (an `answer`; `resolution` and `withdrawal` are `null`),
+  `resolved` (an `answer` and a `resolution`; `withdrawal` is `null`), and
+  `withdrawn` (a `withdrawal`; `resolution` is `null`, and the `answer` is `null`
+  or the answer given before). The schema rejects an entry whose fields disagree
+  with its state.
+- **Invalid entries.** An entry file that is not valid JSON, does not validate
+  against human-question/v1, or whose `questionId` is not its file name is a
+  finding that names its path (`Invalid human question: <path>: <reason>`) and is
+  not used as a question.
+
+```bash
+sdlc question list [--state open|answered|resolved|withdrawn|all] [--work-item <ID>] [--json]
+sdlc question show --question <HQ-####> [--json]
+```
+
+`question list` lists the valid entries whose `state` is the `--state` value
+(`open` by default; `all` lists every state) and, with `--work-item`, only those
+whose `origin.workItemId` is that id or whose `blocks` contains it. The order is
+`origin.priority` (`urgent` first), then `origin.askedAt`, then question id.
+Human output is one line per question, its fields aligned in columns across the
+lines and separated by two spaces: the id, the priority, the work item (`-` when
+there is none), the agent and stage with `r<round>` when the round is not null,
+the asked-at time, the state, and `blocks <ids separated by ", ">` or `blocks
+nothing`; a second line holds the title, indented to the column of the priority.
+A count line ends the output: `<n> <state> questions. Show one with: sdlc question
+show --question <id>` (`question` when `n` is 1, and no state word for `all`).
+With no match it prints `No <state> questions.` (`No questions.` for `all`) and
+exits 0. `--json` prints `cli-question-list/v1`
+(`https://schemas.handschuh.dev/sdlc/cli-question-list/v1`):
+`{ schema, state, workItemId, questions: [ { questionId, state, title, origin,
+blocks, answeredAt } ], findings }`, with `workItemId` `null` without
+`--work-item` and `answeredAt` the answer's time or `null`. The command exits 0
+without findings; with a finding it still lists the valid entries, prints each
+finding as a `Finding: ` line on stderr (in `findings` with `--json`), and exits
+1. A `--state` value outside the list, a malformed `--work-item`, or a repeated
+option exits 1 with one stderr line.
+
+`question show` prints the whole valid entry: the id, state, and title; the
+origin; what the question blocks; the text; each option as `<id>. <label>` with
+its description and `-> <action kind> (<who carries it out>)`, with the action's
+parameters on the next line; whether free text is allowed and its action; the
+recommendation; and the answer, the resolution, and the withdrawal when present.
+The executors are the next agent started for the work item for `continue`, the
+dispatcher for `clear-flag`, `restart-planning`, `release-claim`, `unlock`, and
+`merge-as-is`, the integrator for `close`, the steward for `steward`, and the
+user for `user`. For an `open` question the last line is `Answer with: sdlc
+question answer --question <id> --option <id>`, with the question's id in the
+first place. `--json` prints `cli-question-show/v1`
+(`https://schemas.handschuh.dev/sdlc/cli-question-show/v1`):
+`{ schema, question }` with the entry under `question`. An unknown or malformed id,
+and an entry that is not valid, exit 1 with one stderr line naming the id or the
+entry's path.
 
 ### Command help standard
 
