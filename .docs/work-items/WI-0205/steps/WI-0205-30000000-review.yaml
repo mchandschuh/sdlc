@@ -56,7 +56,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -102,4 +102,94 @@ task:
         ref: .docs/work-items/WI-0205/steps/WI-0205-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of WI-0205 at branch tip b30e46aa (WI-0205-question-list-show, merge base e9c2b55b). No required finding. The human-question/v1 schema, the committed-tree reader in src/core/human-questions.ts, `question list`, `question show`, both response schemas, the help metadata, goldens, characterization rows and the SKILL.md text meet WI-0205_REQ_001 to REQ_006 and follow the design. The reader lists refs/heads/master (otherwise main) with git ls-tree and reads each blob with git show under GIT_OPTIONAL_LOCKS=0, never the working tree or index. Gates run by the reviewer through STATE gate-run all pass: yarn typecheck, yarn build, yarn test (1040 tests, 1039 passed, 0 failed, 1 skipped, the pre-existing WI-0056 live-data guard), schema-validate over every schemas/**/*.schema.json (exit 0), `work-item validate --work-item WI-0205 --json` valid, `STATE validate` exit 0, `hook precommit testCase` clean. `work-item trace` reports 62 rows, 0 gaps, 0 unresolved references."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Met by the code. REQ_001: the schema is eight closed oneOf variants (four states, with and without free-text answers) over shared definitions; the reviewer ran 55 probe entries through validateAgainstSchema (.claude/.scratch/WI-0205/reviewer-probe.mjs) and all agreed with the design: lowercase or two-letter option ids, empty options, multi-line title, non-ISO askedAt, round 0, unknown agent or stage, bad work-item ids, duplicate blocks, extra properties on the entry, action, option, origin, answer and recommendation, close without reason, steward without proposal, merge-as-is without openFindings, unlock without lock, every state/answer/resolution/withdrawal mismatch, and an empty free-text answer are rejected; the design example, a free-text answer, via dispatcher, a withdrawn entry with and without an answer, stage dispatch and needs-user, and a five-digit id are accepted. REQ_002: readInbox/readQuestion use git ls-tree and git show on the primary ref only, validate JSON, schema and file name, and return a one-line finding naming the path for each invalid entry; nothing is written. REQ_003 and REQ_004: filtering, the priority/askedAt/id order, the aligned lines with the title under the second column, the count and no-match lines, the cli-question-list/v1 and cli-question-show/v1 documents, the executor table for all nine kinds (EXECUTORS in human-questions.ts matches the design's table), the `Answer with:` last line for open questions only, and the exit statuses match the requirements. Non-goals hold: no write command, no guard, dispatch, dispatcher or agent change, no .docs/human-questions entry, no design edit."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0205-30000000_FIND-001"
+          - "#finding/WI-0205-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "Met. `work-item trace` reports 0 gaps: each of the twelve executable cases has one testImplementations entry and one marker directly above an `it` whose title begins with the id (tests/question-list-show.test.ts), and all twelve passed in the reviewer's suite run. TC-HELP-AND-CHARACTERIZATION, TC-SKILL-DOCUMENTATION and TC-SCOPE-AND-GATES are operational or inspection cases with verification entries (EXEC-002 to EXEC-004), reproduced here. The recorded fail-without-change run (implementer-proof-without-change.txt) shows 12 of 12 failing without the production files, and the tests would fail on the mutations the reviewer reasoned through (reading the working tree or HEAD instead of master fails TC-COMMITTED-TREE through the edited title, the untracked file and the branch-only entry; dropping the priority or askedAt key fails TC-LIST-ORDER; dropping a finding fails TC-INVALID-ENTRIES). The diff of existing tests is only the pinned-list entries (command-discovery, collection-list-removal, cli-help, INFORMATIONAL_GROUPS, the RowFixture type, root.txt). Every changed path except the test-strategy record is in the implementation task's ownedPaths; the strategy record changed only from `defined` to `awaiting-review`, which the implementer definition requires. No forbiddenFileWrites path changed (git diff --stat over .claude, scripts, bin, src/cli/commands/work-item and the design is empty). The tests use temporary repositories, no live .docs data, HOME or network. SKILL.md was compared with the code and agrees."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0205-30000000_FIND-003"
+    findings:
+      - id: WI-0205-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. readInbox treats a failed `git ls-tree` as an empty inbox and a failed `git show` of a listed blob as a finding, so a broken repository with a primary branch but an unreadable tree prints `No open questions.` and exits 0. A missing directory is the intended empty case and the two causes are not told apart. The risk is small, because the primary ref was just verified, and telling them apart would need another Git call for every list."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - src/core/human-questions.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0205-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. Every entry is validated through validateAgainstSchema, which starts the validator for each entry (about 50 ms each at concurrency eight, as the implementation limitations record). A very large inbox lists slowly; the inbox is small and the design does not ask for caching."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - src/core/human-questions.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0205-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. In TC-LIST-ORDER the two entries tied on priority and time (HQ-0004, HQ-0005) are written in file-name order, which the reader already returns, so the question-id tie-break of compareQuestions is not what the assertion exercises. The ordering by priority and by time is exercised. The tie-break is the same order the reader already yields, so no observable behavior can break through it."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - tests/question-list-show.test.ts
+        evidenceRefs:
+          - EVID-002
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0205-20000000#result/implementation
+        claim: "The reviewer read `git diff master...HEAD` at b30e46aa (19 paths): the human-question/v1 and both response schemas, src/core/human-questions.ts, both command modules, help.ts, the three goldens and root.txt, the fixture and characterization rows, the pinned-list edits, SKILL.md and both task records, against work-item.json, the test strategy and .docs/human-questions-design.md (One entry, States, Commands, Action kinds)."
+        tier: inspection
+        source: agent
+      - id: EVID-002
+        kind: test
+        ref: tests/question-list-show.test.ts
+        claim: "Each command through `STATE gate-run --work-item WI-0205 --agent sdlc-reviewer`: yarn typecheck exit 0, yarn build exit 0, `yarn test --reporter=json --outputFile=.claude/.scratch/WI-0205/reviewer-suite.json` exit 0 with 1040 tests, 1039 passed, 0 failed, 1 skipped (tests/live-work-items-guard.test.ts WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, pre-existing); the 12 tests of tests/question-list-show.test.ts all passed; the schema-validate gate over every schemas/**/*.schema.json with HOME set to a missing directory and SDLC_CONFIG unset exit 0. Outside gate-run: `work-item validate --work-item WI-0205 --json` valid, `STATE validate --work-item WI-0205` exit 0, `sdlc hook precommit testCase` reports no staged marker changes, and `work-item trace --work-item WI-0205` 62 rows, 0 gaps, 0 unresolved references."
+        tier: integration
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: schemas/human-question/v1/human-question.schema.json
+        claim: ".claude/.scratch/WI-0205/reviewer-probe.mjs runs 55 accept and reject entries (built from the design example) through validateAgainstSchema against the built dist; every one matched the design, 0 mismatches. The one open case, merge-as-is with an empty openFindings array, is accepted."
+        tier: integration
+        source: agent
+    limitations:
+      - "The reviewer did not run the dispatcher, an agent or the write commands; none exists in this work item, and nothing here proves any agent reads the inbox."
+      - "`sdlc work-item merge-check` is not registered in this build (`sdlc work-item merge-check` reports unknown arguments), so there is no merge-check result."
+      - "Only master is exercised as the primary branch in the tests; the main fallback was read in code, not run. The reviewer ran no mutation of the production code; the mutation checks are by reasoning from the assertions."
+      - "The reviewer's gate run covers tip b30e46aa on its merge base e9c2b55b only. Master has since moved to c72c4ddc and changed four files this work item also changes (SKILL.md, tests/collection-list-removal.test.ts, tests/command-discovery.test.ts, tests/support/cli-command-fixture.ts); `git merge-tree --write-tree master HEAD` reports a content conflict in tests/support/cli-command-fixture.ts. The integrator rebases the branch, and a rebase that stops on a conflict requires a re-review."
+    nonClaims:
+      - "This review does not approve deployment or publication. Integration into master is the integrator's step."
+    executionReceipt:
+      executionId: WI-0205-30000000_EXEC-REVIEW-R1
+      status: succeeded
