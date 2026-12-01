@@ -2509,6 +2509,8 @@ describe('sdlc agent guard', () => {
     expect(simpleCommands('echo ${x:-$(git push origin master)}'), 'substitution').toContainEqual(push);
     expect(simpleCommands('echo ${x:-`git push origin master`}'), 'backquotes').toContainEqual(push);
     expect(simpleCommands('echo ${x:-${y:-$(git push origin master)}}'), 'nested expansion and substitution').toContainEqual(push);
+    expect(simpleCommands('echo ${ git push origin master; }'), 'command block').toContainEqual(push);
+    expect(simpleCommands('echo ${x:-<(git push origin master)}'), 'process substitution').toContainEqual(push);
     expect(simpleCommands('git -C ${HOME}/x push origin master'), 'an expansion without a substitution is still kept').toEqual([['git', '-C', '${HOME}/x', 'push', 'origin', 'master']]);
     const { main } = await fixtureRepository();
     const decide = (role: string, command: string) => runGuard(role, { tool_name: 'Bash', tool_input: { command }, cwd: main });
@@ -2518,7 +2520,7 @@ describe('sdlc agent guard', () => {
       const nestedPush = 'git push origin master $(date)';
       const reference = await decide(role, `echo $(${nestedPush})`);
       expect(reference.status, `${role}: push in a substitution`).toBe(2);
-      for (const command of [`echo \${x:-$(${nestedPush})}`, `echo \${x:-\`git push origin master\`}`]) {
+      for (const command of [`echo \${x:-$(${nestedPush})}`, `echo \${x:-\`git push origin master\`}`, 'echo ${ git push origin master; }', 'echo ${x:-<(git push origin master)}']) {
         const result = await decide(role, command);
         expect(result.status, `${role}: ${command}`).toBe(2);
         expect(result.stderr, `${role}: ${command} reason`).toBe(reference.stderr);

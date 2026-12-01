@@ -211,12 +211,14 @@ function expansionEnd(command, start) {
 
 /**
  * The index of the `}` that closes the unquoted `${...}` expansion beginning at `start` when the splitter keeps
- * it in its word, otherwise -1: the expansion is not terminated, or it holds a command substitution (`$(` or a
- * backquote), which is split as before so that the guard's rules keep seeing the commands inside it.
+ * it in its word, otherwise -1: the expansion is not terminated, or it holds a character that ends a simple
+ * command (`;`, `|`, `&`, a parenthesis, a backquote or a newline), as a command substitution, a `${ command; }`
+ * block or a process substitution does. Such an expansion is split as before, so the guard's rules keep seeing
+ * the commands inside it.
  */
 function keptExpansionEnd(command, start) {
   const end = expansionEnd(command, start);
-  if (end === -1 || /\$\(|`/u.test(command.slice(start, end + 1))) return -1;
+  if (end === -1 || /[;|&()`\n]/u.test(command.slice(start, end + 1))) return -1;
   return end;
 }
 
