@@ -1461,13 +1461,36 @@ assert. A re-pin is not a test modification that needs a marker:
   test that carries that case's marker.
 - Any other change to a re-pinned test is a modification: the test needs a
   marker of a test case of the changing work item, like every other test a work
-  item adds or modifies.
+  item adds or modifies. A re-pinned test that carries another work item's
+  marker follows the next rule instead and gets no marker of the changing work
+  item.
 - The test strategy plans no test case for a re-pin, and the implementation task
   owns the re-pinned test files in its ownedPaths; its steps require no marker
   for a re-pinned test.
 - A re-pin adds, removes, and moves no marker, so it satisfies the pre-commit
   testCase rules below without any hook change: each test case keeps one marker
   and each marker names one test case.
+
+A change to an existing test that carries another work item's marker and is more
+than a re-pin (for example adding or removing an assertion) is not a test
+modification that needs a marker of the changing work item either:
+
+- The changing work item adds no marker to that test and renames nothing. The
+  test keeps its marker and title as they are.
+- The changing work item proves its behavior with a separate test that carries
+  the marker of one of its test cases.
+- The changing work item's assertions go into its own test, never into the test
+  that carries the other work item's marker, and that test changes only where a
+  requirement of the changing work item changes the behavior it pins, for
+  example by removing an assertion of behavior the changing work item removes.
+- The test strategy plans a test case of the changing work item for that
+  behavior and none for the change to the existing test, and the implementation
+  task owns the existing test file in its ownedPaths; its steps require no
+  marker on that test.
+- The change adds, removes, and moves no marker of the existing test, and the
+  separate test carries the marker of a new test case, so each test case keeps
+  one marker and each marker names one test case, and the pre-commit testCase
+  rules below hold without any hook change.
 
 A test-strategy task covers each behavior with both positive and negative test
 cases. A positive case proves the behavior succeeds as specified; a negative case

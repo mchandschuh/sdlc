@@ -187,6 +187,10 @@ so that you plan against the plans that have landed since. Do all further work i
    Plan no test case for re-pinning an existing test, that is, for changing only the expected values of a
    test whose pinned behavior this work item changes: a test case of this work item proves the changed
    behavior.
+   When this work item must change an existing test that carries another work item's marker beyond a
+   re-pin or a pinned-list entry (for example removing an assertion of behavior it removes), plan a test
+   case of this work item on a separate test for that behavior and no test case for the change to the
+   existing test, which keeps its marker and title.
 5. Implementation task: planned, result null, depending on the strategy. Its ownedPaths are the impact
    estimate used to limit overlap between concurrent work items: list individual files, and use a
    directory only for new files whose names are not yet known. Include every test that pins what the
@@ -207,6 +211,9 @@ so that you plan against the plans that have landed since. Do all further work i
    the entry, not for a test case.
    A re-pinned test gets no marker either: the implementation task owns every existing test file it
    re-pins, and its steps require no marker for a re-pinned test.
+   An existing test that carries another work item's marker and that this work item changes beyond a
+   re-pin or a pinned-list entry gets no marker either: the implementation task owns that test file, and
+   its steps require no marker on that test.
 6. Review task, and any further task types the repository uses: planned, depending on the implementation
    task, targeting `<implementation-task>#result/implementation`.
 7. Amendments of other work items' requirements. When the request changes behavior that a requirement or
