@@ -965,3 +965,21 @@ describe('work-item next passes over withdrawn work items (WI-0143)', { timeout:
     });
   });
 });
+
+describe('work-item next passes over abandoned work items (WI-0135)', { timeout: 120_000 }, () => {
+  // SDLC-TEST-CASE: WI-0135-10000000_TC-NEXT-PASSES-OVER
+  it('WI-0135-10000000_TC-NEXT-PASSES-OVER passes over abandoned work items and keeps their dependants blocked', async () => {
+    const root = await createNextRepository({
+      'WI-0001': { status: 'abandoned', priority: 'high' },
+      'WI-0002': { status: 'planned', dependsOn: ['WI-0001'] },
+      'WI-0003': { status: 'planned', priority: 'medium' },
+    });
+    const { code, response } = await nextJson(root);
+    expect(code).toBe(0);
+    expect(response.selection).toBe('selected');
+    expect(response.workItem).toEqual(summary('WI-0003', 'planned'));
+    expect(response.skipped.some((entry) => entry.workItemId === 'WI-0001')).toBe(false);
+    expect(response.skipped).toEqual([{ ...summary('WI-0002', 'planned'), blockedBy: [blocker('WI-0001', 'abandoned')] }]);
+    expect(response.findings).toEqual([]);
+  });
+});
