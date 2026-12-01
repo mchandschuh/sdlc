@@ -1,0 +1,164 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0276",
+  "status": "planned",
+  "title": "Skip the second full-suite run when the merged tree equals the gated tree",
+  "priority": "urgent",
+  "authoredBy": "sdlc-claude-entry WI-0262",
+  "fromRepository": "sdlc",
+  "type": "feature",
+  "complexity": {
+    "planning": "routine",
+    "implementation": "routine",
+    "testing": "routine"
+  },
+  "objective": "Change the Merge subsection of stage `integrate` of the integrator definition, .claude/agents/sdlc-integrator.md, so that the integrator no longer runs the full test suite on the primary branch after a merge when the tree confirmation passes: `git diff --name-only <gated tip> <merge commit>` lists no path, or only paths of the landed records that the `Landed records:` paragraph names (WI-0128). That one diff covers both conditions of the request: the merge tree equals the gated tree or differs from it only in records of other work items, and the primary branch did not move in any other file since the gates ran. Any other listed path keeps today's run through `STATE gate-run`. The report records a skipped run with the reason. The rebuild of the main checkout stays. The definition-only change is taken because the request permits a state-script helper but does not require one: the decision is a single Git diff the integrator already runs. Today the integrator runs the suite on master after every merge, which the steward's process review 18 measured at 36 % of merge time over five merges, all passing.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0276-skip-repeat-suite",
+      "created": false,
+      "rationale": "Isolates the integrator-definition change and its definition tests from master until the gates and review pass."
+    }
+  },
+  "dependsOn": [
+    "WI-0128"
+  ],
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nIn the sdlc repository on 2026-12-01, the integrator was the bottleneck: the `integrate` queue grew from 1 to 14\nwhile one integrator merged one work item at a time. For each work-item merge the integrator ran the three gates\n(typecheck, build, suite) on the rebased tip, merged, rebuilt the main checkout, and ran `yarn test` again on master.\n\nThe integrator reports of that day say the merge tree equalled the gated tip's tree in almost every merge, so the\nsecond run tested the same tree as the first. The steward's process review 18\n(`.docs/process-reviews/2026-12-01.md`, second section) measured the second run at 36 % of merge time over five\nmerges, and it passed all five times. Its proposal P31 asks for this change. WI-0128 skips the gates only when\nanother work item's record landed; it does not cover a merge tree identical to the gated tree.\n\n## Required behavior\n\n- After a merge, the integrator skips the repeat suite run on master when both hold:\n  - the merge commit's tree equals the tree the gates ran on, or differs from it only in records under\n    `.docs/work-items/<id>/` of other work items (the \"landed records\" case that WI-0128 already names);\n  - the primary branch did not move in any other file since the gates ran.\n- Otherwise the integrator runs the suite on master as it does today.\n- The skipped run is recorded in the merge report with the reason, so a reader can see that it was skipped and why.\n- The rebuild of the main checkout stays, so the next integrator starts from a current build.\n\n## Scope limits\n\n- Only the integrator definition, the state-script helper it calls, and their tests. Do not change which gates run\n  on the rebased tip, and do not weaken any pre-merge gate.\n- Do not add a background verifier or a master-broken signal; a separate request covers those.\n",
+    "sha256": "960aea2615ea705b8521d89d0c37ec2363ab79bec390d6dcb43f7acece4a6e31"
+  },
+  "scope": [
+    {
+      "name": "skip-rule",
+      "description": "In the Merge subsection of stage `integrate` of .claude/agents/sdlc-integrator.md, make the full test suite run on the primary branch conditional on the tree confirmation: skip it when the confirmation lists no path or only paths of the named landed records; run it through `STATE gate-run` as before when any other path is listed.",
+      "reason": "Request, \"Required behavior\", first two bullets."
+    },
+    {
+      "name": "report-the-skip",
+      "description": "Tell the integrator to record a skipped run and its reason, and add that entry to the `## Report` section.",
+      "reason": "Request, \"Required behavior\", third bullet."
+    },
+    {
+      "name": "keep-rebuild",
+      "description": "Keep the rebuild of the main checkout in the sdlc repository, and say it also applies when the suite run is skipped.",
+      "reason": "Request, \"Required behavior\", fourth bullet."
+    },
+    {
+      "name": "definition-tests",
+      "description": "Extend the `sdlc agent definitions` describe block of tests/agent-definitions.test.ts, after the WI-0128 integrator tests, with text pins built on `integratorBody`, `markdownSection` and `flat`.",
+      "reason": "The rule is text an agent follows; the existing definition tests keep such rules from being dropped."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "pre-merge-gates-unchanged",
+      "description": "Do not change which gates run on the rebased tip, the rebase and re-review rules, or the Landed records rule and tree confirmation sentence of WI-0128; do not weaken any pre-merge gate.",
+      "reason": "Request, \"Scope limits\": \"Do not change which gates run on the rebased tip, and do not weaken any pre-merge gate.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-background-verifier",
+      "description": "Do not add a background verifier or a master-broken signal.",
+      "reason": "Request, \"Scope limits\": \"Do not add a background verifier or a master-broken signal; a separate request covers those.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "definition-and-tests-only",
+      "description": "Do not change stage `plan-integrate`, any other agent definition, the CLI, schemas, hooks or scripts.",
+      "reason": "Request, \"Scope limits\": \"Only the integrator definition, the state-script helper it calls, and their tests.\" No helper is needed (see the objective).",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/",
+        "scripts/",
+        ".claude/hooks/",
+        ".claude/sdlc-orchestrator.json",
+        ".claude/agents/sdlc-advisor.md",
+        ".claude/agents/sdlc-claude-entry.md",
+        ".claude/agents/sdlc-implementer.md",
+        ".claude/agents/sdlc-planner.md",
+        ".claude/agents/sdlc-reviewer.md",
+        ".claude/agents/sdlc-scope-request-reviewer.md",
+        ".claude/agents/sdlc-steward.md",
+        ".claude/agents/sdlc-strategy-reviewer.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-state-and-external-publication",
+      "description": "Tests do not read or write the repository's own .docs data, its live orchestrator state or event log, the user's HOME configuration, or the network. Do not push, tag, or publish.",
+      "reason": "Repository test policy and delivery boundary.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0276_REQ_001",
+        "name": "skip-repeat-suite-when-tree-confirmed",
+        "description": "After a merge, the integrator must skip the repeat full-suite run on the primary branch when the merge commit's tree equals the gated tip's tree or differs from it only in the paths of landed records of other work items, so that the primary branch has not moved in any other file since the gates ran; otherwise it must run the suite on the primary branch as it does today.",
+        "reason": "Request, \"Required behavior\", first two bullets: \"After a merge, the integrator skips the repeat suite run on master when both hold: ...\" and \"Otherwise the integrator runs the suite on master as it does today.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0276_REQ_001_AC_001",
+            "description": "The Merge subsection of stage `integrate` of .claude/agents/sdlc-integrator.md tells the integrator, after the tree confirmation, to skip the full test suite run on the primary branch when `git diff --name-only <gated tip> <merge commit>` lists no path, or lists only paths of commits that the `Landed records:` paragraph of the merge message names."
+          },
+          {
+            "id": "WI-0276_REQ_001_AC_002",
+            "description": "The same subsection tells the integrator to run the full test suite on the primary branch through `STATE gate-run` in the main checkout, as before, when that diff lists any other path, and the failure path of that run (do not revert without instruction, clean up, flag the item, release the lock, report) is unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0276_REQ_002",
+        "name": "skipped-run-recorded-with-reason",
+        "description": "The integrator must record a skipped suite run in its merge report with the reason, so that a reader can see that it was skipped and why.",
+        "reason": "Request, \"Required behavior\", third bullet: \"The skipped run is recorded in the merge report with the reason, so a reader can see that it was skipped and why.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0276_REQ_002_AC_001",
+            "description": "The Merge subsection tells the integrator to record in its report, when it skips the suite run on the primary branch, that the run was skipped and why (the merge tree equals the gated tip's tree, or differs only in the named landed records, naming those commits), and the `## Report` section asks for whether that run was skipped, with the reason, or what its result was."
+          }
+        ]
+      },
+      {
+        "id": "WI-0276_REQ_003",
+        "name": "rebuild-stays-and-rest-unchanged",
+        "description": "The rebuild of the main checkout must stay, whether or not the suite run is skipped, and existing behavior is otherwise unchanged: the gates on the rebased tip and every other pre-merge gate stay as they are.",
+        "reason": "Request, \"Required behavior\", fourth bullet: \"The rebuild of the main checkout stays, so the next integrator starts from a current build.\"; \"Scope limits\": \"Do not change which gates run on the rebased tip, and do not weaken any pre-merge gate.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0276_REQ_003_AC_001",
+            "description": "The instruction to rebuild the main checkout, when the repository is the sdlc repository itself, stays in the Merge subsection, before the suite-run rule, and says it is done also when the suite run is skipped."
+          },
+          {
+            "id": "WI-0276_REQ_003_AC_002",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only .claude/agents/sdlc-integrator.md, tests/agent-definitions.test.ts and paths under .docs/work-items/WI-0276/; the Gate section of stage `integrate` and the Landed records rule and tree confirmation sentence of the Merge subsection keep their wording; the diff of tests/agent-definitions.test.ts removes no test and changes no existing assertion; and `yarn typecheck`, `yarn build`, `yarn test` and `sdlc work-item validate --work-item WI-0276 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0276/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only the integrator agent definition and its definition test change; no sdlc command, schema, hook, or output contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}

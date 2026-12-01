@@ -1,0 +1,106 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0276
+taskUid: WI-0276-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0276-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review skipping the second full-suite run when the merged tree equals the gated tree
+objective: Independently review the WI-0276 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0276/work-item.json
+    - .docs/work-items/WI-0276/steps/WI-0276-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0276/steps/WI-0276-20000000-implementation.yaml
+    - .claude/agents/sdlc-integrator.md
+    - tests/agent-definitions.test.ts
+  informational:
+    - .docs/work-items/WI-0128/work-item.json
+dependsOn:
+  - WI-0276-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0276/steps/WI-0276-30000000-review.yaml
+  commitSubject: "WI-0276: review(agents): inspect the skipped repeat suite run"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0276
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the conditional suite run, the report entry, the kept rebuild, the unchanged Gate and WI-0128 rules, the new tests, the non-goals, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0276-20000000
+      result:
+        ref: WI-0276-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: After the tree confirmation, stage `integrate` skips the full test suite run on the primary branch only when `git diff --name-only <gated tip> <merge commit>` lists no path or only paths of commits the `Landed records:` paragraph names, and runs it through `STATE gate-run` in the main checkout, with the unchanged failure path, when any other path is listed.
+        purpose: Verify WI-0276_REQ_001.
+        required: true
+        evidenceRefs:
+          - WI-0276-20000000#result/implementation
+      - id: CRIT-002
+        statement: A skipped run is recorded in the report with the reason, and the `## Report` section asks for it.
+        purpose: Verify WI-0276_REQ_002.
+        required: true
+        evidenceRefs:
+          - WI-0276-20000000#result/implementation
+      - id: CRIT-003
+        statement: The rebuild of the main checkout stays and applies also when the run is skipped; the diff changes only the implementation task's ownedPaths and .docs/work-items/WI-0276/; the Gate section, WI-0128's rule and stage `plan-integrate` are unchanged; no existing test is removed or has an assertion changed; each executable WI-0276 test case has exactly one marker; the gates pass.
+        purpose: Verify WI-0276_REQ_003, the non-goals, and traceability.
+        required: true
+        evidenceRefs:
+          - WI-0276-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0276-20000000#result/implementation
+        purpose: Inspect the definition and test changes.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0276/steps/WI-0276-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
