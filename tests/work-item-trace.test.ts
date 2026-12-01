@@ -1018,19 +1018,24 @@ describe('WI-0155 sdlc work-item trace test locations', () => {
   // SDLC-TEST-CASE: WI-0155-10000000_TC-MARKER-NOT-ABOVE
   it('WI-0155-10000000_TC-MARKER-NOT-ABOVE reports a marker that is not on the line directly above its selected test', async () => {
     const ids = ['OK', 'STACKED', 'SPACED', 'ELSEWHERE'].map(tc);
+    const fixture = [
+      testFile([tc('OK')]),
+      markerLine(tc('STACKED')),
+      markerLine(OTHER_MARKER),
+      `it('${tc('STACKED')} works', () => {});`,
+      markerLine(tc('SPACED')),
+      '',
+      `it('${tc('SPACED')} works', () => {});`,
+      `it('${tc('ELSEWHERE')} works', () => {});`,
+      '',
+    ].join('\n');
+    // The marker of ELSEWHERE sits on the line number directly before its selected test in the recorded file, but in another file.
+    const selectedLine = fixture.split('\n').findIndex((line) => line.includes(`it('${tc('ELSEWHERE')} works'`)) + 1;
+    const other = [...Array.from({ length: selectedLine - 2 }, () => ''), markerLine(tc('ELSEWHERE')), `it('${tc('ELSEWHERE')} works', () => {});`, ''].join('\n');
+    expect(other.split('\n').indexOf(markerLine(tc('ELSEWHERE'))) + 1).toBe(selectedLine - 1);
     const root = await repository(locationFiles(ids, ids.map((id) => entryFor(id)), {
-      'tests/fixture.test.ts': [
-        testFile([tc('OK')]),
-        markerLine(tc('STACKED')),
-        markerLine(OTHER_MARKER),
-        `it('${tc('STACKED')} works', () => {});`,
-        markerLine(tc('SPACED')),
-        '',
-        `it('${tc('SPACED')} works', () => {});`,
-        `it('${tc('ELSEWHERE')} works', () => {});`,
-        '',
-      ].join('\n'),
-      'tests/other.test.ts': testFile([tc('ELSEWHERE')]),
+      'tests/fixture.test.ts': fixture,
+      'tests/other.test.ts': other,
     }));
     const { run: result, report } = await traceJson(root);
     expect(result.code).toBe(1);
