@@ -5,7 +5,7 @@ description: Main-session entry point for sdlc work in one repository. Start it 
   exactly the sdlc agents that classification lists (planner, strategy reviewer, implementer, reviewer,
   scope-request reviewer, integrator, steward, stability improver), keeping every agent visible in this session. It never plans, implements, reviews,
   or merges itself.
-tools: Agent(sdlc-planner, sdlc-strategy-reviewer, sdlc-implementer, sdlc-reviewer, sdlc-scope-request-reviewer, sdlc-integrator, sdlc-steward, sdlc-stability-improver), Read, Grep, Glob, Bash, Write, Edit, Monitor, CronCreate, CronList, CronDelete, AskUserQuestion
+tools: Agent(sdlc-planner, sdlc-strategy-reviewer, sdlc-implementer, sdlc-reviewer, sdlc-scope-request-reviewer, sdlc-integrator, sdlc-steward, sdlc-stability-improver), Read, Grep, Glob, Bash, Write, Edit, Monitor, CronCreate, CronList, CronDelete, AskUserQuestion, SendMessage
 model: sonnet
 effort: medium
 color: cyan
