@@ -1,0 +1,65 @@
+{
+  "workItemId": "WI-0259",
+  "round": 1,
+  "commit": "e2da61c1b1384ffbcc9ac3f4e6e89d72735e18a0",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "FIX-VALIDATION-REPO (WI-0259-10000000_TC-RECORDS-ACCEPTED, TC-RECORDS-REFUSED)",
+      "problem": "The fixture is described as the dependency-validation repository 'where WI-0001 has requirement WI-0001_REQ_001 with acceptance criterion WI-0001_REQ_001_AC_001'. createDependencyRepository in tests/work-item-dependencies.test.ts clones tests/fixtures/work-items/WI-0055/work-item.json into WI-0001, WI-0002, WI-0003 and WI-0005 without renaming ids, so each record is work-item/v3 and holds WI-0055_REQ_001..005 (and their criteria); WI-0001_REQ_001 does not exist, and a ref to WI-0055_REQ_001 resolves through the absent WI-0055 directory. Used unchanged, the 'accepts a link to another work item' and 'refuses the validated work item's own requirement' cases are confounded because every record shares the same ids.",
+      "fix": "In FIX-VALIDATION-REPO say that the test gives WI-0001 requirement WI-0001_REQ_001 with WI-0001_REQ_001_AC_001 and gives each other record its own WI-<n>_REQ ids, and switches WI-0002 to work-item/v4 with the existing setSchemaAndBaseline helper (as WI-0098's v4 cases do). The strategy text only; no new case."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0259_REQ_002_AC_002 / WI-0259-10000000_TC-CONFLICT-AMEND-REFUSED",
+      "problem": "The 'own requirement' run names R, which FIX-AMENDMENT-FIXTURE places only in the active work item's work-item.json on its context branch, while the conflict check reads the work-item.json records on the primary branch. R is therefore refused as 'names nothing on the primary branch' whether or not an own-requirement check exists, so the clause 'or names one of the work item's own' of AC_002 could pass while violated. (The clause is more precise than the request, hence advisory.)",
+      "fix": "Make the 'own' run name a requirement or acceptance criterion that the active work item's work-item.json also holds on the primary branch (add R to the primary-branch copy in the fixture, or name an existing requirement of that record), and assert that the printed problem names it as the work item's own."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0259-10000000_TC-RECORDS-REFUSED",
+      "problem": "The expectedOutcome gives the finding path as `$.requirements.items[0].amends[0].ref`. That form fits reference findings only. Schema findings (unknown kind, missing reason or previousDescription) print as pointer locations with a keyword, as WI-0098's cases assert (for example `/complexity/planning [enum]`). Also, the existing discoverReferenceFindings walker catches the field `ref` but not `conflictRefs[n]` elements (the last path segment is `conflictRefs[0]`, which does not end in `Refs`, and a bare requirement id does not match looksLikeReference), so the conflictRefs checks need new code; the implementation step already says so.",
+      "fix": "State in the expected outcome that each finding names the changed value in the form its source uses (`$.…[n].ref` or `$.…conflictRefs[n]` for a link finding, `/requirements/items/0/amends/0/kind [enum]`-style for a schema finding), and pin each of the nine runs to its own location."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0259_REQ_003_AC_001 / WI-0259-10000000_TC-AMENDMENTS-VIEW",
+      "problem": "Kind `amends` takes its target out of force exactly as `supersedes` does, and for a requirement every one of its criteria with it. When WI-0259 completes, WI-0214_REQ_001 and both its criteria read 'not in force', although WI-0214_REQ_001_AC_002's exit 2 (a request already open) and exit 1 (unequal --target and --text counts) are restated by no WI-0259 requirement. An agent pointed to WI-0259_REQ_002 for the 'requirement the code follows' would not find them. This is a design objection, not a case that passes while a criterion is violated.",
+      "fix": "Either state in the expected outcome and the response that, for kind `amends`, the target is reported as 'amended by' the requirement together with it (in force as amended), reserving 'not in force' for `supersedes`, or keep the current rule and add one sentence to the SKILL.md in-force rule that an `amends` amender restates what it changes and the rest of the target's behavior is read from the target. Rewording only; no new case."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0259_REQ_003_AC_002 / WI-0259-10000000_TC-AMENDMENTS-VIEW-REFUSED",
+      "problem": "AC_002 requires the refusal 'with and without --json', including for a missing --work-item, but the case runs the missing-option form once. A `--json` run without --work-item that printed a response would not be caught.",
+      "fix": "Step 2: run it without `--work-item`, with and without `--json`, and expect exit 1 with nothing on stdout in both."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-2", "SR-4", "SR-5"],
+    "2": "pass",
+    "3": "pass",
+    "4": ["SR-1", "SR-3"],
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": "pass",
+    "9": "pass",
+    "10": "pass"
+  },
+  "unverified": [
+    "WI-0214 is planned, not implemented. Its commands (`STATE amend-request`, `amend-resolve`), the `amendment-review` stage and prompt, the reviewer's amendment-review section, the implementer's Amendments section, the SKILL.md amendments subsection and the amendment fixture in tests/claude-entry-dispatch.test.ts exist only in its plan, so the WI-0259 cases that extend them were checked against WI-0214's plan, not against code.",
+    "Whether `sdlc work-item validate` of a work-item/v4 record that carries `amends` passes the pre-commit hook in a linked worktree was not run, since the schemas do not accept the field yet; the plan's reasoning about tree schemas was read in SKILL.md section 7 only.",
+    "WI-0119 may retire .claude/scripts/sdlc-dispatch-preview.mjs before this work item starts; the implementation task already stops and flags re-planning in that case."
+  ]
+}
