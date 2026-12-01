@@ -4,7 +4,7 @@ taskUid: WI-0198-30000000
 orderKey: '30000000'
 parentTaskUid: WI-0198-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the agent guard's parameter-expansion splitting fix
 objective: Independently review the WI-0198 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -50,7 +50,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: reviewed
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -108,4 +108,109 @@ task:
       ref: .docs/work-items/WI-0198/steps/WI-0198-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: changes_requested
+    summary: "Round 1 review of branch tip fed480c2 (WI-0198-guard-parameter-expansion, one implementation commit on master 3971df4e; not a re-review). The decision is changes_requested because of one high finding, WI-0198-30000000_FIND-001: keeping an unquoted `${...}` in one word hides a command substitution inside it from the guard rules that read only simpleCommands. Reproduced against master's guard in a scratch copy: `echo ${x:-$(node /a/sdlc-orchestrator-state.mjs merge-as-is --work-item WI-1)}` and the same with backquotes are blocked on master by the merge-as-is rule for the reviewer, planner and implementer roles (exit 2) and allowed on the branch (exit 0), because runsMergeAsIs sees only simpleCommands words and the whole expansion is now one word; `echo ${x:-$(git push origin master $(date))}` is blocked on master and allowed on the branch, because the substitution regex of toolCalls does not match a substitution that holds a nested substitution and the split no longer exposes it. That violates the work item's objective, its non-goal excluded-by-the-request (no rule may decide differently for a call it already sees) and REQ_003. The requested behavior itself is met: simpleCommands returns the exact arrays of AC_001, the guard blocks `git -C ${HOME}/x push origin master` for every role with the reason of the quoted forms and allows the status call (AC_002), command-group braces still separate (REQ_002). Gates through STATE gate-run: yarn typecheck, yarn build and yarn test exit 0 (45 files, 1032 tests: 1031 passed, 1 skipped, 0 failed), STATE validate exit 0. work-item trace shows 8 rows, 0 gaps, 0 unresolved references. Changed paths are only .claude/hooks/sdlc-agent-guard.mjs, tests/agent-definitions.test.ts and WI-0198 task records. The implementer's differential probe of 810 decisions did not include these two forms (a merge-as-is call in an expansion, and a substitution with a nested substitution), so its no-difference claim does not hold."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "simpleCommands keeps `${HOME}/x` and `/a/${NAME}/b` in their words and the simple command continues; for every role in ROLES the push is blocked with the same stderr as the quoted and plain forms, and `git -C ${HOME}/x status --short` is allowed (TC-PUSH-THROUGH-EXPANSION-BLOCKED passes)."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "The new branch fires only for an unquoted `$` followed by `{` whose closing `}` exists; the group forms `{ git push; }` and `{ git status; git push origin master; }` split as before, a `${` without a closing brace splits as before, and the planner's grouped commit is blocked with the plain form's reason. How much the expansion branch swallows is the cause of FIND-001."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: unsatisfied
+        summary: "The diff touches only simpleCommands, its new helper expansionEnd, the tests and the WI-0198 records, and no existing assertion changed. But guard rules decide differently for calls they already saw: merge-as-is and push calls inside a `${...}` expansion that holds a command substitution are blocked on master and allowed on the branch (FIND-001). The non-goal that no rule decide differently for a call it already sees is not met."
+        evidenceRefs:
+          - EVID-003
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0198-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-004"
+        status: unsatisfied
+        summary: "Four executable cases, each with one testImplementations entry and one marker directly above a test whose title holds the id, at tests/agent-definitions.test.ts; trace shows 8 rows, 0 gaps. Tests use fixtureRepository temporary repositories and a planning worktree beside them, not live .docs data or HOME. The added case TC-NESTED-EXPANSION-MATCHED is justified, in scope (AC_001) and covered (COV-001). typecheck, build and the full suite pass. The tests do not cover a command substitution inside an expansion, so they cannot see FIND-001 (a missing case for the non-goal that no decision changes)."
+        evidenceRefs:
+          - EVID-002
+          - EVID-005
+        findingRefs:
+          - "#finding/WI-0198-30000000_FIND-001"
+    findings:
+      - id: WI-0198-30000000_FIND-001
+        severity: required
+        status: open
+        message: "Priority high (guard rules decide differently for calls they already saw; the work item's objective, the non-goal excluded-by-the-request and WI-0198_REQ_003 forbid it). The expansion branch of simpleCommands swallows everything up to the closing `}`, including a command substitution (`$(...)` or backquotes) that was split at its `(` or backquote on master and so analysed. runsMergeAsIs reads only simpleCommands, so `echo ${x:-$(node /a/sdlc-orchestrator-state.mjs merge-as-is --work-item WI-1)}` and the backquote form are no longer recognised: the guard blocked them on master for every non-dispatcher role and allows them on the branch (reviewer, planner and implementer exit 2 on master, 0 on the branch; .claude/.scratch/WI-0198/reviewer-probe.mjs and reviewer-probe2.mjs against .claude/.scratch/WI-0198/reviewer-master-guard.mjs, the master copy). toolCalls loses the push in `echo ${x:-$(git push origin master $(date))}` too, because its separate substitution regex excludes a substitution that holds parentheses, and master saw the push through the split at `(`. The implementer's 810-decision differential did not contain these forms."
+        requestedChange: "Keep a command substitution inside an unquoted `${...}` visible exactly as on master. The smallest change inside simpleCommands: do not take the expansion branch when the text between `${` and its closing `}` contains `$(` or a backquote, so such an expansion splits as today and the rules keep seeing the substitution. Add a marked test (a new test case, or an extension of TC-NESTED-EXPANSION-MATCHED) that fails on the branch today: simpleCommands for a push inside `echo ${x:-$(...)}` and for the merge-as-is form must still expose the inner command as its own simple command, and the guard must block the nested-substitution push and the merge-as-is form for a non-dispatcher role with the reasons it gives on master. Re-run a differential of the guard's decisions against master over these forms and record it in the implementation result."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - .claude/hooks/sdlc-agent-guard.mjs
+          - tests/agent-definitions.test.ts
+        evidenceRefs:
+          - EVID-003
+          - EVID-004
+      - id: WI-0198-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. A `}` inside a command substitution that sits inside an expansion (for example `${x:-$(echo })}`) is matched by expansionEnd as closing the expansion, and the quoted-section parse covers only quotes and escapes. A shell parses these in ways a splitter cannot follow, the guard is a best-effort backstop, and command substitutions are owned by WI-0196. The pre-existing gap that runsMergeAsIs does not look inside double-quoted substitutions is likewise outside this work item."
+        requestedChange: "None in this work item."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - .claude/hooks/sdlc-agent-guard.mjs
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0198-20000000#result/implementation
+        claim: "The reviewer read the whole `git diff master...HEAD` at fed480c2 (4 files): the new expansionEnd helper, the one new branch in simpleCommands, the four tests, and the strategy and implementation records. Changed paths are inside ownedPaths and .docs/work-items/WI-0198/; the test diff adds 54 lines and removes none."
+        tier: inspection
+        source: agent
+      - id: EVID-002
+        kind: test
+        ref: .claude/.scratch/WI-0198/reviewer-gate-yarn-test.txt
+        claim: "Through STATE gate-run at fed480c2: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (45 files, 1032 tests: 1031 passed, 1 skipped, 0 failed; the skip is tests/live-work-items-guard.test.ts as on master). `work-item trace --work-item WI-0198`: 8 rows, 0 gaps, 0 unresolved references. STATE validate --work-item WI-0198 exit 0."
+        tier: integration
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: .claude/.scratch/WI-0198/reviewer-probe.mjs
+        claim: "Run against master's guard (.claude/.scratch/WI-0198/reviewer-master-guard.mjs, from the master copy of the hook) and the branch's: runsMergeAsIs is true on master and false on the branch for the merge-as-is call inside `echo ${x:-$(...)}` and its backquote form."
+        tier: unit
+        source: agent
+      - id: EVID-004
+        kind: command
+        ref: .claude/.scratch/WI-0198/reviewer-probe2.mjs
+        claim: "Feeding the real hook (master copy and branch copy) the same PreToolUse input for roles reviewer, planner and implementer: three commands (the nested-substitution push and the two merge-as-is forms) exit 2 on master and 0 on the branch, nine decisions that differ. The other probed forms (a commit and a work-item new inside a substitution inside an expansion, a push in backquotes) do not differ."
+        tier: integration
+        source: agent
+      - id: EVID-005
+        kind: command
+        ref: .claude/.scratch/WI-0198/reviewer-gate-yarn-test.txt
+        claim: "work-item trace: TC-EXPANSION-STAYS-IN-WORD, TC-NESTED-EXPANSION-MATCHED, TC-PUSH-THROUGH-EXPANSION-BLOCKED and TC-COMMAND-GROUP-SEPARATES each have one implementation and one marker (lines 1834, 1843, 1853, 1872); TC-SCOPE-AND-GATES is operational with a passed verification entry, reproduced by the reviewer through STATE gate-run."
+        tier: cli-audit
+        source: agent
+    limitations:
+      - "work-item merge-check is not registered in this build, so no merge-check result is recorded."
+      - "The reviewer did not rerun the fail-without-change proof of the four tests; it relies on the implementer's recorded run and on reasoning: TC-EXPANSION-STAYS-IN-WORD and TC-PUSH-THROUGH-EXPANSION-BLOCKED assert the joined word and the blocked decision, which master's splitter cannot produce."
+      - "The probes decide hook input in scratch runs; they do not show a real agent session's behavior. The guard is a best-effort backstop."
+      - "Only a few substitution forms inside an expansion were probed; the fix must be checked against the forms in the finding and their variants, not only these."
+    nonClaims:
+      - "This review does not approve deployment, remote publication, or production readiness."
+    executionReceipt:
+      executionId: WI-0198-30000000_EXEC-REVIEW-R1
+      status: succeeded
