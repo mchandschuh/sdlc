@@ -6,7 +6,7 @@ parentTaskUid: null
 taskType: test-strategy
 processingStatus: processing_completed
 title: Define the test strategy for the sdlc-stability-improver agent
-objective: Define the executable, inspection, and operational cases that prove the sdlc-stability-improver definition exists and is wired to the guard and the dispatcher, that the dispatch classification starts it after every configured number of completed work items and records its coverage, that its definition directs the requested review, classification, and deterministic remedies, that its guard role lets it change nothing but file requests, and that existing behavior is otherwise unchanged.
+objective: Define the executable, inspection, and operational cases that prove the sdlc-stability-improver definition exists and is wired to the guard and the dispatcher, that the dispatch classification starts it after every configured number of completed work items and records its coverage, that its definition directs the requested review, classification, and deterministic remedies, that its guard role lets it change nothing but queue request drafts, and that existing behavior is otherwise unchanged.
 references:
   required:
   - .docs/work-items/WI-0110/work-item.json
@@ -50,7 +50,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: defined
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
@@ -278,13 +278,13 @@ task:
       required: true
     - id: REQ-005-AC-002
       kind: acceptanceCriterion
-      statement: The definition body directs one `sdlc work-item new` request per proposed change in the sdlc repository, with evidence, after a duplicate check, and no file change of its own.
+      statement: The definition body directs one request draft per proposed change, queued for the sdlc repository in its `requires-approval/` directory instead of a request filed with `sdlc work-item new` (WI-0232), with evidence, after a duplicate check, and no other file change of its own.
       inputRefs:
       - WI-0110-10000000_INPUT-AC-014
       required: true
     - id: REQ-005-AC-003
       kind: acceptanceCriterion
-      statement: The guard role `stability-improver` allows a temporary-directory Write, `sdlc work-item new`, and read-only Git, and blocks repository file writes, `git commit`, `git switch`, `git merge`, and the sdlc command that starts a work item.
+      statement: The guard role `stability-improver` allows a Write of a new request draft into `requires-approval/` of a main checkout and read-only Git, and blocks `sdlc work-item new` (WI-0232), every other file write (the temporary directory included), an Edit of a draft, `git commit`, `git switch`, `git merge`, and the sdlc command that starts a work item.
       inputRefs:
       - WI-0110-10000000_INPUT-AC-015
       required: true
@@ -308,7 +308,7 @@ task:
       - WI-0110-10000000_INPUT-REQ-006
       required: true
     - id: WI-0110-10000000_INV-002
-      statement: The stability improver changes no repository file itself; its only repository change is a request filed with `sdlc work-item new`, and its coverage changes only through the state script.
+      statement: The stability improver changes no repository file itself; its only write is a new request draft in `requires-approval/` of the sdlc repository, which the user approves and the request filer files, and its coverage changes only through the state script.
       inputRefs:
       - WI-0110-10000000_INPUT-REQ-005
       - WI-0110-10000000_INPUT-REQ-002
@@ -350,7 +350,7 @@ task:
       - WI-0110-10000000_INV-001
       - WI-0110-10000000_INV-002
     - id: WI-0110-10000000_OBJ-003
-      statement: The definition directs the requested evidence and look-fors, the needs-user categories, and deterministic remedies filed as requests.
+      statement: The definition directs the requested evidence and look-fors, the needs-user categories, and deterministic remedies queued as request drafts.
       inputRefs:
       - WI-0110-10000000_INPUT-REQ-003
       - WI-0110-10000000_INPUT-REQ-004
@@ -372,7 +372,7 @@ task:
       invariantRefs:
       - WI-0110-10000000_INV-002
     - id: WI-0110-10000000_OBJ-004
-      statement: The guard role lets the agent file requests and read, and blocks every other repository change.
+      statement: The guard role lets the agent queue request drafts and read, and blocks every other file write and repository change.
       inputRefs:
       - WI-0110-10000000_INPUT-REQ-005
       - WI-0110-10000000_INPUT-AC-015
@@ -450,17 +450,17 @@ task:
       limitations:
       - Proves the definition text, not the quality of a classification an agent makes.
     - id: WI-0110-10000000_TC-DEFINITION-REMEDIES
-      title: The definition prefers deterministic remedies and files each as a work-item request
+      title: The definition prefers deterministic remedies and queues each as a request draft
       type: unit
       requirementLevel: required
-      purpose: 'Positive case for WI-0110_REQ_005_AC_001 and WI-0110_REQ_005_AC_002.'
+      purpose: 'Positive case for WI-0110_REQ_005_AC_001 and WI-0110_REQ_005_AC_002. Revised in rework round 1, after the rebase onto master: WI-0232 forbids every agent to file requests and blocks `sdlc work-item new` for every guard role, so a remedy is a request draft in `requires-approval/` of the sdlc repository that the user approves.'
       procedure:
         executionMode: executable
         target: The body of .claude/agents/sdlc-stability-improver.md as returned by loadAgents
         steps:
         - Read the section of the body that states the remedies and how they are handed on.
-      expectedOutcome: The section requires a category and a deterministic change per process-caused issue, ranks agent-definition changes last, and files each change as one request after a duplicate check.
-      passCriteria: 'The section requires a category for each process-caused issue; names the deterministic processes (agent guard, Git hook, sdlc command, schema, orchestrator script, dispatch classification); states that a deterministic change is preferred over refining agent definitions and that an agent-definition change is proposed only when no deterministic change is possible, with the reason; cites `sdlc work-item new` with one request per change in the sdlc repository, the observed evidence, and a check for an existing request or work item first; and states that the agent changes no file itself. Each element is asserted separately. The test fails on master, where the file does not exist.'
+      expectedOutcome: The section requires a category and a deterministic change per process-caused issue, ranks agent-definition changes last, and queues each change as one request draft after a duplicate check.
+      passCriteria: 'The section requires a category for each process-caused issue; names the deterministic processes (agent guard, Git hook, sdlc command, schema, orchestrator script, dispatch classification); states that a deterministic change is preferred over refining agent definitions and that an agent-definition change is proposed only when no deterministic change is possible, with the reason; queues one request draft per change for the sdlc repository, written with the Write tool as a new file `"$SDLC_REPO/.claude/.scratch/sdlc-work-item-new/requires-approval/<key>.md"`; states that the agent never files requests itself and names no `work-item new --` command; cites the observed evidence; checks first for a duplicate with `(cd "$SDLC_REPO" && sdlc work-item list --json)`, the drafts already in `requires-approval/`, and every request and work-item.json of the sdlc repository; and states that the agent changes no file itself. Each element is asserted separately. The test fails on master, where the file does not exist, and fails against the definition that filed requests with `sdlc work-item new`.'
       evidenceTier: static
       fixtureRefs:
       - FIX-AGENT-DEFINITIONS
@@ -484,19 +484,20 @@ task:
       limitations:
       - Proves the definition text, not that a run records its coverage.
     - id: WI-0110-10000000_TC-GUARD-BOUNDARY
-      title: The stability-improver guard role allows reading and filing requests and blocks every other change
+      title: The stability-improver guard role allows reading and queuing request drafts and blocks every other change
       type: integration
       requirementLevel: required
-      purpose: 'Positive and negative case for WI-0110_REQ_005_AC_003.'
+      purpose: 'Positive and negative case for WI-0110_REQ_005_AC_003. Revised in rework round 1, after the rebase onto master: WI-0232 forbids every agent to file requests and blocks `sdlc work-item new` for every guard role, so a remedy is a request draft in `requires-approval/` of the sdlc repository that the user approves. The temporary-directory Write and `sdlc work-item new` that the first version allowed are now blocked.'
       procedure:
         executionMode: executable
         target: .claude/hooks/sdlc-agent-guard.mjs run with role `stability-improver` through the file's runGuard helper, against FIX-GUARD-REPOSITORIES
         steps:
-        - Run the guard for a Write of a file in the system temporary directory outside any repository, for `sdlc work-item new --title <t> --request <file>`, and for `git log --oneline -1` in the fixture main checkout.
-        - Run the guard for an Edit or Write of .claude/agents/sdlc-planner.md, .docs/process-reviews/state.json, and src/cli/main.ts of the sdlc repository, and of a file in the fixture main checkout and in its linked worktree.
-        - Run the guard for `git commit -m x`, `git switch -c x`, and `git merge master` in the fixture main checkout, and for the sdlc command that starts a work item.
+        - Run the guard for a Write of a new request draft into `.claude/.scratch/sdlc-work-item-new/requires-approval/` of the fixture main checkout (standing in for the main checkout of the sdlc repository, since the suite may run in a linked worktree), from the main checkout and from its linked worktree, for `git log --oneline -1`, and for `(cd <main checkout> && sdlc work-item list --json)`.
+        - Run the guard for `sdlc work-item new --title <t> --request <draft>`, bare and in the `(cd <main checkout> && ...)` form.
+        - Run the guard for an Edit of the draft, and for an Edit or Write of a file in the system temporary directory outside any repository, of .claude/agents/sdlc-planner.md, .docs/process-reviews/state.json, and src/cli/main.ts of the sdlc repository, of a file in the fixture main checkout and in its linked worktree, and of a scratch file of the worktree's work item.
+        - Run the guard for `git commit -m x`, `git switch -c x`, and `git merge master` in the fixture main checkout, for the sdlc command that starts a work item, and for the sdlc command that edits a request.
       expectedOutcome: The first group is allowed and every other call is blocked.
-      passCriteria: 'Exit 0 for each call of the first group; exit 2 with a non-empty stderr message for each call of the other two groups. The test fails if any allowed call is blocked or any blocked call is allowed.'
+      passCriteria: 'Exit 0 for each call of the first group; exit 2 with a non-empty stderr message for each call of the other three groups. The test fails if any allowed call is blocked or any blocked call is allowed; in particular it fails against the guard that allowed the stability improver a Write in the temporary directory.'
       evidenceTier: integration
       fixtureRefs:
       - FIX-GUARD-REPOSITORIES
@@ -582,6 +583,22 @@ task:
         - Run `stability-reviewed` without `--covered`, and with `--covered` holding a valid id and an entry that is not a work-item identifier.
       expectedOutcome: Both runs fail and the coverage record is unchanged.
       passCriteria: 'Each run exits 1, and the coverage record''s content after each run is byte-for-byte what it was before; in particular the valid id of the second run is not added. The test fails if either run exits 0 or changes the record.'
+      evidenceTier: integration
+      fixtureRefs:
+      - FIX-CADENCE-REPOSITORY
+      limitations: []
+    - id: WI-0110-10000000_TC-REVIEWED-NO-RECORD
+      title: stability-reviewed refuses a repository without a coverage record and creates none
+      type: integration
+      requirementLevel: required
+      purpose: 'Added during implementation: Negative case for WI-0110_REQ_002_AC_004 and WI-0110_REQ_002_AC_005. Without a coverage record, `stability-reviewed` exits 1 and writes nothing, so a review can never replace the missing baseline with only its own ids, which would make every earlier completed work item count as uncovered and start the agent again for the whole history.'
+      procedure:
+        executionMode: executable
+        target: The state script's `stability-reviewed` against FIX-CADENCE-REPOSITORY without a coverage record
+        steps:
+        - Complete one work item on the primary branch, run no `stability-baseline`, and run `stability-reviewed --covered <that id>`.
+      expectedOutcome: The run fails and no coverage record is created.
+      passCriteria: 'The run exits 1 and the coverage record file does not exist afterwards. The test fails if the run exits 0 or creates the record.'
       evidenceTier: integration
       fixtureRefs:
       - FIX-CADENCE-REPOSITORY
@@ -689,6 +706,7 @@ task:
       - WI-0110-10000000_TC-REVIEWED-AND-CLAIMED
       - WI-0110-10000000_TC-BASELINE
       - WI-0110-10000000_TC-REVIEWED-REJECTS
+      - WI-0110-10000000_TC-REVIEWED-NO-RECORD
       - WI-0110-10000000_TC-DEFINITION-RECORDS-REVIEW
       - WI-0110-10000000_TC-LAUNCH-WIRING
       rationale: The threshold is proven at the default and a configured value with its boundary, the reset by a recorded review and the hold by a claim, the missing record and the one-time baseline, the rejected inputs without mutation; the definition and launcher cases close the loop that creates and updates the record.
@@ -745,6 +763,7 @@ task:
     - WI-0110-10000000_TC-REVIEWED-AND-CLAIMED
     - WI-0110-10000000_TC-BASELINE
     - WI-0110-10000000_TC-REVIEWED-REJECTS
+    - WI-0110-10000000_TC-REVIEWED-NO-RECORD
     - WI-0110-10000000_TC-LAUNCH-WIRING
     - WI-0110-10000000_TC-QUALITY-GATES
     recommendedTestCaseRefs: []

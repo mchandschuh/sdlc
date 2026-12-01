@@ -52,7 +52,7 @@ listed under "Observations" below.
 | `blocked` | Progress cannot continue because a material blocker is recorded with an owner or next action. | None reads it. | None: `sdlc-implementer` is told "Do not use `blocked` or `deferred`", and `sdlc-reviewer` "Do not use `blocked`, which is reserved for an unforeseen blocker, or `deferred`". | `other`. The dispatch stage `blocked` is unrelated: it means a `dependsOn` item is not `complete`. |
 | `implemented` | The requested implementation work is recorded as completed, while final completion or release evidence may still be pending. | None, as a work-item status. | None, as a work-item status. | `other`. The task status `implemented` of the implementation task is what selects `review`. |
 | `implemented-unproven` | Implementation changes exist but required validation or evidence is incomplete. | None. | None. | `other`. |
-| `complete` | The required implementation, validation, and completion evidence has passed and the work item is closed. | `sdlc-implementer`: requires every `dependsOn` item to be `complete` on the primary branch; never sets it; leaves a `complete` work item `complete` on a branch the integrator handed back. `sdlc-integrator`: stage `integrate` requires the work item and its tasks to be `complete` on the context branch and every `dependsOn` item `complete` on the primary branch. `sdlc-planner`: compares the request with every work item that is not `complete` to find dependencies and overlapping ownedPaths. `sdlc-reviewer`: on a re-review the work item is already `complete`. | `sdlc-reviewer` sets the work item, the test strategy, the implementation task and the review task to `complete` on the context branch when no `high` finding remains. The value reaches the primary branch only through the `sdlc-integrator` merge; the integrator does not edit it. | Read in two places with two meanings. On the primary branch the work item is finished: it is not classified, it is added to `completed`, which makes the non-item stage `steward` due after `stewardEvery` such items, it satisfies other items' `dependsOn`, and `planningOverlap` skips it. On the context branch it means "reviewed and accepted, not yet merged": `classifyBranch` chooses `review` as a re-review when files changed by both the item and the primary branch are found (a `reReview` request not yet followed by a review commit, or merges of the primary branch after the last review), else `integrate`. |
+| `complete` | The required implementation, validation, and completion evidence has passed and the work item is closed. | `sdlc-implementer`: requires every `dependsOn` item to be `complete` on the primary branch; never sets it; leaves a `complete` work item `complete` on a branch the integrator handed back. `sdlc-integrator`: stage `integrate` requires the work item and its tasks to be `complete` on the context branch and every `dependsOn` item `complete` on the primary branch. `sdlc-planner`: compares the request with every work item that is not `complete` to find dependencies and overlapping ownedPaths. `sdlc-reviewer`: on a re-review the work item is already `complete`. | `sdlc-reviewer` sets the work item, the test strategy, the implementation task and the review task to `complete` on the context branch when no `high` finding remains. The value reaches the primary branch only through the `sdlc-integrator` merge; the integrator does not edit it. | Read in two places with two meanings. On the primary branch the work item is finished: it is not classified, it is added to `completed`, which makes the non-item stage `steward` due after `stewardEvery` such items and the non-item stage `stability-improver` due after `stabilityImproverEvery` such items, it satisfies other items' `dependsOn`, and `planningOverlap` skips it. On the context branch it means "reviewed and accepted, not yet merged": `classifyBranch` chooses `review` as a re-review when files changed by both the item and the primary branch are found (a `reReview` request not yet followed by a review commit, or merges of the primary branch after the last review), else `integrate`. |
 | `deferred` | An authorized decision explicitly postpones the work item. | None. | None: `sdlc-implementer` and `sdlc-reviewer` are told not to use it. | `other`. |
 
 ## Each agent definition
@@ -67,6 +67,7 @@ listed under "Observations" below.
 | `sdlc-scope-request-reviewer` | `planned` and `active`, through the scope check's `overlaps`. | None. It changes only ownedPaths. |
 | `sdlc-integrator` | Request-only (stage `plan-integrate`); `complete` on the context branch and on the primary branch for `dependsOn` (stage `integrate`). | None directly. Its merges carry `planned` (planning) and `complete` (context branch) to the primary branch. |
 | `sdlc-steward` | None directly. The dispatcher starts it when enough work items are `complete` on the primary branch. | None. It never writes work-item records. |
+| `sdlc-stability-improver` | None directly. The dispatcher starts it when enough work items are `complete` on the primary branch and not yet covered by its coverage record; it reads those work items' records. | None. It changes no repository: it queues each remedy as a request draft in `requires-approval/` of the sdlc repository for the user to approve, and records its coverage with the state script. |
 | `sdlc-advisor` | None. | None. It is read-only. |
 
 ## Dispatch stages and how each is chosen
@@ -127,11 +128,17 @@ or `needs-user` at the round limit.
 | `scope-request-review` | `sdlc-scope-request-reviewer` | `planned` or `active` | Scope request in the item state; context branch existence. |
 | `other` | none | `accepted`, `blocked`, `implemented`, `implemented-unproven`, `deferred` | None. |
 
-The report also has two entries that do not belong to a work item: the stage
+The report also has entries that do not belong to a work item: the stage
 `steward` (due when the number of work items `complete` on the primary branch
 and not yet covered in `.docs/process-reviews/state.json` reaches
-`stewardEvery`) and `info` attention notes (for example a missing steward
-baseline). Stale locks are attention entries with stage `needs-user`.
+`stewardEvery`), the stage `stability-improver` (a `start` entry for
+`sdlc-stability-improver`, due when the number of work items `complete` on the
+primary branch and not yet covered in the repository's coverage record,
+`<git-common-dir>/sdlc-orchestrator/stability-improver.json`, reaches
+`stabilityImproverEvery`, 5 by default; never without a coverage record, which
+`scripts/launch.mjs` creates with `stability-baseline`, and never while a claim on
+`stability-improver` is held), and `info` attention notes (for example a missing
+steward baseline). Stale locks are attention entries with stage `needs-user`.
 
 ## Facts other than the status that dispatch reads
 
@@ -170,7 +177,8 @@ keys the work item that has waited longest starts first, oldest tip author
 date first, with equal dates in `START_ORDER` and then numeric identifier), the
 author date of the commit at the tip of the planning branch of each
 `plan-integrate` candidate and of the context branch of each `integrate`
-candidate, and for the steward `stewardEvery` and the steward state file.
+candidate, for the steward `stewardEvery` and the steward state file, and for
+the stability improver `stabilityImproverEvery`, its coverage record, and its claim.
 
 ## Other readers outside the agents
 

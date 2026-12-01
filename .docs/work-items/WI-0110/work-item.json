@@ -1,11 +1,11 @@
 {
   "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
   "workItemId": "WI-0110",
-  "status": "active",
+  "status": "complete",
   "title": "claude agent to track stability issues",
   "priority": "medium",
   "type": "feature",
-  "objective": "Add a new agent, sdlc-stability-improver, that the dispatcher starts after every `stabilityImproverEvery` (default 5, set in .claude/sdlc-orchestrator.json) work items completed on the primary branch since its last review. It reviews the agent logs (the orchestrator event log and the agents' Claude Code transcripts) and the records of those work items for what slowed the agents down, what caused rework, work that was not needed to keep the quality standard, and every needs-user occurrence. It classifies each needs-user occurrence as one that needed a human operator's input or one the process caused, and for each process defect identifies a change to a deterministic process (guard, hook, command, schema, script, or classification) that keeps it from recurring, preferring that over refining agent definitions. It files each change as an sdlc work-item request and changes nothing else; its agent-guard role enforces that. The steward is unchanged.",
+  "objective": "Add a new agent, sdlc-stability-improver, that the dispatcher starts after every `stabilityImproverEvery` (default 5, set in .claude/sdlc-orchestrator.json) work items completed on the primary branch since its last review. It reviews the agent logs (the orchestrator event log and the agents' Claude Code transcripts) and the records of those work items for what slowed the agents down, what caused rework, work that was not needed to keep the quality standard, and every needs-user occurrence. It classifies each needs-user occurrence as one that needed a human operator's input or one the process caused, and for each process defect identifies a change to a deterministic process (guard, hook, command, schema, script, or classification) that keeps it from recurring, preferring that over refining agent definitions. It queues each change as an sdlc work-item request draft in `requires-approval/` of the sdlc repository's main checkout instead of filing it with `sdlc work-item new` (WI-0232), and changes nothing else; its agent-guard role enforces that. The steward is unchanged.",
   "repository": {
     "root": "/home/michael/src/github/sdlc",
     "authority": "local"
@@ -29,7 +29,7 @@
   "scope": [
     {
       "name": "agent-definition",
-      "description": "Add .claude/agents/sdlc-stability-improver.md (new), modelled on sdlc-steward.md: frontmatter with name `sdlc-stability-improver`, a declared model, the sdlc skill, and the guard hook with role `stability-improver`; a body that tells the agent which logs and records to read for the work items named in its prompt, what to look for, how to classify needs-user occurrences and process defects, that it prefers deterministic remedies, that it files each remedy as an sdlc work-item request in the sdlc repository, and that it records the review with the state script when it finishes. Add the agent to the Agent(...) tools list and the description of .claude/agents/sdlc-claude-entry.md and to the AGENTS list that scripts/launch.mjs checks before launching.",
+      "description": "Add .claude/agents/sdlc-stability-improver.md (new), modelled on sdlc-steward.md: frontmatter with name `sdlc-stability-improver`, a declared model, the sdlc skill, and the guard hook with role `stability-improver`; a body that tells the agent which logs and records to read for the work items named in its prompt, what to look for, how to classify needs-user occurrences and process defects, that it prefers deterministic remedies, that it queues each remedy as one request draft in `requires-approval/` of the sdlc repository's main checkout instead of filing it with `sdlc work-item new` (WI-0232), and that it records the review with the state script when it finishes. Add the agent to the Agent(...) tools list and the description of .claude/agents/sdlc-claude-entry.md and to the AGENTS list that scripts/launch.mjs checks before launching.",
       "reason": "Request: \"Prepare a new claude agent that can track stability issues.\" and \"The goal of this 'sdlc-stability-improver' agent is to run periodically, review agent logs and the work items they were working on in order to identify how to reduce the needs-user flag.\". The dispatcher starts every agent, and the launcher refuses to launch when a listed definition is missing."
     },
     {
@@ -39,7 +39,7 @@
     },
     {
       "name": "guard-role",
-      "description": "Add the role `stability-improver` to .claude/hooks/sdlc-agent-guard.mjs: it writes files only in the temporary directory (its request drafts), and of the commands the guard analyses it runs only read-only Git commands and `sdlc work-item new`; every other repository change, including starting a work item, is blocked.",
+      "description": "Add the role `stability-improver` to .claude/hooks/sdlc-agent-guard.mjs: it writes only new request drafts, with the Write tool, into `requires-approval/` of a main checkout, and of the commands the guard analyses it runs only read-only Git commands; `sdlc work-item new` (WI-0232), every other file write (the temporary directory included), an Edit of a draft, and every other repository change, including starting a work item, are blocked.",
       "reason": "Request: \"We prefer adding deterministic guards and/or improving deterministic systems where such solutions are possible over adding more inference refinement in hopes of solving the underlying issue.\": the rule that the agent identifies and files remedies instead of changing processes itself is enforced by the guard, not only stated in its definition. Every agent definition must name a role the guard knows (tests/agent-definitions.test.ts)."
     },
     {
@@ -61,7 +61,7 @@
     },
     {
       "name": "no-direct-remediation",
-      "description": "The stability improver does not edit agent definitions, hooks, scripts, configuration, source, or work-item records, and does not plan or implement the remedies it identifies; they become work items through `sdlc work-item new`.",
+      "description": "The stability improver does not edit agent definitions, hooks, scripts, configuration, source, or work-item records, and does not plan or implement the remedies it identifies; they become request drafts in `requires-approval/` of the sdlc repository, which the user approves and the request filer files (WI-0232).",
       "reason": "Request: \"The 'sdlc-stability-improver' has the job of identifying where our processes are inefficient and requiring human interaction or out of band processing.\" and \"This requires properly categorizing the behavior and identifying how we can modify our deterministic/non-negotiable processes to remove the prior process defect from occurring again.\": the agent's job is identifying and categorizing; changes to deterministic processes go through planning, tests and review.",
       "forbiddenFileWrites": [],
       "forbiddenFileReads": []
@@ -185,11 +185,11 @@
           },
           {
             "id": "WI-0110_REQ_005_AC_002",
-            "description": "The definition body directs the agent to file each proposed change as one sdlc work-item request in the sdlc repository with `sdlc work-item new`, citing the observed evidence, after checking for an existing request or work item that covers it, and to change no file itself."
+            "description": "The definition body directs the agent to queue each proposed change as one request draft for the sdlc repository in its `requires-approval/` directory instead of a request filed with `sdlc work-item new` (WI-0232), citing the observed evidence, after checking for an existing request, draft, or work item that covers it, and to make no other file change of its own."
           },
           {
             "id": "WI-0110_REQ_005_AC_003",
-            "description": "The agent guard, run with role `stability-improver`, allows a Write in the temporary directory, `sdlc work-item new`, and a read-only Git command such as `git log`, and blocks (exit 2) an Edit or Write of a file in the sdlc repository (including under .claude/ and .docs/) or in another repository, `git commit`, `git switch`, `git merge`, and the sdlc command that starts a work item."
+            "description": "The agent guard, run with role `stability-improver`, allows a Write of a new request draft into `requires-approval/` of a main checkout and a read-only Git command such as `git log`, and blocks (exit 2) `sdlc work-item new` (WI-0232), an Edit of a draft, every other Edit or Write of a file (in the temporary directory, in the sdlc repository including under .claude/ and .docs/, or in another repository), `git commit`, `git switch`, `git merge`, and the sdlc command that starts a work item."
           }
         ]
       },

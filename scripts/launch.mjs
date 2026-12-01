@@ -51,7 +51,7 @@ import { DISPATCHING_GIT_HOOKS } from './git_hooks.mjs';
 const ENTRY_AGENT = 'sdlc-claude-entry';
 const AGENTS = [
   ENTRY_AGENT, 'sdlc-planner', 'sdlc-strategy-reviewer', 'sdlc-implementer', 'sdlc-reviewer', 'sdlc-scope-request-reviewer', 'sdlc-integrator',
-  'sdlc-steward',
+  'sdlc-steward', 'sdlc-stability-improver',
 ];
 const VALUE_OPTIONS = new Set([
   'repository', 'name', 'planners', 'strategy-reviewers', 'implementers', 'reviewers', 'steward-every', 'review-rounds',
@@ -346,6 +346,11 @@ logEvent(root, { type: 'entry-started', name, pid: process.pid, config });
 const baseline = spawnSync(process.execPath, [join(SDLC_ROOT, '.claude', 'scripts', 'sdlc-orchestrator-state.mjs'), 'steward-baseline', '--repository', root], { encoding: 'utf8' });
 if (baseline.status !== 0) console.error(`launch: warning: could not record the steward baseline: ${baseline.stderr.trim()}`);
 else if (JSON.parse(baseline.stdout).created) console.error(`launch: recorded a steward baseline for ${root}`);
+
+// Likewise for the stability improver, whose coverage record lives in this repository's Git common directory.
+const stabilityBaseline = spawnSync(process.execPath, [join(SDLC_ROOT, '.claude', 'scripts', 'sdlc-orchestrator-state.mjs'), 'stability-baseline', '--repository', root], { encoding: 'utf8' });
+if (stabilityBaseline.status !== 0) console.error(`launch: warning: could not record the stability-improver baseline: ${stabilityBaseline.stderr.trim()}`);
+else if (JSON.parse(stabilityBaseline.stdout).created) console.error(`launch: recorded a stability-improver baseline for ${root}`);
 
 const child = spawn('claude', claudeArguments, {
   cwd: root,

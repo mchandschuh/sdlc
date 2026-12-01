@@ -4794,7 +4794,7 @@ describe('sdlc-claude-entry configuration reload (WI-0099)', () => {
     }
     // WI-0237: a stored configuration without urgentCaps is read with the default urgent caps.
     const urgentCaps = { planner: 3, strategyReviewer: 3, implementer: 3, reviewer: 3, scopeRequestReviewer: 3 };
-    expect(await printedConfig(root), 'config prints the stored configuration').toEqual({ ...stored, urgentCaps });
+    expect(await printedConfig(root), 'config prints the stored configuration').toEqual({ ...stored, urgentCaps, stabilityImproverEvery: 5 });
     expect(await readFile(storedPath, 'utf8'), 'the stored configuration is not rewritten').toBe(bytes);
     expect(await configChangedEvents(root), 'no change is logged').toEqual([]);
   }, RELOAD_TIMEOUT);
@@ -6619,4 +6619,170 @@ describe('WI-0143 dispatch preview of withdrawn work items', () => {
     expect(started).not.toContain('WI-0001');
     expect(started).toContain('WI-0002');
   });
+});
+
+// WI-0110: the sdlc-stability-improver cadence. FIX-CADENCE-REPOSITORY is a temporary repository with one
+// planned, startable work item (WI-0020) and work items completed on master as each case needs. Its
+// coverage record and claims are written only by the state script, into the fixture's own Git common
+// directory, and its own sdlc-orchestrator/config.json keeps the state script from reading the live file.
+
+interface StabilityStart {
+  readonly workItemId: string;
+  readonly stage: string;
+  readonly agent: string;
+  readonly prompt: string;
+}
+
+const STABILITY_TIMEOUT = 60_000;
+const COVERAGE = '.git/sdlc-orchestrator/stability-improver.json';
+
+async function cadenceFixture(): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), 'sdlc-stability-improver-'));
+  temporaryDirectories.push(root);
+  await git(root, ['init', '--quiet', '--initial-branch=master']);
+  await pinRoundLimits(root);
+  await write(root, `${ITEMS}/WI-0020/work-item.json`, workItem('WI-0020', 'planned', { dependsOn: [] }));
+  await commitAll(root, 'WI-0020 planned');
+  return root;
+}
+
+/** Commit each id as a work item complete on master. */
+async function complete(root: string, ...ids: readonly string[]): Promise<void> {
+  for (const id of ids) await write(root, `${ITEMS}/${id}/work-item.json`, workItem(id, 'complete'));
+  await commitAll(root, `${ids.join(', ')} complete`);
+}
+
+/** The start list of a classification with DEFAULT_CONFIG, the pinned round limits and `every`. */
+async function cadenceStart(root: string, every: number): Promise<StabilityStart[]> {
+  const { DEFAULT_CONFIG } = await orchestratorLib();
+  const config = { ...structuredClone(DEFAULT_CONFIG), ...ROUND_LIMITS, stabilityImproverEvery: every };
+  const { classifyRepository } = await preview() as unknown as { classifyRepository(root: string, options: unknown): { start: StabilityStart[] } };
+  return classifyRepository(root, { config }).start;
+}
+
+function improverEntries(start: readonly StabilityStart[]): StabilityStart[] {
+  return start.filter((entry) => entry.workItemId === 'stability-improver');
+}
+
+function completedLine(entry: StabilityStart | undefined): string | undefined {
+  return entry?.prompt.split('\n').find((line) => line.startsWith('Completed since the last review: '));
+}
+
+async function coverageText(root: string): Promise<string> {
+  return readFile(join(root, COVERAGE), 'utf8');
+}
+
+describe('sdlc-stability-improver cadence (WI-0110)', () => {
+  // SDLC-TEST-CASE: WI-0110-10000000_TC-DUE-AT-THRESHOLD
+  it('WI-0110-10000000_TC-DUE-AT-THRESHOLD starts the stability improver once 5 completed work items are not covered, and not at 4', async () => {
+    const root = await cadenceFixture();
+    expect((await state(root, ['stability-baseline'])).output, 'a record that covers nothing').toMatchObject({ created: true });
+    await complete(root, 'WI-0001', 'WI-0002', 'WI-0003', 'WI-0004');
+    expect(improverEntries(await cadenceStart(root, 5)), '4 uncovered').toEqual([]);
+
+    await complete(root, 'WI-0005');
+    const due = await cadenceStart(root, 5);
+    const entries = improverEntries(due);
+    expect(entries, '5 uncovered').toHaveLength(1);
+    expect(entries[0]).toMatchObject({ stage: 'stability-improver', agent: 'sdlc-stability-improver' });
+    const lines = entries[0].prompt.split('\n');
+    expect(lines).toContain(`Repository: ${root}`);
+    expect(lines).toContain('Primary branch: master');
+    expect(lines).toContain('Stage: stability-improver');
+    expect(lines, 'the five ids in identifier order').toContain('Completed since the last review: WI-0001, WI-0002, WI-0003, WI-0004, WI-0005');
+
+    // The not-due comparison: the same repository with all five covered.
+    expect((await state(root, ['stability-reviewed', '--covered', 'WI-0001,WI-0002,WI-0003,WI-0004,WI-0005'])).status).toBe(0);
+    const notDue = await cadenceStart(root, 5);
+    expect(improverEntries(notDue), 'all covered').toEqual([]);
+    expect(notDue.map((entry) => entry.workItemId), 'the comparison is not of empty lists').toContain('WI-0020');
+    expect(due.filter((entry) => entry.workItemId !== 'stability-improver'), 'other start entries unchanged').toEqual(notDue);
+  }, STABILITY_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0110-10000000_TC-CONFIGURED-THRESHOLD
+  it('WI-0110-10000000_TC-CONFIGURED-THRESHOLD follows stabilityImproverEvery, and rejects values that are not integers of at least 1', async () => {
+    const root = await cadenceFixture();
+    expect((await state(root, ['stability-baseline'])).status).toBe(0);
+    await complete(root, 'WI-0001');
+    expect(improverEntries(await cadenceStart(root, 2)), '1 uncovered').toEqual([]);
+    await complete(root, 'WI-0002');
+    expect(improverEntries(await cadenceStart(root, 2)), '2 uncovered').toHaveLength(1);
+
+    const lib = await import(join(scripts, 'sdlc-orchestrator-lib.mjs')) as { DEFAULT_CONFIG: Record<string, unknown>; validateConfig(config: unknown): string[] };
+    expect(lib.DEFAULT_CONFIG.stabilityImproverEvery, 'default').toBe(5);
+    expect(lib.validateConfig(lib.DEFAULT_CONFIG), 'default is valid').toEqual([]);
+    expect(lib.validateConfig({ ...structuredClone(lib.DEFAULT_CONFIG), stabilityImproverEvery: 3 }), '3 is valid').toEqual([]);
+    for (const value of [0, 1.5]) {
+      expect(lib.validateConfig({ ...structuredClone(lib.DEFAULT_CONFIG), stabilityImproverEvery: value }), String(value))
+        .toContain('stabilityImproverEvery must be an integer of at least 1');
+    }
+  }, STABILITY_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0110-10000000_TC-REVIEWED-AND-CLAIMED
+  it('WI-0110-10000000_TC-REVIEWED-AND-CLAIMED resets the count after a recorded review, and holds the agent while it is claimed', async () => {
+    const root = await cadenceFixture();
+    expect((await state(root, ['stability-baseline'])).status).toBe(0);
+    await complete(root, 'WI-0001', 'WI-0002');
+    const claim = await state(root, ['claim', '--work-item', 'stability-improver', '--stage', 'stability-improver', '--agent', 'sdlc-stability-improver']);
+    expect(claim.status, 'claim').toBe(0);
+    expect(improverEntries(await cadenceStart(root, 2)), 'claimed').toEqual([]);
+    expect((await state(root, ['release', '--work-item', 'stability-improver'])).status, 'release').toBe(0);
+    expect(improverEntries(await cadenceStart(root, 2)), 'released').toHaveLength(1);
+
+    expect((await state(root, ['stability-reviewed', '--covered', 'WI-0001,WI-0002'])).status, 'stability-reviewed').toBe(0);
+    expect(improverEntries(await cadenceStart(root, 2)), 'reviewed').toEqual([]);
+    await complete(root, 'WI-0003');
+    expect(improverEntries(await cadenceStart(root, 2)), 'one new completion').toEqual([]);
+    await complete(root, 'WI-0004');
+    const entries = improverEntries(await cadenceStart(root, 2));
+    expect(entries, 'two new completions').toHaveLength(1);
+    expect(completedLine(entries[0]), 'only the two new work items').toBe('Completed since the last review: WI-0003, WI-0004');
+  }, STABILITY_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0110-10000000_TC-BASELINE
+  it('WI-0110-10000000_TC-BASELINE does not start the agent without a coverage record, and stability-baseline records one only once', async () => {
+    const root = await cadenceFixture();
+    await complete(root, 'WI-0001', 'WI-0002', 'WI-0003');
+    expect(improverEntries(await cadenceStart(root, 2)), 'no record').toEqual([]);
+
+    const first = await state(root, ['stability-baseline']);
+    expect(first.status, 'first baseline').toBe(0);
+    expect(first.output, 'first baseline').toMatchObject({ created: true });
+    expect(JSON.parse(await coverageText(root)), 'the completed work items are covered').toMatchObject({ covered: ['WI-0001', 'WI-0002', 'WI-0003'] });
+    expect(improverEntries(await cadenceStart(root, 2)), 'after the baseline').toEqual([]);
+
+    await complete(root, 'WI-0004');
+    const before = await coverageText(root);
+    const second = await state(root, ['stability-baseline']);
+    expect(second.status, 'second baseline').toBe(0);
+    expect(second.output, 'second baseline').toMatchObject({ created: false });
+    expect(await coverageText(root), 'record unchanged').toBe(before);
+    const entries = improverEntries(await cadenceStart(root, 1));
+    expect(entries, 'the new completion counts as uncovered').toHaveLength(1);
+    expect(completedLine(entries[0])).toBe('Completed since the last review: WI-0004');
+  }, STABILITY_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0110-10000000_TC-REVIEWED-REJECTS
+  it('WI-0110-10000000_TC-REVIEWED-REJECTS rejects stability-reviewed without --covered or with a malformed entry, and changes nothing', async () => {
+    const root = await cadenceFixture();
+    await complete(root, 'WI-0001', 'WI-0002');
+    expect((await state(root, ['stability-baseline'])).output, 'a coverage record exists').toMatchObject({ created: true });
+    await complete(root, 'WI-0003');
+    const before = await coverageText(root);
+    expect(JSON.parse(before), 'record before').toMatchObject({ covered: ['WI-0001', 'WI-0002'] });
+
+    expect((await state(root, ['stability-reviewed'])).status, 'without --covered').toBe(1);
+    expect(await coverageText(root), 'unchanged after a missing --covered').toBe(before);
+    expect((await state(root, ['stability-reviewed', '--covered', 'WI-0003,not-a-work-item'])).status, 'malformed entry').toBe(1);
+    expect(await coverageText(root), 'unchanged after a malformed entry; WI-0003 is not added').toBe(before);
+  }, STABILITY_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0110-10000000_TC-REVIEWED-NO-RECORD
+  it('WI-0110-10000000_TC-REVIEWED-NO-RECORD refuses stability-reviewed in a repository without a coverage record and creates none', async () => {
+    const root = await cadenceFixture();
+    await complete(root, 'WI-0001');
+    expect(existsSync(join(root, COVERAGE)), 'no record before').toBe(false);
+    expect((await state(root, ['stability-reviewed', '--covered', 'WI-0001'])).status, 'without a record').toBe(1);
+    expect(existsSync(join(root, COVERAGE)), 'no record created').toBe(false);
+  }, STABILITY_TIMEOUT);
 });

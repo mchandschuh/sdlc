@@ -30,6 +30,8 @@
 //                                       URI-encoded
 //   sdlc-orchestrator/gate-turns/       one file per `gate-run` waiting for or holding a turn, named
 //                                       <pid>-<runId>; a file whose pid is dead holds nothing
+//   sdlc-orchestrator/stability-improver.json   the stability improver's coverage: { reviewedAt, covered:
+//                                       [work-item ids] }, written only by the state script
 //   sdlc-integrator.lock/               one integrator per repository
 //   sdlc-main-checkout.lock/            short mutex for commands that switch the main checkout
 //   sdlc-steward.lock/                  (sdlc repository only) one steward across all repositories
@@ -64,6 +66,7 @@ export const DEFAULT_CONFIG = {
   planner: { model: 'sonnet', upgradeModel: 'opus', upgradeAfterFailedRounds: 2 },
   advisor: 'fable',
   stewardEvery: 5,
+  stabilityImproverEvery: 5,
   reviewRounds: 3,
   strategyRounds: 3,
   staleLock: 'needs-user',
@@ -175,7 +178,7 @@ export function validateConfig(config) {
   }
   if (!positive(config.planner?.upgradeAfterFailedRounds)) errors.push('planner.upgradeAfterFailedRounds must be an integer of at least 1');
   if (config.advisor !== 'off' && (typeof config.advisor !== 'string' || config.advisor.length === 0)) errors.push('advisor must be a model alias, a model id, or "off"');
-  for (const key of ['stewardEvery', 'reviewRounds', 'strategyRounds', 'gateConcurrency']) {
+  for (const key of ['stewardEvery', 'stabilityImproverEvery', 'reviewRounds', 'strategyRounds', 'gateConcurrency']) {
     if (!positive(config[key])) errors.push(`${key} must be an integer of at least 1`);
   }
   if (config.staleLock !== 'needs-user') errors.push('staleLock supports only "needs-user"');
@@ -505,6 +508,25 @@ export function readStewardState(root) {
 export function stewardCovered(root) {
   const covered = readStewardState(root)?.covered;
   return Array.isArray(covered) ? covered : undefined;
+}
+
+/** The stability improver's coverage record of `root`, in its Git common directory. */
+export function stabilityCoveragePath(root) {
+  return join(stateDirectory(root), 'stability-improver.json');
+}
+
+/**
+ * { reviewedAt, covered: ["WI-0001", ...] }: the work items completed on the primary branch that the
+ * stability improver has reviewed (or that were complete when the baseline was recorded). undefined when
+ * the repository has no valid record.
+ */
+export function readStabilityCoverage(root) {
+  const record = readJsonFile(stabilityCoveragePath(root));
+  return isObject(record) && Array.isArray(record.covered) ? record : undefined;
+}
+
+export function writeStabilityCoverage(root, record) {
+  writeJsonFile(stabilityCoveragePath(root), record);
 }
 
 export const SCRATCH_DIRECTORY = '.claude/.scratch';
