@@ -29,14 +29,14 @@ producing a large one.
 
 | Entry | Title | Depends on | Work item |
 | --- | --- | --- | --- |
-| 1 | Repository guidelines file format and `sdlc guidelines validate` | none | pending filing |
-| 2 | `sdlc guidelines show` | 1 | pending filing |
-| 3 | The acceptance decision in the request front matter | WI-0143 | pending filing |
-| 4 | `sdlc work-item accept` and `sdlc work-item reject` | 1, 3 | pending filing |
-| 5 | The `accept` dispatch stage and the `acceptance` setting | 3 | pending filing |
-| 6 | The `sdlc-request-acceptor` agent | 2, 4, 5 | pending filing |
-| 7 | Reconsidering decisions after the guidelines change | 1, 3, 4 | pending filing |
-| 8 | Requesters read the guidelines before they write a request | 2 | pending filing |
+| 1 | Repository guidelines file format and `sdlc guidelines validate` | none | WI-0263 |
+| 2 | `sdlc guidelines show` | 1 | WI-0264 |
+| 3 | The acceptance decision in the request front matter | WI-0143 | WI-0265 |
+| 4 | `sdlc work-item accept` and `sdlc work-item reject` | 1, 3 | WI-0266 |
+| 5 | The `accept` dispatch stage and the `acceptance` setting | 3 | WI-0267 |
+| 6 | The `sdlc-request-acceptor` agent | 2, 4, 5 | WI-0268 |
+| 7 | Reconsidering decisions after the guidelines change | 1, 3, 4 | WI-0269 |
+| 8 | Requesters read the guidelines before they write a request | 2 | WI-0270 |
 
 No entry depends on a later one. Entries 1 and 3 can be implemented in
 parallel; entry 3 waits for WI-0143, whose front-matter `status` key and
@@ -47,12 +47,13 @@ parallel; entry 3 waits for WI-0143, whose front-matter `status` key and
 No sdlc agent runs `sdlc work-item new` (WI-0232). Each entry was therefore
 queued as a request draft in
 `.claude/.scratch/sdlc-work-item-new/requires-approval/` of the main checkout,
-under the draft key given with the entry. When the user approves a draft, the
-request filer files it with `sdlc work-item new`; its commit has the subject
+under the draft key given with the entry. The user approved the eight drafts,
+and the request filer filed each with `sdlc work-item new` as WI-0263 to
+WI-0270, in entry order. Each filing commit has the subject
 `WI-####: request: <title>`, adds only the work item's `work-item-request.md`,
 and carries the line `Request-Draft: <key>`, so
-`git log <primary> --grep 'Request-Draft: <key>'` finds the identifier. The
-identifier then replaces "pending filing" in the table above and in the entry.
+`git log <primary> --grep 'Request-Draft: <key>'` finds the work item filed
+from a draft.
 
 ## Entries
 
@@ -72,7 +73,7 @@ that these documents are on the primary branch when it is planned.
   characterization rows; a pre-commit hook check that refuses a staged
   `.docs/repository-guidelines.md` that does not validate; SKILL.md text.
 - **Depends on:** none.
-- **Work item:** pending filing, draft `WI-0154-acceptance-1-guidelines-format`.
+- **Work item:** WI-0263, filed from draft `WI-0154-acceptance-1-guidelines-format`.
 
 ### 2. `sdlc guidelines show`
 
@@ -88,7 +89,7 @@ that these documents are on the primary branch when it is planned.
   when the file is missing or invalid; works with `sdlc --repository <name>`;
   help, golden help file, characterization rows and SKILL.md text.
 - **Depends on:** entry 1.
-- **Work item:** pending filing, draft `WI-0154-acceptance-2-guidelines-show`.
+- **Work item:** WI-0264, filed from draft `WI-0154-acceptance-2-guidelines-show`.
 
 ### 3. The acceptance decision in the request front matter
 
@@ -106,7 +107,7 @@ that these documents are on the primary branch when it is planned.
   Recording a decision (entry 4) and the dispatch stage (entry 5) are not part
   of it.
 - **Depends on:** WI-0143 (front-matter `status` and `withdrawn`).
-- **Work item:** pending filing, draft `WI-0154-acceptance-3-decision-record`.
+- **Work item:** WI-0265, filed from draft `WI-0154-acceptance-3-decision-record`.
 
 ### 4. `sdlc work-item accept` and `sdlc work-item reject`
 
@@ -123,7 +124,7 @@ that these documents are on the primary branch when it is planned.
   commands that change repository state; help, golden help files,
   characterization rows and SKILL.md text. `reconsider` is entry 7.
 - **Depends on:** entry 1, entry 3.
-- **Work item:** pending filing, draft `WI-0154-acceptance-4-accept-reject-commands`.
+- **Work item:** WI-0266, filed from draft `WI-0154-acceptance-4-accept-reject-commands`.
 
 ### 5. The `accept` dispatch stage and the `acceptance` setting
 
@@ -140,7 +141,7 @@ that these documents are on the primary branch when it is planned.
   `work-item.json` to a work item whose request is rejected; SKILL.md text for
   the stage. Starting an agent for `accept` is entry 6.
 - **Depends on:** entry 3.
-- **Work item:** pending filing, draft `WI-0154-acceptance-5-dispatch-accept-stage`.
+- **Work item:** WI-0267, filed from draft `WI-0154-acceptance-5-dispatch-accept-stage`.
 
 ### 6. The `sdlc-request-acceptor` agent
 
@@ -156,7 +157,7 @@ that these documents are on the primary branch when it is planned.
   definition starts it for `accept` with the cap `caps.requestAcceptor`
   (default 1); SKILL.md and the agent list of the installer documentation.
 - **Depends on:** entry 2, entry 4, entry 5.
-- **Work item:** pending filing, draft `WI-0154-acceptance-6-request-acceptor-agent`.
+- **Work item:** WI-0268, filed from draft `WI-0154-acceptance-6-request-acceptor-agent`.
 
 ### 7. Reconsidering decisions after the guidelines change
 
@@ -169,7 +170,7 @@ that these documents are on the primary branch when it is planned.
   the primary branch ([guidelines.md](guidelines.md), "How you evolve them");
   help, golden help files, characterization rows and SKILL.md text.
 - **Depends on:** entry 1, entry 3, entry 4.
-- **Work item:** pending filing, draft `WI-0154-acceptance-7-reconsider-decisions`.
+- **Work item:** WI-0269, filed from draft `WI-0154-acceptance-7-reconsider-decisions`.
 
 ### 8. Requesters read the guidelines before they write a request
 
@@ -182,7 +183,7 @@ that these documents are on the primary branch when it is planned.
   ([stage.md](stage.md), "Communicating a decision to the requester"); a
   repository without a guidelines file is handled by saying so in the draft.
 - **Depends on:** entry 2.
-- **Work item:** pending filing, draft `WI-0154-acceptance-8-requesters-read-guidelines`.
+- **Work item:** WI-0270, filed from draft `WI-0154-acceptance-8-requesters-read-guidelines`.
 
 ## Coverage of the design
 
