@@ -35,11 +35,11 @@ import { basename, join, resolve } from 'node:path';
 import YAML from 'yaml';
 import {
   effectiveUrgentCaps, entryOwner, git, isStale, listClaims, listRequestDrafts, loadConfig, lockOwner, MAIN_CHECKOUT_LOCK_MAX_AGE_MS, readItemState,
-  readJsonFile, readPrimaryGates, readRequestDraft, reloadConfig, repositoryRoot, requestDraftDirectory, SDLC_ROOT, stewardCovered, withCommonDirectoryMemo,
+  readJsonFile, readPrimaryGates, readRequestDraft, readStabilityCoverage, reloadConfig, repositoryRoot, requestDraftDirectory, SDLC_ROOT, stewardCovered, withCommonDirectoryMemo,
 } from './sdlc-orchestrator-lib.mjs';
 
 export const DISPATCH_PREVIEW_SCHEMA = 'sdlc-claude-entry/dispatch-preview/v2';
-export const ACTIONABLE_STAGES = ['plan-integrate', 'integrate', 'review', 'strategy-review', 'scope-request-review', 'rework', 'resume', 'implement', 'plan-revise', 'plan', 'steward', 'needs-user'];
+export const ACTIONABLE_STAGES = ['plan-integrate', 'integrate', 'review', 'strategy-review', 'scope-request-review', 'rework', 'resume', 'implement', 'plan-revise', 'plan', 'steward', 'stability-improver', 'needs-user'];
 const WORK_ITEMS = '.docs/work-items';
 export const STRATEGY_REVIEWS = 'strategy-review';
 const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
@@ -80,12 +80,12 @@ const ROLE_OF_STAGE = {
   plan: 'planner', 'plan-revise': 'planner', 'strategy-review': 'strategyReviewer',
   implement: 'implementer', rework: 'implementer', resume: 'implementer',
   review: 'reviewer', 'scope-request-review': 'scopeRequestReviewer', integrate: 'integrator', 'plan-integrate': 'integrator',
-  steward: 'steward',
+  steward: 'steward', 'stability-improver': 'stabilityImprover',
 };
 const AGENT_OF_ROLE = {
   planner: 'sdlc-planner', strategyReviewer: 'sdlc-strategy-reviewer', implementer: 'sdlc-implementer',
   reviewer: 'sdlc-reviewer', scopeRequestReviewer: 'sdlc-scope-request-reviewer', integrator: 'sdlc-integrator',
-  steward: 'sdlc-steward',
+  steward: 'sdlc-steward', stabilityImprover: 'sdlc-stability-improver',
 };
 
 export function planningBranch(workItemId) {
@@ -1567,6 +1567,17 @@ function classify(root, options) {
     start.push({
       workItemId: 'steward', stage: 'steward', agent: AGENT_OF_ROLE.steward,
       prompt: [`Repository: ${root}`, `Primary branch: ${fallbackPrimary}`, 'Stage: steward', `Completed since the last review: ${uncovered.join(', ')}`].join('\n'),
+    });
+  }
+  // Stability improver: due after `stabilityImproverEvery` work items completed on the primary branch that
+  // its coverage record (in this repository's Git common directory) does not cover. No record, no start:
+  // scripts/launch.mjs records the baseline.
+  const coverage = readStabilityCoverage(root);
+  const notReviewed = coverage ? completed.filter((id) => !coverage.covered.includes(id)) : [];
+  if (coverage && notReviewed.length >= config.stabilityImproverEvery && !claimOf.has('stability-improver')) {
+    start.push({
+      workItemId: 'stability-improver', stage: 'stability-improver', agent: AGENT_OF_ROLE.stabilityImprover,
+      prompt: [`Repository: ${root}`, `Primary branch: ${fallbackPrimary}`, 'Stage: stability-improver', `Completed since the last review: ${notReviewed.join(', ')}`].join('\n'),
     });
   }
 
