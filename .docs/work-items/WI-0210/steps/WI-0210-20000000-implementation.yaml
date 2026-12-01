@@ -4,7 +4,7 @@ taskUid: WI-0210-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Make the cli tests independent of the process working directory
 objective: In tests/cli.test.ts, locate every repository file from a repository root resolved once from the test file's location, keep a test that times out inside `inDirectory` from leaving the next test in its deleted fixture, and add the tests of the WI-0210 strategy, without skipping, removing, retrying, re-timing or weakening any test.
 references:
@@ -63,7 +63,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -122,4 +122,89 @@ task:
       - "Add one test for WI-0210-10000000_TC-DELETED-CWD-REPOSITORY-FILES and one for WI-0210-10000000_TC-TIMED-OUT-IN-DIRECTORY, each with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it and the id in its title. The first calls the functions that hold the reads and assertions of the two named tests, which those tests call too, from a deleted working directory, and restores the working directory; the second reproduces the order after a timeout (abandoned callback held open by a promise the test controls, per-test cleanup, next test's first step) without a timer and without a failing, skipped or retried test. Use temporary directories only."
       - Record fail-before evidence that both new tests fail against the unchanged root resolution and `inDirectory` (for example by running them with only the new tests added), and that they pass after the change.
       - Run the operational cases after the final edit and record verification.tests entries for WI-0210-10000000_TC-NO-CWD-REPOSITORY-PATHS (the grep output and the list of relative-path reads, `main([...])` calls and `execFileAsync('git', ...)` calls that take the repository from the working directory, each with its change or the reason it is safe, including the calls at lines 1191, 1197, 1303-1307 and 1312-1316 of the planning-commit file) and WI-0210-10000000_TC-UNCHANGED-AND-GATES (the diff checks and the five commands).
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "tests/cli.test.ts no longer depends on the process working directory. `packageRoot` is resolved once from the test file's location (realpathSync of the parent of the file's directory, without the trailing slash `new URL('..', import.meta.url)` would leave) and every repository file the tests read, copy or pass to the code under test is located from it. `inDirectory` records each running call and the per-test cleanup, now the named function `cleanUpAfterTest`, waits for those calls before it deletes any directory, so a test abandoned for its time limit inside `inDirectory` leaves the next test in the working directory it had, with its files. The reads of the two tests that failed sit in two functions that those tests and the new test call. Two marked tests were added."
+      changes:
+        - id: WI-0210-20000000_CHANGE-001
+          type: test-code
+          summary: "Repository root: `packageRoot` (was `process.cwd()` at module load) is `realpathSync(resolve(dirname(fileURLToPath(import.meta.url)), '..'))`; imports of realpathSync, dirname, resolve and fileURLToPath added. Every `join(process.cwd(), ...)`, `validateWorkItem(..., process.cwd())`, `schemaRoot = process.cwd()` and `repositoryRoot = process.cwd()` that located a repository file now uses `packageRoot`; so do the `workItem26Fixture` copies. The repository-info test passes an absolute `--path`, runs `git rev-parse --absolute-git-dir` with `cwd: packageRoot` and expects `packageRoot`; the `does not modify the inspected file` test reads README.md and calls statTrackedPath from `packageRoot`; the two `stat` calls of WI-0060-10000000_TC-STAT-USAGE-ERROR that resolve the repository from the working directory run in `inDirectory(packageRoot, ...)`. Matchers and expected values are unchanged except `process.cwd()` became the equal `packageRoot`."
+          objectiveRefs:
+            - WI-0210-20000000_OBJ-001
+          paths:
+            - tests/cli.test.ts
+        - id: WI-0210-20000000_CHANGE-002
+          type: test-code
+          summary: "Timed-out inDirectory: mechanism chosen is the second one the task names, the per-test cleanup waits. The module-level set `runningInDirectoryCalls` holds a handle (with its own rejection handler, so no unhandled rejection) for every `inDirectory` call until it finishes; the afterEach body is extracted into `cleanUpAfterTest()`, which restores the mocks, awaits the set, and then deletes the registered directories. The first mechanism (the in-process CLI's repository start directory, runInSelectedRepository) was rejected: configuration.ts and repository-root.ts read `process.cwd()` directly and path arguments such as `--path nested` resolve against it, so it would need changes in src/, a non-goal. inReferenceFixture uses inDirectory and is covered with it."
+          objectiveRefs:
+            - WI-0210-20000000_OBJ-002
+          paths:
+            - tests/cli.test.ts
+        - id: WI-0210-20000000_CHANGE-003
+          type: test-code
+          summary: "The reads and assertions of `audits established x-sdlc metadata conventions while allowing additional fields` and `documents the WI-0038 CLI response schema family and Phase 2 boundaries` moved, dedented and with `packageRoot` for `process.cwd()`, into auditEstablishedMetadataConventions() and documentResponseSchemaFamilyBoundaries(); each test keeps its title and calls its function. Two tests added: WI-0210-10000000_TC-DELETED-CWD-REPOSITORY-FILES (calls both functions with the working directory in a deleted directory, restores it in finally) and WI-0210-10000000_TC-TIMED-OUT-IN-DIRECTORY (abandoned inDirectory call held by a promise the test controls, cleanUpAfterTest, then the first step of the next test; observation window of 250 ms for a cleanup that does not wait, a delay and not a time limit of a test)."
+          objectiveRefs:
+            - WI-0210-20000000_OBJ-001
+            - WI-0210-20000000_OBJ-002
+          paths:
+            - tests/cli.test.ts
+        - id: WI-0210-20000000_CHANGE-004
+          type: documentation
+          summary: "Task records: the test strategy WI-0210-10000000 set to awaiting-review with no test case added or changed; this implementation task set to implemented with this result."
+          objectiveRefs:
+            - WI-0210-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0210/steps/WI-0210-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0210/steps/WI-0210-20000000-implementation.yaml
+      testImplementations:
+        - testCaseRef: WI-0210-10000000#test-case/WI-0210-10000000_TC-DELETED-CWD-REPOSITORY-FILES
+          path: tests/cli.test.ts
+          selector: WI-0210-10000000_TC-DELETED-CWD-REPOSITORY-FILES finds the repository files with the working directory in a deleted directory
+          traceMarker: 'SDLC-TEST-CASE: WI-0210-10000000_TC-DELETED-CWD-REPOSITORY-FILES'
+        - testCaseRef: WI-0210-10000000#test-case/WI-0210-10000000_TC-TIMED-OUT-IN-DIRECTORY
+          path: tests/cli.test.ts
+          selector: WI-0210-10000000_TC-TIMED-OUT-IN-DIRECTORY leaves the next test the working directory and the files it had before an abandoned inDirectory call
+          traceMarker: 'SDLC-TEST-CASE: WI-0210-10000000_TC-TIMED-OUT-IN-DIRECTORY'
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0210-20000000_OBJ-001
+        - WI-0210-20000000_OBJ-002
+        - WI-0210-20000000_OBJ-003
+      tests:
+        - id: WI-0210-20000000_EXEC-001
+          type: unit
+          testCaseRefs: &executable
+            - WI-0210-10000000#test-case/WI-0210-10000000_TC-DELETED-CWD-REPOSITORY-FILES
+            - WI-0210-10000000#test-case/WI-0210-10000000_TC-TIMED-OUT-IN-DIRECTORY
+          command: "Fail-without-change: yarn vitest run tests/cli.test.ts -t WI-0210 through sdlc-orchestrator-state.mjs gate-run, with the two new tests, the two extracted read functions and cleanUpAfterTest written but `packageRoot`, the read paths and `inDirectory` still as on master (output .claude/.scratch/WI-0210/implementer-failbefore-1.txt). Then the timed-out test x10 with only the wait line of cleanUpAfterTest commented out (output .claude/.scratch/WI-0210/implementer-failbefore-timed-x10.txt)."
+          status: passed
+          result: "First run: 2 failed, 100 skipped, exit 1. TC-DELETED-CWD-REPOSITORY-FILES failed with `ENOENT: no such file or directory, scandir '/tmp/sdlc-deleted-working-directory-nR1Zq4/schemas'` (the error of the report, from filesUnder in auditEstablishedMetadataConventions). TC-TIMED-OUT-IN-DIRECTORY failed on `expect(nextTestDirectory).toBe(startingDirectory)` with received the abandoned fixture directory. Ten runs of TC-TIMED-OUT-IN-DIRECTORY without the cleanup wait: 10 of 10 `1 failed | 101 skipped`. The tests fail without the production change; the two refactored original tests (`audits established ...`, `documents the WI-0038 ...`) pass either way, as every other test, because they run from the repository root."
+        - id: WI-0210-20000000_EXEC-002
+          type: unit
+          testCaseRefs: *executable
+          command: "yarn vitest run tests/cli.test.ts -t WI-0210-10000000_TC- x10 through gate-run after the change (output .claude/.scratch/WI-0210/implementer-passafter-x10.txt), and the whole tests/cli.test.ts with the process working directory in an empty directory outside any repository: .claude/.scratch/WI-0210/implementer-outside.sh tests/cli.test.ts through gate-run (outputs .claude/.scratch/WI-0210/implementer-baseline-outside-cwd.txt before the change, implementer-after-outside-cwd.txt after)."
+          status: passed
+          result: "Ten runs: `2 passed | 100 skipped` each. Whole file from outside any repository: before the change 24 of 100 tests failed (the list is in the baseline file, among them both tests of the report), after the change 102 passed (102), exit 0."
+        - id: WI-0210-20000000_EXEC-003
+          type: inspection
+          testCaseRefs:
+            - WI-0210-10000000#test-case/WI-0210-10000000_TC-NO-CWD-REPOSITORY-PATHS
+          command: "grep -n \"process.cwd()\\|packageRoot\" tests/cli.test.ts (output .claude/.scratch/WI-0210/implementer-grep-cwd-packageroot.txt), a grep of every `main([`, `readFile`/`readFileSync`/`readdir`/`cp` and `execFileAsync('git'` call, and the run of the whole file from a working directory outside any repository (EXEC-002)."
+          status: passed
+          result: "Remaining `process.cwd()`: `const originalCwd = process.cwd()` lines (a working directory saved to be restored, in the tests that chdir into a fixture and in inDirectory), and in the two new tests `startingDirectory`, the primed `process.cwd()` call and the observation of the next test's directory, which are the subject of the tests. `packageRoot`: its definition, the schema and source reads and copies, `discoverReferenceSchemas`, `validateWorkItem`, `resolveReference` and the tsx loader path, all from the file-location root. The calls the strategy names, at the planning-commit lines 1191, 1197, 1303-1307, 1312-1316: `repository info --path src/core/discovery.ts` now an absolute path under packageRoot; `git rev-parse --absolute-git-dir` now with cwd packageRoot; `stat` usage calls: `stat` with no path and `stat --path README.md --path package.json` fail on usage before any lookup (safe, left as they are), `stat --path /tmp/outside` and `stat --path node_modules/not-tracked.txt` resolve the repository from the working directory and now run in inDirectory(packageRoot); the two `readFile('README.md')` calls now join(packageRoot, 'README.md') and `statTrackedPath(process.cwd(), ...)` is statTrackedPath(packageRoot, ...). Other calls outside a fixture are safe: `repository info` with no path or `/tmp` and `task next` / `task validate` / `ref validate` usage and identifier errors need no repository, and every other relative-path `main([...])`, `readFile` and `cp` runs in a fixture, in `inDirectory` / `inReferenceFixture`, or after the test's own `process.chdir(root)`; every `execFileAsync('git', ...)` has `-C`, `cwd`, or an explicit root path. The whole file passes from outside any repository."
+        - id: WI-0210-20000000_EXEC-004
+          type: operational
+          testCaseRefs:
+            - WI-0210-10000000#test-case/WI-0210-10000000_TC-UNCHANGED-AND-GATES
+          command: "In the WI-0210 worktree after the final edit of tests/cli.test.ts, each gate through sdlc-orchestrator-state.mjs gate-run --work-item WI-0210 --agent sdlc-implementer: yarn typecheck; yarn build; yarn test (outputs .claude/.scratch/WI-0210/implementer-yarn-typecheck.txt, implementer-yarn-build.txt, implementer-yarn-test.txt, not committed); the schema gate of SKILL.md section 8; then sdlc-orchestrator-state.mjs validate --work-item WI-0210 and node ./bin/cli.js work-item validate --work-item WI-0210 --json; git diff --name-only master...HEAD; and sdlc hook precommit testCase."
+          status: passed
+          result: "After the final edit of tests/cli.test.ts, through gate-run: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (47 test files passed; 1087 tests passed, 1 skipped); schema gate of SKILL.md section 8 exit 0; node ./bin/cli.js work-item validate --work-item WI-0210 --json exit 0; sdlc-orchestrator-state.mjs validate --work-item WI-0210 exit 0 (valid, 4 objects, 0 findings); sdlc hook precommit testCase exit 0, no findings; the two WI-0210 tests pass (2 passed, 100 skipped). Only the two task records changed after the gate run. git diff --name-only master...HEAD lists only tests/cli.test.ts and paths under .docs/work-items/WI-0210/; the diff of tests/cli.test.ts adds no .skip, .todo, .only, .fails, retry or time-limit argument of a test, removes no test, and the only removed expect lines are the ones moved into the two functions and the ones rewritten from process.cwd() to the equal packageRoot with the same matcher."
+    limitations:
+      - "The tests reproduce the order of events after a timeout; they do not load the host or make a real test time out."
+      - "The wait of cleanUpAfterTest runs under vitest's hook time limit, which this work item does not change (non-goal); a callback that outlasts it ends the wait early and the test after it then starts in the fixture directory, which is not deleted at that point, with every repository file still found from the root. The cleanup takes its directory list before its first await, so a cleanup that resumes late deletes only its own test's directories. When the abandoned callback finally ends, its `chdir` back to the saved directory can still move the working directory under whichever test is running by then: the wait cannot prevent that, and no test covers the late-resume path."
+      - "The tests that call `process.chdir` themselves outside `inDirectory` still restore the working directory in a finally block; a timeout in one of them is not covered (strategy non-goal)."
+      - "TC-TIMED-OUT-IN-DIRECTORY uses a 250 ms observation window to tell a cleanup that waits from one that does not; on a host slower than the window an unchanged `inDirectory` could pass the test, a new or changed `inDirectory` never fails it spuriously."
+      - "About twenty tests whose path expressions changed mechanically carry no marker of this work item: a marker may name only one test, and TC-NO-CWD-REPOSITORY-PATHS is an operational case proven by the grep and the outside-directory run."
+      - Local tests do not establish remote publication or production readiness.
