@@ -43,7 +43,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: defined
+  status: awaiting-review
   taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
@@ -206,6 +206,21 @@ task:
       - FIX-GUARD-REPO
       limitations:
       - Proves the guard's decision on hook input, not that a real agent session's push was prevented.
+    - id: WI-0198-10000000_TC-NESTED-EXPANSION-MATCHED
+      title: A nested, quoted or escaped brace inside an unquoted ${...} does not end the expansion early
+      type: unit
+      requirementLevel: recommended
+      purpose: 'Added during implementation: Positive case for WI-0198_REQ_001_AC_001: the expansion ends at the `}` that closes it as the shell matches it, so a nested `${...}` (also inside double quotes) and a quoted `}` stay in the word; Negative case in the same test: a `${` without a closing `}` is not an expansion and splits as before. The implementation found that a first matching rule left a `${...}` nested in double quotes unmatched, which hid the push again.'
+      procedure:
+        executionMode: executable
+        target: The guard module's exported `simpleCommands`, imported by tests/agent-definitions.test.ts
+        steps:
+        - Split `git -C ${A:-"${B}"}/x push origin master`, `git -C ${A:-${B}}/x push origin master`, `git -C ${A:-"}"}/x push origin master` and `git -C ${A push origin master`.
+      expectedOutcome: The first three are one simple command each, whose `-C` value holds the whole expansion as source text; the unterminated one splits as on master.
+      passCriteria: The first three results equal exactly `[["git","-C","${A:-\"${B}\"}/x","push","origin","master"]]`, `[["git","-C","${A:-${B}}/x","push","origin","master"]]` and `[["git","-C","${A:-\"}\"}/x","push","origin","master"]]`; the last equals exactly `[["git","-C","$"],["A","push","origin","master"]]`. The first three fail on master, where each is cut at the first `{`; the last passes on master and guards the unchanged splitting of an unterminated `${`.
+      evidenceTier: unit
+      fixtureRefs: []
+      limitations: []
     - id: WI-0198-10000000_TC-COMMAND-GROUP-SEPARATES
       title: Command-group braces still separate commands
       type: unit
@@ -269,6 +284,7 @@ task:
       testCaseRefs:
       - WI-0198-10000000_TC-EXPANSION-STAYS-IN-WORD
       - WI-0198-10000000_TC-PUSH-THROUGH-EXPANSION-BLOCKED
+      - WI-0198-10000000_TC-NESTED-EXPANSION-MATCHED
       rationale: The exact split proves the word and the simple command continue after the expansion; the decisions prove the rule that blocks pushing now sees the call, as the request's tests sentence asks, and the allowed status call proves the fix does not block every command with an expansion.
     - id: COV-002
       requirementRefs:
@@ -297,9 +313,10 @@ task:
     - WI-0198-10000000_TC-PUSH-THROUGH-EXPANSION-BLOCKED
     - WI-0198-10000000_TC-COMMAND-GROUP-SEPARATES
     - WI-0198-10000000_TC-SCOPE-AND-GATES
-    recommendedTestCaseRefs: []
+    recommendedTestCaseRefs:
+    - WI-0198-10000000_TC-NESTED-EXPANSION-MATCHED
     evidenceLimitations:
     - The strategy defines procedures and expected outcomes; it does not claim that any test has executed or passed.
     - The guard is a best-effort backstop, not a sandbox; the tests prove its decisions on hook input, not that every shell form of a push is recognised.
-    - The implementation step ends an expansion at the `}` that closes it as the shell matches it (a nested `${...}` or a quoted `}` inside it does not close it); no case proves that rule, because the request names no such form.
+    - The implementation ends an expansion at the `}` that closes it as the shell matches it (a nested `${...}` or a quoted `}` inside it does not close it); the recommended case WI-0198-10000000_TC-NESTED-EXPANSION-MATCHED, added during implementation, proves that rule for a few forms only.
     - Local checks do not establish remote publication, deployment, or production readiness.

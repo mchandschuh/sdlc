@@ -61,7 +61,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -120,4 +120,79 @@ task:
     - 'Add one test per executable test case of WI-0198-10000000 (TC-EXPANSION-STAYS-IN-WORD, TC-PUSH-THROUGH-EXPANSION-BLOCKED and TC-COMMAND-GROUP-SEPARATES) to the `sdlc agent guard` describe block of tests/agent-definitions.test.ts, using its runGuard and fixtureRepository helpers and the guard module''s exported `simpleCommands` and ROLES. Precede each with exactly one `// SDLC-TEST-CASE: <canonical id>` line naming its WI-0198-10000000_TC-* id, and put that id in the test title. Do not change the assertions of existing tests.'
     - Run TC-EXPANSION-STAYS-IN-WORD and TC-PUSH-THROUGH-EXPANSION-BLOCKED against the unchanged guard and record that they fail (fail-without-change evidence); then run all three after the change.
     - Run the gates after the final edit and record a verification.tests entry for TC-SCOPE-AND-GATES (the existing guard tests unchanged, the branch diff, yarn typecheck, yarn build, yarn test, and work-item validate for WI-0198).
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "`simpleCommands` of .claude/hooks/sdlc-agent-guard.mjs keeps an unquoted `${...}` parameter expansion, as its source text, in the word it is part of, up to the `}` that closes it as the shell matches it (a nested `${...}`, also inside double quotes, a quoted section and a backslash-escaped character do not close it), and continues the word and the simple command after it. A `${` without a closing `}` is not an expansion and splits as before. Every other unquoted `{` and `}` still ends a simple command. Four marked tests in the `sdlc agent guard` describe block."
+      changes:
+        - id: WI-0198-20000000_CHANGE-001
+          type: production-code
+          summary: ".claude/hooks/sdlc-agent-guard.mjs: new private helper expansionEnd(command, start), which returns the index of the `}` closing the expansion whose `${` begins at start (a nested `${...}` is matched by a recursive call, in double quotes too; single and double quoted sections and backslash escapes are skipped) or -1; simpleCommands gains one branch before the separator branch: an unquoted `$` followed by `{` whose expansionEnd is not -1 appends command.slice(index, end + 1) to the current word, marks the word started and continues after the `}`. The doc comment of simpleCommands names the rule. No rule, other function, or block logging changed."
+          objectiveRefs:
+            - WI-0198-20000000_OBJ-001
+            - WI-0198-20000000_OBJ-002
+          paths:
+            - .claude/hooks/sdlc-agent-guard.mjs
+        - id: WI-0198-20000000_CHANGE-002
+          type: test-code
+          summary: "tests/agent-definitions.test.ts, end of the `sdlc agent guard` describe block: four marked tests, one per executable test case (TC-EXPANSION-STAYS-IN-WORD, TC-NESTED-EXPANSION-MATCHED, TC-PUSH-THROUGH-EXPANSION-BLOCKED, TC-COMMAND-GROUP-SEPARATES), using the guard module's exported simpleCommands and ROLES, runGuard, fixtureRepository and a planning worktree added as the existing planner tests add one. Only additions: no existing test or assertion changed."
+          objectiveRefs:
+            - WI-0198-20000000_OBJ-001
+            - WI-0198-20000000_OBJ-002
+          paths:
+            - tests/agent-definitions.test.ts
+        - id: WI-0198-20000000_CHANGE-003
+          type: documentation
+          summary: "Task records: this implementation result (task implemented); test strategy WI-0198-10000000 moved from defined to awaiting-review, with one test case added during implementation (TC-NESTED-EXPANSION-MATCHED, recommended, covered by COV-001): a first matching rule left a `${...}` nested in double quotes unmatched, so `git -C ${A:-\"${B}\"}/x push origin master` was still cut and its push hidden; the advisor review found it before the commit was final. work-item.json was already `active` (work-item start) and is unchanged on the branch."
+          objectiveRefs:
+            - WI-0198-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0198/steps/WI-0198-20000000-implementation.yaml
+            - .docs/work-items/WI-0198/steps/WI-0198-10000000-test-strategy.yaml
+      testImplementations:
+        - testCaseRef: WI-0198-10000000#test-case/WI-0198-10000000_TC-EXPANSION-STAYS-IN-WORD
+          path: tests/agent-definitions.test.ts
+          selector: "WI-0198-10000000_TC-EXPANSION-STAYS-IN-WORD keeps an unquoted ${...} expansion in its word and the simple command continues after it"
+          traceMarker: "SDLC-TEST-CASE: WI-0198-10000000_TC-EXPANSION-STAYS-IN-WORD"
+        - testCaseRef: WI-0198-10000000#test-case/WI-0198-10000000_TC-NESTED-EXPANSION-MATCHED
+          path: tests/agent-definitions.test.ts
+          selector: "WI-0198-10000000_TC-NESTED-EXPANSION-MATCHED does not end an unquoted ${...} at a nested, quoted or escaped brace, and splits an unterminated ${ as before"
+          traceMarker: "SDLC-TEST-CASE: WI-0198-10000000_TC-NESTED-EXPANSION-MATCHED"
+        - testCaseRef: WI-0198-10000000#test-case/WI-0198-10000000_TC-PUSH-THROUGH-EXPANSION-BLOCKED
+          path: tests/agent-definitions.test.ts
+          selector: "WI-0198-10000000_TC-PUSH-THROUGH-EXPANSION-BLOCKED blocks a push whose -C value contains an unquoted ${...} for every role, and still allows a read-only call"
+          traceMarker: "SDLC-TEST-CASE: WI-0198-10000000_TC-PUSH-THROUGH-EXPANSION-BLOCKED"
+        - testCaseRef: WI-0198-10000000#test-case/WI-0198-10000000_TC-COMMAND-GROUP-SEPARATES
+          path: tests/agent-definitions.test.ts
+          selector: "WI-0198-10000000_TC-COMMAND-GROUP-SEPARATES still ends a simple command at the braces of a command group"
+          traceMarker: "SDLC-TEST-CASE: WI-0198-10000000_TC-COMMAND-GROUP-SEPARATES"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0198-20000000_OBJ-001
+        - WI-0198-20000000_OBJ-002
+        - WI-0198-20000000_OBJ-003
+      tests:
+        - id: WI-0198-20000000_EXEC-001
+          type: unit
+          testCaseRefs:
+            - WI-0198-10000000#test-case/WI-0198-10000000_TC-EXPANSION-STAYS-IN-WORD
+            - WI-0198-10000000#test-case/WI-0198-10000000_TC-NESTED-EXPANSION-MATCHED
+            - WI-0198-10000000#test-case/WI-0198-10000000_TC-PUSH-THROUGH-EXPANSION-BLOCKED
+            - WI-0198-10000000#test-case/WI-0198-10000000_TC-COMMAND-GROUP-SEPARATES
+          target: tests/agent-definitions.test.ts
+          command: "yarn vitest run tests/agent-definitions.test.ts -t WI-0198, with and without the production change, through STATE gate-run"
+          status: passed
+          result: "With the change all 4 pass. Fail-without-change: the tests were run against the unchanged guard (.claude/hooks/sdlc-agent-guard.mjs restored from master, then the fixed copy put back; .claude/.scratch/WI-0198/implementer-fail-without-change-2.txt): TC-EXPANSION-STAYS-IN-WORD fails at its first assertion (simpleCommands returns [['git','-C','$'], ...] instead of the one command), TC-NESTED-EXPANSION-MATCHED fails at its first assertion (the nested form is cut at the first `{`) and TC-PUSH-THROUGH-EXPANSION-BLOCKED fails at `read-only: git -C ${HOME}/x push origin master: expected 0 to be 2`; TC-COMMAND-GROUP-SEPARATES passes either way because it guards behavior the change must keep (group braces still separate commands). Differential probe against master's guard (.claude/.scratch/WI-0198/implementer-probe3.mjs): 810 decisions (every role, two working directories, nine blocked commands each wrapped in `${x:-$(...)}`, a backquote form, double-quoted and doubly nested forms, and a `${x}` word before a substitution) differ in none, so a command substitution inside an expansion is still analysed as before."
+        - id: WI-0198-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0198-10000000#test-case/WI-0198-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0198-guard-parameter-expansion worktree after the final edit of the guard and the tests
+          command: "git diff --name-only master...HEAD; git diff master -- tests/agent-definitions.test.ts; STATE gate-run --work-item WI-0198 --agent sdlc-implementer for yarn typecheck, yarn build, yarn test; node ./bin/cli.js work-item validate --work-item WI-0198 --json; STATE validate --work-item WI-0198; sdlc hook precommit testCase"
+          status: passed
+          result: "After the final edit of the guard and the tests (the task records were written afterwards; the validate commands and the hook ran after them), through STATE gate-run: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 45 test files, 1032 tests: 1031 passed, 1 skipped (tests/live-work-items-guard.test.ts, as on master), 0 failed (.claude/.scratch/WI-0198/implementer-gate-yarn-test.txt). Test diff against master is 54 added lines in tests/agent-definitions.test.ts and no removed or changed line, so no existing assertion changed. Changed paths: .claude/hooks/sdlc-agent-guard.mjs, tests/agent-definitions.test.ts and WI-0198 task records only. work-item validate, STATE validate and the testCase hook: exit 0, no findings (see the commit body)."
+    limitations:
+      - "The tests decide hook input in the test process; they do not prove that a real agent session's push was prevented. The guard is a best-effort backstop."
+      - "TC-NESTED-EXPANSION-MATCHED proves the matching rule for a few forms only (a nested expansion in and out of double quotes, a quoted `}`, an unterminated `${`); other forms inside an expansion, such as a command substitution holding a `}`, are not matched by the splitter and are not tested."
+      - "A `${` outside quotes whose closing `}` is missing keeps today's splitting: the `$` is a word character and the `{` separates commands."
