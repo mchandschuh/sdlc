@@ -1,0 +1,218 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0265",
+  "status": "planned",
+  "title": "Record a request's acceptance decision in its front matter",
+  "priority": "medium",
+  "authoredBy": "sdlc-implementer WI-0154",
+  "fromRepository": "sdlc",
+  "type": "feature",
+  "complexity": {
+    "planning": "high",
+    "implementation": "moderate",
+    "testing": "moderate"
+  },
+  "objective": "Implement entry 3 of .docs/work-item-request-acceptance/implementation-plan.md (WI-0154): the decision record of .docs/work-item-request-acceptance/stage.md, \"The decision record\". A request's front matter may hold one optional `acceptance` mapping with `decision` (`accepted` or `rejected`), `reason`, optional `clauses`, `guidelinesVersion` (a positive integer or null), `decidedBy` and `decidedAt`; the work-item-request/v1 schema, `parseRequestDocument` and the copy of the request rule in .claude/scripts/sdlc-dispatch-preview.mjs accept it, and a request without it stays `written`. `sdlc work-item list` shows a request-only work item as `accepted` or `rejected` and accepts both in `--status`; `sdlc work-item summary` shows the decision; `sdlc work-item new edit` keeps the mapping byte for byte. `sdlc work-item next` passes over a rejected request, and a rejected request never satisfies `dependsOn` in `work-item next` and in both dispatch classifiers, whose blocking reason marks it `(rejected)`. Recording a decision (entry 4) and the `accept` dispatch stage (entry 5) are not part of this work item.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0265-request-acceptance-record",
+      "created": false,
+      "rationale": "Isolates the request decision record, the readers that learn it, and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nWI-0154 designed a pre-plan acceptance stage whose outcome, accepted or rejected, is recorded in the request; the\ndesign is in `.docs/work-item-request-acceptance/` (entry document `README.md`). This request implements entry 3 of\n`.docs/work-item-request-acceptance/implementation-plan.md`: the decision record defined in\n`.docs/work-item-request-acceptance/stage.md`, section \"The decision record\", and how listing, selection and\ndependencies treat it (sections \"Accepted\" and \"Rejected\").\n\nThe documentation reaches master when WI-0154 merges; until then it is on branch `WI-0154-request-acceptance-plan`.\nDo not plan this work item before WI-0154 is complete. It builds on WI-0143 (the front-matter `status` key and\n`withdrawn`), which changes the same functions: plan it only after WI-0143 is complete, and depend on it. No other\nplan entry needs to be planned first.\n\n## Required behavior\n\n- An optional front-matter mapping `acceptance` with `decision` (`accepted` or `rejected`), `reason`, optional\n  `clauses`, `guidelinesVersion` (integer or null), `decidedBy` and `decidedAt`, in the work-item-request/v1 schema,\n  in `parseRequestDocument`, and in the copy of the request rule in `.claude/scripts/sdlc-dispatch-preview.mjs`. A\n  request without it stays `written`.\n- `sdlc work-item list` shows `accepted` and `rejected` for a request-only work item and accepts both in `--status`;\n  `sdlc work-item summary` shows the decision; `sdlc work-item new edit` keeps the mapping byte for byte.\n- `sdlc work-item next` passes over a rejected request, and a rejected request never satisfies `dependsOn`, in\n  `work-item next` and in both dispatch classifiers, whose blocking reason names the rejected request.\n\n## Scope limits\n\n- Recording a decision (`accept`, `reject`) is entry 4, and the `accept` dispatch stage is entry 5; neither is part\n  of this work item.\n- Keep this work item's output to a medium size: at most 6 requirements and 15 test cases, in one area (see \"What\n  medium size means here\" in `.docs/work-item-request-acceptance/implementation-plan.md`). If it cannot be kept\n  medium, create additional work items to avoid a large work item.\n",
+    "sha256": "89daabc024fe3017c70d81f627d2ce38772317451e06e61ebe73f70fdfaaa6ba"
+  },
+  "dependsOn": [
+    "WI-0143",
+    "WI-0154"
+  ],
+  "scope": [
+    {
+      "name": "decision-record-rule",
+      "description": "Add the optional front-matter mapping `acceptance` to the request document rule: to schemas/work-item-request/v1/work-item-request.schema.json in place (and, identically, to schemas/work-item-request/v2/work-item-request.schema.json when WI-0174 has added that schema to master before this item is implemented), to `parseRequestDocument` in src/core/work-item-request.ts, which reports the mapping, and to the copy of the rule in .claude/scripts/sdlc-dispatch-preview.mjs. The mapping holds exactly `decision` (`accepted` or `rejected`), `reason` (a string with a non-whitespace character), `guidelinesVersion` (an integer of at least 1, or null), `decidedBy` (a non-empty single-line string), `decidedAt` (an ISO 8601 UTC timestamp `YYYY-MM-DDTHH:MM:SS[.fraction]Z`), and optionally `clauses` (a non-empty sequence of distinct non-empty single-line strings); a request whose mapping breaks this breaks the rule. SKILL.md section 3.1 describes the key.",
+      "reason": "Request, Required behavior: \"An optional front-matter mapping `acceptance` with `decision` (`accepted` or `rejected`), `reason`, optional `clauses`, `guidelinesVersion` (integer or null), `decidedBy` and `decidedAt`, in the work-item-request/v1 schema, in `parseRequestDocument`, and in the copy of the request rule in `.claude/scripts/sdlc-dispatch-preview.mjs`. A request without it stays `written`.\" The value rules are those of stage.md, \"The decision record\", and guidelines.md (`version` is a positive integer)."
+    },
+    {
+      "name": "list-summary-edit",
+      "description": "src/core/discovery.ts reports a request-only work item whose request has an `acceptance` mapping with the decision (`accepted` or `rejected`) as its status, and `withdrawn` when the front matter also says `status: withdrawn`; `rejected` joins WORK_ITEM_LIST_STATUSES in src/core/work-item-list-filter.ts (`accepted` is already there). src/core/work-item-summary.ts shows the decision of a request-only work item in its plain output and as an optional `acceptance` property of its JSON report, which schemas/sdlc-cli-work-item-summary/v2/sdlc-cli-work-item-summary.schema.json gains in place. src/core/work-item-new-edit.ts keeps the bytes of the mapping when it edits the title, the body, or both.",
+      "reason": "Request, Required behavior: \"`sdlc work-item list` shows `accepted` and `rejected` for a request-only work item and accepts both in `--status`; `sdlc work-item summary` shows the decision; `sdlc work-item new edit` keeps the mapping byte for byte.\""
+    },
+    {
+      "name": "selection-and-dependencies",
+      "description": "src/core/work-item-next.ts passes over a rejected work item as it passes over `complete` and `withdrawn` ones, and reports a rejected dependency with status `rejected`. src/core/work-item-dispatch.ts and .claude/scripts/sdlc-dispatch-preview.mjs keep a request whose front-matter `dependsOn` (and, in the preview, its recorded planning wait) names a rejected request `blocked`, and the blocking reason gives that request's identifier followed by ` (rejected)`.",
+      "reason": "Request, Required behavior: \"`sdlc work-item next` passes over a rejected request, and a rejected request never satisfies `dependsOn`, in `work-item next` and in both dispatch classifiers, whose blocking reason names the rejected request.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-recording-commands",
+      "description": "Add no command that records, replaces or removes a decision (`work-item accept`, `work-item reject`, `work-item reconsider`, `--stale-decisions`), no `sdlc-request-acceptor` agent, and no agent-guard or agent-definition change.",
+      "reason": "Request scope limit: \"Recording a decision (`accept`, `reject`) is entry 4\"; the agent and reconsidering are entries 6 and 7 of the implementation plan.",
+      "forbiddenFileWrites": [
+        "src/cli/commands/work-item/accept.command.ts",
+        "src/cli/commands/work-item/reject.command.ts",
+        "src/cli/commands/work-item/reconsider.command.ts",
+        ".claude/hooks/",
+        ".claude/agents/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-accept-stage",
+      "description": "Add no `accept` dispatch stage and no `acceptance` orchestrator setting, and do not change how dispatch classifies a decided request itself (a rejected request keeps the stage it has today until entry 5), the sdlc-planner precondition, or the pre-commit hook.",
+      "reason": "Request scope limit: \"the `accept` dispatch stage is entry 5; neither is part of this work item.\" Entry 5 (WI-0267) gives a rejected request stage `other`, changes the planner precondition and adds the pre-commit refusal.",
+      "forbiddenFileWrites": [
+        "scripts/git_hooks.mjs",
+        "scripts/launch.mjs",
+        ".claude/sdlc-orchestrator.json",
+        ".claude/scripts/sdlc-orchestrator-lib.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-foreign-decisions",
+      "description": "Do not read the decision of another repository's request: a dependency on another repository's request-only work item keeps blocking as it does today, without `(rejected)`.",
+      "reason": "Request dependencies (`dependsOn` of the front matter) are bare identifiers of the current repository, and work-item.json may not name a request-only work item; the request names no other repository.",
+      "forbiddenFileWrites": [
+        "src/core/foreign-work-items.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-list-help-or-response-schema-change",
+      "description": "Do not change the `work-item list` help, the golden help files, or the work-item list and work-item next response schemas.",
+      "reason": "The request asks for the listed statuses and the `--status` values, not for help or schema text; WI-0225 (planned) rewrites those descriptions for `withdrawn`.",
+      "forbiddenFileWrites": [
+        "src/cli/commands/work-item/list.command.ts",
+        "tests/fixtures/cli-help/",
+        "schemas/sdlc-cli-work-item-list/",
+        "schemas/sdlc-cli-work-item-next/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-work-item-data-in-tests",
+      "description": "Tests do not read or copy the repository's own .docs/work-items data, the user's HOME or configuration, or the network; they use temporary repositories.",
+      "reason": "Repository test policy (WI-0056).",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0265_REQ_001",
+        "name": "decision-record-rule",
+        "description": "The request document rule must accept an optional front-matter mapping `acceptance` with `decision` (`accepted` or `rejected`), `reason`, optional `clauses`, `guidelinesVersion` (a positive integer or null), `decidedBy` and `decidedAt`, in the work-item-request/v1 schema, in `parseRequestDocument`, and in the copy of the rule in .claude/scripts/sdlc-dispatch-preview.mjs, and a request without the mapping must stay `written`.",
+        "reason": "Request, Required behavior, first bullet: \"An optional front-matter mapping `acceptance` with `decision` (`accepted` or `rejected`), `reason`, optional `clauses`, `guidelinesVersion` (integer or null), `decidedBy` and `decidedAt`, in the work-item-request/v1 schema, in `parseRequestDocument`, and in the copy of the request rule in `.claude/scripts/sdlc-dispatch-preview.mjs`. A request without it stays `written`.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0265_REQ_001_AC_001",
+            "description": "schemas/work-item-request/v1/work-item-request.schema.json (and work-item-request/v2 with the same `acceptance` definition, when that schema exists on the context branch) validates a front matter with an `acceptance` mapping holding all six keys and one holding the five required keys with `guidelinesVersion: null`, and a front matter without the mapping; it rejects a mapping whose `decision` is another value, that lacks `reason`, `guidelinesVersion`, `decidedBy` or `decidedAt`, that holds another key, whose `guidelinesVersion` is not an integer of at least 1 or null, whose `decidedAt` is not a UTC timestamp, or whose `clauses` is not a non-empty sequence of distinct strings, and an `acceptance` that is not a mapping."
+          },
+          {
+            "id": "WI-0265_REQ_001_AC_002",
+            "description": "`parseRequestDocument` accepts a front-matter request with a valid `acceptance` mapping and reports it; a request whose mapping breaks the rule of AC_001 breaks the request document rule: `work-item summary` of it exits 1 with `Invalid work-item request document: <path>`, and `work-item list` reports the same finding and exits 1."
+          },
+          {
+            "id": "WI-0265_REQ_001_AC_003",
+            "description": "The copy of the request rule in .claude/scripts/sdlc-dispatch-preview.mjs accepts a request with a valid `acceptance` mapping, so the work items its front-matter `dependsOn` declares are read; a request whose mapping breaks the rule declares nothing there, as in `parseRequestDocument`."
+          },
+          {
+            "id": "WI-0265_REQ_001_AC_004",
+            "description": "A request without the mapping is listed `written` and is otherwise read, listed, summarized, edited, selected and classified as before; SKILL.md section 3.1 describes the `acceptance` mapping and its keys, and SKILL.md states the `accepted` and `rejected` statuses of `work-item list`, the decision in `work-item summary`, that `work-item next` passes over a rejected request, and that a rejected request never satisfies `dependsOn`, with the `(rejected)` reason of dispatch; on the context branch `git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0265/, no existing test is removed, and `yarn typecheck`, `yarn build`, `yarn test`, schema-validate of the changed schemas and `node ./bin/cli.js work-item validate --work-item WI-0265 --json` exit 0 after the final edit."
+          }
+        ]
+      },
+      {
+        "id": "WI-0265_REQ_002",
+        "name": "list-shows-decisions",
+        "description": "`sdlc work-item list` must show `accepted` and `rejected` for a request-only work item whose request records that decision, and must accept both values in `--status`.",
+        "reason": "Request, Required behavior, second bullet: \"`sdlc work-item list` shows `accepted` and `rejected` for a request-only work item and accepts both in `--status`\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0265_REQ_002_AC_001",
+            "description": "`work-item list --json` and the plain list give an accepted request the status `accepted`, a rejected request `rejected`, a request without the mapping `written`, and a request with `status: withdrawn` and a decision `withdrawn`; `--status rejected` lists exactly the rejected requests, and `--status accepted` lists the accepted requests together with the work-item.json records whose status is `accepted`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0265_REQ_003",
+        "name": "summary-shows-decision",
+        "description": "`sdlc work-item summary` must show the decision of a request-only work item whose request records one.",
+        "reason": "Request, Required behavior, second bullet: \"`sdlc work-item summary` shows the decision\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0265_REQ_003_AC_001",
+            "description": "For a request with an `acceptance` mapping, the plain output keeps `Status: written` and follows it with one line per key in this order, each wrapped as the other lines are: `Decision: <decision>`, `Reason: <reason>`, `Clauses: <clauses joined by \", \">` only when `clauses` is present, `Guidelines version: <n>` (`none` when null), `Decided by: <decidedBy>`, `Decided at: <decidedAt>`; the `--json` report has an `acceptance` property equal to the mapping, and validates against cli-work-item-summary/v2, which accepts the property as optional and closed (a report whose `acceptance` lacks `decision` or holds another key does not validate). A request without the mapping has no such lines and no `acceptance` property."
+          }
+        ]
+      },
+      {
+        "id": "WI-0265_REQ_004",
+        "name": "edit-keeps-decision",
+        "description": "`sdlc work-item new edit` must keep the `acceptance` mapping of the request it edits byte for byte.",
+        "reason": "Request, Required behavior, second bullet: \"`sdlc work-item new edit` keeps the mapping byte for byte.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0265_REQ_004_AC_001",
+            "description": "On a front-matter request whose `acceptance` mapping has a double-quoted `reason` continued on an indented second line and a block sequence of `clauses`, `--title` changes only the title line, `--request` keeps every byte through the closing `---` line, and `--title` with `--request` keeps every line of the mapping; each edit exits 0 with one commit, and `work-item list` still shows the decision after each."
+          }
+        ]
+      },
+      {
+        "id": "WI-0265_REQ_005",
+        "name": "next-passes-over-rejected",
+        "description": "`sdlc work-item next` must pass over a rejected request, and a rejected request must never satisfy `dependsOn` in `work-item next`.",
+        "reason": "Request, Required behavior, third bullet: \"`sdlc work-item next` passes over a rejected request, and a rejected request never satisfies `dependsOn`, in `work-item next` ...\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0265_REQ_005_AC_001",
+            "description": "With an urgent rejected request, a high-priority accepted request whose front-matter `dependsOn` names it, and a medium-priority accepted request without dependencies, `work-item next --json` selects the medium accepted request (status `accepted`), does not list the rejected request, and lists the high-priority request in `skipped` with a `blockedBy` entry naming the rejected request with status `rejected`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0265_REQ_006",
+        "name": "dispatch-names-rejected-dependency",
+        "description": "In `sdlc work-item dispatch` (src/core/work-item-dispatch.ts) and in .claude/scripts/sdlc-dispatch-preview.mjs, a rejected request must never satisfy the `dependsOn` of a request, and the blocking reason must name the rejected request as rejected.",
+        "reason": "Request, Required behavior, third bullet: \"a rejected request never satisfies `dependsOn`, in `work-item next` and in both dispatch classifiers, whose blocking reason names the rejected request.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0265_REQ_006_AC_001",
+            "description": "A request whose front-matter `dependsOn` is `[R, W]`, where R is a rejected request and W a request without a decision, is `blocked` with `dependsOn` `[R, W]` in both classifiers; the reason is `request waits on dependencies without a work-item.json: R (rejected), W` in `work-item dispatch` and `waits for planning of R (rejected), W` in the preview, so only the rejected request carries ` (rejected)`."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0265/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds an optional front-matter key to the request document rule and its schema, the list status `rejected`, an optional `acceptance` property to the cli-work-item-summary/v2 response, and a `(rejected)` mark in dispatch reasons; requests and outputs without a decision are unchanged.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
