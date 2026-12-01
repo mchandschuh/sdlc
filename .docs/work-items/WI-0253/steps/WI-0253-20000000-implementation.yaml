@@ -1,0 +1,136 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0253
+taskUid: WI-0253-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Allow git reset of an existing path on the primary branch in the agent guard
+objective: Make the reset form of the agent guard's primary-branch replacement rule read a single operand without -- that does not resolve to a commit but names an existing path in the call's working tree as a path, and not block the call, while every other unresolved operand and the other forms of the rule stay blocked; and add the WI-0253 guard tests in the work item's own test file.
+references:
+  required:
+    - .docs/work-items/WI-0253/work-item.json
+    - .docs/work-items/WI-0253/steps/WI-0253-10000000-test-strategy.yaml
+    - .claude/hooks/sdlc-agent-guard.mjs
+  informational:
+    - .docs/work-items/WI-0133/work-item.json
+    - .docs/work-items/WI-0203/work-item.json
+    - .docs/work-items/WI-0126/work-item.json
+dependsOn:
+  - WI-0253-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0253/steps/WI-0253-20000000-implementation.yaml
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - tests/agent-definitions/WI-0253.test.ts
+  commitSubject: "WI-0253: fix(agents): allow git reset of an existing path on the primary branch"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0253
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: In the reset form of WI-0133's primary-branch replacement rule, read a single operand without -- that is no shell expansion, does not end in @ or ^, does not resolve to a commit, and names an existing path relative to the call's resolved directory as a path that leaves the branch where it is; add three marked tests in tests/agent-definitions/WI-0253.test.ts.
+    changeTypes:
+      - production-code
+      - test-code
+    changeIntent: bugfix
+    inputs:
+      - id: WI-0253-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0253#work-item.json#requirement/WI-0253_REQ_001
+        purpose: A single reset operand without -- that Git reads as an existing path must not be blocked by the replacement rule.
+        required: true
+      - id: WI-0253-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0253#work-item.json#requirement/WI-0253_REQ_002
+        purpose: Every other unresolved operand, shell expansions, cut-short words and an operand followed by -- must stay blocked.
+        required: true
+      - id: WI-0253-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0253#work-item.json#requirement/WI-0253_REQ_003
+        purpose: The other forms of WI-0133's rule must not change.
+        required: true
+      - id: WI-0253-20000000_INPUT-REQ-004
+        kind: requirement
+        ref: WI-0253#work-item.json#requirement/WI-0253_REQ_004
+        purpose: Only the reset form of the rule and its tests may change, and the gates pass.
+        required: true
+    objectives:
+      - id: WI-0253-20000000_OBJ-001
+        statement: git reset of an existing file or directory relative to the call's directory, from the main checkout and from the linked worktree, is allowed on master.
+        inputRefs:
+          - WI-0253-20000000_INPUT-REQ-001
+        testCaseRefs:
+          - WI-0253-10000000#test-case/WI-0253-10000000_TC-PATH-OPERANDS-ALLOWED
+      - id: WI-0253-20000000_OBJ-002
+        statement: A missing path, a shell expansion, cut-short words, a path that exists only relative to another directory, and an operand followed by -- stay blocked with the replacement reason.
+        inputRefs:
+          - WI-0253-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0253-10000000#test-case/WI-0253-10000000_TC-UNRESOLVED-OPERANDS-BLOCKED
+      - id: WI-0253-20000000_OBJ-003
+        statement: update-ref and branch -f of master to a path-named target stay blocked.
+        inputRefs:
+          - WI-0253-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0253-10000000#test-case/WI-0253-10000000_TC-OTHER-FORMS-UNCHANGED
+      - id: WI-0253-20000000_OBJ-004
+        statement: Every existing guard test passes unchanged, only owned paths and the reset handling of the rule change, and the gates pass.
+        inputRefs:
+          - WI-0253-20000000_INPUT-REQ-004
+        testCaseRefs:
+          - WI-0253-10000000#test-case/WI-0253-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+      - .claude/hooks/sdlc-agent-guard.mjs
+      - tests/agent-definitions/WI-0253.test.ts
+    nonGoals:
+      - Do not change the other forms of the rule (commit --amend, update-ref, branch -f, branch -D) or how keepsTip judges their targets, the repository resolution of WI-0126, toolCalls, simpleCommands, commonDirectory, or the rule's block reason.
+      - Do not change tests/agent-definitions.test.ts, tests/support/agent-definitions.ts, the agent definitions, SKILL.md, the orchestrator scripts, the CLI, schemas, Git hooks, or the permission settings.
+      - Do not read this repository's .docs data or orchestrator state, the user's HOME or configuration, or the network in tests.
+    steps:
+      - "Precondition: WI-0133 (the primary-branch replacement rule in .claude/hooks/sdlc-agent-guard.mjs) and WI-0203 (tests/support/agent-definitions.ts and the tests/agent-definitions/ layout) are complete on master; the context branch starts from a master that has both. Ordering: many open work items also own the guard (WI-0102, WI-0157, WI-0171, WI-0196, WI-0198, WI-0199, WI-0217, WI-0231, WI-0240, WI-0245, WI-0262); if any lands first, rebase the context branch onto master (never merge master into it) and keep both changes. Touch only the reset handling of the rule."
+      - "Add the three executable tests first in the new file tests/agent-definitions/WI-0253.test.ts, importing runGuard, git, fixtureRepository, trackTemporaryDirectory and cleanupTemporaryDirectories from ../support/agent-definitions.js and calling cleanupTemporaryDirectories in afterEach, as tests/agent-definitions/WI-0203.test.ts does; a fixture helper only this file uses (a second commit on master, the integrator lock, the named files) stays in this file. Run them against the unchanged guard and record which rows fail (on WI-0133's guard, every row of TC-PATH-OPERANDS-ALLOWED is blocked)."
+      - "In .claude/hooks/sdlc-agent-guard.mjs, in the reset form of the replacement rule only (the `git reset` case of branchMove or the reset path of replacedPrimaryBranch), do not block a call whose single operand was given with no `--` among the arguments, is not a word with a shell expansion, does not end in `@` or `^`, does not resolve to a commit, and names an existing path relative to the directory the rule runs Git in for the call (its directory after `cd` and `-C`). Leave keepsTip as update-ref and branch -f use it. Update the comments of branchMove and the rule to say so."
+      - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it, for WI-0253-10000000_TC-PATH-OPERANDS-ALLOWED, WI-0253-10000000_TC-UNRESOLVED-OPERANDS-BLOCKED and WI-0253-10000000_TC-OTHER-FORMS-UNCHANGED, with the id in the test title. Change no existing test."
+      - Record fail-before evidence for the failing rows and that all three tests pass after the change.
+      - Run the gates after the final edit and record a verification.tests entry for WI-0253-10000000_TC-SCOPE-AND-GATES, with the guard diff showing that only the reset handling of the rule and its comments changed.
+  result: null

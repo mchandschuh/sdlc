@@ -1,0 +1,111 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0253
+taskUid: WI-0253-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0253-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the guard's handling of git reset of an existing path on the primary branch
+objective: Independently review the WI-0253 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0253/work-item.json
+    - .docs/work-items/WI-0253/steps/WI-0253-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0253/steps/WI-0253-20000000-implementation.yaml
+    - .claude/hooks/sdlc-agent-guard.mjs
+  informational:
+    - .docs/work-items/WI-0133/work-item.json
+dependsOn:
+  - WI-0253-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0253/steps/WI-0253-30000000-review.yaml
+  commitSubject: "WI-0253: review(agents): inspect git reset of a path on master in the guard"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0253
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the reset handling of the primary-branch replacement rule, the WI-0253 guard tests, the non-goals, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0253-20000000
+      result:
+        ref: WI-0253-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: A single git reset operand without -- that does not resolve to a commit but names an existing file or directory relative to the call's directory is allowed on master, from the main checkout and from the linked worktree, and the fail-before evidence shows those rows blocked before the change.
+        purpose: Verify WI-0253_REQ_001.
+        required: true
+        evidenceRefs:
+          - WI-0253-20000000#result/implementation
+      - id: CRIT-002
+        statement: A missing path, a shell expansion and cut-short words stay blocked also when a file named as the word the guard sees exists; a path that exists only relative to another directory and an operand followed by -- stay blocked; each with the replacement reason.
+        purpose: Verify WI-0253_REQ_002.
+        required: true
+        evidenceRefs:
+          - WI-0253-20000000#result/implementation
+      - id: CRIT-003
+        statement: update-ref and branch -f of master to a path-named target stay blocked, and keepsTip judges their targets as before.
+        purpose: Verify WI-0253_REQ_003.
+        required: true
+        evidenceRefs:
+          - WI-0253-20000000#result/implementation
+      - id: CRIT-004
+        statement: The guard diff changes only the reset handling of the rule and its comments, not the reason, toolCalls, simpleCommands or commonDirectory; tests/agent-definitions.test.ts and tests/support/agent-definitions.ts are unchanged; the diff changes only the implementation task's ownedPaths and .docs/work-items/WI-0253/, and no forbidden path; each executable WI-0253 test case has exactly one marker; the gates pass.
+        purpose: Verify WI-0253_REQ_004, the non-goals and traceability.
+        required: true
+        evidenceRefs:
+          - WI-0253-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0253-20000000#result/implementation
+        purpose: Inspect the guard and test changes.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0253/steps/WI-0253-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
