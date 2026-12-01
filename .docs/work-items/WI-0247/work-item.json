@@ -1,0 +1,142 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0247",
+  "status": "planned",
+  "title": "Let the steward run the suite through STATE gate-run, which needs a work item today",
+  "type": "feature",
+  "priority": "low",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "routine",
+    "testing": "moderate"
+  },
+  "objective": "Let the sdlc-steward run the sdlc test suite through `STATE gate-run`, so that its suite runs after a definition edit count against `gateConcurrency` like every other gate run. Today `gate-run` takes its work item with `workItem(options)` in .claude/scripts/sdlc-orchestrator-state.mjs, which refuses every value that is not a work-item identifier, including `steward`, the name `claim` and `release` accept for the steward. `gate-run` accepts `--work-item steward` (for example with `--agent sdlc-steward`), runs that run through the same turns as every other run and logs its `gate-start` and `gate-end` events with `workItemId` `steward`; the steward definition (.claude/agents/sdlc-steward.md) says to run the suite after a definition edit through `STATE gate-run` in the sdlc repository's main checkout. The limit, the order of waiting runs, the gate runs of other agents, what the steward may write or commit, and `STATE primary-gates` (WI-0228) are unchanged.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0247-steward-gate-run",
+      "created": false,
+      "rationale": "Isolates the gate-run check, the steward-definition change and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nObserved in the sdlc repository (/home/michael/src/github/sdlc) by the process review of 2026-11-30, which\ncovered WI-0101 to WI-0233 (`.docs/process-reviews/2026-11-30.md`, \"Agent edits\").\n\nThe steward's definition says that after it edits an agent definition \"the sdlc test suite must pass\".\nEvery other agent runs the suite through `STATE gate-run`, which keeps at most `gateConcurrency` gate runs\ngoing at once (WI-0108). The steward cannot: `gate-run` takes its work item with `workItem(options)` in\n`.claude/scripts/sdlc-orchestrator-state.mjs`, which refuses anything that is not a work-item identifier,\nincluding the name `steward` that `claim` accepts. The steward has no work item.\n\nWhat happened on 2026-11-30 (times in UTC):\n\n- 19:01:35: the review committed an edit of `.claude/agents/sdlc-integrator.md` (42af44c9).\n- 19:03:23: it ran `yarn test` in the main checkout directly, outside `gate-run`. The load average was 80.\n- That run overlapped the `yarn test` gate of WI-0166's integration, which had started at about 19:02:51.\n  The integrator's gate ended at 19:06:46 with exit 1 after 232,799 ms (event log, `gate-end`). The review's\n  run ended at 19:06:47 with 1 failed test of 927 after 203 seconds.\n- The integrator reran one test file, which passed (19:08:22). The review's second run passed (926 passed,\n  1 skipped) in 66 seconds at a load average of 50.\n- With `gateConcurrency` 2, the review's run was a full-suite run that the limit did not count. Whether it\n  caused either failure is not shown.\n\nAn earlier case: the suite run of the fourteenth review of 2026-11-29 (21:50:57 to 21:52:28) fell inside the\nintegration of WI-0106 (`.docs/process-reviews/2026-11-29.md`, watch item W56). Two occurrences.\n\n## Required behavior\n\n- `STATE gate-run` accepts a run by the steward that names no work item, for example\n  `--work-item steward --agent sdlc-steward`, counts it against `gateConcurrency` like every other run, and\n  logs its `gate-start` and `gate-end` events.\n- The steward's definition says to run the suite after a definition edit through `STATE gate-run` in the\n  main checkout, as the other definitions say for their gates.\n\n## Scope limits\n\n- No change to the limit, to the order in which waiting runs get a turn, or to the gate runs of other agents.\n- No change to what the steward may write or commit.\n- `STATE primary-gates` is not part of this request (WI-0228).\n",
+    "sha256": "0821a29a41e9c4f0f7de2bb098b5ffa91e216b055ac82e38cb486bbd4e98333a"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "gate-run-accepts-steward",
+      "description": "`gate-run` in .claude/scripts/sdlc-orchestrator-state.mjs accepts `--work-item steward` as `claim` and `release` do (`workItem(options, true)`), and its usage comment names `<ID|steward>`. The run takes a turn, waits, runs its command and logs its events exactly as a run that names a work item does.",
+      "reason": "Request, Required behavior: \"`STATE gate-run` accepts a run by the steward that names no work item, for example `--work-item steward --agent sdlc-steward`, counts it against `gateConcurrency` like every other run, and logs its `gate-start` and `gate-end` events.\""
+    },
+    {
+      "name": "steward-definition",
+      "description": "The bullet of the `Improve agent definitions` section of .claude/agents/sdlc-steward.md that says the suite must pass after an edit says to run it through `STATE gate-run --work-item steward --agent sdlc-steward` in the sdlc repository's main checkout.",
+      "reason": "Request, Required behavior: \"The steward's definition says to run the suite after a definition edit through `STATE gate-run` in the main checkout, as the other definitions say for their gates.\""
+    },
+    {
+      "name": "tests",
+      "description": "Extend tests/orchestrator-gate-run.test.ts (fixture, gate, gateRun, release and runEvents helpers of WI-0108) with the steward run, and the definition pins of tests/agent-definitions.test.ts (agentBody, definitionSection, sectionBullets) with the steward bullet.",
+      "reason": "Proves the behavior on temporary repositories and the definition text, following WI-0108, which added gate-run and these tests."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "limit-and-order",
+      "description": "Do not change `gateConcurrency`, its default or its validation, the order in which waiting runs get a turn (takeGateTurn and otherTurns), or how the runs of other agents are taken, waited for, run and logged; the configuration files are the user's.",
+      "reason": "Request, Scope limits: \"No change to the limit, to the order in which waiting runs get a turn, or to the gate runs of other agents.\"",
+      "forbiddenFileWrites": [
+        ".claude/scripts/sdlc-orchestrator-lib.mjs",
+        ".claude/sdlc-orchestrator.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "steward-permissions",
+      "description": "Do not change what the steward may write or commit: its guard rules, its write boundary, its lock, and the commit rules of its definition stay as they are.",
+      "reason": "Request, Scope limits: \"No change to what the steward may write or commit.\"",
+      "forbiddenFileWrites": [
+        ".claude/hooks/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "primary-gates",
+      "description": "Do not change `STATE primary-gates`; running it within the gate-run limit is WI-0228.",
+      "reason": "Request, Scope limits: \"`STATE primary-gates` is not part of this request (WI-0228).\" It lives in the same state script, so no path can be forbidden.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "test-isolation-and-publication",
+      "description": "Tests use temporary repositories; they never read or write this repository's .docs data, the user's HOME or configuration, or the network. Do not push, tag, or publish.",
+      "reason": "Repository test policy and delivery boundary.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0247_REQ_001",
+        "name": "gate-run-accepts-steward",
+        "description": "`STATE gate-run` must accept a run by the steward that names no work item, `--work-item steward`, count it against `gateConcurrency` like every other run, and log its `gate-start` and `gate-end` events; a `--work-item` value that is neither a work-item identifier nor `steward` must stay refused.",
+        "reason": "Request, Required behavior: \"`STATE gate-run` accepts a run by the steward that names no work item, for example `--work-item steward --agent sdlc-steward`, counts it against `gateConcurrency` like every other run, and logs its `gate-start` and `gate-end` events.\" The refusal of other values keeps the existing check that the request describes (\"refuses anything that is not a work-item identifier, including the name `steward` that `claim` accepts\"), and is the invalid input the requested behavior implies.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0247_REQ_001_AC_001",
+            "description": "In a temporary repository with `gateConcurrency` 1: while a run with `--work-item WI-0001` runs its command, a run with `--work-item steward --agent sdlc-steward` started from another worktree logs its `gate-start` event but does not start its command until the first command has ended; while the steward run's command runs, a further run with `--work-item WI-0001` does not start its command until the steward run's command has ended. The steward run passes its command's output and exit code through unchanged and logs exactly one `gate-start` and one `gate-end` event, both with `workItemId` `steward`, `agent` `sdlc-steward`, its command and the same `runId`, the `gate-end` event with its `exitCode`."
+          },
+          {
+            "id": "WI-0247_REQ_001_AC_002",
+            "description": "`gate-run` with a `--work-item` value that is neither a work-item identifier nor `steward` (for example `stewards`) exits 1 with one stderr line naming the value as not a work-item identifier, starts no command and logs no gate event."
+          }
+        ]
+      },
+      {
+        "id": "WI-0247_REQ_002",
+        "name": "steward-runs-suite-through-gate-run",
+        "description": "The steward definition must say to run the sdlc test suite after a definition edit through `STATE gate-run` in the main checkout, as the other definitions say for their gates.",
+        "reason": "Request, Required behavior: \"The steward's definition says to run the suite after a definition edit through `STATE gate-run` in the main checkout, as the other definitions say for their gates.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0247_REQ_002_AC_001",
+            "description": "The bullet of the `Improve agent definitions` section of .claude/agents/sdlc-steward.md that starts with \"After editing\" says to run the sdlc test suite through `STATE gate-run --work-item steward --agent sdlc-steward` in the main checkout of the sdlc repository, and that it must pass."
+          }
+        ]
+      },
+      {
+        "id": "WI-0247_REQ_003",
+        "name": "everything-else-unchanged",
+        "description": "Apart from accepting `steward`, the limit, the order in which waiting runs get a turn, the gate runs of other agents, what the steward may write or commit, and `STATE primary-gates` must stay as they are, and the gates must pass.",
+        "reason": "Request, Scope limits: \"No change to the limit, to the order in which waiting runs get a turn, or to the gate runs of other agents.\", \"No change to what the steward may write or commit.\" and \"`STATE primary-gates` is not part of this request (WI-0228).\" This is the one criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0247_REQ_003_AC_001",
+            "description": "The diff against master changes only .claude/scripts/sdlc-orchestrator-state.mjs, .claude/agents/sdlc-steward.md and the test files the implementation task owns; in the state script only the `--work-item` check of `gate-run` and its usage comment change; no path under a non-goal's forbiddenFileWrites changes; the existing tests of tests/orchestrator-gate-run.test.ts keep their assertions; every command `STATE gates` prints exits 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0247/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "A state-script command accepts a value it refused before, and an agent definition changes how the steward runs the suite; nothing that worked before changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
