@@ -1,0 +1,108 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0247
+taskUid: WI-0247-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0247-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review steward runs through STATE gate-run
+objective: Independently review the WI-0247 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0247/work-item.json
+    - .docs/work-items/WI-0247/steps/WI-0247-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0247/steps/WI-0247-20000000-implementation.yaml
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - .claude/agents/sdlc-steward.md
+    - tests/orchestrator-gate-run.test.ts
+    - tests/agent-definitions.test.ts
+  informational:
+    - .docs/work-items/WI-0108/work-item.json
+dependsOn:
+  - WI-0247-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0247/steps/WI-0247-30000000-review.yaml
+  commitSubject: "WI-0247: review(orchestrator): inspect steward runs through gate-run"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0247
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the gate-run work-item check, the steward-definition bullet, the three marked tests, the unchanged WI-0108 cases, scope, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0247-20000000
+      result:
+        ref: WI-0247-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: "`gate-run --work-item steward` takes a turn, waits and holds it like every other run, passes its command's output and exit code through, and logs one gate-start and one gate-end event with `workItemId` `steward`; any other value that is not a work-item identifier is still refused before a command starts or an event is logged."
+        purpose: Verify WI-0247_REQ_001.
+        required: true
+        evidenceRefs:
+          - WI-0247-20000000#result/implementation
+      - id: CRIT-002
+        statement: The "After editing" bullet of the steward's `Improve agent definitions` section says to run the sdlc test suite through `STATE gate-run --work-item steward --agent sdlc-steward` in the sdlc repository's main checkout, and that it must pass; nothing else in the definition changes.
+        purpose: Verify WI-0247_REQ_002.
+        required: true
+        evidenceRefs:
+          - WI-0247-20000000#result/implementation
+      - id: CRIT-003
+        statement: The diff changes only the implementation task's ownedPaths and .docs/work-items/WI-0247/, and no forbidden path; in the state script only the gate-run work-item check and its usage comment change; the limit, the turn order and primary-gates are unchanged; the WI-0108 cases keep their markers and assertions; each executable WI-0247 case has exactly one marker; the gates pass.
+        purpose: Verify WI-0247_REQ_003, the non-goals, and traceability.
+        required: true
+        evidenceRefs:
+          - WI-0247-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0247-20000000#result/implementation
+        purpose: Inspect the script, definition and test changes.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0247/steps/WI-0247-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
