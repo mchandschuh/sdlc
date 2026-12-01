@@ -561,7 +561,7 @@ describe('work-item list and summary front-matter requests', { timeout: 60_000 }
     const plain = await summary(withdrawn, 'WI-0001');
     expect(plain.code).toBe(0);
     expect(plain.stderr).toBe('');
-    expect(plain.stdout).toEqual(['WI-0001: Withdrawn request', '', 'Withdrawn body line.']);
+    expect(plain.stdout).toEqual(['WI-0001: Withdrawn request', 'Status: written', '', 'Tasks: none', '', 'Withdrawn body line.']);
     const json = await summary(withdrawn, 'WI-0001', true);
     expect(json.code).toBe(0);
     expect(json.stderr).toBe('');
