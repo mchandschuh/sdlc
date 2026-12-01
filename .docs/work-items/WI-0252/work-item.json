@@ -1,0 +1,142 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0252",
+  "status": "planned",
+  "title": "Hold a work item an open blocking question names ahead of needs-user in the dispatch classification",
+  "type": "feature",
+  "priority": "low",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "routine",
+    "testing": "moderate"
+  },
+  "objective": "Extend the hold WI-0173 adds to `classifyRepository` of .claude/scripts/sdlc-dispatch-preview.mjs (`holdForOpenQuestions`) so that it takes precedence over `needs-user`, as rule 1 of \"Dispatching\" in .docs/human-questions-design.md defines: a work item that an `open` question names in a non-empty `blocks` is listed `blocked` with the reason `waiting for the answer to HQ-####: <title>` also when it would otherwise be `needs-user`. A held item that is `in-progress` (a running agent's claim) is listed `blocked` with the same reason, and its claim stays as it is; a held item that is already `blocked` stays `blocked` and its reason names the question after the reason it already has. Every other rule of WI-0173 stays as it is.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0252-question-hold-before-needs-user",
+      "created": false,
+      "rationale": "Isolates the change of the question hold in the dispatch script and its tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nIn the sdlc repository, WI-0173 (review round 1, branch WI-0173-inbox-blocker-dispatch at 763f323c) made\n`classifyRepository` of `.claude/scripts/sdlc-dispatch-preview.mjs` hold the work items an open blocking question\nof the human-questions inbox names in `blocks` (`holdForOpenQuestions`). It holds an item only when the item is\nin a start-order stage (`if (!START_ORDER.includes(item.stage)) continue;`), as WI-0173's scope and\nWI-0173_REQ_001_AC_001 say (\"whatever start-order stage it would otherwise have\"); its test strategy excluded the\nprecedence over `needs-user` as a non-goal.\n\n`.docs/human-questions-design.md` (WI-0123) asks for more. Rule 1 of \"Dispatching\" says: \"This takes precedence\nover `needs-user`: a flagged or round-limited work item whose question has been asked is `blocked` on that\nquestion, not `needs-user`.\" Proposed item 4 says the classification lists the items of an open question\n\"as `blocked` with the question in the reason, ahead of `needs-user`\", and names WI-0173 as that item. The\nWI-0173 implementation result records the gap in its first limitation: a work item named in `blocks` that is\n`needs-user` (or `in-progress`, or already `blocked`) keeps its stage and reason, and the reason does not name the\nquestion.\n\nOnce agents and the dispatcher ask through the inbox (WI-0206 and the later items of the design), a flagged or\nround-limited work item that already has an open blocking question would still be listed `needs-user`, so the\ndispatcher would ask about it again instead of waiting for the recorded question.\n\n## Required behavior\n\n- In the dispatch classification, a work item that an `open` question names in a non-empty `blocks` is listed with\n  stage `blocked` and the reason `waiting for the answer to HQ-####: <title>` also when it would otherwise be\n  `needs-user`, as rule 1 of \"Dispatching\" in `.docs/human-questions-design.md` defines.\n- Decide, and state in the plan, what a held item that is `in-progress` (a running agent's claim) or already\n  `blocked` for another reason reports: the design says the claim \"stays as it is\".\n- Every other rule of WI-0173 stays as it is: non-blocking, answered, resolved and withdrawn questions hold nothing,\n  and items no open blocking question names keep their classification.\n\n## Scope limits\n\n- Only the classification's precedence between an open blocking question and `needs-user` (and the stages named\n  above). The `ask`, `withdraw` and `carryOut` lists, answered-question routing and the dispatcher definition are\n  proposed items 5 to 7 of the design and are not part of this request.\n- No inbox format, schema, command or dispatcher-definition change.\n- Depends on WI-0173 being complete.\n",
+    "sha256": "a84ba8671c91cdf2dff61fcc3e6d105ac039c4a1d980da939c39f3438d8e391b"
+  },
+  "dependsOn": [
+    "WI-0173"
+  ],
+  "scope": [
+    {
+      "name": "question-hold-precedence",
+      "description": "In `holdForOpenQuestions` of .claude/scripts/sdlc-dispatch-preview.mjs (added by WI-0173), hold a work item that an open blocking question names also when it is `needs-user`, `in-progress` or already `blocked`, with the reasons the requirements give, and keep its doc comment in line with the code. Items in any other stage outside the start order (`other`) are not held.",
+      "reason": "Request, \"Required behavior\" bullets 1 and 2; \"Scope limits\": \"Only the classification's precedence between an open blocking question and `needs-user` (and the stages named above).\""
+    },
+    {
+      "name": "tests",
+      "description": "Marked tests in the WI-0173 describe block of tests/claude-entry-dispatch.test.ts, on its inbox helpers, in temporary repositories.",
+      "reason": "Request, \"Required behavior\"; the repository test policy."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-inbox-schema-command-or-dispatcher-change",
+      "description": "Do not change the inbox entry format, any schema, any `sdlc` command (including `sdlc work-item dispatch`), or the dispatcher definition.",
+      "reason": "Request, \"Scope limits\": \"No inbox format, schema, command or dispatcher-definition change.\"",
+      "forbiddenFileWrites": [
+        "schemas/",
+        "src/",
+        ".claude/agents/sdlc-claude-entry.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-later-design-items",
+      "description": "Do not add the `ask`, `withdraw` or `carryOut` lists, the routing of answered questions (rule 2 of \"Dispatching\"), or any other part of proposed items 5 to 7 of .docs/human-questions-design.md; an answered question holds nothing, as in WI-0173.",
+      "reason": "Request, \"Scope limits\": \"The `ask`, `withdraw` and `carryOut` lists, answered-question routing and the dispatcher definition are proposed items 5 to 7 of the design and are not part of this request.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data",
+      "description": "Tests do not read, copy or write the repository's own .docs data or orchestrator state, the user's HOME or configuration, or the network; they use temporary repositories.",
+      "reason": "Repository test policy.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0252_REQ_001",
+        "name": "hold-ahead-of-needs-user",
+        "description": "In the dispatch classification, a work item that an `open` question names in a non-empty `blocks` must be listed with stage `blocked` and the reason `waiting for the answer to HQ-####: <title>` also when it would otherwise be `needs-user`, as rule 1 of \"Dispatching\" in .docs/human-questions-design.md defines.",
+        "reason": "Request, \"Required behavior\": \"In the dispatch classification, a work item that an `open` question names in a non-empty `blocks` is listed with stage `blocked` and the reason `waiting for the answer to HQ-####: <title>` also when it would otherwise be `needs-user`, as rule 1 of \"Dispatching\" in `.docs/human-questions-design.md` defines.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0252_REQ_001_AC_001",
+            "description": "`classifyRepository` lists a work item that would otherwise be `needs-user`, and that an open question names in a non-empty `blocks`, with stage `blocked` and the reason `waiting for the answer to HQ-####: <title>` of that question, which no longer contains its `needs-user` reason, and its `start` list has no entry for it. In the test this holds both for a work item flagged for the user and for a work item that is `needs-user` without a flag (in the test: an `active` work item whose context branch does not exist)."
+          }
+        ]
+      },
+      {
+        "id": "WI-0252_REQ_002",
+        "name": "in-progress-and-blocked-items",
+        "description": "A held work item that is `in-progress` (a running agent's claim) must be listed `blocked` with the reason `waiting for the answer to HQ-####: <title>`, while its claim stays as it is; a held work item that is already `blocked` for another reason must stay `blocked`, keep its `dependsOn`, and have a reason that names the question after the reason it already has.",
+        "reason": "Request, \"Required behavior\": \"Decide, and state in the plan, what a held item that is `in-progress` (a running agent's claim) or already `blocked` for another reason reports: the design says the claim \"stays as it is\".\" The decision is recorded in the planning commit's Decisions section.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0252_REQ_002_AC_001",
+            "description": "A work item that would otherwise be `in-progress` with a claim, and that an open blocking question names, is listed with stage `blocked` and the reason `waiting for the answer to HQ-####: <title>` of that question; its `claimedBy` is the same as without the question, its claim record in the orchestrator state is unchanged by the classification, and the `start` list has no entry for it."
+          },
+          {
+            "id": "WI-0252_REQ_002_AC_002",
+            "description": "A work item that would otherwise be `blocked` for another reason (in the test: a planned work item whose dependency is not complete), and that an open blocking question names, is listed with stage `blocked`, the `dependsOn` it has without the question, and the reason `<the reason it has without the question>; waiting for the answer to HQ-####: <title>`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0252_REQ_003",
+        "name": "other-rules-unchanged",
+        "description": "Every other rule of WI-0173 must stay as it is: non-blocking, answered, resolved and withdrawn questions hold nothing, and items no open blocking question names keep their classification; a work item in a stage the request does not name keeps its stage; and existing behavior is otherwise unchanged.",
+        "reason": "Request, \"Required behavior\": \"Every other rule of WI-0173 stays as it is: non-blocking, answered, resolved and withdrawn questions hold nothing, and items no open blocking question names keep their classification.\" \"Scope limits\": \"Only the classification's precedence between an open blocking question and `needs-user` (and the stages named above).\" AC_002 is the one criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0252_REQ_003_AC_001",
+            "description": "Work items that would otherwise be `needs-user`, `in-progress` or `blocked` have the stage, reason and `start` entries they have without the inbox when they are named only in the `blocks` of questions whose state is `answered`, `resolved` or `withdrawn`, when they are only the origin of an open question with an empty `blocks`, or when no question names them while an open blocking question names another work item; and a work item the classification lists `other` keeps stage `other` and its reason when an open blocking question names it."
+          },
+          {
+            "id": "WI-0252_REQ_003_AC_002",
+            "description": "`git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0252/; no existing test of tests/claude-entry-dispatch.test.ts, including the three WI-0173 tests, is removed or has its assertions changed, unless the implementation result names the test and the rule of this work item that changes it; and `yarn typecheck`, `yarn build`, `yarn test` and `node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0252` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0252/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Change in the orchestrator's dispatch script: which stages the open-question hold applies to; no CLI command, option, schema, configuration key or report key changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}

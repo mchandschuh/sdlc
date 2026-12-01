@@ -1,0 +1,99 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0252
+taskUid: WI-0252-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0252-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review holding needs-user, in-progress and blocked work items on an open blocking question
+objective: Independently review the WI-0252 implementation against its requirements, non-goals, test strategy, and rule 1 of "Dispatching" in .docs/human-questions-design.md, before merge.
+references:
+  required:
+    - .docs/work-items/WI-0252/work-item.json
+    - .docs/work-items/WI-0252/steps/WI-0252-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0252/steps/WI-0252-20000000-implementation.yaml
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+    - tests/claude-entry-dispatch.test.ts
+  informational:
+    - .docs/human-questions-design.md
+    - .docs/work-items/WI-0173/work-item.json
+dependsOn:
+  - WI-0252-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0252/steps/WI-0252-30000000-review.yaml
+  commitSubject: "WI-0252: review(orchestrator): inspect the question hold ahead of needs-user"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - .claude/scripts/sdlc-orchestrator-state.mjs
+        - validate
+        - --work-item
+        - WI-0252
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the widened question hold, its reasons, the untouched claims and dependsOn, the unchanged WI-0173 rules and other stages, the tests, scope and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0252-20000000
+      result:
+        ref: WI-0252-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: "The hold follows WI-0252_REQ_001 and WI-0252_REQ_002: a named `needs-user` or `in-progress` item is listed `blocked` with exactly the question's reason, an already `blocked` item keeps its `dependsOn` and gets the question after its reason, claims and other fields are untouched, and no start entry is listed for a held item."
+        purpose: Verify the hold.
+        required: true
+        evidenceRefs:
+          - WI-0252-20000000#result/implementation
+      - id: CRIT-002
+        statement: "WI-0252_REQ_003 holds: answered, resolved, withdrawn and non-blocking questions hold nothing, unnamed and `other` items keep their classification, the diff stays in ownedPaths and outside every forbiddenFileWrites, existing tests keep their assertions or the result names each change with its rule, tests use temporary repositories only, and the gates pass."
+        purpose: Verify the unchanged rules, scope and isolation.
+        required: true
+        evidenceRefs:
+          - WI-0252-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0252-20000000#result/implementation
+        purpose: Inspect the hold change, its doc comment, the tests and the recorded fail-before run.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0252/steps/WI-0252-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
