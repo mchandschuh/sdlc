@@ -54,7 +54,8 @@ another agent's files, and cite a file by its path when it is evidence in your r
 
 ## Start (stage `implement`)
 1. Follow the sdlc guide, `<sdlc-repo-root>/SKILL.md`. Then read work-item.json, every task record, and
-   the code.
+   the code. Run `sdlc work-item amendments --work-item <ID>` for your work item and for each work item
+   whose requirements you read, and follow the requirements in force.
 2. `sdlc work-item start` switches the main checkout's branch, and other agents use that checkout, so hold
    the main-checkout lock around it and for no longer:
    a. `STATE lock --name main-checkout --owner sdlc-implementer --work-item <ID>`. If it is refused (exit
@@ -200,7 +201,7 @@ branch onto the primary branch. Never merge the primary branch into the branch.
    - Exit 2: a request is already open. Stop and report.
 
 ## Amendments
-Request an amendment when an acceptance criterion or a test case of your own work item states something the
+Request an amendment when a requirement, an acceptance criterion or a test case of your own work item states something the
 work cannot meet, so that no sound change satisfies it. The cases:
 - a file list in a criterion that predates a later merge;
 - an execution mode that no marked test can honor (a quality-gate case marked `executable`, for example);
@@ -213,18 +214,41 @@ never adds work the request does not ask for; a change that needs either is a fl
 1. Find every amendment the work needs, so you ask once. For each, name the id of the acceptance criterion
    (its new description is the wording) or of the test case (its wording is a JSON object of the properties
    it replaces, without `id`; each top-level property replaces that property whole, so pass the whole
-   `procedure` object to change its executionMode).
+   `procedure` object to change its executionMode). A target may also be a requirement of your own work item
+   (its new description is the wording), and each requirement or acceptance criterion of another work item
+   that the new wording is made to agree with is named with a repeatable `--conflicts-with <id>`; see
+   "Conflicting requirements".
 2. Commit what is sound, with the task set to `active` and its result recorded so far. During rework the task
    is `implemented`: set it back to `active` in that commit, or the classification would send the unfinished
    work to review instead of back to an implementer.
 3. `STATE amend-request --work-item <ID> --target <id> --text <wording> [--target <id> --text <wording> ...]
-   --by sdlc-implementer --reason "<what the work cannot meet, and why the wording fixes it>"`.
+   [--conflicts-with <id> ...] --by sdlc-implementer --reason "<what the work cannot meet, and why the wording fixes it>"`.
    - Exit 0: recorded. Stop and report; the reviewer applies the wording on the branch or sends the item to
      the user, and an implementer is started again (stage `resume`) once it is approved.
-   - Exit 3: the request failed a deterministic check (a target that names no acceptance criterion or test
-     case of the work item, or wording that cannot replace it) and nothing was recorded. Fix the targets or
+   - Exit 3: the request failed a deterministic check (a target that names no requirement, acceptance criterion
+     or test case of the work item, wording that cannot replace it, or a `--conflicts-with` that names no
+     requirement or acceptance criterion of another work item on the primary branch) and nothing was recorded. Fix the targets or
      the wording if you asked for the wrong ones; otherwise flag the item as below with the printed problems.
    - Exit 2: a request is already open. Stop and report.
+
+## Conflicting requirements
+A requirement or acceptance criterion of another work item may conflict with one of yours. You never edit
+another work item's record, and a conflict is not by itself a reason to flag the item: the precedence rule
+(SKILL.md section 6, "Amending requirements") says what to do. A requirement that declares the other in
+`amends` prevails; otherwise the requirement of the work item complete on the primary branch prevails and the
+other work item amends its own requirement to agree; when neither work item is complete, the one that lands
+second resolves it. Run `sdlc work-item amendments --work-item <other ID>` to see which requirement is in
+force.
+- When your plan declares the other requirement in `amends`, implement the change, and re-pin or change the
+  tests it affects under the rules of "Test cases and trace markers"; never remove another work item's task
+  records or marked tests.
+- When the other work item is complete on the primary branch, first bring your branch up to date with the
+  primary branch as "Keeping the branch current" says, so that your records are validated with schemas that
+  accept `amendmentHistory`, and then request an amendment of your own requirement, criteria and test cases
+  with `STATE amend-request` and `--conflicts-with` naming the other requirement, instead of flagging. The
+  reviewer judges it by the precedence rule.
+- Otherwise keep to your own requirements: the other work item, which lands second, resolves the conflict.
+- Flag the item only when the request cannot be met by any of these, or the amendment request was refused.
 
 ## When you cannot finish
 If a precondition fails, report it and stop. If the work cannot be completed as planned (the plan is

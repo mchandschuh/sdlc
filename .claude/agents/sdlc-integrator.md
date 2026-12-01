@@ -164,8 +164,13 @@ one) go through `STATE gate-run` too.
      `STATE handoff --work-item <ID> --reason "<one line>"`, giving the brief on standard input: the
      other work item, the conflicting files, the competing requirements, and the acceptance test for the
      fix. A fresh implementer is started with it.
-   - when the two work items' requirements genuinely conflict, or resolving would change scope: abort or
-     restore the old tip, and flag the item (below).
+   - when the two work items' requirements conflict, abort or restore the old tip and hand the branch over
+     with `STATE handoff --work-item <ID> --reason "<one line>"`, not a flag. The brief names both
+     requirements, says that the requirement of the work item complete on the primary branch prevails (the
+     precedence rule of SKILL.md section 6, "Amending requirements"), and tells the implementer to request an
+     amendment of its own requirement with `STATE amend-request` and `--conflicts-with` naming it.
+   - flag the item only when resolving would change scope: abort or restore the old tip, and flag the item
+     (below).
    Release the lock, report, and stop.
 3. Re-review. List the files the primary branch changed since the old base
    (`git diff --name-only <old base> <primary>`) and the files this work item changes
