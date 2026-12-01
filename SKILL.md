@@ -141,11 +141,12 @@ The current command registry exposes these families:
 | `work-item new edit` | Rewrite the title, the body, or both of a request-only work item's request on `master`, in either request document format. |
 | `work-item withdraw` | Withdraw a request-only work item, or a `planned` one whose context branch does not exist, that will not be done: one commit on `master` sets its status to `withdrawn` (section 3.5). |
 | `work-item update-priority` | Set the priority of one work item in its `work-item-request.md` and `work-item.json` on `master` and on its existing context branch together, bringing the checkouts of both branches in line (section 3.4). |
-| `work-item next` | Select, among the non-complete work items whose `dependsOn` work items are all `complete`, the one with the highest priority (`urgent`, `high`, `medium`, `low`, `nit`; `medium` when none is stated), discovery order breaking ties; skip an item while any work item in its `dependsOn` is not `complete`, whatever its priority, and report the blocking dependencies in that order. A dependency on another repository's work item must be `complete` on that repository's primary branch, read through the `repositories` registry. A request-only work item waits while a work item its request's front-matter `dependsOn` declares has no `work-item.json`. |
+| `work-item next` | Select, among the non-complete work items whose `dependsOn` work items are all `complete`, the one with the highest priority (`urgent`, `high`, `medium`, `low`, `nit`; `medium` when none is stated), discovery order breaking ties; skip an item while any work item in its `dependsOn` is not `complete`, whatever its priority, and report the blocking dependencies in that order. A dependency on another repository's work item must be `complete` on that repository's primary branch, read through the `repositories` registry. A request-only work item waits while a work item its request's front-matter `dependsOn` declares has no `work-item.json`. `abandoned` work items are passed over as `complete` ones are and are not reported as skipped. |
 | `work-item summary` | Print, read-only and wrapped to 120 characters per line, `<id>: <title>`, `Status: <status>` (`written` for a request-only work item), `Objective: <objective>` from `work-item.json`, a table of the task records under its `stepsPath` with each task's type, `task.status`, and title in `task list` order (or `Tasks: none`), and the request; taken from `work-item.json` when it exists, otherwise from `work-item-request.md`. A record without `status`, `objective`, or `stepsPath`, or an unreadable task record, fails the command. `--json` emits the same information as `cli-work-item-summary/v2`, with the unwrapped request. |
 | `work-item data` | Read-only: print the value at an exact `--path` of one work item's `work-item.json`. |
 | `work-item validate` | Validate one complete work item, its references, tasks, payloads, and dependency graph. |
 | `work-item start` | Commit `status: active` and `context.branch.created: true` to the merge target, create the context branch at that commit, and add a dedicated worktree for it; the current checkout stays put. |
+| `work-item abandon` | Abandon a started (`active`) work item: commit `status: abandoned` to the merge target, then remove the worktree that has its context branch checked out and delete the branch, naming the branch tip in the commit (section 4). |
 | `work-item trace` | Read-only matrix of one work item's acceptance criteria against its test cases, testImplementations entries, `SDLC-TEST-CASE` markers in the committed tree (HEAD), and recorded executions; prints each gap with remediation and exits 1 when any gap or unresolved reference remains. |
 | `task list` | Discover task envelopes under the selected work item's `stepsPath`. |
 | `task linearize` | Validate and topologically order explicit `dependsOn` relationships. |
@@ -721,6 +722,51 @@ If start fails, follow the complete error: run it from a checkout on the merge
 target, commit or discard changes to the work item's `work-item.json`, resolve
 the branch or path conflict, or repair the work-item record through the
 authoritative process. Do not bypass the check.
+
+`work-item abandon` stops a started work item that will not be done:
+
+```bash
+node ./bin/cli.js work-item abandon --work-item <id> --json
+```
+
+It takes only `--work-item`, `--repository-root` and `--json`, and never
+switches the checkout it runs in. It:
+
+1. reads the work item from the merge-target tip and requires `status: active`;
+   a missing or request-only record, and any other status (`planned`,
+   `complete`, `abandoned`, ...), is refused naming the status or the missing
+   record;
+2. requires the current checkout to be on the merge target and the work item's
+   `work-item.json` to have no uncommitted change there, and requires the
+   worktree that has the context branch checked out to have no modified tracked
+   file and no untracked file that Git does not ignore. Ignored files, such as
+   `.claude/.scratch/`, do not block and are removed with the worktree;
+3. validates the record with `status: abandoned`, the only value it changes,
+   and commits only that `work-item.json` to the merge target as
+   `<id>: chore(work-item): abandon work item`, with an isolated index and a
+   compare-and-swap against the tip it read, and a body naming the context
+   branch and its tip commit, so `git branch <branch> <tip>` can recreate it;
+4. removes the worktree with `git worktree remove` (without `--force`) and
+   deletes the context branch, only if it still points at the tip it read.
+
+Every refusal, and a merge target that moved before the commit, exits 1 naming
+the cause and changes nothing: the merge-target tip, the context branch and its
+worktree, and the files of both checkouts stay as they were. An `active` work
+item whose branch and worktree no longer exist is abandoned by the commit alone,
+and the report gives `branchTip` and `worktreePath` as null. If a step after the
+commit fails, the commit stays on the merge target and the error names it and
+what is left in place. The `--json` report
+(`https://schemas.handschuh.dev/sdlc/cli-work-item-abandon/v1`) names the
+branch, its deleted tip as `branchTip`, the abandon commit as `primaryCommit`,
+and the removed `worktreePath`.
+
+`abandoned` is a terminal status of work-item/v3 and work-item/v4. `work-item
+next` passes over an abandoned work item as it does a `complete` one, and
+dispatch classifies it as `other`, so no agent is started for it. It does not
+satisfy `dependsOn`: a work item that depends on an abandoned one stays blocked.
+`work-item list --status abandoned` lists abandoned work items. The command does
+not touch orchestrator claims, flags or locks, and nothing restores an abandoned
+work item.
 
 After start, commit task processing and other work-item-specific implementation
 changes only in the worktree, on `context.branch.name`. Planning changes are

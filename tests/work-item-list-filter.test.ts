@@ -846,3 +846,29 @@ describe('WI-0143 work-item list withdrawn status', { timeout: 120_000 }, () => 
     ]);
   });
 });
+
+describe('WI-0135 work-item list --status abandoned', { timeout: 120_000 }, () => {
+  // SDLC-TEST-CASE: WI-0135-10000000_TC-LIST-STATUS
+  it('WI-0135-10000000_TC-LIST-STATUS lists abandoned work items with --status abandoned', async () => {
+    const root = await createListFixture();
+    try {
+      await mkdir(join(root, '.docs', 'work-items', 'WI-0020'), { recursive: true });
+      await writeFile(join(root, '.docs', 'work-items', 'WI-0020', 'work-item.json'), record('WI-0020', 'abandoned'));
+      await execFileAsync('git', ['-C', root, 'add', '--', '.docs/work-items/WI-0020/work-item.json']);
+      await execFileAsync('git', ['-C', root, 'commit', '--quiet', '-m', 'abandoned fixture']);
+
+      const listed = await run(root, ['--status', 'abandoned', '--json']);
+      expect(listed.code, listed.stderr.join('\n')).toBe(0);
+      expect(report(listed)).toEqual({
+        schema: WORK_ITEM_LIST_SCHEMA,
+        items: [{ workItemId: 'WI-0020', status: 'abandoned', title: 'Fixture WI-0020', path: '.docs/work-items/WI-0020/work-item.json' }],
+        findings: [],
+      });
+
+      const rejected = await expectRejected(root, ['--status', 'abandon'], '--status', 'abandon');
+      expect(rejected.stderr.join('\n')).toMatch(/Accepted values: [^\n]*\babandoned\b/u);
+    } finally {
+      await removeFixtureRepository(root);
+    }
+  });
+});
