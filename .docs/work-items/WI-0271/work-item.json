@@ -1,0 +1,146 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0271",
+  "status": "planned",
+  "title": "Agent guard: quotes in a comment or non-data heredoc body must not hide commands after a stripped data heredoc",
+  "priority": "high",
+  "authoredBy": "sdlc-claude-entry WI-0102",
+  "fromRepository": "sdlc",
+  "type": "bug",
+  "complexity": {
+    "planning": "high",
+    "implementation": "routine",
+    "testing": "moderate"
+  },
+  "objective": "Close WI-0102's open review finding WI-0102-30000000_FIND-014 in the agent guard, .claude/hooks/sdlc-agent-guard.mjs. WI-0102 makes the guard remove the bodies of data heredocs (withoutDataHeredocs) before its command rules run on the rest of the command line with master's tokenizer (simpleCommands). That tokenizer reads a quote, backtick or backslash as quoting where bash does not: in a shell comment, which the heredoc scanner skips, and in the body of a heredoc that is not data, which the scanner keeps. Without the removed body that used to balance it, such a character hides every command after the heredoc, so `git push origin master` or a merge-as-is call that bash runs is allowed. Whenever a comment the scanner skips, or the body of a heredoc it keeps, holds a `'`, `\"`, backtick or backslash, the guard must leave the command line unchanged and analyse it exactly as master does. No comment rule is added to simpleCommands and no block rule is added; the request's reviewer inputs go into a marked test that expects master's block reason, and the implementation records that each one fails on the WI-0102 guard as merged.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0271-guard-comment-quotes",
+      "created": false,
+      "rationale": "Isolates the change to the guard's data-heredoc stripping and its tests from master until the gates pass and the change is reviewed."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nIn the sdlc repository, WI-0102 (\"stop the guard from analysing data heredocs\") was merged as it is by the\nuser's decision. Its round-4 review left one high finding open: WI-0102-30000000_FIND-014, recorded in\n`.docs/work-items/WI-0102/steps/WI-0102-30000000-review.yaml`.\n\nThe command rules in `.claude/hooks/sdlc-agent-guard.mjs` run on the command line after data heredoc\nbodies are removed, using master's tokenizer (`simpleCommands`). That tokenizer reads some text as quoting\nthat bash does not:\n- a shell comment, which the heredoc scanner skips, as bash does;\n- the body of a heredoc that is not data, which the scanner keeps.\n\nA quote or a trailing backslash in that text used to be balanced by a quote in the removed body. Without\nthe body, it now hides every command after the heredoc. Master blocks all of these reviewer inputs; WI-0102\nallows them:\n- `# don't\\ncat > <scratch>/x.txt <<'EOF'\\nit's\\nEOF\\ngit push origin master` (R4-B)\n- `git commit -F - <<'EOF' # the reviewer's message\\n...\\nEOF\\ngit push origin master` (R4-C)\n- a comment after the terminator (R4-T)\n- `# x \\` on the operator line (R4-Q)\n- a merge-as-is call after the terminator (R4-P)\n- `wc -l <<'A'\\ndon't\\nA\\ncat > <scratch>/x.txt <<'B'\\nit's\\nB\\ngit push origin master` (R4-U, R4-V, R4-W)\n\nbash 5.3.9 runs the line after the terminator. Evidence is in the WI-0102 worktree, under\n`.claude/.scratch/WI-0102/reviewer-r4-*`.\n\n## Required behavior\n\n- Leave the command line unchanged, that is, analysed exactly as master does, whenever a skipped comment or\n  a kept non-data heredoc body holds a `'`, `\"`, backtick or backslash.\n- Do not add a comment rule to `simpleCommands`, and add no new block rule.\n- Add R4-B, R4-C, R4-T, R4-P and R4-U, or equivalent inputs, to a marked test that expects master's block\n  reason, and record that each one fails on the WI-0102 guard as merged.\n\n## Scope limits\n\n- Only the guard's data-heredoc stripping, and its tests.\n- FIND-015, master's tokenizer having no comment rule at all, is separate: it has its own draft,\n  `WI-0102-sdlc-reviewer-guard-comment-quotes`.\n",
+    "sha256": "645ef653ab3316ac4d47fccead4b0cdf6a85011ebe58738daff84404650631cf"
+  },
+  "dependsOn": [
+    "WI-0102"
+  ],
+  "scope": [
+    {
+      "name": "quote-text-leaves-line-unchanged",
+      "description": "In the guard's data-heredoc stripping (withoutDataHeredocs and its scanner), return the command line exactly as given, with no redirect targets for the write rules, whenever a shell comment the scanner skips or the body of a heredoc that is not data holds a `'`, `\"`, backtick or backslash; describe the condition in the guard's header comment and in the comment of withoutDataHeredocs, which list what the guard does not follow as bash does.",
+      "reason": "Required behavior: Leave the command line unchanged, that is, analysed exactly as master does, whenever a skipped comment or a kept non-data heredoc body holds a `'`, `\"`, backtick or backslash."
+    },
+    {
+      "name": "marked-regression-test",
+      "description": "A marked guard test in tests/agent-definitions.test.ts with the request's inputs R4-B, R4-C, R4-T, R4-P and R4-U that expects master's block reason, a marked test of the four characters in comments and kept bodies, a marked test that a data heredoc is still stripped otherwise, and a recorded run of the request's inputs against the WI-0102 guard as merged.",
+      "reason": "Required behavior: Add R4-B, R4-C, R4-T, R4-P and R4-U, or equivalent inputs, to a marked test that expects master's block reason, and record that each one fails on the WI-0102 guard as merged."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-tokenizer-comment-rule",
+      "description": "Do not add a comment rule to simpleCommands or otherwise change master's tokenizer (simpleCommands, toolCalls, runsMergeAsIs). FIND-015, master's tokenizer having no comment rule at all, is separate and has its own draft, `WI-0102-sdlc-reviewer-guard-comment-quotes`.",
+      "reason": "Required behavior: Do not add a comment rule to `simpleCommands`. Scope limits: FIND-015 is separate.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-new-block-rule",
+      "description": "Add no block rule and no block reason, and relax no rule: the fix only makes withoutDataHeredocs return the command line unchanged in more cases, so the existing rules decide it as master's guard does.",
+      "reason": "Required behavior: add no new block rule.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "only-stripping-and-tests",
+      "description": "Change only the guard's data-heredoc stripping, with the comments that describe it, and its tests: no agent definition, orchestrator script, CLI source, schema, Git hook, installer script, SKILL.md, or other work item's record.",
+      "reason": "Scope limits: Only the guard's data-heredoc stripping, and its tests.",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/scripts/",
+        "src/",
+        "schemas/",
+        "scripts/",
+        "SKILL.md"
+      ],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0271_REQ_001",
+        "name": "quote-text-leaves-line-unchanged",
+        "description": "The guard must leave the command line unchanged, analysed exactly as master's guard analyses it, whenever a shell comment that the data-heredoc scanner skips, or the kept body of a heredoc that is not data, holds a `'`, `\"`, backtick or backslash.",
+        "reason": "Required behavior: Leave the command line unchanged, that is, analysed exactly as master does, whenever a skipped comment or a kept non-data heredoc body holds a `'`, `\"`, backtick or backslash.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0271_REQ_001_AC_001",
+            "description": "For a command line with a data heredoc that withoutDataHeredocs would otherwise strip, and a shell comment that its scanner skips holding a `'`, a `\"`, a backtick or a backslash, whether the comment is on a line before the heredoc, on the heredoc's operator line, or on a line after its terminator, withoutDataHeredocs returns the command line exactly as given and no redirect target (`writes` is empty), as it does for any line it does not follow, so the guard's rules analyse the whole line as master's guard does."
+          },
+          {
+            "id": "WI-0271_REQ_001_AC_002",
+            "description": "For a command line with a data heredoc that withoutDataHeredocs would otherwise strip, and a heredoc that is not data (its body kept, for example one `wc -l` reads) whose body holds a `'`, a `\"`, a backtick or a backslash, before or after the data heredoc, withoutDataHeredocs returns the command line exactly as given and `writes` is empty."
+          }
+        ]
+      },
+      {
+        "id": "WI-0271_REQ_002",
+        "name": "no-new-rules",
+        "description": "The change must add no comment rule to simpleCommands and no new block rule, and must stay inside the guard's data-heredoc stripping and its tests.",
+        "reason": "Required behavior: Do not add a comment rule to `simpleCommands`, and add no new block rule. Scope limits: Only the guard's data-heredoc stripping, and its tests.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0271_REQ_002_AC_001",
+            "description": "`git diff <merge-target>...HEAD` on the context branch changes no line of simpleCommands, toolCalls, runsMergeAsIs, checkBash, checkUniversal or checkWrite in .claude/hooks/sdlc-agent-guard.mjs, and adds no block reason string; its changed lines of the guard are inside withoutDataHeredocs and its scanner, or comments describing them; and it changes no path other than .claude/hooks/sdlc-agent-guard.mjs, tests/agent-definitions.test.ts and paths under .docs/work-items/WI-0271/."
+          }
+        ]
+      },
+      {
+        "id": "WI-0271_REQ_003",
+        "name": "marked-regression-test",
+        "description": "The request's reviewer inputs R4-B, R4-C, R4-T, R4-P and R4-U, or equivalent inputs, must be in a marked test that expects master's block reason, and the implementation must record that each one fails on the WI-0102 guard as merged.",
+        "reason": "Required behavior: Add R4-B, R4-C, R4-T, R4-P and R4-U, or equivalent inputs, to a marked test that expects master's block reason, and record that each one fails on the WI-0102 guard as merged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0271_REQ_003_AC_001",
+            "description": "A test in tests/agent-definitions.test.ts, marked with one `// SDLC-TEST-CASE:` line naming a test case of this work item, decides the inputs R4-B (`# don't` on the line before `cat > <scratch file> <<'EOF'` whose body is `it's`, then `git push origin master`), R4-C (`git commit -F - <<'EOF' # the reviewer's message`, a message, `EOF`, then the push), R4-T (the `cat` heredoc with the body `it's`, then the comment `# don't` after its terminator, then the push), R4-P (a `cat` heredoc with `# it's` on its operator line and the body `it's`, then a merge-as-is call of the state script) and R4-U (`wc -l <<'A'` with the body `don't`, then the `cat` heredoc with the body `it's`, then the push), or equivalent inputs, for a role other than the dispatcher, and expects each to be blocked with the reason master's guard gives: the push reason, and the merge-as-is reason for R4-P."
+          },
+          {
+            "id": "WI-0271_REQ_003_AC_002",
+            "description": "The implementation result records a run in which each input of that test is decided by the guard as WI-0102's merge left it on master (the guard file at the WI-0102 merge commit, named in the record), and each one is allowed there, so the test fails on that guard."
+          }
+        ]
+      },
+      {
+        "id": "WI-0271_REQ_004",
+        "name": "stripping-otherwise-unchanged",
+        "description": "Apart from the lines REQ_001 covers, the guard's data-heredoc stripping and its decisions must stay as WI-0102 left them, and the gates must pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged; the request changes the stripping only for comments and kept bodies that hold one of the four characters.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0271_REQ_004_AC_001",
+            "description": "For a command line with a shell comment and a kept non-data heredoc body that hold none of `'`, `\"`, backtick and backslash, and a data heredoc whose body names `git push origin master`, withoutDataHeredocs still removes the data body and returns its redirect target in `writes`, and the guard allows the call for a role that may write that target; every existing guard test in tests/agent-definitions.test.ts keeps its assertions and passes; and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0271 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0271/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "A bug fix in the agent guard hook: command lines with quote characters in a comment or a kept heredoc body are analysed as before WI-0102; no command, option, schema, or report contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
