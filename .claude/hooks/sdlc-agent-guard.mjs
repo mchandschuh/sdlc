@@ -149,13 +149,51 @@ function repository(path) {
   };
 }
 
-/** Split a shell command line into simple commands, each a list of unquoted words. */
+/**
+ * The index of the character that closes the command substitution opening at `start`, the `(` of a `$(` or a
+ * backquote: the matching `)`, counting parentheses outside quotes, or the next unescaped backquote. The
+ * length of `command` when the substitution is not closed.
+ */
+function substitutionEnd(command, start) {
+  if (command[start] === '`') {
+    for (let index = start + 1; index < command.length; index += 1) {
+      if (command[index] === '\\') index += 1;
+      else if (command[index] === '`') return index;
+    }
+    return command.length;
+  }
+  let depth = 0;
+  for (let index = start; index < command.length; index += 1) {
+    const character = command[index];
+    if (character === '\\') {
+      index += 1;
+    } else if (character === '\'' || character === '"' || character === '`') {
+      for (index += 1; index < command.length && command[index] !== character; index += 1) {
+        if (command[index] === '\\' && character !== '\'') index += 1;
+      }
+    } else if (character === '(') {
+      depth += 1;
+    } else if (character === ')') {
+      depth -= 1;
+      if (depth === 0) return index;
+    }
+  }
+  return command.length;
+}
+
+/**
+ * Split a shell command line into simple commands, each a list of unquoted words. An unquoted command
+ * substitution, `$(...)` or a backquoted command, stays part of the word it occurs in, as written, so the
+ * simple command continues after it; the substitution's own simple commands follow the simple command that
+ * contains it, so every command inside it, nested substitutions included, is analysed too.
+ */
 export function simpleCommands(command) {
   const result = [];
   let words = [];
   let word = '';
   let started = false;
   let quote = null;
+  let substituted = [];
   const endWord = () => {
     if (started) words.push(word);
     word = '';
@@ -165,6 +203,8 @@ export function simpleCommands(command) {
     endWord();
     if (words.length > 0) result.push(words);
     words = [];
+    result.push(...substituted);
+    substituted = [];
   };
   for (let index = 0; index < command.length; index += 1) {
     const character = command[index];
@@ -178,7 +218,13 @@ export function simpleCommands(command) {
     } else if (character === '\\' && index + 1 < command.length) {
       word += command[++index];
       started = true;
-    } else if (character === '\n' || ';|&()`{}'.includes(character)) {
+    } else if (character === '`' || (character === '$' && command[index + 1] === '(')) {
+      const end = substitutionEnd(command, character === '`' ? index : index + 1);
+      substituted.push(...simpleCommands(command.slice(character === '`' ? index + 1 : index + 2, end)));
+      word += command.slice(index, end + 1);
+      started = true;
+      index = end;
+    } else if (character === '\n' || ';|&(){}'.includes(character)) {
       endCommand();
     } else if (/\s/u.test(character)) {
       endWord();
