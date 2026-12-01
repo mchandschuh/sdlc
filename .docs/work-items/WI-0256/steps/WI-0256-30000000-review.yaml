@@ -1,0 +1,105 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0256
+taskUid: WI-0256-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0256-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the release version change
+objective: Independently review the WI-0256 version change against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0256/work-item.json
+    - .docs/work-items/WI-0256/steps/WI-0256-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0256/steps/WI-0256-20000000-implementation.yaml
+    - package.json
+  informational:
+    - scripts/git_hooks.mjs
+dependsOn:
+  - WI-0256-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0256/steps/WI-0256-30000000-review.yaml
+  commitSubject: "WI-0256: review(release): inspect the release version change"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0256
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the release version in package.json against the release rule and the existing tags, the CLI's --version output, the tag instruction in the implementation commit, scope, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0256-20000000
+      result:
+        ref: WI-0256-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: The package.json version equals the version the release rule gives for the master commit the context branch is based on, no existing tag names it, it is above every SemVer tag in the repository, and the built CLI's --version prints it; the reviewer recomputes the version independently.
+        purpose: Verify WI-0256_REQ_001.
+        required: true
+        evidenceRefs:
+          - WI-0256-20000000#result/implementation
+      - id: CRIT-002
+        statement: The implementation commit's Next section names the version and the git tag --annotate command for the master commit that merges WI-0256, and says that no agent creates or pushes the tag; no agent created, moved or pushed a tag.
+        purpose: Verify WI-0256_REQ_002.
+        required: true
+        evidenceRefs:
+          - WI-0256-20000000#result/implementation
+      - id: CRIT-003
+        statement: Each test case has a verification entry, only the version line of package.json and WI-0256 records changed, and the gates pass.
+        purpose: Verify WI-0256_REQ_003, traceability, and gates.
+        required: true
+        evidenceRefs:
+          - WI-0256-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0256-20000000#result/implementation
+        purpose: Inspect the package.json and record changes.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review creates, moves or pushes no tag and pushes no branch; the user tags after the merge.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0256/steps/WI-0256-10000000-test-strategy.yaml
+        purpose: Check each test case against the change and its recorded runs.
+        required: true
+  result: null
