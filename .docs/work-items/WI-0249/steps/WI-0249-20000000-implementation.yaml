@@ -1,0 +1,144 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0249
+taskUid: WI-0249-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Do not read $(...) inside single quotes as command substitutions in the agent guard
+objective: Make the agent guard's analysis of `$(...)` command substitutions skip a `$(` inside a single-quoted word, as the shell does, while a `$(...)` that is unquoted, inside double quotes, or in a command line handed to a shell is still analysed; and add the WI-0249 guard tests.
+references:
+  required:
+    - .docs/work-items/WI-0249/work-item.json
+    - .docs/work-items/WI-0249/steps/WI-0249-10000000-test-strategy.yaml
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - tests/agent-definitions.test.ts
+  informational:
+    - .docs/work-items/WI-0245/work-item.json
+    - .docs/work-items/WI-0196/work-item.json
+    - .docs/work-items/WI-0102/work-item.json
+    - .docs/work-items/WI-0203/work-item.json
+dependsOn:
+  - WI-0249-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0249/steps/WI-0249-20000000-implementation.yaml
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - tests/agent-definitions.test.ts
+    - tests/agent-definitions/WI-0249.test.ts
+  commitSubject: "WI-0249: fix(agents): treat $(...) in single quotes as data"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0249
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: Make the `$(...)` alternative of the substitution scan at the end of `toolCalls` aware of shell quoting, so that it skips a `$(` inside a single-quoted word, and add three marked guard tests.
+    changeTypes:
+      - production-code
+      - test-code
+    changeIntent: bugfix
+    inputs:
+      - id: WI-0249-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0249#work-item.json#requirement/WI-0249_REQ_001
+        purpose: The guard must not treat `$(` inside a single-quoted word as the start of a command substitution.
+        required: true
+      - id: WI-0249-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0249#work-item.json#requirement/WI-0249_REQ_002
+        purpose: A `$(...)` that is unquoted or inside double quotes must still be analysed.
+        required: true
+      - id: WI-0249-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0249#work-item.json#requirement/WI-0249_REQ_003
+        purpose: A single-quoted word handed to `sh -c`, `bash -c` or `eval` must still be analysed as that shell's command line.
+        required: true
+      - id: WI-0249-20000000_INPUT-REQ-004
+        kind: requirement
+        ref: WI-0249#work-item.json#requirement/WI-0249_REQ_004
+        purpose: Only the guard's quote handling for `$(...)` may change, and the gates pass.
+        required: true
+    objectives:
+      - id: WI-0249-20000000_OBJ-001
+        statement: The request's single-quoted command is allowed for every role, and its double-quoted and unquoted commands are blocked with the push reason.
+        inputRefs:
+          - WI-0249-20000000_INPUT-REQ-001
+          - WI-0249-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0249-10000000#test-case/WI-0249-10000000_TC-REQUEST-COMMANDS
+      - id: WI-0249-20000000_OBJ-002
+        statement: "Quotes are tracked as the shell tracks them: a double quote inside single quotes, single quotes inside double quotes, backslash-escaped quotes, and quotes inside a command substitution within double quotes."
+        inputRefs:
+          - WI-0249-20000000_INPUT-REQ-001
+          - WI-0249-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0249-10000000#test-case/WI-0249-10000000_TC-QUOTE-STATE-ROWS
+      - id: WI-0249-20000000_OBJ-003
+        statement: A single-quoted command line handed to `sh -c`, `bash -c` or `eval` is still analysed.
+        inputRefs:
+          - WI-0249-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0249-10000000#test-case/WI-0249-10000000_TC-SHELL-COMMAND-LINES
+      - id: WI-0249-20000000_OBJ-004
+        statement: Every existing guard test keeps its commands and expected values and passes, only owned paths and the `$(...)` quote handling change, and the gates pass.
+        inputRefs:
+          - WI-0249-20000000_INPUT-REQ-004
+        testCaseRefs:
+          - WI-0249-10000000#test-case/WI-0249-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+      - .claude/hooks/sdlc-agent-guard.mjs
+      - tests/agent-definitions.test.ts
+      - tests/agent-definitions/WI-0249.test.ts
+    nonGoals:
+      - Do not change which backquoted substitutions the guard analyses (WI-0245), in any quoting.
+      - Do not change how `simpleCommands` splits words and commands, the `sh -c` and `eval` recursion of `toolCalls`, heredoc handling (WI-0102), the splitting of unquoted substitutions or `${...}` expansions (WI-0196, WI-0198), the redirection-word check (WI-0199), or any guard rule, reason, role, or the block logging.
+      - Do not change the agent definitions, SKILL.md, the orchestrator scripts, the CLI, schemas, Git hooks, the permission settings, or tests/support/agent-definitions.ts.
+      - Do not read this repository's .docs data or orchestrator state, the user's HOME or configuration, or the network in tests.
+    steps:
+      - "Ordering: WI-0245 (planned) changes the backtick alternative of the same substitution scan at the end of `toolCalls`; WI-0196 (active) changes how `simpleCommands` handles an unquoted `$(...)`; WI-0102, WI-0133, WI-0171, WI-0198 and WI-0262 (active) and WI-0157, WI-0199, WI-0217, WI-0231 and WI-0240 (planned) also own the guard. If any has landed on master first, rebase the context branch onto master (never merge master into it) and keep both changes. If WI-0245 is on master, extend its quote handling to `$(` without changing which backticks it analyses; otherwise add the quote handling for `$(` alone and leave the backtick alternative as it is."
+      - "Test file: if WI-0203's tests/support/agent-definitions.ts is on master when you start, put the tests in tests/agent-definitions/WI-0249.test.ts and import runGuard, fixtureRepository and the cleanup from that module, as tests/agent-definitions/WI-0203.test.ts does; otherwise add them at the end of the `sdlc agent guard` describe block of tests/agent-definitions.test.ts. Use one of the two files, not both."
+      - Add the three executable tests first, deciding through runGuard in a repository built by fixtureRepository and looping over the guard module's exported ROLES, each command given as the exact text in its test case; run them against the unchanged guard and record which rows fail (on master 33ec66b9, `echo '$(git push)'` and `echo '"$(git push)"'` are blocked).
+      - "In .claude/hooks/sdlc-agent-guard.mjs, make the `$(...)` alternative of the substitution scan at the end of `toolCalls` skip a substitution whose `$(` is inside a single-quoted word, reading quotes as the shell does: a single quote inside double quotes and a quote escaped by a backslash outside quotes open nothing, and a `$(` inside double quotes starts a new quoting context that its matching `)` ends. `simpleCommands` and the `sh -c` and `eval` recursion are not changed, and the scan stays applied at every depth as now. Update the comment above the scan to say that `$(...)` inside single quotes is data."
+      - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it, for WI-0249-10000000_TC-REQUEST-COMMANDS, WI-0249-10000000_TC-QUOTE-STATE-ROWS and WI-0249-10000000_TC-SHELL-COMMAND-LINES, with the id in the test title. Change no existing test."
+      - Record fail-before evidence for the failing rows and that the three tests pass after the change.
+      - Run the gates after the final edit and record a verification.tests entry for WI-0249-10000000_TC-SCOPE-AND-GATES, with the guard diff showing that only the `$(...)` quote handling of the scan and its comment changed.
+  result: null
