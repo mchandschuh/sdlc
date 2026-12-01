@@ -1,0 +1,129 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0245
+taskUid: WI-0245-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Do not read backticks inside single quotes as command substitutions in the agent guard
+objective: Make the agent guard's analysis of backquoted command substitutions skip backticks inside single-quoted words, as the shell does, while backticks that are unquoted, inside double quotes, or in a command line handed to a shell are still analysed; and add the WI-0245 guard tests.
+references:
+  required:
+    - .docs/work-items/WI-0245/work-item.json
+    - .docs/work-items/WI-0245/steps/WI-0245-10000000-test-strategy.yaml
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - tests/agent-definitions.test.ts
+  informational:
+    - .docs/work-items/WI-0102/work-item.json
+    - .docs/work-items/WI-0196/work-item.json
+    - .docs/work-items/WI-0199/work-item.json
+dependsOn:
+  - WI-0245-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0245/steps/WI-0245-20000000-implementation.yaml
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - tests/agent-definitions.test.ts
+  commitSubject: "WI-0245: fix(agents): treat backticks in single quotes as data"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0245
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: Make the backtick alternative of the substitution scan at the end of `toolCalls` aware of shell quoting, so that it skips backticks inside single-quoted words, and add two marked tests to the `sdlc agent guard` describe block.
+    changeTypes:
+      - production-code
+      - test-code
+    changeIntent: bugfix
+    inputs:
+      - id: WI-0245-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0245#work-item.json#requirement/WI-0245_REQ_001
+        purpose: The guard must not treat a backtick inside a single-quoted word as the start of a command substitution.
+        required: true
+      - id: WI-0245-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0245#work-item.json#requirement/WI-0245_REQ_002
+        purpose: Backticks that are unquoted, inside double quotes, or in a command line handed to a shell must still be analysed.
+        required: true
+      - id: WI-0245-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0245#work-item.json#requirement/WI-0245_REQ_003
+        purpose: Only the guard's quote handling for backticks may change, and the gates pass.
+        required: true
+    objectives:
+      - id: WI-0245-20000000_OBJ-001
+        statement: The request's single-quoted commands are allowed for every role, and its double-quoted and unquoted commands are blocked with the push reason.
+        inputRefs:
+          - WI-0245-20000000_INPUT-REQ-001
+          - WI-0245-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0245-10000000#test-case/WI-0245-10000000_TC-REQUEST-COMMANDS
+      - id: WI-0245-20000000_OBJ-002
+        statement: Quotes are tracked as the shell tracks them, and a single-quoted command line handed to `bash -c` is still analysed.
+        inputRefs:
+          - WI-0245-20000000_INPUT-REQ-001
+          - WI-0245-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0245-10000000#test-case/WI-0245-10000000_TC-QUOTE-STATE-ROWS
+      - id: WI-0245-20000000_OBJ-003
+        statement: Every existing guard test keeps its commands and expected values and passes, only owned paths and the backtick quote handling change, and the gates pass.
+        inputRefs:
+          - WI-0245-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0245-10000000#test-case/WI-0245-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+      - .claude/hooks/sdlc-agent-guard.mjs
+      - tests/agent-definitions.test.ts
+    nonGoals:
+      - Do not change which `$(...)` substitutions the scan analyses, in any quoting; a `$(...)` inside single quotes is still analysed as today.
+      - Do not change `simpleCommands`, the `sh -c` and `eval` recursion of `toolCalls`, heredoc handling (WI-0102), the splitting of unquoted substitutions or `${...}` expansions (WI-0196, WI-0198), the redirection-word check (WI-0199), or any guard rule, reason, role, or the block logging.
+      - Do not change the agent definitions, SKILL.md, the orchestrator scripts, the CLI, schemas, Git hooks, or the permission settings.
+      - Do not read this repository's .docs data or orchestrator state, the user's HOME or configuration, or the network in tests.
+    steps:
+      - "Ordering: WI-0102 (active) rewrites much of .claude/hooks/sdlc-agent-guard.mjs but keeps the substitution scan at the end of `toolCalls` as it is on master; WI-0110, WI-0131, WI-0133, WI-0135, WI-0143 and WI-0171 (active) and WI-0157, WI-0196, WI-0198 and WI-0199 (planned) also own the guard, and WI-0196 changes how `simpleCommands` splits a simple command at an unquoted backquoted command. Many work items own tests/agent-definitions.test.ts. If any has landed on master first, rebase the context branch onto master (never merge master into it) and keep both changes; touch only the backtick part of the scan and add the tests at the end of the `sdlc agent guard` describe block, to keep conflicts small."
+      - "Add the two executable tests first, at the end of the `sdlc agent guard` describe block of tests/agent-definitions.test.ts, deciding through runGuard in a repository built by fixtureRepository and looping over the guard module's exported ROLES; run them against the unchanged guard and record which rows fail (on master, the two single-quoted request commands and the first row of TC-QUOTE-STATE-ROWS are blocked)."
+      - "In .claude/hooks/sdlc-agent-guard.mjs, make the backtick alternative of the substitution scan at the end of `toolCalls` skip a backquoted span whose opening backtick is inside a single-quoted word, reading quotes as the shell does (a single quote inside double quotes, and a quote escaped by a backslash outside quotes, open nothing). The `$(...)` alternative keeps matching exactly what it matches today, `simpleCommands` and the `sh -c` and `eval` recursion are not changed, and the scan stays applied at every depth as now. Update the comment above the scan to say that backticks inside single quotes are data."
+      - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it, for WI-0245-10000000_TC-REQUEST-COMMANDS and WI-0245-10000000_TC-QUOTE-STATE-ROWS, with the id in the test title. Change no existing test."
+      - Record fail-before evidence for the failing rows and that both tests pass after the change.
+      - Run the gates after the final edit and record a verification.tests entry for WI-0245-10000000_TC-SCOPE-AND-GATES, with the guard diff showing that only the backtick handling of the scan and its comment changed.
+  result: null
