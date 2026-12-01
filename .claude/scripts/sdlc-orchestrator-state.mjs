@@ -71,6 +71,20 @@
 //            written. A later call adds its work items to those already recorded, each once, in the order
 //            recorded, and replaces `by` and `reason`. Every option is checked before anything is written: a
 //            missing option, a value that is not a work-item identifier, or an --on naming <ID> itself exits 1.
+//   pause    --stage <stage|all> [--reason <text>]
+//   resume   --stage <stage|all>
+//            Pause or resume dispatching of one stage, or of all stages, on the user's instruction (WI-0231); only
+//            the dispatcher runs them. <stage> is any stage a start entry of the classification can have: a start-order
+//            stage of the classification's start order (`pausableStages()` of sdlc-dispatch-preview.mjs, which adds `steward` and `stability-improver`), or
+//            `all`. pause records { stage, reason, at } (reason null when none is given; a pause of a name already
+//            paused replaces its record) in sdlc-orchestrator/pauses.json of the Git common directory, so it outlasts
+//            the dispatcher session, a relaunch and a compaction, and applies to this repository only; resume removes
+//            the record of that name (and no other, `all` included; a name that is not paused is not an error). Each
+//            logs a `pause` or `resume` event and prints the record written or removed (resume: { resumed, stage,
+//            pause } with `pause` null when none was recorded). While a stage is paused the classification lists no
+//            start entry for it, before the caps apply, and reports every pause in `pauses`; no item's stage, claim,
+//            lock or state changes and no running agent is touched. A missing or unknown --stage exits 1 before
+//            anything is written or logged.
 //   rereview --work-item <ID> --tip <sha> --by <agent> --file <path> [--file <path> ...]
 //            Records a rebase of a reviewed branch onto the primary branch that stopped on a conflict,
 //            however it was resolved: the files are those both the primary branch and the work item changed
@@ -232,13 +246,13 @@ import {
 import { constants as osConstants, tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { amendmentRequestCheck, classifyRepository, fallbackPrimaryBranch, planningOverlap, reviewLimitState, scopeRequestCheck } from './sdlc-dispatch-preview.mjs';
+import { amendmentRequestCheck, classifyRepository, fallbackPrimaryBranch, pausableStages, planningOverlap, reviewLimitState, scopeRequestCheck } from './sdlc-dispatch-preview.mjs';
 import { defaultTranscriptsDirectory, isDirectory, mainWorkingTree, planningTiers, runRecords, usageReport } from './sdlc-run-usage.mjs';
 import {
   acquireLock, claimPath, COMMITTED_STEWARD_STATE_PATH, entryOwner, git, isAlive, isStale, itemStatePath, listClaims, loadConfig, LOCK_NAMES,
   lockOwner, logEvent, integratorLocks, isSdlcRepository, mainCheckout, primaryGatesPath, readItemState, readJsonFile, readPrimaryGates, readStabilityCoverage, releaseLock,
-  repositoryRoot, REQUEST_DRAFT_KEY, requestDraftDirectory, SDLC_ROOT, sdlcStewardStateFile, stabilityCoveragePath, stateDirectory, stewardStateFile,
-  updateItemState, withCommonDirectoryMemo, writeJsonFile, writeStabilityCoverage,
+  readPauses, repositoryRoot, REQUEST_DRAFT_KEY, requestDraftDirectory, SDLC_ROOT, sdlcStewardStateFile, stabilityCoveragePath, stateDirectory, stewardStateFile,
+  updateItemState, withCommonDirectoryMemo, writeJsonFile, writePauses, writeStabilityCoverage,
 } from './sdlc-orchestrator-lib.mjs';
 
 const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
@@ -277,6 +291,20 @@ function workItem(options, allowPseudo = false) {
   const id = required(options, 'work-item');
   if (!(WORK_ITEM_ID.test(id) || (allowPseudo && PSEUDO_WORK_ITEMS.includes(id)))) throw new UsageError(`"${id}" is not a work-item identifier`);
   return id;
+}
+
+/** The stage `pause` or `resume` names: a stage a start entry can have, or `all`; anything else is refused before any write. */
+function pausableStage(options) {
+  const stage = required(options, 'stage');
+  if (stage !== 'all' && !pausableStages().includes(stage)) throw new UsageError(`--stage "${stage}" is not a stage a start entry can have; expected all or one of ${pausableStages().join(', ')}`);
+  return stage;
+}
+
+/** The recorded pauses, refusing a pause file that cannot be read in full instead of overwriting it. */
+function recordedPauses(root) {
+  const { pauses, invalid } = readPauses(root);
+  if (invalid !== undefined) throw new Error(`${invalid} is not a valid pause file; correct or remove it first`);
+  return pauses;
 }
 
 function integer(options, name) {
@@ -874,6 +902,25 @@ const commands = {
     updateItemState(root, id, (current) => ({ ...current, hold }));
     logEvent(root, { type: 'hold', workItemId: id, ...hold });
     print(hold);
+  },
+
+  pause(root, options) {
+    const stage = pausableStage(options);
+    const current = recordedPauses(root);
+    const pause = { stage, reason: options.reason === undefined || options.reason.length === 0 ? null : options.reason, at: new Date().toISOString() };
+    const index = current.findIndex((entry) => entry.stage === stage);
+    writePauses(root, index < 0 ? [...current, pause] : current.map((entry, position) => (position === index ? pause : entry)));
+    logEvent(root, { type: 'pause', ...pause });
+    print(pause);
+  },
+
+  resume(root, options) {
+    const stage = pausableStage(options);
+    const current = recordedPauses(root);
+    const pause = current.find((entry) => entry.stage === stage) ?? null;
+    if (pause !== null) writePauses(root, current.filter((entry) => entry !== pause));
+    logEvent(root, { type: 'resume', stage });
+    print({ resumed: pause !== null, stage, pause });
   },
 
   'wait-planning'(root, options) {

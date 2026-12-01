@@ -2281,6 +2281,7 @@ const WI0091_EXPECTED: Record<string, unknown> = {
       "WI-0004"
     ],
     "requests": [],
+    "pauses": [],
     "locks": {
       "integrator": {
         "master": {
@@ -7874,4 +7875,404 @@ describe('sdlc-status and the dispatch watcher present the primary-gates-failed 
   it('WI-0145-10000000_TC-WATCH-SAME-TIP the watcher signature stays the same for the same failing primary tip', async () => {
     expect(await wi0145Signature(wi0145Report()), 'two separately built reports with the same entry').toBe(await wi0145Signature(wi0145Report()));
   });
+});
+
+// WI-0231: `pause` and `resume` of the state script keep the user's pauses of dispatching in the repository's
+// orchestrator state, and the classification leaves a paused stage out of `start`, before the caps apply.
+
+const WI0231_TIMEOUT = 120_000;
+// Caps no fixture reaches, so that every candidate of a stage that is not paused starts.
+const WI0231_CAPS = { planner: 20, strategyReviewer: 20, implementer: 20, reviewer: 20, scopeRequestReviewer: 20 };
+
+interface PauseEntry {
+  readonly stage: string;
+  readonly reason: string | null;
+  readonly at: string;
+}
+
+type Paused = RankedReport & {
+  readonly pauses: readonly PauseEntry[];
+  readonly claims: readonly unknown[];
+  readonly locks: Record<string, unknown>;
+  item(id: string): RankedEntry | undefined;
+  started(agent: string): Array<[string, string]>;
+  stages(): string[];
+};
+
+function paused(report: RankedReport): Paused {
+  const complete = report as RankedReport & { pauses: PauseEntry[]; claims: unknown[]; locks: Record<string, unknown> };
+  return { ...complete, ...ranked(report), stages: () => report.start.map((entry) => entry.stage) };
+}
+
+/** Classifies `root` with the configuration of `rank`, caps high enough that every candidate starts. */
+async function pausedRank(root: string, caps: Record<string, number> = WI0231_CAPS, change: Record<string, unknown> = {}, module?: unknown): Promise<Paused> {
+  return paused(await rank(root, caps, change, module));
+}
+
+/** The report without what a pause changes: its `start` list and its `pauses`. */
+function withoutPauseKeys(report: RankedReport): Record<string, unknown> {
+  const { start: _start, ...rest } = report;
+  const { pauses: _pauses, ...others } = rest as Record<string, unknown>;
+  return Object.fromEntries(Object.entries(others).filter(([, value]) => typeof value !== 'function'));
+}
+
+/** The report of the dispatch preview run as its own process, as the dispatcher runs it. */
+async function classifyInProcess(repository: string, directory = scripts): Promise<Paused> {
+  const { stdout } = await execFileAsync('node', [join(directory, 'sdlc-dispatch-preview.mjs'), '--repository', repository], { encoding: 'utf8', env: gitEnvironment, maxBuffer: 64 * 1024 * 1024 });
+  return paused(JSON.parse(stdout) as RankedReport);
+}
+
+/** Every file under the repository's orchestrator state directory, with its bytes, by path relative to it. */
+async function stateFiles(root: string): Promise<Record<string, string>> {
+  const base = join(await realpath(root), '.git', 'sdlc-orchestrator');
+  const files: Record<string, string> = {};
+  const walk = async (directory: string): Promise<void> => {
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      const path = join(directory, entry.name);
+      if (entry.isDirectory()) await walk(path);
+      else files[relative(base, path)] = await readFile(path, 'utf8');
+    }
+  };
+  if (await exists(base)) await walk(base);
+  return files;
+}
+
+/** The events of the repository's event log of the given types, without their times. */
+async function pauseEvents(root: string): Promise<Array<Record<string, unknown>>> {
+  const text = (await stateFiles(root))['events.jsonl'] ?? '';
+  return text.split('\n').filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>)
+    .filter((event) => event.type === 'pause' || event.type === 'resume').map(({ at: _at, ...event }) => event);
+}
+
+async function workingTreeAndIndex(root: string): Promise<{ readonly status: string; readonly index: string }> {
+  return { status: await git(root, ['status', '--porcelain', '--untracked-files=all']), index: await git(root, ['ls-files', '--stage']) };
+}
+
+async function pauseCommand(root: string, stage: string, reason?: string): Promise<StateResult> {
+  return stateResult(root, ['pause', '--stage', stage, ...(reason === undefined ? [] : ['--reason', reason])]);
+}
+
+async function resumeCommand(root: string, stage: string): Promise<StateResult> {
+  return stateResult(root, ['resume', '--stage', stage]);
+}
+
+/** A repository with a work item in each of `plan`, `strategy-review`, `plan-revise` and `plan-integrate`. */
+async function planningStages(): Promise<string> {
+  const root = await queueRepository();
+  await commitOnPrimary(root, { ...requested('WI-0901', 'medium'), ...requested('WI-0902', 'medium'), ...requested('WI-0903', 'medium') }, 'three requests');
+  await addPlanning(root, 'WI-0904', 1);
+  await commitOn(root, 'WI-0902-planning', { [`${ITEMS}/WI-0902/work-item.json`]: workItem('WI-0902', 'planned') }, 'WI-0902: docs(planning): plan', 'master');
+  await git(root, ['switch', '--quiet', '-c', 'WI-0903-planning', 'master']);
+  await write(root, `${ITEMS}/WI-0903/work-item.json`, workItem('WI-0903', 'planned'));
+  await commitAll(root, 'WI-0903: docs(planning): plan');
+  const commit = await git(root, ['rev-parse', 'HEAD']);
+  const findings = { workItemId: 'WI-0903', round: 1, commit, verdict: 'revise', findings: [{ id: 'SR-1', severity: 'required' }] };
+  await write(root, `${ITEMS}/WI-0903/strategy-review/round-1.json`, `${JSON.stringify(findings)}\n`);
+  await commitAll(root, 'WI-0903: docs(planning): strategy review round 1 (revise)');
+  await git(root, ['switch', '--quiet', 'master']);
+  return root;
+}
+
+describe('sdlc-claude-entry pause and resume of a stage (WI-0231)', () => {
+  // SDLC-TEST-CASE: WI-0231-10000000_TC-PAUSE-RECORDED
+  it('WI-0231-10000000_TC-PAUSE-RECORDED records pauses with and without a reason, reports them from a later process with the recorded time, and logs one event each', async () => {
+    const root = await fixture();
+    const before = await classifyInProcess(root);
+    expect(before.pauses, 'no pause before').toEqual([]);
+    expect(before.stages(), 'the plan and implement entries start').toEqual(expect.arrayContaining(['plan', 'implement']));
+    const filesBefore = await stateFiles(root);
+    const treeBefore = await workingTreeAndIndex(root);
+
+    const first = await pauseCommand(root, 'plan', 'no new plans while the backlog is reviewed');
+    const second = await pauseCommand(root, 'implement');
+    expect([first.status, second.status], `${first.stderr}${second.stderr}`).toEqual([0, 0]);
+    const recorded = [JSON.parse(first.stdout) as PauseEntry, JSON.parse(second.stdout) as PauseEntry];
+    expect(recorded.map(({ stage, reason }) => ({ stage, reason }))).toEqual([{ stage: 'plan', reason: 'no new plans while the backlog is reviewed' }, { stage: 'implement', reason: null }]);
+
+    const filesAfter = await stateFiles(root);
+    expect(Object.keys(filesAfter).filter((name) => !(name in filesBefore)).sort(), 'only the pause file and the event log are new').toEqual(['events.jsonl', 'pauses.json']);
+    for (const name of Object.keys(filesBefore)) expect(filesAfter[name], `${name} is unchanged`).toBe(filesBefore[name]);
+    expect(await workingTreeAndIndex(root), 'the working tree and the index are untouched').toEqual(treeBefore);
+    expect(await pauseEvents(root), 'one pause event each, naming the stage and the reason').toEqual([
+      { type: 'pause', stage: 'plan', reason: 'no new plans while the backlog is reviewed' },
+      { type: 'pause', stage: 'implement', reason: null },
+    ]);
+
+    for (const run of [await classifyInProcess(root), await classifyInProcess(root)]) {
+      expect(run.pauses, 'each later process reports both pauses with the recorded time').toEqual(recorded);
+      expect(run.stages().filter((stage) => stage === 'plan' || stage === 'implement'), 'and starts neither stage').toEqual([]);
+      expect(run.start.length, 'the other stages still start').toBe(before.start.length - before.stages().filter((stage) => stage === 'plan' || stage === 'implement').length);
+    }
+  }, WI0231_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0231-10000000_TC-PAUSE-REFUSED
+  it('WI-0231-10000000_TC-PAUSE-REFUSED refuses pause and resume without a stage or with a name that is no stage, recording, removing and logging nothing', async () => {
+    const root = await fixture();
+    expect((await pauseCommand(root, 'plan', 'held')).status, 'one pause is recorded').toBe(0);
+    const before = await stateFiles(root);
+    expect(Object.keys(before)).toEqual(expect.arrayContaining(['pauses.json', 'events.jsonl']));
+
+    const refusals: Array<[readonly string[], string]> = [
+      [['pause'], 'missing --stage'],
+      [['resume'], 'missing --stage'],
+      [['pause', '--stage', 'Plan'], 'is not a stage a start entry can have'],
+      [['pause', '--stage', 'WI-0001'], 'is not a stage a start entry can have'],
+      [['pause', '--stage', 'needs-user'], 'is not a stage a start entry can have'],
+      [['resume', '--stage', 'blocked'], 'is not a stage a start entry can have'],
+      [['resume', '--stage', 'nothing', '--reason', 'x'], 'is not a stage a start entry can have'],
+    ];
+    for (const [args, message] of refusals) {
+      const result = await stateResult(root, args);
+      expect(result.status, args.join(' ')).toBe(1);
+      expect(result.stderr, args.join(' ')).toContain(message);
+      expect(result.stderr, `${args.join(' ')} is refused as a stage problem, not as an unknown command`).not.toContain('unknown command');
+      expect(result.stdout, args.join(' ')).toBe('');
+      expect(await stateFiles(root), `${args.join(' ')} changes no file of the state directory, the event log included`).toEqual(before);
+    }
+
+    const accepted = await pauseCommand(root, 'implement');
+    expect(accepted.status, accepted.stderr).toBe(0);
+    expect(readPausedStages(await stateFiles(root)), 'a valid stage is recorded next to the first pause').toEqual(['plan', 'implement']);
+  }, WI0231_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0231-10000000_TC-PAUSED-STAGE-NOT-STARTED
+  it('WI-0231-10000000_TC-PAUSED-STAGE-NOT-STARTED lists no start entry for a paused stage and leaves every item, count and other report key as without the pause', async () => {
+    const root = await fixture();
+    const before = await pausedRank(root);
+    expect(before.item('WI-0001')?.stage).toBe('plan');
+    expect(before.stages(), 'the plan entry starts without the pause').toContain('plan');
+    expect(before.pauses).toEqual([]);
+
+    const recorded = await pauseCommand(root, 'plan', 'planning is on hold');
+    expect(recorded.status, recorded.stderr).toBe(0);
+    const after = await pausedRank(root);
+    expect(after.stages(), 'no entry has the paused stage').not.toContain('plan');
+    expect(after.start, 'every other entry is as before').toEqual(before.start.filter((entry) => entry.stage !== 'plan'));
+    expect(after.start.length, 'and there are some').toBeGreaterThan(0);
+    expect(after.items, 'every item keeps its stage and reason').toEqual(before.items);
+    expect(after.item('WI-0001')?.stage, 'the paused work item stays in `plan`').toBe('plan');
+    expect(after.counts, 'counts keep every value').toEqual(before.counts);
+    expect(withoutPauseKeys(after), 'the report equals the one without the pause except for start and pauses').toEqual(withoutPauseKeys(before));
+    expect(after.pauses).toEqual([{ stage: 'plan', reason: 'planning is on hold', at: (JSON.parse(recorded.stdout) as PauseEntry).at }]);
+  }, WI0231_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0231-10000000_TC-PLANNING-STAGES-NOT-HELD
+  it('WI-0231-10000000_TC-PLANNING-STAGES-NOT-HELD keeps dispatching plan-revise, strategy-review and plan-integrate while plan is paused', async () => {
+    const root = await planningStages();
+    const before = await pausedRank(root);
+    expect(['WI-0901', 'WI-0902', 'WI-0903', 'WI-0904'].map((id) => before.item(id)?.stage)).toEqual(['plan', 'strategy-review', 'plan-revise', 'plan-integrate']);
+    expect(before.start.map((entry) => entry.stage).sort(), 'every planning stage starts without the pause').toEqual(['plan', 'plan-integrate', 'plan-revise', 'strategy-review']);
+
+    expect((await pauseCommand(root, 'plan')).status).toBe(0);
+    const after = await pausedRank(root);
+    expect(after.start.map((entry) => entry.stage).sort(), 'only the plan entry is left out').toEqual(['plan-integrate', 'plan-revise', 'strategy-review']);
+    expect(after.start, 'the other three entries are those of the classification without the pause').toEqual(before.start.filter((entry) => entry.stage !== 'plan'));
+    expect(after.items, 'every item keeps its stage').toEqual(before.items);
+  }, WI0231_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0231-10000000_TC-PAUSED-FREES-SLOT
+  it('WI-0231-10000000_TC-PAUSED-FREES-SLOT gives the planner slot a paused plan candidate would have taken to a plan-revise candidate', async () => {
+    const root = await queueRepository();
+    await commitOnPrimary(root, { ...requested('WI-0911', 'high'), ...requested('WI-0912', 'medium') }, 'two requests');
+    await git(root, ['switch', '--quiet', '-c', 'WI-0912-planning', 'master']);
+    await write(root, `${ITEMS}/WI-0912/work-item.json`, workItem('WI-0912', 'planned', { priority: 'medium' }));
+    await commitAll(root, 'WI-0912: docs(planning): plan');
+    const commit = await git(root, ['rev-parse', 'HEAD']);
+    await write(root, `${ITEMS}/WI-0912/strategy-review/round-1.json`, `${JSON.stringify({ workItemId: 'WI-0912', round: 1, commit, verdict: 'revise', findings: [{ id: 'SR-1', severity: 'required' }] })}\n`);
+    await commitAll(root, 'WI-0912: docs(planning): strategy review round 1 (revise)');
+    await git(root, ['switch', '--quiet', 'master']);
+
+    const caps = { ...WI0231_CAPS, planner: 1 };
+    const before = await pausedRank(root, caps);
+    expect([before.item('WI-0911')?.stage, before.item('WI-0912')?.stage]).toEqual(['plan', 'plan-revise']);
+    expect(before.started('sdlc-planner'), 'the high plan candidate takes the only planner slot').toEqual([['WI-0911', 'plan']]);
+
+    expect((await pauseCommand(root, 'plan')).status).toBe(0);
+    const after = await pausedRank(root, caps);
+    expect(after.started('sdlc-planner'), 'the paused candidate takes no slot: the plan-revise candidate starts').toEqual([['WI-0912', 'plan-revise']]);
+    expect([after.item('WI-0911')?.stage, after.item('WI-0912')?.stage], 'both keep their stages').toEqual(['plan', 'plan-revise']);
+    expect(after.counts, 'the paused candidate is still counted as startable').toEqual(before.counts);
+  }, WI0231_TIMEOUT);
+});
+
+function readPausedStages(files: Record<string, string>): string[] {
+  return (JSON.parse(files['pauses.json'] ?? '{"pauses":[]}') as { pauses: PauseEntry[] }).pauses.map((entry) => entry.stage);
+}
+
+interface StatusRun {
+  readonly claims: unknown;
+  readonly locks: unknown;
+  readonly items: unknown;
+}
+
+async function statusOf(sdlc: string, root: string): Promise<StatusRun> {
+  const result = await sdlcState(sdlc, root, ['status']);
+  expect(result.status, result.stderr).toBe(0);
+  const { claims, locks, items } = JSON.parse(result.stdout) as StatusRun;
+  return { claims, locks, items };
+}
+
+describe('sdlc-claude-entry pause and resume of every stage and of one (WI-0231)', () => {
+  // SDLC-TEST-CASE: WI-0231-10000000_TC-PAUSE-ALL
+  it('WI-0231-10000000_TC-PAUSE-ALL drops only the steward\'s entry while steward is paused, empties the start list while all stages are paused, changing no claim, lock, item state, stage or count, and restores it on resume', async () => {
+    const sdlc = await disposableSdlc();
+    const root = await queueRepository();
+    await commitOnPrimary(root, {
+      ...planned('WI-0621', 'high'), ...planned('WI-0622', 'medium'), ...planned('WI-0623', 'low'), ...requested('WI-0624', 'medium'),
+      [`${ITEMS}/WI-0630/work-item.json`]: workItem('WI-0630', 'complete'),
+    }, 'three implement candidates, a request and a completed work item');
+    expect((await sdlcState(sdlc, root, ['claim', '--work-item', 'WI-0621', '--stage', 'implement', '--agent', 'sdlc-implementer'])).status).toBe(0);
+    expect((await sdlcState(sdlc, root, ['lock', '--name', 'integrator', '--owner', 'sdlc-integrator', '--work-item', 'WI-0622'])).status).toBe(0);
+    await write(root, '.git/sdlc-orchestrator/steward.json', `${JSON.stringify({ covered: [] }, null, 2)}\n`);
+    const module = await sdlcPreview(sdlc);
+    const classify = async (): Promise<Paused> => pausedRank(root, WI0231_CAPS, { stewardEvery: 1 }, module);
+
+    const first = await classify();
+    const status = await statusOf(sdlc, root);
+    expect(first.stages(), 'work-item entries and the steward start').toEqual(expect.arrayContaining(['implement', 'plan', 'steward']));
+    expect(first.pauses).toEqual([]);
+
+    expect((await sdlcState(sdlc, root, ['pause', '--stage', 'steward'])).status).toBe(0);
+    const withoutSteward = await classify();
+    expect(withoutSteward.stages(), 'no steward entry').not.toContain('steward');
+    expect(withoutSteward.start, 'the work-item entries are those of the first classification').toEqual(first.start.filter((entry) => entry.stage !== 'steward'));
+    expect(withoutSteward.pauses.map((entry) => entry.stage)).toEqual(['steward']);
+    expect((await sdlcState(sdlc, root, ['resume', '--stage', 'steward'])).status).toBe(0);
+    expect((await classify()).start, 'the steward starts again').toEqual(first.start);
+
+    const all = await sdlcState(sdlc, root, ['pause', '--stage', 'all', '--reason', 'the backlog is under review']);
+    expect(all.status, all.stderr).toBe(0);
+    const held = await classify();
+    expect(held.start, 'nothing starts, the steward included').toEqual([]);
+    expect(held.pauses).toEqual([{ stage: 'all', reason: 'the backlog is under review', at: (JSON.parse(all.stdout) as PauseEntry).at }]);
+    expect(withoutPauseKeys(held), 'items, counts and every other key are as before').toEqual(withoutPauseKeys(first));
+    expect(held.items.map((entry) => [entry.workItemId, entry.stage, entry.reason])).toEqual(first.items.map((entry) => [entry.workItemId, entry.stage, entry.reason]));
+    expect(await statusOf(sdlc, root), 'claims, locks and item states are unchanged').toEqual(status);
+
+    expect((await sdlcState(sdlc, root, ['resume', '--stage', 'all'])).status).toBe(0);
+    const resumed = await classify();
+    expect(resumed.start, 'the start list is restored').toEqual(first.start);
+    expect(resumed.pauses).toEqual([]);
+    expect(await statusOf(sdlc, root), 'claims, locks and item states are unchanged').toEqual(status);
+  }, WI0231_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0231-10000000_TC-PAUSE-INTEGRATE-ORDER
+  it('WI-0231-10000000_TC-PAUSE-INTEGRATE-ORDER lets a planning merge start while integrate is paused, and an integration while plan-integrate is paused', async () => {
+    const root = await queueRepository();
+    await addIntegration(root, 'WI-0951', 1);
+    await addPlanning(root, 'WI-0952', 2);
+    const entries = (report: Paused): Array<[string, string]> => report.start.map((entry) => [entry.workItemId, entry.stage]);
+    const before = await pausedRank(root);
+    expect([before.item('WI-0951')?.stage, before.item('WI-0952')?.stage]).toEqual(['integrate', 'plan-integrate']);
+    expect(entries(before), 'the integration takes the integrator slot and holds the planning merge').toEqual([['WI-0951', 'integrate']]);
+
+    expect((await pauseCommand(root, 'integrate')).status).toBe(0);
+    const integrationPaused = await pausedRank(root);
+    expect(entries(integrationPaused), 'a paused integration does not hold the planning merge').toEqual([['WI-0952', 'plan-integrate']]);
+    expect(integrationPaused.items, 'both keep their stages').toEqual(before.items);
+    expect(integrationPaused.counts, 'and the counts').toEqual(before.counts);
+
+    expect((await resumeCommand(root, 'integrate')).status).toBe(0);
+    expect((await pauseCommand(root, 'plan-integrate')).status).toBe(0);
+    const planningPaused = await pausedRank(root);
+    expect(entries(planningPaused), 'a paused planning merge leaves the integration as it was').toEqual([['WI-0951', 'integrate']]);
+    expect(planningPaused.start, 'with the same entry').toEqual(before.start);
+    expect(planningPaused.items).toEqual(before.items);
+    expect(planningPaused.counts).toEqual(before.counts);
+  }, WI0231_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0231-10000000_TC-PAUSE-STABILITY
+  it('WI-0231-10000000_TC-PAUSE-STABILITY accepts stability-improver as a stage and drops the stability improver\'s start entry while it, or all stages, are paused', async () => {
+    const root = await queueRepository();
+    await commitOnPrimary(root, { ...planned('WI-0641', 'medium'), [`${ITEMS}/WI-0650/work-item.json`]: workItem('WI-0650', 'complete') }, 'an implement candidate and a completed work item');
+    await write(root, '.git/sdlc-orchestrator/stability-improver.json', `${JSON.stringify({ reviewedAt: null, covered: [] }, null, 2)}\n`);
+    const classify = async (): Promise<Paused> => pausedRank(root, WI0231_CAPS, { stabilityImproverEvery: 1 });
+    const first = await classify();
+    expect(first.stages(), 'the stability improver is due and starts, with the implement entry').toEqual(expect.arrayContaining(['implement', 'stability-improver']));
+
+    expect((await pauseCommand(root, 'stability-improver')).status).toBe(0);
+    const held = await classify();
+    expect(held.stages(), 'no stability-improver entry').not.toContain('stability-improver');
+    expect(held.start, 'every other entry is as before').toEqual(first.start.filter((entry) => entry.stage !== 'stability-improver'));
+    expect((await resumeCommand(root, 'stability-improver')).status).toBe(0);
+
+    expect((await pauseCommand(root, 'all')).status).toBe(0);
+    expect((await classify()).start, 'nothing starts while all stages are paused').toEqual([]);
+    expect((await resumeCommand(root, 'all')).status).toBe(0);
+    expect((await classify()).start, 'the start list is restored').toEqual(first.start);
+  }, WI0231_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0231-10000000_TC-RESUME-ONE
+  it('WI-0231-10000000_TC-RESUME-ONE resumes one stage, logs the resume, keeps the other pause in force, and restores the start list once no pause is left', async () => {
+    const root = await fixture();
+    const before = await pausedRank(root);
+    const tree = await workingTreeAndIndex(root);
+    const stages = (report: Paused): string[] => report.stages().filter((stage) => stage === 'plan' || stage === 'implement');
+    expect(stages(before).sort()).toEqual(['implement', 'plan']);
+
+    expect((await pauseCommand(root, 'plan', 'no plans')).status).toBe(0);
+    expect((await pauseCommand(root, 'implement')).status).toBe(0);
+    expect(stages(await pausedRank(root))).toEqual([]);
+
+    const resumed = await resumeCommand(root, 'plan');
+    expect(resumed.status, resumed.stderr).toBe(0);
+    expect(JSON.parse(resumed.stdout), 'the record removed is printed').toMatchObject({ resumed: true, stage: 'plan', pause: { stage: 'plan', reason: 'no plans' } });
+    const afterPlan = await pausedRank(root);
+    expect(stages(afterPlan), 'plan starts again, implement is still paused').toEqual(['plan']);
+    expect(afterPlan.pauses.map((entry) => entry.stage), 'the other pause stays in force').toEqual(['implement']);
+    expect(afterPlan.start, 'plan\'s entry is the one of the classification without a pause').toEqual(before.start.filter((entry) => entry.stage !== 'implement'));
+
+    expect((await resumeCommand(root, 'implement')).status).toBe(0);
+    const afterBoth = await pausedRank(root);
+    expect(afterBoth.start, 'the start list equals the one before the first pause').toEqual(before.start);
+    expect(afterBoth.pauses, 'no pause is left').toEqual([]);
+    expect(await workingTreeAndIndex(root), 'the working tree and the index are untouched').toEqual(tree);
+    expect(await pauseEvents(root), 'every set and removal is logged, in order').toEqual([
+      { type: 'pause', stage: 'plan', reason: 'no plans' },
+      { type: 'pause', stage: 'implement', reason: null },
+      { type: 'resume', stage: 'plan' },
+      { type: 'resume', stage: 'implement' },
+    ]);
+
+    // A resume removes the record of its own name only: `all` stays in force when `plan` is resumed.
+    expect((await pauseCommand(root, 'all')).status).toBe(0);
+    expect((await resumeCommand(root, 'plan')).status, 'a name that is not paused is not an error').toBe(0);
+    const held = await pausedRank(root);
+    expect(held.pauses.map((entry) => entry.stage)).toEqual(['all']);
+    expect(held.start).toEqual([]);
+  }, WI0231_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0231-10000000_TC-PAUSE-REPOSITORY-SCOPE
+  it('WI-0231-10000000_TC-PAUSE-REPOSITORY-SCOPE applies a pause in a linked worktree of the repository and after its entry session ended, and not in another repository', async () => {
+    const repositoryA = await fixture();
+    const repositoryB = await fixture();
+    const worktreeBase = await mkdtemp(join(tmpdir(), 'sdlc-dispatch-worktree-'));
+    temporaryDirectories.push(worktreeBase);
+    const worktree = join(worktreeBase, 'linked');
+    await git(repositoryA, ['worktree', 'add', '--quiet', '-b', 'linked-worktree', worktree, 'master']);
+    const tree = await workingTreeAndIndex(repositoryA);
+
+    const ended = await underEndedSession(repositoryA, [['pause', '--stage', 'plan', '--reason', 'held by the user'], claimArgs('WI-0002', 'implement', 'sdlc-implementer')]);
+    const record = JSON.parse(await readFile(join(repositoryA, ORCHESTRATOR, 'pauses.json'), 'utf8')) as { pauses: PauseEntry[] };
+    expect(record.pauses, 'the pause is recorded in the orchestrator state of repository A').toEqual([{ stage: 'plan', reason: 'held by the user', at: expect.any(String) }]);
+    const released = await releaseEnded(repositoryA);
+    expect(released.status).toBe(0);
+    expect((released.released as Array<{ entryPid: number }>).map((claim) => claim.entryPid), 'the ended session\'s claim is released').toEqual([ended]);
+    expect(JSON.parse(await readFile(join(repositoryA, ORCHESTRATOR, 'pauses.json'), 'utf8')), 'release-ended leaves the pause').toEqual(record);
+
+    const fromMain = await classifyInProcess(repositoryA);
+    const fromWorktree = await classifyInProcess(worktree);
+    for (const report of [fromMain, fromWorktree]) {
+      expect(report.pauses, 'reported after the session that recorded it ended').toEqual(record.pauses);
+      expect(report.stages(), 'and applied').not.toContain('plan');
+      expect(report.stages(), 'while the other stages start').toContain('implement');
+    }
+    const entriesOfStart = (report: Paused): Array<[string, string]> => report.start.map((entry) => [entry.workItemId, entry.stage]);
+    expect(entriesOfStart(fromWorktree), 'the linked worktree classifies like the main checkout').toEqual(entriesOfStart(fromMain));
+
+    const other = await classifyInProcess(repositoryB);
+    expect(other.pauses, 'another repository reports no pause').toEqual([]);
+    expect(other.stages(), 'and starts its plan entry').toContain('plan');
+    expect(await workingTreeAndIndex(repositoryA), 'the working tree and the index of A are untouched').toEqual(tree);
+  }, WI0231_TIMEOUT);
 });

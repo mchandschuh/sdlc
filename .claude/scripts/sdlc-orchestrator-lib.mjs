@@ -33,6 +33,10 @@
 //                                       holds nothing
 //   sdlc-orchestrator/stability-improver.json   the stability improver's coverage: { reviewedAt, covered:
 //                                       [work-item ids] }, written only by the state script
+//   sdlc-orchestrator/pauses.json       the user's pauses of dispatching (WI-0231): { pauses: [{ stage, reason,
+//                                       at }] }, one record per stage name or `all`, written only by the state
+//                                       script (`pause`, `resume`) and applied by the dispatch classification to
+//                                       its start list; it outlasts every session, claim and relaunch
 //   sdlc-integrator.lock/               the integrator lock of the primary branch (master when refs/heads/master exists,
 //                                       otherwise main): one integrator at a time per merge target
 //   sdlc-integrator.lock.<branch>/      the integrator lock of any other merge target; the branch name is URI-encoded
@@ -586,6 +590,32 @@ export function readStabilityCoverage(root) {
 
 export function writeStabilityCoverage(root, record) {
   writeJsonFile(stabilityCoveragePath(root), record);
+}
+
+/** The pauses of dispatching recorded for `root`, in its Git common directory (see the runtime-state comment). */
+export function pausesPath(root) {
+  return join(stateDirectory(root), 'pauses.json');
+}
+
+/**
+ * The pauses recorded for `root`: { pauses: [{ stage, reason, at }], invalid }. `stage` is a stage name or `all`,
+ * `reason` a string or null, `at` the time the pause was recorded. A missing file holds none. `invalid` is set
+ * (and every record that is not well formed left out) when the file is not valid JSON or holds a malformed
+ * record, so a caller can report it instead of silently dispatching a stage the user paused.
+ */
+export function readPauses(root) {
+  const file = pausesPath(root);
+  const recorded = readJsonFile(file);
+  if (recorded === undefined) return { pauses: [] };
+  if (!isObject(recorded) || !Array.isArray(recorded.pauses)) return { pauses: [], invalid: file };
+  const wellFormed = (entry) => isObject(entry) && typeof entry.stage === 'string' && entry.stage.length > 0
+    && (entry.reason === null || typeof entry.reason === 'string') && typeof entry.at === 'string';
+  const pauses = recorded.pauses.filter(wellFormed).map(({ stage, reason, at }) => ({ stage, reason, at }));
+  return pauses.length === recorded.pauses.length ? { pauses } : { pauses, invalid: file };
+}
+
+export function writePauses(root, pauses) {
+  writeJsonFile(pausesPath(root), { pauses });
 }
 
 export const SCRATCH_DIRECTORY = '.claude/.scratch';

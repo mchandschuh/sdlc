@@ -20,6 +20,9 @@
 // else new. No role runs `sdlc work-item new`: the request filer (sdlc-request-filer.mjs) files the drafts the
 // user approved. Only the dispatcher runs `request approve` and `request reject` of the state script.
 //
+// Pauses (WI-0231): only the dispatcher runs `pause` and `resume` of the state script, and only on the user's
+// instruction; no other role pauses or resumes dispatching.
+//
 // The guard is a best-effort backstop, not a sandbox: shell redirection, indirect writes and scripts
 // that call Git themselves are not analysed. The merge rules are temporary and are to be removed once
 // agents merge through a deterministic `sdlc work-item merge` command.
@@ -512,6 +515,12 @@ function isRequestDecision(call) {
   return index >= 0 && call.words[index + 1] === 'request' && ['approve', 'reject'].includes(call.words[index + 2]);
 }
 
+/** `pause` or `resume` of the state script (WI-0231): the user's instruction to hold or release dispatching of a stage. */
+function isPauseCommand(call) {
+  const index = call.words.findIndex((word) => word.endsWith(STATE_SCRIPT));
+  return index >= 0 && ['pause', 'resume'].includes(call.words[index + 1]);
+}
+
 /**
  * A new request draft: a `.md` file directly in `.claude/.scratch/sdlc-work-item-new/requires-approval/` of a
  * repository's main checkout, never of a linked worktree.
@@ -774,6 +783,7 @@ function checkBash(role, command, cwd) {
     }
     if (call.tool === 'state') {
       if (role !== 'dispatcher' && isRequestDecision(call)) return 'only the dispatcher approves or rejects request drafts, and only on the user\'s answer';
+      if (role !== 'dispatcher' && isPauseCommand(call)) return 'only the dispatcher pauses or resumes dispatching, and only on the user\'s instruction';
       continue;
     }
     if (role === 'read-only' && isReadOnlyViolation(call)) return 'this agent is read-only and may not change repository state';
