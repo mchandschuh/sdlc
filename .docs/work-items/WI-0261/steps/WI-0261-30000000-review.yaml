@@ -4,7 +4,7 @@ taskUid: WI-0261-30000000
 orderKey: '30000000'
 parentTaskUid: WI-0261-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the dependency options of work-item new edit
 objective: Independently review the WI-0261 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -54,7 +54,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -112,4 +112,167 @@ task:
       ref: .docs/work-items/WI-0261/steps/WI-0261-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: 'Round 1 review of branch WI-0261-edit-request-dependencies at 0ac071f0 (one implementation commit). `git merge-tree
+      --write-tree HEAD master` exits 0 against master 33ec66b9, so master''s later changes to SKILL.md, the help golden work-item.txt
+      and cli-command-fixture.ts do not conflict. Decision: accepted, with no high finding.
+
+      The reviewer read work-item.json, the three task records, and the full `git diff master...HEAD` (12 paths): the two options,
+      the YAML front-matter edit, the reused dependsOnValues and assertDependenciesExist, the report and widened v1 schema, help,
+      golden files, SKILL.md, and the nine marked tests with the re-pins.
+
+      Gates run through STATE gate-run (--agent sdlc-reviewer): yarn typecheck 0, yarn build 0, yarn test 0 (46 files, 1080 passed,
+      1 skipped; the skip is the pre-existing env-gated live-data guard test). schema-validate of the changed response schema
+      exits 0; `work-item validate --work-item WI-0261` and `STATE validate` are valid. `sdlc work-item trace --work-item WI-0261`
+      exits 0: 30 rows, 0 gaps, 0 unresolved references. `work-item merge-check` is not registered in this build. The diff touches
+      no forbiddenFileWrites path and every path is inside the implementation task''s ownedPaths or .docs/work-items/WI-0261/.
+
+      Two lesser findings, neither pursued.'
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: '#criterion/CRIT-001'
+      status: satisfied
+      summary: 'Met in the code. editWorkItemRequest validates --add-dependency with dependsOnValues(option name): bare identifier,
+        given once; it refuses the edited work item itself, then checks existence with assertDependenciesExist against the master
+        commit the request was read from (parent), so a working-tree-only or other-branch request is missing, and the refusal
+        names every missing identifier. frontMatterWithEdit appends undeclared values to an existing sequence in place (a declared
+        one keeps its position) or creates the key after the other keys; the YAML document keeps other keys, comments and key
+        order, and the body bytes come from the unedited tail. Verified by TC-ADD-DEPENDENCY (key order, byte equality outside
+        the dependsOn block, single-path commit, subject, schema-valid report, `work-item list` finding-free) and TC-ADD-DEPENDENCY-REFUSED
+        (malformed, repeated, self, missing, working-tree-only and branch-only values, each one stderr line with unchanged repository
+        state).'
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-002'
+      status: satisfied
+      summary: Met. --remove-dependency values go through the same shape and once-only check under their own option name and need
+        no directory on master (assertDependenciesExist is called only with the added list). Declared entries are deleted from
+        the sequence in place, the others keep their order, and the key is deleted when the sequence becomes empty after a removal.
+        TC-REMOVE-DEPENDENCY covers [A,B,C] to [A,C] and to no key with every other line and the body byte-equal, and removal
+        of WI-0099, which has no directory on master. TC-REMOVE-DEPENDENCY-REFUSED covers malformed and repeated values.
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-003'
+      status: satisfied
+      summary: Met. The options join the at-least-one check (one line naming all four options), a value given to both options
+        is refused naming both, and a legacy `# Title` request is refused naming the request path before anything is written.
+        fields is built in the order title, request, dependsOn; a result byte-identical to master returns changed:false with null
+        commit and message and fields ['dependsOn']. The v1 schema adds `dependsOn` to the enum and raises maxItems to 3 in place;
+        the positive tests validate reports with ['dependsOn'] and ['title','request','dependsOn'] against it. TC-COMBINED-EDIT
+        proves one commit (rev-list count 1) holding title, body and dependsOn. Help, golden files and SKILL.md section 3.1 show
+        both options with the usage, the at-least-one rule, the --depends-on rule including existence on master, the both-options
+        and legacy refusals, and the fields order; TC-HELP-DEPENDENCY-OPTIONS asserts the help and the SKILL.md inspection case
+        was read.
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-004'
+      status: satisfied
+      summary: Met. TC-EDIT-KEEPS-DEPENDSON shows --title and --request keep the block-form dependsOn lines byte-identical and
+        report fields without dependsOn (a regression guard that passes before the change, as the strategy intends). No file named
+        by a non-goal's forbiddenFileWrites changed (checked with git diff --name-only master...HEAD). work-item-new.ts changes
+        only the option-name parameter of dependsOnValues (default `--depends-on`, so `work-item new` output is unchanged) and
+        exports assertDependenciesExist with a defaulted ref; both are in the task's ownedPaths. Existing tests change only by
+        re-pinning EDIT_USAGE, the parser snapshot keys and the missing-option message, plus the golden help files. Each of the
+        nine executable cases has exactly one marker above a test whose title starts with its id; the trace has 0 gaps. Tests
+        use temporary repositories only.
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      - EVID-004
+      findingRefs: []
+    findings:
+    - id: WI-0261-30000000_FIND-001
+      severity: informational
+      status: waived
+      message: Priority lesser; not pursued. The edit goes through the YAML document, so a comment attached to the dependsOn key
+        is dropped when the key is removed, a front matter that ends with a trailing comment gains a blank line before it when
+        dependsOn is created, and a changed flow sequence is rewritten as `[ A, B ]`. The implementer records the last two as
+        limitations. Every result is still a valid request document, an unchanged result keeps every byte, and the acceptance
+        criteria require only that lines outside the dependsOn block are kept for the block form `work-item new` writes.
+      requestedChange: None.
+      criterionRefs:
+      - '#criterion/CRIT-001'
+      affectedRefs:
+      - src/core/work-item-new-edit.ts
+      evidenceRefs:
+      - EVID-001
+    - id: WI-0261-30000000_FIND-002
+      severity: informational
+      status: waived
+      message: Priority lesser; not pursued. The SKILL.md sentence that introduces the edit bullets, `It edits both request document
+        formats:`, is now followed by two bullets that apply only to front-matter requests; the bullets themselves say so, and
+        the legacy refusal is stated. A wording nit with no behavior consequence.
+      requestedChange: None.
+      criterionRefs:
+      - '#criterion/CRIT-003'
+      affectedRefs:
+      - SKILL.md
+      evidenceRefs:
+      - EVID-001
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0261-20000000#result/implementation
+      tier: inspection
+      source: agent
+      claim: 'The reviewer read work-item.json, the three task records and the full `git diff master...HEAD` at 0ac071f0 (12 paths),
+        including the diff saved at .claude/.scratch/WI-0261/reviewer-src.diff, the test diff, the golden help files and the SKILL.md
+        section 3.1 text. Every changed path is inside the implementation task''s ownedPaths or .docs/work-items/WI-0261/, and
+        none is in a non-goal''s forbiddenFileWrites. The spot-check of fail-without-change is by reasoning: dropping assertDependenciesExist,
+        the self check, the both-options check or the legacy check fails TC-ADD-DEPENDENCY-REFUSED or TC-DEPENDENCY-EDIT-REFUSED;
+        the implementer''s run (.claude/.scratch/WI-0261/implementer-before-change.txt) shows 8 of 38 tests failing without the
+        production change.'
+    - id: EVID-002
+      kind: test
+      ref: tests/work-item-new-edit.test.ts
+      tier: integration
+      source: host
+      claim: 'Through STATE gate-run --agent sdlc-reviewer: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (46 files,
+        1080 passed, 1 skipped; output in .claude/.scratch/WI-0261/reviewer-test.txt). tests/work-item-new-edit.test.ts passes
+        38 of 38, including all nine WI-0261 cases. Schema-validate of schemas/sdlc-cli-work-item-new-edit/v1 with HOME at a missing
+        directory and SDLC_CONFIG unset exits 0. `work-item validate --work-item WI-0261 --json` is valid and `STATE validate
+        --work-item WI-0261` has no findings. The operational case TC-SCOPE-AND-GATES is reproduced by these runs and the changed-path
+        check.'
+    - id: EVID-003
+      kind: command
+      ref: .claude/.scratch/WI-0261/reviewer-trace.json
+      tier: cli-audit
+      source: host
+      claim: '`sdlc work-item trace --work-item WI-0261 --json` exits 0 with valid:true, 30 rows, 0 gaps and 0 unresolved references.
+        Each executable case has one testImplementations entry and one marker directly above a test whose title contains its id.
+        `work-item merge-check` is not registered in this build.'
+    - id: EVID-004
+      kind: diff
+      ref: tests/support/cli-command-fixture.ts
+      tier: inspection
+      source: agent
+      claim: 'The re-pinned existing tests change only expected values: EDIT_USAGE, the work-item new edit parser snapshot keys
+        and types, the missing-option message in the captured rows, and the new conditional missing rows for the two options;
+        the golden help files change for the edit help and the one-line summaries of work-item and work-item new.'
+    limitations:
+    - Round 1 review of tip 0ac071f0 on master 33ec66b9 as the comparison; a clean rebase is merged without a re-review, a conflicting
+      one needs one.
+    - The tests run on temporary repositories. They do not prove how `work-item next` or dispatch read an edited dependsOn beyond
+      `work-item list` reporting no finding; those readers are unchanged.
+    - The mutation spot-checks were made by reasoning against the test fixtures, not by running mutated code.
+    - '`work-item merge-check` is not registered in this build, so there is no merge-check result.'
+    nonClaims:
+    - This review is not an approval to deploy or publish; integration into master is the integrator's step.
+    executionReceipt:
+      executionId: WI-0261-30000000_EXEC-REVIEW-R1
+      status: succeeded
