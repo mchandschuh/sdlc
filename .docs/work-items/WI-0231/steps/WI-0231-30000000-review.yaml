@@ -4,7 +4,7 @@ taskUid: WI-0231-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0231-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review pausing and resuming dispatching of a stage
 objective: Independently review the WI-0231 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -56,7 +56,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -114,4 +114,151 @@ task:
         ref: .docs/work-items/WI-0231/steps/WI-0231-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: >-
+      Round 1 review of branch WI-0231-pause-dispatch-stages at tip 46a6a959 (one commit on the start commit 09245198; the branch is
+      behind the current master tip and was not rebased or merged). The work meets every requirement and acceptance criterion:
+      pause and resume of the state script accept the PAUSABLE_STAGES list (START_ORDER plus steward and stability-improver, exported from
+      the classifier) and all, refuse a missing or unknown stage and an unreadable pause file before any write or event, keep the pauses in
+      <git-common-dir>/sdlc-orchestrator/pauses.json and log a pause or resume event; classify leaves the paused candidates out before
+      the caps and locks (and out of integrationCanStart), also the steward and stability-improver entries, keeps candidates, items and
+      counts unchanged, and adds a top-level pauses list; the guard blocks pause and resume of the state script for every role but the
+      dispatcher with the same command-position test as request approve and reject; the dispatcher definition gains the section, the
+      pauses key and the report line and keeps the pinned sentences. Gates through STATE gate-run: yarn typecheck 0, yarn build 0, yarn test
+      with the JSON reporter 0 (1098 tests, 1097 passed, 0 failed, 1 opt-in skip; all twelve WI-0231 tests and the re-pinned WI-0091
+      characterization passed), STATE validate 0, work-item validate 0. work-item trace 0 with no gaps. No high finding; two lesser
+      findings, not pursued.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: '#criterion/CRIT-001'
+      status: satisfied
+      summary: >-
+        pausableStage checks the stage first (missing --stage or a name outside all and PAUSABLE_STAGES is a UsageError, exit 1) and
+        recordedPauses refuses an unreadable pause file, both before writePauses and logEvent. pause replaces the record of the same name
+        in place or appends it, resume removes only the record of that exact name (all included), each logs one event. The usage comment
+        of the state script and the runtime-state comment of the library document the commands and pauses.json. TC-PAUSE-RECORDED,
+        TC-PAUSE-REFUSED, TC-RESUME-ONE and TC-PAUSE-REPOSITORY-SCOPE (later process, linked worktree, ended session after release-ended,
+        another repository) cover REQ_001 and REQ_002.
+      evidenceRefs:
+      - WI-0231-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      findingRefs:
+      - '#finding/WI-0231-30000000_FIND-001'
+    - criterionRef: '#criterion/CRIT-002'
+      status: satisfied
+      summary: >-
+        classify reads readPauses once and computes startable = candidates whose stage is not paused before the cap, lock and
+        integrationCanStart logic; candidates, which counts reports, is unchanged, and the report gains pauses after requests. The steward
+        and stability-improver entries are skipped while their stage or all is paused. Nothing in the diff touches claims, locks or item
+        state. TC-PAUSED-STAGE-NOT-STARTED, TC-PLANNING-STAGES-NOT-HELD, TC-PAUSED-FREES-SLOT, TC-PAUSE-ALL, TC-PAUSE-INTEGRATE-ORDER and
+        TC-PAUSE-STABILITY assert the start list, the report without start and pauses, the freed planner slot and the status output.
+      evidenceRefs:
+      - WI-0231-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-003'
+      status: satisfied
+      summary: >-
+        isPauseCommand tests the word directly after the state script, as isRequestDecision does, so claim --stage resume is decided as
+        before; the check sits in the non-dispatcher branch of checkBash. The definition section runs pause and resume only on the user's
+        instruction, forbids keeping the instruction in the conversation, lists pauses among the report keys and adds the report line
+        after each cycle; the existing diff removes no line of the definition. TC-GUARD-PAUSE-COMMANDS and TC-DISPATCHER-PAUSE-DUTIES passed.
+      evidenceRefs:
+      - WI-0231-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      findingRefs:
+      - '#finding/WI-0231-30000000_FIND-002'
+    - criterionRef: '#criterion/CRIT-004'
+      status: satisfied
+      summary: >-
+        git diff --name-only master...HEAD lists the three scripts, the guard, the definition, the two test files, two task records and
+        nothing under src/ or schemas/, .claude/sdlc-orchestrator.json, scripts/launch.mjs, sdlc-status.mjs or sdlc-dispatch-watch.mjs. The
+        test diff removes no line and its only change to an existing assertion is the pauses key of WI0091_EXPECTED. The tests use
+        temporary repositories. work-item trace: every executable case has one testImplementations entry and one marker directly above a
+        test whose title holds its id; the two cases added during implementation are justified and covered; TC-SCOPE-AND-GATES is
+        operational with a verification entry whose gates I re-ran.
+      evidenceRefs:
+      - WI-0231-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs: []
+    findings:
+    - id: WI-0231-30000000_FIND-001
+      severity: informational
+      status: waived
+      message: >-
+        Priority lesser; not pursued. The classification ignores the invalid marker of readPauses: a pauses.json that is not valid JSON or
+        holds a malformed record is applied only as far as it can be read, with no attention entry. The implementation result states it. The
+        file is written only by the state script, atomically, and pause and resume refuse such a file, so the case needs a hand edit; a work
+        item would cost more than it adds.
+      requestedChange: None.
+      criterionRefs:
+      - '#criterion/CRIT-001'
+      affectedRefs:
+      - .claude/scripts/sdlc-dispatch-preview.mjs
+      evidenceRefs:
+      - EVID-001
+    - id: WI-0231-30000000_FIND-002
+      severity: informational
+      status: waived
+      message: >-
+        Priority lesser; not pursued. pause and resume read and write pauses.json without a lock. Only the dispatcher runs them, on the
+        user's instruction, one command at a time, so a lost update needs two concurrent dispatcher commands; the guard is also a
+        best-effort backstop, as its header says.
+      requestedChange: None.
+      criterionRefs:
+      - '#criterion/CRIT-003'
+      affectedRefs:
+      - .claude/scripts/sdlc-orchestrator-state.mjs
+      evidenceRefs:
+      - EVID-001
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0231-20000000#result/implementation
+      claim: >-
+        Read work-item.json, all three task records, the implementation result and the full git diff master...HEAD. Fail-without-change:
+        I ran three mutants on a git archive copy of the tip outside the worktree (the paused filter replaced by all candidates, the guard
+        test for pause and resume made false, the stage validation removed): the WI-0231 tests failed, 11 of 12 (TC-GUARD-PAUSE-COMMANDS
+        for the guard mutant, ten classification and command tests for the other two), so the tests fail if the behavior breaks. The
+        implementer's reverse-apply proof is also recorded in its result.
+      tier: inspection
+      source: repository
+    - id: EVID-002
+      kind: command
+      ref: .claude/.scratch/WI-0231/reviewer-test.json
+      claim: >-
+        Through STATE gate-run --agent sdlc-reviewer: yarn typecheck exit 0 (reviewer-typecheck.txt), yarn build exit 0
+        (reviewer-build.txt), yarn test --reporter=json exit 0 (reviewer-test.json: 1098 tests, 1097 passed, 0 failed, 1 skipped; the
+        twelve WI-0231 tests passed), node ./bin/cli.js work-item validate --work-item WI-0231 --json exit 0, STATE validate 0 with
+        delivery findings [].
+      tier: cli-audit
+      source: host
+    - id: EVID-003
+      kind: command
+      ref: sdlc work-item trace --work-item WI-0231
+      claim: >-
+        sdlc work-item trace exit 0 with no gaps; every acceptance criterion has passing executable cases except REQ_007_AC_001, which
+        is proven by the operational TC-SCOPE-AND-GATES (execution EXEC-002 passed, reproduced above).
+      tier: cli-audit
+      source: host
+    limitations:
+    - This build registers work-item trace, used for the trace gate, but not work-item merge-check; no merge-check result exists (STATE validate reports delivery findings []).
+    - schema-validate was not run; the diff changes no schema and nothing under schemas/.
+    - sdlc hook precommit testCase was not run (it reads staged files); the trace command shows one marker for every executable case.
+    - The definition and guard tests prove the text and the decision, not that a dispatcher run follows the text; durability across a relaunch or a compaction holds by the file location and the ended-session test only.
+    - The branch is behind the current master tip and was not rebased; the integrator handles that and any conflict re-review.
+    nonClaims:
+    - This review does not approve deployment, remote publication, or production readiness.
+    executionReceipt:
+      executionId: WI-0231-30000000_EXEC-REVIEW-R1
+      status: succeeded
