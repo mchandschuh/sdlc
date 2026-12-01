@@ -1,11 +1,11 @@
 import { execFile } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
-import { basename, delimiter, isAbsolute } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { basename, delimiter, dirname, isAbsolute, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import YAML from 'yaml';
 import { main } from '../src/cli/main.js';
@@ -30,8 +30,8 @@ import {
 
 const execFileAsync = promisify(execFile);
 
-/** The package root; captured at module load because tests change the working directory. */
-const packageRoot = process.cwd();
+/** The package root, resolved once from this file's location so no test depends on the process working directory. */
+const packageRoot = realpathSync(resolve(dirname(fileURLToPath(import.meta.url)), '..'));
 const temporaryDirectories: string[] = [];
 
 /**
@@ -43,10 +43,10 @@ async function workItem26Fixture(prefix: string): Promise<string> {
   temporaryDirectories.push(root);
   await copyStoredWorkItemFixture(root, 'WI-0026');
   for (const entry of ['schemas', '.cline', 'src', 'tests']) {
-    await cp(join(process.cwd(), entry), join(root, entry), { recursive: true });
+    await cp(join(packageRoot, entry), join(root, entry), { recursive: true });
   }
   for (const entry of ['package.json', 'tsconfig.json', 'README.md', 'yarn.lock']) {
-    await cp(join(process.cwd(), entry), join(root, entry));
+    await cp(join(packageRoot, entry), join(root, entry));
   }
   await defineReferencedTestCases(root, 'WI-0026');
   return root;
@@ -60,14 +60,26 @@ async function trackedWorkItem26Fixture(prefix: string): Promise<string> {
   return root;
 }
 
+/**
+ * The `inDirectory` calls that have not finished. The runner ends a test for its time limit while the test's
+ * callback keeps running, then starts the next test, so the per-test cleanup waits for these calls: they change
+ * the process working directory back only when they finish, and the cleanup deletes their directories.
+ */
+const runningInDirectoryCalls = new Set<Promise<unknown>>();
+
 async function inDirectory<T>(directory: string, callback: () => Promise<T>): Promise<T> {
   const originalCwd = process.cwd();
-  try {
-    process.chdir(directory);
-    return await callback();
-  } finally {
-    process.chdir(originalCwd);
-  }
+  const run = (async (): Promise<T> => {
+    try {
+      process.chdir(directory);
+      return await callback();
+    } finally {
+      process.chdir(originalCwd);
+    }
+  })();
+  const tracked = run.then(() => undefined, () => undefined).finally(() => runningInDirectoryCalls.delete(tracked));
+  runningInDirectoryCalls.add(tracked);
+  return run;
 }
 
 /**
@@ -153,10 +165,58 @@ async function filesUnder(directory: string): Promise<string[]> {
   return files;
 }
 
-afterEach(async () => {
+/** The reads and assertions of the test `audits established x-sdlc metadata conventions while allowing additional fields`. */
+async function auditEstablishedMetadataConventions(): Promise<void> {
+  const metadataKeys = new Set<string>();
+  for (const path of await filesUnder(join(packageRoot, 'schemas'))) {
+    if (!path.endsWith('.schema.json')) continue;
+    const visit = (value: unknown): void => {
+      if (!value || typeof value !== 'object') return;
+      for (const [key, child] of Object.entries(value)) {
+        if (key.startsWith('x-sdlc-')) metadataKeys.add(key);
+        visit(child);
+      }
+    };
+    visit(JSON.parse(readFileSync(path, 'utf8')));
+  }
+  const readme = await readFile(join(packageRoot, 'schemas', 'README.md'), 'utf8');
+  const establishedMetadataKeys = ['x-sdlc-reference-type', 'x-sdlc-task-lifecycle'];
+  for (const key of establishedMetadataKeys) {
+    expect(metadataKeys).toContain(key);
+    expect(readme).toContain(`\`${key}\``);
+  }
+}
+
+/** The reads and assertions of the test `documents the WI-0038 CLI response schema family and Phase 2 boundaries`. */
+async function documentResponseSchemaFamilyBoundaries(): Promise<void> {
+  const expected = [
+    ['schemas/sdlc-cli-dependency-linearization/v1/sdlc-cli-dependency-linearization.schema.json', 'https://schemas.handschuh.dev/sdlc/cli-dependency-linearization/v1'],
+    ['schemas/sdlc-cli-task-next/v1/sdlc-cli-task-next.schema.json', 'https://schemas.handschuh.dev/sdlc/cli-task-next/v1'],
+    ['schemas/sdlc-cli-work-item-next/v1/sdlc-cli-work-item-next.schema.json', 'https://schemas.handschuh.dev/sdlc/cli-work-item-next/v1'],
+  ] as const;
+  for (const [relativePath, id] of expected) {
+    const schema = JSON.parse(await readFile(join(packageRoot, relativePath), 'utf8')) as { $id?: string; type?: string; additionalProperties?: boolean; examples?: unknown[] };
+    expect(schema.$id).toBe(id);
+    expect(schema.type).toBe('object');
+    expect(schema.additionalProperties).toBe(false);
+    expect(schema.examples?.length ?? 0).toBeGreaterThan(0);
+  }
+  const completeness = await readFile(join(packageRoot, '.docs/agentic-completeness-phases.md'), 'utf8');
+  expect(completeness).toContain('graph from explicit `dependsOn` references only');
+  expect(completeness).toContain('initial deterministic `work-item next` selector');
+}
+
+/** The per-test cleanup: restore the mocks, wait for running `inDirectory` calls, and delete the temporary directories the test registered. */
+async function cleanUpAfterTest(): Promise<void> {
   vi.restoreAllMocks();
-  await Promise.all(temporaryDirectories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
-});
+  // Taken before the first await: a cleanup that resumes late must delete only the directories of its own test.
+  const directories = temporaryDirectories.splice(0);
+  // A callback abandoned by its test's time limit still runs in its directory: wait for it before deleting that directory.
+  await Promise.all([...runningInDirectoryCalls]);
+  await Promise.all(directories.map((directory) => rm(directory, { recursive: true, force: true })));
+}
+
+afterEach(cleanUpAfterTest);
 
 describe('CLI interface', () => {
   // SDLC-TEST-CASE: WI-0060-10000000_TC-ROOT-HELP-FLAGS
@@ -531,7 +591,7 @@ describe('CLI interface', () => {
   });
 
   it('confirms work-item.json is the authoritative requirement declaration source', async () => {
-    const repositoryRoot = process.cwd();
+    const repositoryRoot = packageRoot;
     /** Audit a work-item corpus; returns one `<repository path>: <rule>` entry per violation. */
     async function auditRequirementDeclarations(corpusRoot: string): Promise<{ workItemCount: number; violations: string[] }> {
       const violations: string[] = [];
@@ -1188,17 +1248,17 @@ describe('CLI interface', () => {
   it('discovers repository information from nested files and directories', async () => {
     const output: string[] = [];
     vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
-    await expect(main(['repository', 'info', '--path', 'src/core/discovery.ts', '--json'])).resolves.toBe(0);
+    await expect(main(['repository', 'info', '--path', join(packageRoot, 'src/core/discovery.ts'), '--json'])).resolves.toBe(0);
     const report = JSON.parse(output.join('\n')) as { schema: string; fullPath: string; repositoryRoot: string; gitDir: string; isBare: boolean; origin: string | null };
     expect(report.schema).toBe('https://schemas.handschuh.dev/sdlc/repository/info/v1');
-    expect(report.fullPath).toBe(join(process.cwd(), 'src/core/discovery.ts'));
-    expect(report.repositoryRoot).toBe(process.cwd());
+    expect(report.fullPath).toBe(join(packageRoot, 'src/core/discovery.ts'));
+    expect(report.repositoryRoot).toBe(packageRoot);
     // A linked worktree's Git directory lives under the main repository's .git/worktrees/, not at <root>/.git.
-    expect(report.gitDir).toBe((await execFileAsync('git', ['rev-parse', '--absolute-git-dir'], { encoding: 'utf8' })).stdout.trim());
+    expect(report.gitDir).toBe((await execFileAsync('git', ['rev-parse', '--absolute-git-dir'], { cwd: packageRoot, encoding: 'utf8' })).stdout.trim());
     expect(report.isBare).toBe(false);
     expect(report.origin).toBeTruthy();
-    const directoryReport = await repositoryInfo(join(process.cwd(), 'src/core'));
-    expect(directoryReport.repositoryRoot).toBe(process.cwd());
+    const directoryReport = await repositoryInfo(join(packageRoot, 'src/core'));
+    expect(directoryReport.repositoryRoot).toBe(packageRoot);
   });
 
   it('rejects repository info paths without a repository and missing selectors', async () => {
@@ -1302,18 +1362,18 @@ describe('discovery commands', () => {
     expect(errors.at(-1)).toBe('Usage: sdlc stat --path <file-path> [--json]');
     await expect(main(['stat', '--path', 'README.md', '--path', 'package.json'])).resolves.toBe(1);
     expect(errors.at(-1)).toBe('Duplicate --path option.');
-    await expect(main(['stat', '--path', '/tmp/outside'])).resolves.toBe(1);
+    await expect(inDirectory(packageRoot, () => main(['stat', '--path', '/tmp/outside']))).resolves.toBe(1);
     expect(errors.at(-1)).toContain('Path must remain within the repository');
-    await expect(main(['stat', '--path', 'node_modules/not-tracked.txt'])).resolves.toBe(1);
+    await expect(inDirectory(packageRoot, () => main(['stat', '--path', 'node_modules/not-tracked.txt']))).resolves.toBe(1);
     expect(errors.at(-1)).toContain('Path is not tracked by sdlc');
   });
 
   it('does not modify the inspected file', async () => {
-    const before = await readFile('README.md', 'utf8');
-    const result = await statTrackedPath(process.cwd(), 'README.md');
-    const after = await readFile('README.md', 'utf8');
+    const before = await readFile(join(packageRoot, 'README.md'), 'utf8');
+    const result = await statTrackedPath(packageRoot, 'README.md');
+    const after = await readFile(join(packageRoot, 'README.md'), 'utf8');
     expect(result.repositoryPath).toBe('README.md');
-    expect(result.fullPath).toBe(join(process.cwd(), 'README.md'));
+    expect(result.fullPath).toBe(join(packageRoot, 'README.md'));
     expect(after).toBe(before);
   });
 
@@ -1522,42 +1582,72 @@ describe('discovery commands', () => {
   });
 
   it('audits established x-sdlc metadata conventions while allowing additional fields', async () => {
-    const metadataKeys = new Set<string>();
-    for (const path of await filesUnder(join(process.cwd(), 'schemas'))) {
-      if (!path.endsWith('.schema.json')) continue;
-      const visit = (value: unknown): void => {
-        if (!value || typeof value !== 'object') return;
-        for (const [key, child] of Object.entries(value)) {
-          if (key.startsWith('x-sdlc-')) metadataKeys.add(key);
-          visit(child);
-        }
-      };
-      visit(JSON.parse(readFileSync(path, 'utf8')));
-    }
-    const readme = await readFile(join(process.cwd(), 'schemas', 'README.md'), 'utf8');
-    const establishedMetadataKeys = ['x-sdlc-reference-type', 'x-sdlc-task-lifecycle'];
-    for (const key of establishedMetadataKeys) {
-      expect(metadataKeys).toContain(key);
-      expect(readme).toContain(`\`${key}\``);
-    }
+    await auditEstablishedMetadataConventions();
   });
 
   it('documents the WI-0038 CLI response schema family and Phase 2 boundaries', async () => {
-    const expected = [
-      ['schemas/sdlc-cli-dependency-linearization/v1/sdlc-cli-dependency-linearization.schema.json', 'https://schemas.handschuh.dev/sdlc/cli-dependency-linearization/v1'],
-      ['schemas/sdlc-cli-task-next/v1/sdlc-cli-task-next.schema.json', 'https://schemas.handschuh.dev/sdlc/cli-task-next/v1'],
-      ['schemas/sdlc-cli-work-item-next/v1/sdlc-cli-work-item-next.schema.json', 'https://schemas.handschuh.dev/sdlc/cli-work-item-next/v1'],
-    ] as const;
-    for (const [relativePath, id] of expected) {
-      const schema = JSON.parse(await readFile(join(process.cwd(), relativePath), 'utf8')) as { $id?: string; type?: string; additionalProperties?: boolean; examples?: unknown[] };
-      expect(schema.$id).toBe(id);
-      expect(schema.type).toBe('object');
-      expect(schema.additionalProperties).toBe(false);
-      expect(schema.examples?.length ?? 0).toBeGreaterThan(0);
+    await documentResponseSchemaFamilyBoundaries();
+  });
+
+  // SDLC-TEST-CASE: WI-0210-10000000_TC-DELETED-CWD-REPOSITORY-FILES
+  it('WI-0210-10000000_TC-DELETED-CWD-REPOSITORY-FILES finds the repository files with the working directory in a deleted directory', async () => {
+    const startingDirectory = process.cwd();
+    const deleted = await mkdtemp(join(tmpdir(), 'sdlc-deleted-working-directory-'));
+    temporaryDirectories.push(deleted);
+    try {
+      process.chdir(deleted);
+      // Node recomputes its cached working directory after chdir; call it once so the cache holds the path before the deletion.
+      process.cwd();
+      await rm(deleted, { recursive: true, force: true });
+
+      await auditEstablishedMetadataConventions();
+      await documentResponseSchemaFamilyBoundaries();
+    } finally {
+      process.chdir(startingDirectory);
     }
-    const completeness = await readFile(join(process.cwd(), '.docs/agentic-completeness-phases.md'), 'utf8');
-    expect(completeness).toContain('graph from explicit `dependsOn` references only');
-    expect(completeness).toContain('initial deterministic `work-item next` selector');
+  });
+
+  // SDLC-TEST-CASE: WI-0210-10000000_TC-TIMED-OUT-IN-DIRECTORY
+  it('WI-0210-10000000_TC-TIMED-OUT-IN-DIRECTORY leaves the next test the working directory and the files it had before an abandoned inDirectory call', async () => {
+    const startingDirectory = process.cwd();
+    const fixture = await mkdtemp(join(tmpdir(), 'sdlc-abandoned-in-directory-'));
+    temporaryDirectories.push(fixture);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    // The runner ends a test for its time limit while the test's callback is still running; the callback is held open here.
+    const abandoned = inDirectory(fixture, () => held);
+    let nextTestDirectory: string | undefined;
+    let nextTestReadFailure: unknown;
+    try {
+      // What happens once the runner has run the per-test cleanup and starts the next test.
+      const cleanedUp = cleanUpAfterTest().then(async () => {
+        try {
+          nextTestDirectory = process.cwd();
+        } catch (error) {
+          nextTestDirectory = `process.cwd() failed: ${(error as Error).message}`;
+        }
+        try {
+          await auditEstablishedMetadataConventions();
+        } catch (error) {
+          nextTestReadFailure = error;
+        }
+      });
+      // A cleanup that waits for the running callback does not finish before the callback is released; one that does not wait finishes within the window.
+      await Promise.race([cleanedUp, new Promise((resolve) => setTimeout(resolve, 250))]);
+      release();
+      await abandoned;
+      await cleanedUp;
+    } finally {
+      release();
+      await abandoned;
+      process.chdir(startingDirectory);
+    }
+
+    expect(nextTestDirectory).toBe(startingDirectory);
+    expect(nextTestDirectory).not.toBe(fixture);
+    expect(nextTestReadFailure).toBeUndefined();
+    expect(process.cwd()).toBe(startingDirectory);
+    await expect(readdir(fixture)).rejects.toThrow('ENOENT');
   });
 
   it('builds explicit dependency graphs with deterministic linearization and blocking findings', async () => {
@@ -1600,7 +1690,7 @@ describe('discovery commands', () => {
     if (resultMode === 'partial') task.task.result = {};
     await writeFile(taskPath, YAML.stringify(task));
 
-    const report = await validateWorkItem(root, 'WI-0026', undefined, process.cwd());
+    const report = await validateWorkItem(root, 'WI-0026', undefined, packageRoot);
     const implementation = report.objects.find((object) => object.taskUid === 'WI-0026-10000000');
     expect(implementation?.valid, report.findings.join('\n')).toBe(true);
   });
@@ -1613,14 +1703,14 @@ describe('discovery commands', () => {
     task.task.result = {};
     await writeFile(taskPath, YAML.stringify(task));
 
-    const report = await validateWorkItem(root, 'WI-0026', 'WI-0026-10000000', process.cwd());
+    const report = await validateWorkItem(root, 'WI-0026', 'WI-0026-10000000', packageRoot);
     expect(report.valid).toBe(false);
     expect(report.findings.some((finding) => finding.includes('Lifecycle status implemented requires /result/implementation'))).toBe(true);
   });
 
   it('audits every persisted task status against its selected task contract', async () => {
     const lifecycleStatuses = new Map<string, Set<string>>();
-    for (const path of await filesUnder(join(process.cwd(), 'schemas'))) {
+    for (const path of await filesUnder(join(packageRoot, 'schemas'))) {
       if (!path.match(/sdlc-task-[^/]+\/v1\/sdlc-task-[^/]+\.schema\.json$/u)) continue;
       const schema = JSON.parse(readFileSync(path, 'utf8')) as { $id?: string; properties?: { status?: { enum?: string[] } } };
       if (schema.$id && schema.properties?.status?.enum) lifecycleStatuses.set(schema.$id, new Set(schema.properties.status.enum));
@@ -1698,7 +1788,7 @@ describe('discovery commands', () => {
   it('covers the declared lifecycle vocabulary and result policy for every task type', async () => {
     const expectedTypes = ['decomposition', 'research', 'decision', 'design', 'implementation', 'test-strategy', 'validation', 'review', 'rework', 'delivery'];
     for (const type of expectedTypes) {
-      const path = join(process.cwd(), 'schemas', `sdlc-task-${type}`, 'v1', `sdlc-task-${type}.schema.json`);
+      const path = join(packageRoot, 'schemas', `sdlc-task-${type}`, 'v1', `sdlc-task-${type}.schema.json`);
       const schema = JSON.parse(await readFile(path, 'utf8')) as {
         properties?: { status?: { enum?: string[] } };
         ['x-sdlc-task-lifecycle']?: {
@@ -1729,7 +1819,7 @@ describe('discovery commands', () => {
   });
 
   it('enforces generic lifecycle result policies and transition graphs', async () => {
-    const schemaRoot = join(process.cwd(), 'schemas');
+    const schemaRoot = join(packageRoot, 'schemas');
     const schemaPath = 'sdlc-task-implementation/v1/sdlc-task-implementation.schema.json';
     const planned = { status: 'planned', intent: {}, result: { status: 'implemented' } };
     expect(validateTaskLifecycleTransition(schemaRoot, schemaPath, null, planned)).toEqual([
@@ -1751,7 +1841,7 @@ describe('discovery commands', () => {
 
   it('covers lifecycle matrix edges for every supported task type', async () => {
     const taskTypes = ['decomposition', 'research', 'decision', 'design', 'implementation', 'test-strategy', 'validation', 'review', 'rework', 'delivery'];
-    const schemaRoot = join(process.cwd(), 'schemas');
+    const schemaRoot = join(packageRoot, 'schemas');
     for (const type of taskTypes) {
       const schemaPath = `sdlc-task-${type}/v1/sdlc-task-${type}.schema.json`;
       const schema = JSON.parse(await readFile(join(schemaRoot, schemaPath), 'utf8')) as {
@@ -1808,7 +1898,7 @@ describe('discovery commands', () => {
     };
     await writeFile(taskPath, YAML.stringify(task));
 
-    const report = await validateWorkItem(root, 'WI-0026', 'WI-0026-10000000', process.cwd());
+    const report = await validateWorkItem(root, 'WI-0026', 'WI-0026-10000000', packageRoot);
     expect(report.valid, report.findings.join('\n')).toBe(true);
     expect(task.processingStatus).toBe('processing_completed');
     expect(task.task.status).toBe('implemented');
@@ -1879,7 +1969,7 @@ describe('discovery commands', () => {
       { orderKey: '30000000', taskType: 'implementation', status: 'active', result: null as unknown as Record<string, unknown> },
       { orderKey: '40000000', taskType: 'implementation', status: 'complete', result: { status: 'implemented', implementation: { summary: 'Recorded.' } } },
     ]);
-    const schemaRoot = process.cwd();
+    const schemaRoot = packageRoot;
 
     const planned = await resolveReference(root, schemaRoot, 'WI-0099-10000000#result/R-001');
     expect(planned.valid).toBe(false);
@@ -1931,7 +2021,7 @@ describe('discovery commands', () => {
       { orderKey: '05000000', taskType: 'test-strategy', status: 'complete', result: { status: 'defined', testCases: [{ id: 'WI-0096-05000000_TC-TWICE' }] } },
       { orderKey: '06000000', taskType: 'test-strategy', status: 'complete', result: { status: 'defined', testCases: [{ id: 'WI-0096-05000000_TC-TWICE' }] } },
     ]);
-    const schemaRoot = process.cwd();
+    const schemaRoot = packageRoot;
     const consumer = await resolutionContext(root, 'WI-0099', 'WI-0099-10000000');
 
     for (const ref of [`#test-case/${definedId}`, `WI-0099-10000000#test-case/${definedId}`]) {
@@ -1980,7 +2070,7 @@ describe('discovery commands', () => {
       { orderKey: '21000000', taskType: 'review', status: 'planned', intent: { target: { result: { ref: 'WI-0099-20000000#result/R-001' } } } },
     ]);
 
-    const report = await validateWorkItem(root, 'WI-0099', undefined, process.cwd());
+    const report = await validateWorkItem(root, 'WI-0099', undefined, packageRoot);
     const pending = report.references.find((reference) => reference.value === 'WI-0099-10000000#result/R-001');
     const missing = report.references.find((reference) => reference.value === 'WI-0099-20000000#result/R-001');
     expect(pending).toEqual(expect.objectContaining({ category: 'pending', syntaxValid: true, resolved: false }));
