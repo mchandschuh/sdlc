@@ -1,0 +1,137 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0257
+taskUid: WI-0257-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Register the main checkout when install.mjs runs in a linked worktree
+objective: Make the registry step of scripts/install.mjs register the main checkout, under its directory name, when the installer runs in a linked worktree, write nothing when that entry exists, never register the worktree, and report the outcome in `config.repository`; describe the rule in the installer help, SKILL.md section 7 and README.md; and add the marked tests.
+references:
+  required:
+    - .docs/work-items/WI-0257/work-item.json
+    - .docs/work-items/WI-0257/steps/WI-0257-10000000-test-strategy.yaml
+    - scripts/install.mjs
+    - tests/foreign-repository-hooks.test.ts
+    - SKILL.md
+    - README.md
+  informational:
+    - .docs/work-items/WI-0138/work-item.json
+    - .docs/work-items/WI-0140/steps/WI-0140-20000000-implementation.yaml
+    - tests/install-binding.test.ts
+dependsOn:
+  - WI-0257-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0257/steps/WI-0257-20000000-implementation.yaml
+    - scripts/install.mjs
+    - tests/foreign-repository-hooks.test.ts
+    - SKILL.md
+    - README.md
+  commitSubject: "WI-0257: fix(install): register the main checkout when run in a linked worktree"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0257
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: The registry step of scripts/install.mjs registers the main checkout from a linked worktree and reports `config.repository`; the help text, SKILL.md section 7 and README.md describe it; four marked tests are added to tests/foreign-repository-hooks.test.ts.
+    changeTypes:
+      - production-code
+      - test-code
+      - documentation
+    changeIntent: bugfix
+    inputs:
+      - id: WI-0257-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0257#work-item.json#requirement/WI-0257_REQ_001
+        purpose: A worktree run registers the main checkout, never the worktree.
+        required: true
+      - id: WI-0257-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0257#work-item.json#requirement/WI-0257_REQ_002
+        purpose: The report says which.
+        required: true
+      - id: WI-0257-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0257#work-item.json#requirement/WI-0257_REQ_003
+        purpose: Existing behavior otherwise unchanged.
+        required: true
+    objectives:
+      - id: WI-0257-20000000_OBJ-001
+        statement: In a linked worktree install.mjs registers `<main checkout directory name>` as the absolute main checkout path when that entry is missing, writes nothing when it exists, never writes the worktree's name or path, keeps every other entry and property, and reports `config.repository` with the main checkout's name and root and `status` `registered` or `present`.
+        inputRefs:
+          - WI-0257-20000000_INPUT-REQ-001
+          - WI-0257-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0257-10000000#test-case/WI-0257-10000000_TC-WORKTREE-REGISTERS-MAIN
+          - WI-0257-10000000#test-case/WI-0257-10000000_TC-WORKTREE-ENTRY-PRESENT
+      - id: WI-0257-20000000_OBJ-002
+        statement: In a main checkout install.mjs registers it as before and reports `config.repository` with its own name and root and `status` `registered` or `present`.
+        inputRefs:
+          - WI-0257-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0257-10000000#test-case/WI-0257-10000000_TC-MAIN-CHECKOUT-REPORT
+      - id: WI-0257-20000000_OBJ-003
+        statement: The hooks, the binding, the `.gitignore` step and the agents link keep acting on the checkout the installer runs in, `repositoryRoot` stays that checkout, only the owned files change, and the gates pass.
+        inputRefs:
+          - WI-0257-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0257-10000000#test-case/WI-0257-10000000_TC-WORKTREE-OTHER-STEPS
+          - WI-0257-10000000#test-case/WI-0257-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+      - scripts/install.mjs
+      - tests/foreign-repository-hooks.test.ts
+      - SKILL.md
+      - README.md
+    nonGoals:
+      - Do not change hook installation, the binding, the `.gitignore` step or the agents link, scripts/git_hooks.mjs, scripts/repository-entry.mjs or scripts/launch.mjs; only the registry step learns about worktrees.
+      - Remove or rewrite no registry entry that earlier runs wrote, including worktree entries.
+      - Do not change src/, bin/ or schemas/, or how the CLI reads the registry.
+      - Do not run the installer in the real sdlc checkout or with the user's HOME, read the repository's own .docs data or hooks, or use the network in tests.
+    steps:
+      - "Ordering: WI-0118 (active) and WI-0209 (planned) also own tests/foreign-repository-hooks.test.ts; WI-0208 (planned) edits the SKILL.md section 7 paragraphs next to the registry paragraph; many open work items own SKILL.md. If any lands on master first, rebase the context branch onto master (never merge master into it) and keep both changes."
+      - Add the four executable tests to tests/foreign-repository-hooks.test.ts beside the `WI-0138 installer repository registry` tests, reusing createLayout and the install helpers (passing the worktree or main checkout as the working directory), run them before the source change, and record which fail.
+      - "In scripts/install.mjs, change only the registry step: when the checkout the installer runs in is a linked worktree (its Git directory differs from its Git common directory), register the repository's main checkout, its directory name mapped to its absolute path, instead of the worktree; otherwise register the checkout as today. Keep the existing write rules (create, keep every other property and entry, rewrite only when the entry changes, refuse an invalid file before anything changes). Report `config: { path, created, repository: { name, root, status } }`, `status` `registered` when the run wrote the entry and `present` when it already held that value. The other steps and `repositoryRoot` keep using the checkout the installer runs in."
+      - Update the `--help` text of scripts/install.mjs (keeping the substrings WI-0148-10000000_TC-INSTALL-HELP checks), the SKILL.md section 7 registry paragraph and the README.md registry paragraph to say that a run in a linked worktree registers the main checkout under its directory name, or nothing when that entry exists, never the worktree, and to name the `config.repository` report field.
+      - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0257-10000000_TC-* id, with the id in the test title."
+      - Run the gates and the diff-scope check after the final edit, and record a verification.tests entry for WI-0257-10000000_TC-SCOPE-AND-GATES.
+  result: null

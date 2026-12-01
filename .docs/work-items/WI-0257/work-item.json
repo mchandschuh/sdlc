@@ -1,0 +1,160 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0257",
+  "status": "planned",
+  "title": "BUG: install.mjs registers a linked worktree as a separate repository",
+  "type": "bug",
+  "priority": "low",
+  "authoredBy": "claude-code (divorce session)",
+  "fromRepository": "divorce",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "routine",
+    "testing": "moderate"
+  },
+  "objective": "Make scripts/install.mjs, run in a linked worktree (a checkout whose Git directory differs from its Git common directory), record the repository's main checkout in the `repositories` map of ~/.sdlc/config.json instead of the worktree: it adds `repositories[<directory name of the main checkout>] = <absolute path of the main checkout>` when that entry is missing, writes nothing when it already exists, and never adds an entry for the worktree name or path. The `config` entry of the JSON report keeps `path` and `created` and gains `repository: { name, root, status }`, where `status` is `registered` when the run wrote the entry and `present` when the entry already existed and nothing was written; in a linked worktree `name` and `root` are the main checkout's. A run in the main checkout registers it as before. Hook installation, the binding, the `.gitignore` step and the agents link keep acting on the checkout the installer runs in, and entries earlier runs wrote, including entries for worktrees, are not removed. SKILL.md section 7, README.md and the installer help describe the worktree rule.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0257-worktree-registry",
+      "created": false,
+      "rationale": "Isolates the installer registry change, its tests and its documentation from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nRepository: divorce, 2026-11-30, sdlc 0.12.0. `node scripts/install.mjs --hooks` was run inside a linked\nworktree of the consumer repository (`/mnt/c/Users/mhand/Documents/personal/divorce-WI-0006-gen-adv-review`,\nmain checkout `/mnt/c/Users/mhand/Documents/personal/divorce`). It had to be run there: on the main\ncheckout, which is on `master`, the installer would have committed the binding to `master`, and the binding\nwas already committed on the branch.\n\nThe installer added `repositories[\"divorce-WI-0006-gen-adv-review\"]` pointing at the worktree to\n`~/.sdlc/config.json`, beside the existing `repositories[\"divorce\"]` for the main checkout. A linked\nworktree is not a separate repository: `sdlc --repository divorce-WI-0006-gen-adv-review ...` would run\nagainst a checkout that disappears when the work item is integrated, and dependency resolution reads the\nregistry in order for a checkout with a matching repository ID. The entry was removed by hand.\n\n## Required behavior\n\nWhen `install.mjs` runs in a linked worktree (its Git directory differs from its Git common directory), it\nregisters the main checkout of that repository under the main checkout's directory name, or registers\nnothing when that entry already exists, and never registers the worktree path. Its report says which.\n\n## Scope limits\n\nHook installation, the binding, and the agents link are unchanged. No cleanup of entries that earlier runs\nwrote.\n",
+    "sha256": "fe811417fe3739f919810395187dc8e04c343b6cd529a6a576ef1c479e337e46"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "register-main-checkout-from-worktree",
+      "description": "In scripts/install.mjs, the registry step registers the main checkout of the repository, under the main checkout's directory name, when the installer runs in a linked worktree; it writes nothing when that entry already exists, and never writes an entry for the worktree. A run in the main checkout keeps registering it as today.",
+      "reason": "Request, \"Required behavior\": \"When `install.mjs` runs in a linked worktree (its Git directory differs from its Git common directory), it registers the main checkout of that repository under the main checkout's directory name, or registers nothing when that entry already exists, and never registers the worktree path.\""
+    },
+    {
+      "name": "report-registry-outcome",
+      "description": "The `config` entry of the installer's JSON report gains `repository: { name, root, status }`, `status` `registered` or `present`, on every run.",
+      "reason": "Request, \"Required behavior\": \"Its report says which.\""
+    },
+    {
+      "name": "documentation",
+      "description": "The installer's `--help` text in scripts/install.mjs, the SKILL.md section 7 paragraph on the repository registry, and the README.md paragraph on it say that a run in a linked worktree registers the main checkout, or nothing when its entry exists, and name the new report field.",
+      "reason": "SKILL.md and README.md describe registration as \"the Git repository it runs in\" under the basename of its root, which the change makes inaccurate in a linked worktree; SKILL.md requires the work item that changes a process to update the guide (WI-0140 skipped this and WI-0208 had to be filed)."
+    },
+    {
+      "name": "tests",
+      "description": "Marked tests beside the WI-0138 installer registry tests in tests/foreign-repository-hooks.test.ts.",
+      "reason": "Every acceptance criterion needs a test; that file holds the installer registry tests and their layout and install helpers."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "other-install-steps-unchanged",
+      "description": "Do not change hook installation, the binding, the `.gitignore` step or the agents link: they keep acting on the checkout the installer runs in (the worktree, in a linked worktree), and the report's `repositoryRoot` stays that checkout. Do not change the hook dispatcher or the repository entry script.",
+      "reason": "Request, \"Scope limits\": \"Hook installation, the binding, and the agents link are unchanged.\"",
+      "forbiddenFileWrites": [
+        "scripts/git_hooks.mjs",
+        "scripts/repository-entry.mjs",
+        "scripts/launch.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-registry-cleanup",
+      "description": "Do not remove or rewrite registry entries that earlier runs wrote, including entries for worktrees, and add no command or option that does.",
+      "reason": "Request, \"Scope limits\": \"No cleanup of entries that earlier runs wrote.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "registry-readers-unchanged",
+      "description": "Do not change how the CLI reads the registry (`--repository`, dependency resolution), the configuration schema, or the sdlc CLI.",
+      "reason": "The request concerns what the installer writes; the readers and the schema already accept any absolute path.",
+      "forbiddenFileWrites": [
+        "src/",
+        "bin/",
+        "schemas/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-state",
+      "description": "Tests do not read or write the user's HOME or ~/.sdlc/config.json, the repository's own .docs data, hooks or Git configuration, or the network; they use temporary repositories, temporary worktrees and a temporary HOME.",
+      "reason": "Repository test policy.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0257_REQ_001",
+        "name": "worktree-registers-main-checkout",
+        "description": "When install.mjs runs in a linked worktree, it must register the repository's main checkout as `repositories[<directory name of the main checkout>] = <absolute path of the main checkout>` when that entry is missing, write nothing when that entry already exists, and never write an entry whose name is the worktree's directory name or whose path is the worktree path. Entries earlier runs wrote are kept.",
+        "reason": "Request, \"Required behavior\": \"When `install.mjs` runs in a linked worktree (its Git directory differs from its Git common directory), it registers the main checkout of that repository under the main checkout's directory name, or registers nothing when that entry already exists, and never registers the worktree path.\"; \"Scope limits\": \"No cleanup of entries that earlier runs wrote.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0257_REQ_001_AC_001",
+            "description": "In a linked worktree, on a branch other than the main checkout's and in a directory whose name differs from the main checkout's, install.mjs exits 0, both with no ~/.sdlc/config.json and with one holding other properties and another repository's entry but no entry for the main checkout; afterwards the file's `repositories` holds the earlier entries plus exactly `<main checkout directory name>: <absolute main checkout path>`, the other properties are kept, and no key equals the worktree's directory name and no value equals the worktree path."
+          },
+          {
+            "id": "WI-0257_REQ_001_AC_002",
+            "description": "In the same linked worktree, with a ~/.sdlc/config.json that already holds `<main checkout directory name>: <absolute main checkout path>` and an entry an earlier run wrote for the worktree, install.mjs exits 0 and the file's bytes are unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0257_REQ_002",
+        "name": "report-registry-outcome",
+        "description": "The `config` entry of install.mjs's JSON report must keep `path` and `created` and add `repository: { name, root, status }`: the registered name and absolute path, and `status` `registered` when the run wrote the entry or `present` when the entry already existed and nothing was written. In a linked worktree `name` and `root` are the main checkout's.",
+        "reason": "Request, \"Required behavior\": \"Its report says which.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0257_REQ_002_AC_001",
+            "description": "In the runs of WI-0257_REQ_001_AC_001 the report's `config.repository` is `{ name: <main checkout directory name>, root: <absolute main checkout path>, status: \"registered\" }`, and in the run of WI-0257_REQ_001_AC_002 it is the same with `status: \"present\"`; `config.path` and `config.created` are reported as before."
+          },
+          {
+            "id": "WI-0257_REQ_002_AC_002",
+            "description": "In the main checkout of a repository with no entry for it, a first install.mjs run registers `<its directory name>: <its absolute path>` and reports `config.repository` `{ name: <its directory name>, root: <its absolute path>, status: \"registered\" }`; a second run reports `status: \"present\"` and leaves the configuration file's bytes unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0257_REQ_003",
+        "name": "existing-behavior-unchanged",
+        "description": "Existing behavior is otherwise unchanged: in a linked worktree the hooks, the binding, the `.gitignore` step and the agents link act on the worktree as before, the report's `repositoryRoot` is the worktree, nothing is committed or changed in the main checkout, only the owned files change, and the gates pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged; it carries the scope limit \"Hook installation, the binding, and the agents link are unchanged.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0257_REQ_003_AC_001",
+            "description": "With the main checkout on its primary branch (`main` or `master`), the installer not yet run there, and the committed tree lacking the binding files and the `.claude/.scratch/` rule, and a linked worktree on another branch, `install.mjs --hooks` run in the worktree exits 0 and reports `repositoryRoot` equal to the worktree path, `hooks` the hooks of the hooks directory Git uses for the worktree, `binding.status` `refused` and `gitignore.status` `refused` with a reason naming the worktree's branch; every branch tip, and the main checkout's `git status --porcelain` output, are as they were before the run."
+          },
+          {
+            "id": "WI-0257_REQ_003_AC_002",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only scripts/install.mjs, tests/foreign-repository-hooks.test.ts, SKILL.md, README.md and paths under .docs/work-items/WI-0257/; in tests/foreign-repository-hooks.test.ts no existing test or assertion is removed or changed; and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0257 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0257/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "install.mjs stops registering linked worktrees and registers their main checkout, and the `config` entry of its JSON report gains a `repository` field. No sdlc CLI command, schema or hook behavior changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
