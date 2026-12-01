@@ -7,21 +7,25 @@
  * acceptance-criterion inputs, coverage test cases, testImplementations and verification.tests test-case refs) is
  * resolved through the strict definition-only resolver; task-local identifiers (input, requirement, and coverage
  * ids) are matched exactly inside one strategy document. Records are read from the working tree, markers only from
- * HEAD. Nothing is written and no test is run.
+ * HEAD. For each testImplementations entry of an executable test case, the recorded path is read from HEAD and its
+ * tests are found in the file text (src/core/test-declarations.ts) to check that the selector selects a test, that
+ * a selected test's title contains the test-case id, and that the case's one marker is directly above a selected
+ * test. Nothing is written and no test is run.
  */
 import { execFile } from 'node:child_process';
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { extname, relative, resolve, sep } from 'node:path';
+import { extname, posix, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import YAML from 'yaml';
 import { discoverTasks, DiscoveryError, enumerateWorkItemObjects, type TaskSummary } from './discovery.js';
 import { resolveReference, type ParsedDocument, type ReferenceResolutionReport, type TaskContext } from './reference-resolution.js';
 import { scanMarkers } from './staged-test-case-markers.js';
+import { findTestDeclarations, type TestDeclaration } from './test-declarations.js';
 
 const execFileAsync = promisify(execFile);
 
-export const WORK_ITEM_TRACE_SCHEMA = 'https://schemas.handschuh.dev/sdlc/cli-work-item-trace/v1';
+export const WORK_ITEM_TRACE_SCHEMA = 'https://schemas.handschuh.dev/sdlc/cli-work-item-trace/v2';
 
 const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
 const MARKER_TOKEN = 'SDLC-TEST-CASE:';
@@ -34,6 +38,10 @@ export const TRACE_GAP_CODES = [
   'TEST_IMPLEMENTATION_DUPLICATE',
   'MARKER_MISSING',
   'MARKER_DUPLICATE',
+  'TEST_PATH_MISSING',
+  'TEST_SELECTOR_UNMATCHED',
+  'TEST_TITLE_ID_MISSING',
+  'MARKER_NOT_ABOVE_TEST',
   'EXECUTION_MISSING',
   'EXECUTION_NOT_PASSED',
 ] as const;
@@ -255,6 +263,41 @@ async function committedMarkers(repositoryRoot: string): Promise<Map<string, Tra
   return markers;
 }
 
+/**
+ * The test declarations of each path, read from the HEAD commit's tree; null for a path that is not a file there,
+ * and for every path when HEAD is unborn. Each path is read once.
+ */
+async function committedTestFiles(repositoryRoot: string, paths: Iterable<string>): Promise<Map<string, readonly TestDeclaration[] | null>> {
+  const files = new Map<string, readonly TestDeclaration[] | null>();
+  const git = (args: readonly string[]) => execFileAsync('git', ['-C', repositoryRoot, ...args], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+  let headExists = true;
+  try {
+    await git(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}']);
+  } catch {
+    headExists = false;
+  }
+  for (const path of paths) {
+    if (files.has(path)) continue;
+    let declarations: readonly TestDeclaration[] | null = null;
+    if (headExists && path.length > 0) {
+      try {
+        if ((await git(['cat-file', '-t', `HEAD:${path}`])).stdout.trim() === 'blob') {
+          declarations = findTestDeclarations((await git(['cat-file', 'blob', `HEAD:${path}`])).stdout);
+        }
+      } catch {
+        declarations = null;
+      }
+    }
+    files.set(path, declarations);
+  }
+  return files;
+}
+
+/** A recorded path in the form markers are reported in: repository-relative, normalized, without a leading `./`. */
+function normalizedPath(path: string): string {
+  return posix.normalize(path).replace(/^\.\//u, '');
+}
+
 function testCaseKey(strategyPath: string, id: string): string {
   return `${strategyPath}\0${id}`;
 }
@@ -461,10 +504,54 @@ export async function buildWorkItemTrace(repositoryRoot: string, workItemId: str
   }
 
   const markers = await committedMarkers(repositoryRoot);
+  const recordedPaths: string[] = [];
+  for (const [key, list] of entries) {
+    if (defined.get(key)?.testCase.executionMode !== 'executable') continue;
+    for (const entry of list) if (entry.path !== null) recordedPaths.push(entry.path);
+  }
+  const testFiles = await committedTestFiles(repositoryRoot, recordedPaths);
   const ordered = (keys: Iterable<string>): string[] => {
     const all = [...keys];
     const definedKeys = all.filter((key) => defined.has(key)).sort((left, right) => defined.get(left)!.order - defined.get(right)!.order);
     return [...definedKeys, ...all.filter((key) => !defined.has(key))];
+  };
+
+  /** The TEST_PATH_MISSING, TEST_SELECTOR_UNMATCHED, TEST_TITLE_ID_MISSING, and MARKER_NOT_ABOVE_TEST gaps of one entry. */
+  const entryGaps = (entry: TraceTestImplementation, acId: string | null, tcId: string, locations: readonly TraceMarkerLocation[]): TraceGap[] => {
+    const marker = `// ${MARKER_TOKEN} ${tcId}`;
+    const declarations = entry.path === null ? null : testFiles.get(entry.path) ?? null;
+    if (entry.path === null || declarations === null) {
+      return [gap('TEST_PATH_MISSING', acId, tcId,
+        entry.path === null
+          ? `The testImplementations entry of ${tcId} in ${entry.taskUid} records no path, so it names no file in the committed tree (HEAD).`
+          : `The testImplementations entry of ${tcId} in ${entry.taskUid} records path ${entry.path}, which is not a file in the committed tree (HEAD).`,
+        `Commit the test file of ${tcId}, or correct the path of its testImplementations entry in ${entry.taskUid} to the repository-relative path of the committed file that holds its test.`)];
+    }
+    const selector = entry.selector;
+    const selected = selector === null ? [] : declarations.filter((declaration) => declaration.title === selector || declaration.fullName === selector);
+    if (selected.length === 0) {
+      return [gap('TEST_SELECTOR_UNMATCHED', acId, tcId,
+        selector === null
+          ? `The testImplementations entry of ${tcId} in ${entry.taskUid} records no selector, so it selects no test in ${entry.path} at HEAD.`
+          : `The selector "${selector}" of the testImplementations entry of ${tcId} in ${entry.taskUid} equals the title or full name of no test in ${entry.path} at HEAD.`,
+        `Set the selector of the entry to the exact title of the test of ${tcId} in ${entry.path}, or to its full name (the enclosing describe titles and the title, joined by spaces), and commit the test under that title.`)];
+    }
+    const found: TraceGap[] = [];
+    if (!selected.some((declaration) => declaration.title.includes(tcId))) {
+      found.push(gap('TEST_TITLE_ID_MISSING', acId, tcId,
+        `No test that the selector "${selector}" selects in ${entry.path} has ${tcId} in its title: ${selected.map((declaration) => `line ${declaration.line} "${declaration.title}"`).join(', ')}.`,
+        `Put ${tcId} in the title of its test in ${entry.path}, update the selector of the entry in ${entry.taskUid} to the new title, and commit both.`));
+    }
+    if (locations.length === 1) {
+      const location = locations[0]!;
+      const above = normalizedPath(entry.path) === location.path && selected.some((declaration) => declaration.line === location.line + 1);
+      if (!above) {
+        found.push(gap('MARKER_NOT_ABOVE_TEST', acId, tcId,
+          `The marker of ${tcId} at ${location.path}:${location.line} is not on the line directly above a test that the selector "${selector}" selects in ${entry.path} (its call starts on line ${selected.map((declaration) => declaration.line).join(', ')}).`,
+          `Move the line "${marker}" to the line directly above the it or test call of its selected test in ${entry.path}, with no other line between them, and commit it.`));
+      }
+    }
+    return found;
   };
 
   const rowFor = (criterion: TraceAcceptanceCriterion | null, key: string | null): TraceRow => {
@@ -526,6 +613,7 @@ export async function buildWorkItemTrace(repositoryRoot: string, workItemId: str
           `Executable test case ${tcId} has ${locations.length} ${MARKER_TOKEN} markers in the committed tree (HEAD): ${locations.map((location) => `${location.path}:${location.line}`).join(', ')}.`,
           `Keep exactly one marker for ${tcId}, directly above its test, and remove the others.`));
       }
+      for (const entry of rowEntries) gaps.push(...entryGaps(entry, acId, tcId, locations));
     }
     if (rowExecutions.length === 0) {
       gaps.push(gap('EXECUTION_MISSING', acId, tcId,
