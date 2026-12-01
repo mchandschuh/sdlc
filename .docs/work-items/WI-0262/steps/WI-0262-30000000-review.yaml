@@ -119,7 +119,8 @@ task:
   result:
     status: complete
     decision: accepted
-    summary: "Round 1 review of branch WI-0262-integrator-per-merge-target at tip 5ba6366f (one implementation commit on master 5158acf4). The change meets WI-0262_REQ_001 to WI-0262_REQ_007: the start list counts integrators per merge target, the lock is one lock per target in the library, state script, classification and guard, caps.integratorPerTarget replaces caps.integrator, and the definitions and SKILL.md say so. Gates through `STATE gate-run --work-item WI-0262 --agent sdlc-reviewer`: yarn typecheck 0, yarn build 0, yarn test 0 (1081 tests: 1080 passed, 0 failed, 1 opt-in skip); `STATE validate --work-item WI-0262` 0; `sdlc work-item trace --work-item WI-0262` 26 rows, 0 gaps, 0 unresolved references. A mutant that ignores the target in the lock check fails TC-DISPATCH-TARGET-LOCKS. No high finding; two lesser findings, neither pursued."
+    summary: "Re-review (same round 1) of the rebased branch, branch tip reviewed 7bf8cc54, rebased onto master 958da750 (the stop on a conflict made a re-review necessary). Decision unchanged: accepted, no high finding. The primary branch changed the files that WI-0262 also changes through WI-0178 (hold a work item from dispatch: sdlc-dispatch-preview.mjs, sdlc-orchestrator-state.mjs, tests/claude-entry-dispatch.test.ts) and WI-0259 (traceable requirement amendments: sdlc-claude-entry.md, sdlc-integrator.md, sdlc-agent-guard.mjs, SKILL.md, sdlc-orchestrator-state.mjs, tests/agent-definitions.test.ts, tests/claude-entry-dispatch.test.ts), among others; the merged content serves all of them (see EVID-005 to EVID-007). The review below of round 1 at tip 5ba6366f (one implementation commit on master 5158acf4) stands for the unchanged WI-0262 hunks.
+      Round 1 review of branch WI-0262-integrator-per-merge-target at tip 5ba6366f (one implementation commit on master 5158acf4). The change meets WI-0262_REQ_001 to WI-0262_REQ_007: the start list counts integrators per merge target, the lock is one lock per target in the library, state script, classification and guard, caps.integratorPerTarget replaces caps.integrator, and the definitions and SKILL.md say so. Gates through `STATE gate-run --work-item WI-0262 --agent sdlc-reviewer`: yarn typecheck 0, yarn build 0, yarn test 0 (1081 tests: 1080 passed, 0 failed, 1 opt-in skip); `STATE validate --work-item WI-0262` 0; `sdlc work-item trace --work-item WI-0262` 26 rows, 0 gaps, 0 unresolved references. A mutant that ignores the target in the lock check fails TC-DISPATCH-TARGET-LOCKS. No high finding; two lesser findings, neither pursued."
     actor:
       id: sdlc-reviewer
       role: code-reviewer
@@ -172,7 +173,19 @@ task:
           - EVID-003
         findingRefs:
           - "#finding/WI-0262-30000000_FIND-002"
+          - "#finding/WI-0262-30000000_FIND-003"
     findings:
+      - id: WI-0262-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Priority lesser, found in the re-review. WI-0178's marked held-dispatch tests, merged onto master after WI-0262 branched, declare `HELD_CAPS = { planner: 9, implementer: 9, reviewer: 9, integrator: 9 }` in tests/claude-entry-dispatch.test.ts (line 7170). `dispatchWithCaps` spreads it over DEFAULT_CONFIG.caps without validating, so `integrator` is now an ignored key and the integrator cap in those tests is the default `integratorPerTarget: 1`, where it was 9. No assertion is affected (the held integrate item is classified `blocked` and takes no start slot, whatever the cap, and the other items of that fixture are not integrations), so the tests still fail if the hold breaks. The key is a dead literal that WI-0262_REQ_007_AC_001's re-pin list (`integrator` key of overridden caps literals) would have named. Not pursued: no behavior or assertion changes, and the value of a one-key rename is below the cost of a work item."
+        requestedChange: "None."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - tests/claude-entry-dispatch.test.ts
+        evidenceRefs:
+          - EVID-006
       - id: WI-0262-30000000_FIND-001
         severity: informational
         status: waived
@@ -220,6 +233,24 @@ task:
         kind: test
         ref: .claude/scripts/sdlc-dispatch-preview.mjs
         claim: "Mutation spot-check: in a copy of the tree (git archive into .claude/.scratch/WI-0262/reviewer-mutant, since removed), locksAllow was changed to hold every integrator candidate while any integrator lock is held. `npx vitest run tests/claude-entry-dispatch.test.ts -t WI-0262`: exit 1, 1 failed (TC-DISPATCH-TARGET-LOCKS), 6 passed, 180 skipped (.claude/.scratch/WI-0262/reviewer-mutant-run.txt). The implementer's fail-before run records all nine executable cases failing on the unchanged code."
+        tier: integration
+        source: host
+      - id: EVID-005
+        kind: command
+        ref: .docs/work-items/WI-0262/steps/WI-0262-20000000-implementation.yaml
+        claim: "Re-review at branch tip 7bf8cc54 (clean worktree, rebased onto master 958da750; master tip is now 372901ca, which changes only a start commit), through `STATE gate-run --work-item WI-0262 --agent sdlc-reviewer`: yarn typecheck exit 0 (.claude/.scratch/WI-0262/reviewer-rr-typecheck.txt); yarn build exit 0 (reviewer-rr-build.txt); `yarn test --reporter=json --outputFile=.claude/.scratch/WI-0262/reviewer-rr-test.json` exit 0: 1113 tests, 1112 passed, 0 failed, 1 opt-in skip (reviewer-rr-test.txt). `STATE validate --work-item WI-0262` exit 0; `sdlc work-item validate --work-item WI-0262 --json` valid. `sdlc work-item trace --work-item WI-0262` exit 0: 26 rows, 0 gaps, 0 unresolved references (reviewer-rr-trace.txt); each of the nine executable cases has exactly one marker directly above an `it(` whose title starts with its id. `git diff --name-only master...HEAD` lists only ownedPaths and .docs/work-items/WI-0262/ paths. `sdlc work-item merge-check` is not registered in this build (`Unknown arguments`)."
+        tier: cli-audit
+        source: host
+      - id: EVID-006
+        kind: diff
+        ref: .claude/scripts/sdlc-dispatch-preview.mjs
+        claim: "Why each named file changed on master, and whether the merged content serves both. WI-0178 (581a9a9a): the `push` helper of classify lists a held item as `blocked`, outside START_ORDER; WI-0262 changes the lock, claim and start code below it, a held item is never a candidate, and a live integrator claim of a held item still counts for its merge target (claims are not filtered by hold), so the two do not compete. WI-0259 (f8b150a7): the amendment request and its `Conflicts with:` prompt in the state script and the definitions, the precedence text in SKILL.md and the integrator, implementer, reviewer and planner definitions, and re-pins in tests/agent-definitions.test.ts; the WI-0262 hunks (the lock commands and description of the integrator definition, the stale-lock remedy and `start` bullet of the dispatcher definition, the guard's lock name, `lock`/`unlock --target`, SKILL.md section 5) touch other lines, `git diff 958da750..HEAD` on those files shows only WI-0262's own changes and removes nothing of master's, and the tests of both work items pass together. No requirement of WI-0178 or WI-0259 conflicts with a WI-0262 requirement; `sdlc work-item amendments --work-item WI-0262` lists every WI-0262 requirement and criterion as in force, with no amending or conflicting requirement. `grep` finds no remaining `caps.integrator` use outside the historical documents under .docs."
+        tier: inspection
+        source: repository
+      - id: EVID-007
+        kind: test
+        ref: .claude/scripts/sdlc-dispatch-preview.mjs
+        claim: "Mutation spot-check on the rebased tree (git archive of HEAD into .claude/.scratch/WI-0262/reviewer-rr-mutant, since removed): `integrationCanStart.has(targetOf(item))` changed to `integrationCanStart.size > 0`, so an integration of any merge target holds a planning merge. `npx vitest run tests/claude-entry-dispatch.test.ts -t WI-0262`: exit 1, 1 failed (TC-PLAN-INTEGRATE-PER-TARGET), 6 passed (.claude/.scratch/WI-0262/reviewer-rr-mutant-run.txt)."
         tier: integration
         source: host
     limitations:
