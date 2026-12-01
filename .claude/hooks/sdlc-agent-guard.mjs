@@ -45,23 +45,22 @@
 // state. Every role, the roles that otherwise change nothing included, may ask, resolve and withdraw a question; only the
 // dispatcher runs `answer`, and only to record an answer the user gave. `question list` and `question show` change nothing.
 //
-// The body of a heredoc that is data is not analysed: one that `cat` reads, that `python3` or `node` reads
-// as its program (`python3 - <<'EOF'`), or that `git commit` reads as its message with no editor
-// (`git commit -F - <<'EOF'`, or `cat` inside `git commit -m "$(...)"`), each named as the first word of its
-// command and piped only into such programs, outside any group, loop, condition, or command substitution
-// that the shell runs. The command substitutions in the body of an unquoted (`<<EOF`) data heredoc are
-// still analysed, because the shell runs them. The file a data heredoc is redirected into is decided by the
-// role's write rules, as a Write call to it would be. Every other heredoc is analysed as commands, like
-// every command word outside a heredoc body: one that a shell or another program reads, and every heredoc
-// of a command line that the guard cannot follow exactly as bash reads it. That is a line with a builtin
-// that can change what a later command runs (anything but cd, echo, true, false, :, pwd, exit, and wait),
-// an alias, function, eval, or source, an expansion as a command name, an assignment to PATH, HOME, a
-// BASH_, GIT_, LD_ or XDG_ variable, or an editor or pager variable, arithmetic, an expansion other than
-// `$NAME` and `${NAME}`, a Git command that is given or writes configuration, a heredoc delimiter other
-// than a plain name, a body line that bash may take as its end (a continued line of an unquoted body, or a
-// line starting with the delimiter), or a redirect target the guard cannot resolve. Aliases, functions,
-// and Git configuration set outside the call, such as in the shell's startup files, are not visible to
-// the guard.
+// The body of a heredoc that is data is not analysed: one that `cat` reads, that `python3` or `node` reads as its
+// program (`python3 - <<'EOF'`), or that `git commit` reads as its message with no editor (`git commit -F - <<'EOF'`,
+// or `cat` inside `git commit -m "$(...)"`), each named as the first word of its command and piped only into such
+// programs, outside any group, loop, condition, or command substitution that the shell runs. When the body of an
+// unquoted (`<<EOF`) data heredoc holds `$(` or a backtick, a command substitution that the shell runs, the whole
+// command line is analysed as it is. The file a data heredoc is redirected into is decided by the role's write rules,
+// as a Write call to it would be, in both cases. Every other heredoc is analysed as commands, like every command word
+// outside a heredoc body: one that a shell or another program reads, and every heredoc of a command line that the guard
+// cannot follow exactly as bash reads it. That is a line with a builtin that can change what a later command runs
+// (anything but cd, echo, true, false, :, pwd, exit, and wait), an alias, function, eval, or source, an expansion as a
+// command name, an assignment to PATH, HOME, a BASH_, GIT_, LD_ or XDG_ variable, or an editor or pager variable,
+// arithmetic, an expansion other than `$NAME` and `${NAME}`, ANSI-C quoting (`$'...'`), a Git command that is given or
+// writes configuration, a heredoc delimiter other than a plain name, a body line that bash may take as its end (a
+// continued line of an unquoted body, or a line starting with the delimiter), or a redirect target the guard cannot
+// resolve. Aliases, functions, and Git configuration set outside the call, such as in the shell's startup files, and a
+// program written onto PATH under a reader's name, are not visible to the guard.
 //
 // The guard is a best-effort backstop, not a sandbox: other shell redirection, indirect writes, and
 // scripts that call Git themselves, including scripts written or read through a data heredoc, are not
@@ -463,10 +462,11 @@ const REDEFINERS = new Set(['alias', 'hash', 'enable', 'source', '.', 'eval', 'b
 // Variables that change what a reader's name runs, or Git's configuration. A command line whose words
 // name one is left as it is.
 const REDEFINING_VARIABLE = /(?:^|[^A-Za-z0-9_])(?:PATH|BASH_ALIASES|BASH_CMDS|GIT_CONFIG[A-Za-z0-9_]*)(?![A-Za-z0-9_])/u;
-// Bash builtins and reserved words. Only a builtin runs in the shell itself and so can change what a later
-// command runs (a variable, an alias, a function, a trap, a shell option, an arithmetic assignment); an
-// external program cannot. A command line in which one of these, other than SAFE_SHELL_WORDS, is a command's
-// first word is left as it is.
+// Bash builtins and reserved words. Only a builtin runs in the shell itself and so can change what a later command runs
+// (a variable, an alias, a function, a trap, a shell option, an arithmetic assignment); an external program cannot,
+// except by writing a program onto PATH under a reader's name, which the guard does not follow (see the header
+// comment). A command line in which one of these, other than SAFE_SHELL_WORDS, is a command's first word is left as it
+// is.
 const SHELL_WORDS = new Set([
   'alias', 'bg', 'bind', 'break', 'builtin', 'caller', 'cd', 'command', 'compgen', 'complete', 'compopt', 'continue',
   'declare', 'dirs', 'disown', 'echo', 'enable', 'eval', 'exec', 'exit', 'export', 'false', 'fc', 'fg', 'getopts',
@@ -628,40 +628,15 @@ function changesShell(tokens) {
   return false;
 }
 
-/** The command substitutions of an unquoted heredoc body, the text the shell evaluates in it. */
-function bodySubstitutions(body) {
-  const found = [];
-  for (let index = 0; index < body.length; index += 1) {
-    const character = body[index];
-    if (character === '\\') {
-      index += 1;
-    } else if (character === '$' && body[index + 1] === '(') {
-      let depth = 0;
-      let end = index + 1;
-      for (; end < body.length; end += 1) {
-        if (body[end] === '(') depth += 1;
-        else if (body[end] === ')' && --depth === 0) break;
-      }
-      found.push(body.slice(index, end + 1));
-      index = end;
-    } else if (character === '`') {
-      let end = index + 1;
-      while (end < body.length && body[end] !== '`') end += body[end] === '\\' ? 2 : 1;
-      found.push(body.slice(index, end + 1));
-      index = end;
-    }
-  }
-  return found;
-}
-
 /**
  * Find the heredocs of a command line and take out the bodies that are data, so the command rules never
  * see them. A heredoc is data when the program that reads it and every program its output is piped into
  * are readers (`cat`, an interpreter as interpreterReadsProgram allows, git as gitReadsData allows) named
  * by the first word of their command, it is not inside a group, loop, or condition, and it is not inside a
  * command substitution whose text the shell runs; its reader's standard-output redirections must resolve to
- * files, which are returned in `writes` for the write rules. Of an unquoted data heredoc, the command
- * substitutions stay, because the shell runs them. The command line is left exactly as it is when it uses
+ * files, which are returned in `writes` for the write rules. When an unquoted data heredoc's body holds `$(`
+ * or a backtick, a command substitution the shell runs, the command line is returned exactly as it is, with
+ * the `writes` of its data heredocs. The command line is left exactly as it is, with no `writes`, when it uses
  * REDEFINERS, names a REDEFINING_VARIABLE, has a command for which changesShell holds, or holds anything
  * else the scanner does not follow as bash does (see the header comment), and so it is on an error in the
  * scanner.
@@ -855,6 +830,10 @@ function scanHeredocs(command, cwd) {
       index += 1;
     } else if (character === '"' && quote === '"') {
       context.quote = null;
+    } else if (character === '$' && next === '\'' && quote !== '"') {
+      // ANSI-C quoting: inside `$'...'` a backslash escapes a quote, so the string may end elsewhere than
+      // at the next quote, where the scanner would end it.
+      untellable = true;
     } else if (character === '$' && ((next === '(' && command[index + 2] === '(') || next === '[')) {
       // Arithmetic expansion can assign to a variable whose name is computed, such as PATH.
       untellable = true;
@@ -1007,6 +986,7 @@ function scanHeredocs(command, cwd) {
   const writes = [];
   let result = '';
   let copied = 0;
+  let substitutes = false;
   for (const heredoc of [...heredocs].sort((left, right) => left.start - right.start)) {
     const current = heredoc.command;
     if (!decided.has(current)) {
@@ -1015,11 +995,13 @@ function scanHeredocs(command, cwd) {
       if (files) writes.push(...files);
     }
     if (decided.get(current) === undefined) continue;
-    const body = command.slice(heredoc.start, heredoc.bodyEnd);
-    result += command.slice(copied, heredoc.start) + (heredoc.quoted ? '' : bodySubstitutions(body).map((text) => `${text}\n`).join(''));
+    // The shell runs the command substitutions of an unquoted body. Cutting them out of the body would take
+    // bash's quoting rules, so the body, and the whole command line with it, is analysed as it is.
+    if (!heredoc.quoted && /\$\(|`/u.test(command.slice(heredoc.start, heredoc.bodyEnd))) substitutes = true;
+    result += command.slice(copied, heredoc.start);
     copied = heredoc.end;
   }
-  return { command: result + command.slice(copied), writes };
+  return { command: substitutes ? command : result + command.slice(copied), writes };
 }
 
 function resolveDirectory(target, current) {
@@ -1647,7 +1629,7 @@ function checkBash(role, command, cwd) {
   const calls = toolCalls(analysed, cwd);
   const universal = checkUniversal(calls) ?? checkPrimaryReplacement(calls, cwd);
   if (universal) return universal;
-  if (role !== 'dispatcher' && runsMergeAsIs(command)) {
+  if (role !== 'dispatcher' && runsMergeAsIs(analysed)) {
     return 'only the dispatcher runs merge-as-is, and only to carry out an answer the user gave; no agent records a user decision on its own judgment';
   }
   if (role !== 'dispatcher' && runsEscalationDecide(command)) {

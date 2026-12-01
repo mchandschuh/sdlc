@@ -2904,6 +2904,15 @@ describe('sdlc agent guard', () => {
     const result = await bash('planner', `cat > ${scratch(planning, 'x.txt')} <<EOF\nbuilt from $(git push origin master)\nEOF`, planning);
     expect(result.status).toBe(2);
     expect(result.stderr).toContain(PUSH);
+    // A substitution whose text holds a quoted `)`: bash ends it after the quote, and runs the line after EOF.
+    for (const command of [
+      `cat > ${scratch(planning, 'x.txt')} <<EOF\n$(echo ')')\nEOF\ngit push origin master`,
+      'git commit -F - <<EOF\nfix $(printf \')\')\nEOF\ngit push origin master',
+    ]) {
+      const after = await bash('planner', command, planning);
+      expect(after.status, command).toBe(2);
+      expect(after.stderr, command).toContain(PUSH);
+    }
   });
 
   // SDLC-TEST-CASE: WI-0102-10000000_TC-UNTOLD-HEREDOC-ANALYSED
@@ -3018,6 +3027,34 @@ describe('sdlc agent guard', () => {
       const result = await bash('implementer', command, worktree);
       expect(result.status, command).toBe(2);
       expect(result.stderr, command).toContain(PUSH);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0102-10000000_TC-ANSI-C-QUOTING-ANALYSED
+  it('WI-0102-10000000_TC-ANSI-C-QUOTING-ANALYSED analyses a command line with ANSI-C quoting', async () => {
+    const { worktree, scratch, bash } = await heredocFixture();
+    // bash reads `$'\' ; cat <<EOF # '` as one string, so there is no heredoc, and it runs the push line.
+    for (const command of [
+      'echo $\'\\\' ; cat <<EOF # \' #\'\ngit push origin master\nEOF',
+      `echo $'\\' ; cat > ${scratch(worktree, 'x.txt')} <<EOF # ' #'\ngit push origin master\nEOF`,
+    ]) {
+      const result = await bash('implementer', command, worktree);
+      expect(result.status, command).toBe(2);
+      expect(result.stderr, command).toContain(PUSH);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0102-10000000_TC-MERGE-AS-IS-RULE
+  it('WI-0102-10000000_TC-MERGE-AS-IS-RULE applies the merge-as-is rule to the commands around a data heredoc, not to its body', async () => {
+    const { worktree, scratch, bash } = await heredocFixture();
+    const mergeAsIs = 'node .claude/scripts/sdlc-orchestrator-state.mjs merge-as-is --work-item WI-0001';
+    const message = await bash('reviewer', `git commit -F - <<'EOF'\nWI-0001: review\n\nThe dispatcher ran ${mergeAsIs}.\nEOF`, worktree);
+    expect(message.status, message.stderr).toBe(0);
+    const file = scratch(worktree, 'x.txt');
+    for (const command of [`cat > ${file} <<'EOF'\nhello\nEOF\n${mergeAsIs}`, `cat > ${file} <<'EOF' && ${mergeAsIs}\nhello\nEOF`]) {
+      const result = await bash('reviewer', command, worktree);
+      expect(result.status, command).toBe(2);
+      expect(result.stderr, command).toContain('only the dispatcher runs merge-as-is');
     }
   });
 });

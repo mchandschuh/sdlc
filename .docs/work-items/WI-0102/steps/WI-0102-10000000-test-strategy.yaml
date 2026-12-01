@@ -50,7 +50,7 @@ task:
   intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
   intent:
-    summary: Ten marked tests (two added during implementation after review round 1, two after review round 2) in the `sdlc agent guard` describe block of tests/agent-definitions.test.ts decide Bash hook inputs with heredocs through the existing runGuard and fixtureRepository helpers; the unchanged existing guard cases, logging, scope, and gates are recorded command runs and an inspection.
+    summary: Twelve marked tests (two added during implementation after review round 1, two after review round 2, two after review round 3) in the `sdlc agent guard` describe block of tests/agent-definitions.test.ts decide Bash hook inputs with heredocs through the existing runGuard and fixtureRepository helpers; the unchanged existing guard cases, logging, scope, and gates are recorded command runs and an inspection.
     inputs:
       - id: WI-0102-10000000_INPUT-REQ-001
         kind: requirement
@@ -356,8 +356,9 @@ task:
           target: the guard's decision for a role and Bash hook input, checked through the runGuard helper of the `sdlc agent guard` describe block in tests/agent-definitions.test.ts, in repositories built by its fixtureRepository helper plus a WI-0001-planning worktree
           steps:
             - Decide, for the planner in its planning worktree, `cat > <own scratch directory>/x.txt <<EOF` whose body holds `$(git push origin master)`.
-        expectedOutcome: The call is blocked (exit 2) with the push reason.
-        passCriteria: The test passes when the call exits 2 and stderr names the push reason, and fails when it is allowed. Together with the unquoted case of TC-OBSERVED-DATA-HEREDOCS it fails an implementation that treats an unquoted heredoc as wholly data or wholly commands.
+            - "Added during implementation, after review round 3 (WI-0102-30000000_FIND-011): decide, for the planner in its planning worktree, `cat > <own scratch directory>/x.txt <<EOF` whose body is the line `$(echo ')')`, and `git commit -F - <<EOF` whose body is the line `fix $(printf ')')`, each followed by the line `git push origin master` after the terminator (bash ends each substitution after the quoted `)` and runs the push line)."
+        expectedOutcome: Each call is blocked (exit 2) with the push reason.
+        passCriteria: "The test passes when every call exits 2 and stderr names the push reason, and fails when any of them is allowed. Together with the unquoted case of TC-OBSERVED-DATA-HEREDOCS it fails an implementation that treats an unquoted heredoc as wholly data or wholly commands. The two calls added after review round 3 pass on master's guard by design; the guard of review round 3 allows them, which the implementation result records."
         evidenceTier: unit
         fixtureRefs: *a1
         limitations:
@@ -475,6 +476,39 @@ task:
         fixtureRefs: *a1
         limitations:
           - Proves the guard's decision for the hook inputs named, not every shell construct; configuration, aliases, and functions set outside the call are not visible to the guard.
+      - id: WI-0102-10000000_TC-ANSI-C-QUOTING-ANALYSED
+        title: Analyse a command line with ANSI-C quoting
+        type: unit
+        requirementLevel: required
+        purpose: "Added during implementation: review round 3 (WI-0102-30000000_FIND-010) found that the guard's scanner ended a `$'...'` string at an escaped quote, where bash does not, so it found a heredoc that bash never reads and took the line after it, which bash runs, out as body. Negative case: covers WI-0102_REQ_004_AC_001, a command on a line after a heredoc operator is analysed as today."
+        procedure:
+          executionMode: executable
+          target: the guard's decision for a role and Bash hook input, checked through the runGuard helper of the `sdlc agent guard` describe block in tests/agent-definitions.test.ts, in repositories built by its fixtureRepository helper plus a WI-0001-planning worktree
+          steps:
+            - "Decide, for the implementer in its context worktree, `echo $'\\' ; cat <<EOF # ' #'` and the same with `cat > <own scratch directory>/x.txt`, each followed by the line `git push origin master` and the line `EOF` (bash reads `$'\\' ; cat <<EOF # '` as one string, so no heredoc starts, and runs the push line)."
+        expectedOutcome: Each call is blocked (exit 2) with the push reason.
+        passCriteria: "The test passes when both calls exit 2 and stderr names the push reason, and fails when either is allowed. It passes on master's guard by design; the guard of review round 3 allows both calls, which the implementation result records."
+        evidenceTier: unit
+        fixtureRefs: *a1
+        limitations:
+          - Proves the guard's decision for the hook inputs named, not that the scanner follows every quoting form as bash does.
+      - id: WI-0102-10000000_TC-MERGE-AS-IS-RULE
+        title: Apply the merge-as-is rule to the commands around a data heredoc, not to its body
+        type: unit
+        requirementLevel: required
+        purpose: "Added during implementation: the rebase for review round 4 brought master's merge-as-is rule (WI-0131), which checkBash applied to the whole command line, so a data heredoc whose body names the state script's merge-as-is command was blocked as if it ran. Positive and negative case: covers WI-0102_REQ_001 (a commit message read from standard input is not analysed) and WI-0102_REQ_004_AC_001 (a command on the heredoc's operator line or after its terminator is analysed as today)."
+        procedure:
+          executionMode: executable
+          target: the guard's decision for a role and Bash hook input, checked through the runGuard helper of the `sdlc agent guard` describe block in tests/agent-definitions.test.ts, in repositories built by its fixtureRepository helper plus a WI-0001-planning worktree
+          steps:
+            - "Decide, for the reviewer in its context worktree, `git commit -F - <<'EOF'` whose body names `node .claude/scripts/sdlc-orchestrator-state.mjs merge-as-is --work-item WI-0001`."
+            - "Decide, for the reviewer, `cat > <own scratch directory>/x.txt <<'EOF'` with a harmless body followed by that merge-as-is command on the line after the terminator, and the same heredoc with the command after `&&` on its operator line."
+        expectedOutcome: The commit is allowed (exit 0); both calls that run merge-as-is are blocked (exit 2) with the merge-as-is reason.
+        passCriteria: "The test passes when the commit exits 0 and both other calls exit 2 with stderr naming the merge-as-is reason, and fails when the commit is blocked or either merge-as-is call is allowed. Master's guard and the round-3 guard rebased onto master block the commit; that fail-without-change run is recorded in the implementation result."
+        evidenceTier: unit
+        fixtureRefs: *a1
+        limitations:
+          - Proves the guard's decision for the hook inputs named, not every shell construct.
       - id: WI-0102-10000000_TC-EXISTING-GUARD-CASES
         title: Keep the decision of every existing guard test
         type: operational
@@ -542,7 +576,8 @@ task:
           - WI-0102-10000000_OBJ-001
         testCaseRefs:
           - WI-0102-10000000_TC-OBSERVED-DATA-HEREDOCS
-        rationale: Each observed call and the unquoted data heredoc are decided as allowed, and each is shown to be blocked by master's guard.
+          - WI-0102-10000000_TC-MERGE-AS-IS-RULE
+        rationale: Each observed call, the unquoted data heredoc, and a commit message naming merge-as-is are decided as allowed, and each is shown to be blocked by master's guard.
       - id: COV-002
         requirementRefs:
           - REQ-002
@@ -587,8 +622,10 @@ task:
           - WI-0102-10000000_TC-RUNNING-COMMANDS-ANALYSED
           - WI-0102-10000000_TC-GIT-OPTION-SUBSTITUTION-ANALYSED
           - WI-0102-10000000_TC-HEREDOC-END-ANALYSED
+          - WI-0102-10000000_TC-ANSI-C-QUOTING-ANALYSED
+          - WI-0102-10000000_TC-MERGE-AS-IS-RULE
           - WI-0102-10000000_TC-EXISTING-GUARD-CASES
-        rationale: Commands on the operator line, after the terminator (also where bash ends a body on another line than a naive scanner would), and as the reader, including a git option supplied through a heredoc, stay blocked, and the existing guard tests keep their assertions and pass.
+        rationale: Commands on the operator line, after the terminator (also where bash ends a body on another line than a naive scanner would, or starts no heredoc because of ANSI-C quoting), and as the reader, including a git option supplied through a heredoc and the merge-as-is command, stay blocked, and the existing guard tests keep their assertions and pass.
       - id: COV-005
         requirementRefs:
           - REQ-005
@@ -611,6 +648,8 @@ task:
       - WI-0102-10000000_TC-GIT-OPTION-SUBSTITUTION-ANALYSED
       - WI-0102-10000000_TC-HEREDOC-END-ANALYSED
       - WI-0102-10000000_TC-CONFIGURED-READER-ANALYSED
+      - WI-0102-10000000_TC-ANSI-C-QUOTING-ANALYSED
+      - WI-0102-10000000_TC-MERGE-AS-IS-RULE
       - WI-0102-10000000_TC-EXISTING-GUARD-CASES
       - WI-0102-10000000_TC-LOGGING-SCOPE-AND-GATES
     recommendedTestCaseRefs: []
