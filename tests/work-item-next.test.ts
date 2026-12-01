@@ -957,10 +957,10 @@ describe('work-item next passes over withdrawn work items (WI-0143)', { timeout:
     const { code, response } = await nextJson(root);
     expect(code).toBe(0);
     expect(response).toEqual({
-      schema: NEXT_SCHEMA_V2,
+      schema: NEXT_SCHEMA_V3,
       selection: 'selected',
       workItem: summary('WI-0003', 'planned'),
-      skipped: [{ ...summary('WI-0004', 'planned'), blockedBy: [{ workItemId: 'WI-0002', status: 'withdrawn' }] }],
+      skipped: [{ ...summary('WI-0004', 'planned'), blockedBy: [blocker('WI-0002', 'withdrawn')] }],
       findings: [],
     });
   });

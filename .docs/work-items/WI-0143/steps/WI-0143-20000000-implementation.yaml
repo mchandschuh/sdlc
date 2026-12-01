@@ -120,7 +120,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: complete
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -324,7 +324,7 @@ task:
       changes:
       - id: WI-0143-20000000_CHANGE-001
         type: schema
-        summary: work-item-request/v1 gains the optional `status` property (const `withdrawn`) and an example; work-item/v3 and v4 gain `withdrawn` in the
+        summary: work-item-request/v1 gains the optional `status` property (const `withdrawn`); work-item/v3 and v4 gain `withdrawn` in the
           `status` enum, a oneOf entry and examples, identically.
         objectiveRefs:
         - WI-0143-20000000_OBJ-001
@@ -444,6 +444,25 @@ task:
         - tests/support/cli-command-fixture.ts
         - tests/fixtures/cli-help/work-item-withdraw.txt
         - tests/fixtures/cli-help/work-item.txt
+      - id: WI-0143-20000000_CHANGE-010
+        type: test-code
+        summary: 'Rework round 1 (integrator handoff): the branch was rebased onto master 1c4cf3bf, reusing the integrator''s conflict resolution
+          (rebased tip a099f398 onto a61b7015, then a conflict-free rebase over four .docs-only master commits). The resolution keeps both work items''
+          requirements: `status` is one more optional request front-matter key beside WI-0150''s authoredBy/fromRepository and WI-0156''s dependsOn
+          (OPTIONAL_KEYS of src/core/work-item-request.ts and OPTIONAL_REQUEST_KEYS of .claude/scripts/sdlc-dispatch-preview.mjs), `work-item new
+          edit` keeps it with the origin keys, a withdrawn request is stage `other` before the request-dependsOn wait of WI-0156 is checked (and adds no
+          waits in the preview), the work-item-request/v1 schema diff against master is only the `status` property, and the WI-0166/WI-0167 list-filter
+          tests and the WI-0143 TC-LIST-WITHDRAWN test are both kept. Two WI-0143 tests pinned to pre-rebase output contracts were updated to master''s:
+          TC-NEXT-PASSES-OVER-WITHDRAWN now expects cli-work-item-next/v3 and the WI-0152 blocker shape (`dependency` and `reason: incomplete`, through the
+          file''s `blocker` helper) for the withdrawn dependency; TC-REQUEST-STATUS-READERS now expects the WI-0101 plain summary lines `Status: written`,
+          blank, `Tasks: none`, blank before the body. `written` is what WI-0143_REQ_008_AC_002 requires, since the --json summary of a withdrawn request
+          must equal that of the same request without `status`. No master test assertion changed.'
+        objectiveRefs:
+        - WI-0143-20000000_OBJ-007
+        - WI-0143-20000000_OBJ-008
+        paths:
+        - tests/work-item-next.test.ts
+        - tests/work-item-summary.test.ts
       testImplementations:
       - testCaseRef: WI-0143-10000000#test-case/WI-0143-10000000_TC-REQUEST-STATUS-SCHEMA
         path: tests/work-item-new.test.ts
@@ -557,7 +576,9 @@ task:
           because the withdrawn request was an invalid document, TC-DISPATCH-WITHDRAWN and TC-PREVIEW-WITHDRAWN because the withdrawn request got stage `plan`,
           and TC-GUARD-WITHDRAW with `read-only: sdlc work-item withdraw ...: expected +0 to be 2`. The three pinned-list tests (WI-0044 and WI-0045 TC-COMMAND-DISCOVERY,
           WI-0050 TC-COMMAND-REGRESSION) also failed there because the listed module did not exist; the 289 other tests of those files passed either way.
-          No new test passed without the change.'
+          No new test passed without the change. Rework round 1: after the rebase onto master the WI-0143 tests of tests/work-item-next.test.ts and
+          tests/work-item-summary.test.ts pass (62 passed, .claude/.scratch/WI-0143/implementer-rework-focused-1.txt), with the
+          expectations updated to master''s cli-work-item-next/v3 blocker and WI-0101 summary lines (CHANGE-010).'
       - id: WI-0143-20000000_EXEC-002
         type: inspection
         testCaseRefs:
@@ -586,7 +607,12 @@ task:
           .docs/work-items/WI-0143/; the three schema diffs add only the `status` key and the `withdrawn` value; existing tests keep their assertions except
           the command module added to the pinned lists of tests/command-discovery.test.ts and WI-0050-10000000_TC-COMMAND-REGRESSION, and the fixture
           file and goldens only gain entries for the new command. Outputs in .claude/.scratch/WI-0143/implementer-resume-*.txt and implementer-resume-validate.json.
-          The record edits after the run touched only this task record and were rechecked with work-item validate and sdlc hook precommit testCase.'
+          The record edits after the run touched only this task record and were rechecked with work-item validate and sdlc hook precommit testCase.
+          Rework round 1, after the rebase onto master 1c4cf3bf and the final test edit, each through STATE gate-run in the worktree: yarn typecheck exit 0;
+          yarn build exit 0; yarn test exit 0 (46 files; 1043 passed, 1 skipped, 0 failed; before the two WI-0143 test updates the same suite failed only
+          TC-NEXT-PASSES-OVER-WITHDRAWN and TC-REQUEST-STATUS-READERS, 1041 passed); schema-validate exit 0; node ./bin/cli.js work-item validate
+          --work-item WI-0143 --json exit 0 (valid); node ./bin/cli.js work-item trace --work-item WI-0143 --json exit 0 (53 rows, 0 gaps); STATE validate
+          exit 0. `git diff master --numstat -- tests/` shows no deleted line in any test file. Outputs in .claude/.scratch/WI-0143/implementer-rework-*.'
     limitations:
     - 'Strategy addition: WI-0143-10000000_TC-WITHDRAW-V2-REFUSED (required, covers WI-0143_REQ_002_AC_003) was added during implementation: a planned work-item/v2
       record cannot hold `withdrawn` (schemas/work-item/v2 is a forbidden write), so the command refuses it rather than commit an invalid record.'
@@ -596,5 +622,11 @@ task:
       the master-checkout run.'
     - 'Classifier difference (outside the acceptance criteria, which cover valid requests): for a malformed request that also carries `status: withdrawn`,
       `sdlc work-item dispatch` parses strictly (parseRequestDocument) and gives stage `plan`, while the preview''s lightweight front-matter read gives `other`.'
+    - 'Finding (rework round 1): `work-item list` reports a withdrawn request as `withdrawn`, while `work-item summary` prints `Status: written` for it
+      (plain and --json). WI-0143_REQ_008_AC_002 requires the --json summary to equal that of the same request without `status`, so summary keeps
+      WI-0101''s `written` for every request-only item; showing `withdrawn` there would need a requirement change.'
+    - 'Finding (rework round 1): in .claude/scripts/sdlc-dispatch-preview.mjs a withdrawn request adds no waits, but a withdrawn work-item.json still adds
+      its dependsOn entries as waits through master''s record path (as a `deferred` record does), so it can raise the effective priority and unblocks
+      weight of the work items it depends on. WI-0143_REQ_007 says nothing about the unblocks ranking, so this is left unchanged.'
     - The command validates the committed record by construction (only `status` changes, checked by parsing) and does not run the work-item validator itself;
       TC-WITHDRAW-PLANNED validates the committed v3 and v4 records against their schemas.
