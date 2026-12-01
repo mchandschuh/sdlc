@@ -533,6 +533,12 @@ Base commits are not tracked: work-item/v4 has no `baseline` field, and v2 and
 v3 records keep theirs under their own contracts, which nothing reads. Do not
 write or check `baseline` or similar fields, and ignore values in existing
 records.
+A test about an agent definition or the agent guard goes in the work item's own
+file `tests/agent-definitions/<work-item id>.test.ts`, not into
+`tests/agent-definitions.test.ts`, where two work items insert at the same line
+and conflict on a rebase; shared helpers come from
+`tests/support/agent-definitions.ts`, and a helper only that work item uses
+stays in its own file.
 
 The strategy reviewer marks a finding `required` only for a real defect: a
 criterion from the request that could pass while violated, a plan that is

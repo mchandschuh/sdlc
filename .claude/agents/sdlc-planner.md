@@ -93,6 +93,10 @@ findings about that detail and cost rounds.
   changed the same kind of code, and the existing test file and helpers that test that code. Name both in
   the Decisions section and plan to extend them. Plan a new test file or fixture only when none fits,
   and say why.
+  A test about an agent definition or the agent guard goes in the work item's own file
+  `tests/agent-definitions/<work-item id>.test.ts`, not into `tests/agent-definitions.test.ts`, where two
+  work items insert at the same line and conflict on a rebase. Shared helpers come from
+  `tests/support/agent-definitions.ts`; a helper only that work item uses stays in its own file.
 - **Say what is asserted, not how to build it.** A test case names the input, the observable result
   (output, exit status, files, records) and the pass criteria. It does not script fixture construction
   step by step or describe how a library behaves internally; the implementer chooses that. Never state a
