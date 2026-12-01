@@ -40,12 +40,24 @@
 //      the one `work-item new` writes for this draft (its title, priority, origin and body). Otherwise another process
 //      made the commit; master stays there and the reason says so.
 //   7. The main-checkout lock is released on every path out of the pass.
+//   8. Edit drafts (WI-0243: a header with `workItem`, see parseRequestDraft) take the same path with these
+//      differences. At the start of every pass, before the settle check, each edit draft of requires-approval/
+//      whose target work item is not request-only on master (it has no work-item-request.md, it has a
+//      work-item.json, or the branch <target>-planning exists) is moved to failed/ with a reason naming the
+//      target and the cause; nothing else is touched and no lock is taken. An edit draft of accepted/ is checked
+//      again under the main-checkout lock, with the same outcome. It is applied with `node <sdlc>/bin/cli.js
+//      work-item new edit --work-item <target> [--title <title>] [--request <file holding the body>] --json` in
+//      the main checkout, and its commit is replaced as for a new draft (the `Request-Draft: <key>` line and the
+//      trailer). Its outcome line is `filed <key> as <target> at <sha>`. The undo of a failed edit filing puts
+//      the target's request in the main checkout's index and working tree back to master's version instead of
+//      removing it. An edit that changes nothing (the request already holds the title and body) commits
+//      nothing: the draft goes to failed/ with that reason.
 // Each outcome is one line: `filed <key> as <WI> at <sha>`, `failed <key>: <reason>`, or `waiting for lock`.
 // Running as a Monitor, it prints a line only when it differs from the lines of the previous pass, so the
 // dispatcher is woken once per waiting spell and once per outcome.
 //
 // Test seam, inert unless set: SDLC_REQUEST_FILER_TEST_FAIL_KEY=<key> makes the filing of that draft fail after
-// `work-item new` and the message rewrite have succeeded, before the commit is confirmed on master; when
+// `work-item new` (or `work-item new edit`) and the message rewrite have succeeded, before the commit is confirmed on master; when
 // SDLC_REQUEST_FILER_TEST_REPORT=<file> is also set, { key, lockOwner } (the main-checkout lock's owner record
 // at that moment) is written there first.
 
@@ -113,7 +125,7 @@ function filedCommit(main, key) {
     const [commit, subject, body] = record.replace(/^\n/u, '').split('\x1f');
     if (!commit || body === undefined) continue;
     if (!body.split('\n').some((line) => line.trimEnd() === wanted)) continue;
-    return { commit, workItemId: /^(WI-[0-9]{4}): request:/u.exec(subject)?.[1] ?? 'an unknown work item' };
+    return { commit, workItemId: /^(WI-[0-9]{4}): request(?:\(edit\))?:/u.exec(subject)?.[1] ?? 'an unknown work item' };
   }
   return undefined;
 }
@@ -151,9 +163,35 @@ function removeRequest(main, requestPath) {
   }
 }
 
+/** Put one request path of the main checkout's index and working tree back to HEAD's version (the request is kept). */
+function restoreRequest(main, requestPath) {
+  gitOptional(main, ['checkout', '--quiet', 'HEAD', '--', requestPath]);
+}
+
 /**
- * Whether `tip` is the request commit that `work-item new` made for `draft` on `before`, as { requestPath } or
- * undefined. Another `work-item new` run on the same `before` allocates the same work-item id, so neither the
+ * The edit half of ownRequestCommit (WI-0243): `tip` is the commit `work-item new edit` makes for an edit `draft` on
+ * `before` when it changes only the target's request, with the subject `<target>: request(edit): <title>`, the
+ * title the draft gives (when it gives one) and the body it gives (when it gives one).
+ */
+function ownEditCommit(main, before, tip, draft) {
+  const requestPath = requestPathOf(draft.workItem);
+  const changes = git(main, ['diff-tree', '-r', '--no-renames', '--name-status', before, tip]).trim();
+  if (changes !== `M\t${requestPath}`) return undefined;
+  if (!git(main, ['log', '-1', '--format=%s', tip]).startsWith(`${draft.workItem}: request(edit): `)) return undefined;
+  const text = git(main, ['show', `${tip}:${requestPath}`]);
+  const closing = text.indexOf('\n---\n', 3);
+  if (!text.startsWith('---\n') || closing < 0) return undefined;
+  if (draft.body !== null && text.slice(closing + 5) !== `\n${draft.body}`) return undefined;
+  if (draft.title !== null) {
+    const header = process.getBuiltinModule('node:module').createRequire(import.meta.url)('yaml').parse(text.slice(4, closing));
+    if (header === null || typeof header !== 'object' || header.title !== draft.title) return undefined;
+  }
+  return { requestPath };
+}
+
+/**
+ * Whether `tip` is the request commit that `work-item new` (or `work-item new edit`, WI-0243) made for `draft` on
+ * `before`, as { requestPath } or undefined. Another `work-item new` run on the same `before` allocates the same work-item id, so neither the
  * subject, the parent nor the path decide: the document the tip adds must be the one `work-item new` writes for the
  * draft (the front matter holds exactly its title, priority, `requestedBy` as `authoredBy` and `fromRepository`,
  * and the body follows unchanged). Anything that cannot be read or does not match is not shown.
@@ -162,6 +200,7 @@ function ownRequestCommit(main, before, tip, draft) {
   if (draft === undefined) return undefined;
   try {
     if (gitOptional(main, ['rev-parse', '--verify', '--quiet', `${tip}^`]) !== before) return undefined;
+    if (draft.workItem !== undefined) return ownEditCommit(main, before, tip, draft);
     const changes = git(main, ['diff-tree', '-r', '--no-renames', '--name-status', before, tip]).trim();
     const added = /^A\t(\.docs\/work-items\/(WI-[0-9]{4})\/work-item-request\.md)$/u.exec(changes);
     if (!added) return undefined;
@@ -183,7 +222,7 @@ function ownRequestCommit(main, before, tip, draft) {
 /**
  * Undo a failed filing: when master holds one of this filing's commits, move it back to that commit's own parent
  * (compare-and-swap on the tip), so a commit the filer did not create is never dropped, and remove the
- * request from the main checkout. When `work-item new` reported no commit, the tip is this filing's only when
+ * request from the main checkout (an edit filing restores it to master's version instead). When `work-item new` reported no commit, the tip is this filing's only when
  * ownRequestCommit shows it; any other tip is left where it is. Returns a note for the reason when master could not
  * be put back or was left at a commit that is not this filing's.
  */
@@ -213,33 +252,68 @@ function undoFiling(main, before, filing) {
   } else if (tip !== before) {
     note = `; master moved to ${tip} and was left there`;
   }
-  if (filing.requestPath !== undefined && note === '') removeRequest(main, filing.requestPath);
+  if (filing.requestPath !== undefined && note === '') {
+    if (filing.edit) restoreRequest(main, filing.requestPath);
+    else removeRequest(main, filing.requestPath);
+  }
   return note;
 }
 
-/** File one valid draft; returns its outcome line. Throws when the filing failed (after undoing it). */
+/** The request path of work item `workItemId`. */
+function requestPathOf(workItemId) {
+  return `.docs/work-items/${workItemId}/work-item-request.md`;
+}
+
+/**
+ * Why `target` is not request-only on master, or undefined when it is: it has no request, it has a
+ * work-item.json, or its planning branch exists. Reads committed objects and refs only.
+ */
+function editTargetProblem(main, target) {
+  const causes = [];
+  const onMaster = (path) => gitOptional(main, ['cat-file', '-e', `${PRIMARY_REF}:${path}`]) !== undefined;
+  if (!onMaster(requestPathOf(target))) causes.push(`it has no ${requestPathOf(target)} on ${PRIMARY_BRANCH}`);
+  if (onMaster(`.docs/work-items/${target}/work-item.json`)) causes.push(`it has a work-item.json on ${PRIMARY_BRANCH}, so only its planner changes its request`);
+  if (gitOptional(main, ['rev-parse', '--verify', '--quiet', `refs/heads/${target}-planning`]) !== undefined) {
+    causes.push(`its planning branch ${target}-planning exists`);
+  }
+  return causes.length === 0 ? undefined : `${target} is not a request-only work item: ${causes.join('; ')}`;
+}
+
+/** The CLI arguments that file `draft`: a new request, or an edit of its target's request. */
+function filingArguments(draft, bodyFile) {
+  const cli = join(SDLC_ROOT, 'bin', 'cli.js');
+  if (draft.workItem === undefined) {
+    return [cli, 'work-item', 'new', '--title', draft.title, '--authored-by', draft.requestedBy,
+      '--from-repository', draft.fromRepository, '--request', bodyFile, '--priority', draft.priority, '--json'];
+  }
+  return [cli, 'work-item', 'new', 'edit', '--work-item', draft.workItem, ...(draft.title === null ? [] : ['--title', draft.title]),
+    ...(draft.body === null ? [] : ['--request', bodyFile]), '--json'];
+}
+
+/** File one valid draft (new or edit); returns its outcome line. Throws when the filing failed (after undoing it). */
 function fileDraft(root, main, draft, trailer) {
   const before = git(main, ['rev-parse', '--verify', PRIMARY_REF]).trim();
-  const filing = { draft };
+  const edit = draft.workItem !== undefined;
+  const command = edit ? 'work-item new edit' : 'work-item new';
+  const filing = { draft, edit };
+  if (edit) filing.requestPath = requestPathOf(draft.workItem);
   const temporary = mkdtempSync(join(tmpdir(), 'sdlc-request-filer-'));
   try {
     const bodyFile = join(temporary, 'request.md');
-    writeFileSync(bodyFile, draft.body);
-    const run = spawnSync(process.execPath, [
-      join(SDLC_ROOT, 'bin', 'cli.js'), 'work-item', 'new', '--title', draft.title, '--authored-by', draft.requestedBy,
-      '--from-repository', draft.fromRepository, '--request', bodyFile, '--priority', draft.priority, '--json',
-    ], { cwd: main, encoding: 'utf8', env: environment(), maxBuffer: 16 * 1024 * 1024 });
+    writeFileSync(bodyFile, draft.body ?? '');
+    const run = spawnSync(process.execPath, filingArguments(draft, bodyFile), { cwd: main, encoding: 'utf8', env: environment(), maxBuffer: 16 * 1024 * 1024 });
     if (run.error || run.status !== 0) {
-      throw new Error(`sdlc work-item new failed: ${oneLine(run.stderr || run.stdout || run.error?.message || `exit ${run.status}`)}`);
+      throw new Error(`sdlc ${command} failed: ${oneLine(run.stderr || run.stdout || run.error?.message || `exit ${run.status}`)}`);
     }
     let report;
     try {
       report = JSON.parse(run.stdout);
     } catch {
-      throw new Error(`sdlc work-item new printed no JSON report: ${oneLine(run.stdout)}`);
+      throw new Error(`sdlc ${command} printed no JSON report: ${oneLine(run.stdout)}`);
     }
+    if (edit && !report.commit) throw new Error(`the edit of ${draft.workItem} changes nothing: its request already has the title and body of the draft`);
     filing.requestCommit = report.commit;
-    filing.requestPath = report.requestPath;
+    filing.requestPath = report.requestPath ?? filing.requestPath;
     const parent = gitOptional(main, ['rev-parse', '--verify', '--quiet', `${report.commit}^`]);
     if (parent !== before) throw new Error(`the request commit ${report.commit} is not on ${before}`);
     const subject = git(main, ['log', '-1', '--format=%s', report.commit]).trim();
@@ -263,11 +337,36 @@ function fileDraft(root, main, draft, trailer) {
   }
 }
 
+/**
+ * Moves every edit draft of requires-approval/ whose target is not request-only on master to failed/ (WI-0243),
+ * and returns one `failed <key>: <reason>` line for each. It reads refs and committed objects only.
+ */
+function refuseEditsBeforeApproval(root) {
+  const pending = requestDraftDirectory(root, 'requires-approval');
+  const main = mainCheckout(root);
+  if (pending === undefined || main === undefined) return [];
+  const lines = [];
+  for (const { key, path } of listRequestDrafts(pending)) {
+    const draft = readRequestDraft(path);
+    if (!draft.ok || draft.workItem === undefined) continue;
+    const problem = editTargetProblem(main, draft.workItem);
+    if (problem === undefined) continue;
+    try {
+      moveToFailed(root, path, key, problem);
+    } catch (error) {
+      lines.push(`failed ${key}: ${problem}; the draft could not be moved to failed/: ${oneLine(error?.message ?? error)}`);
+      continue;
+    }
+    lines.push(`failed ${key}: ${problem}`);
+  }
+  return lines;
+}
+
 /** One filing pass over accepted/ of `root`'s main checkout; returns its outcome lines. */
 export function filingPass(root, now = Date.now()) {
-  const lines = [];
   const accepted = requestDraftDirectory(root, 'accepted');
   if (accepted === undefined) throw new Error(`no main checkout found for ${root}`);
+  const lines = refuseEditsBeforeApproval(root);
   const valid = [];
   for (const { key, path } of listRequestDrafts(accepted)) {
     const draft = readRequestDraft(path);
@@ -304,6 +403,8 @@ export function filingPass(root, now = Date.now()) {
           lines.push(`filed ${draft.key} as ${filed.workItemId} at ${filed.commit}`);
           continue;
         }
+        const problem = draft.workItem === undefined ? undefined : editTargetProblem(main, draft.workItem);
+        if (problem !== undefined) throw new Error(problem);
         lines.push(fileDraft(root, main, draft, trailer));
       } catch (error) {
         const reason = oneLine(error?.message ?? error);

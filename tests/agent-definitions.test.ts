@@ -3388,3 +3388,59 @@ describe('sdlc-claude-entry lists the hold commands among the answers it carries
     expect(answers.filter((line) => line.startsWith('- `config-invalid`:')), 'the config-invalid entry').toHaveLength(1);
   });
 });
+
+// WI-0243: edit drafts. The guard keeps refusing `work-item new` and `work-item new edit` to every role, and the
+// definitions and SKILL.md describe the edit draft.
+describe('edit drafts of request-only work items (WI-0243)', () => {
+  // SDLC-TEST-CASE: WI-0243-10000000_TC-GUARD-NEW-EDIT
+  it('WI-0243-10000000_TC-GUARD-NEW-EDIT refuses work-item new and work-item new edit to every guard role', async () => {
+    const { ROLES } = await import(guardPath) as { ROLES: readonly string[] };
+    const { main } = await fixtureRepository();
+    const commands = [
+      'sdlc work-item new edit --work-item WI-0001 --title t',
+      'node ./bin/cli.js work-item new edit --work-item WI-0001 --request r.md',
+      '(cd "$SDLC_REPO" && sdlc work-item new edit --work-item WI-0001 --title t --json)',
+      'sdlc work-item new --title t',
+    ];
+    expect(ROLES.length, 'the guard has roles').toBeGreaterThan(0);
+    const decisions: string[] = [];
+    for (const role of ROLES) {
+      for (const command of commands) decisions.push(`${role}: ${command}: ${(await runGuard(role, { tool_name: 'Bash', tool_input: { command }, cwd: main })).status}`);
+    }
+    expect(decisions).toEqual(ROLES.flatMap((role) => commands.map((command) => `${role}: ${command}: 2`)));
+  });
+
+  // SDLC-TEST-CASE: WI-0243-10000000_TC-DEFINITIONS-EDIT-DRAFT
+  it('WI-0243-10000000_TC-DEFINITIONS-EDIT-DRAFT has SKILL.md, the implementer and the reviewer describe the edit draft, the reviewer prescribe it, and the dispatcher ask about it as an edit of its target', async () => {
+    const skill = flat(await readFile(join(repositoryRoot, 'SKILL.md'), 'utf8'));
+    const descriptions: Array<[string, string]> = [
+      ['SKILL.md', skill],
+      ['sdlc-implementer.md', flat(definitionSection(await agentBody('sdlc-implementer.md'), 'Editing a filed request'))],
+      ['sdlc-reviewer.md', flat(definitionSection(await agentBody('sdlc-reviewer.md'), 'Editing a filed request'))],
+    ];
+    const problems: string[] = [];
+    for (const [file, text] of descriptions) {
+      if (text === '') problems.push(`${file}: no description of the edit draft`);
+      const statements: Array<[string, RegExp]> = [
+        ['written into requires-approval/ of the main checkout', /\.claude\/\.scratch\/sdlc-work-item-new\/requires-approval\/<key>\.md/u],
+        ['the header names the target in workItem', /\bheader holds `workItem` \(the request-only target/u],
+        ['no priority', /\bholds no `priority`/u],
+        ['gives the title, the body or both', /\bat least one of the title and the body\b/iu],
+        ['the filer applies it with work-item new edit once approved', /\brequest filer (?:then )?(?:applies it|runs)[^.]*work-item new edit/u],
+      ];
+      for (const [label, pattern] of statements) if (!pattern.test(text)) problems.push(`${file}: ${label}`);
+    }
+    expect(problems).toEqual([]);
+
+    const findings = flat(markdownSection(await agentBody('sdlc-reviewer.md'), '## Findings and priority'));
+    expect(findings, 'the reviewer prescribes an edit draft').toMatch(/the finding prescribes an edit draft, as "Editing a filed request" says, not running `work-item new edit`/u);
+    const offenders = (await loadAgents()).filter((agent) => flat(agent.body).includes('sdlc work-item new')).map((agent) => agent.file);
+    expect(offenders, 'no definition names sdlc work-item new').toEqual([]);
+
+    const entry = await agentBody('sdlc-claude-entry.md');
+    const ask = flat(markdownSection(entry, '## Ask the user'));
+    expect(ask, 'an edit of the work item named by workItem').toMatch(/a `requests` entry that has `workItem` is an edit draft: ask whether to approve or reject it as an edit of the request of that work item, naming the work item/u);
+    expect(ask, 'carried out with request approve or reject').toContain('Carry out the answer with `request approve <key>` or `request reject <key> --reason <the user\'s reason>`, as for a new draft');
+    expect(ask, 'approve moves it to accepted/').toContain('`request approve <key>` moves an edit draft from `requires-approval/` to `accepted/`, where the filer applies it');
+  });
+});

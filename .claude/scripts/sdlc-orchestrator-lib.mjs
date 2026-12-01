@@ -674,6 +674,11 @@ export const SCRATCH_DIRECTORY = '.claude/.scratch';
 // committed. A draft has a YAML front-matter header (`title`, `priority`, `requestedBy`, `fromRepository`, `key`)
 // and a Markdown body with the sections "Observed need", "Required behavior" and "Scope limits". The filer passes
 // `requestedBy` and `fromRepository` to `sdlc work-item new` as `--authored-by` and `--from-repository` (WI-0150).
+// An edit draft (WI-0243) proposes a change to the request of a request-only work item instead: its header holds
+// `workItem` (the target, `WI-` and four digits), `requestedBy` and `key`, and `title` (the new title) when it
+// changes the title, and no `priority`; the body below the header, when it holds more than whitespace, is the
+// new request body. At least one of the title and the body is given. The filer applies an approved edit draft
+// with `sdlc work-item new edit`.
 export const REQUEST_DRAFTS_DIRECTORY = `${SCRATCH_DIRECTORY}/sdlc-work-item-new`;
 export const REQUEST_DRAFT_STATES = ['requires-approval', 'accepted', 'rejected', 'failed'];
 /** A draft key: a plain file name, so a key never names another directory. */
@@ -735,6 +740,13 @@ function emptyDraftValues() {
  * need was observed, WI-0150) are non-empty single lines, `priority` is one of REQUEST_PRIORITIES, and `key`
  * equals the file name without `.md`. A draft without `fromRepository` does not parse: no value is substituted.
  * The body is everything below the closing line.
+ *
+ * A header that holds `workItem` is an edit draft (WI-0243): `workItem` is a `WI-` identifier with four digits,
+ * `requestedBy` and `key` are required as above, `title` is optional (a non-empty single line when present),
+ * `priority` must not be present, and `fromRepository` is not read. The body is the new request body when it
+ * holds a character other than whitespace, and at least one of title and body is given. The result is { ok: true,
+ * workItem, title (null when none), priority: null, requestedBy, fromRepository: null, key, body (null when
+ * none) }; `values` of a failed edit draft also holds `workItem`.
  */
 export function parseRequestDraft(text, key) {
   const values = emptyDraftValues();
@@ -752,11 +764,33 @@ export function parseRequestDraft(text, key) {
   }
   if (typeof header !== 'object' || header === null || Array.isArray(header)) return fail('the front-matter header is not a mapping');
   for (const name of REQUEST_DRAFT_HEADER) values[name] = oneLine(header[name]) ?? null;
+  const body = lines.slice(end + 1).join('\n');
+  if (Object.hasOwn(header, 'workItem')) return parseEditDraft(header, values, body, key);
   const missing = REQUEST_DRAFT_HEADER.filter((name) => values[name] === null);
   if (missing.length > 0) return fail(`the header has no non-empty single-line ${missing.join(', ')}`);
   if (!REQUEST_PRIORITIES.includes(values.priority)) return fail(`the priority "${values.priority}" is not one of ${REQUEST_PRIORITIES.join(', ')}`);
   if (values.key !== key) return fail(`the header key "${values.key}" does not equal the file name "${key}"`);
-  return { ok: true, ...values, body: lines.slice(end + 1).join('\n') };
+  return { ok: true, ...values, body };
+}
+
+/** The target of an edit draft: `WI-` and four digits, as `work-item new edit --work-item` takes it. */
+export const REQUEST_EDIT_TARGET = /^WI-[0-9]{4}$/u;
+
+/** The edit-draft half of parseRequestDraft; `values` holds the header values read so far. */
+function parseEditDraft(header, values, body, key) {
+  values.workItem = oneLine(header.workItem) ?? null;
+  const fail = (reason) => ({ ok: false, reason, values });
+  if (values.workItem === null || !REQUEST_EDIT_TARGET.test(values.workItem)) {
+    return fail(`the edit draft's workItem ${values.workItem === null ? 'is empty' : `"${values.workItem}"`} is not a WI- identifier with four digits`);
+  }
+  if (Object.hasOwn(header, 'priority')) return fail('an edit draft holds no priority: work-item new edit takes none');
+  const missing = ['requestedBy', 'key'].filter((name) => values[name] === null);
+  if (missing.length > 0) return fail(`the header has no non-empty single-line ${missing.join(', ')}`);
+  if (values.key !== key) return fail(`the header key "${values.key}" does not equal the file name "${key}"`);
+  if (Object.hasOwn(header, 'title') && values.title === null) return fail('the title of an edit draft, when present, is a non-empty single line');
+  const content = /\S/u.test(body) ? body : null;
+  if (values.title === null && content === null) return fail(`the edit draft for ${values.workItem} gives neither a title nor a body`);
+  return { ok: true, workItem: values.workItem, title: values.title, priority: null, requestedBy: values.requestedBy, fromRepository: null, key, body: content };
 }
 
 /** parseRequestDraft of the file at `path`, whose name gives the key; an unreadable file does not parse. */

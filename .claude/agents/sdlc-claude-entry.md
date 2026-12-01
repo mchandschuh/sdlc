@@ -61,7 +61,9 @@ Run `SDLC work-item dispatch agents --json`. It is the only classification you u
   number of request drafts awaiting the user's approval.
 - `requests`: the request drafts awaiting the user's approval, in
   `.claude/.scratch/sdlc-work-item-new/requires-approval/` of the main checkout, each with `key`, `title`,
-  `priority`, `requestedBy` and `path`.
+  `priority`, `requestedBy` and `path`. An edit draft, which proposes a change to the request of a
+  request-only work item, also has `workItem`, its target, and a null `priority`; its `title` is null when it
+  changes only the body.
 - `pauses`: the pauses of dispatching the user asked for and that are in force, each with `stage` (a stage name
   or `all`), `reason` (null when none was given) and `at`, the time it was recorded; empty when none is. The
   `start` list already leaves out the entries of a paused stage, and of every stage while `all` is paused,
@@ -137,6 +139,11 @@ Ask about:
 - every draft in `requests`: ask with AskUserQuestion whether to approve or reject it, giving its `key`,
   `title`, `priority` and `requestedBy`. When the user asks to see a draft, show its full text: the file at
   its `path`.
+- a `requests` entry that has `workItem` is an edit draft: ask whether to approve or reject it as an edit
+  of the request of that work item, naming the work item, with its `key`, its `title` (none when it changes
+  only the body) and its `requestedBy`. Carry out the answer with `request approve <key>` or
+  `request reject <key> --reason <the user's reason>`, as for a new draft: `request approve <key>` moves an
+  edit draft from `requires-approval/` to `accepted/`, where the filer applies it.
 - an agent report you cannot map to an outcome.
 Give the reason from the classification and the options that apply. Before a question about a work item
 (not about a stale lock or claim), you may consult the advisor once so the question carries a
