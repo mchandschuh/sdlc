@@ -828,3 +828,278 @@ describe('work-item dispatch of a request that waits on a rejected request (WI-0
     expect(item(report, 'WI-0002')?.stage).toBe('plan');
   }, TIMEOUT);
 });
+
+// WI-0119: `work-item dispatch agents` carries what the dispatcher reads from the interim script (the start list, the
+// orchestrator-state stages, the attention entries, the counts), with the round limits of the repository's effective
+// configuration. Every repository stores its own effective configuration in its Git common directory, so no case
+// reads the live .claude/sdlc-orchestrator.json for the limits; the steward state and lock come from the sdlc
+// checkout the CLI runs from and no assertion depends on them.
+
+const AGENTS_SCHEMA_ID = 'https://schemas.handschuh.dev/sdlc/cli-work-item-dispatch-agents/v1';
+const AGENTS_SCHEMA_PATH = 'sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json';
+const ORCHESTRATOR = '.git/sdlc-orchestrator';
+
+interface AgentsItem {
+  readonly workItemId: string;
+  readonly stage: string;
+  readonly reason: string;
+  readonly round?: number;
+  readonly commit?: string;
+  readonly claimedBy?: string;
+  readonly record?: string;
+  readonly branch?: string;
+}
+
+interface AgentsStart {
+  readonly workItemId: string;
+  readonly stage: string;
+  readonly agent: string;
+  readonly prompt: string;
+  readonly round?: number;
+}
+
+interface AgentsReport {
+  readonly schema: string;
+  readonly repository: string;
+  readonly primaryBranch: string;
+  readonly caps: Record<string, number>;
+  readonly locks: Record<string, unknown>;
+  readonly claims: ReadonlyArray<Record<string, unknown>>;
+  readonly counts: Record<string, unknown>;
+  readonly attention: ReadonlyArray<Record<string, unknown>>;
+  readonly items: readonly AgentsItem[];
+  readonly start: readonly AgentsStart[];
+}
+
+/** The stored effective configuration of `root`, with the round limits a case needs. */
+async function storeConfiguration(root: string, overrides: Record<string, unknown> = {}): Promise<void> {
+  await write(root, `${ORCHESTRATOR}/config.json`, `${JSON.stringify({ reviewRounds: 3, strategyRounds: 3, ...overrides }, null, 2)}\n`);
+}
+
+async function agentsRun(root: string, args: readonly string[] = ['--json']): Promise<RunResult> {
+  return run(['work-item', 'dispatch', 'agents', ...args], root);
+}
+
+async function agents(root: string): Promise<AgentsReport> {
+  const result = await agentsRun(root);
+  expect(result.code, result.stderr).toBe(0);
+  return JSON.parse(result.stdout.join('\n')) as AgentsReport;
+}
+
+function agentsItem(report: AgentsReport, workItemId: string): AgentsItem | undefined {
+  return report.items.find((entry) => entry.workItemId === workItemId);
+}
+
+/** The process id of a process that has ended. */
+async function endedProcessId(): Promise<number> {
+  const { stdout } = await execFileAsync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' });
+  return Number(stdout);
+}
+
+/** A strategy round recorded on WI-0001's planning branch, after its planning commit. */
+async function planWithStrategyRound(root: string, verdict: string): Promise<string> {
+  await commitOn(root, 'WI-0001-planning', { [`${ITEMS}/WI-0001/work-item.json`]: workItem('WI-0001', 'planned', { note: 'planned' }) }, 'WI-0001 planning');
+  const commit = await git(root, ['rev-parse', 'WI-0001-planning']);
+  const findings = { workItemId: 'WI-0001', round: 1, commit, verdict, findings: [] };
+  await commitOn(root, 'WI-0001-planning', { [`${ITEMS}/WI-0001/strategy-review/round-1.json`]: `${JSON.stringify(findings)}\n` }, 'WI-0001 strategy review round 1');
+  return commit;
+}
+
+/**
+ * FIX-DISPATCH-REPOSITORY with orchestrator state: a planning branch for the request-only WI-0001 holding a
+ * planning commit and no strategy review, a needs-user flag on WI-0008, an implementer claim on WI-0002, and a
+ * claim on the complete WI-0004 whose entry session is gone.
+ */
+async function agentsFixture(): Promise<{ readonly root: string; readonly planningCommit: string }> {
+  const root = await fixture();
+  await storeConfiguration(root);
+  await commitOn(root, 'WI-0001-planning', { [`${ITEMS}/WI-0001/work-item.json`]: workItem('WI-0001', 'planned', { note: 'planned' }) }, 'WI-0001 planning');
+  const planningCommit = await git(root, ['rev-parse', 'WI-0001-planning']);
+  await write(root, `${ORCHESTRATOR}/items/WI-0008.json`, `${JSON.stringify({ needsUser: { by: 'sdlc-implementer', reason: 'which schema applies?' } }, null, 2)}\n`);
+  const claim = (workItemId: string, stage: string, agent: string, entryPid: number | null): string => `${JSON.stringify({ workItemId, stage, agent, at: '2026-01-01T00:00:00.000Z', entryPid }, null, 2)}\n`;
+  await write(root, `${ORCHESTRATOR}/claims/WI-0002.json`, claim('WI-0002', 'implement', 'sdlc-implementer', null));
+  await write(root, `${ORCHESTRATOR}/claims/WI-0004.json`, claim('WI-0004', 'plan', 'sdlc-planner', await endedProcessId()));
+  return { root, planningCommit };
+}
+
+describe('work-item dispatch agents command (WI-0119)', () => {
+  // SDLC-TEST-CASE: WI-0119-10000000_TC-AGENTS-REPORT
+  it('WI-0119-10000000_TC-AGENTS-REPORT carries the start list, the orchestrator-state stages, the attention entries and the counts', async () => {
+    const { root, planningCommit } = await agentsFixture();
+    const report = await agents(root);
+
+    expect(report.schema).toBe(AGENTS_SCHEMA_ID);
+    expect(report.repository).toBe(root);
+    expect(report.primaryBranch).toBe('master');
+    expect(await validateAgainstSchema(AGENTS_SCHEMA_PATH, report)).toEqual([]);
+
+    // The stages that come from orchestrator state, and the rounds and commits that come from Git.
+    expect(agentsItem(report, 'WI-0001')).toMatchObject({ stage: 'strategy-review', round: 1, commit: planningCommit });
+    expect(agentsItem(report, 'WI-0008')).toMatchObject({ stage: 'needs-user', reason: expect.stringContaining('which schema applies?') });
+    expect(agentsItem(report, 'WI-0002')).toMatchObject({ stage: 'implement', claimedBy: 'sdlc-implementer' });
+    expect(agentsItem(report, 'WI-0005')).toMatchObject({ stage: 'review', round: 1 });
+    expect(agentsItem(report, 'WI-0006')).toMatchObject({ stage: 'rework', round: 2, record: reviewPath('WI-0006') });
+    expect(agentsItem(report, 'WI-0007')).toMatchObject({ stage: 'integrate' });
+    expect(agentsItem(report, 'WI-0003')).toMatchObject({ stage: 'blocked' });
+
+    // The start list, after the caps, the claims and the locks, with a complete prompt for each agent.
+    const starts = Object.fromEntries(report.start.map((entry) => [entry.workItemId, entry]));
+    expect(Object.keys(starts).filter((id) => id.startsWith('WI-')).sort()).toEqual(['WI-0001', 'WI-0005', 'WI-0006', 'WI-0007']);
+    expect(starts['WI-0001']).toMatchObject({ stage: 'strategy-review', agent: 'sdlc-strategy-reviewer', round: 1 });
+    expect(starts['WI-0005']).toMatchObject({ stage: 'review', agent: 'sdlc-reviewer', round: 1 });
+    expect(starts['WI-0006']).toMatchObject({ stage: 'rework', agent: 'sdlc-implementer', round: 2 });
+    expect(starts['WI-0007']).toMatchObject({ stage: 'integrate', agent: 'sdlc-integrator' });
+    for (const id of ['WI-0001', 'WI-0005', 'WI-0006', 'WI-0007']) {
+      const entry = starts[id]!;
+      expect(entry.prompt, id).toContain(`Repository: ${root}`);
+      expect(entry.prompt, id).toContain(`Work item: ${id}`);
+      expect(entry.prompt, id).toContain(`Stage: ${entry.stage}`);
+    }
+    expect(starts['WI-0001']!.prompt).toContain(`Commit: ${planningCommit}`);
+    expect(starts['WI-0006']!.prompt).toContain(`Record: ${reviewPath('WI-0006')}`);
+
+    // The claims, and the attention entry for the claim of an ended entry session on an item that is not open.
+    expect(report.claims.map((claim) => claim.workItemId)).toEqual(['WI-0002', 'WI-0004']);
+    expect(report.claims.find((claim) => claim.workItemId === 'WI-0004')).toMatchObject({ stale: true });
+    expect(report.attention).toContainEqual(expect.objectContaining({ kind: 'stale-claim', stage: 'needs-user', workItemId: 'WI-0004' }));
+
+    // The counts are the number of items per stage.
+    const perStage: Record<string, number> = {};
+    for (const entry of report.items) perStage[entry.stage] = (perStage[entry.stage] ?? 0) + 1;
+    expect(Object.fromEntries(Object.entries(report.counts).filter(([key]) => !['requires-approval', 'byEffectivePriority'].includes(key)))).toEqual(perStage);
+
+    // Without --json: a line for each start entry and for each needs-user item and attention entry.
+    const human = await agentsRun(root, []);
+    expect(human.code, human.stderr).toBe(0);
+    expect(human.stderr).toBe('');
+    const lines = human.stdout.filter((line) => line.trim().length > 0);
+    const startLines = lines.filter((line) => line.startsWith('start '));
+    expect(startLines).toHaveLength(report.start.length);
+    for (const entry of report.start) {
+      const line = startLines.find((candidate) => candidate.split(/\s+/u)[1] === entry.workItemId);
+      expect(line, entry.workItemId).toContain(entry.stage);
+      expect(line, entry.workItemId).toContain(entry.agent);
+      if (entry.round !== undefined) expect(line, entry.workItemId).toContain(`round ${entry.round}`);
+    }
+    const questions = lines.filter((line) => line.startsWith('needs-user '));
+    expect(questions.find((line) => line.includes('WI-0008'))).toContain('which schema applies?');
+    expect(questions.find((line) => line.includes('WI-0004'))).toContain('stale claim');
+    expect(questions).toHaveLength(report.items.filter((entry) => entry.stage === 'needs-user').length + report.attention.filter((entry) => entry.stage === 'needs-user').length);
+    expect(lines).toHaveLength(startLines.length + questions.length);
+
+    // `work-item dispatch --help` lists the nested command.
+    const help = await run(['work-item', 'dispatch', '--help'], root);
+    expect(help.code).toBe(0);
+    expect(help.stdout.join('\n')).toMatch(/work-item dispatch agents\b/u);
+  }, TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0119-10000000_TC-AGENTS-SCHEMA-CLOSED
+  it('WI-0119-10000000_TC-AGENTS-SCHEMA-CLOSED rejects a response with an unknown property, a stage outside the enum, a start entry without a prompt or no start list', async () => {
+    const { root } = await agentsFixture();
+    const report = await agents(root);
+    expect(await validateAgainstSchema(AGENTS_SCHEMA_PATH, report)).toEqual([]);
+
+    const valid = JSON.parse(JSON.stringify(report)) as Record<string, unknown> & { items: Array<Record<string, unknown>>; start: Array<Record<string, unknown>> };
+    const without = (key: string): Record<string, unknown> => Object.fromEntries(Object.entries(valid).filter(([name]) => name !== key));
+    const altered: Array<[string, unknown]> = [
+      ['unknown top-level property', { ...valid, extra: true }],
+      ['unknown item property', { ...valid, items: [{ ...valid.items[0], extra: true }, ...valid.items.slice(1)] }],
+      ['unknown start property', { ...valid, start: [{ ...valid.start[0], extra: true }, ...valid.start.slice(1)] }],
+      ['stage outside the enum', { ...valid, items: [{ ...valid.items[0], stage: 'finished' }, ...valid.items.slice(1)] }],
+      ['start entry without a prompt', { ...valid, start: [Object.fromEntries(Object.entries(valid.start[0]!).filter(([key]) => key !== 'prompt')), ...valid.start.slice(1)] }],
+      ['no start list', without('start')],
+      ['no items', without('items')],
+      ['another schema', { ...valid, schema: 'https://schemas.handschuh.dev/sdlc/cli-work-item-dispatch/v1' }],
+    ];
+    for (const [name, document] of altered) {
+      expect((await validateAgainstSchema(AGENTS_SCHEMA_PATH, document)).length, name).toBeGreaterThan(0);
+    }
+  }, TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0119-10000000_TC-AGENTS-OUTSIDE-REPOSITORY
+  it('WI-0119-10000000_TC-AGENTS-OUTSIDE-REPOSITORY exits 1 with an error on stderr and nothing on stdout outside a Git repository', async () => {
+    const outside = await mkdtemp(join(tmpdir(), 'sdlc-work-item-dispatch-agents-outside-'));
+    temporaryDirectories.push(outside);
+    for (const args of [['--json'], []]) {
+      const result = await agentsRun(outside, args);
+      expectFailure(result);
+      // The command ran and failed to find a repository; it is not an unknown command.
+      expect(result.stderr).not.toMatch(/unknown|not recognized/iu);
+    }
+  }, TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0119-10000000_TC-CONFIGURED-ROUND-LIMITS
+  it('WI-0119-10000000_TC-CONFIGURED-ROUND-LIMITS applies the configured review and strategy round limits, and the dispatch command keeps its fixed limit', async () => {
+    const root = await fixture();
+    // WI-0006: a second implementation round, and a second review that requests changes.
+    await commitOn(root, 'WI-0006-branch', { [implementationPath('WI-0006')]: task('implementation', 'implemented', null, 'round 2') }, 'WI-0006 implementation round 2');
+    await commitOn(root, 'WI-0006-branch', { [reviewPath('WI-0006')]: task('review', 'reviewed', { decision: 'changes_requested' }, 'round 2') }, 'WI-0006 review round 2');
+    await storeConfiguration(root, { reviewRounds: 2 });
+    const atLimit = agentsItem(await agents(root), 'WI-0006');
+    expect(atLimit).toMatchObject({ stage: 'needs-user', round: 2 });
+    expect(item(await dispatch(root), 'WI-0006')).toMatchObject({ stage: 'rework', round: 3 });
+    await storeConfiguration(root, { reviewRounds: 3 });
+    expect(agentsItem(await agents(root), 'WI-0006')).toMatchObject({ stage: 'rework', round: 3 });
+
+    // WI-0001: strategy round 1 returned revise.
+    await planWithStrategyRound(root, 'revise');
+    await storeConfiguration(root, { strategyRounds: 1 });
+    expect(agentsItem(await agents(root), 'WI-0001')).toMatchObject({ stage: 'needs-user', round: 1 });
+    await storeConfiguration(root, { strategyRounds: 2 });
+    expect(agentsItem(await agents(root), 'WI-0001')).toMatchObject({ stage: 'plan-revise', round: 2 });
+  }, TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0119-10000000_TC-AGENTS-READ-ONLY
+  it('WI-0119-10000000_TC-AGENTS-READ-ONLY changes no file, ref, index entry or state record, also when the session configuration file changed', async () => {
+    const { root } = await agentsFixture();
+    // A held lock, an event log, and a session whose configuration file resolves to something other than the stored configuration.
+    await mkdir(join(root, '.git', 'sdlc-integrator.lock'));
+    await writeFile(join(root, '.git', 'sdlc-integrator.lock', 'owner.json'), JSON.stringify({ agent: 'sdlc-integrator', at: '2026-01-01T00:00:00.000Z' }));
+    await write(root, `${ORCHESTRATOR}/events.jsonl`, `${JSON.stringify({ at: '2026-01-01T00:00:00.000Z', type: 'claim' })}\n`);
+    const configurationDirectory = await mkdtemp(join(tmpdir(), 'sdlc-dispatch-agents-config-'));
+    temporaryDirectories.push(configurationDirectory);
+    const configurationFile = join(configurationDirectory, 'sdlc-orchestrator.json');
+    await writeFile(configurationFile, `${JSON.stringify({ reviewRounds: 5, strategyRounds: 5 })}\n`);
+    await write(root, `${ORCHESTRATOR}/session.json`, `${JSON.stringify({ configFile: configurationFile, overrides: {} })}\n`);
+
+    const hashes = async (): Promise<Record<string, string>> => {
+      const result: Record<string, string> = {};
+      for (const path of await filesUnder(join(root, '.git'), () => false)) {
+        const content = await readFile(join(root, '.git', path)).catch(() => null);
+        result[path] = content === null ? 'directory' : createHash('sha256').update(content).digest('hex');
+      }
+      return result;
+    };
+    // An uncommitted draft stays uncommitted: the planning commit above switched the checkout, which removed the fixture's.
+    await write(root, recordPath('WI-0001'), workItem('WI-0001', 'planned', { note: 'draft' }));
+    const before = { snapshot: await snapshot(root, [root]), hashes: await hashes() };
+    expect(before.snapshot.status.join('\n')).toContain(recordPath('WI-0001'));
+
+    const json = await agentsRun(root, ['--json']);
+    expect(json.code, json.stderr).toBe(0);
+    expect((JSON.parse(json.stdout.join('\n')) as AgentsReport).start.length).toBeGreaterThan(0);
+    const human = await agentsRun(root, []);
+    expect(human.code, human.stderr).toBe(0);
+
+    expect(await snapshot(root, [root])).toEqual(before.snapshot);
+    expect(await hashes()).toEqual(before.hashes);
+  }, TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0119-10000000_TC-REWORK-RECORD-NEXT-ROUND
+  it('WI-0119-10000000_TC-REWORK-RECORD-NEXT-ROUND yields review with the next round for a rework record committed implemented after a review that requested changes', async () => {
+    const root = await fixture();
+    await storeConfiguration(root);
+    await changesRequested(root, 1);
+    const reviewCommit = await git(root, ['rev-parse', 'WI-0005-branch']);
+    expect(item(await dispatch(root), 'WI-0005')).toMatchObject({ stage: 'rework', round: 2 });
+
+    // Only a rework task record is committed after the review.
+    const rework = `${ITEMS}/WI-0005/steps/WI-0005-25000000-rework.yaml`;
+    await commitOn(root, 'WI-0005-branch', { [rework]: task('rework', 'implemented') }, 'WI-0005 rework implemented');
+    expect(await git(root, ['rev-parse', `WI-0005-branch:${implementationPath('WI-0005')}`])).toBe(await git(root, ['rev-parse', `${reviewCommit}:${implementationPath('WI-0005')}`]));
+    expect(await git(root, ['diff', '--name-only', reviewCommit, 'WI-0005-branch'])).toBe(rework);
+
+    expect(item(await dispatch(root), 'WI-0005')).toMatchObject({ stage: 'review', round: 2 });
+    expect(agentsItem(await agents(root), 'WI-0005')).toMatchObject({ stage: 'review', round: 2 });
+  }, TIMEOUT);
+});
