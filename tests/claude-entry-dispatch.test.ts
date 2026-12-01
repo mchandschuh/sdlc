@@ -7065,3 +7065,151 @@ describe('sdlc-claude-entry work items held by open blocking inbox questions (WI
     expect(answered.startOf(B), 'B is still not started').toBeUndefined();
   }, WI0173_TIMEOUT);
 });
+
+interface HeldEntry {
+  readonly workItemId: string;
+  readonly stage: string;
+  readonly reason?: string;
+  readonly agent?: string;
+  readonly prompt?: string;
+}
+
+const HELD_TIMEOUT = 60_000;
+const HELD_CAPS = { planner: 9, implementer: 9, reviewer: 9, integrator: 9 } as const;
+
+/** Classify FIX-DISPATCH-REPOSITORY with `caps` and look items and start entries up by id. */
+async function heldClassification(root: string, caps: Record<string, number> = HELD_CAPS): Promise<{
+  item(id: string): HeldEntry | undefined; startOf(id: string): HeldEntry | undefined; started(agent: string): Array<[string, string]>; stages: Record<string, string>;
+}> {
+  const result = await dispatchWithCaps(root, caps);
+  const items = result.items as ReadonlyArray<HeldEntry>;
+  const start = result.start as ReadonlyArray<HeldEntry>;
+  return {
+    item: (id) => items.find((entry) => entry.workItemId === id),
+    startOf: (id) => start.find((entry) => entry.workItemId === id),
+    started: result.started,
+    stages: Object.fromEntries(items.map((entry) => [entry.workItemId, entry.stage])),
+  };
+}
+
+/** Every file of the fixture's work-item state directory with its bytes; {} when the directory does not exist. */
+async function itemStateFiles(root: string): Promise<Record<string, string>> {
+  const directory = join(root, '.git', 'sdlc-orchestrator', 'items');
+  if (!existsSync(directory)) return {};
+  const names = (await readdir(directory)).sort();
+  return Object.fromEntries(await Promise.all(names.map(async (name) => [name, await readFile(join(directory, name), 'utf8')] as [string, string])));
+}
+
+async function statusItems(root: string): Promise<Record<string, Record<string, unknown>>> {
+  const status = await state(root, ['status']);
+  expect(status.status).toBe(0);
+  return status.output.items as Record<string, Record<string, unknown>>;
+}
+
+describe('sdlc-claude-entry work items held for manual handling (WI-0178)', () => {
+  // SDLC-TEST-CASE: WI-0178-10000000_TC-HOLD-RECORDED
+  it('WI-0178-10000000_TC-HOLD-RECORDED records a hold with its reason in the work item\'s orchestrator state', async () => {
+    const root = await fixture();
+    const held = await state(root, ['hold', '--work-item', 'WI-0002', '--reason', 'handled by hand']);
+    expect(held.status).toBe(0);
+    const items = await statusItems(root);
+    expect(items['WI-0002']?.hold).toMatchObject({ reason: 'handled by hand' });
+    for (const [id, item] of Object.entries(items)) {
+      if (id !== 'WI-0002') expect(item.hold, `${id} has no hold`).toBeUndefined();
+    }
+  }, HELD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0178-10000000_TC-HOLD-REFUSED
+  it('WI-0178-10000000_TC-HOLD-REFUSED refuses a hold without a work item or with a malformed identifier, and writes no state', async () => {
+    const root = await fixture();
+    expect((await state(root, ['flag', '--work-item', 'WI-0005', '--by', 'sdlc-reviewer', '--reason', 'existing state'])).status).toBe(0);
+    const itemsBefore = await statusItems(root);
+    const filesBefore = await itemStateFiles(root);
+    for (const [label, args] of [['without --work-item', ['hold', '--reason', 'r']], ['a malformed --work-item', ['hold', '--work-item', 'wi-2', '--reason', 'r']]] as Array<[string, string[]]>) {
+      const refused = await stateResult(root, args);
+      expect(refused.status, label).toBe(1);
+      expect(refused.stderr.trim(), `${label}: an error on stderr`).not.toBe('');
+      expect(await statusItems(root), `${label}: status unchanged`).toEqual(itemsBefore);
+      expect(await itemStateFiles(root), `${label}: state files unchanged`).toEqual(filesBefore);
+    }
+    expect((await state(root, ['hold', '--work-item', 'WI-0002'])).status, 'a well-formed hold is accepted').toBe(0);
+  }, HELD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0178-10000000_TC-HELD-REQUEST
+  it('WI-0178-10000000_TC-HELD-REQUEST starts no planner for a held request-only work item and reports it as held', async () => {
+    const root = await fixture();
+    const before = await heldClassification(root);
+    expect(before.item('WI-0001')?.stage).toBe('plan');
+    expect(before.startOf('WI-0001')).toBeDefined();
+
+    expect((await state(root, ['hold', '--work-item', 'WI-0001'])).status).toBe(0);
+    const after = await heldClassification(root);
+    expect(after.item('WI-0001')?.stage).toBe('blocked');
+    expect(after.item('WI-0001')?.reason).toMatch(/^held for manual handling/u);
+    expect(after.startOf('WI-0001')).toBeUndefined();
+    const { 'WI-0001': _held, ...others } = after.stages;
+    const { 'WI-0001': _before, ...othersBefore } = before.stages;
+    expect(others, 'every other work item keeps its stage').toEqual(othersBefore);
+  }, HELD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0178-10000000_TC-HELD-BRANCH-STAGES
+  it('WI-0178-10000000_TC-HELD-BRANCH-STAGES starts no agent for held work items that would be implement, review, rework or integrate, and names each recorded reason', async () => {
+    const root = await fixture();
+    const stages = { 'WI-0002': 'implement', 'WI-0005': 'review', 'WI-0006': 'rework', 'WI-0007': 'integrate' } as const;
+    const before = await heldClassification(root);
+    for (const [id, stage] of Object.entries(stages)) {
+      expect(before.item(id)?.stage, id).toBe(stage);
+      expect(before.startOf(id), `${id} starts before the hold`).toBeDefined();
+    }
+
+    for (const id of Object.keys(stages)) expect((await state(root, ['hold', '--work-item', id, '--reason', `taken over ${id}`])).status, id).toBe(0);
+    const after = await heldClassification(root);
+    for (const id of Object.keys(stages)) {
+      expect(after.item(id)?.stage, id).toBe('blocked');
+      expect(after.item(id)?.reason, id).toMatch(/^held for manual handling/u);
+      expect(after.item(id)?.reason, id).toContain(`taken over ${id}`);
+      expect(after.startOf(id), `${id} does not start`).toBeUndefined();
+    }
+    expect(after.item('WI-0001')?.stage).toBe(before.item('WI-0001')?.stage);
+    expect(after.startOf('WI-0001')).toEqual(before.startOf('WI-0001'));
+    expect(after.item('WI-0003')?.stage).toBe('blocked');
+    expect(after.item('WI-0003')?.reason).toBe(before.item('WI-0003')?.reason);
+  }, HELD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0178-10000000_TC-HELD-FREES-SLOT
+  it('WI-0178-10000000_TC-HELD-FREES-SLOT gives the agent slot of a held work item to the next candidate of that role', async () => {
+    const root = await fixture();
+    // As in WI-0073-10000000_TC-DISPATCH-PRIORITY-BEFORE-STAGE: WI-0003 no longer waits on WI-0002, so WI-0002 unblocks
+    // nothing and the stage order puts WI-0006's rework ahead of WI-0002's implement.
+    await commitOnPrimary(root, { [`${ITEMS}/WI-0003/work-item.json`]: workItem('WI-0003', 'planned', { dependsOn: [] }) }, 'WI-0003 without dependencies');
+    const before = await heldClassification(root, { implementer: 1 });
+    expect(before.started('sdlc-implementer')).toEqual([['WI-0006', 'rework']]);
+
+    expect((await state(root, ['hold', '--work-item', 'WI-0006'])).status).toBe(0);
+    const after = await heldClassification(root, { implementer: 1 });
+    expect(after.started('sdlc-implementer')).toEqual([['WI-0002', 'implement']]);
+  }, HELD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0178-10000000_TC-HOLD-CLEARED
+  it('WI-0178-10000000_TC-HOLD-CLEARED dispatches a work item as before once its hold is cleared', async () => {
+    const root = await fixture();
+    const before = await heldClassification(root);
+    for (const id of ['WI-0001', 'WI-0002']) expect((await state(root, ['hold', '--work-item', id, '--reason', 'manual'])).status, id).toBe(0);
+    const held = await heldClassification(root);
+    for (const id of ['WI-0001', 'WI-0002']) expect(held.item(id)?.stage, `${id} held`).toBe('blocked');
+
+    for (const id of ['WI-0001', 'WI-0002']) expect((await state(root, ['clear', '--work-item', id, '--key', 'hold'])).status, id).toBe(0);
+    const items = await statusItems(root);
+    for (const id of ['WI-0001', 'WI-0002']) expect(items[id]?.hold, `${id} has no hold`).toBeUndefined();
+    const after = await heldClassification(root);
+    for (const id of ['WI-0001', 'WI-0002']) {
+      expect({ stage: after.item(id)?.stage, reason: after.item(id)?.reason }, id).toEqual({ stage: before.item(id)?.stage, reason: before.item(id)?.reason });
+      const entry = (classified: Awaited<ReturnType<typeof heldClassification>>) => {
+        const start = classified.startOf(id);
+        return start && { stage: start.stage, agent: start.agent, prompt: start.prompt };
+      };
+      expect(entry(before), `${id} starts before the hold`).toBeDefined();
+      expect(entry(after), id).toEqual(entry(before));
+    }
+  }, HELD_TIMEOUT);
+});
