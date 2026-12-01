@@ -4,7 +4,7 @@ taskUid: WI-0209-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0209-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the listed tests' time limits and the overlapped full-suite runs
 objective: Independently review the WI-0209 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -56,7 +56,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -108,4 +108,90 @@ task:
         ref: .docs/work-items/WI-0209/steps/WI-0209-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip de3d0a06 (WI-0209-overlap-test-limits, merge base 4e451e0e; master is at 33ec66b9). The branch adds one time limit to each of the describe blocks (one test for tests/claude-entry-dispatch.test.ts) that hold the thirteen listed tests, in the form WI-0104 already uses on master: a named constant and a `{ timeout: ... }` describe option, or a per-test second argument. No finding requires a change. The reviewer reproduced two overlapped full-suite runs on the tip: both exited 0, 1071 passed, 1 pending (the pre-existing it.runIf test), and all thirteen listed tests passed in both, with slowest durations of 509 ms to 2008 ms against limits of 120000 ms and 300000 ms (at least 59x). The ten recorded implementer runs that overlap another for 15 s or more (12 recorded) were not re-derived from the raw reports, but the reviewer's own runs agree with their figures."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: "#criterion/CRIT-001"
+      status: satisfied
+      summary: "WI-0209_REQ_001_AC_001 is met. The implementation result records 12 full-suite runs after the final edit (the test files are unchanged since), 10 of them overlapped by another run for 15 s or more and 2 for 0.4 s, which it does not count; with start, end and overlapping runs for each. It lists all thirteen tests with the limit read from the file and the slowest duration; the smallest ratio is 54.4x (dispatch scope-request test, 2207 ms against 120000 ms). The reviewer's own runs (reviewer-run-A.json, reviewer-run-B.json, overlapping 10.5 s) gave slowest durations of at most 2008 ms (validates every object in a complete work item) against 300000 ms, and 1550 ms against 120000 ms for the dispatch test, so at least 59x. Every limit is a describe-block `{ timeout }` option, or the per-test second argument in tests/claude-entry-dispatch.test.ts (the form HOLD_TIMEOUT already uses in that file). The listed tests sit inside the blocks that carry the option: CLI interface (lines 167 to 1253) and discovery commands (1255 to 2171) of tests/cli.test.ts. A probe (reviewer-probe/p.test.ts, vitest 2.1.9) confirmed that a describe `{ timeout }` applies to its tests, and that a test past the limit fails with 'Test timed out in 1000ms'. WI-0106 has not landed, so no limit comes from master, as the result says."
+      evidenceRefs:
+      - WI-0209-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      findingRefs:
+      - "#finding/WI-0209-30000000_FIND-001"
+      - "#finding/WI-0209-30000000_FIND-002"
+    - criterionRef: "#criterion/CRIT-002"
+      status: satisfied
+      summary: "WI-0209_REQ_002_AC_001 is met. The implementation result records every listed test as passed in all 12 runs (1071 passed, 1 pending, 0 failed, 0 todo in each). The reviewer's two overlapped runs on the tip (reviewer-analyze.py over reviewer-run-A.json and reviewer-run-B.json) show all thirteen tests present with status passed and no BAD row, and 1071 passed, 0 failed, 1 pending, 0 todo in each."
+      evidenceRefs:
+      - WI-0209-20000000#result/implementation
+      - EVID-002
+      findingRefs: []
+    - criterionRef: "#criterion/CRIT-003"
+      status: satisfied
+      summary: "WI-0209_REQ_003_AC_001 is met. `git diff --name-only master...HEAD` lists the seven test files and the WI-0209 test-strategy and implementation records only; there is no vitest.config.ts, src/ or scripts/ path, and tests/git-hooks.test.ts and tests/git-config-isolation.test.ts are untouched. The added test lines contain no retry, skip, todo, skipIf, runIf, worker, pool, parallelism or catch construct (the only grep hit for 'try' was the file name claude-entry). For each of the seven files, the multiset of lines containing `expect` and of `it`/`test` call lines is equal at the merge base and at HEAD, and the only changed `describe` lines are those that gain the option. Through STATE gate-run, yarn typecheck and yarn build exit 0, yarn test exits 0 (two runs), and `work-item trace` reports 6 rows, 0 gaps, 0 unresolved references. The validate command is recorded in EVID-003."
+      evidenceRefs:
+      - WI-0209-20000000#result/implementation
+      - EVID-001
+      - EVID-003
+      findingRefs: []
+    findings:
+    - id: WI-0209-30000000_FIND-001
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. The comment above CLI_TEST_TIME_LIMIT_MS in tests/cli.test.ts names WI-0106 and its 12.6 s measurement, because it is WI-0106's text copied byte for byte so that the two branches merge without a conflict. It is accurate only once WI-0106 lands, and the result's limitations say so. Rewording it would defeat the purpose of the copy, and the effect is a comment only."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-001"
+      affectedRefs:
+      - tests/cli.test.ts
+      evidenceRefs:
+      - EVID-001
+    - id: WI-0209-30000000_FIND-002
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. The recorded runs were made at a one-minute load average of 13 to 25, and at most four runs of this worktree overlapped, not the load of about 106 of the request's runs, and none of the listed tests reached 5000 ms in them. The acceptance criterion asks only for overlapped runs and limits of at least ten times their slowest duration, which hold; the result states the limitation and shows that the limits (120000 ms, 300000 ms) are 18x and 47x the failing durations of the request (5025 to 6412 ms). Tests 'overlapped' by other work items' runs are also outside the control of this work item."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-001"
+      - "#criterion/CRIT-002"
+      affectedRefs:
+      - .docs/work-items/WI-0209/steps/WI-0209-20000000-implementation.yaml
+      evidenceRefs:
+      - EVID-002
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0209-20000000#result/implementation
+      claim: "The reviewer read `git diff master...HEAD` at de3d0a06 (merge base 4e451e0e), the seven test-file diffs hunk by hunk, the three task records and the work item. It grepped the added lines for retry, skip, todo, skipIf, runIf, maxWorkers, poolOptions, fileParallelism, maxConcurrency, singleThread, catch and try, and compared the sorted `expect` lines and `it`/`test` call lines of each file at the merge base and at HEAD. Neither check found a difference beyond the added timeout constants and describe options."
+      tier: inspection
+      source: repository
+    - id: EVID-002
+      kind: test
+      ref: .claude/.scratch/WI-0209/reviewer-run-A.json
+      claim: "Two full-suite runs (`yarn test --reporter=json`, through STATE gate-run) on de3d0a06, started together, overlapping 10.5 s (reviewer-run-A.json, reviewer-run-B.json, analysed by reviewer-analyze.py). Both exited 0 with 1071 passed, 0 failed, 1 pending, 0 todo. All thirteen listed tests passed in both; the slowest durations were 1550 ms (dispatch scope requests), 1039 ms (parse-failure), 1200, 2008, 1054, 1470, 1608, 1212 and 1122 ms (the seven tests of tests/cli.test.ts, in listed order), 1147 ms (data), 1099 ms (foreign hooks), 963 ms (correlation) and 510 ms (new edit)."
+      tier: cli-audit
+      source: host
+    - id: EVID-003
+      kind: command
+      ref: .claude/.scratch/WI-0209/reviewer-gate-yarn-build.log
+      claim: "`STATE gates --work-item WI-0209` prints yarn typecheck, yarn build and yarn test. yarn typecheck and yarn build exit 0 (reviewer-gate-yarn-typecheck.log, reviewer-gate-yarn-build.log). `work-item trace --work-item WI-0209` exits 0: 6 rows, 0 gaps, 0 unresolved references, every case operational with one passed execution. `work-item validate --work-item WI-0209 --json` was run through STATE gate-run; it exits 0 with valid true and no findings (reviewer-validate.json)."
+      tier: cli-audit
+      source: host
+    limitations:
+    - "`work-item merge-check` is not registered in this build (`node ./bin/cli.js work-item merge-check` exits 1 with 'Unknown arguments'), so no merge-check result exists."
+    - "The recorded runs prove the margins only at the load observed (one-minute load average of 13 to 25 at the end of the implementer's runs), and the reviewer's two runs overlapped for only 10.5 s. The ten-times rule against the request's failing durations is arithmetic, not a measurement."
+    - "WI-0106 (WI-0106-cli-dispatch-test-limits) has not landed and changes the same two files. tests/cli.test.ts here carries its constant and describe lines byte for byte, but tests/claude-entry-dispatch.test.ts differs, and master is ahead of the merge base, so the integrator may meet a conflict and the rebase would then be re-reviewed."
+    - "The reviewer did not re-derive the implementer's twelve run reports; it reproduced the result with its own two runs."
+    nonClaims:
+    - "This review is not an approval to deploy or publish."
+    executionReceipt:
+      executionId: WI-0209-30000000_EXEC-REVIEW-R1
+      status: succeeded
