@@ -182,10 +182,39 @@ function substitutionEnd(command, start) {
 }
 
 /**
+ * The index of the `}` that closes the parameter expansion whose `${` begins at `start`, as the shell matches
+ * it: a nested `${...}` (also inside double quotes), a quoted section, and a backslash-escaped character do
+ * not close it. -1 when the command line ends first.
+ */
+function expansionEnd(command, start) {
+  let quote = null;
+  for (let index = start + 2; index < command.length; index += 1) {
+    const character = command[index];
+    if (quote === '\'') {
+      if (character === '\'') quote = null;
+    } else if (character === '\\') {
+      index += 1;
+    } else if (character === '$' && command[index + 1] === '{') {
+      const end = expansionEnd(command, index);
+      if (end === -1) return -1;
+      index = end;
+    } else if (quote === '"') {
+      if (character === '"') quote = null;
+    } else if (character === '\'' || character === '"') {
+      quote = character;
+    } else if (character === '}') {
+      return index;
+    }
+  }
+  return -1;
+}
+
+/**
  * Split a shell command line into simple commands, each a list of unquoted words. An unquoted command
  * substitution, `$(...)` or a backquoted command, stays part of the word it occurs in, as written, so the
  * simple command continues after it; the substitution's own simple commands follow the simple command that
  * contains it, so every command inside it, nested substitutions included, is analysed too.
+ * An unquoted `${...}` parameter expansion also stays, as its source text, in the word it is part of.
  */
 export function simpleCommands(command) {
   const result = [];
@@ -221,6 +250,11 @@ export function simpleCommands(command) {
     } else if (character === '`' || (character === '$' && command[index + 1] === '(')) {
       const end = substitutionEnd(command, character === '`' ? index : index + 1);
       substituted.push(...simpleCommands(command.slice(character === '`' ? index + 1 : index + 2, end)));
+      word += command.slice(index, end + 1);
+      started = true;
+      index = end;
+    } else if (character === '$' && command[index + 1] === '{' && expansionEnd(command, index) !== -1) {
+      const end = expansionEnd(command, index);
       word += command.slice(index, end + 1);
       started = true;
       index = end;
