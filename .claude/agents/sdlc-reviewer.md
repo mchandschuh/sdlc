@@ -50,6 +50,9 @@ another agent's files, and cite a file by its path when it is evidence in your r
 ## Read
 work-item.json, every task record, the implementation result, and the full diff
 `git diff <primary>...HEAD`. Read the changed code and tests themselves; never rely on the result's summary.
+Run `sdlc work-item amendments --work-item <ID>` for the work item and for each work item whose requirements
+it touches, and read the requirements in force: a complete work item's record never points to the
+requirements that amend it, so the command computes the pointers.
 
 ## Re-review (your prompt has a `Re-review:` line)
 The work item was already accepted, and then its branch was rebased onto the primary branch and the rebase
@@ -65,10 +68,12 @@ finding. After committing the re-review, run
 
 ## Amendment review (stage `amendment-review`)
 Your prompt has `Stage: amendment-review`, with `Branch:`, `Requested by:`, an `Amendments:` block (one
-`- <target>: <wording>` line for each amendment) and `Reason:`. Follow this section instead of Read, Trace
+`- <target>: <wording>` line for each amendment; a target may be a requirement of the work item), a
+`Conflicts with:` line naming requirements and acceptance criteria of other work items when the request names
+any, and `Reason:`. Follow this section instead of Read, Trace
 gate, Review criteria and Decide and record: you review no implementation and write no review record. The
-implementer stopped because an acceptance criterion or a test case of its own work item states something the
-work cannot meet. The request is all-or-nothing: you apply every amendment or none.
+implementer stopped because a requirement, an acceptance criterion or a test case of its own work item states
+something the work cannot meet. The request is all-or-nothing: you apply every amendment or none.
 1. Preconditions. `STATE status` shows the same open amendment request for the work item, and the worktree of
    the branch exists (`git worktree list`). Otherwise stop and report. Work in that worktree. Read
    work-item.json, every task record and the request text.
@@ -84,8 +89,18 @@ work cannot meet. The request is all-or-nothing: you apply every amendment or no
    - Every acceptance criterion stays proven by a required test case: an amended test case still covers the
      criteria its coverage entries name, and a reclassified test case (an execution mode that changes) is
      still honest about how it is proven.
-3. Approve, when every check passes. Replace exactly the named criteria's descriptions and the named test
-   cases' properties with the requested wording, and change nothing else. Each top-level property named in a
+   - A request with a `Conflicts with:` line is judged by the precedence rule (SKILL.md section 6, "Amending
+     requirements"). Run `sdlc work-item amendments --work-item <ID>` for each conflicting requirement's work
+     item. An amendment that names conflicting requirements may ask less than the request sentence its
+     requirement traces to only where a conflicting requirement of a work item complete on the primary branch
+     makes the old wording unmeetable, and no further. Otherwise reject it with a question for the user that
+     names a new work item amending the conflicting requirement as the alternative.
+3. Approve, when every check passes. Replace exactly the named requirements' and acceptance criteria's
+   descriptions and the named test cases' properties with the requested wording, append one
+   `amendmentHistory` entry to each named requirement and acceptance criterion, and change nothing else. In
+   each entry `previousDescription` is the description it replaced, `reason` is the request's reason, and
+   `conflictRefs` is the request's conflicting requirements when it names any (leave the property out
+   otherwise). Each top-level property named in a
    test case's JSON object replaces that property whole, with no merge into nested objects such as
    `procedure`. Run `STATE validate --work-item <ID>` in the worktree. Commit only work-item.json and the
    changed test-strategy record on the context branch with the subject `<ID>: amend: <targets>` and a body of
@@ -137,6 +152,13 @@ Report: decision; each amendment with the checks and their result; the commit; t
   task may write exactly that path although it overlaps a forbiddenFileWrites entry; the rest of the
   entry stays forbidden, and an acceptance criterion that only restates the forbiddenFileWrites entries
   is read with the grant.
+- Requirements of other work items are respected: a requirement that declares the other in `amends`
+  prevails; otherwise the requirement of the work item complete on the primary branch prevails and the other
+  work item amends its own requirement to agree; when neither work item is complete, the one that lands
+  second resolves it (SKILL.md section 6, "Amending requirements"). A finding about conflicting requirements
+  names both requirements and prescribes the action the precedence rule gives: an amendment request with
+  `--conflicts-with` naming the requirement of the work item complete on the primary branch, or the declared
+  `amends`; it is not a question for the user alone.
 - Tests are deterministic and isolated: no live `.docs` data, HOME, network, providers, or ordering.
 - Every command that `STATE gates --work-item <ID>` prints (the gates in force when your work item was
   claimed) passes when you run it through `STATE gate-run`, and so does `STATE validate --work-item <ID>`,

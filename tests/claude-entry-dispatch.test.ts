@@ -568,6 +568,94 @@ describe('sdlc-claude-entry amendment requests (WI-0214)', () => {
   });
 });
 
+const CONFLICT_REQUIREMENT = 'WI-0009_REQ_001';
+const CONFLICT_REQUIREMENT_WORDING = 'The requirement as it reads after the amendment.';
+const OTHER_REQUIREMENT = 'WI-0020_REQ_001';
+const OTHER_CRITERION = 'WI-0020_REQ_001_AC_001';
+const OTHER_WORK_ITEM = `${ITEMS}/WI-0020/work-item.json`;
+
+/**
+ * The amendment fixture plus, on the primary branch, complete WI-0020 whose work-item.json holds the requirement
+ * Q (WI-0020_REQ_001) and its acceptance criterion QA (WI-0020_REQ_001_AC_001).
+ */
+async function conflictFixture(): Promise<string> {
+  const root = await amendmentFixture();
+  const requirements = {
+    items: [{
+      id: OTHER_REQUIREMENT, name: 'other', description: 'y', reason: 'y',
+      acceptanceCriteria: [{ id: OTHER_CRITERION, description: 'The other criterion.' }],
+    }],
+  };
+  await commitOnPrimary(root, { [OTHER_WORK_ITEM]: workItem('WI-0020', 'complete', { requirements }) }, 'WI-0020 complete');
+  return root;
+}
+
+describe('sdlc-claude-entry conflicting amendment requests (WI-0259)', () => {
+  // SDLC-TEST-CASE: WI-0259-10000000_TC-CONFLICT-AMEND-RECORDED
+  it('WI-0259-10000000_TC-CONFLICT-AMEND-RECORDED records a requirement amendment and the conflicting requirements of another work item, and the amendment-review prompt names them', async () => {
+    const root = await conflictFixture();
+    const requested = await state(root, [
+      ...AMEND, '--target', CONFLICT_REQUIREMENT, '--text', CONFLICT_REQUIREMENT_WORDING, '--target', AMEND_CRITERION, '--text', AMEND_CRITERION_WORDING,
+      '--conflicts-with', OTHER_REQUIREMENT, '--conflicts-with', OTHER_CRITERION,
+    ]);
+    expect(requested.status).toBe(0);
+    expect(requested.output.requested).toBe(true);
+    const expected = {
+      status: 'requested', branch: 'WI-0009-branch', reason: AMEND_REASON, by: 'sdlc-implementer',
+      amendments: [
+        { target: CONFLICT_REQUIREMENT, kind: 'requirement', path: AMEND_WORK_ITEM, text: CONFLICT_REQUIREMENT_WORDING },
+        { target: AMEND_CRITERION, kind: 'acceptance-criterion', path: AMEND_WORK_ITEM, text: AMEND_CRITERION_WORDING },
+      ],
+      conflictsWith: [OTHER_REQUIREMENT, OTHER_CRITERION],
+    };
+    expect(requested.output.amendment, 'printed request').toMatchObject(expected);
+    expect(await recordedAmendment(root), 'recorded request').toMatchObject(expected);
+
+    const result = await classifyWithTwoReviewers(root);
+    expect(result.items.find((item) => item.workItemId === 'WI-0009')?.stage).toBe('amendment-review');
+    const entry = result.start.find((item) => item.workItemId === 'WI-0009');
+    expect(entry?.agent).toBe('sdlc-reviewer');
+    expect(entry?.prompt.split('\n').slice(1), 'reviewer prompt lines').toEqual([
+      'Primary branch: master',
+      'Work item: WI-0009',
+      'Stage: amendment-review',
+      'Branch: WI-0009-branch',
+      'Requested by: sdlc-implementer',
+      'Amendments:',
+      `- ${CONFLICT_REQUIREMENT}: ${CONFLICT_REQUIREMENT_WORDING}`,
+      `- ${AMEND_CRITERION}: ${AMEND_CRITERION_WORDING}`,
+      `Conflicts with: ${OTHER_REQUIREMENT}, ${OTHER_CRITERION}`,
+      `Reason: ${AMEND_REASON}`,
+    ]);
+  }, 60_000);
+
+  // SDLC-TEST-CASE: WI-0259-10000000_TC-CONFLICT-AMEND-REFUSED
+  it('WI-0259-10000000_TC-CONFLICT-AMEND-REFUSED refuses a conflicting requirement that does not exist on the primary branch or is the work item\'s own, and records a request without one as before', async () => {
+    const root = await conflictFixture();
+    const criterion = ['--target', AMEND_CRITERION, '--text', AMEND_CRITERION_WORDING];
+    const refusals: Array<[string, readonly string[], string]> = [
+      ['one valid and one unknown conflicting requirement', ['--conflicts-with', OTHER_REQUIREMENT, '--conflicts-with', 'WI-0020_REQ_009'], 'WI-0020_REQ_009'],
+      ['a conflicting requirement of a work item that has no work-item.json', ['--conflicts-with', 'WI-0098_REQ_001'], 'WI-0098_REQ_001'],
+      ['the work item\'s own requirement', ['--conflicts-with', CONFLICT_REQUIREMENT], CONFLICT_REQUIREMENT],
+      ['the work item\'s own criterion beside a valid one', ['--conflicts-with', OTHER_CRITERION, '--conflicts-with', AMEND_CRITERION], AMEND_CRITERION],
+      ['a value that is no requirement identifier', ['--conflicts-with', 'not-an-id'], 'not-an-id'],
+    ];
+    for (const [label, conflicts, named] of refusals) {
+      const refused = await state(root, [...AMEND, ...criterion, ...conflicts]);
+      expect(refused.status, label).toBe(3);
+      expect(refused.output.requested, label).toBe(false);
+      expect((refused.output.problems as string[]).some((problem) => problem.includes(named)), `${label}: a problem names ${named}`).toBe(true);
+      expect(await recordedAmendment(root), `${label}: nothing recorded`).toBeUndefined();
+      expect((await classify(root))['WI-0009'].stage, `${label}: stage`).toBe('resume');
+    }
+    const plain = await state(root, [...AMEND, ...criterion]);
+    expect(plain.status, 'a request without --conflicts-with').toBe(0);
+    expect((await recordedAmendment(root))?.conflictsWith, 'no conflicting requirements').toEqual([]);
+    const { prompt } = (await classifyWithTwoReviewers(root)).start.find((item) => item.workItemId === 'WI-0009')!;
+    expect(prompt, 'no Conflicts with line').not.toContain('Conflicts with:');
+  }, 60_000);
+});
+
 /** WI-0111 FIX-STARTED-REPO: A active with its branch at master, B active without its branch, C planned with its branch at master. */
 const STARTED = { active: 'WI-0010', missing: 'WI-0011', planned: 'WI-0012' } as const;
 
