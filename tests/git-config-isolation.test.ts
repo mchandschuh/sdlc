@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { setPriority, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join, relative } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { GIT_CONFIG_ISOLATION_VARIABLES } from './support/git-config-isolation.js';
 import { guardedRepositoryRoot } from './support/live-work-items-guard.js';
@@ -120,11 +120,15 @@ async function createHostileHome(parent: string): Promise<string> {
   return home;
 }
 
-/** The suite's environment without any value the isolation set, pointed at the hostile HOME. */
-function hostileChildEnvironment(home: string): NodeJS.ProcessEnv {
+/**
+ * WI-0211: the suite's environment without any value the isolation set, pointed at the hostile HOME,
+ * with `TMPDIR` naming a private temporary directory (which must already exist) so that no child
+ * test lists or competes for entries other processes of the host create in the shared one.
+ */
+function hostileChildEnvironment(home: string, privateTemporaryDirectory: string): NodeJS.ProcessEnv {
   const environment: NodeJS.ProcessEnv = { ...process.env };
   for (const name of GIT_CONFIG_ISOLATION_VARIABLES) delete environment[name];
-  return { ...environment, HOME: home, XDG_CONFIG_HOME: join(home, '.config'), NO_COLOR: '1' };
+  return { ...environment, HOME: home, XDG_CONFIG_HOME: join(home, '.config'), TMPDIR: privateTemporaryDirectory, NO_COLOR: '1' };
 }
 
 function runVitest(args: readonly string[]): Promise<ChildRun> {
@@ -169,7 +173,9 @@ function git(args: readonly string[], env: NodeJS.ProcessEnv): Promise<ChildRun>
 beforeAll(async () => {
   scratch = await realpath(await mkdtemp(join(tmpdir(), 'sdlc-git-config-isolation-')));
   hostileHome = await createHostileHome(scratch);
-  hostileEnvironment = hostileChildEnvironment(hostileHome);
+  const privateTemporaryDirectory = join(scratch, 'child-tmp');
+  await mkdir(privateTemporaryDirectory);
+  hostileEnvironment = hostileChildEnvironment(hostileHome, privateTemporaryDirectory);
   guardReport = join(scratch, 'guard-report.json');
   controlReport = join(scratch, 'control-report.json');
 });
@@ -286,4 +292,44 @@ describe('WI-0115 hostile guard failure message', () => {
       expect(message, reportPath).toContain(reportPath);
     }
   });
+});
+
+describe('WI-0211 hostile guard child temporary directory', () => {
+  /** Run a Node process with `environment` that prints its `os.tmpdir()` and the entries of that directory. */
+  function childTemporaryDirectory(environment: NodeJS.ProcessEnv): Promise<{ readonly tmpdir: string; readonly entries: readonly string[] }> {
+    const program = "const os = require('node:os'); const fs = require('node:fs'); console.log(JSON.stringify({ tmpdir: os.tmpdir(), entries: fs.readdirSync(os.tmpdir()) }));";
+    return new Promise((resolvePromise, reject) => {
+      execFile(process.execPath, ['-e', program], { cwd: scratch, env: environment, encoding: 'utf8' }, (error, stdout, stderr) => {
+        if (error) reject(new Error(`child process failed: ${error.message}\n${stderr}`));
+        else resolvePromise(JSON.parse(stdout));
+      });
+    });
+  }
+
+  // SDLC-TEST-CASE: WI-0211-10000000_TC-PRIVATE-TMPDIR
+  it('WI-0211-10000000_TC-PRIVATE-TMPDIR gives the guard child processes a private temporary directory inside scratch', async () => {
+    const privateDirectory = hostileEnvironment.TMPDIR;
+    expect(privateDirectory).toBeDefined();
+    const inside = relative(scratch, privateDirectory as string);
+    expect(inside, 'TMPDIR is inside scratch').not.toMatch(/^\.\./u);
+    expect(isAbsolute(inside) || inside === '').toBe(false);
+    expect((await stat(privateDirectory as string)).isDirectory()).toBe(true);
+    expect(privateDirectory).not.toBe(tmpdir());
+
+    // An entry another process of the host could create in the parent's temporary directory.
+    const parentEntry = await mkdtemp(join(tmpdir(), 'sdlc-wi-0211-probe-'));
+    const parentEntryName = parentEntry.slice(tmpdir().length + 1);
+    try {
+      const child = await childTemporaryDirectory(hostileEnvironment);
+      expect(child.tmpdir).toBe(privateDirectory);
+      expect(child.entries).not.toContain(parentEntryName);
+
+      // Negative control: a child process that keeps the parent's temporary directory does see the entry.
+      const shared = await childTemporaryDirectory({ ...hostileEnvironment, TMPDIR: tmpdir() });
+      expect(shared.tmpdir).toBe(tmpdir());
+      expect(shared.entries).toContain(parentEntryName);
+    } finally {
+      await rm(parentEntry, { recursive: true, force: true });
+    }
+  }, 60_000);
 });

@@ -64,7 +64,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: active
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -134,4 +134,77 @@ task:
     - In tests/git-config-isolation.test.ts, set `TMPDIR` in the environment `hostileChildEnvironment` builds for the guard's child runs to a directory inside the test's `scratch` directory that exists before the child runs start. If the established cause is a different shared resource or a time limit, also remove that dependence in the guard's child run, in this file.
     - 'Add the test of TC-PRIVATE-TMPDIR, preceded by exactly one `// SDLC-TEST-CASE: WI-0211-10000000_TC-PRIVATE-TMPDIR` line, with that id in its title, outside the WI-0068 tests.'
     - Run the gates after the final edit, run TC-OVERLAPPING-RUNS, and record verification.tests entries for TC-FAILING-CHILD-ESTABLISHED, TC-OVERLAPPING-RUNS, TC-GUARD-KEPT (the diff of the test file), and TC-SCOPE-AND-GATES (diff scope, yarn typecheck, yarn build, yarn test, and work-item validate for WI-0211).
-  result: null
+  result:
+    status: partially-implemented
+    implementation:
+      summary: 'tests/git-config-isolation.test.ts: hostileChildEnvironment(home, privateTemporaryDirectory) now sets TMPDIR in the environment of both child runs (and of the git helper) to <scratch>/child-tmp, created in beforeAll before any child starts, so no child test lists or competes for entries other processes of the host create in the shared temporary directory. A new marked test, TC-PRIVATE-TMPDIR, proves it (TMPDIR inside scratch and existing, a Node child resolves os.tmpdir() there and does not see an entry created in the parent''s temporary directory, and a child that keeps the parent''s TMPDIR does see it). The failing child test was NOT established (WI-0211_REQ_001_AC_001 is unmet): see limitations. Every assertion of the three WI-0068 tests is unchanged.'
+      changes:
+      - id: WI-0211-20000000_CHANGE-001
+        type: test-code
+        summary: hostileChildEnvironment takes the private temporary directory and sets TMPDIR to it; beforeAll creates scratch/child-tmp (mkdir, before the environment is built) and passes it. The environment is the one runVitest gives both child runs, so the guard child and the control child both use it. GUARDED_FILES, both child commands, every assertion, and every title and marker of the WI-0068 tests are unchanged.
+        objectiveRefs:
+        - WI-0211-20000000_OBJ-002
+        - WI-0211-20000000_OBJ-004
+        paths:
+        - tests/git-config-isolation.test.ts
+      - id: WI-0211-20000000_CHANGE-002
+        type: test-code
+        summary: Added the describe block 'WI-0211 hostile guard child temporary directory' with TC-PRIVATE-TMPDIR (marker WI-0211-10000000_TC-PRIVATE-TMPDIR) and a childTemporaryDirectory helper that runs a Node process with a given environment and prints its os.tmpdir() and that directory's entries. It starts no child vitest run. Imports stat, isAbsolute and relative were added.
+        objectiveRefs:
+        - WI-0211-20000000_OBJ-002
+        paths:
+        - tests/git-config-isolation.test.ts
+      testImplementations:
+      - testCaseRef: WI-0211-10000000#test-case/WI-0211-10000000_TC-PRIVATE-TMPDIR
+        path: tests/git-config-isolation.test.ts
+        selector: WI-0211-10000000_TC-PRIVATE-TMPDIR gives the guard child processes a private temporary directory inside scratch
+        traceMarker: 'SDLC-TEST-CASE: WI-0211-10000000_TC-PRIVATE-TMPDIR'
+    verification:
+      status: partial
+      objectiveRefs:
+      - WI-0211-20000000_OBJ-001
+      - WI-0211-20000000_OBJ-002
+      - WI-0211-20000000_OBJ-003
+      - WI-0211-20000000_OBJ-004
+      - WI-0211-20000000_OBJ-005
+      tests:
+      - id: WI-0211-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0211-10000000#test-case/WI-0211-10000000_TC-PRIVATE-TMPDIR
+        command: node node_modules/vitest/vitest.mjs run tests/git-config-isolation.test.ts -t TC-PRIVATE-TMPDIR (also run inside every full-suite run of EXEC-003 and EXEC-005)
+        status: passed
+        result: '1 passed, 5 skipped (filtered out). Fail-without-change: with the TMPDIR entry temporarily removed from hostileChildEnvironment''s return value, the test failed with ''AssertionError: expected undefined to be defined'' at the first assertion (TMPDIR of the child environment); output in .claude/.scratch/WI-0211/implementer-fail-without-change.txt; the change was restored before the commit. The negative control inside the test (a child that keeps TMPDIR=os.tmpdir() of the parent lists the parent''s probe entry) passes, so the probe can detect the shared directory. Without a TMPDIR in the outer environment (this host) and with one, the test still fails without the change because the child''s TMPDIR would not be inside scratch.'
+      - id: WI-0211-20000000_EXEC-002
+        type: cli-audit
+        testCaseRefs:
+        - WI-0211-10000000#test-case/WI-0211-10000000_TC-FAILING-CHILD-ESTABLISHED
+        command: 'Guard runs of the unchanged test file (HEAD 33ec66b9, which has WI-0115''s failure summary) under overlapping full-suite runs through STATE gate-run: 33 full-suite runs (`yarn test --reporter=json`, 2 concurrent through gateConcurrency plus other agents'' suites; load average 15 to 50, one batch with 8 to 12 additional CPU-burner processes) and 32 single-file guard runs (`vitest run tests/git-config-isolation.test.ts`, 4 concurrent, in parallel with the full-suite runs). JSON reports and metadata: .claude/.scratch/WI-0211/base1/, stress1/ and base2/.'
+        status: inconclusive
+        result: 'In none of the 65 runs did TC-HOSTILE-GUARD fail (guard durations 34 s to 96 s; 78829 ms was the failing duration in WI-0137 run a1), so no WI-0115 failure summary and no kept child report names a failing child test, and WI-0211_REQ_001_AC_001 cannot be met from observation. A search of the sibling worktrees'' kept scratch output and of WI-0115, WI-0137 and WI-0259 for the heading ''Failed child files and tests from the child JSON report'' found only a genuine, non-concurrency failure of WI-0259 (work-item-dependencies TC-V4-CONTRACT, a schema change of that branch). Read from the code, not observed: tests/git.test.ts:246 no longer lists os.tmpdir() (WI-0105, commit 9073278f, is on master; the test now only checks that the call''s own index directory is removed), and no guarded file lists the shared temporary directory, so the dependence the request infers (git-index-* entries) is gone; whether another shared resource or the child''s --testTimeout=60000 caused run a1 is unknown. Strategy runs with an extra CPU load reached guard durations like the failing run (72 to 96 s) without a failure. The 6 failures of one run (stress1/implementer-stress-b-2.json) fall in a 33-minute gap in the host clock (a VM pause; wall clock advanced about 37 minutes while uptime advanced about 4) and are not evidence.'
+      - id: WI-0211-20000000_EXEC-003
+        type: cli-audit
+        testCaseRefs:
+        - WI-0211-10000000#test-case/WI-0211-10000000_TC-OVERLAPPING-RUNS
+        command: 'Six runs of `yarn test --reporter=json --outputFile=.claude/.scratch/WI-0211/implementer-fin-<a|b>-<n>.json` through STATE gate-run, two drivers (a, b) of three runs each, on the final test file; overlaps recomputed by .claude/.scratch/WI-0211/implementer-overlaps.mjs from the orchestrator events (gate-start and gate-end of every yarn test run of the repository). Output: .claude/.scratch/WI-0211/implementer-final-runs.txt.'
+        status: passed
+        result: 'All six runs: 1087 tests, 0 failed, WI-0068-10000000_TC-HOSTILE-GUARD, TC-HOSTILE-CONTROL, TC-SYSTEM-CONFIG-SKIPPED and TC-PRIVATE-TMPDIR passed. UTC start to end of each run (test-run time from the JSON report) and the full-suite runs that overlapped it: a-1 21:14:12-21:15:30 (run b-1 and other WI-0211 runs, WI-0210''s suite 21:13:25-21:14:34); b-1 21:13:13-21:14:32 (a-1, WI-0259''s suite 21:12:06-21:14:12, WI-0210''s suite); a-2 21:15:38-21:16:56 (b-2, WI-0231''s suite 21:15:36-21:17:16); b-2 21:14:36-21:15:50 (a-1, a-2, WI-0231''s suite); a-3 21:17:17-21:18:36 (b-3, WI-0245''s suite 21:17:36-21:18:40); b-3 21:16:59-21:18:18 (a-2, a-3, WI-0231''s and WI-0245''s suites). Each run overlapped at least one other run of the repository''s full suite. The guard took 36 to 54 s in them.'
+      - id: WI-0211-20000000_EXEC-004
+        type: inspection
+        testCaseRefs:
+        - WI-0211-10000000#test-case/WI-0211-10000000_TC-GUARD-KEPT
+        target: git diff master...HEAD -- tests/git-config-isolation.test.ts
+        status: passed
+        result: 'The diff removes six lines: the import lines of node:fs/promises and node:path (replaced by the same lists plus stat, and isAbsolute and relative), the signature and return line of hostileChildEnvironment (replaced by the same with a second parameter and TMPDIR added), and the one beforeAll line that built the environment (replaced by three lines that create scratch/child-tmp and pass it). No assertion is removed or changed. GUARDED_FILES, HOSTILE_GIT_FAILURE, runVitest, startChildRuns (both child commands, with --no-file-parallelism and --testTimeout=60000 as before), the three WI-0068 tests with titles and markers, and the WI-0115 tests are unchanged. No skip, todo, only, retry, conditional registration, or option limiting files, workers or suites is added.'
+      - id: WI-0211-20000000_EXEC-005
+        type: operational
+        testCaseRefs:
+        - WI-0211-10000000#test-case/WI-0211-10000000_TC-SCOPE-AND-GATES
+        command: git diff --name-only master...HEAD; yarn typecheck; yarn build; yarn test (each through STATE gate-run); node ./bin/cli.js work-item validate --work-item WI-0211 --json; sdlc hook precommit testCase
+        status: passed
+        result: 'After the final edit of tests/git-config-isolation.test.ts: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (47 files passed, 1086 tests passed, 1 skipped, the opt-in WI-0056 case), outputs in .claude/.scratch/WI-0211/implementer-gate-*.txt. The name-only diff lists tests/git-config-isolation.test.ts and paths under .docs/work-items/WI-0211/ only. work-item validate --work-item WI-0211 --json: valid, 0 findings; sdlc hook precommit testCase: exit 0 with no findings; STATE validate: valid.'
+    limitations:
+    - 'WI-0211_REQ_001_AC_001 is not met: the failing child test was not observed in 33 overlapping full-suite runs and 32 overlapping single-file guard runs (WI-0137 saw 1 failure in 18 runs at load up to 106; gate-run caps this repository''s own concurrent suites at 2, so that load could not be reproduced without breaking the gate-run rule). The change therefore removes only the shared-temporary-directory dependence the request names; whether run a1''s failure was that dependence, another shared resource, or the child''s 60 s test timeout is not established, and the conditional clause of WI-0211_REQ_002_AC_002 (removing another established dependence) cannot be applied. The work item is flagged for the user.'
+    - The temporary-index test of tests/git.test.ts that the request names as the one dependence read from the code no longer lists os.tmpdir() on master (WI-0105), so the inferred cause is outdated.
+    - Overlapping runs show the guard passing under the load observed; they do not prove it cannot fail under other load.
+    - The runs of the unchanged file and of the final file are local, host-specific evidence. A 33-minute host clock gap (VM pause) during one baseline batch invalidates that batch's slow runs, which are not cited.
