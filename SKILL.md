@@ -1219,6 +1219,63 @@ blocks the commit with findings and remediation; it never edits files:
   `pre-merge-commit`, which does not check either); the merged branch's own
   commits were checked.
 
+### Amendment requests: changing the wording of a criterion or a test case
+
+Sometimes an acceptance criterion or a test case of the implementer's own work
+item states something the work cannot meet: a file list that predates a later
+merge, an execution mode that no marked test can honor (a quality-gate case
+marked `executable`), or a criterion that excludes a change an approved scope
+request needs. Only the planner changes work-item.json, and a test case is
+never deleted, renamed or weakened by the implementer, so without a way to ask
+the work item would wait for the user even when the needed amendment is narrow
+and plainly right. Under the sdlc agent orchestrator, ask for the amendment
+through the state script (`STATE` as above):
+
+```bash
+STATE amend-request --work-item WI-0135 \
+  --target WI-0135_REQ_007_AC_001 --text "<the new description of the criterion>" \
+  --target WI-0135-10000000_TC-GATES --text '{"procedure":{"executionMode":"operational","target":"the gates"}}' \
+  --by sdlc-implementer \
+  --reason "<what the work cannot meet, and why the wording fixes it>"
+```
+
+- **The choice.** An amendment is for wording of an acceptance criterion or a
+  test case that cannot be met. A scope request is for paths outside the task's
+  ownedPaths, when only paths are missing. A needs-user flag (`STATE flag`) is for
+  a requirement that cannot be met, or a decision only the user can make.
+- **Ask once, for everything.** Each `--target` names an acceptance criterion of
+  the work item's work-item.json or a test case of its test-strategy record, and
+  has its own `--text`, in the order to apply them. The text of a criterion is
+  its new description. The text of a test case is a JSON object of the properties
+  it replaces, never `id`: each top-level property replaces that property whole,
+  with no merge into nested objects, so the whole `procedure` object is given to
+  change its executionMode.
+- **Deterministic checks run first**, against the context branch. The request is
+  refused with exit 3 if any target names no acceptance criterion or test case of
+  the work item, or any wording cannot replace its target, and nothing is
+  recorded. Unequal `--target` and `--text` counts exit 1. A request while one is
+  open is refused (exit 2). Exit 0 records it.
+- **Review.** An open request puts the work item in stage `amendment-review`,
+  and the dispatcher starts `sdlc-reviewer`, an agent independent of the
+  implementer. It judges each amendment: is it needed, does it keep everything
+  the request sentence it traces to asks, does it add no work the request does
+  not ask for, and does every acceptance criterion stay proven by a required
+  test case.
+- **All or nothing.** If every amendment passes, the reviewer replaces exactly
+  the requested wording on the context branch, validates, commits only
+  work-item.json and the test-strategy record with the reason in `Why`, and runs
+  `STATE amend-resolve --decision approved`; the work item returns to an
+  implementer (stage `resume`). Otherwise it changes no file and runs
+  `amend-resolve --decision rejected --reason <question>`, which sends the work
+  item to the user (stage `needs-user`) with the question.
+- **Limits.** An amendment never removes a requirement or acceptance criterion
+  taken from the request, and never adds work the request does not ask for. It
+  replaces the wording of existing criteria and test cases only: it adds, removes
+  and renames nothing, and changes no requirement description, coverage, scope
+  or non-goal.
+- **Before requesting,** commit what is sound with the task `active`, as for a
+  scope request.
+
 ## 7. Git hooks and delivery boundaries
 
 Install or refresh the repository-managed wrappers with the one supported

@@ -140,8 +140,11 @@ branch onto the primary branch. Never merge the primary branch into the branch.
   id, a coverage entry for the acceptance criterion it proves, an entry in minimumRequiredTestCaseRefs
   when it is required, and a `purpose` that begins "Added during implementation:". Behavior outside the
   requirements is scope creep: report it and do not test it.
-- Never delete, rename, or weaken an existing test case; a wrong or untestable case is a finding for the
-  reviewer. A test case that needs two tests becomes two test cases. Markers are never duplicated.
+- Never delete, rename, or weaken an existing test case. A test case that keeps the work from finishing (for
+  example an execution mode that no marked test can honor) is changed only by an amendment request, which an
+  independent reviewer judges: see "Amendments" below. A test case that is wrong but does not keep the work
+  from finishing is a finding for the reviewer. A test case that needs two tests becomes two test cases.
+  Markers are never duplicated.
 
 ## Record
 - The implementation result: every change; one testImplementations entry per executable test case
@@ -196,9 +199,37 @@ branch onto the primary branch. Never merge the primary branch into the branch.
      wrong ones; otherwise flag the item as below with the printed problems.
    - Exit 2: a request is already open. Stop and report.
 
+## Amendments
+Request an amendment when an acceptance criterion or a test case of your own work item states something the
+work cannot meet, so that no sound change satisfies it. The cases:
+- a file list in a criterion that predates a later merge;
+- an execution mode that no marked test can honor (a quality-gate case marked `executable`, for example);
+- a criterion that excludes a change an approved scope request needs.
+Choose the request by what is wrong. A scope request is for paths outside ownedPaths, when only paths are
+missing. An amendment is for wording of an acceptance criterion or a test case that cannot be met. A
+needs-user flag (see "When you cannot finish") is for a requirement that cannot be met, or a decision only
+the user can make. An amendment never removes a requirement or acceptance criterion taken from the request and
+never adds work the request does not ask for; a change that needs either is a flag.
+1. Find every amendment the work needs, so you ask once. For each, name the id of the acceptance criterion
+   (its new description is the wording) or of the test case (its wording is a JSON object of the properties
+   it replaces, without `id`; each top-level property replaces that property whole, so pass the whole
+   `procedure` object to change its executionMode).
+2. Commit what is sound, with the task set to `active` and its result recorded so far. During rework the task
+   is `implemented`: set it back to `active` in that commit, or the classification would send the unfinished
+   work to review instead of back to an implementer.
+3. `STATE amend-request --work-item <ID> --target <id> --text <wording> [--target <id> --text <wording> ...]
+   --by sdlc-implementer --reason "<what the work cannot meet, and why the wording fixes it>"`.
+   - Exit 0: recorded. Stop and report; the reviewer applies the wording on the branch or sends the item to
+     the user, and an implementer is started again (stage `resume`) once it is approved.
+   - Exit 3: the request failed a deterministic check (a target that names no acceptance criterion or test
+     case of the work item, or wording that cannot replace it) and nothing was recorded. Fix the targets or
+     the wording if you asked for the wrong ones; otherwise flag the item as below with the printed problems.
+   - Exit 2: a request is already open. Stop and report.
+
 ## When you cannot finish
 If a precondition fails, report it and stop. If the work cannot be completed as planned (the plan is
-wrong, a requirement cannot be met, a scope request was refused), commit what is sound, then
+wrong, a requirement cannot be met, a scope request or an amendment request was refused, or a decision only
+the user can make), commit what is sound, then
 run `STATE flag --work-item <ID> --by sdlc-implementer --reason "<the question for the user>"` and report.
 If an sdlc command or gate is itself wrong, or your work needs an sdlc feature that is missing, queue a
 request for it.

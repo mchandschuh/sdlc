@@ -4,7 +4,7 @@ taskUid: WI-0214-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Add amendment requests, their review stage, and the rules in the agent definitions and SKILL.md
 objective: Add `amend-request` and `amend-resolve` to the orchestrator state script, the target check and the `amendment-review` stage to the dispatch classification, the amendment-review section to the reviewer definition, the Amendments section to the implementer definition, the amendments subsection to SKILL.md section 6, and the marked tests.
 references:
@@ -74,7 +74,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -160,4 +160,125 @@ task:
       - "In SKILL.md section 6, add a subsection after `Scope requests: widening ownedPaths` that states the choice among amendment, scope request and needs-user flag, the `amend-request` command with its checks and exit codes, the review in stage `amendment-review` by sdlc-reviewer with its approved and rejected outcomes, and that an amendment never removes a requirement or acceptance criterion taken from the request and never adds work the request does not ask for."
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0214-10000000_TC-* id, with the id in the test title. Change no existing assertion."
       - Run the gates and the diff-scope check after the final edit, and record a verification.tests entry for TC-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "`STATE amend-request` and `amend-resolve` in the orchestrator state script, the target check `amendmentRequestCheck` and the stage `amendment-review` in the dispatch classification, and the rules in the reviewer and implementer definitions, SKILL.md section 6 and the usage comment. amend-request takes repeatable --target/--text pairs and a --reason and --by, checks every target against the work item's work-item.json (acceptance criteria) and test-strategy records (test cases) on its context branch, and refuses the whole request with exit 3 and nothing recorded on any problem, with exit 1 when the --target and --text counts differ and with exit 2 while a request is open; otherwise it records `amendment: { status: requested, branch, amendments: [{ target, kind, path, text }], reason, by, at }` in the item state, logs an `amend-request` event and prints `requested: true`. An open request lists the work item in stage `amendment-review` (after the scope-request check, so an open scope request is reviewed first) with a start entry for `sdlc-reviewer` whose prompt names Branch, Requested by, an Amendments block and Reason. amend-resolve mirrors scope-resolve: approved returns the item to its implementer (resume), rejected needs --reason and sets needsUser with the question. The reviewer applies exactly the wording in one commit that leaves the review record alone, or changes nothing and asks the user."
+      changes:
+        - id: WI-0214-20000000_CHANGE-001
+          type: production-code
+          summary: "`amendmentRequestCheck(root, primary, workItemId, amendments)`, exported beside scopeRequestCheck, reads committed objects only: the work item must be planned or active and its context branch must exist; each target is found among the acceptance criteria of the branch's work-item.json (kind `acceptance-criterion`, path of work-item.json) or among the `task.result.testCases` of a test-strategy record (kind `test-case`, path of that record); it reports a problem for a target found in neither, for a target named twice, for an acceptance-criterion wording that is empty, and for test-case wording that is not a JSON object, is the empty object or names `id`. Stage `amendment-review` is added to ACTIONABLE_STAGES and to START_ORDER right after `scope-request-review`, and mapped to the `reviewer` role in ROLE_OF_STAGE. classifyRepository lists a planned or active work item with an open amendment request (status `requested`) in that stage when its context branch exists and in `needs-user` when it does not, directly after the scope-request check. buildPrompt adds Branch, Requested by, `Amendments:` with one `- <target>: <text>` line per amendment, and Reason."
+          objectiveRefs:
+            - WI-0214-20000000_OBJ-001
+          paths:
+            - .claude/scripts/sdlc-dispatch-preview.mjs
+        - id: WI-0214-20000000_CHANGE-002
+          type: production-code
+          summary: "`amend-request` and `amend-resolve` commands; `target` and `text` are repeatable for `amend-request` only (REPEATABLE_FOR). amend-request: --work-item, --reason, --by and at least one --target required, as many --text as --target (else exit 1, nothing recorded); an open request prints `requested: false` and the open request and exits 2; a failed check logs `amend-request-refused`, prints `requested: false` with the problems and exits 3; otherwise it records and prints the request and logs `amend-request`. amend-resolve: --decision approved or rejected, --by, --reason required for rejected, exit 1 when no request is open; it removes the request, on rejection sets needsUser with `amendment request for <targets> rejected: <question>`, and logs `amend-resolve`. The usage comment describes both commands beside scope-request, and the exit-code lines name amendment requests."
+          objectiveRefs:
+            - WI-0214-20000000_OBJ-001
+          paths:
+            - .claude/scripts/sdlc-orchestrator-state.mjs
+        - id: WI-0214-20000000_CHANGE-003
+          type: documentation
+          summary: "The front-matter description names stage amendment-review. A new section `Amendment review (stage `amendment-review`)` before `Trace gate`: preconditions (the prompt's lines, `STATE status` shows the same request, the worktree exists), the four checks (needed; never removes a requirement or acceptance criterion taken from the request, compared with the sentence the requirement's reason quotes; adds no work the request does not ask for; every acceptance criterion stays proven by a required test case), approval (replace exactly the named wording and nothing else, top-level properties of a test case replacing that property whole; `STATE validate --work-item <ID>`; commit only work-item.json and the changed test-strategy record with subject `<ID>: amend: <targets>` and `Why`, `What`, `Decisions`; never touch the review task record; `STATE amend-resolve ... --decision approved`) and rejection (change no file; `amend-resolve --decision rejected` with the question as --reason)."
+          objectiveRefs:
+            - WI-0214-20000000_OBJ-002
+          paths:
+            - .claude/agents/sdlc-reviewer.md
+        - id: WI-0214-20000000_CHANGE-004
+          type: documentation
+          summary: "A new `Amendments` section before `When you cannot finish`: when to request an amendment (the three cases), the choice against a scope request and a needs-user flag, the limits, the steps and `STATE amend-request` with exit codes 0, 2 and 3. The rule `Never delete, rename, or weaken an existing test case` now says a test case that keeps the work from finishing is changed only by an amendment request, and a wrong test case that does not is a finding. `When you cannot finish` names a refused amendment request and a decision only the user can make."
+          objectiveRefs:
+            - WI-0214-20000000_OBJ-002
+          paths:
+            - .claude/agents/sdlc-implementer.md
+        - id: WI-0214-20000000_CHANGE-005
+          type: documentation
+          summary: "A new subsection `Amendment requests: changing the wording of a criterion or a test case` at the end of section 6 (after the trace-marker rules, so the Scope requests subsection and its pinned text are unchanged): the choice among amendment, scope request and needs-user flag, the command, the deterministic checks and exit codes, the review in stage `amendment-review` by sdlc-reviewer, the approved and rejected outcomes, and the limits."
+          objectiveRefs:
+            - WI-0214-20000000_OBJ-002
+          paths:
+            - SKILL.md
+        - id: WI-0214-20000000_CHANGE-006
+          type: test-code
+          summary: "A new describe block `sdlc-claude-entry amendment requests (WI-0214)` after the scope-request-during-rework block, with three marked tests (TC-AMEND-RECORDED, TC-AMEND-REFUSED, TC-AMEND-RESOLVED) and the helpers amendmentFixture (the scope fixture plus an acceptance criterion in WI-0009's work-item.json and a test-strategy record with one test case on its context branch), recordedAmendment and classifyWithTwoReviewers (a configuration with caps.reviewer 2, so WI-0005's review does not take the only reviewer slot). TC-AMEND-REFUSED has a 60 s timeout because it runs about fifteen state-script processes. No existing line changed."
+          objectiveRefs:
+            - WI-0214-20000000_OBJ-001
+          paths:
+            - tests/claude-entry-dispatch.test.ts
+        - id: WI-0214-20000000_CHANGE-007
+          type: test-code
+          summary: "A new describe block at the end of the file with three marked tests (TC-REVIEWER-AMENDMENT, TC-IMPLEMENTER-AMENDMENT, TC-SKILL-AMENDMENT) and two helpers, skillAmendments and amendmentUsage. No existing line changed."
+          objectiveRefs:
+            - WI-0214-20000000_OBJ-002
+          paths:
+            - tests/agent-definitions.test.ts
+        - id: WI-0214-20000000_CHANGE-008
+          type: documentation
+          summary: "Task records: the test strategy moves from defined to awaiting-review (result.status stays defined) and this implementation task from planned to implemented with processingStatus processing_completed. work-item.json was set `active` by the start commit on master and is not changed. No test case was added to the strategy."
+          objectiveRefs:
+            - WI-0214-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0214/steps/WI-0214-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0214/steps/WI-0214-20000000-implementation.yaml
+      testImplementations:
+        - testCaseRef: WI-0214-10000000#test-case/WI-0214-10000000_TC-AMEND-RECORDED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0214-10000000_TC-AMEND-RECORDED records an acceptance-criterion and a test-case amendment and sends the work item to the reviewer in stage amendment-review"
+          traceMarker: "SDLC-TEST-CASE: WI-0214-10000000_TC-AMEND-RECORDED"
+        - testCaseRef: WI-0214-10000000#test-case/WI-0214-10000000_TC-AMEND-REFUSED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0214-10000000_TC-AMEND-REFUSED refuses an unknown target or bad test-case wording whole, refuses a second open request, and records nothing"
+          traceMarker: "SDLC-TEST-CASE: WI-0214-10000000_TC-AMEND-REFUSED"
+        - testCaseRef: WI-0214-10000000#test-case/WI-0214-10000000_TC-AMEND-RESOLVED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0214-10000000_TC-AMEND-RESOLVED returns an approved request to the implementer and sends a rejected one to the user with its question"
+          traceMarker: "SDLC-TEST-CASE: WI-0214-10000000_TC-AMEND-RESOLVED"
+        - testCaseRef: WI-0214-10000000#test-case/WI-0214-10000000_TC-REVIEWER-AMENDMENT
+          path: tests/agent-definitions.test.ts
+          selector: "WI-0214-10000000_TC-REVIEWER-AMENDMENT has the reviewer review amendment requests in stage amendment-review and apply exactly the requested wording or ask the user"
+          traceMarker: "SDLC-TEST-CASE: WI-0214-10000000_TC-REVIEWER-AMENDMENT"
+        - testCaseRef: WI-0214-10000000#test-case/WI-0214-10000000_TC-IMPLEMENTER-AMENDMENT
+          path: tests/agent-definitions.test.ts
+          selector: "WI-0214-10000000_TC-IMPLEMENTER-AMENDMENT says in the implementer definition when to request an amendment instead of a scope request or a needs-user flag, and how"
+          traceMarker: "SDLC-TEST-CASE: WI-0214-10000000_TC-IMPLEMENTER-AMENDMENT"
+        - testCaseRef: WI-0214-10000000#test-case/WI-0214-10000000_TC-SKILL-AMENDMENT
+          path: tests/agent-definitions.test.ts
+          selector: "WI-0214-10000000_TC-SKILL-AMENDMENT describes amendment requests in SKILL.md section 6 and in the usage comment of the state script"
+          traceMarker: "SDLC-TEST-CASE: WI-0214-10000000_TC-SKILL-AMENDMENT"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0214-20000000_OBJ-001
+        - WI-0214-20000000_OBJ-002
+        - WI-0214-20000000_OBJ-003
+      tests:
+        - id: WI-0214-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0214-10000000#test-case/WI-0214-10000000_TC-AMEND-RECORDED
+            - WI-0214-10000000#test-case/WI-0214-10000000_TC-AMEND-REFUSED
+            - WI-0214-10000000#test-case/WI-0214-10000000_TC-AMEND-RESOLVED
+            - WI-0214-10000000#test-case/WI-0214-10000000_TC-REVIEWER-AMENDMENT
+            - WI-0214-10000000#test-case/WI-0214-10000000_TC-IMPLEMENTER-AMENDMENT
+            - WI-0214-10000000#test-case/WI-0214-10000000_TC-SKILL-AMENDMENT
+          target: tests/claude-entry-dispatch.test.ts and tests/agent-definitions.test.ts in the WI-0214 worktree
+          command: "STATE gate-run --work-item WI-0214 --agent sdlc-implementer --command \"yarn vitest run tests/claude-entry-dispatch.test.ts -t 'amendment requests'\" (before the change, scripts and definitions as on master); STATE gate-run ... --command \"yarn vitest run tests/agent-definitions.test.ts -t WI-0214\" (before the change); yarn test after the change"
+          status: passed
+          result: "Fail without the change: with the tests written and the scripts, definitions and SKILL.md as on the start commit (.claude/.scratch/WI-0214/implementer-red-dispatch.txt and implementer-red-definitions.txt): TC-AMEND-RECORDED, TC-AMEND-REFUSED and TC-AMEND-RESOLVED fail (the script has no amend-request command, exit 1 where 0 is expected), and TC-REVIEWER-AMENDMENT, TC-IMPLEMENTER-AMENDMENT and TC-SKILL-AMENDMENT fail (no amendment-review section, no Amendments section, no subsection or usage comment). All six fail; none passes either way. With the change every one passes in the full suite (implementer-gate-yarn-test-2.txt). TC-AMEND-REFUSED also refuses, each with exit 3, nothing recorded and the stage unchanged, an empty criterion wording, the empty JSON object for a test case and a target named twice; these refusals go beyond the strategy's expected outcome and sit in the same marked test."
+        - id: WI-0214-20000000_EXEC-002
+          type: cli-audit
+          testCaseRefs:
+            - WI-0214-10000000#test-case/WI-0214-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0214 context branch worktree after the final edit
+          command: "git diff --name-only master...HEAD; git diff master...HEAD -- tests/; STATE gate-run --work-item WI-0214 --agent sdlc-implementer --command \"<gate>\" for yarn typecheck, yarn build and yarn test; STATE validate --work-item WI-0214; sdlc hook precommit testCase with the changes staged"
+          status: passed
+          result: "Diff scope (git diff --name-only master...HEAD after the rebase onto master 846ae4a3, which gained WI-0143, WI-0256 and WI-0182 changes to some owned files while the branch was in progress; the rebase finished without a conflict): .claude/agents/sdlc-implementer.md, .claude/agents/sdlc-reviewer.md, .claude/scripts/sdlc-dispatch-preview.mjs, .claude/scripts/sdlc-orchestrator-state.mjs, SKILL.md, tests/agent-definitions.test.ts, tests/claude-entry-dispatch.test.ts and the two WI-0214 step records; nothing under .claude/hooks/, src/, bin/, schemas/, scripts/, .docs/work-items/WI-0044/, WI-0135/ or WI-0140/, and neither .claude/agents/sdlc-scope-request-reviewer.md, .claude/scripts/sdlc-status.mjs nor .claude/sdlc-orchestrator.json. git diff master...HEAD -- tests/ has no removed line: both test files only gain the WI-0214 describe blocks and helpers, so every existing assertion is unchanged and the scope-request tests, WI-0212's included, pass. Gates, each through STATE gate-run after the final code edit and the rebase (implementer-gate-yarn-typecheck-2.txt, implementer-gate-yarn-build-2.txt, implementer-gate-yarn-test-2.txt): yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 46 test files passed and 1049 tests passed, 1 skipped (1050). STATE validate --work-item WI-0214 exit 0 (implementer-validate.json); sdlc hook precommit testCase with the changes staged exit 0 with no findings."
+    limitations:
+      - "The definition tests prove what the definitions, SKILL.md and the usage comment say, not that an agent run follows them."
+      - "The approved-then-resume case of TC-AMEND-RESOLVED runs without an amendment commit on the branch: the resolution and the classification are proven, the reviewer's commit is only described in its definition. The classification does not treat a commit that touches work-item.json and the test-strategy record as an implementation or review commit, which the reviewer definition relies on (it must never touch the review record)."
+      - "`kind` of a recorded amendment is `acceptance-criterion` or `test-case`. The strategy says only that it is an acceptance criterion or a test case."
+      - "Three refusals beyond the strategy's expected outcome are implemented and tested within TC-AMEND-REFUSED: an empty acceptance-criterion wording, the empty JSON object for a test case, and a target named twice."
+      - ".claude/scripts/sdlc-status.mjs and the dispatcher definition do not name the new stage (the guard-cli-schemas-hooks non-goal; WI-0229 owns the waiting stages of the status display), so the status display shows an item in stage `amendment-review` as it shows any stage it does not know; dispatch itself starts the reviewer from the start list."
+      - "SKILL.md's amendments subsection is the last subsection of section 6, after the trace-marker rules, because the Scope requests subsection is read by an existing test up to the paragraph that follows it. It has no `STATE clear` key of its own: `clear --key all` withdraws an open amendment request."

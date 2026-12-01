@@ -4,7 +4,7 @@ taskUid: WI-0214-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0214-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review amendment requests, their review stage, and the rules that govern them
 objective: Independently review the WI-0214 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -56,7 +56,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -108,4 +108,153 @@ task:
         ref: .docs/work-items/WI-0214/steps/WI-0214-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: 'Round 1 review, re-review of the rebased branch tip 89ce47a1 (WI-0214-plan-amendments, rebased onto db618cc7; master
+      is d13ad871, one WI-0119 start commit later, which shares no path). The first review read tip 2b22194d and accepted; the
+      rebase resolved a conflict in .claude/scripts/sdlc-dispatch-preview.mjs, .claude/scripts/sdlc-orchestrator-state.mjs, SKILL.md,
+      tests/agent-definitions.test.ts and tests/claude-entry-dispatch.test.ts, which WI-0110 (the sdlc-stability-improver agent)
+      also changed. WI-0110 requires the stability-improver stage, role and cadence and that existing orchestrator behavior
+      stays unchanged; WI-0214 requires the stage amendment-review, the amend commands and the guidance. The two demands do
+      not compete: in the merged content ACTIONABLE_STAGES, START_ORDER and ROLE_OF_STAGE hold both stages, the REPEATABLE_FOR
+      and PSEUDO_WORK_ITEMS tables hold both sets of entries, and the WI-0214 diff against master is purely additive in all
+      five files (no removed line in the tests). The first review''s findings on the code stand; amend-request, amend-resolve,
+      amendmentRequestCheck, the stage amendment-review with its sdlc-reviewer start entry and prompt, the reviewer and implementer
+      sections, the SKILL.md subsection and the usage comment meet the requirements. Gates re-run on the rebased tip through
+      STATE gate-run: yarn typecheck 0, yarn build 0, yarn test with the JSON reporter 0 (1062 tests: 1061 passed, 0 failed,
+      1 opt-in skip; all six WI-0214 tests, the WI-0110 tests and the WI-0212 scope-request tests passed), work-item validate
+      0, STATE validate 0, hook precommit testCase 0. work-item trace 0: 9 rows, 0 gaps, 0 unresolved; six markers, one per
+      executable case, each directly above an it() whose title holds its id; TC-SCOPE-AND-GATES is operational and reproduced.
+      The diff names 11 paths, all inside ownedPaths or WI-0214''s own records; none under a forbiddenFileWrites entry. No high
+      finding. Two lesser findings, not pursued.'
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: '#criterion/CRIT-001'
+      status: satisfied
+      summary: 'Code read at 2b22194d and again at the rebased tip 89ce47a1. amendmentRequestCheck (.claude/scripts/sdlc-dispatch-preview.mjs) reads committed objects
+        of the context branch, finds each target among the acceptance criteria of work-item.json or the test cases of a test-strategy
+        record, and reports every problem (unknown target, target named twice, empty criterion wording, test-case wording that
+        is not a JSON object, is empty, or names id), so any problem refuses the whole request. amend-request (state script)
+        exits 1 on missing or unequal --target/--text, 2 while a request is open (the open request is left unchanged), 3 on
+        a problem (nothing recorded, event amend-request-refused), 0 otherwise, recording kind, path and wording in the order
+        given. classifyRepository lists an open request in amendment-review after the scope-request check (needs-user when the
+        branch is missing); ROLE_OF_STAGE maps it to the reviewer role and buildPrompt adds Branch, Requested by, Amendments
+        and Reason. amend-resolve mirrors scope-resolve: approved removes the request (stage resume), rejected requires --reason,
+        removes the request and sets needsUser with the question, none open exits 1. TC-AMEND-RECORDED, TC-AMEND-REFUSED and
+        TC-AMEND-RESOLVED assert each of these on temporary repositories, including the prompt lines and the stage after each
+        command.'
+      evidenceRefs:
+      - WI-0214-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-002'
+      status: satisfied
+      summary: The reviewer definition names amendment-review in its description and has a section with the four checks (needed;
+        nothing taken from the request removed, compared with the sentence the requirement's reason quotes; no added work; every
+        criterion still proven), exact replacement with top-level property replacement for test cases, STATE validate, one commit
+        of only work-item.json and the changed strategy record with Why, What and Decisions that never touches the review record,
+        and both amend-resolve outcomes. The reviewer guard already allows writes under .docs/work-items/<ID>/ (sdlc-agent-guard.mjs,
+        role reviewer), so no guard change is needed. The implementer definition has the Amendments section (three cases, choice
+        against scope request and flag, command, exit codes 0, 2, 3), its test-case rule names the amendment request, and its
+        cannot-finish list names a refused request. SKILL.md section 6 has the subsection and the usage comment describes both
+        commands. Three definition tests pin the text and fail on the unchanged text.
+      evidenceRefs:
+      - WI-0214-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      findingRefs:
+      - '#finding/WI-0214-30000000_FIND-001'
+    - criterionRef: '#criterion/CRIT-003'
+      status: satisfied
+      summary: git diff --name-only master...HEAD lists .claude/agents/sdlc-implementer.md, sdlc-reviewer.md, sdlc-dispatch-preview.mjs,
+        sdlc-orchestrator-state.mjs, SKILL.md, the two test files and the two WI-0214 step records; nothing under .claude/hooks/,
+        src/, bin/, schemas/, scripts/, the cited work items, and neither the scope-request reviewer definition, sdlc-status.mjs
+        nor the orchestrator configuration. The scope-request commands and stage are untouched (the new stage branch sits after
+        the scope-request branch). The test diff has no removed line; the new tests use temporary repositories (scopeFixture)
+        and read only repository text files. Gates all pass through STATE gate-run.
+      evidenceRefs:
+      - WI-0214-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs:
+      - '#finding/WI-0214-30000000_FIND-002'
+    findings:
+    - id: WI-0214-30000000_FIND-001
+      severity: informational
+      status: waived
+      message: Priority lesser; not pursued. An open amendment request can be withdrawn only by amend-resolve (rejected, which
+        sends the item to the user) or by `STATE clear --key all`; `clear --key scope` has no amendment counterpart, so a request
+        the requester wants to retract has no narrow command. The requirements do not ask for one, rejection is a safe way out,
+        and the cost of leaving it is a rare extra user question.
+      requestedChange: None.
+      criterionRefs:
+      - '#criterion/CRIT-002'
+      affectedRefs:
+      - .claude/scripts/sdlc-orchestrator-state.mjs
+      evidenceRefs:
+      - EVID-001
+    - id: WI-0214-30000000_FIND-002
+      severity: informational
+      status: waived
+      message: Priority lesser; not pursued. The status display (.claude/scripts/sdlc-status.mjs) does not name stage amendment-review,
+        as the implementation result states; the non-goal guard-cli-schemas-hooks forbids changing it here and WI-0229 owns
+        the waiting stages of that display. Dispatch itself starts the reviewer from the start list, which the tests prove.
+      requestedChange: None in this work item.
+      criterionRefs:
+      - '#criterion/CRIT-003'
+      affectedRefs:
+      - .claude/scripts/sdlc-status.mjs
+      evidenceRefs:
+      - EVID-001
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0214-20000000#result/implementation
+      claim: 'The reviewer read work-item.json, all three task records, the implementation result and the full git diff master...HEAD
+        at 2b22194d: the state script and dispatch preview changes, the two agent definitions, SKILL.md, and both test files.
+        Fail-without-change: the recorded runs (implementer-red-dispatch.txt, implementer-red-definitions.txt) show all six
+        tests failing before the change; by reasoning, TC-AMEND-REFUSED fails if a partly valid request is recorded, if id wording
+        is accepted, if unequal counts pair anyway, or if a second request replaces the open one, and TC-AMEND-RESOLVED fails
+        if an approval leaves the request open or a rejection without reason closes it.'
+      tier: inspection
+      source: repository
+    - id: EVID-002
+      kind: command
+      ref: .claude/.scratch/WI-0214/reviewer2-suite.json
+      claim: 'Re-review, through STATE gate-run --agent sdlc-reviewer at the rebased tip 89ce47a1 (reviewer2-typecheck.txt, reviewer2-build.txt, reviewer2-wi-validate.txt, reviewer2-validate.txt, reviewer2-testcase.txt, all exit 0; reviewer2-suite.json: 1062 tests, 1061 passed, 0 failed, 1 skipped). First review at 2b22194d: yarn typecheck exit 0 (reviewer-typecheck.txt), yarn
+        build exit 0 (reviewer-build.txt), yarn test --reporter=json exit 0 (reviewer-suite.json: 1050 tests, 1049 passed, 0
+        failed, 1 skipped; reviewer-test.txt is an earlier plain run with the same counts); work-item validate --json exit 0
+        (reviewer-validate-cli.txt); STATE validate exit 0 (reviewer-state-validate.txt); sdlc hook precommit testCase exit
+        0.'
+      tier: cli-audit
+      source: host
+    - id: EVID-003
+      kind: command
+      ref: .claude/.scratch/WI-0214/reviewer2-trace.txt
+      claim: 'At the rebased tip, sdlc work-item trace --work-item WI-0214 exit 0: 9 rows, 0 gaps, 0 unresolved references. Every executable case
+        has one testImplementations entry and one marker directly above a test whose title contains its id (tests/claude-entry-dispatch.test.ts
+        lines 476, 511, 546; tests/agent-definitions.test.ts lines 2247, 2266, 2286 after the rebase); TC-SCOPE-AND-GATES is operational with
+        a verification.tests entry, whose commands (the three STATE gates, STATE validate, hook precommit testCase and the diff
+        scope) the reviewer reproduced. No test case was added during implementation.'
+      tier: cli-audit
+      source: host
+    limitations:
+    - This build registers `work-item trace`, used for the trace gate, but not `work-item merge-check`; no merge-check result
+      exists.
+    - The reviewer ran no mutants of its own; fail-without-change rests on the implementer's recorded red runs and on the reviewer's
+      reasoning against the test assertions.
+    - 'No agent run was exercised: the reviewer''s application of an amendment (the commit and the following classification
+      as resume) is proven only as text and by the resolution and classification tests, as the implementation result states.'
+    - The merge of the two work items' content in the five shared files was checked by reading the diff against master, by the
+      suite and by the trace; no agent run was exercised with both the stability improver and an amendment request open.
+    nonClaims:
+    - This review does not approve deployment, remote publication, or production readiness.
+    executionReceipt:
+      executionId: WI-0214-30000000_EXEC-REVIEW-R1-REREVIEW
+      status: succeeded
