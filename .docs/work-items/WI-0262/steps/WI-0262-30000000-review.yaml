@@ -1,0 +1,119 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0262
+taskUid: WI-0262-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0262-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review one integrator per merge target
+objective: Independently review the WI-0262 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0262/work-item.json
+    - .docs/work-items/WI-0262/steps/WI-0262-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0262/steps/WI-0262-20000000-implementation.yaml
+    - .claude/scripts/sdlc-orchestrator-lib.mjs
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - .claude/sdlc-orchestrator.json
+    - .claude/agents/sdlc-integrator.md
+    - .claude/agents/sdlc-claude-entry.md
+    - SKILL.md
+    - tests/claude-entry-dispatch.test.ts
+    - tests/agent-definitions.test.ts
+  informational:
+    - .docs/work-items/WI-0251/work-item.json
+    - .docs/work-items/WI-0237/work-item.json
+dependsOn:
+  - WI-0262-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0262/steps/WI-0262-30000000-review.yaml
+  commitSubject: "WI-0262: review(orchestrator): inspect one integrator per merge target"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - .claude/scripts/sdlc-orchestrator-state.mjs
+        - validate
+        - --work-item
+        - WI-0262
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the per-merge-target start rule and claim targets, the per-target lock in the library, state script, classification and guard, the configuration key, the definitions and SKILL.md wording, the tests, the re-pins, scope and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0262-20000000
+      result:
+        ref: WI-0262-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: "The start list follows WI-0262_REQ_001: at most one integrator per merge target, claims counted for the target WI-0262_REQ_001 defines (a merged work item's claim and a planning merge's claim included), and the integrate-first rule evaluated per target."
+        purpose: Verify the start rule.
+        required: true
+        evidenceRefs:
+          - WI-0262-20000000#result/implementation
+      - id: CRIT-002
+        statement: "The lock follows WI-0262_REQ_002 to WI-0262_REQ_004: one lock per merge target, the primary branch's lock still `sdlc-integrator.lock`, target names encoded so they stay inside the Git common directory, `status` and the classification report the same map, stale locks reported by target, and the guard checks the lock of the branch it guards in the place the library writes it."
+        purpose: Verify the locks and the guard.
+        required: true
+        evidenceRefs:
+          - WI-0262-20000000#result/implementation
+      - id: CRIT-003
+        statement: "The configuration follows WI-0262_REQ_005, and the definitions and SKILL.md state the rule as WI-0262_REQ_006 requires, keeping the sentences other work items' tests pin."
+        purpose: Verify the configuration and the documentation.
+        required: true
+        evidenceRefs:
+          - WI-0262-20000000#result/implementation
+      - id: CRIT-004
+        statement: "The diff stays in ownedPaths and outside every forbiddenFileWrites; the merge location, the merge-target policy, `sdlc work-item dispatch`, the request filer, the other locks and caps are unchanged; existing tests change only in re-pins named with the requirement that changes them, markers kept; tests use temporary repositories only; the gates pass."
+        purpose: Verify scope, re-pins and isolation.
+        required: true
+        evidenceRefs:
+          - WI-0262-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0262-20000000#result/implementation
+        purpose: Inspect the library, state script, classification, guard, configuration, definition and SKILL.md changes, the tests, the re-pins and the recorded fail-before runs.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0262/steps/WI-0262-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
