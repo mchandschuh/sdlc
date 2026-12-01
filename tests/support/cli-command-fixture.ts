@@ -38,7 +38,7 @@ const USAGE_PREFIX = 'Usage: sdlc ';
 /** Facade groups at the implementation base: modules that run no operation and only report usage when run bare. */
 export const FACADE_GROUPS: readonly string[] = ['hook', 'hook precommit'];
 /** Informational groups whose bare invocation changes from printing nothing to printing group help. */
-export const INFORMATIONAL_GROUPS: readonly string[] = ['guidelines', 'task', 'work-item', 'ref', 'repository'];
+export const INFORMATIONAL_GROUPS: readonly string[] = ['guidelines', 'task', 'work-item', 'ref', 'repository', 'question'];
 
 const WORK_ITEM_SCHEMA = 'https://schemas.handschuh.dev/sdlc/work-item/v3';
 const TASK_ENVELOPE_SCHEMA = 'https://schemas.handschuh.dev/sdlc/task-envelope/v1';
@@ -294,6 +294,51 @@ export async function createPrioritizedRepository(fixture: CliFixture): Promise<
   return copy;
 }
 
+/** The question ids of FIX-INBOX: two open, one answered, one resolved, and no withdrawn question. */
+export const INBOX_QUESTIONS = ['HQ-0001', 'HQ-0002', 'HQ-0003', 'HQ-0004'] as const;
+
+function inboxEntry(questionId: string, state: string, fields: { readonly priority: string; readonly workItemId: string | null; readonly agent: string; readonly stage: string; readonly round: number | null; readonly blocks: readonly string[]; readonly askedAt: string; readonly title: string }): Record<string, unknown> {
+  const answer = { optionId: 'A', text: 'Go on.', action: { kind: 'continue' }, by: 'user', via: 'cli', answeredAt: '2026-11-29T03:00:00Z' };
+  return {
+    schema: 'https://schemas.handschuh.dev/sdlc/human-question/v1',
+    questionId,
+    state,
+    title: fields.title,
+    text: `Text of ${questionId}.`,
+    options: [
+      { id: 'A', label: 'Go on', description: 'Let the work item continue.', action: { kind: 'continue' } },
+      { id: 'B', label: 'Do it by hand', action: { kind: 'user' } },
+    ],
+    allowOther: true,
+    otherAction: { kind: 'user' },
+    recommendation: { optionId: 'A', reason: 'It is the smallest step.' },
+    origin: { agent: fields.agent, stage: fields.stage, round: fields.round, workItemId: fields.workItemId, priority: fields.priority, askedAt: fields.askedAt },
+    blocks: [...fields.blocks],
+    answer: state === 'open' ? null : answer,
+    resolution: state === 'resolved' ? { by: 'sdlc-claude-entry', at: '2026-11-29T04:00:00Z', outcome: 'Carried out.' } : null,
+    withdrawal: null,
+  };
+}
+
+/**
+ * FIX-INBOX (added by WI-0205 for `question list` and `question show`, which read .docs/human-questions on master):
+ * a copy with HQ-0001 and HQ-0002 open, HQ-0003 answered and HQ-0004 resolved, committed on master. Nothing else in
+ * the copy changes.
+ */
+export async function createInboxRepository(fixture: CliFixture): Promise<CliFixture> {
+  const copy = await copyCliRepository(fixture, 'sdlc-wi0205-inbox-');
+  const entries: Record<string, Record<string, unknown>> = {
+    'HQ-0001': inboxEntry('HQ-0001', 'open', { priority: 'high', workItemId: 'WI-0901', agent: 'sdlc-claude-entry', stage: 'needs-user', round: 2, blocks: ['WI-0901', 'WI-0902'], askedAt: '2026-11-29T01:11:47Z', title: 'WI-0901: review round 2 still requests changes. Merge it as it is?' }),
+    'HQ-0002': inboxEntry('HQ-0002', 'open', { priority: 'medium', workItemId: null, agent: 'sdlc-steward', stage: 'steward', round: null, blocks: [], askedAt: '2026-11-29T02:30:00Z', title: 'Idea: show the age of each open question?' }),
+    'HQ-0003': inboxEntry('HQ-0003', 'answered', { priority: 'low', workItemId: 'WI-0902', agent: 'sdlc-planner', stage: 'plan', round: 1, blocks: ['WI-0902'], askedAt: '2026-11-29T00:30:00Z', title: 'WI-0902: which of two readings of the request is meant?' }),
+    'HQ-0004': inboxEntry('HQ-0004', 'resolved', { priority: 'nit', workItemId: null, agent: 'sdlc-integrator', stage: 'dispatch', round: null, blocks: [], askedAt: '2026-11-28T23:00:00Z', title: 'Release the stale integrator lock?' }),
+  };
+  for (const [id, entry] of Object.entries(entries)) await writeText(join(copy.root, '.docs', 'human-questions', `${id}.json`), `${JSON.stringify(entry, null, 2)}\n`);
+  await fixtureGit(copy, ['add', '--', '.docs/human-questions']);
+  await fixtureGit(copy, ['commit', '--quiet', '-m', 'inbox fixture']);
+  return copy;
+}
+
 /** The active work item of FIX-ABANDONABLE, with its context branch and worktree. */
 export const ABANDONABLE_WORK_ITEM = 'WI-0907';
 
@@ -508,7 +553,7 @@ export function commandGroups(modules: readonly string[]): string[] {
 // Row table
 
 /** Which fixture a row runs in. `fresh` rows get a clean copy of FIX-CLI-REPO. */
-export type RowFixture = 'cli' | 'fresh' | 'staged' | 'staged-undefined' | 'traced' | 'prioritized' | 'abandonable';
+export type RowFixture = 'cli' | 'fresh' | 'staged' | 'staged-undefined' | 'traced' | 'prioritized' | 'abandonable' | 'inbox';
 
 export type RowKind =
   | 'success' | 'json' | 'missing' | 'invalid' | 'unknown' | 'bare'
@@ -694,6 +739,7 @@ export async function fixtureForRow(row: CliRow, fixtures: RowFixtures): Promise
   if (row.fixture === 'staged') return { fixture: await createStagedMarkerRepository(fixtures.cli), owned: true };
   if (row.fixture === 'traced') return { fixture: await createTracedRepository(fixtures.cli), owned: true };
   if (row.fixture === 'prioritized') return { fixture: await createPrioritizedRepository(fixtures.cli), owned: true };
+  if (row.fixture === 'inbox') return { fixture: await createInboxRepository(fixtures.cli), owned: true };
   if (row.fixture === 'abandonable') return { fixture: await createAbandonableRepository(fixtures.cli), owned: true };
   return { fixture: await createStagedMarkerRepository(fixtures.cli, `${WI_0902_TEST_STRATEGY}_TC-NOT-DEFINED`), owned: true };
 }
