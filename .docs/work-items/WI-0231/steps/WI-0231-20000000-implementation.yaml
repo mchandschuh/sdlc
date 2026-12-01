@@ -79,7 +79,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -184,4 +184,154 @@ task:
       - "Add one test per executable case, each with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it and the id in its title: in a new describe block of tests/claude-entry-dispatch.test.ts, on its `fixture`, `state`, `stateResult`, `dispatchWithCaps`, `rank`, `requested`, `planningFixture`, `addPlanning`, `withoutSteward`, `disposableSdlc`, `sdlcPreview`, `sdlcState` and WI-0124 ended-session helpers, WI-0231-10000000_TC-PAUSE-RECORDED, WI-0231-10000000_TC-PAUSE-REFUSED, WI-0231-10000000_TC-PAUSED-STAGE-NOT-STARTED, WI-0231-10000000_TC-PLANNING-STAGES-NOT-HELD, WI-0231-10000000_TC-PAUSED-FREES-SLOT, WI-0231-10000000_TC-PAUSE-ALL, WI-0231-10000000_TC-RESUME-ONE and WI-0231-10000000_TC-PAUSE-REPOSITORY-SCOPE; in tests/agent-definitions.test.ts, WI-0231-10000000_TC-GUARD-PAUSE-COMMANDS in the `sdlc agent guard` block on `fixtureRepository` and `runGuard`, and WI-0231-10000000_TC-DISPATCHER-PAUSE-DUTIES with the definition-section helpers. Leave every other existing test and assertion unchanged."
       - Record fail-before evidence that the executable cases fail against the unchanged scripts, guard and definition, and pass after the change.
       - Run the gates after the final edit and record a verification.tests entry for WI-0231-10000000_TC-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "`pause --stage <stage>|all [--reason <text>]` and `resume --stage <stage>|all` of the orchestrator state script keep the user's pauses of dispatching in one repository-level file, <git-common-dir>/sdlc-orchestrator/pauses.json ({ pauses: [{ stage, reason, at }] }), refuse a missing or unknown stage before anything is written or logged, and log a `pause` or `resume` event. `classifyRepository` leaves the candidates of a paused stage, and under `all` every candidate, the steward's entry and the stability improver's entry, out of the start list before the caps and locks apply (so they take no slot and a paused `integrate` does not hold the planning merges), keeps every item, stage, reason and count, and reports a top-level `pauses` list. The agent guard lets only the dispatcher run the two commands, and the dispatcher definition runs them on the user's instruction and reports the pauses in force. Twelve marked tests (ten from the strategy and two added during implementation); one named re-pin."
+      changes:
+        - id: WI-0231-20000000_CHANGE-001
+          type: production-code
+          summary: ".claude/scripts/sdlc-orchestrator-lib.mjs: the runtime-state comment documents sdlc-orchestrator/pauses.json; new exports pausesPath(root), readPauses(root) (returns { pauses, invalid }: the well-formed { stage, reason, at } records of the file, none when it is missing, and `invalid` set to the file when it is not valid JSON, has no `pauses` list or holds a malformed record) and writePauses(root, pauses) (writeJsonFile, atomic rename)."
+          objectiveRefs:
+            - WI-0231-20000000_OBJ-001
+          paths:
+            - .claude/scripts/sdlc-orchestrator-lib.mjs
+        - id: WI-0231-20000000_CHANGE-002
+          type: production-code
+          summary: ".claude/scripts/sdlc-orchestrator-state.mjs: new commands `pause` and `resume`, documented in the usage comment. The stage is checked first (pausableStage: missing --stage, or a value that is neither `all` nor one of PAUSABLE_STAGES, is a UsageError, exit 1), and the pause file is read next (recordedPauses refuses a file that cannot be read in full instead of overwriting it), so a refusal writes and logs nothing. `pause` writes { stage, reason (null when none or empty), at } replacing the record of the same name in place or appending it, logs a `pause` event with the stage and reason and prints the record. `resume` removes the record of exactly that name (never another, `all` included), logs a `resume` event with the stage and prints { resumed, stage, pause } (a name that is not paused is not an error: resumed false, pause null, one event). claims, locks and item state are not touched."
+          objectiveRefs:
+            - WI-0231-20000000_OBJ-001
+          paths:
+            - .claude/scripts/sdlc-orchestrator-state.mjs
+        - id: WI-0231-20000000_CHANGE-003
+          type: production-code
+          summary: ".claude/scripts/sdlc-dispatch-preview.mjs: START_ORDER is exported and PAUSABLE_STAGES = START_ORDER plus `steward` and `stability-improver` (the stages a start entry can have) is added and exported; the header comment names the pauses. In classify(), readPauses(root) is read once; the start-list loop and `integrationCanStart` run over `startable` = the candidates whose stage is not paused (a pause of the stage or of `all`), computed before the caps and locks, while `candidates`, which `counts.byEffectivePriority.startable` counts, is unchanged; the steward entry and the stability improver's entry are skipped while their stage or `all` is paused. The report gains a top-level `pauses` (the recorded { stage, reason, at } list, empty when none) after `requests`. Items, stages, reasons, counts, attention, claims, locks, DISPATCH_PREVIEW_SCHEMA and every other key are unchanged."
+          objectiveRefs:
+            - WI-0231-20000000_OBJ-002
+          paths:
+            - .claude/scripts/sdlc-dispatch-preview.mjs
+        - id: WI-0231-20000000_CHANGE-004
+          type: production-code
+          summary: ".claude/hooks/sdlc-agent-guard.mjs: new isPauseCommand(call), true when the word right after the state script is `pause` or `resume`, and a rule beside the request-decision rule that blocks it (exit 2) for every role except `dispatcher`; the header comment states the rule. A state call of another command whose option value is `pause` or `resume` (`claim --stage resume`) is decided as before."
+          objectiveRefs:
+            - WI-0231-20000000_OBJ-003
+          paths:
+            - .claude/hooks/sdlc-agent-guard.mjs
+        - id: WI-0231-20000000_CHANGE-005
+          type: documentation
+          summary: ".claude/agents/sdlc-claude-entry.md: a `pauses` bullet in `## The classification (your only source of truth)`; a new section `## Pause and resume dispatching` that tells the dispatcher to run `pause --stage <stage>|all --reason \"<the user's reason>\"` and `resume --stage <stage>|all` only on the user's instruction, never on its own judgment or an agent's report, and not to keep such an instruction in its conversation instead; and a sentence in `## Report`, after the first `After each cycle:` sentence, that names every pause in force from `pauses` with its stage, reason and time. Every sentence the existing dispatcher tests pin is kept."
+          objectiveRefs:
+            - WI-0231-20000000_OBJ-003
+          paths:
+            - .claude/agents/sdlc-claude-entry.md
+        - id: WI-0231-20000000_CHANGE-006
+          type: test-code
+          summary: "Ten marked tests in two new describe blocks at the end of tests/claude-entry-dispatch.test.ts (on fixture, queueRepository, addPlanning, commitOnPrimary, commitOn, planned, requested, rank, stateResult, sdlcState, sdlcPreview, disposableSdlc, underEndedSession, releaseEnded and small local helpers pausedRank, classifyInProcess, stateFiles, pauseEvents, workingTreeAndIndex, planningStages, statusOf) and two in tests/agent-definitions.test.ts (the guard test beside WI-0232-10000000_TC-GUARD-REQUEST-COMMANDS on fixtureRepository and runGuard, and a new describe block with the definition-section helpers). One re-pin, which keeps its marker and title: WI0091_EXPECTED['context-branches/base'] of tests/claude-entry-dispatch.test.ts gains `\"pauses\": []` and nothing else. No other existing assertion changed and no test was removed."
+          objectiveRefs:
+            - WI-0231-20000000_OBJ-001
+            - WI-0231-20000000_OBJ-002
+            - WI-0231-20000000_OBJ-003
+            - WI-0231-20000000_OBJ-004
+          paths:
+            - tests/claude-entry-dispatch.test.ts
+            - tests/agent-definitions.test.ts
+        - id: WI-0231-20000000_CHANGE-007
+          type: documentation
+          summary: "Task records: this implementation result (task implemented); test strategy WI-0231-10000000 moved from defined to awaiting-review, with two test cases added during implementation, WI-0231-10000000_TC-PAUSE-STABILITY and WI-0231-10000000_TC-PAUSE-INTEGRATE-ORDER (see the limitations). work-item.json was already `active` (work-item start) and is unchanged on the branch."
+          objectiveRefs:
+            - WI-0231-20000000_OBJ-004
+          paths:
+            - .docs/work-items/WI-0231/steps/WI-0231-20000000-implementation.yaml
+            - .docs/work-items/WI-0231/steps/WI-0231-10000000-test-strategy.yaml
+      testImplementations:
+        - testCaseRef: WI-0231-10000000#test-case/WI-0231-10000000_TC-PAUSE-RECORDED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0231-10000000_TC-PAUSE-RECORDED records pauses with and without a reason, reports them from a later process with the recorded time, and logs one event each"
+          traceMarker: "SDLC-TEST-CASE: WI-0231-10000000_TC-PAUSE-RECORDED"
+        - testCaseRef: WI-0231-10000000#test-case/WI-0231-10000000_TC-PAUSE-REFUSED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0231-10000000_TC-PAUSE-REFUSED refuses pause and resume without a stage or with a name that is no stage, recording, removing and logging nothing"
+          traceMarker: "SDLC-TEST-CASE: WI-0231-10000000_TC-PAUSE-REFUSED"
+        - testCaseRef: WI-0231-10000000#test-case/WI-0231-10000000_TC-PAUSED-STAGE-NOT-STARTED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0231-10000000_TC-PAUSED-STAGE-NOT-STARTED lists no start entry for a paused stage and leaves every item, count and other report key as without the pause"
+          traceMarker: "SDLC-TEST-CASE: WI-0231-10000000_TC-PAUSED-STAGE-NOT-STARTED"
+        - testCaseRef: WI-0231-10000000#test-case/WI-0231-10000000_TC-PLANNING-STAGES-NOT-HELD
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0231-10000000_TC-PLANNING-STAGES-NOT-HELD keeps dispatching plan-revise, strategy-review and plan-integrate while plan is paused"
+          traceMarker: "SDLC-TEST-CASE: WI-0231-10000000_TC-PLANNING-STAGES-NOT-HELD"
+        - testCaseRef: WI-0231-10000000#test-case/WI-0231-10000000_TC-PAUSED-FREES-SLOT
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0231-10000000_TC-PAUSED-FREES-SLOT gives the planner slot a paused plan candidate would have taken to a plan-revise candidate"
+          traceMarker: "SDLC-TEST-CASE: WI-0231-10000000_TC-PAUSED-FREES-SLOT"
+        - testCaseRef: WI-0231-10000000#test-case/WI-0231-10000000_TC-PAUSE-ALL
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0231-10000000_TC-PAUSE-ALL drops only the steward's entry while steward is paused, empties the start list while all stages are paused, changing no claim, lock, item state, stage or count, and restores it on resume"
+          traceMarker: "SDLC-TEST-CASE: WI-0231-10000000_TC-PAUSE-ALL"
+        - testCaseRef: WI-0231-10000000#test-case/WI-0231-10000000_TC-PAUSE-STABILITY
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0231-10000000_TC-PAUSE-STABILITY accepts stability-improver as a stage and drops the stability improver's start entry while it, or all stages, are paused"
+          traceMarker: "SDLC-TEST-CASE: WI-0231-10000000_TC-PAUSE-STABILITY"
+        - testCaseRef: WI-0231-10000000#test-case/WI-0231-10000000_TC-RESUME-ONE
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0231-10000000_TC-RESUME-ONE resumes one stage, logs the resume, keeps the other pause in force, and restores the start list once no pause is left"
+          traceMarker: "SDLC-TEST-CASE: WI-0231-10000000_TC-RESUME-ONE"
+        - testCaseRef: WI-0231-10000000#test-case/WI-0231-10000000_TC-PAUSE-REPOSITORY-SCOPE
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0231-10000000_TC-PAUSE-REPOSITORY-SCOPE applies a pause in a linked worktree of the repository and after its entry session ended, and not in another repository"
+          traceMarker: "SDLC-TEST-CASE: WI-0231-10000000_TC-PAUSE-REPOSITORY-SCOPE"
+        - testCaseRef: WI-0231-10000000#test-case/WI-0231-10000000_TC-PAUSE-INTEGRATE-ORDER
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0231-10000000_TC-PAUSE-INTEGRATE-ORDER lets a planning merge start while integrate is paused, and an integration while plan-integrate is paused"
+          traceMarker: "SDLC-TEST-CASE: WI-0231-10000000_TC-PAUSE-INTEGRATE-ORDER"
+        - testCaseRef: WI-0231-10000000#test-case/WI-0231-10000000_TC-GUARD-PAUSE-COMMANDS
+          path: tests/agent-definitions.test.ts
+          selector: "WI-0231-10000000_TC-GUARD-PAUSE-COMMANDS lets only the dispatcher run pause and resume of the state script"
+          traceMarker: "SDLC-TEST-CASE: WI-0231-10000000_TC-GUARD-PAUSE-COMMANDS"
+        - testCaseRef: WI-0231-10000000#test-case/WI-0231-10000000_TC-DISPATCHER-PAUSE-DUTIES
+          path: tests/agent-definitions.test.ts
+          selector: "WI-0231-10000000_TC-DISPATCHER-PAUSE-DUTIES has the dispatcher run pause and resume on the user's request, list pauses, and report the pauses in force after each cycle"
+          traceMarker: "SDLC-TEST-CASE: WI-0231-10000000_TC-DISPATCHER-PAUSE-DUTIES"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0231-20000000_OBJ-001
+        - WI-0231-20000000_OBJ-002
+        - WI-0231-20000000_OBJ-003
+        - WI-0231-20000000_OBJ-004
+      tests:
+        - id: WI-0231-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0231-10000000#test-case/WI-0231-10000000_TC-PAUSE-RECORDED
+            - WI-0231-10000000#test-case/WI-0231-10000000_TC-PAUSE-REFUSED
+            - WI-0231-10000000#test-case/WI-0231-10000000_TC-PAUSED-STAGE-NOT-STARTED
+            - WI-0231-10000000#test-case/WI-0231-10000000_TC-PLANNING-STAGES-NOT-HELD
+            - WI-0231-10000000#test-case/WI-0231-10000000_TC-PAUSED-FREES-SLOT
+            - WI-0231-10000000#test-case/WI-0231-10000000_TC-PAUSE-ALL
+            - WI-0231-10000000#test-case/WI-0231-10000000_TC-PAUSE-STABILITY
+            - WI-0231-10000000#test-case/WI-0231-10000000_TC-PAUSE-INTEGRATE-ORDER
+            - WI-0231-10000000#test-case/WI-0231-10000000_TC-RESUME-ONE
+            - WI-0231-10000000#test-case/WI-0231-10000000_TC-PAUSE-REPOSITORY-SCOPE
+            - WI-0231-10000000#test-case/WI-0231-10000000_TC-GUARD-PAUSE-COMMANDS
+            - WI-0231-10000000#test-case/WI-0231-10000000_TC-DISPATCHER-PAUSE-DUTIES
+          target: tests/claude-entry-dispatch.test.ts, tests/agent-definitions.test.ts
+          command: "yarn vitest run tests/claude-entry-dispatch.test.ts tests/agent-definitions.test.ts -t 'WI-0231|TC-REPORT-CONTEXT-BRANCHES', with and without the production diff; the full suite through STATE gate-run"
+          status: passed
+          result: "With the change all 12 WI-0231 tests and the re-pinned WI-0091 TC-REPORT-CONTEXT-BRANCHES pass (13 passed, 301 skipped), and in the full suite run of EXEC-002. Fail-without-change: the production diff (the three scripts, the guard and the definition, .claude/.scratch/WI-0231/implementer-production.patch) was reverse-applied and the same selection run (.claude/.scratch/WI-0231/implementer-fail-before.txt): all 13 failed, none passed either way. First failing assertion: GUARD-PAUSE-COMMANDS, a non-dispatcher role is allowed to run pause (the decisions list differs); DISPATCHER-PAUSE-DUTIES, no `## Pause and resume dispatching` section; WI-0091 TC-REPORT-CONTEXT-BRANCHES, the report has no `pauses` key; PAUSE-RECORDED, the report has no `pauses` list; PAUSE-REFUSED, its first step `pause --stage plan` exits 1 (unknown command), so on the unchanged script its refusal assertions are never reached and are not independently shown to fail: they differ only after the change, where the refusals exit 1 with a message naming the stage problem (`is not a stage a start entry can have` or `missing --stage`) and not `unknown command`, and the later `pause --stage implement` exits 0; PAUSED-STAGE-NOT-STARTED, PAUSE-ALL, at the missing `pauses` list; PLANNING-STAGES-NOT-HELD, PAUSED-FREES-SLOT, PAUSE-INTEGRATE-ORDER, PAUSE-STABILITY, RESUME-ONE, at the first `pause` command exiting 1; PAUSE-REPOSITORY-SCOPE, at the `pause` run under the ended session exiting 1. The patch was re-applied and `git diff --stat` compared equal before and after (implementer-diffstat-before.txt, implementer-diffstat-after.txt)."
+        - id: WI-0231-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0231-10000000#test-case/WI-0231-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0231-pause-dispatch-stages worktree after the final edit
+          command: "git diff --name-only master...HEAD; git diff master...HEAD -- tests/; STATE gate-run --work-item WI-0231 --agent sdlc-implementer for yarn typecheck, yarn build, yarn test; STATE validate --work-item WI-0231; sdlc hook precommit testCase; sdlc work-item trace --work-item WI-0231"
+          status: passed
+          result: "Before the final edits of the task records, after the last edit of the scripts, guard, definition and tests, through STATE gate-run (.claude/.scratch/WI-0231/implementer-final-exits.txt): yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 47 test files, 1098 tests: 1097 passed, 1 skipped (tests/live-work-items-guard.test.ts, as on master), 0 failed (implementer-final-yarn-test.txt). Diff scope: the three .claude/scripts files, .claude/hooks/sdlc-agent-guard.mjs, .claude/agents/sdlc-claude-entry.md, tests/claude-entry-dispatch.test.ts, tests/agent-definitions.test.ts, the two task records of WI-0231 under .docs/work-items/WI-0231/steps/: only ownedPaths and .docs/work-items/WI-0231/; nothing under src/ or schemas/, and .claude/sdlc-orchestrator.json, scripts/launch.mjs, sdlc-status.mjs and sdlc-dispatch-watch.mjs are unchanged. Test diff: no test and no line of an existing test removed (git diff -U0 tests/ has no removed line), 12 markers added, each once; the only change to an existing assertion is the re-pin `\"pauses\": []` in WI0091_EXPECTED['context-branches/base']. STATE validate --work-item WI-0231 and sdlc hook precommit testCase: see the commit (run after the task records were written)."
+    limitations:
+      - "The classification tests run on temporary repositories and do not run the dispatcher, a relaunch through scripts/launch.mjs or a context compaction; durability across a relaunch holds by inspection only (scripts/launch.mjs removes only the entry lock, never the state directory) and by the pause outliving an ended entry session and `release-ended` in TC-PAUSE-REPOSITORY-SCOPE. The definition test reads text and does not prove that the dispatcher follows it."
+      - "`stability-improver` is accepted as a stage name (and is paused by `all`) because a start entry can have it, although the work item's parenthetical for REQ_001_AC_001 and REQ_003_AC_001 lists only the start-order stages and `steward`; the strategy addition TC-PAUSE-STABILITY proves it. An amendment of that wording was not requested because the criteria's lead phrase, `any stage a start entry of the classification can have`, already covers it."
+      - "Strategy additions, both marked `Added during implementation:` in test-strategy WI-0231-10000000 with coverage entries and minimumRequiredTestCaseRefs: TC-PAUSE-STABILITY (REQ-001-AC-001, REQ-003-AC-001: the stability improver's entry and name) and TC-PAUSE-INTEGRATE-ORDER (REQ-004-AC-002: a paused `integrate` does not hold the `plan-integrate` entries the start list holds back for it, because the paused candidate is left out before `integrationCanStart` is computed). No existing test case was deleted, renamed or weakened."
+      - "A `pauses.json` that is not valid JSON, has no `pauses` list or holds a malformed record is not reported by the classification: it applies the records that can be read (none for a file that is not valid JSON). `pause` and `resume` refuse such a file with exit 1 and leave it as it is, so a stage the user paused is never silently overwritten. This is not tested and has no attention entry, as the work item asks for neither; the file is written only by the state script, atomically."
+      - "`resume` of a valid name that is not paused exits 0, removes nothing, prints { resumed: false, stage, pause: null } and logs one `resume` event; TC-RESUME-ONE proves it for `plan` while only `all` is paused."
+      - "`sdlc work-item dispatch` (src/core/work-item-dispatch.ts) has no start list and reads no orchestrator state, so it needs no change and is untouched (non-goal); WI-0119, which replaces the interim classifier with that command, must carry the pause rule if it lands after this work item."
+      - "`pauses` is ordered as recorded (a re-paused name keeps its position); `at` is the time of the latest `pause` of that name."

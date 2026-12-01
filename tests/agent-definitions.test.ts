@@ -1789,6 +1789,35 @@ describe('sdlc agent guard', () => {
     expect(decisions).toEqual(expected);
   });
 
+  // SDLC-TEST-CASE: WI-0231-10000000_TC-GUARD-PAUSE-COMMANDS
+  it('WI-0231-10000000_TC-GUARD-PAUSE-COMMANDS lets only the dispatcher run pause and resume of the state script', async () => {
+    const guardModulePath = guardPath;
+    const { ROLES } = await import(guardModulePath) as { ROLES: readonly string[] };
+    const { main } = await fixtureRepository();
+    const state = 'node "$(cd "$HOME/.claude/agents" && pwd -P)/../scripts/sdlc-orchestrator-state.mjs"';
+    const script = `node ${join(repositoryRoot, '.claude', 'scripts', 'sdlc-orchestrator-state.mjs')}`;
+    const pausing: string[] = [];
+    for (const form of [script, state]) {
+      pausing.push(`${form} pause --stage plan --reason "no new plans"`, `${form} pause --stage all`, `${form} resume --stage plan`);
+    }
+    pausing.push(`bash -c '${script} pause --stage implement'`);
+    const unaffected = [
+      `${script} claim --work-item WI-0001 --stage resume --agent sdlc-implementer`,
+      `${state} claim --work-item WI-0001 --stage pause --agent sdlc-implementer`,
+    ];
+    const decisions: string[] = [];
+    const expected: string[] = [];
+    for (const role of ROLES) {
+      const decide = async (command: string, allowed: boolean) => {
+        decisions.push(`${role}: ${command}: ${(await runGuard(role, { tool_name: 'Bash', tool_input: { command }, cwd: main })).status}`);
+        expected.push(`${role}: ${command}: ${allowed ? 0 : 2}`);
+      };
+      for (const command of pausing) await decide(command, role === 'dispatcher');
+      for (const command of unaffected) await decide(command, true);
+    }
+    expect(decisions).toEqual(expected);
+  });
+
   it('applies role rules only to the declaring agent, and universal rules to every agent', async () => {
     const { main } = await fixtureRepository();
     const run = (input: Record<string, unknown>) => new Promise<number>((resolveStatus) => {
@@ -2931,6 +2960,29 @@ describe('sdlc-claude-entry integrations before planning merges (WI-0251)', () =
     expect(start, 'an integration first').toMatch(/\bgives the integrator slot to an `integrate` entry before any `plan-integrate` entry\b/u);
     expect(start, 'a planning merge only without one').toMatch(/\blists a `plan-integrate` entry only when no integration can start\b/u);
     expect(flat(body), 'the dispatcher stays on the script').not.toContain('sdlc work-item dispatch');
+  });
+});
+
+describe('sdlc-claude-entry pause and resume duties (WI-0231)', () => {
+  // SDLC-TEST-CASE: WI-0231-10000000_TC-DISPATCHER-PAUSE-DUTIES
+  it('WI-0231-10000000_TC-DISPATCHER-PAUSE-DUTIES has the dispatcher run pause and resume on the user\'s request, list pauses, and report the pauses in force after each cycle', async () => {
+    const body = await agentBody('sdlc-claude-entry.md');
+    const duties = markdownSection(body, '## Pause and resume dispatching');
+    expect(duties, 'a section on pausing').not.toBe('');
+    expect(duties, 'pause on the user\'s request').toContain('When the user asks to pause dispatching of a stage, or of all stages, run `node SCRIPTS/sdlc-orchestrator-state.mjs pause --stage <stage>|all --reason "<the user\'s reason>"`');
+    expect(duties, 'resume on the user\'s request').toContain('When the user asks to resume dispatching, run `node SCRIPTS/sdlc-orchestrator-state.mjs resume --stage <stage>|all`');
+    expect(duties, 'only on the user\'s instruction').toContain('Run `pause` and `resume` only on the user\'s instruction, never on your own judgment or on an agent\'s report');
+    expect(duties, 'not kept in the conversation').toContain('never keep such an instruction in your conversation instead');
+    const bullets = sectionBullets(definitionSection(body, 'The classification (your only source of truth)')).map(flat);
+    const pauses = bullets.find((bullet) => bullet.startsWith('`pauses`:')) ?? '';
+    for (const key of ['`stage`', '`reason`', '`at`']) expect(pauses, `pauses name ${key}`).toContain(key);
+    expect(pauses, 'paused entries are already left out of start').toMatch(/`start` list already leaves out the entries of a paused stage, and of every stage while `all` is paused, before the caps apply/u);
+    const report = markdownSection(body, '## Report');
+    expect(report, 'every pause in force after each cycle').toMatch(/After each cycle, the report also names every pause in force from `pauses`, each with its stage, its reason \(`no reason given` when it is null\) and its time `at`/u);
+    // What the existing tests pin stays.
+    expect(report, 'the draft count after every cycle').toMatch(/After each cycle:[^.]*`counts\.requires-approval`/u);
+    expect(markdownSection(body, '## Ask the user'), 'asks about each draft').toContain('every draft in `requests`: ask with AskUserQuestion whether to approve or reject it');
+    expect(report, 'the first-cycle release-ended line').toContain('The report of the first cycle also names, in one line, the claims `release-ended` released at the start');
   });
 });
 
