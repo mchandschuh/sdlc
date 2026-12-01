@@ -143,6 +143,7 @@ The current command registry exposes these families:
 | `work-item update-priority` | Set the priority of one work item in its `work-item-request.md` and `work-item.json` on `master` and on its existing context branch together, bringing the checkouts of both branches in line (section 3.4). |
 | `work-item next` | Select, among the non-complete work items whose `dependsOn` work items are all `complete`, the one with the highest priority (`urgent`, `high`, `medium`, `low`, `nit`; `medium` when none is stated), discovery order breaking ties; skip an item while any work item in its `dependsOn` is not `complete`, whatever its priority, and report the blocking dependencies in that order. A dependency on another repository's work item must be `complete` on that repository's primary branch, read through the `repositories` registry. A request-only work item waits while a work item its request's front-matter `dependsOn` declares has no `work-item.json`. `abandoned` work items are passed over as `complete` ones are and are not reported as skipped. |
 | `work-item summary` | Print, read-only and wrapped to 120 characters per line, `<id>: <title>`, `Status: <status>` (`written` for a request-only work item), `Objective: <objective>` from `work-item.json`, a table of the task records under its `stepsPath` with each task's type, `task.status`, and title in `task list` order (or `Tasks: none`), and the request; taken from `work-item.json` when it exists, otherwise from `work-item-request.md`. A record without `status`, `objective`, or `stepsPath`, or an unreadable task record, fails the command. `--json` emits the same information as `cli-work-item-summary/v2`, with the unwrapped request. |
+| `work-item amendments` | Read-only: for each requirement and acceptance criterion of one work item (`--work-item <ID> [--json]`), print its `amendmentHistory`, the requirements of other work items whose `amends` names it (with that work item's status, the kind and the reason), the requirements and criteria whose `amendmentHistory` names it in `conflictRefs`, and whether it is in force or which requirement of a complete work item the code and tests follow instead, then the `amends` links the work item's own requirements declare. Every agent that reads requirements runs it (section 6, "Amending requirements"). A missing or request-only work item exits 1. `--json` emits `cli-work-item-amendments/v1`. |
 | `work-item data` | Read-only: print the value at an exact `--path` of one work item's `work-item.json`. |
 | `work-item validate` | Validate one complete work item, its references, tasks, payloads, and dependency graph. |
 | `work-item start` | Commit `status: active` and `context.branch.created: true` to the merge target, create the context branch at that commit, and add a dedicated worktree for it; the current checkout stays put. |
@@ -1316,11 +1317,66 @@ STATE amend-request --work-item WI-0135 \
   item to the user (stage `needs-user`) with the question.
 - **Limits.** An amendment never removes a requirement or acceptance criterion
   taken from the request, and never adds work the request does not ask for. It
-  replaces the wording of existing criteria and test cases only: it adds, removes
-  and renames nothing, and changes no requirement description, coverage, scope
-  or non-goal.
+  replaces the wording of existing requirements, criteria and test cases only: it
+  adds, removes and renames nothing, changes no coverage, scope or non-goal, and
+  appends one `amendmentHistory` entry to each requirement and criterion it
+  amends (see "Amending requirements" below).
 - **Before requesting,** commit what is sound with the task `active`, as for a
   scope request.
+
+### Amending requirements: an earlier work item's requirements, complete or in progress
+
+A requirement is stated once, in the work item that planned it, and sometimes a
+later change must alter it. Two cases exist, and the record that carries each is
+different. A work item in progress is amended in place through an amendment
+request with `--conflicts-with`; a complete work item's record is never edited:
+a later work item amends or supersedes its requirements through `amends` in its
+plan.
+
+- **A work item in progress (amended in place).** Its implementer asks with
+  `STATE amend-request` (the previous subsection). A target may be a requirement
+  of the work item as well as an acceptance criterion or a test case, and the
+  repeatable `--conflicts-with <id>` names the requirements and acceptance
+  criteria of other work items on the primary branch that the new wording is made
+  to agree with; a value that names none, or one of the work item's own, refuses
+  the whole request with exit 3. The reviewer that approves it replaces the
+  description and appends one `amendmentHistory` entry to each requirement and
+  acceptance criterion it amends: `previousDescription` (the replaced
+  description), `reason`, and `conflictRefs` when the request names any. The
+  history is optional, in work-item/v3 and v4 records, and keeps how the wording
+  evolved and why.
+- **A complete work item (never edited).** A later work item declares what it
+  changes in `amends` on its own requirements, written by its planner: a
+  work-item/v4 requirement carries optional entries of `ref` (a requirement or
+  acceptance criterion of another work item of this repository, by bare id),
+  `kind` (`amends` or `supersedes`) and `reason`. `sdlc work-item validate`
+  reports every `amends` ref and every `conflictRefs` entry that names no
+  requirement or acceptance criterion of another work item, and every `amends`
+  entry without a valid `kind` or a `reason`.
+- **Reading requirements.** `sdlc work-item amendments --work-item <ID> [--json]`
+  computes, from every work-item.json of the checkout, what the earlier record
+  cannot hold: for each requirement and acceptance criterion its history, the
+  requirements of other work items that amend or supersede it (with that work
+  item's status, the kind and the reason), the requirements whose history names
+  it as conflicting, and whether it is in force; and the `amends` links of the
+  work item's own requirements. Every agent that reads requirements runs it.
+- **In force.** A requirement is in force until a requirement of a complete work
+  item amends or supersedes it; the code and tests then follow that requirement,
+  and the command names it. An acceptance criterion also follows its
+  requirement. A requirement of a work item that is not complete yet is listed,
+  and does not change what is in force.
+- **Precedence.** When two requirements conflict, a requirement that declares the
+  other in `amends` prevails; otherwise the requirement of the work item complete
+  on the primary branch prevails and the other work item amends its own
+  requirement to agree; when neither work item is complete, the one that lands
+  second resolves it. The agreement is an amendment request with
+  `--conflicts-with` naming the prevailing requirement. A conflict is therefore a defined path for the planner, implementer, reviewer and
+  integrator, not a reason to flag the user; a flag remains for a resolution that
+  would change scope or for a requirement that cannot be met.
+- **Limits.** An amendment never removes another work item's task records or
+  marked tests: a test whose behavior it changes is re-pinned or changed under
+  the rules above. No command, hook or agent step writes another work item's
+  record, and links name work items of the current repository by bare id.
 
 ## 7. Git hooks and delivery boundaries
 

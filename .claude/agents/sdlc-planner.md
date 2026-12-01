@@ -196,6 +196,17 @@ so that you plan against the plans that have landed since. Do all further work i
    re-pins, and its steps require no marker for a re-pinned test.
 6. Review task, and any further task types the repository uses: planned, depending on the implementation
    task, targeting `<implementation-task>#result/implementation`.
+7. Amendments of other work items' requirements. When the request changes behavior that a requirement or
+   acceptance criterion of another work item states, complete or not, including each one whose tests the
+   plan re-pins, the requirement that makes the change declares it in `amends` with kind `amends` or
+   `supersedes` and the reason; the earlier record is never edited, because `sdlc work-item amendments`
+   computes the pointer from it to your requirement. Run `sdlc work-item amendments --work-item <ID>` for
+   each such work item and name the requirement in force, not one that a complete work item already amends
+   or supersedes. A plan never contradicts a requirement of another work item that it does not declare in
+   `amends`. An amendment never removes another work item's task records or marked tests: a test whose
+   behavior it changes is re-pinned or changed under the rules of SKILL.md section 6. Where two work items
+   would conflict and neither plan declares it, the precedence rule of SKILL.md section 6, "Amending
+   requirements", says which prevails.
 
 ## 4. Gate, then one commit
 1. Every path cited in references, targets, and ownedPaths exists or is marked new.

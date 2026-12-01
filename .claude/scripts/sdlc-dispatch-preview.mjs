@@ -1088,29 +1088,34 @@ export function scopeRequestCheck(root, primary, workItemId, taskUid, paths) {
 const TEST_STRATEGY_TYPE = 'test-strategy';
 
 /**
- * The deterministic checks of an amendment request (WI-0214): may each `{ target, text }` of `amendments` replace the
- * wording of an acceptance criterion of the work item's work-item.json, or the properties of a test case of its
- * test-strategy record, on its context branch? Read from committed Git objects only. Every problem is reported; the
- * request is all-or-nothing, so any problem refuses it. An acceptance criterion's wording is a non-empty text, and a
- * test case's wording is a JSON object of the properties it replaces that does not name `id`: renaming a test case
- * would remove it. Returns each amendment with its `kind` (`acceptance-criterion` or `test-case`) and the repository
- * `path` of the record that holds the target.
+ * The deterministic checks of an amendment request (WI-0214, WI-0259): may each `{ target, text }` of `amendments`
+ * replace the description of a requirement or an acceptance criterion of the work item's work-item.json, or the
+ * properties of a test case of its test-strategy record, on its context branch; and does each `conflictsWith` id
+ * name a requirement or acceptance criterion of another work item whose work-item.json is on the primary branch?
+ * Read from committed Git objects only. Every problem is reported; the request is all-or-nothing, so any problem
+ * refuses it. A requirement's or criterion's wording is a non-empty text, and a test case's wording is a JSON object
+ * of the properties it replaces that does not name `id`: renaming a test case would remove it. Returns each
+ * amendment with its `kind` (`requirement`, `acceptance-criterion` or `test-case`) and the repository `path` of the
+ * record that holds the target, and the `conflictsWith` ids in the order given.
  */
-export function amendmentRequestCheck(root, primary, workItemId, amendments) {
+export function amendmentRequestCheck(root, primary, workItemId, amendments, conflictsWith = []) {
   const objects = new CommittedObjects(root);
   const problems = [];
   const base = `${WORK_ITEMS}/${workItemId}`;
   prefetchSafely(objects, () => [`${primary}:${base}/work-item.json`]);
   const record = readJson(objects, primary, `${base}/work-item.json`);
-  if (!record) return { problems: [`${workItemId} has no valid work-item.json on ${primary}`], amendments: [] };
+  if (!record) return { problems: [`${workItemId} has no valid work-item.json on ${primary}`], amendments: [], conflictsWith: [] };
   if (record.status !== 'planned' && record.status !== 'active') problems.push(`${workItemId} is ${record.status}; only planned or active work items can request amendments`);
   const branch = record.context?.branch?.name;
   const ref = typeof branch === 'string' ? `refs/heads/${branch}` : undefined;
   if (ref) prefetchSafely(objects, () => [`${ref}^{commit}`, `${ref}:${base}/work-item.json`, `${ref}:${base}/steps`]);
   if (!ref || !refExists(objects, ref)) {
-    return { problems: [...problems, `the context branch ${branch ?? '(none declared)'} of ${workItemId} does not exist`], amendments: [] };
+    return { problems: [...problems, `the context branch ${branch ?? '(none declared)'} of ${workItemId} does not exist`], amendments: [], conflictsWith: [] };
   }
   const own = readJson(objects, ref, `${base}/work-item.json`) ?? record;
+  const requirementIds = new Set((Array.isArray(own.requirements?.items) ? own.requirements.items : [])
+    .map((requirement) => requirement?.id)
+    .filter((id) => typeof id === 'string'));
   const criteria = new Set((Array.isArray(own.requirements?.items) ? own.requirements.items : [])
     .flatMap((requirement) => (Array.isArray(requirement?.acceptanceCriteria) ? requirement.acceptanceCriteria : []))
     .map((criterion) => criterion?.id)
@@ -1131,9 +1136,10 @@ export function amendmentRequestCheck(root, primary, workItemId, amendments) {
       continue;
     }
     seen.add(target);
-    if (criteria.has(target)) {
-      if (text.trim().length === 0) problems.push(`the wording for ${target} is empty; an acceptance criterion needs a description`);
-      checked.push({ target, kind: 'acceptance-criterion', path: `${base}/work-item.json`, text });
+    if (criteria.has(target) || requirementIds.has(target)) {
+      const kind = requirementIds.has(target) ? 'requirement' : 'acceptance-criterion';
+      if (text.trim().length === 0) problems.push(`the wording for ${target} is empty; ${kind === 'requirement' ? 'a requirement' : 'an acceptance criterion'} needs a description`);
+      checked.push({ target, kind, path: `${base}/work-item.json`, text });
     } else if (cases.has(target)) {
       let wording;
       try {
@@ -1150,10 +1156,41 @@ export function amendmentRequestCheck(root, primary, workItemId, amendments) {
       }
       checked.push({ target, kind: 'test-case', path: cases.get(target), text });
     } else {
-      problems.push(`${target} names no acceptance criterion of ${base}/work-item.json and no test case of a test-strategy record of ${workItemId} on ${branch}`);
+      problems.push(`${target} names no requirement or acceptance criterion of ${base}/work-item.json and no test case of a test-strategy record of ${workItemId} on ${branch}`);
     }
   }
-  return { branch, problems, amendments: checked };
+  return { branch, problems, amendments: checked, conflictsWith: checkConflicts(objects, primary, workItemId, conflictsWith, problems) };
+}
+
+const REQUIREMENT_OR_CRITERION_ID = /^([A-Z]{1,10}-[0-9]+)_REQ_[0-9]{3,}(?:_AC_[0-9]{3,})?$/u;
+
+/**
+ * The `--conflicts-with` ids of an amendment request, in the order given, with a problem pushed for each one that is
+ * not a requirement or acceptance-criterion identifier, is named twice, belongs to the work item itself, or names no
+ * requirement or acceptance criterion of a work-item.json of another work item on `primary` (committed objects only).
+ */
+function checkConflicts(objects, primary, workItemId, conflictsWith, problems) {
+  const seen = new Set();
+  const others = [...new Set(conflictsWith.map((id) => REQUIREMENT_OR_CRITERION_ID.exec(id)?.[1]).filter((id) => id !== undefined && id !== workItemId))];
+  prefetchSafely(objects, () => others.map((other) => `${primary}:${WORK_ITEMS}/${other}/work-item.json`));
+  for (const id of conflictsWith) {
+    const owner = REQUIREMENT_OR_CRITERION_ID.exec(id)?.[1];
+    if (owner === undefined) {
+      problems.push(`--conflicts-with ${id} is not a requirement or acceptance-criterion identifier`);
+    } else if (seen.has(id)) {
+      problems.push(`--conflicts-with ${id} is named more than once`);
+    } else if (owner === workItemId) {
+      problems.push(`--conflicts-with ${id} belongs to ${workItemId} itself; name a requirement or acceptance criterion of another work item`);
+    } else {
+      const record = readJson(objects, primary, `${WORK_ITEMS}/${owner}/work-item.json`);
+      const items = Array.isArray(record?.requirements?.items) ? record.requirements.items : [];
+      const known = items.some((requirement) => requirement?.id === id
+        || (Array.isArray(requirement?.acceptanceCriteria) && requirement.acceptanceCriteria.some((criterion) => criterion?.id === id)));
+      if (!known) problems.push(`--conflicts-with ${id} names no requirement or acceptance criterion of ${WORK_ITEMS}/${owner}/work-item.json on ${primary}`);
+    }
+    seen.add(id);
+  }
+  return [...conflictsWith];
 }
 
 /** One line: the user's merge-as-is decision as the integrator copies it into the merge commit. */
@@ -1182,7 +1219,9 @@ function buildPrompt(root, primary, item) {
   }
   if (item.amendment) {
     prompt.push(`Branch: ${item.branch}`, `Requested by: ${item.amendment.by}`);
-    prompt.push(`Amendments:\n${item.amendment.amendments.map((entry) => `- ${entry.target}: ${entry.text}`).join('\n')}`, `Reason: ${item.amendment.reason}`);
+    prompt.push(`Amendments:\n${item.amendment.amendments.map((entry) => `- ${entry.target}: ${entry.text}`).join('\n')}`);
+    if (Array.isArray(item.amendment.conflictsWith) && item.amendment.conflictsWith.length > 0) prompt.push(`Conflicts with: ${item.amendment.conflictsWith.join(', ')}`);
+    prompt.push(`Reason: ${item.amendment.reason}`);
   }
   if ((item.stage === 'plan-revise' || item.stage === 'rework') && !item.record) prompt.push(`Reason: ${item.reason}`);
   if (item.stage === 'integrate' && item.userDecision) prompt.push(userDecisionLine(item.userDecision));

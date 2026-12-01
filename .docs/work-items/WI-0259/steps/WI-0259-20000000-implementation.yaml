@@ -4,7 +4,7 @@ taskUid: WI-0259-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Add amendment links and history, their validation, the amendments command, the conflict amendment request, and the process in the definitions and SKILL.md
 objective: Add `amends` and `amendmentHistory` to the work-item schemas with link validation, the read-only `sdlc work-item amendments` command and its response schema, the requirement target and `--conflicts-with` to `STATE amend-request` with the history entry in the reviewer's amendment-review section, the process and precedence rule in the planner, implementer, reviewer and integrator definitions and SKILL.md, and the marked tests.
 references:
@@ -101,7 +101,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -221,4 +221,192 @@ task:
       - "SKILL.md: a subsection on amending requirements, after WI-0214's amendments subsection in section 6, that states the two cases, the `amends` and `amendmentHistory` fields, `sdlc work-item amendments` and that agents reading requirements run it, the precedence rule, the in-force rule, and that an amendment never removes another work item's task records or marked tests; list `work-item amendments` in the section 2 command table."
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0259-10000000_TC-* id, with the id in the test title. Pinned-list entries and re-pinned tests get no marker: if a WI-0214 test pins text or behavior this task changes (for example the reviewer's application of exactly the requested wording), change only its expected values and name it in the implementation result."
       - Run the gates and the diff-scope check after the final edit, and record a verification.tests entry for TC-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: Requirement amendments are traceable across work items. work-item/v4 requirements may declare `amends` links and v3 and v4 requirements and criteria keep an `amendmentHistory`; `sdlc work-item validate` checks every link; the new read-only `sdlc work-item amendments` command computes, for each requirement and criterion, its history, the amending and superseding requirements with status, the requirements naming it as conflicting and whether it is in force, and the work item's own links; `STATE amend-request` accepts a requirement target and `--conflicts-with` and the amendment-review prompt names the conflicts; the planner, implementer, reviewer and integrator definitions and SKILL.md describe the process and the one precedence rule; WI-0259_REQ_002 declares the WI-0214 requirements it changes.
+      changes:
+      - id: WI-0259-20000000_CHANGE-001
+        type: production-code
+        summary: Optional `amends` on each work-item/v4 requirement (closed entries `ref`, `kind` of `amends` or `supersedes`, `reason`) and optional `amendmentHistory` on each requirement and acceptance criterion of work-item/v3 and v4 (closed entries `previousDescription`, `reason`, optional `conflictRefs` of distinct requirement or acceptance-criterion ids). Every new named property has a description and an example, and the descriptions say that a later work item never edits an earlier record and that a requirement is in force until a requirement of a complete work item amends or supersedes it. The schema-gate rules (every named field needs a description and an example) pass for both files.
+        objectiveRefs:
+        - WI-0259-20000000_OBJ-001
+        paths:
+        - schemas/work-item/v4/work-item.schema.json
+        - schemas/work-item/v3/work-item.schema.json
+      - id: WI-0259-20000000_CHANGE-002
+        type: production-code
+        summary: '`src/core/work-item-amendments.ts` holds the shared lookups: `readRecordedWorkItems` (every work-item.json of the working tree, as the summary reads its record), `parseRequirementId`, `validateAmendmentLinks` and `amendsRefPaths`. `sdlc work-item validate` calls `validateAmendmentLinks` for the validated record and reports an `Amendment policy:` finding at the `$`-rooted path of each `amends[].ref` and `conflictRefs[]` value that names no requirement or acceptance criterion of a work-item.json of the repository, or one of the validated work item''s own; the `ref` of every `amends` entry is excluded from the generic reference discovery, as `dependsOn` entries are, so each is reported once. Missing `reason`, `previousDescription` or a bad `kind` are the schema''s findings, at their own pointer.'
+        objectiveRefs:
+        - WI-0259-20000000_OBJ-001
+        paths:
+        - src/core/work-item-amendments.ts
+        - src/core/work-item-validation.ts
+      - id: WI-0259-20000000_CHANGE-003
+        type: production-code
+        summary: '`sdlc work-item amendments --work-item <ID> [--json]`: `reportWorkItemAmendments` and `formatWorkItemAmendments` in src/core/work-item-amendments.ts, the command module with its help metadata, and the response schema `cli-work-item-amendments/v1`. For each requirement and acceptance criterion of the work item (document order) the response has `inForce`, `followedInstead` (the amending requirements of complete work items), `amendmentHistory`, `amendedBy` (every other work item''s `amends` entry naming it, or for a criterion its requirement, with that work item''s id and status, the kind and the reason) and `namedConflictingBy` (every other work item''s `amendmentHistory` entry whose `conflictRefs` names it); and `amends`, the work item''s own outgoing links with each target''s work item and status. Human output is one line per link. A missing work item, a request-only one, a malformed id and a missing `--work-item` exit 1 with no stdout. It reads and writes nothing else.'
+        objectiveRefs:
+        - WI-0259-20000000_OBJ-003
+        paths:
+        - src/core/work-item-amendments.ts
+        - src/cli/commands/work-item/amendments.command.ts
+        - schemas/sdlc-cli-work-item-amendments/v1/sdlc-cli-work-item-amendments.schema.json
+      - id: WI-0259-20000000_CHANGE-004
+        type: production-code
+        summary: '`amendmentRequestCheck` takes the request''s `conflictsWith` ids: a requirement of the work item is a target of kind `requirement` (path of its work-item.json); each `--conflicts-with` must be a requirement or acceptance-criterion id that a work-item.json of another work item on the primary branch holds (committed objects only), and a malformed id, a repeated id, one of the work item''s own and an unknown one are problems that refuse the whole request with exit 3. `amend-request` accepts the repeatable `--conflicts-with`, records `conflictsWith` in the open request (an empty list without the option) and prints it; the amendment-review prompt gets a `Conflicts with:` line only when the list is not empty, so a request without the option has the prompt WI-0214 pinned. The usage comment describes the option and the requirement target.'
+        objectiveRefs:
+        - WI-0259-20000000_OBJ-002
+        paths:
+        - .claude/scripts/sdlc-dispatch-preview.mjs
+        - .claude/scripts/sdlc-orchestrator-state.mjs
+      - id: WI-0259-20000000_CHANGE-005
+        type: documentation
+        summary: 'Planner step 7 of section 3 (declare `amends` with kind and reason for each requirement or criterion of another work item whose behavior the plan changes, complete or not, including those whose tests it re-pins; run `sdlc work-item amendments` and name the requirement in force; never contradict an undeclared requirement; never remove another work item''s task records or marked tests). Implementer: the Start step runs the amendments command and follows the requirements in force; the Amendments section allows a requirement target and `--conflicts-with`; a new `Conflicting requirements` section applies the precedence rule (declared `amends` is implemented; complete on the primary branch means rebase first, then request the amendment with `--conflicts-with`, not a flag; otherwise keep your own requirements; never edit another work item''s record). Reviewer: Read runs the command; the amendment-review section describes the `Conflicts with:` line, the history entry (`previousDescription`, `reason`, `conflictRefs`) and the judgment by the precedence rule; a review criterion prescribes the action of the precedence rule in a conflict finding. Integrator gate step 2: a requirements conflict is handed over with `STATE handoff` and a brief naming both requirements, the prevailing one and the amendment to request; a flag only when resolving would change scope.'
+        objectiveRefs:
+        - WI-0259-20000000_OBJ-004
+        - WI-0259-20000000_OBJ-002
+        paths:
+        - .claude/agents/sdlc-planner.md
+        - .claude/agents/sdlc-implementer.md
+        - .claude/agents/sdlc-reviewer.md
+        - .claude/agents/sdlc-integrator.md
+      - id: WI-0259-20000000_CHANGE-006
+        type: documentation
+        summary: 'SKILL.md: a section 2 command table row for `work-item amendments`, a subsection `Amending requirements` at the end of section 6 (the two cases, `amends` and `amendmentHistory`, the command and that every agent reading requirements runs it, in force, the precedence rule, and the limit that an amendment never removes another work item''s task records or marked tests), and the limits bullet of the amendment-requests subsection no longer says an amendment changes no requirement description.'
+        objectiveRefs:
+        - WI-0259-20000000_OBJ-004
+        paths:
+        - SKILL.md
+      - id: WI-0259-20000000_CHANGE-007
+        type: documentation
+        summary: WI-0259_REQ_002 declares `amends` entries of kind `amends` for WI-0214_REQ_001 (the requirement target and `--conflicts-with`) and WI-0214_REQ_003 (the history entry and the precedence judgment), with reasons; nothing else in the record changed.
+        objectiveRefs:
+        - WI-0259-20000000_OBJ-002
+        paths:
+        - .docs/work-items/WI-0259/work-item.json
+      - id: WI-0259-20000000_CHANGE-008
+        type: test-code
+        summary: 'New tests/work-item-amendments.test.ts (two marked tests on the amendments fixture repository); two marked tests in tests/work-item-dependencies.test.ts (validation) and two in tests/claude-entry-dispatch.test.ts (on WI-0214''s amendment fixture plus a complete WI-0020 on master) and six in tests/agent-definitions.test.ts, one marker each. Pinned-list entries, no marker: `work-item amendments` in tests/command-discovery.test.ts and tests/collection-list-removal.test.ts, the golden help file tests/fixtures/cli-help/work-item-amendments.txt, the listing line in tests/fixtures/cli-help/work-item.txt, and the characterization rows, captured literals and parser snapshot in tests/support/cli-command-fixture.ts (captured from the built CLI on the fixture repository). Re-pins, expected values only: WI-0214''s TC-REVIEWER-AMENDMENT (the reviewer now replaces named requirements'' and acceptance criteria''s descriptions and appends the history entries) and TC-IMPLEMENTER-AMENDMENT (the amendment is now for a requirement, an acceptance criterion or a test case) in tests/agent-definitions.test.ts, and WI-0085''s TC-V4-CONTRACT in tests/work-item-dependencies.test.ts (v4 requirements equal v3''s apart from the new `amends` property).'
+        objectiveRefs:
+        - WI-0259-20000000_OBJ-001
+        - WI-0259-20000000_OBJ-002
+        - WI-0259-20000000_OBJ-003
+        - WI-0259-20000000_OBJ-004
+        paths:
+        - tests/work-item-amendments.test.ts
+        - tests/work-item-dependencies.test.ts
+        - tests/claude-entry-dispatch.test.ts
+        - tests/agent-definitions.test.ts
+        - tests/command-discovery.test.ts
+        - tests/collection-list-removal.test.ts
+        - tests/support/cli-command-fixture.ts
+        - tests/fixtures/cli-help/work-item.txt
+        - tests/fixtures/cli-help/work-item-amendments.txt
+      - id: WI-0259-20000000_CHANGE-009
+        type: documentation
+        summary: 'Task records: the implementation task moves from planned to implemented with processingStatus processing_completed and this result; the test strategy moves from defined to awaiting-review (result.status stays defined). work-item.json was set `active` by the start commit on master; its only change here is the `amends` of CHANGE-007. No test case was added to the strategy.'
+        objectiveRefs:
+        - WI-0259-20000000_OBJ-005
+        paths:
+        - .docs/work-items/WI-0259/steps/WI-0259-20000000-implementation.yaml
+        - .docs/work-items/WI-0259/steps/WI-0259-10000000-test-strategy.yaml
+      testImplementations:
+      - testCaseRef: WI-0259-10000000#test-case/WI-0259-10000000_TC-RECORDS-ACCEPTED
+        path: tests/work-item-dependencies.test.ts
+        selector: WI-0259-10000000_TC-RECORDS-ACCEPTED accepts amends links on a v4 requirement and amendmentHistory entries on v3 and v4 requirements and criteria
+        traceMarker: 'SDLC-TEST-CASE: WI-0259-10000000_TC-RECORDS-ACCEPTED'
+      - testCaseRef: WI-0259-10000000#test-case/WI-0259-10000000_TC-RECORDS-REFUSED
+        path: tests/work-item-dependencies.test.ts
+        selector: WI-0259-10000000_TC-RECORDS-REFUSED refuses links that name no requirement or criterion of another work item, and incomplete link and history entries
+        traceMarker: 'SDLC-TEST-CASE: WI-0259-10000000_TC-RECORDS-REFUSED'
+      - testCaseRef: WI-0259-10000000#test-case/WI-0259-10000000_TC-CONFLICT-AMEND-RECORDED
+        path: tests/claude-entry-dispatch.test.ts
+        selector: WI-0259-10000000_TC-CONFLICT-AMEND-RECORDED records a requirement amendment and the conflicting requirements of another work item, and the amendment-review prompt names them
+        traceMarker: 'SDLC-TEST-CASE: WI-0259-10000000_TC-CONFLICT-AMEND-RECORDED'
+      - testCaseRef: WI-0259-10000000#test-case/WI-0259-10000000_TC-CONFLICT-AMEND-REFUSED
+        path: tests/claude-entry-dispatch.test.ts
+        selector: WI-0259-10000000_TC-CONFLICT-AMEND-REFUSED refuses a conflicting requirement that does not exist on the primary branch or is the work item's own, and records a request without one as before
+        traceMarker: 'SDLC-TEST-CASE: WI-0259-10000000_TC-CONFLICT-AMEND-REFUSED'
+      - testCaseRef: WI-0259-10000000#test-case/WI-0259-10000000_TC-REVIEWER-APPLIES-HISTORY
+        path: tests/agent-definitions.test.ts
+        selector: WI-0259-10000000_TC-REVIEWER-APPLIES-HISTORY has the reviewer keep the amendment history and judge conflict amendments by the precedence rule
+        traceMarker: 'SDLC-TEST-CASE: WI-0259-10000000_TC-REVIEWER-APPLIES-HISTORY'
+      - testCaseRef: WI-0259-10000000#test-case/WI-0259-10000000_TC-AMENDMENTS-VIEW
+        path: tests/work-item-amendments.test.ts
+        selector: WI-0259-10000000_TC-AMENDMENTS-VIEW reports both directions, the history and what is in force, and changes nothing
+        traceMarker: 'SDLC-TEST-CASE: WI-0259-10000000_TC-AMENDMENTS-VIEW'
+      - testCaseRef: WI-0259-10000000#test-case/WI-0259-10000000_TC-AMENDMENTS-VIEW-REFUSED
+        path: tests/work-item-amendments.test.ts
+        selector: WI-0259-10000000_TC-AMENDMENTS-VIEW-REFUSED refuses a missing or request-only work item and a missing --work-item
+        traceMarker: 'SDLC-TEST-CASE: WI-0259-10000000_TC-AMENDMENTS-VIEW-REFUSED'
+      - testCaseRef: WI-0259-10000000#test-case/WI-0259-10000000_TC-PLANNER-AMENDS
+        path: tests/agent-definitions.test.ts
+        selector: WI-0259-10000000_TC-PLANNER-AMENDS has the planner declare amends for every requirement of another work item its plan changes, in force, and contradict no undeclared one
+        traceMarker: 'SDLC-TEST-CASE: WI-0259-10000000_TC-PLANNER-AMENDS'
+      - testCaseRef: WI-0259-10000000#test-case/WI-0259-10000000_TC-IMPLEMENTER-CONFLICTS
+        path: tests/agent-definitions.test.ts
+        selector: WI-0259-10000000_TC-IMPLEMENTER-CONFLICTS has the implementer read its amendments and resolve a requirements conflict by the precedence rule instead of a flag
+        traceMarker: 'SDLC-TEST-CASE: WI-0259-10000000_TC-IMPLEMENTER-CONFLICTS'
+      - testCaseRef: WI-0259-10000000#test-case/WI-0259-10000000_TC-REVIEWER-CONFLICTS
+        path: tests/agent-definitions.test.ts
+        selector: WI-0259-10000000_TC-REVIEWER-CONFLICTS has the reviewer read the amendments and prescribe the precedence rule's action in a conflict finding
+        traceMarker: 'SDLC-TEST-CASE: WI-0259-10000000_TC-REVIEWER-CONFLICTS'
+      - testCaseRef: WI-0259-10000000#test-case/WI-0259-10000000_TC-INTEGRATOR-CONFLICTS
+        path: tests/agent-definitions.test.ts
+        selector: WI-0259-10000000_TC-INTEGRATOR-CONFLICTS has the integrator hand a requirements conflict back with an amendment brief instead of flagging it
+        traceMarker: 'SDLC-TEST-CASE: WI-0259-10000000_TC-INTEGRATOR-CONFLICTS'
+      - testCaseRef: WI-0259-10000000#test-case/WI-0259-10000000_TC-SKILL-AMENDMENTS
+        path: tests/agent-definitions.test.ts
+        selector: WI-0259-10000000_TC-SKILL-AMENDMENTS has SKILL.md describe the amendment process, its records and command, and the precedence and in-force rules
+        traceMarker: 'SDLC-TEST-CASE: WI-0259-10000000_TC-SKILL-AMENDMENTS'
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0259-20000000_OBJ-001
+      - WI-0259-20000000_OBJ-002
+      - WI-0259-20000000_OBJ-003
+      - WI-0259-20000000_OBJ-004
+      - WI-0259-20000000_OBJ-005
+      tests:
+      - id: WI-0259-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0259-10000000#test-case/WI-0259-10000000_TC-RECORDS-ACCEPTED
+        - WI-0259-10000000#test-case/WI-0259-10000000_TC-RECORDS-REFUSED
+        - WI-0259-10000000#test-case/WI-0259-10000000_TC-CONFLICT-AMEND-RECORDED
+        - WI-0259-10000000#test-case/WI-0259-10000000_TC-CONFLICT-AMEND-REFUSED
+        - WI-0259-10000000#test-case/WI-0259-10000000_TC-REVIEWER-APPLIES-HISTORY
+        - WI-0259-10000000#test-case/WI-0259-10000000_TC-AMENDMENTS-VIEW
+        - WI-0259-10000000#test-case/WI-0259-10000000_TC-AMENDMENTS-VIEW-REFUSED
+        - WI-0259-10000000#test-case/WI-0259-10000000_TC-PLANNER-AMENDS
+        - WI-0259-10000000#test-case/WI-0259-10000000_TC-IMPLEMENTER-CONFLICTS
+        - WI-0259-10000000#test-case/WI-0259-10000000_TC-REVIEWER-CONFLICTS
+        - WI-0259-10000000#test-case/WI-0259-10000000_TC-INTEGRATOR-CONFLICTS
+        - WI-0259-10000000#test-case/WI-0259-10000000_TC-SKILL-AMENDMENTS
+        target: tests/work-item-dependencies.test.ts, tests/work-item-amendments.test.ts, tests/claude-entry-dispatch.test.ts and tests/agent-definitions.test.ts in the WI-0259 worktree
+        command: STATE gate-run --work-item WI-0259 --agent sdlc-implementer --command "yarn -s vitest run tests/work-item-dependencies.test.ts tests/work-item-amendments.test.ts tests/claude-entry-dispatch.test.ts tests/agent-definitions.test.ts -t WI-0259" with the schemas, src/core/work-item-validation.ts and the new core module, command and response schema removed (reverse-applied patch saved as .claude/.scratch/WI-0259/implementer-production.patch, dist removed and rebuilt), and the scripts, definitions and SKILL.md as on the start commit; then the full suite after the change
+        status: passed
+        result: 'Fail without the change (.claude/.scratch/WI-0259/implementer-proof-without-change.txt): 12 failed, none passes either way. TC-RECORDS-ACCEPTED and TC-RECORDS-REFUSED fail because the unchanged schemas reject the new properties (and accept none of the links); TC-AMENDMENTS-VIEW and TC-AMENDMENTS-VIEW-REFUSED fail because the CLI has no `amendments` command; TC-CONFLICT-AMEND-RECORDED and TC-CONFLICT-AMEND-REFUSED fail on the unchanged script (R is refused as a target, and `--conflicts-with` is ignored: the request with an unknown conflicting requirement exits 0); the six definition tests fail because the definitions and SKILL.md hold no such text. With the change all twelve pass in the full suite (.claude/.scratch/WI-0259/implementer-gate-yarn-test-final.txt). TC-CONFLICT-AMEND-REFUSED also refuses, each with exit 3, a malformed id and a work item that has no work-item.json; TC-RECORDS-REFUSED ends with a control that the unchanged valid record is accepted.'
+      - id: WI-0259-20000000_EXEC-002
+        type: cli-audit
+        testCaseRefs:
+        - WI-0259-10000000#test-case/WI-0259-10000000_TC-OWN-AMENDS-DECLARED
+        target: .docs/work-items/WI-0259/work-item.json and the built CLI on the WI-0259 context branch
+        command: node ./bin/cli.js work-item data --work-item WI-0259 --path /requirements/items; node ./bin/cli.js work-item amendments --work-item WI-0214 --json; node ./bin/cli.js work-item validate --work-item WI-0259 --json
+        status: passed
+        result: All three exit 0 (outputs in .claude/.scratch/WI-0259/implementer-own-data.json, implementer-own-amendments.json, implementer-own-validate.json). WI-0259_REQ_002 declares amends of WI-0214_REQ_001 and WI-0214_REQ_003, each with kind `amends` and a reason that names what changes. The amendments response for WI-0214 lists WI-0259_REQ_002 (work item WI-0259, status active, kind amends) in amendedBy of WI-0214_REQ_001 and WI-0214_REQ_003 (and of their criteria, through their requirement); every WI-0214 item stays in force because WI-0259 is not complete. work-item validate reports valid true and no findings.
+      - id: WI-0259-20000000_EXEC-003
+        type: cli-audit
+        testCaseRefs:
+        - WI-0259-10000000#test-case/WI-0259-10000000_TC-SCOPE-AND-GATES
+        target: the WI-0259 context branch worktree after the final edit
+        command: git diff --name-only master...HEAD; git diff master...HEAD -- tests/; STATE gate-run --work-item WI-0259 --agent sdlc-implementer --command "<gate>" for yarn typecheck, yarn build and yarn test; schema-validate over every schema; STATE validate --work-item WI-0259; node ./bin/cli.js hook precommit testCase
+        status: passed
+        result: "Diff scope: no path under .docs/work-items/WI-0118/, WI-0160/, WI-0187/ or WI-0232/, .claude/hooks/, scripts/ or schemas/work-item/v2/, and neither src/core/work-item-trace.ts nor .claude/agents/sdlc-scope-request-reviewer.md; the changed paths are the owned paths of the task plus the test-strategy record's status line. The test diff adds the WI-0259 tests, the pinned-list entries, the help files and fixture rows, and changes three existing tests, expected values only: WI-0214 TC-REVIEWER-AMENDMENT and TC-IMPLEMENTER-AMENDMENT (the reviewer's and implementer's amendment text now covers requirements and the history entry) and WI-0085 TC-V4-CONTRACT (v4 requirements equal v3's except `amends`). Gates after the final edit, each through STATE gate-run: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0, 47 files, 1083 passed, 1 skipped (.claude/.scratch/WI-0259/implementer-gate-yarn-test-final.txt); schema-validate over every schema passes (the existing unknown-format warnings only); STATE validate --work-item WI-0259 exit 0; node ./bin/cli.js hook precommit testCase exit 0."
+    limitations:
+    - The definition and SKILL.md tests prove what the text says, not that an agent run follows it.
+    - The amendments command reads the working tree of the checkout it runs in. A complete work item on the primary branch is seen from a context branch only once the branch has been brought up to date with the primary branch; the implementer definition says so.
+    - 'An item is out of force when a complete work item amends it directly or, for a criterion, its requirement. A chain (the amending requirement itself amended by a later complete work item) is not followed: `followedInstead` names the first amending requirement, and running the command for that work item shows the next.'
+    - Only `complete` work items take a requirement out of force; a `withdrawn` or abandoned amending work item is listed with its status and changes nothing.
+    - '`amends` is a work-item/v4 property only; a v3 record keeps `amendmentHistory` but cannot declare `amends`, as the plan states.'
+    - 'The reviewer applies an amendment and its history entry by following its definition: no code appends the entry, and the pre-commit hook does not check that it was appended.'

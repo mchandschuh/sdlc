@@ -1,0 +1,622 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.handschuh.dev/sdlc/cli-work-item-amendments/v1",
+  "title": "SDLC CLI Work-Item Amendments v1",
+  "description": "Closed JSON response envelope for the work-item amendments command: for each requirement and acceptance criterion of one work item, its amendment history, the requirements of other work items that amend or supersede it, the requirements and criteria whose history names it as conflicting, and whether it is in force; and the amends links the work item's own requirements declare. Computed from the work-item.json records of the checkout; the command writes nothing.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "workItemId",
+    "title",
+    "status",
+    "items",
+    "amends"
+  ],
+  "properties": {
+    "schema": {
+      "const": "https://schemas.handschuh.dev/sdlc/cli-work-item-amendments/v1",
+      "description": "The versioned response contract used by the work-item amendments command.",
+      "examples": [
+        "https://schemas.handschuh.dev/sdlc/cli-work-item-amendments/v1"
+      ]
+    },
+    "workItemId": {
+      "type": "string",
+      "pattern": "^[A-Z]{1,10}-[0-9]+$",
+      "description": "The work-item identifier, as requested with --work-item.",
+      "examples": [
+        "WI-0214"
+      ]
+    },
+    "title": {
+      "type": "string",
+      "description": "The work-item.json title.",
+      "examples": [
+        "Let implementers request plan amendments"
+      ]
+    },
+    "status": {
+      "type": "string",
+      "description": "The work-item.json status.",
+      "examples": [
+        "complete"
+      ]
+    },
+    "items": {
+      "type": "array",
+      "description": "Every requirement and acceptance criterion of the work item in document order: a requirement, then its acceptance criteria.",
+      "items": {
+        "$ref": "#/$defs/Item"
+      },
+      "examples": [
+        [
+          {
+            "id": "WI-0214_REQ_001",
+            "kind": "requirement",
+            "description": "`STATE amend-request` must let an implementer ask for amendments.",
+            "inForce": false,
+            "followedInstead": [
+              {
+                "workItemId": "WI-0259",
+                "status": "complete",
+                "requirementId": "WI-0259_REQ_002",
+                "ref": "WI-0214_REQ_001",
+                "kind": "amends",
+                "reason": "The amendment request now also takes a requirement as a target."
+              }
+            ],
+            "amendmentHistory": [
+              {
+                "previousDescription": "The hook prints a progress line.",
+                "reason": "WI-0187 landed a notice list.",
+                "conflictRefs": [
+                  "WI-0187_REQ_001"
+                ]
+              }
+            ],
+            "amendedBy": [
+              {
+                "workItemId": "WI-0259",
+                "status": "complete",
+                "requirementId": "WI-0259_REQ_002",
+                "ref": "WI-0214_REQ_001",
+                "kind": "amends",
+                "reason": "The amendment request now also takes a requirement as a target."
+              }
+            ],
+            "namedConflictingBy": [
+              {
+                "workItemId": "WI-0118",
+                "status": "active",
+                "id": "WI-0118_REQ_001",
+                "reason": "Amended to agree with WI-0187."
+              }
+            ]
+          }
+        ]
+      ]
+    },
+    "amends": {
+      "type": "array",
+      "description": "The amends links the work item's own requirements declare, in document order, each with the status of the work item it names.",
+      "items": {
+        "$ref": "#/$defs/OutgoingAmendment"
+      },
+      "examples": [
+        [
+          {
+            "requirementId": "WI-0259_REQ_002",
+            "ref": "WI-0214_REQ_001",
+            "kind": "amends",
+            "reason": "The amendment request now also takes a requirement as a target.",
+            "targetWorkItemId": "WI-0214",
+            "targetStatus": "complete",
+            "targetFound": true
+          }
+        ]
+      ]
+    }
+  },
+  "$defs": {
+    "Kind": {
+      "type": "string",
+      "enum": [
+        "amends",
+        "supersedes"
+      ],
+      "description": "`amends` changes part of what the target states; `supersedes` replaces it.",
+      "examples": [
+        "amends",
+        "supersedes"
+      ]
+    },
+    "AmendingRequirement": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "One amends entry of a requirement of another work item that names this requirement or acceptance criterion, or for an acceptance criterion its requirement.",
+      "required": [
+        "workItemId",
+        "status",
+        "requirementId",
+        "ref",
+        "kind",
+        "reason"
+      ],
+      "properties": {
+        "workItemId": {
+          "type": "string",
+          "pattern": "^[A-Z]{1,10}-[0-9]+$",
+          "description": "The work item that holds the amending requirement.",
+          "examples": [
+            "WI-0214"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "description": "That work item's status. Only a complete work item takes the target out of force.",
+          "examples": [
+            "complete",
+            "active"
+          ]
+        },
+        "requirementId": {
+          "type": "string",
+          "description": "The amending requirement.",
+          "examples": [
+            "WI-0259_REQ_002"
+          ]
+        },
+        "ref": {
+          "type": "string",
+          "description": "The identifier the entry names: the reported identifier, or for an acceptance criterion its requirement.",
+          "examples": [
+            "WI-0214_REQ_001"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/Kind",
+          "description": "The kind of the link: `amends` changes part of what the target states; `supersedes` replaces it.",
+          "examples": [
+            "amends",
+            "supersedes"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "description": "What changes in the target and why.",
+          "examples": [
+            "The amendment request now also takes a requirement as a target."
+          ]
+        }
+      },
+      "examples": [
+        {
+          "workItemId": "WI-0259",
+          "status": "complete",
+          "requirementId": "WI-0259_REQ_002",
+          "ref": "WI-0214_REQ_001",
+          "kind": "amends",
+          "reason": "The amendment request now also takes a requirement as a target."
+        }
+      ]
+    },
+    "ConflictNaming": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "One amendmentHistory entry of another work item whose conflictRefs names this requirement or acceptance criterion.",
+      "required": [
+        "workItemId",
+        "status",
+        "id",
+        "reason"
+      ],
+      "properties": {
+        "workItemId": {
+          "type": "string",
+          "pattern": "^[A-Z]{1,10}-[0-9]+$",
+          "description": "The work item that holds the history entry.",
+          "examples": [
+            "WI-0214"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "description": "That work item's status.",
+          "examples": [
+            "complete",
+            "active"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "description": "The requirement or acceptance criterion whose history holds the entry.",
+          "examples": [
+            "WI-0118_REQ_001"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "description": "The reason of the history entry.",
+          "examples": [
+            "The amendment request now also takes a requirement as a target."
+          ]
+        }
+      },
+      "examples": [
+        {
+          "workItemId": "WI-0118",
+          "status": "active",
+          "id": "WI-0118_REQ_001",
+          "reason": "Amended to agree with WI-0187."
+        }
+      ]
+    },
+    "HistoryEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "One amendmentHistory entry of the reported requirement or acceptance criterion, as recorded.",
+      "required": [
+        "previousDescription",
+        "reason",
+        "conflictRefs"
+      ],
+      "properties": {
+        "previousDescription": {
+          "type": "string",
+          "description": "The description the amendment replaced.",
+          "examples": [
+            "The hook prints a progress line."
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why the wording was amended.",
+          "examples": [
+            "The amendment request now also takes a requirement as a target."
+          ]
+        },
+        "conflictRefs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The requirements and acceptance criteria of other work items the new wording was made to agree with; empty when the entry names none.",
+          "examples": [
+            [
+              "WI-0187_REQ_001"
+            ]
+          ]
+        }
+      },
+      "examples": [
+        {
+          "previousDescription": "The hook prints a progress line.",
+          "reason": "WI-0187 landed a notice list.",
+          "conflictRefs": [
+            "WI-0187_REQ_001"
+          ]
+        }
+      ]
+    },
+    "Item": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "One requirement or acceptance criterion of the reported work item.",
+      "required": [
+        "id",
+        "kind",
+        "description",
+        "inForce",
+        "followedInstead",
+        "amendmentHistory",
+        "amendedBy",
+        "namedConflictingBy"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The requirement or acceptance-criterion identifier.",
+          "examples": [
+            "WI-0214_REQ_001",
+            "WI-0214_REQ_001_AC_001"
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "requirement",
+            "acceptance-criterion"
+          ],
+          "examples": [
+            "requirement",
+            "acceptance-criterion"
+          ],
+          "description": "Whether the identifier is a requirement or an acceptance criterion."
+        },
+        "description": {
+          "type": "string",
+          "description": "The current description.",
+          "examples": [
+            "`STATE amend-request` must let an implementer ask for amendments."
+          ]
+        },
+        "inForce": {
+          "type": "boolean",
+          "description": "True until a requirement of a complete work item amends or supersedes it, or for an acceptance criterion its requirement.",
+          "examples": [
+            true,
+            false
+          ]
+        },
+        "followedInstead": {
+          "type": "array",
+          "description": "The amending requirements of complete work items that the code and tests follow instead; empty while it is in force.",
+          "items": {
+            "$ref": "#/$defs/AmendingRequirement"
+          },
+          "examples": [
+            [
+              {
+                "workItemId": "WI-0259",
+                "status": "complete",
+                "requirementId": "WI-0259_REQ_002",
+                "ref": "WI-0214_REQ_001",
+                "kind": "amends",
+                "reason": "The amendment request now also takes a requirement as a target."
+              }
+            ]
+          ]
+        },
+        "amendmentHistory": {
+          "type": "array",
+          "description": "The amendment history the record keeps, oldest first.",
+          "items": {
+            "$ref": "#/$defs/HistoryEntry"
+          },
+          "examples": [
+            [
+              {
+                "previousDescription": "The hook prints a progress line.",
+                "reason": "WI-0187 landed a notice list.",
+                "conflictRefs": [
+                  "WI-0187_REQ_001"
+                ]
+              }
+            ]
+          ]
+        },
+        "amendedBy": {
+          "type": "array",
+          "description": "Every requirement of another work item whose amends names this identifier, or for an acceptance criterion its requirement, whatever that work item's status.",
+          "items": {
+            "$ref": "#/$defs/AmendingRequirement"
+          },
+          "examples": [
+            [
+              {
+                "workItemId": "WI-0259",
+                "status": "complete",
+                "requirementId": "WI-0259_REQ_002",
+                "ref": "WI-0214_REQ_001",
+                "kind": "amends",
+                "reason": "The amendment request now also takes a requirement as a target."
+              }
+            ]
+          ]
+        },
+        "namedConflictingBy": {
+          "type": "array",
+          "description": "Every requirement or acceptance criterion of another work item whose amendmentHistory names this identifier in conflictRefs.",
+          "items": {
+            "$ref": "#/$defs/ConflictNaming"
+          },
+          "examples": [
+            [
+              {
+                "workItemId": "WI-0118",
+                "status": "active",
+                "id": "WI-0118_REQ_001",
+                "reason": "Amended to agree with WI-0187."
+              }
+            ]
+          ]
+        }
+      },
+      "examples": [
+        {
+          "id": "WI-0214_REQ_001",
+          "kind": "requirement",
+          "description": "`STATE amend-request` must let an implementer ask for amendments.",
+          "inForce": false,
+          "followedInstead": [
+            {
+              "workItemId": "WI-0259",
+              "status": "complete",
+              "requirementId": "WI-0259_REQ_002",
+              "ref": "WI-0214_REQ_001",
+              "kind": "amends",
+              "reason": "The amendment request now also takes a requirement as a target."
+            }
+          ],
+          "amendmentHistory": [
+            {
+              "previousDescription": "The hook prints a progress line.",
+              "reason": "WI-0187 landed a notice list.",
+              "conflictRefs": [
+                "WI-0187_REQ_001"
+              ]
+            }
+          ],
+          "amendedBy": [
+            {
+              "workItemId": "WI-0259",
+              "status": "complete",
+              "requirementId": "WI-0259_REQ_002",
+              "ref": "WI-0214_REQ_001",
+              "kind": "amends",
+              "reason": "The amendment request now also takes a requirement as a target."
+            }
+          ],
+          "namedConflictingBy": [
+            {
+              "workItemId": "WI-0118",
+              "status": "active",
+              "id": "WI-0118_REQ_001",
+              "reason": "Amended to agree with WI-0187."
+            }
+          ]
+        }
+      ]
+    },
+    "OutgoingAmendment": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "One amends entry of a requirement of the reported work item and what it names.",
+      "required": [
+        "requirementId",
+        "ref",
+        "kind",
+        "reason",
+        "targetWorkItemId",
+        "targetStatus",
+        "targetFound"
+      ],
+      "properties": {
+        "requirementId": {
+          "type": "string",
+          "description": "The requirement of the reported work item that declares the link.",
+          "examples": [
+            "WI-0259_REQ_002"
+          ]
+        },
+        "ref": {
+          "type": "string",
+          "description": "The requirement or acceptance criterion of another work item that it names.",
+          "examples": [
+            "WI-0214_REQ_001"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/Kind",
+          "description": "The kind of the link: `amends` changes part of what the target states; `supersedes` replaces it.",
+          "examples": [
+            "amends",
+            "supersedes"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "description": "What changes in the target and why.",
+          "examples": [
+            "The amendment request now also takes a requirement as a target."
+          ]
+        },
+        "targetWorkItemId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Z]{1,10}-[0-9]+$"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The work item the ref names; null when the ref is not a requirement or acceptance-criterion identifier.",
+          "examples": [
+            "WI-0214",
+            null
+          ]
+        },
+        "targetStatus": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The status of the target's work item; null when no work-item.json holds the target.",
+          "examples": [
+            "complete",
+            null
+          ]
+        },
+        "targetFound": {
+          "type": "boolean",
+          "description": "Whether a work-item.json holds the requirement or acceptance criterion.",
+          "examples": [
+            true,
+            false
+          ]
+        }
+      },
+      "examples": [
+        {
+          "requirementId": "WI-0259_REQ_002",
+          "ref": "WI-0214_REQ_001",
+          "kind": "amends",
+          "reason": "The amendment request now also takes a requirement as a target.",
+          "targetWorkItemId": "WI-0214",
+          "targetStatus": "complete",
+          "targetFound": true
+        }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "schema": "https://schemas.handschuh.dev/sdlc/cli-work-item-amendments/v1",
+      "workItemId": "WI-0214",
+      "title": "Let an implementer request amendments",
+      "status": "complete",
+      "items": [
+        {
+          "id": "WI-0214_REQ_001",
+          "kind": "requirement",
+          "description": "`STATE amend-request` must let an implementer ask for amendments.",
+          "inForce": false,
+          "followedInstead": [
+            {
+              "workItemId": "WI-0259",
+              "status": "complete",
+              "requirementId": "WI-0259_REQ_002",
+              "ref": "WI-0214_REQ_001",
+              "kind": "amends",
+              "reason": "The amendment request now also takes a requirement as a target."
+            }
+          ],
+          "amendmentHistory": [
+            {
+              "previousDescription": "The hook prints a progress line.",
+              "reason": "WI-0187 landed a notice list.",
+              "conflictRefs": [
+                "WI-0187_REQ_001"
+              ]
+            }
+          ],
+          "amendedBy": [
+            {
+              "workItemId": "WI-0259",
+              "status": "complete",
+              "requirementId": "WI-0259_REQ_002",
+              "ref": "WI-0214_REQ_001",
+              "kind": "amends",
+              "reason": "The amendment request now also takes a requirement as a target."
+            }
+          ],
+          "namedConflictingBy": [
+            {
+              "workItemId": "WI-0118",
+              "status": "active",
+              "id": "WI-0118_REQ_001",
+              "reason": "Amended to agree with WI-0187."
+            }
+          ]
+        }
+      ],
+      "amends": []
+    }
+  ]
+}

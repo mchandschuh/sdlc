@@ -2269,7 +2269,7 @@ describe('amendment requests in the definitions, SKILL.md and the usage comment 
     expect(section, 'nothing taken from the request is removed').toMatch(/\bIt never removes a requirement or acceptance criterion taken from the request: the amended criterion still asks everything the request sentence it traces to asks\b/u);
     expect(section, 'no added work').toMatch(/\bIt adds no work the request does not ask for\b/u);
     expect(section, 'every criterion stays proven').toMatch(/\bEvery acceptance criterion stays proven by a required test case\b/u);
-    expect(section, 'exactly the requested wording').toMatch(/\bReplace exactly the named criteria's descriptions and the named test cases' properties with the requested wording, and change nothing else\b/u);
+    expect(section, 'exactly the requested wording').toMatch(/\bReplace exactly the named requirements' and acceptance criteria's descriptions and the named test cases' properties with the requested wording, append one `amendmentHistory` entry to each named requirement and acceptance criterion, and change nothing else\b/u);
     expect(section, 'validation').toContain('`STATE validate --work-item <ID>`');
     expect(section, 'the commit').toMatch(/\bCommit only work-item\.json and the changed test-strategy record on the context branch\b/u);
     expect(section, 'Why, What and Decisions').toMatch(/`Why` \(the reason, quoted\), `What` \(each target, its old wording and its new wording\) and `Decisions` \(how each check was met\)/u);
@@ -2283,7 +2283,7 @@ describe('amendment requests in the definitions, SKILL.md and the usage comment 
     const body = await agentBody('sdlc-implementer.md');
     const amendments = flat(definitionSection(body, 'Amendments'));
     expect(amendments, 'Amendments section').not.toBe('');
-    expect(amendments, 'when').toMatch(/\bRequest an amendment when an acceptance criterion or a test case of your own work item states something the work cannot meet\b/u);
+    expect(amendments, 'when').toMatch(/\bRequest an amendment when a requirement, an acceptance criterion or a test case of your own work item states something the work cannot meet\b/u);
     expect(amendments, 'a file list that predates a later merge').toContain('a file list in a criterion that predates a later merge');
     expect(amendments, 'an execution mode no marked test can honor').toContain('an execution mode that no marked test can honor');
     expect(amendments, 'a criterion that excludes a scope-request change').toContain('a criterion that excludes a change an approved scope request needs');
@@ -2316,5 +2316,96 @@ describe('amendment requests in the definitions, SKILL.md and the usage comment 
     expect(usage, 'amend-resolve').toMatch(/\bamend-resolve --work-item <ID> --decision <approved\|rejected> --by <agent>/u);
     expect(usage, 'the stage').toContain('amendment-review');
     expect(usage, 'the limits').toMatch(/\bnever removes a requirement or acceptance criterion taken from the request and never adds work the request does not ask for\b/u);
+  });
+});
+
+/** The `### Amending requirements` subsection of SKILL.md section 6, with its whitespace collapsed by flat(); '' when missing. */
+async function skillAmendingRequirements(): Promise<string> {
+  const section = await skillSection6();
+  const start = section.indexOf('\n### Amending requirements');
+  if (start < 0) return '';
+  const end = section.indexOf('\n### ', start + 1);
+  return flat(section.slice(start, end < 0 ? undefined : end));
+}
+
+/** The precedence rule every definition and SKILL.md state, in the words a reader can match. */
+const PRECEDENCE_RULE = /a requirement that declares the other in `amends` prevails; otherwise the requirement of the work item complete on the primary branch prevails and the other work item amends its own requirement to agree; when neither work item is complete, the one that lands second resolves it/iu;
+
+describe('requirement amendments in the definitions and SKILL.md (WI-0259)', () => {
+  // SDLC-TEST-CASE: WI-0259-10000000_TC-REVIEWER-APPLIES-HISTORY
+  it('WI-0259-10000000_TC-REVIEWER-APPLIES-HISTORY has the reviewer keep the amendment history and judge conflict amendments by the precedence rule', async () => {
+    const section = flat(definitionSection(await agentBody('sdlc-reviewer.md'), 'Amendment review (stage `amendment-review`)'));
+    expect(section, 'amendment-review section').not.toBe('');
+    expect(section, 'the prompt names conflicting requirements').toMatch(/\ba `Conflicts with:` line naming requirements and acceptance criteria of other work items\b/u);
+    expect(section, 'the replacement and the history').toMatch(/\bReplace exactly the named requirements' and acceptance criteria's descriptions and the named test cases' properties with the requested wording, append one `amendmentHistory` entry to each named requirement and acceptance criterion, and change nothing else\b/u);
+    expect(section, 'the entry').toMatch(/`previousDescription` is the description it replaced, `reason` is the request's reason, and `conflictRefs` is the request's conflicting requirements when it names any\b/u);
+    expect(section, 'less than the request sentence only where complete on the primary branch').toMatch(/\ban amendment that names conflicting requirements may ask less than the request sentence its requirement traces to only where a conflicting requirement of a work item complete on the primary branch makes the old wording unmeetable, and no further\b/iu);
+    expect(section, 'otherwise reject with a question naming a new work item').toMatch(/\bOtherwise reject it with a question for the user that names a new work item amending the conflicting requirement as the alternative\b/u);
+    expect(section, 'it runs the amendments command').toContain('`sdlc work-item amendments --work-item <ID>`');
+  });
+
+  // SDLC-TEST-CASE: WI-0259-10000000_TC-PLANNER-AMENDS
+  it('WI-0259-10000000_TC-PLANNER-AMENDS has the planner declare amends for every requirement of another work item its plan changes, in force, and contradict no undeclared one', async () => {
+    const step = definitionSection(await agentBody('sdlc-planner.md'), '3. Plan').split(/\n(?=\d+\. )/u).find((candidate) => candidate.startsWith('7. Amendments')) ?? '';
+    expect(step, 'planner step 7').not.toBe('');
+    const text = flat(step);
+    expect(text, 'declare in amends, complete or not, including re-pinned tests').toMatch(/\bwhen the request changes behavior that a requirement or acceptance criterion of another work item states, complete or not, including each one whose tests the plan re-pins, the requirement that makes the change declares it in `amends` with kind `amends` or `supersedes` and the reason\b/iu);
+    expect(text, 'the amendments command and the requirement in force').toMatch(/\bRun `sdlc work-item amendments --work-item <ID>` for each such work item and name the requirement in force, not one that a complete work item already amends or supersedes\b/u);
+    expect(text, 'no contradiction of an undeclared requirement').toMatch(/\bA plan never contradicts a requirement of another work item that it does not declare in `amends`/u);
+    expect(text, 'no removal of task records or marked tests').toMatch(/\bAn amendment never removes another work item's task records or marked tests: a test whose behavior it changes is re-pinned or changed under the rules of SKILL\.md section 6\b/u);
+  });
+
+  // SDLC-TEST-CASE: WI-0259-10000000_TC-IMPLEMENTER-CONFLICTS
+  it('WI-0259-10000000_TC-IMPLEMENTER-CONFLICTS has the implementer read its amendments and resolve a requirements conflict by the precedence rule instead of a flag', async () => {
+    const body = await agentBody('sdlc-implementer.md');
+    const start = flat(definitionSection(body, 'Start (stage `implement`)'));
+    expect(start, 'runs the amendments command at the start and follows the requirements in force').toMatch(/\brun `sdlc work-item amendments --work-item <ID>`[^.]*and follow the requirements in force\b/iu);
+    const section = flat(definitionSection(body, 'Conflicting requirements'));
+    expect(section, 'Conflicting requirements section').not.toBe('');
+    expect(section, 'the precedence rule').toMatch(PRECEDENCE_RULE);
+    expect(section, 'a declared amends is implemented').toMatch(/\bWhen your plan declares the other requirement in `amends`, implement the change\b/u);
+    expect(section, 'complete on the primary branch: bring the branch up to date first').toMatch(/\bWhen the other work item is complete on the primary branch, first bring your branch up to date with the primary branch as "Keeping the branch current" says, so that your records are validated with schemas that accept `amendmentHistory`, and then request an amendment of your own requirement, criteria and test cases with `STATE amend-request` and `--conflicts-with` naming the other requirement, instead of flagging\b/u);
+    expect(section, 'otherwise keep your own requirements').toMatch(/\bOtherwise keep to your own requirements\b/u);
+    expect(section, 'never edit another work item').toMatch(/\bnever edit another work item's record\b/iu);
+    const amendments = flat(definitionSection(body, 'Amendments'));
+    expect(amendments, 'a requirement is a target and --conflicts-with names the other requirements').toMatch(/\bA target may also be a requirement of your own work item[^.]*`--conflicts-with <id>`/u);
+  });
+
+  // SDLC-TEST-CASE: WI-0259-10000000_TC-REVIEWER-CONFLICTS
+  it('WI-0259-10000000_TC-REVIEWER-CONFLICTS has the reviewer read the amendments and prescribe the precedence rule\'s action in a conflict finding', async () => {
+    const body = await agentBody('sdlc-reviewer.md');
+    expect(flat(definitionSection(body, 'Read')), 'Read').toMatch(/\bRun `sdlc work-item amendments --work-item <ID>` for the work item and for each work item whose requirements it touches, and read the requirements in force\b/u);
+    const criteria = flat(definitionSection(body, 'Review criteria (each criterion in the review task, plus)'));
+    expect(criteria, 'the precedence rule').toMatch(PRECEDENCE_RULE);
+    expect(criteria, 'a finding names both requirements and prescribes the action').toMatch(/\bA finding about conflicting requirements names both requirements and prescribes the action the precedence rule gives: an amendment request with `--conflicts-with` naming the requirement of the work item complete on the primary branch, or the declared `amends`; it is not a question for the user alone\b/u);
+  });
+
+  // SDLC-TEST-CASE: WI-0259-10000000_TC-INTEGRATOR-CONFLICTS
+  it('WI-0259-10000000_TC-INTEGRATOR-CONFLICTS has the integrator hand a requirements conflict back with an amendment brief instead of flagging it', async () => {
+    const integrate = definitionSection(await agentBody('sdlc-integrator.md'), 'Stage `integrate`: merge a completed work item');
+    const start = integrate.indexOf('\n2. On conflict');
+    const end = integrate.indexOf('\n3. Re-review', start);
+    expect(start, 'gate step 2').toBeGreaterThanOrEqual(0);
+    const step = flat(integrate.slice(start, end));
+    expect(step, 'a requirements conflict is handed over with STATE handoff, not a flag').toMatch(/when the two work items' requirements conflict, abort or restore the old tip and hand the branch over with `STATE handoff[^`]*`, not a flag\b/u);
+    expect(step, 'the brief names both requirements, the prevailing one and the amendment').toMatch(/the brief names both requirements, says that the requirement of the work item complete on the primary branch prevails\b.*, and tells the implementer to request an amendment\b.*`--conflicts-with` naming it\b/iu);
+    expect(step, 'a flag only for a change of scope').toMatch(/\bflag the item only when resolving would change scope\b/u);
+    expect(step, 'the old flag for genuinely conflicting requirements is gone').not.toContain('genuinely conflict');
+  });
+
+  // SDLC-TEST-CASE: WI-0259-10000000_TC-SKILL-AMENDMENTS
+  it('WI-0259-10000000_TC-SKILL-AMENDMENTS has SKILL.md describe the amendment process, its records and command, and the precedence and in-force rules', async () => {
+    const skill = await skillAmendingRequirements();
+    expect(skill, 'SKILL.md Amending requirements subsection').not.toBe('');
+    expect(skill, 'in progress: an amendment request with --conflicts-with').toMatch(/\bA work item in progress is amended in place through an amendment request with `--conflicts-with`/u);
+    expect(skill, 'complete: never edited, amends in the later plan').toMatch(/\ba complete work item's record is never edited: a later work item amends or supersedes its requirements through `amends` in its plan\b/iu);
+    expect(skill, 'the amends field').toMatch(/`amends`[^.]*`ref`[^.]*`kind`[^.]*`reason`/u);
+    expect(skill, 'the amendmentHistory field').toMatch(/`amendmentHistory`[^.]*`previousDescription`[^.]*`reason`[^.]*`conflictRefs`/u);
+    expect(skill, 'the command and who runs it').toMatch(/`sdlc work-item amendments --work-item <ID>[^`]*`.*\bEvery agent that reads requirements runs it\b/u);
+    expect(skill, 'the precedence rule').toMatch(PRECEDENCE_RULE);
+    expect(skill, 'in force until a complete work item amends it').toMatch(/\bA requirement is in force until a requirement of a complete work item amends or supersedes it; the code and tests then follow that requirement\b/u);
+    expect(skill, 'no removal of task records or marked tests').toMatch(/\bAn amendment never removes another work item's task records or marked tests\b/u);
+    const table = (await readFile(join(repositoryRoot, 'SKILL.md'), 'utf8')).split('\n').find((line) => line.startsWith('| `work-item amendments` |')) ?? '';
+    expect(table, 'the section 2 command table lists work-item amendments').toMatch(/^\| `work-item amendments` \| .*amendment/u);
   });
 });
