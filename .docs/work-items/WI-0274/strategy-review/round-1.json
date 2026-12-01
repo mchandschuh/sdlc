@@ -1,0 +1,49 @@
+{
+  "workItemId": "WI-0274",
+  "round": 1,
+  "commit": "3e50c0c92ac7e310f72d03a4d9abb633d242324a",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "WI-0274-10000000_TC-TRAIN-LOCK-STALE",
+      "problem": "The step that leaves a train-held integrator lock whose process has ended is left to the implementer ('for example by ending the train process while the test seam holds it before a merge'). Ending the train from inside its own seam, or timing a kill from outside, is the likeliest source of a flaky test, and TC-DISPATCH-PRECEDENCE also depends on polling for the record and on equality of two full classification reports that may carry time-dependent fields.",
+      "fix": "In the implementation, make the dead-process state deterministic: spawn a short-lived child, wait for it to exit and write the lock owner record with that pid (or have the seam exit the train with a fixed code), poll for the record with a bounded timeout, and compare the `start` list and the item stage/reason fields in state 4 against state 5 rather than whole reports."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 3,
+      "subject": "WI-0274_REQ_003_AC_001",
+      "problem": "The criterion requires the main-checkout lock to be free while an item is gated, so an implementation that holds both locks for the whole train fails it. The request says only that the train takes 'the integrator lock and the main-checkout lock it needs'; the planner documents its reading (the lock is held around each merge because implementers wait at most minutes for it) and the reading is reasonable, but the criterion is more precise than the request.",
+      "fix": "No change required. If the planner wants to stay strictly within the request, state in the criterion that the main-checkout lock is held at each merge and free after the pass, and keep 'free while gating' as the planner's design decision in Decisions only."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 3,
+      "subject": "WI-0274-20000000 implementation steps (Gate)",
+      "problem": "The integrator's Gate step 5 runs `sdlc work-item merge-check` 'if this build registers it'. The train's step list runs the gates, `validate` and the test-case check but omits step 5. No `merge-check` exists in src/ today, so nothing is weakened now, but the request says not to weaken any pre-merge gate and the train would silently skip the check once a build registers it.",
+      "fix": "Add to the implementation step: run `merge-check` when `node <sdlc>/bin/cli.js work-item merge-check --help` succeeds, ejecting the item on a non-zero exit, or state in Decisions that the train deliberately leaves it out until it exists. No new test case is needed."
+    }
+  ],
+  "checklist": {
+    "1": "pass",
+    "2": "pass",
+    "3": ["SR-2", "SR-3"],
+    "4": "pass",
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": ["SR-1"],
+    "9": "pass",
+    "10": "pass"
+  },
+  "unverified": [
+    "Whether git merge-tree --write-tree and git rebase disagree on the planner's suggested change-and-change-back fixture for TC-EJECT-ON-REBASE-CONFLICT was reasoned, not run; the case asks the implementer to confirm both outcomes in the test.",
+    "The CLI was not built in the planning worktree; work-item validate and task validate were run with the main checkout's built CLI against this worktree (both valid).",
+    "That no existing test in tests/agent-definitions.test.ts or elsewhere pins the renumbered Start steps of sdlc-claude-entry.md was checked by grep only (it asserts toContain on Monitor steps and a findIndex ordering); the full suite was not run."
+  ]
+}
