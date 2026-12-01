@@ -2530,6 +2530,42 @@ describe('sdlc agent guard', () => {
       }
     }
   });
+
+  // SDLC-TEST-CASE: WI-0198-10000000_TC-CALL-AFTER-EXPANSION-VISIBLE
+  it('WI-0198-10000000_TC-CALL-AFTER-EXPANSION-VISIBLE keeps a call that follows an unquoted ${...}, or sits in its default word, visible to the guard rules', async () => {
+    const { simpleCommands, ROLES } = await import(guardPath) as { simpleCommands(command: string): string[][]; ROLES: readonly string[] };
+    expect(simpleCommands('${x} sh -c "git push origin master"'), 'after a leading expansion word').toEqual([['$'], ['x'], ['sh', '-c', 'git push origin master']]);
+    expect(simpleCommands('env ${x} sh -c "git push origin master"'), 'after a wrapper').toEqual([['env', '$'], ['x'], ['sh', '-c', 'git push origin master']]);
+    expect(simpleCommands('${x:- git push origin master}'), 'default word that starts with whitespace').toContainEqual(['x:-', 'git', 'push', 'origin', 'master']);
+    expect(simpleCommands('git -C ${x} sh -c "git push origin master"'), 'after the expansion of a Git call').toContainEqual(['sh', '-c', 'git push origin master']);
+    expect(simpleCommands('git -C ${HOME}/x push origin master'), 'the Git call that continues after the expansion is kept').toEqual([['git', '-C', '${HOME}/x', 'push', 'origin', 'master']]);
+    const { main } = await fixtureRepository();
+    const decide = (role: string, command: string) => runGuard(role, { tool_name: 'Bash', tool_input: { command }, cwd: main });
+    const script = join(repositoryRoot, '.claude', 'scripts', 'sdlc-orchestrator-state.mjs');
+    const mergeAsIs = `node ${script} merge-as-is --work-item WI-0001 --reason "the user decided"`;
+    const cases: Array<[string, string]> = [
+      ['sh -c "git push origin master"', '${x} sh -c "git push origin master"'],
+      ['sh -c "git push origin master"', 'env ${x} sh -c "git push origin master"'],
+      ['sh -c "git push origin master"', 'sudo -u root ${x} sh -c "git push origin master"'],
+      ['sh -c "git push origin master"', 'git -C ${x} sh -c "git push origin master"'],
+      ['sdlc work-item new --title t', '${x} sdlc work-item new --title t'],
+      ['sdlc work-item new --title t', 'sudo ${x} sdlc work-item new --title t'],
+      ['git push origin master', '${x:- git push origin master}'],
+      ['git push origin master', 'eval ${x:- git push origin master}'],
+      ['git push origin master', 'echo ${x:+ git push origin master}'],
+      [`bash -c "${mergeAsIs}"`, `\${x} bash -c "${mergeAsIs}"`],
+      [mergeAsIs, `\${x:=  ${mergeAsIs} }`],
+    ];
+    for (const role of ROLES) {
+      for (const [plain, hidden] of cases) {
+        const reference = await decide(role, plain);
+        const result = await decide(role, hidden);
+        expect(result.status, `${role}: ${hidden}`).toBe(reference.status);
+        expect(result.stderr, `${role}: ${hidden} reason`).toBe(reference.stderr);
+        if (!plain.includes('merge-as-is') || role !== 'dispatcher') expect(reference.status, `${role}: ${plain}`).toBe(2);
+      }
+    }
+  });
 });
 
 /**
