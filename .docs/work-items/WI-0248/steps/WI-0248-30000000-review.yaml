@@ -1,0 +1,106 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0248
+taskUid: WI-0248-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0248-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the request filer's undo of an unreported request commit
+objective: Independently review the WI-0248 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0248/work-item.json
+    - .docs/work-items/WI-0248/steps/WI-0248-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0248/steps/WI-0248-20000000-implementation.yaml
+    - .claude/scripts/sdlc-request-filer.mjs
+    - tests/orchestrator-request-drafts.test.ts
+  informational:
+    - .docs/work-items/WI-0232/work-item.json
+dependsOn:
+  - WI-0248-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0248/steps/WI-0248-30000000-review.yaml
+  commitSubject: "WI-0248: review(orchestrator): inspect the filer's undo of an unreported commit"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0248
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the change to the undo path, the two new tests and the fail-before evidence, the operational record, the non-goals, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0248-20000000
+      result:
+        ref: WI-0248-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: With no reported commit, the undo moves master only when it shows that the tip is this filing's own request commit, by more than its subject, parent or work-item id; a foreign request commit on `before` stays on master and the reason ends with the `master moved to <tip> and was left there` note; the foreign-commit test adds the same request path the filer's `work-item new` allocated, and its fail-before run is recorded.
+        purpose: Verify WI-0248_REQ_001_AC_001.
+        required: true
+        evidenceRefs:
+          - WI-0248-20000000#result/implementation
+      - id: CRIT-002
+        statement: A request commit this filing's `work-item new` made and did not report is still moved off master to `before` and removed from the main checkout, with no note.
+        purpose: Verify WI-0248_REQ_001_AC_002.
+        required: true
+        evidenceRefs:
+          - WI-0248-20000000#result/implementation
+      - id: CRIT-003
+        statement: The diff changes the filer only in the undo path and the comments that describe it, adds the new tests without changing existing tests, and touches no other file outside .docs/work-items/WI-0248/; each executable WI-0248 test case has exactly one marker; the gates pass.
+        purpose: Verify WI-0248_REQ_002, the non-goals and traceability.
+        required: true
+        evidenceRefs:
+          - WI-0248-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0248-20000000#result/implementation
+        purpose: Inspect the filer and test-file changes.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0248/steps/WI-0248-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
