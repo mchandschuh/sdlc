@@ -39,7 +39,7 @@ import {
 } from './sdlc-orchestrator-lib.mjs';
 
 export const DISPATCH_PREVIEW_SCHEMA = 'sdlc-claude-entry/dispatch-preview/v2';
-export const ACTIONABLE_STAGES = ['plan-integrate', 'integrate', 'review', 'strategy-review', 'scope-request-review', 'rework', 'resume', 'implement', 'plan-revise', 'plan', 'steward', 'stability-improver', 'needs-user'];
+export const ACTIONABLE_STAGES = ['plan-integrate', 'integrate', 'review', 'strategy-review', 'scope-request-review', 'amendment-review', 'rework', 'resume', 'implement', 'plan-revise', 'plan', 'steward', 'stability-improver', 'needs-user'];
 const WORK_ITEMS = '.docs/work-items';
 export const STRATEGY_REVIEWS = 'strategy-review';
 const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
@@ -71,7 +71,7 @@ const GLOBAL_WORK_ITEM = /^sdlc:\/\/repo\/((?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+)
 // A work item waits on another when its work-item.json `dependsOn` names it, while it is request-only when its
 // request's front-matter `dependsOn` or its recorded planning wait names it, and when a re-review hold keeps it
 // `blocked` for the other. The values are computed for each classification and never written into a record.
-const START_ORDER = ['plan-integrate', 'integrate', 'review', 'strategy-review', 'scope-request-review', 'rework', 'resume', 'implement', 'plan-revise', 'plan'];
+const START_ORDER = ['plan-integrate', 'integrate', 'review', 'strategy-review', 'scope-request-review', 'amendment-review', 'rework', 'resume', 'implement', 'plan-revise', 'plan'];
 const INTEGRATOR_STAGES = ['plan-integrate', 'integrate'];
 // The work-item priorities of src/core/work-item-request.ts (REQUEST_PRIORITIES), highest first.
 const PRIORITIES = ['urgent', 'high', 'medium', 'low', 'nit'];
@@ -79,7 +79,7 @@ const DEFAULT_PRIORITY = 'medium';
 const ROLE_OF_STAGE = {
   plan: 'planner', 'plan-revise': 'planner', 'strategy-review': 'strategyReviewer',
   implement: 'implementer', rework: 'implementer', resume: 'implementer',
-  review: 'reviewer', 'scope-request-review': 'scopeRequestReviewer', integrate: 'integrator', 'plan-integrate': 'integrator',
+  review: 'reviewer', 'scope-request-review': 'scopeRequestReviewer', 'amendment-review': 'reviewer', integrate: 'integrator', 'plan-integrate': 'integrator',
   steward: 'steward', 'stability-improver': 'stabilityImprover',
 };
 const AGENT_OF_ROLE = {
@@ -1079,6 +1079,77 @@ export function scopeRequestCheck(root, primary, workItemId, taskUid, paths) {
   return { branch, taskPath: task?.path, paths: requested, problems, overlaps, forbidden };
 }
 
+const TEST_STRATEGY_TYPE = 'test-strategy';
+
+/**
+ * The deterministic checks of an amendment request (WI-0214): may each `{ target, text }` of `amendments` replace the
+ * wording of an acceptance criterion of the work item's work-item.json, or the properties of a test case of its
+ * test-strategy record, on its context branch? Read from committed Git objects only. Every problem is reported; the
+ * request is all-or-nothing, so any problem refuses it. An acceptance criterion's wording is a non-empty text, and a
+ * test case's wording is a JSON object of the properties it replaces that does not name `id`: renaming a test case
+ * would remove it. Returns each amendment with its `kind` (`acceptance-criterion` or `test-case`) and the repository
+ * `path` of the record that holds the target.
+ */
+export function amendmentRequestCheck(root, primary, workItemId, amendments) {
+  const objects = new CommittedObjects(root);
+  const problems = [];
+  const base = `${WORK_ITEMS}/${workItemId}`;
+  prefetchSafely(objects, () => [`${primary}:${base}/work-item.json`]);
+  const record = readJson(objects, primary, `${base}/work-item.json`);
+  if (!record) return { problems: [`${workItemId} has no valid work-item.json on ${primary}`], amendments: [] };
+  if (record.status !== 'planned' && record.status !== 'active') problems.push(`${workItemId} is ${record.status}; only planned or active work items can request amendments`);
+  const branch = record.context?.branch?.name;
+  const ref = typeof branch === 'string' ? `refs/heads/${branch}` : undefined;
+  if (ref) prefetchSafely(objects, () => [`${ref}^{commit}`, `${ref}:${base}/work-item.json`, `${ref}:${base}/steps`]);
+  if (!ref || !refExists(objects, ref)) {
+    return { problems: [...problems, `the context branch ${branch ?? '(none declared)'} of ${workItemId} does not exist`], amendments: [] };
+  }
+  const own = readJson(objects, ref, `${base}/work-item.json`) ?? record;
+  const criteria = new Set((Array.isArray(own.requirements?.items) ? own.requirements.items : [])
+    .flatMap((requirement) => (Array.isArray(requirement?.acceptanceCriteria) ? requirement.acceptanceCriteria : []))
+    .map((criterion) => criterion?.id)
+    .filter((id) => typeof id === 'string'));
+  const cases = new Map();
+  for (const entry of tasksAt(objects, ref, workItemId).get(TEST_STRATEGY_TYPE) ?? []) {
+    const testCases = entry.envelope?.task?.result?.testCases;
+    for (const testCase of Array.isArray(testCases) ? testCases : []) {
+      if (typeof testCase?.id === 'string' && !cases.has(testCase.id)) cases.set(testCase.id, entry.path);
+    }
+  }
+
+  const checked = [];
+  const seen = new Set();
+  for (const { target, text } of amendments) {
+    if (seen.has(target)) {
+      problems.push(`${target} is named more than once; give one wording for each target`);
+      continue;
+    }
+    seen.add(target);
+    if (criteria.has(target)) {
+      if (text.trim().length === 0) problems.push(`the wording for ${target} is empty; an acceptance criterion needs a description`);
+      checked.push({ target, kind: 'acceptance-criterion', path: `${base}/work-item.json`, text });
+    } else if (cases.has(target)) {
+      let wording;
+      try {
+        wording = JSON.parse(text);
+      } catch {
+        wording = undefined;
+      }
+      if (wording === null || typeof wording !== 'object' || Array.isArray(wording)) {
+        problems.push(`the wording for test case ${target} must be a JSON object of the properties it replaces`);
+      } else if (Object.keys(wording).length === 0) {
+        problems.push(`the wording for test case ${target} names no property to replace`);
+      } else if ('id' in wording) {
+        problems.push(`the wording for test case ${target} names its id; renaming a test case would remove it`);
+      }
+      checked.push({ target, kind: 'test-case', path: cases.get(target), text });
+    } else {
+      problems.push(`${target} names no acceptance criterion of ${base}/work-item.json and no test case of a test-strategy record of ${workItemId} on ${branch}`);
+    }
+  }
+  return { branch, problems, amendments: checked };
+}
+
 /** One line: the user's merge-as-is decision as the integrator copies it into the merge commit. */
 function userDecisionLine(decision) {
   const list = (ids) => (Array.isArray(ids) && ids.length > 0 ? ids.join(', ') : 'none');
@@ -1102,6 +1173,10 @@ function buildPrompt(root, primary, item) {
   if (item.scopeRequest) {
     prompt.push(`Branch: ${item.branch}`, `Task: ${item.scopeRequest.task}`, `Requested by: ${item.scopeRequest.by}`);
     prompt.push(`Requested paths:\n${item.scopeRequest.paths.map((path) => `- ${path}`).join('\n')}`, `Reason: ${item.scopeRequest.reason}`);
+  }
+  if (item.amendment) {
+    prompt.push(`Branch: ${item.branch}`, `Requested by: ${item.amendment.by}`);
+    prompt.push(`Amendments:\n${item.amendment.amendments.map((entry) => `- ${entry.target}: ${entry.text}`).join('\n')}`, `Reason: ${item.amendment.reason}`);
   }
   if ((item.stage === 'plan-revise' || item.stage === 'rework') && !item.record) prompt.push(`Reason: ${item.reason}`);
   if (item.stage === 'integrate' && item.userDecision) prompt.push(userDecisionLine(item.userDecision));
@@ -1431,6 +1506,17 @@ function classify(root, options) {
         push({ title, branch, stage: 'scope-request-review', scopeRequest: request, reason: `${request.by ?? 'an agent'} asks to add ${request.paths?.length ?? 0} path(s) to ${request.task}: ${request.reason ?? 'no reason recorded'}` });
       } else {
         push({ title, stage: 'needs-user', reason: `a scope request is open but the context branch ${branch ?? '(none declared)'} does not exist` });
+      }
+      continue;
+    }
+    // An open amendment request waits on its reviewer the same way, after an open scope request is reviewed.
+    if (state.amendment?.status === 'requested') {
+      if (branchRef && refExists(objects, branchRef)) {
+        const request = state.amendment;
+        const targets = Array.isArray(request.amendments) ? request.amendments.map((entry) => entry.target).join(', ') : '';
+        push({ title, branch, stage: 'amendment-review', amendment: request, reason: `${request.by ?? 'an agent'} asks to amend ${targets || 'its plan'}: ${request.reason ?? 'no reason recorded'}` });
+      } else {
+        push({ title, stage: 'needs-user', reason: `an amendment request is open but the context branch ${branch ?? '(none declared)'} does not exist` });
       }
       continue;
     }

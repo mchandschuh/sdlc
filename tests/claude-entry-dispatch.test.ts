@@ -420,6 +420,154 @@ describe('sdlc-claude-entry scope requests during rework', () => {
   });
 });
 
+const AMEND_CRITERION = 'WI-0009_REQ_001_AC_001';
+const AMEND_CASE = 'WI-0009-10000000_TC-ONE';
+const AMEND_WORK_ITEM = `${ITEMS}/WI-0009/work-item.json`;
+const AMEND_STRATEGY = `${ITEMS}/WI-0009/steps/WI-0009-10000000-test-strategy.yaml`;
+const AMEND_CRITERION_WORDING = 'The file list names every file the work item changes, including those a later merge added.';
+const AMEND_CASE_WORDING = JSON.stringify({ procedure: { executionMode: 'operational', target: 'the gates' } });
+const AMEND_REASON = 'the file list predates a later merge';
+const AMEND = ['amend-request', '--work-item', 'WI-0009', '--by', 'sdlc-implementer', '--reason', AMEND_REASON];
+const AMEND_BOTH = [...AMEND, '--target', AMEND_CRITERION, '--text', AMEND_CRITERION_WORDING, '--target', AMEND_CASE, '--text', AMEND_CASE_WORDING];
+
+/**
+ * The scope fixture plus, on WI-0009's context branch, one acceptance criterion in its work-item.json and a
+ * test-strategy record with one test case. WI-0009's implementation task is `active` there.
+ */
+async function amendmentFixture(): Promise<string> {
+  const root = await scopeFixture();
+  const requirements = {
+    items: [{
+      id: 'WI-0009_REQ_001', name: 'one', description: 'x', reason: 'x',
+      acceptanceCriteria: [{ id: AMEND_CRITERION, description: 'The file list names the files the work item changes.' }],
+    }],
+  };
+  const strategy = {
+    taskUid: 'WI-0009-10000000', taskType: 'test-strategy',
+    task: {
+      status: 'defined',
+      result: { testCases: [{ id: AMEND_CASE, title: 'gates', type: 'integration', procedure: { executionMode: 'executable', target: 'a test', steps: ['run it'] } }] },
+    },
+  };
+  await commitOn(root, 'WI-0009-branch', {
+    [AMEND_WORK_ITEM]: workItem('WI-0009', 'active', { requirements }),
+    [AMEND_STRATEGY]: `${JSON.stringify(strategy, null, 2)}\n`,
+  }, 'WI-0009 plan records');
+  return root;
+}
+
+async function recordedAmendment(root: string): Promise<Record<string, unknown> | undefined> {
+  const file = await itemStateFile(root, 'WI-0009');
+  return file === null ? undefined : (JSON.parse(file) as { amendment?: Record<string, unknown> }).amendment;
+}
+
+/** The classification of `root` with two reviewer slots, so WI-0005's `review` does not take the only one. */
+async function classifyWithTwoReviewers(root: string): Promise<{
+  readonly items: ReadonlyArray<{ readonly workItemId: string; readonly stage: string; readonly reason?: string }>;
+  readonly start: ReadonlyArray<{ readonly workItemId: string; readonly stage: string; readonly agent: string; readonly prompt: string }>;
+}> {
+  const { DEFAULT_CONFIG } = await orchestratorLib();
+  const config = { ...DEFAULT_CONFIG, ...ROUND_LIMITS, caps: { ...DEFAULT_CONFIG.caps, reviewer: 2 } };
+  const { classifyRepository } = await preview() as unknown as { classifyRepository(root: string, options: unknown): Awaited<ReturnType<typeof classifyWithTwoReviewers>> };
+  return classifyRepository(root, { config });
+}
+
+describe('sdlc-claude-entry amendment requests (WI-0214)', () => {
+  // SDLC-TEST-CASE: WI-0214-10000000_TC-AMEND-RECORDED
+  it('WI-0214-10000000_TC-AMEND-RECORDED records an acceptance-criterion and a test-case amendment and sends the work item to the reviewer in stage amendment-review', async () => {
+    const root = await amendmentFixture();
+    expect((await classify(root))['WI-0009'].stage).toBe('resume');
+    const requested = await state(root, AMEND_BOTH);
+    expect(requested.status).toBe(0);
+    expect(requested.output.requested).toBe(true);
+    const expected = {
+      status: 'requested', branch: 'WI-0009-branch', reason: AMEND_REASON, by: 'sdlc-implementer',
+      amendments: [
+        { target: AMEND_CRITERION, kind: 'acceptance-criterion', path: AMEND_WORK_ITEM, text: AMEND_CRITERION_WORDING },
+        { target: AMEND_CASE, kind: 'test-case', path: AMEND_STRATEGY, text: AMEND_CASE_WORDING },
+      ],
+    };
+    expect(requested.output.amendment, 'printed request').toMatchObject(expected);
+    expect(await recordedAmendment(root), 'recorded request').toMatchObject(expected);
+
+    const result = await classifyWithTwoReviewers(root);
+    expect(result.items.find((item) => item.workItemId === 'WI-0009')?.stage).toBe('amendment-review');
+    const entry = result.start.find((item) => item.workItemId === 'WI-0009');
+    expect(entry?.agent).toBe('sdlc-reviewer');
+    expect(entry?.stage).toBe('amendment-review');
+    expect(entry?.prompt.split('\n').slice(1), 'reviewer prompt lines').toEqual([
+      'Primary branch: master',
+      'Work item: WI-0009',
+      'Stage: amendment-review',
+      'Branch: WI-0009-branch',
+      'Requested by: sdlc-implementer',
+      'Amendments:',
+      `- ${AMEND_CRITERION}: ${AMEND_CRITERION_WORDING}`,
+      `- ${AMEND_CASE}: ${AMEND_CASE_WORDING}`,
+      `Reason: ${AMEND_REASON}`,
+    ]);
+  });
+
+  // SDLC-TEST-CASE: WI-0214-10000000_TC-AMEND-REFUSED
+  it('WI-0214-10000000_TC-AMEND-REFUSED refuses an unknown target or bad test-case wording whole, refuses a second open request, and records nothing', async () => {
+    const root = await amendmentFixture();
+    const criterion = ['--target', AMEND_CRITERION, '--text', AMEND_CRITERION_WORDING];
+    const refusals: Array<[string, readonly string[], string]> = [
+      ['unknown target beside a valid one', [...criterion, '--target', 'WI-0009_REQ_001_AC_999', '--text', 'x'], 'WI-0009_REQ_001_AC_999'],
+      ['only an unknown target', ['--target', 'WI-0009-10000000_TC-NONE', '--text', '{"title":"x"}'], 'WI-0009-10000000_TC-NONE'],
+      ['test-case wording that is not JSON', [...criterion, '--target', AMEND_CASE, '--text', 'a new title'], AMEND_CASE],
+      ['test-case wording that is not an object', ['--target', AMEND_CASE, '--text', '["a"]'], AMEND_CASE],
+      ['an empty acceptance-criterion wording', ['--target', AMEND_CRITERION, '--text', ' '], AMEND_CRITERION],
+      ['an empty JSON object for a test case', ['--target', AMEND_CASE, '--text', '{}'], AMEND_CASE],
+      ['the same target twice', [...criterion, '--target', AMEND_CRITERION, '--text', 'another wording'], AMEND_CRITERION],
+      ['test-case wording that names id', [...criterion, '--target', AMEND_CASE, '--text', '{"id":"WI-0009-10000000_TC-TWO","title":"x"}'], AMEND_CASE],
+    ];
+    for (const [label, targets, named] of refusals) {
+      const refused = await state(root, [...AMEND, ...targets]);
+      expect(refused.status, label).toBe(3);
+      expect(refused.output.requested, label).toBe(false);
+      expect((refused.output.problems as string[]).some((problem) => problem.includes(named)), `${label}: a problem names ${named}`).toBe(true);
+      expect(await recordedAmendment(root), `${label}: nothing recorded`).toBeUndefined();
+      expect((await classify(root))['WI-0009'].stage, `${label}: stage`).toBe('resume');
+    }
+    const unequal = await state(root, [...AMEND, ...criterion, '--target', AMEND_CASE]);
+    expect(unequal.status, 'unequal --target and --text counts').toBe(1);
+    expect(await recordedAmendment(root), 'unequal counts: nothing recorded').toBeUndefined();
+    expect((await classify(root))['WI-0009'].stage, 'unequal counts: stage').toBe('resume');
+
+    expect((await state(root, [...AMEND, ...criterion])).status).toBe(0);
+    const first = await recordedAmendment(root);
+    expect(first).toBeDefined();
+    const second = await state(root, [...AMEND, '--target', AMEND_CASE, '--text', '{"title":"other"}']);
+    expect(second.status, 'a second request while one is open').toBe(2);
+    expect(await recordedAmendment(root), 'the open request is unchanged').toEqual(first);
+  }, 60_000);
+
+  // SDLC-TEST-CASE: WI-0214-10000000_TC-AMEND-RESOLVED
+  it('WI-0214-10000000_TC-AMEND-RESOLVED returns an approved request to the implementer and sends a rejected one to the user with its question', async () => {
+    const root = await amendmentFixture();
+    const approve = ['amend-resolve', '--work-item', 'WI-0009', '--decision', 'approved', '--by', 'sdlc-reviewer'];
+    expect((await state(root, AMEND_BOTH)).status).toBe(0);
+    expect((await state(root, approve)).status).toBe(0);
+    const open = async (): Promise<unknown> => ((await state(root, ['status'])).output.items as Record<string, { amendment?: unknown }>)['WI-0009']?.amendment;
+    expect(await open(), 'no open request after approval').toBeUndefined();
+    expect((await classify(root))['WI-0009'].stage).toBe('resume');
+    expect((await state(root, approve)).status, 'nothing open').toBe(1);
+
+    expect((await state(root, AMEND_BOTH)).status).toBe(0);
+    const reject = ['amend-resolve', '--work-item', 'WI-0009', '--decision', 'rejected', '--by', 'sdlc-reviewer'];
+    expect((await state(root, reject)).status, 'a rejection needs its question').toBe(1);
+    expect(await open(), 'the request stays open').toBeDefined();
+    expect((await classify(root))['WI-0009'].stage).toBe('amendment-review');
+    const question = 'Does the request allow dropping the second file?';
+    expect((await state(root, [...reject, '--reason', question])).status).toBe(0);
+    expect(await open(), 'closed after the rejection').toBeUndefined();
+    const item = (await classifyWithTwoReviewers(root)).items.find((entry) => entry.workItemId === 'WI-0009');
+    expect(item?.stage).toBe('needs-user');
+    expect(item?.reason).toContain(question);
+  });
+});
+
 /** WI-0111 FIX-STARTED-REPO: A active with its branch at master, B active without its branch, C planned with its branch at master. */
 const STARTED = { active: 'WI-0010', missing: 'WI-0011', planned: 'WI-0012' } as const;
 

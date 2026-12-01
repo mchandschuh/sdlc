@@ -78,6 +78,25 @@
 //            Close the open request. approved returns the item to its implementer (stage resume);
 //            rejected (reason required) sends it to needs-user.
 //
+//   amend-request --work-item <ID> --target <id> --text <wording> [--target <id> --text <wording> ...] --reason <text>
+//                 --by <agent> [--primary <branch>]
+//            Ask to amend the wording of an acceptance criterion of the work item's work-item.json or of a test
+//            case of its test-strategy record, when the work cannot meet what it states and the paths a scope
+//            request could add are not the problem. Give every amendment the work needs in one request, each
+//            --target with its own --text, in the order to apply them. The --text of a criterion is its new
+//            description; the --text of a test case is a JSON object of the properties it replaces, each top-level
+//            property replacing that property whole (without `id`: renaming a test case would remove it). The
+//            deterministic checks run first, against the context branch: each target must name a criterion or a test
+//            case of the work item, each wording must be able to replace it, and any failure refuses the whole
+//            request with exit 3 and records nothing. Unequal --target and --text counts exit 1. An open amendment
+//            request is refused with exit 2. An accepted request sends the item to amendment-review, where
+//            sdlc-reviewer applies exactly the requested wording on the context branch or asks the user. An
+//            amendment never removes a requirement or acceptance criterion taken from the request and never adds
+//            work the request does not ask for.
+//   amend-resolve --work-item <ID> --decision <approved|rejected> --by <agent> [--reason <text>]
+//            Close the open amendment request. approved returns the item to its implementer (stage resume);
+//            rejected (reason required: the question for the user) sends it to needs-user.
+//
 //   merge-as-is --work-item <ID> --review <path> --finding <id> [--finding <id> ...] --reason <text>
 //               [--primary <branch>]
 //            Record the user's decision to merge as it is a work item whose latest review record on its
@@ -172,8 +191,8 @@
 // Note: this script also moves request drafts (`request`), which live in the main checkout's working tree,
 // under the Git-ignored .claude/.scratch/; it still never touches the index, a ref, or a tracked file.
 //
-// Exit codes: 0 done; 1 usage or state error; 2 lock, claim or scope request is held by someone else;
-// 3 overlap found, scope request refused, or a primary-branch gate failed.
+// Exit codes: 0 done; 1 usage or state error; 2 lock, claim, scope request or amendment request is held by someone else;
+// 3 overlap found, scope or amendment request refused, or a primary-branch gate failed.
 
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -184,7 +203,7 @@ import {
 import { constants as osConstants, tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { classifyRepository, fallbackPrimaryBranch, planningOverlap, reviewLimitState, scopeRequestCheck } from './sdlc-dispatch-preview.mjs';
+import { amendmentRequestCheck, classifyRepository, fallbackPrimaryBranch, planningOverlap, reviewLimitState, scopeRequestCheck } from './sdlc-dispatch-preview.mjs';
 import { defaultTranscriptsDirectory, isDirectory, mainWorkingTree, planningTiers, runRecords, usageReport } from './sdlc-run-usage.mjs';
 import {
   acquireLock, claimPath, COMMITTED_STEWARD_STATE_PATH, entryOwner, git, isAlive, isStale, itemStatePath, listClaims, loadConfig, LOCK_NAMES,
@@ -198,7 +217,7 @@ const PLANNING_STATUSES = ['drafting', 'upgrade-requested', 'revise-requested', 
 const SCOPE_DECISIONS = ['approved', 'rejected'];
 const REPEATABLE = new Set(['path', 'file']);
 // Options that only some commands accept more than once; every other command keeps a single value.
-const REPEATABLE_FOR = { 'steward-reviewed': new Set([...REPEATABLE, 'work-item']), 'wait-planning': new Set([...REPEATABLE, 'on']), 'merge-as-is': new Set([...REPEATABLE, 'finding']) };
+const REPEATABLE_FOR = { 'amend-request': new Set([...REPEATABLE, 'target', 'text']), 'steward-reviewed': new Set([...REPEATABLE, 'work-item']), 'wait-planning': new Set([...REPEATABLE, 'on']), 'merge-as-is': new Set([...REPEATABLE, 'finding']) };
 // Pseudo work items: agents that do not work on one work item, claimed under these names.
 const PSEUDO_WORK_ITEMS = ['steward', 'stability-improver'];
 
@@ -852,6 +871,54 @@ const commands = {
       return next;
     });
     logEvent(root, { type: 'scope-resolve', workItemId: id, task: open.task, paths: open.paths, ...resolution });
+    print({ resolved: true, request: open, ...resolution });
+  },
+
+  'amend-request'(root, options) {
+    const id = workItem(options);
+    const reason = required(options, 'reason');
+    const by = required(options, 'by');
+    const targets = options.target ?? [];
+    const texts = options.text ?? [];
+    if (targets.length === 0) throw new UsageError('missing --target; give every amendment the work needs, each --target with its own --text');
+    if (targets.length !== texts.length) throw new UsageError(`${targets.length} --target option(s) and ${texts.length} --text option(s); give each --target its own --text`);
+    const open = readItemState(root, id).amendment;
+    if (open?.status === 'requested') {
+      print({ requested: false, reason: 'an amendment request is already open for this work item; wait for its review', open });
+      return 2;
+    }
+    const check = amendmentRequestCheck(root, primaryBranch(root, options), id, targets.map((target, index) => ({ target, text: texts[index] })));
+    if (check.problems.length > 0) {
+      logEvent(root, { type: 'amend-request-refused', workItemId: id, targets, by, problems: check.problems });
+      print({ requested: false, problems: check.problems });
+      return 3;
+    }
+    const amendment = { status: 'requested', branch: check.branch, amendments: check.amendments, reason, by, at: new Date().toISOString() };
+    updateItemState(root, id, (current) => ({ ...current, amendment }));
+    logEvent(root, { type: 'amend-request', workItemId: id, ...amendment });
+    print({ requested: true, amendment });
+    return 0;
+  },
+
+  'amend-resolve'(root, options) {
+    const id = workItem(options);
+    const decision = required(options, 'decision');
+    if (!SCOPE_DECISIONS.includes(decision)) throw new UsageError(`--decision must be one of ${SCOPE_DECISIONS.join(', ')}`);
+    const by = required(options, 'by');
+    if (decision === 'rejected') required(options, 'reason');
+    const open = readItemState(root, id).amendment;
+    if (open?.status !== 'requested') throw new UsageError(`${id} has no open amendment request`);
+    const targets = open.amendments.map((entry) => entry.target);
+    const resolution = { decision, by, ...(options.reason ? { reason: options.reason } : {}), at: new Date().toISOString() };
+    updateItemState(root, id, (current) => {
+      const next = { ...current };
+      delete next.amendment;
+      if (decision === 'rejected') {
+        next.needsUser = { by, reason: `amendment request for ${targets.join(', ')} rejected: ${options.reason}`, at: resolution.at };
+      }
+      return next;
+    });
+    logEvent(root, { type: 'amend-resolve', workItemId: id, targets, ...resolution });
     print({ resolved: true, request: open, ...resolution });
   },
 
