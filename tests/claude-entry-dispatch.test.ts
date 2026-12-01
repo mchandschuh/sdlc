@@ -8430,3 +8430,30 @@ describe('sdlc-claude-entry pause and resume of every stage and of one (WI-0231)
     expect(await workingTreeAndIndex(repositoryA), 'the working tree and the index of A are untouched').toEqual(tree);
   }, WI0231_TIMEOUT);
 });
+
+// WI-0243: an edit draft (a header with `workItem`) in requires-approval/ is listed with its target.
+
+describe('sdlc-claude-entry edit drafts in the approval queue (WI-0243)', () => {
+  // SDLC-TEST-CASE: WI-0243-10000000_TC-EDIT-QUEUE-LISTING
+  it('WI-0243-10000000_TC-EDIT-QUEUE-LISTING lists an edit draft of requires-approval/ with its workItem, a null priority and a null title when it gives none, leaves new-request entries without workItem, and counts both kinds', async () => {
+    const root = await queueRepository();
+    const edit = (key: string, target: string, ...lines: string[]): string => [
+      '---', `workItem: ${target}`, `requestedBy: ${JSON.stringify('sdlc-reviewer WI-0159')}`, `key: ${key}`, ...lines, '---', '', 'The corrected request body.', '',
+    ].join('\n');
+    await write(root, `${DRAFTS}/requires-approval/c-new.md`, draft('c-new', 'A new request', 'low', 'sdlc-planner WI-0005'));
+    await write(root, `${DRAFTS}/requires-approval/a-edit-title.md`, edit('a-edit-title', 'WI-0001', `title: ${JSON.stringify('Corrected: title')}`));
+    await write(root, `${DRAFTS}/requires-approval/b-edit-body.md`, edit('b-edit-body', 'WI-0002'));
+    await write(root, `${DRAFTS}/accepted/d-edit.md`, edit('d-edit', 'WI-0003'));
+
+    const report = await classifyDrafts(root);
+    const main = await realpath(root);
+    const path = (key: string): string => join(main, DRAFTS, 'requires-approval', `${key}.md`);
+    expect(report.requests, 'the entries, in key order').toEqual([
+      { key: 'a-edit-title', workItem: 'WI-0001', title: 'Corrected: title', priority: null, requestedBy: 'sdlc-reviewer WI-0159', path: path('a-edit-title') },
+      { key: 'b-edit-body', workItem: 'WI-0002', title: null, priority: null, requestedBy: 'sdlc-reviewer WI-0159', path: path('b-edit-body') },
+      { key: 'c-new', title: 'A new request', priority: 'low', requestedBy: 'sdlc-planner WI-0005', path: path('c-new') },
+    ]);
+    expect(Object.hasOwn(report.requests[2], 'workItem'), 'a new-request entry has no workItem key').toBe(false);
+    expect(report.counts['requires-approval'], 'both kinds are counted, and accepted/ is not').toBe(3);
+  }, WAITING_TIMEOUT);
+});

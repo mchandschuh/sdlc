@@ -664,3 +664,290 @@ describe('the request filer undoes only the request commit it can show is its ow
     expect(existsSync(mainCheckoutLock(fx)), 'the lock is free after the pass').toBe(false);
   }, TEST_TIMEOUT_MS);
 });
+
+// WI-0243: edit drafts. A draft whose header holds `workItem` proposes an edit of a request-only work item's request;
+// the filer applies an approved one with `work-item new edit` and refuses one whose target is not request-only on master.
+
+const EDIT_REQUESTED_BY = 'sdlc-reviewer WI-0159';
+
+/** An edit draft for `target`: `title` and `body` are left out of the draft when undefined; `header` adds raw header lines. */
+function editDraft(key: string, target: string, parts: { title?: string; body?: string; header?: string[] } = {}): string {
+  const lines = [`workItem: ${target}`, `requestedBy: ${JSON.stringify(EDIT_REQUESTED_BY)}`, `key: ${key}`];
+  if (parts.title !== undefined) lines.push(`title: ${JSON.stringify(parts.title)}`);
+  lines.push(...(parts.header ?? []));
+  return ['---', ...lines, '---', ...(parts.body === undefined ? [''] : ['', parts.body, ''])].join('\n');
+}
+
+function requestOnMaster(id: string, title: string, priority: string, body: string): string {
+  return `---\ntitle: ${JSON.stringify(title)}\npriority: ${priority}\nauthoredBy: sdlc-steward\nfromRepository: request-drafts-fixture\n---\n\n${body}\n`;
+}
+
+/** Commits `files` (repository-relative path to content) to master of the fixture in one commit. */
+async function commitFiles(fx: Fixture, files: Record<string, string>): Promise<void> {
+  for (const [path, content] of Object.entries(files)) {
+    await mkdir(dirname(join(fx.main, path)), { recursive: true });
+    await writeFile(join(fx.main, path), content);
+  }
+  await git(fx, ['add', '--', ...Object.keys(files)]);
+  await git(fx, ['commit', '--quiet', '--no-verify', '-m', 'fixture work items']);
+}
+
+const requestPath = (id: string): string => `.docs/work-items/${id}/work-item-request.md`;
+
+interface ParseModule {
+  parseRequestDraft(text: string, key: string): Record<string, unknown> & { ok: boolean; reason?: string };
+}
+
+describe('edit drafts: the draft reader (WI-0243)', () => {
+  // SDLC-TEST-CASE: WI-0243-10000000_TC-EDIT-DRAFT-PARSE
+  it('WI-0243-10000000_TC-EDIT-DRAFT-PARSE reads an edit draft with its target, title and body, reads a new draft as before, and rejects an invalid edit draft, which the filer moves to failed/ without a commit', async () => {
+    const modulePath = join(scripts, 'sdlc-orchestrator-lib.mjs');
+    const { parseRequestDraft } = await import(modulePath) as ParseModule;
+    const parse = (key: string, text: string) => parseRequestDraft(text, key);
+
+    const titleOnly = parse('t-only', editDraft('t-only', 'WI-0001', { title: 'A new title' }));
+    expect(titleOnly, 'title only').toMatchObject({ ok: true, workItem: 'WI-0001', title: 'A new title', priority: null, requestedBy: EDIT_REQUESTED_BY, key: 't-only', body: null });
+    const bodyOnly = parse('b-only', editDraft('b-only', 'WI-0002', { body: 'The new body.' }));
+    expect(bodyOnly, 'body only').toMatchObject({ ok: true, workItem: 'WI-0002', title: null, priority: null, key: 'b-only' });
+    expect(String(bodyOnly.body).trim(), 'the body below the header').toBe('The new body.');
+    const both = parse('both', editDraft('both', 'WI-0003', { title: 'Both: title', body: 'Both body.' }));
+    expect(both, 'title and body').toMatchObject({ ok: true, workItem: 'WI-0003', title: 'Both: title' });
+    expect(String(both.body).trim()).toBe('Both body.');
+
+    const fresh = parse('new-key', draft('new-key', 'A new request', 'low'));
+    expect(fresh.ok, 'a new draft parses').toBe(true);
+    expect(Object.hasOwn(fresh, 'workItem'), 'a new draft has no workItem').toBe(false);
+    expect(fresh, 'a new draft is read as before').toMatchObject({ title: 'A new request', priority: 'low', fromRepository: 'request-drafts-fixture', key: 'new-key' });
+
+    const badTarget = parse('bad-target', editDraft('bad-target', 'WI-12', { title: 'T' }));
+    const blank = editDraft('blank', 'WI-0001', { body: '   \n\t' });
+    const nothing = parse('blank', blank);
+    const withPriority = parse('with-priority', editDraft('with-priority', 'WI-0001', { title: 'T', header: ['priority: high'] }));
+    for (const [label, result, mention] of [['WI-12', badTarget, 'workItem'], ['neither title nor body', nothing, 'neither a title nor a body'], ['priority', withPriority, 'priority']] as const) {
+      expect(result.ok, `${label} does not parse`).toBe(false);
+      expect(result.reason, `${label}: the reason names the problem`).toContain(mention);
+    }
+
+    // One filing pass: the blank edit draft in accepted/, older than the settle period, goes to failed/ with no commit.
+    const fx = await fixture();
+    const before = await masterTip(fx);
+    const path = await putDraft(fx, 'accepted', 'blank.md', blank);
+    const old = new Date(Date.now() - HOUR_MS);
+    await utimes(path, old, old);
+    const pass = await filer(fx);
+    expect(pass.status, pass.stderr).toBe(0);
+    expect(outputLines(pass).filter((line) => line.startsWith('failed blank: ') && line.includes('neither a title nor a body')), 'one failure line').toHaveLength(1);
+    expect(await readFile(draftPath(fx, 'failed', 'blank.md'), 'utf8'), 'moved to failed/ with its bytes').toBe(blank);
+    expect(await readFile(draftPath(fx, 'failed', 'blank.reason'), 'utf8'), 'the reason').toContain('neither a title nor a body');
+    expect(await markdownFiles(join(fx.main, DRAFTS, 'accepted')), 'accepted/ is empty').toEqual([]);
+    expect(await masterTip(fx), 'master unchanged').toBe(before);
+  }, TEST_TIMEOUT_MS);
+});
+
+describe('edit drafts: the request filer (WI-0243)', () => {
+  /** A fixture with request-only WI-0001 to WI-0003 on master, each with a priority other than medium. */
+  async function editFixture(): Promise<{ fx: Fixture; originals: Record<string, { title: string; priority: string; body: string }> }> {
+    const fx = await fixture();
+    const originals = {
+      'WI-0001': { title: 'First original title', priority: 'high', body: 'First original body.' },
+      'WI-0002': { title: 'Second original title', priority: 'low', body: 'Second original body.' },
+      'WI-0003': { title: 'Third original title', priority: 'urgent', body: 'Third original body.' },
+    };
+    await commitFiles(fx, Object.fromEntries(Object.entries(originals).map(([id, value]) => [requestPath(id), requestOnMaster(id, value.title, value.priority, value.body)])));
+    return { fx, originals };
+  }
+
+  // SDLC-TEST-CASE: WI-0243-10000000_TC-FILER-EDITS
+  it('WI-0243-10000000_TC-FILER-EDITS applies each approved edit draft with work-item new edit in one commit that changes only its request, keeps what the draft does not replace, and files a new draft in the same pass as before', async () => {
+    const { fx, originals } = await editFixture();
+    const drafts: Record<string, string> = {
+      'e-title': editDraft('e-title', 'WI-0001', { title: 'First corrected title' }),
+      'e-body': editDraft('e-body', 'WI-0002', { body: 'Second corrected body.' }),
+      'e-both': editDraft('e-both', 'WI-0003', { title: 'Third: corrected title', body: 'Third corrected body.' }),
+      'n-new': draft('n-new', 'A brand new request', 'medium'),
+    };
+    for (const [key, content] of Object.entries(drafts)) await putDraft(fx, 'requires-approval', `${key}.md`, content);
+    const before = await masterTip(fx);
+    const notYet = await filer(fx);
+    expect(notYet.status, notYet.stderr).toBe(0);
+    expect(await masterTip(fx), 'nothing is applied before the approval').toBe(before);
+
+    for (const key of Object.keys(drafts)) {
+      const approve = await state(fx, ['request', 'approve', key]);
+      expect(approve.status, `approve ${key}: ${approve.stderr}`).toBe(0);
+    }
+    expect(await markdownFiles(join(fx.main, DRAFTS, 'accepted')), 'the four drafts are accepted').toEqual(['e-body.md', 'e-both.md', 'e-title.md', 'n-new.md']);
+    const pass = await filer(fx);
+    expect(pass.status, pass.stderr).toBe(0);
+    const commits = (await git(fx, ['rev-list', '--reverse', `${before}..refs/heads/master`])).split('\n').filter(Boolean);
+    expect(commits, 'one commit per draft').toHaveLength(4);
+    const expected = [
+      { key: 'e-body', id: 'WI-0002', title: 'Second original title', body: 'Second corrected body.' },
+      { key: 'e-both', id: 'WI-0003', title: 'Third: corrected title', body: 'Third corrected body.' },
+      { key: 'e-title', id: 'WI-0001', title: 'First corrected title', body: originals['WI-0001'].body },
+    ];
+    expect(outputLines(pass), 'one filed line per draft, in key order').toEqual([
+      ...expected.map((entry, index) => `filed ${entry.key} as ${entry.id} at ${commits[index]}`),
+      `filed n-new as WI-0004 at ${commits[3]}`,
+    ]);
+    for (const [index, entry] of expected.entries()) {
+      const commit = commits[index];
+      expect(await git(fx, ['show', '--name-status', '--format=', commit]), `${entry.key}: changes only its request`).toBe(`M\t${requestPath(entry.id)}`);
+      expect(await git(fx, ['log', '-1', '--format=%s', commit]), `${entry.key}: subject`).toBe(`${entry.id}: request(edit): ${entry.title}`);
+      const message = (await git(fx, ['log', '-1', '--format=%B', commit])).split('\n');
+      expect(message, `${entry.key}: Request-Draft line`).toContain(`Request-Draft: ${entry.key}`);
+      expect(message.filter((line) => line.trim() !== '').at(-1), `${entry.key}: trailer last`).toBe(TRAILER);
+      const document = requestDocument(await git(fx, ['show', `${commit}:${requestPath(entry.id)}`]));
+      expect(document.title, `${entry.key}: title`).toBe(entry.title);
+      expect(document.priority, `${entry.key}: priority is kept`).toBe(originals[entry.id as keyof typeof originals].priority);
+      expect(document.body.trim(), `${entry.key}: body`).toBe(entry.body);
+    }
+    expect(await git(fx, ['show', '--name-status', '--format=', commits[3]]), 'the new draft adds WI-0004').toBe(`A\t${requestPath('WI-0004')}`);
+    expect(await git(fx, ['ls-tree', '-d', '--name-only', 'refs/heads/master', '.docs/work-items/']), 'no other work-item directory').toBe([1, 2, 3, 4].map((n) => `.docs/work-items/WI-000${n}`).join('\n'));
+    expect(await markdownFiles(join(fx.main, DRAFTS, 'accepted')), 'accepted/ is empty').toEqual([]);
+    expect(await git(fx, ['status', '--porcelain', '--untracked-files=no']), 'no tracked changes').toBe('');
+    expect(existsSync(mainCheckoutLock(fx)), 'the lock is free after the pass').toBe(false);
+  }, TEST_TIMEOUT_MS);
+
+  // SDLC-TEST-CASE: WI-0243-10000000_TC-FILER-EDIT-LOCKS-AND-IDEMPOTENCE
+  it('WI-0243-10000000_TC-FILER-EDIT-LOCKS-AND-IDEMPOTENCE applies no edit while the integrator lock or the main-checkout lock is held, and deletes an edit draft that master already names without applying it again', async () => {
+    const { fx } = await editFixture();
+    const content = editDraft('lock-edit', 'WI-0001', { title: 'Edited under lock' });
+    await putDraft(fx, 'accepted', 'lock-edit.md', content);
+    const before = await masterTip(fx);
+
+    expect((await state(fx, ['lock', '--name', 'integrator', '--owner', 'sdlc-integrator'])).status).toBe(0);
+    const integratorHeld = await filer(fx);
+    expect(outputLines(integratorHeld), 'integrator lock held').toEqual(['waiting for lock']);
+    expect((await state(fx, ['unlock', '--name', 'integrator'])).status).toBe(0);
+    expect((await state(fx, ['lock', '--name', 'main-checkout', '--owner', 'sdlc-implementer'])).status).toBe(0);
+    const mainHeld = await filer(fx);
+    expect(outputLines(mainHeld), 'main-checkout lock held').toEqual(['waiting for lock']);
+    expect(await masterTip(fx), 'master unchanged while a lock is held').toBe(before);
+    expect(await readFile(draftPath(fx, 'accepted', 'lock-edit.md'), 'utf8'), 'the draft stays in accepted/').toBe(content);
+    expect((await state(fx, ['unlock', '--name', 'main-checkout'])).status).toBe(0);
+
+    const free = await filer(fx);
+    expect(free.status, free.stderr).toBe(0);
+    const commit = await masterTip(fx);
+    expect(commit, 'one commit').not.toBe(before);
+    expect(outputLines(free)).toEqual([`filed lock-edit as WI-0001 at ${commit}`]);
+    expect(requestDocument(await git(fx, ['show', `${commit}:${requestPath('WI-0001')}`])).title).toBe('Edited under lock');
+
+    // A crash between the commit and the deletion of the draft leaves the draft in accepted/.
+    await putDraft(fx, 'accepted', 'lock-edit.md', content);
+    const again = await filer(fx);
+    expect(again.status, again.stderr).toBe(0);
+    expect(outputLines(again), 'reported with the commit that holds it').toEqual([`filed lock-edit as WI-0001 at ${commit}`]);
+    expect(await masterTip(fx), 'master unchanged: the edit is not applied again').toBe(commit);
+    expect(await markdownFiles(join(fx.main, DRAFTS, 'accepted')), 'accepted/ is empty').toEqual([]);
+  }, TEST_TIMEOUT_MS);
+
+  // SDLC-TEST-CASE: WI-0243-10000000_TC-FILER-EDIT-ROLLBACK
+  it('WI-0243-10000000_TC-FILER-EDIT-ROLLBACK undoes an edit filing that fails after work-item new edit has run: master, the request, the index and the checkout are as before, the draft is in failed/, and the lock is released', async () => {
+    const { fx, originals } = await editFixture();
+    const content = editDraft('fail-edit', 'WI-0001', { title: 'Never applied', body: 'Never applied body.' });
+    await putDraft(fx, 'accepted', 'fail-edit.md', content);
+    const before = await masterTip(fx);
+    const original = await readFile(join(fx.main, requestPath('WI-0001')), 'utf8');
+    const seamReport = join(fx.base, 'seam-lock-owner.json');
+
+    const pass = await filer(fx, { SDLC_REQUEST_FILER_TEST_FAIL_KEY: 'fail-edit', SDLC_REQUEST_FILER_TEST_REPORT: seamReport });
+    expect(pass.status, pass.stderr).toBe(0);
+    const lines = outputLines(pass);
+    expect(lines, 'one failure line').toHaveLength(1);
+    expect(lines[0], 'a reason').toMatch(/^failed fail-edit: \S/u);
+    expect(await masterTip(fx), 'master is back at its tip').toBe(before);
+    expect(existsSync(join(fx.main, requestPath('WI-0001'))), 'the request is not removed').toBe(true);
+    expect(await readFile(join(fx.main, requestPath('WI-0001')), 'utf8'), 'the working tree has master\'s request').toBe(original);
+    expect(requestDocument(original).title, 'the fixture request is the original').toBe(originals['WI-0001'].title);
+    expect(await git(fx, ['diff', '--cached', '--name-only']), 'the index has master\'s request').toBe('');
+    expect(await git(fx, ['status', '--porcelain', '--untracked-files=no']), 'no tracked changes').toBe('');
+    expect(await readFile(draftPath(fx, 'failed', 'fail-edit.md'), 'utf8'), 'the draft is in failed/').toBe(content);
+    expect((await readFile(draftPath(fx, 'failed', 'fail-edit.reason'), 'utf8')).trim(), 'its reason').not.toBe('');
+    expect(await markdownFiles(join(fx.main, DRAFTS, 'accepted')), 'accepted/ is empty').toEqual([]);
+    const seam = JSON.parse(await readFile(seamReport, 'utf8')) as { lockOwner?: { owner?: string } };
+    expect(seam.lockOwner?.owner, 'the filer held the main-checkout lock').toBe('sdlc-request-filer');
+    expect(existsSync(mainCheckoutLock(fx)), 'the lock is free after the pass').toBe(false);
+  }, TEST_TIMEOUT_MS);
+
+  /** request-only WI-0001, WI-0002 with a work-item.json, request-only WI-0003 with a planning branch; WI-0004 has no directory. */
+  async function targetFixture(): Promise<Fixture> {
+    const fx = await fixture();
+    await commitFiles(fx, {
+      [requestPath('WI-0001')]: requestOnMaster('WI-0001', 'Request-only', 'medium', 'Body one.'),
+      [requestPath('WI-0002')]: requestOnMaster('WI-0002', 'Qualified', 'medium', 'Body two.'),
+      '.docs/work-items/WI-0002/work-item.json': '{}\n',
+      [requestPath('WI-0003')]: requestOnMaster('WI-0003', 'Planned', 'medium', 'Body three.'),
+    });
+    await git(fx, ['branch', 'WI-0003-planning']);
+    return fx;
+  }
+
+  // SDLC-TEST-CASE: WI-0243-10000000_TC-FILER-REFUSE-BEFORE-APPROVAL
+  it('WI-0243-10000000_TC-FILER-REFUSE-BEFORE-APPROVAL moves an edit draft of requires-approval/ whose target is not request-only on master to failed/ with the cause, and leaves request-only targets, new drafts, master and the checkout alone', async () => {
+    const fx = await targetFixture();
+    const drafts: Record<string, string> = {
+      'ok-edit': editDraft('ok-edit', 'WI-0001', { title: 'Allowed title' }),
+      'qualified-edit': editDraft('qualified-edit', 'WI-0002', { title: 'Qualified title' }),
+      'planned-edit': editDraft('planned-edit', 'WI-0003', { body: 'Planned body.' }),
+      'missing-edit': editDraft('missing-edit', 'WI-0004', { title: 'Missing title' }),
+      'new-draft': draft('new-draft', 'A new request', 'medium'),
+    };
+    for (const [key, content] of Object.entries(drafts)) await putDraft(fx, 'requires-approval', `${key}.md`, content);
+    const before = await masterTip(fx);
+    const refs = await git(fx, ['for-each-ref', '--format=%(refname) %(objectname)']);
+
+    const pass = await filer(fx);
+    expect(pass.status, pass.stderr).toBe(0);
+    const lines = outputLines(pass);
+    const causes: Record<string, [string, string]> = {
+      'qualified-edit': ['WI-0002', 'work-item.json'], 'planned-edit': ['WI-0003', 'planning branch'], 'missing-edit': ['WI-0004', 'no .docs/work-items/WI-0004/work-item-request.md'],
+    };
+    for (const [key, [target, cause]] of Object.entries(causes)) {
+      expect(await readFile(draftPath(fx, 'failed', `${key}.md`), 'utf8'), `${key}: moved to failed/ with its bytes`).toBe(drafts[key]);
+      const reason = (await readFile(draftPath(fx, 'failed', `${key}.reason`), 'utf8')).trim();
+      expect(reason, `${key}: the reason names the target`).toContain(target);
+      expect(reason, `${key}: the reason names the cause`).toContain(cause);
+      expect(reason.split('\n'), `${key}: one line`).toHaveLength(1);
+      expect(lines, `${key}: the failure line`).toContain(`failed ${key}: ${reason}`);
+    }
+    expect(lines, 'one line per refused draft').toHaveLength(3);
+    for (const key of ['ok-edit', 'new-draft']) expect(await readFile(draftPath(fx, 'requires-approval', `${key}.md`), 'utf8'), `${key} stays in requires-approval/`).toBe(drafts[key]);
+    expect(await markdownFiles(join(fx.main, DRAFTS, 'requires-approval')), 'requires-approval/ holds the two others').toEqual(['new-draft.md', 'ok-edit.md']);
+    expect(await masterTip(fx), 'master unchanged').toBe(before);
+    expect(await git(fx, ['for-each-ref', '--format=%(refname) %(objectname)']), 'no ref changed').toBe(refs);
+    expect(await git(fx, ['status', '--porcelain', '--untracked-files=no']), 'no tracked changes').toBe('');
+    expect(await git(fx, ['diff', '--cached', '--name-only']), 'the index is unchanged').toBe('');
+  }, TEST_TIMEOUT_MS);
+
+  // SDLC-TEST-CASE: WI-0243-10000000_TC-FILER-REFUSE-ON-APPLY
+  it('WI-0243-10000000_TC-FILER-REFUSE-ON-APPLY moves an accepted edit draft whose target has a work-item.json or a planning branch to failed/ with the cause, and commits nothing for it', async () => {
+    const fx = await targetFixture();
+    await git(fx, ['branch', 'WI-0001-planning']);
+    await git(fx, ['branch', '-D', 'WI-0003-planning']);
+    // WI-0001 is request-only but has a planning branch now; WI-0002 has a work-item.json.
+    const drafts: Record<string, string> = {
+      'a-qualified': editDraft('a-qualified', 'WI-0002', { title: 'Qualified title' }),
+      'b-planned': editDraft('b-planned', 'WI-0001', { body: 'Planned body.' }),
+    };
+    for (const [key, content] of Object.entries(drafts)) await putDraft(fx, 'accepted', `${key}.md`, content);
+    const before = await masterTip(fx);
+
+    const pass = await filer(fx);
+    expect(pass.status, pass.stderr).toBe(0);
+    const lines = outputLines(pass);
+    expect(lines, 'one failure line per draft').toHaveLength(2);
+    for (const [key, target, cause] of [['a-qualified', 'WI-0002', 'work-item.json'], ['b-planned', 'WI-0001', 'planning branch']] as const) {
+      expect(await readFile(draftPath(fx, 'failed', `${key}.md`), 'utf8'), `${key}: moved to failed/ with its bytes`).toBe(drafts[key]);
+      const reason = (await readFile(draftPath(fx, 'failed', `${key}.reason`), 'utf8')).trim();
+      expect(reason, `${key}: the reason names the target`).toContain(target);
+      expect(reason, `${key}: the reason names the cause`).toContain(cause);
+      expect(lines, `${key}: the failure line`).toContain(`failed ${key}: ${reason}`);
+    }
+    expect(await masterTip(fx), 'master gets no commit').toBe(before);
+    expect(await markdownFiles(join(fx.main, DRAFTS, 'accepted')), 'accepted/ is empty').toEqual([]);
+    expect(await git(fx, ['status', '--porcelain', '--untracked-files=no']), 'no tracked changes').toBe('');
+    expect(existsSync(mainCheckoutLock(fx)), 'the lock is free after the pass').toBe(false);
+  }, TEST_TIMEOUT_MS);
+});
