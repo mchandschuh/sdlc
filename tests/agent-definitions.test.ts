@@ -2589,6 +2589,52 @@ describe('sdlc agent guard', () => {
       }
     }
   });
+
+  // SDLC-TEST-CASE: WI-0245-10000000_TC-REQUEST-COMMANDS
+  it('WI-0245-10000000_TC-REQUEST-COMMANDS allows the request\'s single-quoted backticks and blocks its double-quoted and unquoted ones for every role', async () => {
+    const guardModulePath = guardPath;
+    const { ROLES } = await import(guardModulePath) as { ROLES: readonly string[] };
+    const { main } = await fixtureRepository();
+    const allowed = ['echo \'a `git push` b\'', 'sed -i \'s/x `git push` y/z/\' f.txt'];
+    const blocked = ['echo "a `git push` b"', 'echo a `git push` b'];
+    const decisions: string[] = [];
+    const expected: string[] = [];
+    for (const role of ROLES) {
+      for (const command of allowed) {
+        decisions.push(`${role}: ${command}: ${(await runGuard(role, { tool_name: 'Bash', tool_input: { command }, cwd: main })).status}`);
+        expected.push(`${role}: ${command}: 0`);
+      }
+      for (const command of blocked) {
+        const result = await runGuard(role, { tool_name: 'Bash', tool_input: { command }, cwd: main });
+        decisions.push(`${role}: ${command}: ${result.status} ${result.stderr.includes('pushing is never allowed')}`);
+        expected.push(`${role}: ${command}: 2 true`);
+      }
+    }
+    expect(decisions).toEqual(expected);
+  });
+
+  // SDLC-TEST-CASE: WI-0245-10000000_TC-QUOTE-STATE-ROWS
+  it('WI-0245-10000000_TC-QUOTE-STATE-ROWS tracks single and double quotes as the shell does and still analyses a single-quoted shell command line, for every role', async () => {
+    const guardModulePath = guardPath;
+    const { ROLES } = await import(guardModulePath) as { ROLES: readonly string[] };
+    const { main } = await fixtureRepository();
+    const allowed = ['echo \'"a `git push` b"\''];
+    const blocked = ['echo "a\'b `git push` c\'d"', 'bash -c \'echo `git push`\''];
+    const decisions: string[] = [];
+    const expected: string[] = [];
+    for (const role of ROLES) {
+      for (const command of allowed) {
+        decisions.push(`${role}: ${command}: ${(await runGuard(role, { tool_name: 'Bash', tool_input: { command }, cwd: main })).status}`);
+        expected.push(`${role}: ${command}: 0`);
+      }
+      for (const command of blocked) {
+        const result = await runGuard(role, { tool_name: 'Bash', tool_input: { command }, cwd: main });
+        decisions.push(`${role}: ${command}: ${result.status} ${result.stderr.includes('pushing is never allowed')}`);
+        expected.push(`${role}: ${command}: 2 true`);
+      }
+    }
+    expect(decisions).toEqual(expected);
+  });
 });
 
 /**

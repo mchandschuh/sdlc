@@ -336,6 +336,37 @@ function unresolvable(value) {
 }
 
 /**
+ * The command with every backtick that sits inside a closed single-quoted word replaced by a space, so a
+ * scan for backquoted substitutions skips it, as the shell treats it as data. Quotes are read as the
+ * shell reads them: a single quote inside double quotes or after a backslash outside quotes opens
+ * nothing, and a double quote inside single quotes opens nothing. A single quote that is never closed
+ * blanks nothing. The result has the length of the command, so positions carry over.
+ */
+function blankSingleQuotedBackticks(command) {
+  let result = command;
+  let quote = null;
+  let opened = -1;
+  for (let index = 0; index < command.length; index += 1) {
+    const character = command[index];
+    if (quote === '\'') {
+      if (character === '\'') {
+        result = result.slice(0, opened) + result.slice(opened, index).replaceAll('`', ' ') + result.slice(index);
+        quote = null;
+      }
+    } else if (quote === '"') {
+      if (character === '\\') index += 1;
+      else if (character === '"') quote = null;
+    } else if (character === '\\') {
+      index += 1;
+    } else if (character === '\'' || character === '"') {
+      quote = character;
+      opened = index;
+    }
+  }
+  return result;
+}
+
+/**
  * Every Git, sdlc and state-script call in a command line: { tool: 'git', subcommand, args, directory, config,
  * configDirectory, gitDir }, { tool: 'sdlc', words } or { tool: 'state', words } (a word ending in
  * sdlc-orchestrator-state.mjs). `directory` follows `cd` and `git -C`. `configDirectory` follows them too,
@@ -399,8 +430,13 @@ export function toolCalls(command, cwd, depth = 0, configCwd = cwd) {
     else if (words.some((word, index) => index >= first && word.endsWith(STATE_SCRIPT))) calls.push({ tool: 'state', words: words.slice(first) });
   }
   if (depth < 3) {
-    // Substitutions inside double quotes stay inside one word above, so analyse them separately.
-    for (const match of command.matchAll(/\$\(([^()]+)\)|`([^`]+)`/gu)) calls.push(...toolCalls(match[1] ?? match[2], cwd, depth + 1, configCwd));
+    // Substitutions inside double quotes stay inside one word above, so analyse them separately. A backtick
+    // inside a single-quoted word is data, as the shell treats it (`sh -c` and `eval` command lines are
+    // analysed by the recursion above); a `$(...)` is matched as ever.
+    for (const match of blankSingleQuotedBackticks(command).matchAll(/\$\(([^()]+)\)|`([^`]+)`/gu)) {
+      const offset = match.index + (match[1] === undefined ? 1 : 2);
+      calls.push(...toolCalls(command.slice(offset, offset + (match[1] ?? match[2]).length), cwd, depth + 1, configCwd));
+    }
   }
   return calls;
 }
