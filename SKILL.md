@@ -990,10 +990,7 @@ declaration:
   and the work-item ID; the reference is counted in `pendingReferenceCount` and
   does not fail validation or the pre-commit hook. Only the `work-item validate`
   command passes the registry; other callers of the validation, such as
-  `work-item start`, pass none, so such entries are `pending` there. In a
-  pre-commit hook of a linked worktree, Git exports `GIT_DIR`, which
-  `repositoryIdentifier` inherits, so a registered checkout may not be
-  recognized there and its entries stay `pending`;
+  `work-item start`, pass none, so such entries are `pending` there;
 - an entry naming the validated work item itself is a `Dependency policy:`
   self-dependency finding;
 - declared dependencies are traversed from the validated work item, reading each

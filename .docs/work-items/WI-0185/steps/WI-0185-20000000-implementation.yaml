@@ -4,7 +4,7 @@ taskUid: WI-0185-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Compute repositoryIdentifier without inherited Git repository variables
 objective: Run the origin lookup of `repositoryIdentifier` with the variables `git rev-parse --local-env-vars` lists removed from the environment, remove the SKILL.md linked-worktree limitation sentence, and add the tests of the WI-0185 strategy.
 references:
@@ -65,7 +65,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -127,4 +127,82 @@ task:
       - "Add one test per executable case: WI-0185-10000000_TC-IDENTIFIER-OWN-REPOSITORY, WI-0185-10000000_TC-VALIDATE-UNDER-GIT-DIR and WI-0185-10000000_TC-SKILL-LIMITATION-REMOVED, in a new describe block of tests/work-item-dependencies.test.ts built on its repository and CLI helpers. Each has exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it and the id in its title. Restore every environment variable a test sets, and use repository roots no earlier call has looked up. Leave every existing test and its assertions unchanged."
       - Record fail-before evidence that the executable cases fail against the unchanged source and SKILL.md, and pass after the change.
       - Run the gates after the final edit and record a verification.tests entry for WI-0185-10000000_TC-SCOPE-AND-GATES, including the output of `git rev-parse --local-env-vars` beside the removed set.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: '`repositoryIdentifier` now runs its only Git command, `git -C <root> config --get remote.origin.url` in `repositoryOrigin` of src/core/global-reference.ts, with an `env` that is a copy of `process.env` taken when the command starts, without the repository-locating Git variables. A process that inherits GIT_DIR (as the pre-commit hook of a linked worktree does) or the other variables of another repository therefore gets the identifier of the repository at `root`, and `work-item validate` in such a hook recognizes a registered checkout. The normalization, the `local/<basename>` fallback and the per-root cache are unchanged. The SKILL.md section 5 sentence about the linked-worktree hook limitation is removed. Three marked tests in a new describe block of tests/work-item-dependencies.test.ts.'
+      changes:
+        - id: WI-0185-20000000_CHANGE-001
+          type: production-code
+          summary: 'src/core/global-reference.ts: new module constant `REPOSITORY_LOCATING_VARIABLES` (17 names: the 15 that `git rev-parse --local-env-vars` prints with Git 2.53.0, plus GIT_INTERNAL_SUPER_PREFIX and GIT_NAMESPACE, a copy of the list src/core/foreign-work-items.ts removes; that file is not exported from and imports this module, so it was not reused) and a function `originLookupEnvironment()` returning `{ ...process.env }` without those names. The `execFileAsync` call of `repositoryOrigin` gains `env: originLookupEnvironment()`; its arguments, the stdout trim, the exit-1 handling, the cache map and `repositoryIdentifier` itself are unchanged. No other Git command is started.'
+          objectiveRefs:
+            - WI-0185-20000000_OBJ-001
+            - WI-0185-20000000_OBJ-002
+          paths:
+            - src/core/global-reference.ts
+        - id: WI-0185-20000000_CHANGE-002
+          type: documentation
+          summary: 'SKILL.md section 5 (`### Dependencies, references, and ordering`): the sentence `In a pre-commit hook of a linked worktree, Git exports `GIT_DIR`, which `repositoryIdentifier` inherits, so a registered checkout may not be recognized there and its entries stay `pending`;` is deleted; the list item now ends with `... so such entries are `pending` there;`. Nothing else in the file changed.'
+          objectiveRefs:
+            - WI-0185-20000000_OBJ-003
+          paths:
+            - SKILL.md
+        - id: WI-0185-20000000_CHANGE-003
+          type: test-code
+          summary: 'tests/work-item-dependencies.test.ts: two helpers, `identifierRepository` (a fresh temporary repository on master, with an optional origin URL that is never contacted) and `withEnvironment` (sets variables in process.env around an action and restores each one, deleting it when it was unset), and a new describe block `repositoryIdentifier under inherited Git repository variables` with three marked tests, added after the WI-0151 block. Fixture Git commands run before the variables are set. In TC-VALIDATE-UNDER-GIT-DIR the validated repository A has a local bare clone as its origin (so the branch policy''s `ls-remote` of the merge target stays local, no network), B has a distinct `example.invalid` origin, and B''s repository ID is written out instead of being computed, so no earlier `repositoryIdentifier` call on B''s root can fill the cache. No existing test, title, marker, helper or assertion changed.'
+          objectiveRefs:
+            - WI-0185-20000000_OBJ-001
+            - WI-0185-20000000_OBJ-002
+            - WI-0185-20000000_OBJ-003
+          paths:
+            - tests/work-item-dependencies.test.ts
+        - id: WI-0185-20000000_CHANGE-004
+          type: documentation
+          summary: 'Task records: this implementation result; test strategy WI-0185-10000000 moved from `defined` to `awaiting-review`. No test case was added to or changed in the strategy. work-item.json was already `active` from the start commit.'
+          objectiveRefs:
+            - WI-0185-20000000_OBJ-001
+          paths:
+            - .docs/work-items/WI-0185/steps/WI-0185-20000000-implementation.yaml
+            - .docs/work-items/WI-0185/steps/WI-0185-10000000-test-strategy.yaml
+      testImplementations:
+        - testCaseRef: WI-0185-10000000#test-case/WI-0185-10000000_TC-IDENTIFIER-OWN-REPOSITORY
+          path: tests/work-item-dependencies.test.ts
+          selector: WI-0185-10000000_TC-IDENTIFIER-OWN-REPOSITORY returns each repository's own identifier while another repository's Git variables are set
+          traceMarker: 'SDLC-TEST-CASE: WI-0185-10000000_TC-IDENTIFIER-OWN-REPOSITORY'
+        - testCaseRef: WI-0185-10000000#test-case/WI-0185-10000000_TC-VALIDATE-UNDER-GIT-DIR
+          path: tests/work-item-dependencies.test.ts
+          selector: WI-0185-10000000_TC-VALIDATE-UNDER-GIT-DIR catches a dependency on a work item a registered repository lacks when GIT_DIR is set, and resolves one it has
+          traceMarker: 'SDLC-TEST-CASE: WI-0185-10000000_TC-VALIDATE-UNDER-GIT-DIR'
+        - testCaseRef: WI-0185-10000000#test-case/WI-0185-10000000_TC-SKILL-LIMITATION-REMOVED
+          path: tests/work-item-dependencies.test.ts
+          selector: WI-0185-10000000_TC-SKILL-LIMITATION-REMOVED the SKILL.md dependency section no longer states the linked-worktree GIT_DIR limitation
+          traceMarker: 'SDLC-TEST-CASE: WI-0185-10000000_TC-SKILL-LIMITATION-REMOVED'
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0185-20000000_OBJ-001
+        - WI-0185-20000000_OBJ-002
+        - WI-0185-20000000_OBJ-003
+      tests:
+        - id: WI-0185-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0185-10000000#test-case/WI-0185-10000000_TC-IDENTIFIER-OWN-REPOSITORY
+            - WI-0185-10000000#test-case/WI-0185-10000000_TC-VALIDATE-UNDER-GIT-DIR
+            - WI-0185-10000000#test-case/WI-0185-10000000_TC-SKILL-LIMITATION-REMOVED
+          target: tests/work-item-dependencies.test.ts
+          command: yarn -s vitest run tests/work-item-dependencies.test.ts (through sdlc-orchestrator-state.mjs gate-run)
+          status: passed
+          result: 'With the change: 43 tests, 43 passed, including the three WI-0185 tests and WI-0151-10000000_TC-SKILL-GUIDANCE unchanged (.claude/.scratch/WI-0185/implementer-pass-after.txt). Fail-without-change: with the tests added and src/core/global-reference.ts and SKILL.md as on master, `yarn -s vitest run tests/work-item-dependencies.test.ts -t WI-0185` ran 3 tests, all 3 failed (.claude/.scratch/WI-0185/implementer-fail-before.txt): IDENTIFIER-OWN-REPOSITORY (`expected ''example.invalid/wi-0185/inherited'' to be ''example.invalid/wi-0185/own''`: B got A''s origin), VALIDATE-UNDER-GIT-DIR (`expected +0 to be 1`: the missing foreign work item stayed `pending` and validation exited 0), and SKILL-LIMITATION-REMOVED (the section still contained ''Git exports `GIT_DIR`''). No WI-0185 test passes either way. A first draft of VALIDATE-UNDER-GIT-DIR gave A an `example.invalid` origin; it failed on a branch-policy finding (the merge target is checked on the remote with `ls-remote`, which would also reach for the network), so A''s origin became a local bare clone before the recorded fail-before run.'
+        - id: WI-0185-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0185-10000000#test-case/WI-0185-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0185-identifier-git-environment worktree after the final edit of code, tests and SKILL.md
+          command: git diff --name-only master...HEAD; git diff master...HEAD -- src/core/global-reference.ts tests/work-item-dependencies.test.ts; git rev-parse --local-env-vars; yarn typecheck; yarn build; yarn test (each gate through sdlc-orchestrator-state.mjs gate-run); node ./bin/cli.js work-item validate --work-item WI-0185 --json; sdlc hook precommit testCase
+          status: passed
+          result: 'Diff scope: SKILL.md, src/core/global-reference.ts, tests/work-item-dependencies.test.ts, .docs/work-items/WI-0185/steps/WI-0185-10000000-test-strategy.yaml and .docs/work-items/WI-0185/steps/WI-0185-20000000-implementation.yaml; no forbidden path (src/core/configuration.ts, scripts/install.mjs, src/core/reference-resolution.ts, src/cli/commands/ref/, schemas/) and not src/core/foreign-work-items.ts. Source diff: only the added constant and function and `env: originLookupEnvironment()` on the existing `git config --get remote.origin.url` call; no normalization step, fallback or cache rule changed. Removed set versus Git: `git rev-parse --local-env-vars` (git 2.53.0) prints GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_OBJECT_DIRECTORY GIT_DIR GIT_WORK_TREE GIT_IMPLICIT_WORK_TREE GIT_GRAFT_FILE GIT_INDEX_FILE GIT_NO_REPLACE_OBJECTS GIT_REPLACE_REF_BASE GIT_PREFIX GIT_SHALLOW_FILE GIT_COMMON_DIR (15 names); every one is in REPOSITORY_LOCATING_VARIABLES, which also holds GIT_INTERNAL_SUPER_PREFIX and GIT_NAMESPACE (printed by other Git versions, and removed by src/core/foreign-work-items.ts). Test file diff: additions only (two helpers, one describe block); no test removed, no assertion changed. yarn typecheck exit 0 (.claude/.scratch/WI-0185/implementer-gate-typecheck.log); yarn build exit 0 (.claude/.scratch/WI-0185/implementer-gate-build.log); yarn test exit 0 with 45 test files passed, 1031 tests: 1030 passed, 1 skipped (the pre-existing opt-in live-data guard), 0 failed (.claude/.scratch/WI-0185/implementer-gate-test.log). work-item validate, sdlc-orchestrator-state.mjs validate and `sdlc hook precommit testCase` are run after this record is written, before the commit; their outcome is in the commit body.'
+    limitations:
+      - 'The removed set is a fixed list, a superset of what `git rev-parse --local-env-vars` prints with the Git 2.53.0 used here (15 names) by GIT_INTERNAL_SUPER_PREFIX and GIT_NAMESPACE, kept identical to the list of src/core/foreign-work-items.ts. Git is not asked for the list at run time, because that would start a second Git command where the scope allows only the environment of the existing one to change. A variable a future Git version adds to `--local-env-vars` would need to be added here and in src/core/foreign-work-items.ts. Review criterion CRIT-001 says "exactly"; the strategy review finding SR-2 recommended "includes every variable" instead.'
+      - 'TC-VALIDATE-UNDER-GIT-DIR sets GIT_DIR in the test process to reproduce the environment Git gives a linked-worktree pre-commit hook; no real hook in a linked worktree was run.'
+      - 'Evidence is local: unit, integration and CLI audit in temporary repositories with a temporary HOME; nothing contacts the `example.invalid` origins.'
