@@ -4,7 +4,7 @@ taskUid: WI-0202-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0202-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the land-plan command and the integrator's plan-integrate stage
 objective: Independently review the WI-0202 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -55,7 +55,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -125,4 +125,91 @@ task:
         ref: .docs/work-items/WI-0202/steps/WI-0202-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: 'Round 1 review of branch tip d35fd155 (one implementation commit on master 846ae4a3). No high finding; accepted. The reviewer read the added lines of land-plan in .claude/scripts/sdlc-orchestrator-state.mjs, the rewritten plan-integrate stage and the three shared-section additions of .claude/agents/sdlc-integrator.md, and the added test lines. The command takes the integrator lock first (a held lock exits 2 with the holder named and never removes the holder''s lock, because the finally block runs only after the lock was acquired), refuses a held main-checkout lock after releasing its own, runs the checks in a fixed order (request-only; strategy-review through classifyRepository, which is the dispatch classification itself, so the command and the dispatcher cannot disagree, and which keeps the stage while a claim is present; planning-worktree; planning-paths; main-checkout; overlap), lands the planning branch with a no-ff merge and one -m per paragraph with the hooks, decides
+      that the merge landed from the new tip and its second parent instead of Git''s exit code, aborts a merge that left MERGE_HEAD, and after a landed merge runs the validation and each of the five cleanup steps inside a try/catch so that none stops the others, never forcing a removal. Stage integrate is byte-identical to master (the hunks are in the shared Exclusive lock, Common preconditions, Clean up after a merge and report sections only). The reviewer ran the full suite through STATE gate-run: 1054 tests, 1053 passed, 1 pending (the pre-existing opt-in live-data guard), 0 failed; typecheck and build exit 0; STATE validate and work-item validate exit 0; work-item trace reports 56 rows, 0 gaps, 0 unresolved references. One advisory and one informational observation were not pursued (see findings).'
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: '#criterion/CRIT-001'
+      status: satisfied
+      summary: Satisfied. land-plan lands only what classifyRepository lists in plan-integrate with the given round and commit (the commit is resolved with rev-parse and compared with the newest planning commit), uses a no-ff merge and the Overlaps, Declined findings and trailer paragraphs (configured trailer first, else --trailer, else exit 1 before anything is taken). TC-LAND-ACCEPTED asserts the parents [previous tip, planning tip], the exact three paragraphs and the hook run; TC-LAND-DECLINED asserts two parents although the primary branch did not move and the configured trailer winning; TC-REFUSE-UNACCEPTED covers four unlisted variants and shows by the classification that each is unlisted. No rebase, push, tag or --no-verify appears in the code.
+      evidenceRefs: &id001
+      - WI-0202-20000000#result/implementation
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-002'
+      status: satisfied
+      summary: Satisfied. acquireLock precedes the first check and releaseLock is in a finally that runs only when the lock was acquired, so exceptions release it and a refused command never removes the holder's lock. The main-checkout lock is only read. TC-LOCK-HELD compares a full snapshot (refs, HEAD, index, status, worktrees, item state, both lock owner records) before and after both refusals, and TC-LAND-ACCEPTED reads the owner record from inside the commit-msg hook.
+      evidenceRefs: *id001
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-003'
+      status: satisfied
+      summary: Satisfied. Each pre-merge failure is one stderr line naming the check, exit 3 and a snapshot-identical repository (six variants over four checks, the main-checkout check in three forms). A conflict is aborted when MERGE_HEAD exists, leaving the snapshot as before (TC-MERGE-CONFLICT also asserts no MERGE_HEAD). After a landed merge the validation and every cleanup step run regardless; a failed validation and a locked worktree (git worktree lock) produce exit 3 with the merge kept, no force option anywhere, and the first failed step named.
+      evidenceRefs: *id001
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-004'
+      status: satisfied
+      summary: Satisfied. The report prints for every outcome except a usage error through finish(), which every refusal, failed check, failed merge and landing uses, with mergeCommit, overlaps, cleanup in step order with outcome and Git error, validation, refusal and failure; the usage comment documents fields, steps and the 0/1/2/3 exit statuses and names land-plan as the one exception to the never-touches-a-ref sentences. A thrown internal Error (for example no main checkout) prints no report; recorded as FIND-001, advisory.
+      evidenceRefs: *id001
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-005'
+      status: satisfied
+      summary: Satisfied. Stage plan-integrate runs `STATE land-plan --work-item <ID> --round <Round> --commit <Commit> --trailer ...`, no longer contains the separate commands (the test asserts their absence), says in Exclusive lock that the stage neither takes nor releases the integrator lock, stops without a flag on exit 2 (rerunning for the main-checkout lock, as Common preconditions allow), and flags with the failure line on every other non-zero exit, with exactly one STATE flag in the stage. The WI-0076 test change replaces the single expectation that pinned the old text with two for the new wording; its marker and title are unchanged.
+      evidenceRefs: *id001
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-006'
+      status: satisfied
+      summary: Satisfied. git diff --name-only master...HEAD lists the four owned source and test paths and two task records inside .docs/work-items/WI-0202/; sdlc-claude-entry.md, sdlc-dispatch-preview.mjs, hooks, src, schemas and SKILL.md are untouched; the integrate stage section is unchanged; work-item trace shows 0 gaps with one marker per executable case (nine in tests/claude-entry-dispatch.test.ts, one in tests/agent-definitions.test.ts) and EXEC-003 for the operational case; the reviewer reran typecheck, build and the full suite through gate-run, all passing.
+      evidenceRefs: *id001
+      findingRefs: []
+    findings:
+    - id: WI-0202-30000000_FIND-001
+      severity: advisory
+      status: open
+      message: 'An unexpected exception inside the lock (for example no main checkout can be found for the repository) is thrown after the lock was taken, so the lock is released but the command prints no JSON report, although WI-0202_REQ_004_AC_001 says every outcome except a usage error prints one. Only an unreachable repository state triggers it, and the integrator would then flag the failure from the error line. Not pursued, after checking the throw sites between the lock and the report: planningOverlap and the Git helpers return error values that the command reports as a named check, and classifyRepository and mainCheckout fail only when the path is not a Git repository, which the dispatcher that started the integrator has already ruled out; the cost of the gap is a missing report on a state the integrator flags anyway.'
+      criterionRefs:
+      - '#criterion/CRIT-004'
+      affectedRefs:
+      - .claude/scripts/sdlc-orchestrator-state.mjs
+      evidenceRefs: *id001
+    - id: WI-0202-30000000_FIND-002
+      severity: informational
+      status: open
+      message: The tests run the validation step through <checkout>/bin/cli.js, which needs a built CLI, so yarn test depends on a prior yarn build as tests/git-hooks.test.ts and others already do. A planning branch with no worktree fails the check planning-worktree, as the stage's old step 1 did. The implementer recorded both as limitations. Not pursued, because the build dependency has precedent in this suite and the missing-worktree refusal keeps the previous behaviour of the stage, so neither adds value worth a work item.
+      criterionRefs:
+      - '#criterion/CRIT-006'
+      affectedRefs: []
+      evidenceRefs: *id001
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0202-20000000#result/implementation
+      claim: The diff master...HEAD changes six paths, all owned or inside .docs/work-items/WI-0202/, and leaves stage integrate, the dispatcher, the dispatch script, hooks, src, schemas and SKILL.md unchanged.
+      tier: inspection
+      source: agent
+    - id: EVID-002
+      kind: test
+      ref: .claude/.scratch/WI-0202/reviewer-test-results.json
+      claim: 'The reviewer ran yarn test through STATE gate-run: 1054 tests, 1053 passed, 1 pending, 0 failed, including all ten WI-0202 test cases and WI-0076-10000000_TC-CLEANUP-AFTER-EVERY-MERGE.'
+      tier: integration
+      source: host
+    - id: EVID-003
+      kind: command
+      ref: WI-0202-20000000#result/implementation
+      claim: yarn typecheck, yarn build, STATE validate --work-item WI-0202 and work-item validate exit 0 when run by the reviewer; work-item trace reports 56 rows, 0 gaps, 0 unresolved references; this sdlc build registers no work-item merge-check command.
+      tier: integration
+      source: host
+    limitations:
+    - The reviewer reasoned about, and did not run, mutations of the command (for example removing the strategy-review check or the no-ff option); the implementer's recorded fail-before runs show all ten new tests failing against master's script and definition.
+    - The tests use a commit-msg hook of the fixture as proof that Git ran hooks for the merge; they do not run the repository's own hooks, a push, or an integrator agent, and the main-checkout lock is checked, not taken, so a request filing between the check and the merge is not excluded, as before.
+    - No sdlc work-item merge-check command exists in this build, so no merge-check result is recorded.
+    nonClaims:
+    - This decision does not approve deployment, remote publication, or production readiness.
+    - This decision does not mutate the implementation task lifecycle beyond the status changes of this commit.
+    executionReceipt:
+      executionId: WI-0202-30000000_EXEC-REVIEW-001
+      status: succeeded
