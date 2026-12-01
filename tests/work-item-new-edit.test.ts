@@ -12,6 +12,10 @@ import { Git } from '../src/git/index.js';
 
 const execFileAsync = promisify(execFile);
 const temporaryDirectories: string[] = [];
+// WI-0209: time limit of the work-item new edit tests, sized from the slowest duration of its listed test in full-suite runs that other
+// full-suite runs overlap (at least 10 times that duration), the approach WI-0104 and WI-0106 use. The tests start many
+// git and node processes, and a shared CPU stretches them several times over their unloaded duration.
+const NEW_EDIT_TEST_TIME_LIMIT_MS = 120_000;
 const EDIT_SCHEMA = 'sdlc-cli-work-item-new-edit/v1/sdlc-cli-work-item-new-edit.schema.json';
 const EDIT_USAGE = 'Usage: sdlc work-item new edit --work-item <id> [--title <title>] [--request <request | file path>]\n       [--repository-root <path>] [--json]';
 const NEW_USAGE = 'Usage: sdlc work-item new (--title <title> --authored-by <author> --from-repository <repository> | --file <file-path>)';
@@ -225,7 +229,7 @@ function expectOneLine(result: RunResult, code = 1): string {
   return result.stderr[0]!;
 }
 
-describe('work-item new edit', () => {
+describe('work-item new edit', { timeout: NEW_EDIT_TEST_TIME_LIMIT_MS }, () => {
   // SDLC-TEST-CASE: WI-0051-10000000_TC-HELP-USAGE
   it('WI-0051-10000000_TC-HELP-USAGE exposes the nested edit usage and keeps the new usage', async () => {
     const repositoryRoot = await createEditFixture();

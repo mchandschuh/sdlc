@@ -4,7 +4,7 @@ taskUid: WI-0209-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Fit the listed tests' time limits to their durations in overlapped full-suite runs
 objective: Give each of the thirteen listed tests, or the describe block that holds it, a time limit of at least ten times its slowest duration in full-suite runs that other full-suite runs overlap, or less work, in the form WI-0104 and WI-0106 use, and record overlapped full-suite runs in which no listed test fails, without retries, skips, removals, assertion changes or concurrency limits.
 references:
@@ -74,7 +74,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -136,4 +136,135 @@ task:
       - "For each listed test in the other five files, set a time limit on the test or its describe block in the test file (as WI-0104 and WI-0106 do), or reduce its work, so the limit is at least ten times its slowest duration in overlapped full-suite runs. The WI-0137 report (branch WI-0137-test-concurrency-offenders, group G1) gives the failing overlapped durations of c08ba3aa (5025 to 6412 ms against 312 to 1340 ms alone) as a starting point. Change no assertion line and no test title."
       - "After the final edit, make at least eight full-suite runs (`yarn test`), each overlapped by at least one other full-suite run on the same host, with per-test durations, and record each run's start, end and the other full-suite runs that overlapped it, in .claude/.scratch/WI-0209/. If WI-0108 has landed and its gate-run limit applies, the runs must still overlap: start them so that at least two full-suite runs execute at once. Record a table of the thirteen tests with effective limit, who set it, slowest duration and the ratio, in a verification.tests entry for TC-LIMITS-FIT-OVERLAP; the same runs serve TC-PASSES-OVERLAPPED."
       - "Run the diff checks of TC-NO-HIDDEN-TIMEOUT and TC-SCOPE-AND-GATES and the gates after the final edit, and record a verification.tests entry for each. All four test cases are operational: no SDLC-TEST-CASE marker is added."
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: 'Time limits on the describe blocks (one per-test limit) that hold the thirteen listed tests, in the form WI-0104 and WI-0106 use (named constants in the test file, no global testTimeout). At the merge base 4e451e0e none of the files had a limit, so each listed test had the 5000 ms vitest default, below ten times its slowest overlapped duration (all 13 are over 500 ms in the recorded runs, so the check fails without the change). WI-0106 has not landed on master (its branch WI-0106-cli-dispatch-test-limits is in review), so tests/cli.test.ts and tests/claude-entry-dispatch.test.ts are edited here: tests/cli.test.ts gets WI-0106''s own constant block and describe options for the two describe blocks that hold the listed tests, byte for byte as on its branch tip, so a rebase over WI-0106 sees identical hunks; tests/claude-entry-dispatch.test.ts gets a per-test limit on the one listed test, away from WI-0106''s describe lines. The other five files get one 120000 ms constant and describe option each. 12 full-suite runs after the final edit (10 of them overlapped by at least one other of the runs for 15 s or more, 2 for 0.4 s only), every listed test passed in all of them, and every effective limit is at least 54x the slowest duration. No assertion, title, marker, retry, skip, hook, src/, scripts/, or vitest.config.ts change.'
+      changes:
+      - id: WI-0209-20000000_CHANGE-001
+        type: test-code
+        objectiveRefs: &id001
+        - WI-0209-20000000_OBJ-001
+        - WI-0209-20000000_OBJ-002
+        paths:
+        - tests/cli.test.ts
+        summary: 'tests/cli.test.ts: after `const temporaryDirectories`, the comment block and `const CLI_TEST_TIME_LIMIT_MS = 300_000;` exactly as the WI-0106 branch tip (WI-0106-cli-dispatch-test-limits) has them, and `{ timeout: CLI_TEST_TIME_LIMIT_MS }` on `describe(''CLI interface'', ...)` and `describe(''discovery commands'', ...)`, the two blocks that hold the eight listed tests (WI-0106 sets it on `describe(''repository identity lookups (WI-0090)'', ...)` too, which holds no listed test, so that block is left to WI-0106). The identical text means git sees the same hunks when WI-0106 lands; the comment names WI-0106 and its 12.6 s measurement because it is that item''s text.'
+      - id: WI-0209-20000000_CHANGE-002
+        type: test-code
+        objectiveRefs: *id001
+        paths:
+        - tests/claude-entry-dispatch.test.ts
+        summary: 'tests/claude-entry-dispatch.test.ts: a per-test limit on ''returns an approved request to the implementer and sends a rejected one to the user'' of `describe(''sdlc-claude-entry scope requests'', ...)`: `const SCOPE_RESOLVE_TEST_TIME_LIMIT_MS = 120_000;` with a comment above the test, and the test''s closing `});` becomes `}, SCOPE_RESOLVE_TEST_TIME_LIMIT_MS);` (the form of HOLD_TIMEOUT in the same file). A per-test limit rather than WI-0106''s describe option, so that the change does not touch the describe line or the constant block that WI-0106 changes.'
+      - id: WI-0209-20000000_CHANGE-003
+        type: test-code
+        objectiveRefs: *id001
+        paths:
+        - tests/cli-parse-failure.test.ts
+        - tests/data-command.test.ts
+        - tests/foreign-repository-hooks.test.ts
+        - tests/test-case-correlation.test.ts
+        - tests/work-item-new-edit.test.ts
+        summary: 'One named 120_000 ms constant with a comment and a `{ timeout: ... }` option on the describe block that holds the listed test, in each file: MUTATING_TEST_TIME_LIMIT_MS on ''mutating commands'' (tests/cli-parse-failure.test.ts), DATA_COMMAND_TEST_TIME_LIMIT_MS on ''work-item and task data commands'' (tests/data-command.test.ts), FOREIGN_HOOKS_TEST_TIME_LIMIT_MS on ''WI-0053 hooks installed into a foreign repository'' (tests/foreign-repository-hooks.test.ts), SELECTIVE_LOADING_TEST_TIME_LIMIT_MS on ''WI-0089 selective command module loading'' (tests/test-case-correlation.test.ts), NEW_EDIT_TEST_TIME_LIMIT_MS on ''work-item new edit'' (tests/work-item-new-edit.test.ts). The same value as WI-0104''s HOOK_TEST_TIME_LIMIT_MS and WI-0106''s dispatch limit. Nothing else changes.'
+      - id: WI-0209-20000000_CHANGE-004
+        type: documentation
+        objectiveRefs: *id001
+        paths:
+        - .docs/work-items/WI-0209/steps/WI-0209-10000000-test-strategy.yaml
+        - .docs/work-items/WI-0209/steps/WI-0209-20000000-implementation.yaml
+        summary: 'Records: test strategy WI-0209-10000000 task.status defined to awaiting-review; this task planned to implemented with processingStatus processing_completed and this result. work-item.json was already active from the start commit (4e451e0e on master) and is unchanged.'
+      testImplementations: []
+    verification:
+      status: passed
+      objectiveRefs: *id001
+      tests:
+      - id: WI-0209-20000000_EXEC-001
+        type: cli-audit
+        testCaseRefs:
+        - WI-0209-10000000#test-case/WI-0209-10000000_TC-LIMITS-FIT-OVERLAP
+        - WI-0209-10000000#test-case/WI-0209-10000000_TC-PASSES-OVERLAPPED
+        target: the seven test files after the final edit, in the WI-0209 worktree (18 CPUs), built with yarn build; blob ids of the seven files at run time are in EXEC-002; the committed blobs (git rev-parse HEAD:<file>) are the same ids
+        command: yarn test --reporter=json --outputFile=.claude/.scratch/WI-0209/implementer-run-<id>.json, started through `STATE gate-run --work-item WI-0209 --agent sdlc-implementer --command ...` by .claude/.scratch/WI-0209/implementer-run-pair.sh (two runs started together per batch; batches 5 and 6 started together, so four were queued behind the gate limit of 2); python3 .claude/.scratch/WI-0209/implementer-analyze2.py (reads the 12 reports; output kept in implementer-analysis.txt)
+        status: passed
+        result: 'Each run''s window is taken from its vitest report (top-level startTime to the last test file''s endTime), not from the moment the command was started, because STATE gate-run can hold a command before it starts. Overlaps are intersections of those windows. Runs 1A to 6B are the 12 recorded runs; the 12 are all of the runs made after the final edit apart from the gate run of EXEC-003.
+
+          RUN WINDOWS (UTC, all on 2026-12-01, from the vitest JSON report: startTime to the last test file end)
+
+          1A: 19:37:49.470 - 19:39:09.464 (80.0 s) passed 1071 failed 0 pending 1 todo 0; overlapped by 1B (80.0 s)
+
+          1B: 19:37:49.473 - 19:39:09.699 (80.2 s) passed 1071 failed 0 pending 1 todo 0; overlapped by 1A (80.0 s)
+
+          2A: 19:40:31.775 - 19:41:48.302 (76.5 s) passed 1071 failed 0 pending 1 todo 0; overlapped by 2B (0.4 s)
+
+          2B: 19:41:47.881 - 19:43:05.307 (77.4 s) passed 1071 failed 0 pending 1 todo 0; overlapped by 2A (0.4 s)
+
+          3A: 19:43:05.700 - 19:44:22.369 (76.7 s) passed 1071 failed 0 pending 1 todo 0; overlapped by 3B (60.3 s)
+
+          3B: 19:43:22.058 - 19:44:31.704 (69.6 s) passed 1071 failed 0 pending 1 todo 0; overlapped by 3A (60.3 s)
+
+          4A: 19:44:32.183 - 19:45:56.787 (84.6 s) passed 1071 failed 0 pending 1 todo 0; overlapped by 4B (79.0 s)
+
+          4B: 19:44:37.802 - 19:46:00.260 (82.5 s) passed 1071 failed 0 pending 1 todo 0; overlapped by 4A (79.0 s)
+
+          5A: 19:49:52.781 - 19:51:08.980 (76.2 s) passed 1071 failed 0 pending 1 todo 0; overlapped by 5B (60.4 s), 6B (15.0 s)
+
+          5B: 19:50:08.568 - 19:51:25.068 (76.5 s) passed 1071 failed 0 pending 1 todo 0; overlapped by 5A (60.4 s)
+
+          6A: 19:48:33.646 - 19:49:52.462 (78.8 s) passed 1071 failed 0 pending 1 todo 0; overlapped by 6B (62.0 s)
+
+          6B: 19:48:50.503 - 19:50:07.768 (77.3 s) passed 1071 failed 0 pending 1 todo 0; overlapped by 5A (15.0 s), 6A (62.0 s)
+
+
+          TABLE (limit; slowest ms over all runs and run; ratio; statuses)
+
+          tests/claude-entry-dispatch.test.ts | returns an approved request to the implementer and sends a rejected on | 120000 ms | 2207 ms (4A) | 54.4x | [''passed'']
+
+          tests/cli-parse-failure.test.ts | WI-0058-10000000_TC-MUTATING-POSITIVE-CONTROL mutates with the same in | 120000 ms | 1844 ms (1A) | 65.1x | [''passed'']
+
+          tests/cli.test.ts | validates every example from every schema-registered reference type dy | 300000 ms | 2108 ms (1B) | 142.3x | [''passed'']
+
+          tests/cli.test.ts | validates every object in a complete work item | 300000 ms | 4136 ms (1A) | 72.5x | [''passed'']
+
+          tests/cli.test.ts | validates one canonical task and reports structured reference metrics | 300000 ms | 1903 ms (4A) | 157.7x | [''passed'']
+
+          tests/cli.test.ts | allows planned task lifecycle records with omitted results | 300000 ms | 2614 ms (4A) | 114.8x | [''passed'']
+
+          tests/cli.test.ts | allows active task lifecycle records with null results | 300000 ms | 2378 ms (1B) | 126.2x | [''passed'']
+
+          tests/cli.test.ts | allows blocked task lifecycle records with partial results | 300000 ms | 2365 ms (1B) | 126.9x | [''passed'']
+
+          tests/cli.test.ts | requires complete task results for milestone lifecycle statuses | 300000 ms | 1428 ms (1A) | 210.0x | [''passed'']
+
+          tests/data-command.test.ts | WI-0045-10000000_TC-JSON-LOSSLESS preserves complete selected objects  | 120000 ms | 1274 ms (4B) | 94.2x | [''passed'']
+
+          tests/foreign-repository-hooks.test.ts | WI-0053-10000000_TC-REINSTALL-STALE-BLOCK replaces a stale cwd-derived | 120000 ms | 1178 ms (4B) | 101.9x | [''passed'']
+
+          tests/test-case-correlation.test.ts | WI-0089-10000000_TC-START-LOADS-OWN-GROUP imports only the invoked com | 120000 ms | 1466 ms (4A) | 81.9x | [''passed'']
+
+          tests/work-item-new-edit.test.ts | WI-0051-10000000_TC-PARENT-TITLE-OPTIONAL edits without --title while  | 120000 ms | 646 ms (4B) | 185.8x | [''passed'']
+
+
+          Effective limits: every limit this work item changes is a time limit on a describe block, or on one test, in the test file, set by this work item in all 13 cases (none came from master: WI-0106 has not landed). Slowest durations are the maximum over the 12 runs; the smallest ratio is 54.4x (the dispatch scope-requests test, 2207 ms, run 4A), the largest slowest duration is 4136 ms (''validates every object in a complete work item'', run 1A). Without the change the check fails: the merge-base limit of every listed test is the 5000 ms default, and every listed test''s slowest duration in these runs is above 500 ms (the smallest, 646 ms for TC-PARENT-TITLE-OPTIONAL, is 7.7x under 5000 ms), so none reaches ten times under the default. Every listed test is reported passed in all 12 runs (none failed, skipped, todo or absent); each run passed 1071 tests with 1 pending, the pre-existing it.runIf test of tests/live-work-items-guard.test.ts, which is not a listed test.'
+      - id: WI-0209-20000000_EXEC-002
+        type: cli-audit
+        testCaseRefs:
+        - WI-0209-10000000#test-case/WI-0209-10000000_TC-NO-HIDDEN-TIMEOUT
+        target: git diff of the seven test files against the merge base 4e451e0e (the working tree before the commit)
+        command: git diff -U0 -- tests, a grep of the added lines for retry|.skip|.todo|skipIf|runIf|maxWorkers|poolOptions|fileParallelism|maxConcurrency|singleThread|catch|try, and a diff of the sorted `it|test|describe` lines and lines containing `expect` of each file at HEAD and in the working tree (implementer-hashes-and-diff.txt)
+        status: passed
+        result: "The grep of the added lines finds none of those constructs. For each of the seven files the sorted multisets of lines containing `expect` and of `it`/`test`/`describe` call lines are identical at the merge base and now, except the describe lines that gain the `{ timeout: ... }` option (one or two per file, title strings unchanged); no `it` title changes. The per-test change in tests/claude-entry-dispatch.test.ts alters only the closing line `});` to `}, SCOPE_RESOLVE_TEST_TIME_LIMIT_MS);`. vitest.config.ts, src/ and scripts/ are unchanged and no worker, pool or parallelism setting is touched. A test that exceeds its limit is reported by vitest as failed (\"Test timed out\"), as in the request's failures; this work item sets no retry. Blob ids and the diff output: \ntests/claude-entry-dispatch.test.ts f9f13def0528350bdf2858c7d3a238cf02714ce4\ntests/cli-parse-failure.test.ts faa4a1d9fac0b875b7acb134615da2f3d884a96f\n   75c75\n   < describe('mutating commands', () => {\n   ---\n   > describe('mutating commands', { timeout: MUTATING_TEST_TIME_LIMIT_MS }, () => {\ntests/cli.test.ts 274acfea5a703d0851a3f364328bc1bda108b848\n   557,558c557,558\n   < describe('CLI interface', () => {\n   < describe('discovery commands', () => {\n   ---\n   > describe('CLI interface', { timeout: CLI_TEST_TIME_LIMIT_MS }, () => {\n   > describe('discovery commands', { timeout: CLI_TEST_TIME_LIMIT_MS }, () => {\ntests/data-command.test.ts c9d1ef3e49a4c8b71462361f0a71de72adeaed1d\n   191c191\n   < describe('work-item and task data commands', () => {\n   ---\n   > describe('work-item and task data commands', { timeout: DATA_COMMAND_TEST_TIME_LIMIT_MS }, () => {\ntests/foreign-repository-hooks.test.ts 69142d03e4cea89f773978382de8880794b6ddfd\n   132c132\n   < describe('WI-0053 hooks installed into a foreign repository', () => {\n   ---\n   > describe('WI-0053 hooks installed into a foreign repository', { timeout: FOREIGN_HOOKS_TEST_TIME_LIMIT_MS }, () => {\ntests/test-case-correlation.test.ts 3581505d4ffb5aa8d1d4a4fedaf41c47938937fe\n   90c90\n   < describe('WI-0089 selective command module loading', () => {\n   ---\n   > describe('WI-0089 selective command module loading', { timeout: SELECTIVE_LOADING_TEST_TIME_LIMIT_MS }, () => {\ntests/work-item-new-edit.test.ts b5a611eebd30be82eb589c601766848410bcd06b\n   217c217\n   < describe('work-item new edit', () => {\n   ---\n   > describe('work-item new edit', { timeout: NEW_EDIT_TEST_TIME_LIMIT_MS }, () => {"
+      - id: WI-0209-20000000_EXEC-003
+        type: cli-audit
+        testCaseRefs:
+        - WI-0209-10000000#test-case/WI-0209-10000000_TC-SCOPE-AND-GATES
+        target: the WI-0209 context branch after the final edit
+        command: git diff --name-only master...HEAD; STATE gate-run --work-item WI-0209 --agent sdlc-implementer --command "<gate>" for each of yarn typecheck, yarn build, yarn test; STATE validate --work-item WI-0209; node ./bin/cli.js work-item validate --work-item WI-0209 --json; node ./bin/cli.js hook precommit testCase
+        status: passed
+        result: 'Changed paths against the merge base 4e451e0e (the staged tree, before the commit): .docs/work-items/WI-0209/steps/WI-0209-10000000-test-strategy.yaml, .docs/work-items/WI-0209/steps/WI-0209-20000000-implementation.yaml, tests/claude-entry-dispatch.test.ts, tests/cli-parse-failure.test.ts, tests/cli.test.ts, tests/data-command.test.ts, tests/foreign-repository-hooks.test.ts, tests/test-case-correlation.test.ts, tests/work-item-new-edit.test.ts; no vitest.config.ts, src/ or scripts/ path (the start commit that set work-item.json active is on master). After the final edit of the seven test files, through STATE gate-run (.claude/.scratch/WI-0209/implementer-gate-yarn-*.log): yarn typecheck exit 0; yarn build exit 0; yarn test exit 0, 46 files passed, 1071 tests passed, 1 skipped (the pre-existing it.runIf test of tests/live-work-items-guard.test.ts), 0 failed, 1072 tests. After this record was written: STATE validate --work-item WI-0209 exit 0, no findings (implementer-state-validate.txt); node ./bin/cli.js work-item validate --work-item WI-0209 --json exit 0, valid true, 0 findings, 0 pending references (implementer-validate.json); node ./bin/cli.js hook precommit testCase exit 0 with no findings (282 informational lines for markers whose line numbers moved, implementer-precommit.txt); work-item trace exit 0, 6 rows, 0 gaps, 0 unresolved references (implementer-trace.json). No marker was added: all four test cases are operational.'
+    limitations:
+    - 'The runs prove the margins under the overlap observed: two to four full-suite runs of this worktree at a time (the gate limit is 2), with the one-minute load average at 13 to 25 at the end of each run, far below the load average of about 106 of the request''s runs. At that load the request''s runs took 5025 to 6412 ms for these tests; the limits (120000 ms and 300000 ms) are 18x and 47x that, so the ten-times rule also holds against the failing durations, but this is arithmetic on the request''s figures, not a measurement.'
+    - Runs 2A and 2B overlapped each other for 0.4 s only, so they are recorded but not counted among the overlapped runs; the other ten runs overlapped another run for 15 s or more. Other agents' runs on the host may have overlapped some of the 12 as well; none was recorded or counted.
+    - WI-0106 has not landed. When it does, tests/cli.test.ts should merge without a conflict, because its hunks here are identical to WI-0106's; the dispatch file's per-test limit does not touch WI-0106's lines, but both items edit that file. If WI-0106 changes its CLI constant before it lands, the integrator resolves that hunk, and the rebase is re-reviewed as the process requires.
+    - The comment of tests/cli.test.ts names WI-0106 and its 12.6 s measurement, because it is WI-0106's text copied unchanged; it is only accurate once WI-0106 lands.
+    - vitest per-test durations include the hooks that run for the test, so they overstate the test body against its limit (the safe direction). The module afterEach hooks keep vitest's 10000 ms hookTimeout; no hook changes.
+    - No recorded duration of a listed test reached 5000 ms (slowest 4136 ms), so the 12 runs would also have passed without the change; the fail-without-change proof is the ten-times ratio, with each limit read from the test files (5000 ms default at the merge base), not a timed-out run. The describe-option form is the one WI-0104 already uses on master.
+    - tests/claude-entry-dispatch.test.ts uses a per-test limit although the implementation step names a describe-level constant; the criterion allows either, and the per-test form leaves the describe line and the constant block that WI-0106 changes untouched. Master has moved past the merge base 4e451e0e and changed tests/claude-entry-dispatch.test.ts (among other test files) since; the branch was not rebased, which is the integrator's job.

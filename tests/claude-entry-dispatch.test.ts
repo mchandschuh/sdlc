@@ -393,6 +393,10 @@ describe('sdlc-claude-entry scope requests', { timeout: DISPATCH_TEST_TIME_LIMIT
     ]);
   });
 
+  // WI-0209: time limit of this test, sized from its slowest duration in full-suite runs that other full-suite runs
+  // overlap (at least 10 times that duration), the approach WI-0104 and WI-0106 use. It runs the state script and the
+  // dispatcher in child processes against a fixture repository, and a shared CPU stretches that several times over.
+  const SCOPE_RESOLVE_TEST_TIME_LIMIT_MS = 120_000;
   it('returns an approved request to the implementer and sends a rejected one to the user', async () => {
     const root = await scopeFixture();
     expect((await state(root, [...REQUEST, '--path', 'tests/a.test.ts'])).status).toBe(0);
@@ -407,7 +411,7 @@ describe('sdlc-claude-entry scope requests', { timeout: DISPATCH_TEST_TIME_LIMIT
     const item = classifyRepository(root).items.find((entry) => entry.workItemId === 'WI-0009') as { stage: string; reason: string };
     expect(item.stage).toBe('needs-user');
     expect(item.reason).toContain('tests/b.test.ts rejected: not needed');
-  });
+  }, SCOPE_RESOLVE_TEST_TIME_LIMIT_MS);
 });
 
 describe('sdlc-claude-entry scope requests during rework', { timeout: DISPATCH_TEST_TIME_LIMIT_MS }, () => {

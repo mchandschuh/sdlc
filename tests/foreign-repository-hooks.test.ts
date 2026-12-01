@@ -12,6 +12,10 @@ import { ALL_GIT_HOOKS } from '../scripts/git_hooks.mjs';
 // repository's own .docs/work-items data is never read.
 
 const execFileAsync = promisify(execFile);
+// WI-0209: time limit of the WI-0053 hooks tests, sized from the slowest duration of its listed test in full-suite runs that other
+// full-suite runs overlap (at least 10 times that duration), the approach WI-0104 and WI-0106 use. The tests start many
+// git and node processes, and a shared CPU stretches them several times over their unloaded duration.
+const FOREIGN_HOOKS_TEST_TIME_LIMIT_MS = 120_000;
 const installerSource = join(process.cwd(), 'scripts/install.mjs');
 const dispatcherSource = join(process.cwd(), 'scripts/git_hooks.mjs');
 const START = '# >>> sdlc managed hook >>>';
@@ -162,7 +166,7 @@ async function stageWorkItem(layout: Layout, branch = 'main'): Promise<void> {
   await git(layout.consumer, ['add', '--', WORK_ITEM_PATH]);
 }
 
-describe('WI-0053 hooks installed into a foreign repository', () => {
+describe('WI-0053 hooks installed into a foreign repository', { timeout: FOREIGN_HOOKS_TEST_TIME_LIMIT_MS }, () => {
   // SDLC-TEST-CASE: WI-0053-10000000_TC-FOREIGN-WRAPPER-PATH
   it('WI-0053-10000000_TC-FOREIGN-WRAPPER-PATH references the dispatcher beside the running installer in every hook', async () => {
     const layout = await createLayout();
