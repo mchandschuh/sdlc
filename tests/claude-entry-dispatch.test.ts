@@ -3984,6 +3984,270 @@ describe('sdlc-claude-entry primary-branch gate result', () => {
   }, HOLD_TIMEOUT);
 });
 
+// WI-0144: `primary-gates-rerun` runs the gates again on an unchanged primary tip, and `primary-gates-admit`
+// lets one work item reach the integrator while the failing result recorded for the current tip holds the
+// others. Built on the WI-0097 gate fixture (FIX-GATES-REPOSITORY).
+
+/**
+ * A gate that counts its runs in $WI0144_GATE_EFFECTS/count, prints the number of this run, and exits with the
+ * status written in $WI0144_GATE_EFFECTS/status, so a test can make it pass or fail without a new commit. The
+ * directory comes from the environment, so the configured command is the same in every fixture.
+ */
+const WI0144_TOGGLE_SCRIPT = [
+  "import { appendFileSync, readFileSync } from 'node:fs';",
+  "import { join } from 'node:path';",
+  'const effects = process.env.WI0144_GATE_EFFECTS;',
+  "appendFileSync(join(effects, 'count'), 'run\\n');",
+  "const run = readFileSync(join(effects, 'count'), 'utf8').split('\\n').filter(Boolean).length;",
+  "const status = Number(readFileSync(join(effects, 'status'), 'utf8').trim());",
+  'console.log(`toggle gate run ${run} exits ${status}`);',
+  'process.exit(status);',
+  '',
+].join('\n');
+
+const WI0144_TOGGLE_GATE = 'node gates/toggle.mjs';
+
+interface WI0144Fixture {
+  readonly root: string;
+  readonly effects: string;
+  readonly config: Record<string, unknown>;
+}
+
+/** The gate fixture with the toggle gate committed on master, set to exit with `status`, after a passing gate. */
+async function wi0144Fixture(status: number): Promise<WI0144Fixture> {
+  const { root, effects } = await gatesFixture();
+  await commitOnMaster(root, 'gates/toggle.mjs', WI0144_TOGGLE_SCRIPT);
+  await wi0144SetToggle(effects, status);
+  const config = await setGates(root, [OK_GATE, WI0144_TOGGLE_GATE]);
+  return { root, effects, config };
+}
+
+async function wi0144SetToggle(effects: string, status: number): Promise<void> {
+  await writeFile(join(effects, 'status'), `${status}\n`);
+}
+
+/** The state script, as state() runs it, with the toggle gate's effects directory in its environment. */
+async function wi0144State(root: string, effects: string, args: readonly string[]): Promise<StateRun> {
+  const env = { ...gitEnvironment, WI0144_GATE_EFFECTS: effects };
+  try {
+    const { stdout } = await execFileAsync('node', [join(scripts, 'sdlc-orchestrator-state.mjs'), ...args, '--repository', root], { encoding: 'utf8', env });
+    return { status: 0, output: stdout.trim() ? JSON.parse(stdout) as Record<string, unknown> : {} };
+  } catch (error) {
+    const failed = error as { code?: number; stdout?: string };
+    return { status: failed.code ?? 1, output: failed.stdout?.trim() ? JSON.parse(failed.stdout) as Record<string, unknown> : {} };
+  }
+}
+
+const WI0144_RECORD = '.git/sdlc-orchestrator/primary-gates/master.json';
+
+async function wi0144Record(root: string): Promise<string> {
+  return readFile(join(root, WI0144_RECORD), 'utf8');
+}
+
+/** The last event of the fixture's event log. */
+async function wi0144LastEvent(root: string): Promise<Record<string, unknown>> {
+  const lines = (await readFile(join(root, '.git', 'sdlc-orchestrator', 'events.jsonl'), 'utf8')).split('\n').filter(Boolean);
+  return JSON.parse(lines.at(-1) ?? '{}') as Record<string, unknown>;
+}
+
+/** A record or event without the fields that differ between two runs on different commits at different times. */
+function wi0144Shape(value: Record<string, unknown>): Record<string, unknown> {
+  const { at: _at, commit: _commit, ...rest } = value;
+  return rest;
+}
+
+describe('sdlc-claude-entry primary-branch gate rerun and admission (WI-0144)', () => {
+  // SDLC-TEST-CASE: WI-0144-10000000_TC-RERUN-PASS
+  it('WI-0144-10000000_TC-RERUN-PASS a rerun on an unchanged tip replaces a failing result with a passing one, while plain primary-gates still reuses it', async () => {
+    const { root, effects, config } = await wi0144Fixture(1);
+    const counter = join(effects, 'count');
+    const tip = await git(root, ['rev-parse', 'master']);
+    const first = await wi0144State(root, effects, ['primary-gates']);
+    expect(first.status).toBe(3);
+    expect(await runs(counter)).toBe(1);
+
+    // The gate would pass now, but primary-gates reuses the failing result recorded for this tip.
+    await wi0144SetToggle(effects, 0);
+    const reused = await wi0144State(root, effects, ['primary-gates']);
+    expect(reused.status, 'reuse keeps the failing exit status').toBe(3);
+    expect(reused.output, 'the recorded result is printed').toEqual(first.output);
+    expect(await runs(counter), 'reuse runs no gate').toBe(1);
+
+    const rerun = await wi0144State(root, effects, ['primary-gates-rerun']);
+    expect(rerun.status).toBe(0);
+    expect(await runs(counter), 'the rerun ran the gate exactly once more').toBe(2);
+    const record = JSON.parse(await wi0144Record(root)) as Record<string, unknown> & GatesRecord;
+    expect(record, 'recorded as printed').toEqual(rerun.output);
+    expect(record).toMatchObject({ branch: 'master', commit: tip, passed: true });
+    expect(record.gates.map((gate) => gate.command), 'every configured gate in order').toEqual([OK_GATE, WI0144_TOGGLE_GATE]);
+    const event = await wi0144LastEvent(root);
+
+    const shown = await showGates(root);
+    expect(shown.show).toMatchObject({ branch: 'master', tip, current: true });
+    expect(shown.show.result).toEqual(record);
+    const classified = await classifyWith(root, config);
+    expect(classified.item(W)?.stage).toBe('integrate');
+    expect(classified.item(Z)?.stage).toBe('integrate');
+    expect(classified.failures).toEqual([]);
+
+    // A fresh primary-gates run in an identical fixture whose gate passes from the start.
+    const fresh = await wi0144Fixture(0);
+    const freshRun = await wi0144State(fresh.root, fresh.effects, ['primary-gates']);
+    expect(freshRun.status).toBe(0);
+    const freshRecord = JSON.parse(await wi0144Record(fresh.root)) as Record<string, unknown>;
+    const freshEvent = await wi0144LastEvent(fresh.root);
+    expect(Object.keys(record), 'the same keys in the same order').toEqual(Object.keys(freshRecord));
+    expect(wi0144Shape(record), 'the same record apart from at and commit').toEqual(wi0144Shape(freshRecord));
+    expect(Object.keys(event), 'the same event fields').toEqual(Object.keys(freshEvent));
+    expect(wi0144Shape(event), 'the same event apart from at and commit').toEqual(wi0144Shape(freshEvent));
+    expect(event).toMatchObject({ type: 'primary-gates', branch: 'master', commit: tip, passed: true, failing: [] });
+  }, HOLD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0144-10000000_TC-RERUN-STILL-FAILS
+  it('WI-0144-10000000_TC-RERUN-STILL-FAILS a rerun whose gate still fails replaces the record with the new failing result', async () => {
+    const { root, effects, config } = await wi0144Fixture(1);
+    const counter = join(effects, 'count');
+    const tip = await git(root, ['rev-parse', 'master']);
+    const first = await wi0144State(root, effects, ['primary-gates']);
+    expect(first.status).toBe(3);
+    expect((first.output as unknown as GatesRecord).gates[1].summary).toContain('toggle gate run 1 exits 1');
+
+    const rerun = await wi0144State(root, effects, ['primary-gates-rerun']);
+    expect(rerun.status).toBe(3);
+    expect(await runs(counter), 'the gates ran again').toBe(2);
+    const record = JSON.parse(await wi0144Record(root)) as GatesRecord;
+    expect(record, 'recorded as printed').toEqual(rerun.output);
+    expect(record).toMatchObject({ branch: 'master', commit: tip, passed: false });
+    expect(record.gates.map((gate) => gate.command)).toEqual([OK_GATE, WI0144_TOGGLE_GATE]);
+    expect(record.gates[1]).toMatchObject({ passed: false, exitCode: 1 });
+    expect(record.gates[1].summary, 'the second run').toContain('toggle gate run 2 exits 1');
+    expect(record.gates[1].summary, 'not the first run').not.toContain('toggle gate run 1');
+
+    const classified = await classifyWith(root, config);
+    expect(classified.failures, 'still reported once').toHaveLength(1);
+    expect(classified.failures[0]).toMatchObject({ branch: 'master', commit: tip, gates: [WI0144_TOGGLE_GATE] });
+    expect(classified.item(W)?.stage, 'still held').toBe('blocked');
+    expect(classified.item(Z)?.stage, 'still held').toBe('blocked');
+  }, HOLD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0144-10000000_TC-RERUN-CANNOT-RUN
+  it('WI-0144-10000000_TC-RERUN-CANNOT-RUN a rerun that cannot run the gates leaves the recorded result and the hold as they were', async () => {
+    const { root, effects, config } = await wi0144Fixture(1);
+    const counter = join(effects, 'count');
+    // The primary tip declares a dependency; its checkout borrows the main checkout's node_modules while that exists.
+    await commitOnMaster(root, 'package.json', `${JSON.stringify({ name: 'gates-fixture', private: true, dependencies: { 'left-pad': '1.0.0' } }, null, 2)}\n`);
+    const tip = await git(root, ['rev-parse', 'master']);
+    await mkdir(join(root, 'node_modules'));
+    expect((await wi0144State(root, effects, ['primary-gates'])).status).toBe(3);
+    expect(await runs(counter)).toBe(1);
+    // While the checkout can be prepared, the rerun runs the gates.
+    expect((await wi0144State(root, effects, ['primary-gates-rerun'])).status, 'the rerun runs while the checkout can be prepared').toBe(3);
+    expect(await runs(counter)).toBe(2);
+
+    await rm(join(root, 'node_modules'), { recursive: true });
+    const recordBefore = await wi0144Record(root);
+    const stateBefore = await stateSnapshot(root);
+    const worktreesBefore = await git(root, ['worktree', 'list', '--porcelain']);
+    const rerun = await wi0144State(root, effects, ['primary-gates-rerun']);
+    expect(rerun.status, 'the checkout cannot be prepared').toBe(1);
+    expect(await runs(counter), 'no gate ran').toBe(2);
+    expect(await wi0144Record(root), 'the record is byte for byte as before').toBe(recordBefore);
+    expect(await stateSnapshot(root), 'no state and no event written').toEqual(stateBefore);
+    expect(await git(root, ['worktree', 'list', '--porcelain']), 'the checkout was removed').toBe(worktreesBefore);
+
+    const classified = await classifyWith(root, config);
+    expect(classified.failures, 'the hold stays').toHaveLength(1);
+    expect(classified.failures[0]).toMatchObject({ branch: 'master', commit: tip });
+    expect(classified.item(W)?.stage).toBe('blocked');
+    expect(classified.item(Z)?.stage).toBe('blocked');
+  }, HOLD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0144-10000000_TC-ADMIT
+  it('WI-0144-10000000_TC-ADMIT an admitted work item reaches the ordinary integrator while the other held item stays blocked', async () => {
+    const { root, effects } = await gatesFixture();
+    const config = await setGates(root, [OK_GATE, FAIL_GATE]);
+    const unheld = await classifyWith(root, config);
+    expect(unheld.item(W)?.stage).toBe('integrate');
+    expect(unheld.item(Z)?.stage).toBe('integrate');
+    const ordinary = unheld.start.find((entry) => entry.workItemId === W);
+    expect(ordinary, 'W starts when no result is recorded').toBeDefined();
+
+    expect((await wi0144State(root, effects, ['primary-gates'])).status).toBe(3);
+    const tip = await git(root, ['rev-parse', 'master']);
+    const admitted = await wi0144State(root, effects, ['primary-gates-admit', '--work-item', W]);
+    expect(admitted.status).toBe(0);
+    expect(admitted.output).toMatchObject({ workItemId: W, branch: 'master', commit: tip });
+
+    const result = await classifyWith(root, config);
+    expect(result.item(W)?.stage, 'the admitted item integrates').toBe('integrate');
+    expect(result.start.find((entry) => entry.workItemId === W), 'the same start entry as without a result').toEqual(ordinary);
+    expect(result.counts.integrate).toBe(1);
+    const held = result.item(Z);
+    expect(held?.stage, 'the other item is held').toBe('blocked');
+    expect(held?.reason).toContain(tip);
+    expect(held?.reason).toContain(FAIL_GATE);
+    expect(result.start.find((entry) => entry.workItemId === Z)).toBeUndefined();
+    expect(result.failures, 'reported once').toHaveLength(1);
+    expect(result.failures[0]).toMatchObject({ stage: 'needs-user', branch: 'master', commit: tip, gates: [FAIL_GATE] });
+  }, HOLD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0144-10000000_TC-ADMIT-LAPSES
+  it('WI-0144-10000000_TC-ADMIT-LAPSES an admission no longer applies once the primary tip moves to another failing commit', async () => {
+    const { root, effects } = await gatesFixture();
+    const config = await setGates(root, [FAIL_GATE]);
+    expect((await wi0144State(root, effects, ['primary-gates'])).status).toBe(3);
+    expect((await wi0144State(root, effects, ['primary-gates-admit', '--work-item', W])).status).toBe(0);
+    expect((await classifyWith(root, config)).item(W)?.stage, 'admitted for the first tip').toBe('integrate');
+
+    const tip = await commitOnMaster(root, 'notes.txt', 'a new primary commit\n');
+    expect((await wi0144State(root, effects, ['primary-gates'])).status).toBe(3);
+    const result = await classifyWith(root, config);
+    const held = result.item(W);
+    expect(held?.stage, 'held again').toBe('blocked');
+    expect(held?.reason, 'names the new tip').toContain(tip);
+    expect(result.start.find((entry) => entry.workItemId === W)).toBeUndefined();
+    expect(result.failures).toHaveLength(1);
+    expect(result.failures[0]).toMatchObject({ commit: tip });
+  }, HOLD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0144-10000000_TC-ADMIT-REFUSED
+  it('WI-0144-10000000_TC-ADMIT-REFUSED refuses an admission and writes nothing without a failing result for the current tip, and an admission changes nothing for an item that is not integrate-ready', async () => {
+    const { root, effects } = await gatesFixture();
+    await setGates(root, [OK_GATE]);
+    const admit = async (id: string): Promise<StateRun> => wi0144State(root, effects, ['primary-gates-admit', '--work-item', id]);
+
+    const empty = await stateSnapshot(root);
+    expect((await admit(W)).status, 'no result recorded').toBe(1);
+    expect(await stateSnapshot(root), 'nothing written without a result').toEqual(empty);
+
+    expect((await wi0144State(root, effects, ['primary-gates'])).status).toBe(0);
+    const passing = await stateSnapshot(root);
+    expect((await admit(W)).status, 'a passing result').toBe(1);
+    expect(await stateSnapshot(root), 'nothing written with a passing result').toEqual(passing);
+
+    const config = await setGates(root, [FAIL_GATE]);
+    const tip = await commitOnMaster(root, 'notes.txt', 'a failing primary commit\n');
+    expect((await wi0144State(root, effects, ['primary-gates'])).status).toBe(3);
+    const review = 'WI-0005';
+    const without = (await classifyWith(root, config)).item(review);
+    expect(without?.stage).toBe('review');
+
+    const admitted = await admit(review);
+    expect(admitted.status, 'the admission is recorded').toBe(0);
+    const { readItemState } = await orchestratorLib();
+    expect(readItemState(root, review)).toMatchObject({ primaryGatesAdmission: { branch: 'master', commit: tip } });
+    const withAdmission = (await classifyWith(root, config)).item(review);
+    expect(withAdmission?.stage, 'stage unchanged').toBe(without?.stage);
+    expect(withAdmission?.reason, 'reason unchanged').toBe(without?.reason);
+
+    // A failing result for an earlier commit is not one for the current tip.
+    await commitOnMaster(root, 'notes.txt', 'another primary commit\n');
+    const stale = await stateSnapshot(root);
+    expect((await admit(W)).status, 'a failing result for an earlier commit').toBe(1);
+    expect(await stateSnapshot(root), 'nothing written for an earlier commit').toEqual(stale);
+  }, HOLD_TIMEOUT);
+});
+
 // WI-0152: the interim classifier blocks on dependencies on other repositories' work items as `work-item dispatch`
 // does. Repository B is a second temporary repository (FIX-FOREIGN-REPO); HOME names, for one classification, a
 // temporary directory whose .sdlc/config.json holds the registry (FIX-REGISTRY-HOME), and SDLC_CONFIG is unset.

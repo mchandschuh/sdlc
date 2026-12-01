@@ -101,10 +101,23 @@
 //            the gates cannot be run (no such branch, or the checkout cannot be created or prepared), in which
 //            case nothing is recorded. It never changes a ref, the main checkout, or a work item, and never
 //            fixes, reverts or skips anything.
+//   primary-gates-rerun [--primary <branch>]
+//            Run the gates as primary-gates does when no result is recorded for the tip, even when the
+//            recorded result names the current tip, and replace that result: the same checkout, record, event,
+//            output and exit status (0, 3, or 1 with the recorded result left as it was). primary-gates itself
+//            keeps reusing a result recorded for the current tip.
 //   primary-gates-show [--primary <branch>]
 //            Read-only: print { branch, tip, current, result }: the current tip of the primary branch, the
 //            recorded result for that branch (null when none), and whether it is for that tip. Runs no gate
 //            and writes nothing, not even an event.
+//   primary-gates-admit --work-item <ID> [--primary <branch>]
+//            Record the user's decision that this work item, which fixes the failing gate, may be integrated
+//            while the failing result recorded for the current tip of the branch holds every other
+//            integration: { branch, commit, at } as primaryGatesAdmission in the item's state. The
+//            classification then lists the item `integrate` with its ordinary integrator start entry if it
+//            would be `integrate`, and only while that commit is the branch's tip and its result failed; the
+//            integrator still runs every gate on the rebased branch and merges only when they pass. Exit 1,
+//            writing nothing, when no failing result is recorded for the current tip.
 //
 //   validate --work-item <ID>
 //            Run `<sdlc>/bin/cli.js work-item validate --work-item <ID> --json`, with <sdlc> the checkout these
@@ -487,6 +500,48 @@ function withoutConfig(claim) {
   return rest;
 }
 
+/**
+ * primary-gates and primary-gates-rerun: run every configured gate on the tip of the primary branch in a
+ * temporary detached checkout, record the result for that branch, log it and print it. With `reuse`, a
+ * result already recorded for the current tip is printed instead and no gate runs. The record is written only
+ * after every gate has run, so a run that cannot create or prepare the checkout leaves it as it was.
+ */
+function runPrimaryGates(root, options, reuse) {
+  const branch = primaryBranch(root, options);
+  const commit = primaryTip(root, branch);
+  if (!commit) throw new Error(`the primary branch ${branch} does not exist; no gate was run and nothing was recorded`);
+  const recorded = readPrimaryGates(root, branch);
+  if (reuse && recorded?.commit === commit) {
+    print(recorded);
+    return recorded.passed ? 0 : 3;
+  }
+  const gates = loadConfig(root).gates;
+  const temporary = mkdtempSync(join(tmpdir(), 'sdlc-primary-gates-'));
+  const checkout = join(temporary, 'checkout');
+  let added = false;
+  let created = [];
+  let results;
+  try {
+    try {
+      execFileSync('git', ['-C', root, 'worktree', 'add', '--detach', '--quiet', checkout, commit], {
+        encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: gateEnvironment(),
+      });
+      added = true;
+    } catch (error) {
+      throw new Error(`cannot create a checkout of ${branch} at ${commit}: ${String(error?.stderr ?? error?.message ?? error).trim()}`);
+    }
+    created = prepareCheckout(root, checkout);
+    results = runGates(gates, checkout, temporary);
+  } finally {
+    removeCheckout(root, temporary, checkout, added, created);
+  }
+  const result = { branch, commit, passed: results.every((gate) => gate.passed), gates: results, at: new Date().toISOString() };
+  writeJsonFile(primaryGatesPath(root, branch), result);
+  logEvent(root, { type: 'primary-gates', branch, commit, passed: result.passed, failing: results.filter((gate) => !gate.passed).map((gate) => gate.command) });
+  print(result);
+  return result.passed ? 0 : 3;
+}
+
 const commands = {
   config(root, options) {
     const config = loadConfig(root, options['work-item'] === undefined ? undefined : workItem(options, true));
@@ -819,39 +874,27 @@ const commands = {
   },
 
   'primary-gates'(root, options) {
+    return runPrimaryGates(root, options, true);
+  },
+
+  'primary-gates-rerun'(root, options) {
+    return runPrimaryGates(root, options, false);
+  },
+
+  'primary-gates-admit'(root, options) {
+    const id = workItem(options);
     const branch = primaryBranch(root, options);
-    const commit = primaryTip(root, branch);
-    if (!commit) throw new Error(`the primary branch ${branch} does not exist; no gate was run and nothing was recorded`);
+    const tip = primaryTip(root, branch);
+    if (!tip) throw new Error(`the primary branch ${branch} does not exist; nothing was recorded`);
     const recorded = readPrimaryGates(root, branch);
-    if (recorded?.commit === commit) {
-      print(recorded);
-      return recorded.passed ? 0 : 3;
+    if (recorded?.commit !== tip || recorded.passed !== false) {
+      const found = recorded === undefined ? 'no result is recorded' : recorded.commit !== tip ? `the recorded result is for ${recorded.commit}` : 'the recorded result passed';
+      throw new Error(`no failing gate result is recorded for the tip ${tip} of ${branch} (${found}); nothing holds the integration, so nothing was recorded`);
     }
-    const gates = loadConfig(root).gates;
-    const temporary = mkdtempSync(join(tmpdir(), 'sdlc-primary-gates-'));
-    const checkout = join(temporary, 'checkout');
-    let added = false;
-    let created = [];
-    let results;
-    try {
-      try {
-        execFileSync('git', ['-C', root, 'worktree', 'add', '--detach', '--quiet', checkout, commit], {
-          encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: gateEnvironment(),
-        });
-        added = true;
-      } catch (error) {
-        throw new Error(`cannot create a checkout of ${branch} at ${commit}: ${String(error?.stderr ?? error?.message ?? error).trim()}`);
-      }
-      created = prepareCheckout(root, checkout);
-      results = runGates(gates, checkout, temporary);
-    } finally {
-      removeCheckout(root, temporary, checkout, added, created);
-    }
-    const result = { branch, commit, passed: results.every((gate) => gate.passed), gates: results, at: new Date().toISOString() };
-    writeJsonFile(primaryGatesPath(root, branch), result);
-    logEvent(root, { type: 'primary-gates', branch, commit, passed: result.passed, failing: results.filter((gate) => !gate.passed).map((gate) => gate.command) });
-    print(result);
-    return result.passed ? 0 : 3;
+    const primaryGatesAdmission = { branch, commit: tip, at: new Date().toISOString() };
+    updateItemState(root, id, (current) => ({ ...current, primaryGatesAdmission }));
+    logEvent(root, { type: 'primary-gates-admit', workItemId: id, ...primaryGatesAdmission });
+    print({ workItemId: id, ...primaryGatesAdmission });
   },
 
   'primary-gates-show'(root, options) {
