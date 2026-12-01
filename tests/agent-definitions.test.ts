@@ -372,7 +372,7 @@ describe('sdlc agent definitions', () => {
     expect(body).not.toContain('git branch -D');
     expect(body).not.toContain('git worktree remove --force');
     expect(body).toContain('`git merge --no-ff <branch>`');
-    expect(body).toContain('Release it with `STATE unlock --name integrator` on every path out of this definition');
+    expect(body).toContain('Release it with `STATE unlock --name integrator --target <primary branch>` on every path out of this definition');
   });
 
   // SDLC-TEST-CASE: WI-0128-10000000_TC-LANDED-RECORDS-MERGED
@@ -771,7 +771,7 @@ describe('sdlc agent definitions', () => {
     ));
     const lock = bullets.find((bullet) => bullet.startsWith('The main-checkout lock is free')) ?? '';
     expect(lock, 'waits as before').toContain('wait 20 seconds and look again, up to 10 times.');
-    expect(lock, 'a lock still held is not a failed precondition').toContain('A main-checkout lock still held after these waits is not a failed precondition: release the integrator lock (`STATE unlock --name integrator`), report that you are waiting for the main-checkout lock, and flag nothing.');
+    expect(lock, 'a lock still held is not a failed precondition').toContain('A main-checkout lock still held after these waits is not a failed precondition: release the integrator lock (`STATE unlock --name integrator --target <primary branch>`), report that you are waiting for the main-checkout lock, and flag nothing.');
   });
 
   // SDLC-TEST-CASE: WI-0170-10000000_TC-STEWARD-HOME-DEFINITION
@@ -2668,5 +2668,55 @@ describe('requirement amendments in the definitions and SKILL.md (WI-0259)', () 
     expect(skill, 'no removal of task records or marked tests').toMatch(/\bAn amendment never removes another work item's task records or marked tests\b/u);
     const table = (await readFile(join(repositoryRoot, 'SKILL.md'), 'utf8')).split('\n').find((line) => line.startsWith('| `work-item amendments` |')) ?? '';
     expect(table, 'the section 2 command table lists work-item amendments').toMatch(/^\| `work-item amendments` \| .*amendment/u);
+  });
+});
+
+describe('one integrator per merge target (WI-0262)', () => {
+  const stateScript = join(repositoryRoot, '.claude', 'scripts', 'sdlc-orchestrator-state.mjs');
+
+  async function integratorLock(command: 'lock' | 'unlock', repository: string, target: string): Promise<void> {
+    await execFileAsync('node', [stateScript, command, '--name', 'integrator', '--target', target, ...(command === 'lock' ? ['--owner', 'sdlc-integrator'] : []), '--repository', repository], { encoding: 'utf8' });
+  }
+
+  // SDLC-TEST-CASE: WI-0262-10000000_TC-GUARD-TARGET-LOCK
+  it('WI-0262-10000000_TC-GUARD-TARGET-LOCK lets the integrator merge into master or main only while the integrator lock of that branch is held', async () => {
+    const { main } = await fixtureRepository();
+    const onMain = join(main, '..', 'on-main');
+    await git(main, ['worktree', 'add', '--quiet', '-b', 'main', onMain]);
+    const merge = (cwd: string) => runGuard('integrator', { tool_name: 'Bash', tool_input: { command: 'git merge --no-ff WI-0001-feature' }, cwd });
+
+    await integratorLock('lock', main, 'main');
+    const mainOnly = { master: await merge(main), main: await merge(onMain) };
+    expect(mainOnly.master.status, 'merge on master with only the lock of main').toBe(2);
+    expect(mainOnly.master.stderr).toContain('take the integrator lock before changing master');
+    expect(mainOnly.main.status, 'merge on main with the lock of main').toBe(0);
+    await integratorLock('unlock', main, 'main');
+
+    await integratorLock('lock', main, 'master');
+    const masterOnly = { master: await merge(main), main: await merge(onMain) };
+    expect(masterOnly.master.status, 'merge on master with the lock of master').toBe(0);
+    expect(masterOnly.main.status, 'merge on main with only the lock of master').toBe(2);
+    expect(masterOnly.main.stderr).toContain('take the integrator lock before changing main');
+  });
+
+  // SDLC-TEST-CASE: WI-0262-10000000_TC-DEFINITIONS
+  it('WI-0262-10000000_TC-DEFINITIONS has the integrator and dispatcher definitions take, release and describe the integrator lock per merge target', async () => {
+    const integrator = (await loadAgents()).find((agent) => agent.file === 'sdlc-integrator.md');
+    const commands = [...flat(integrator?.body ?? '').matchAll(/`(STATE (?:un)?lock --name integrator[^`]*)`/gu)].map((match) => match[1]);
+    expect(commands.filter((command) => command.startsWith('STATE lock')).length, 'the definition takes the lock').toBeGreaterThanOrEqual(1);
+    expect(commands.filter((command) => command.startsWith('STATE unlock')).length, 'the definition releases the lock').toBeGreaterThanOrEqual(1);
+    for (const command of commands) expect(command, 'every integrator lock command names the merge target').toContain('--target <primary branch>');
+    const description = flat(String(integrator?.frontmatter.description ?? ''));
+    expect(description, 'one instance per merge target').toContain('One instance per merge target at a time');
+    expect(description, 'no longer per repository').not.toContain('per repository');
+
+    const dispatcher = await agentBody('sdlc-claude-entry.md');
+    expect(flat(dispatcher), 'the stale-lock remedy names the target').toMatch(/stale lock: [^;]*`unlock --name integrator --target <target>`[^;]*`target` of its attention entry;/u);
+    const start = sectionBullets(definitionSection(dispatcher, 'The classification (your only source of truth)')).map(flat).find((bullet) => bullet.startsWith('`start`:')) ?? '';
+    expect(start, 'the rule of WI-0251 is kept').toMatch(/\bgives the integrator slot to an `integrate` entry before any `plan-integrate` entry\b/u);
+    expect(start, 'the rule of WI-0251 is kept').toMatch(/\blists a `plan-integrate` entry only when no integration can start\b/u);
+    expect(start, 'at most one integrator per merge target').toMatch(/\bstarts at most one integrator per merge target\b/u);
+    expect(start, 'the rule applies within each merge target').toMatch(/\bapplies that rule within each merge target\b/u);
+    expect(flat(dispatcher), 'the dispatcher stays on the script').not.toContain('sdlc work-item dispatch');
   });
 });

@@ -30,8 +30,13 @@
 //                                         running. Logs one release-ended event per claim (work item, stage,
 //                                         agent, ended session) and prints { released: [claims] }. Claims of
 //                                         the running session, locks and item state are left as they are.
-//   lock    --name <integrator|main-checkout|steward> --owner <agent> [--work-item <ID>]
-//   unlock  --name <integrator|main-checkout|steward>
+//   lock    --name <integrator|main-checkout|steward> --owner <agent> [--work-item <ID>] [--target <branch>]
+//   unlock  --name <integrator|main-checkout|steward> [--target <branch>]
+//           The integrator lock is one lock per merge target: --target <branch> (integrator only) names the merge
+//           target, and without it the lock is the primary branch's (master when it exists, otherwise main), the
+//           `sdlc-integrator.lock` directory of the Git common directory. lock exits 2 with acquired: false and
+//           the holder's owner record when that target's lock is held; unlock frees that target's lock only.
+//           `status` reports locks.integrator as an object from each merge target whose lock is held to its owner.
 //
 //   planning --work-item <ID> --status <drafting|upgrade-requested|revise-requested|findings-declined>
 //            [--tier <routine|moderate|high>] [--reason <text>] [--round <n>]
@@ -218,7 +223,7 @@ import { amendmentRequestCheck, classifyRepository, fallbackPrimaryBranch, plann
 import { defaultTranscriptsDirectory, isDirectory, mainWorkingTree, planningTiers, runRecords, usageReport } from './sdlc-run-usage.mjs';
 import {
   acquireLock, claimPath, COMMITTED_STEWARD_STATE_PATH, entryOwner, git, isAlive, isStale, itemStatePath, listClaims, loadConfig, LOCK_NAMES,
-  lockOwner, logEvent, isSdlcRepository, mainCheckout, primaryGatesPath, readItemState, readJsonFile, readPrimaryGates, readStabilityCoverage, releaseLock,
+  lockOwner, logEvent, integratorLocks, isSdlcRepository, mainCheckout, primaryGatesPath, readItemState, readJsonFile, readPrimaryGates, readStabilityCoverage, releaseLock,
   repositoryRoot, REQUEST_DRAFT_KEY, requestDraftDirectory, SDLC_ROOT, sdlcStewardStateFile, stabilityCoveragePath, stateDirectory, stewardStateFile,
   updateItemState, withCommonDirectoryMemo, writeJsonFile, writeStabilityCoverage,
 } from './sdlc-orchestrator-lib.mjs';
@@ -317,6 +322,14 @@ function primaryBranch(root, options) {
   if (options.primary !== undefined) return options.primary;
   loadConfig(root);
   return fallbackPrimaryBranch(root);
+}
+
+/** The merge target `--target` names for the integrator lock; undefined without it, which means the primary branch's lock. */
+function lockTarget(options, name) {
+  if (options.target === undefined) return undefined;
+  if (name !== 'integrator') throw new UsageError(`--target applies only to --name integrator, not to ${name}`);
+  if (typeof options.target !== 'string' || options.target.length === 0) throw new UsageError('--target needs a branch name');
+  return options.target;
 }
 
 // The summary of a failing gate: the end of its output, where test runners and compilers report failures.
@@ -650,7 +663,7 @@ const commands = {
       repository: root,
       entry: entryOwner(root),
       claims: listClaims(root),
-      locks: Object.fromEntries(LOCK_NAMES.map((name) => [name, lockOwner(root, name)])),
+      locks: Object.fromEntries(LOCK_NAMES.map((name) => [name, name === 'integrator' ? integratorLocks(root) : lockOwner(root, name)])),
       items,
     });
   },
@@ -706,16 +719,18 @@ const commands = {
 
   lock(root, options) {
     const name = required(options, 'name');
-    const result = acquireLock(root, name, { owner: required(options, 'owner'), ...(options['work-item'] ? { workItemId: options['work-item'] } : {}) });
-    logEvent(root, { type: result.acquired ? 'lock' : 'lock-refused', lock: name, owner: options.owner, heldBy: result.acquired ? undefined : result.owner });
+    const target = lockTarget(options, name);
+    const result = acquireLock(root, name, { owner: required(options, 'owner'), ...(options['work-item'] ? { workItemId: options['work-item'] } : {}) }, target);
+    logEvent(root, { type: result.acquired ? 'lock' : 'lock-refused', lock: name, ...(target !== undefined ? { target } : {}), owner: options.owner, heldBy: result.acquired ? undefined : result.owner });
     print(result);
     return result.acquired ? 0 : 2;
   },
 
   unlock(root, options) {
     const name = required(options, 'name');
-    const released = releaseLock(root, name);
-    logEvent(root, { type: 'unlock', lock: name });
+    const target = lockTarget(options, name);
+    const released = releaseLock(root, name, target);
+    logEvent(root, { type: 'unlock', lock: name, ...(target !== undefined ? { target } : {}) });
     print({ released });
   },
 

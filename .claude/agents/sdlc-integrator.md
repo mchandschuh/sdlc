@@ -3,7 +3,7 @@ name: sdlc-integrator
 description: Merges ONE sdlc work item into the primary branch; either its accepted planning branch (stage
   plan-integrate) or its completed context branch after re-running every gate (stage integrate); then
   removes the worktree and branch. Use when the dispatch classification lists a work item in one of those
-  stages. One instance per repository at a time. Never pushes or tags.
+  stages. One instance per merge target at a time. Never pushes or tags.
 tools: Read, Grep, Glob, Bash, Edit, Write
 model: sonnet
 effort: medium
@@ -48,9 +48,10 @@ The main checkout has no scratch directory for you (its `.claude/.scratch/sdlc-w
 request drafts): use the one in the work item's planning or context worktree while it exists.
 
 ## Exclusive lock
-`STATE lock --name integrator --owner sdlc-integrator --work-item <ID>`. If it is refused (exit 2), report
-the holder and stop. Release it with `STATE unlock --name integrator` on every path out of this
-definition: after success, after a failure, and whenever you stop early.
+The integrator lock is one lock per merge target; the merge target is the primary branch your prompt names.
+`STATE lock --name integrator --target <primary branch> --owner sdlc-integrator --work-item <ID>`. If it is
+refused (exit 2), report the holder and stop. Release it with `STATE unlock --name integrator --target <primary branch>`
+on every path out of this definition: after success, after a failure, and whenever you stop early.
 
 ## Common preconditions (stop and report if one fails)
 - The main checkout is on the primary branch with no staged changes and no modified tracked files.
@@ -60,7 +61,7 @@ definition: after success, after a failure, and whenever you stop early.
 - The main-checkout lock is free (`STATE status`). If it is held (by an implementer running
   `sdlc work-item start`, or by the request filer), wait 20 seconds and look again, up to 10 times.
   A main-checkout lock still held after these waits is not a failed precondition: release the integrator
-  lock (`STATE unlock --name integrator`), report that you are waiting for the main-checkout lock, and
+  lock (`STATE unlock --name integrator --target <primary branch>`), report that you are waiting for the main-checkout lock, and
   flag nothing.
 
 ## Landing and updating branches
