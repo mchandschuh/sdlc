@@ -111,7 +111,7 @@ task:
   result:
     status: complete
     decision: changes_requested
-    summary: "Round 1 review of branch tip fed480c2 (WI-0198-guard-parameter-expansion, one implementation commit on master 3971df4e; not a re-review). The decision is changes_requested because of one high finding, WI-0198-30000000_FIND-001: keeping an unquoted `${...}` in one word hides a command substitution inside it from the guard rules that read only simpleCommands. Reproduced against master's guard in a scratch copy: `echo ${x:-$(node /a/sdlc-orchestrator-state.mjs merge-as-is --work-item WI-1)}` and the same with backquotes are blocked on master by the merge-as-is rule for the reviewer, planner and implementer roles (exit 2) and allowed on the branch (exit 0), because runsMergeAsIs sees only simpleCommands words and the whole expansion is now one word; `echo ${x:-$(git push origin master $(date))}` is blocked on master and allowed on the branch, because the substitution regex of toolCalls does not match a substitution that holds a nested substitution and the split no longer exposes it. That violates the work item's objective, its non-goal excluded-by-the-request (no rule may decide differently for a call it already sees) and REQ_003. The requested behavior itself is met: simpleCommands returns the exact arrays of AC_001, the guard blocks `git -C ${HOME}/x push origin master` for every role with the reason of the quoted forms and allows the status call (AC_002), command-group braces still separate (REQ_002). Gates through STATE gate-run: yarn typecheck, yarn build and yarn test exit 0 (45 files, 1032 tests: 1031 passed, 1 skipped, 0 failed), STATE validate exit 0. work-item trace shows 8 rows, 0 gaps, 0 unresolved references. Changed paths are only .claude/hooks/sdlc-agent-guard.mjs, tests/agent-definitions.test.ts and WI-0198 task records. The implementer's differential probe of 810 decisions did not include these two forms (a merge-as-is call in an expansion, and a substitution with a nested substitution), so its no-difference claim does not hold."
+    summary: "Round 2 review of branch tip 907936bb (WI-0198-guard-parameter-expansion; not a re-review). The decision is changes_requested because of one high finding, WI-0198-30000000_FIND-003: the change keeps the text after the closing `}` of an unquoted `${...}` in the same simple command, so a command that follows a leading `${...}` word (or one that follows a wrapper such as env, sudo, time or nohup) no longer heads its own simple command, and an expansion whose default word holds whitespace and a command is now one opaque word. The guard decides differently for calls the merge-base guard blocked: `${x} sh -c \"git push origin master\"`, `${x} sdlc work-item new --title t`, `${x} bash -c \"node <state script> merge-as-is ...\"`, `env ${x} sh -c ...`, `sudo ${x} sdlc ...`, `${x:- git push origin master}`, `eval ${x:- git push origin master}` and `${x:-node <state script> merge-as-is ...}` exit 2 on the merge-base guard and 0 on the branch for the reviewer, planner and implementer (27 differing hook decisions, .claude/.scratch/WI-0198/reviewer-r2-hook-probe-out.txt). A real bash runs each hidden call with x unset (checked). That violates the work item's objective, its non-goal excluded-by-the-request and WI-0198_REQ_003, which round 1 enforced for FIND-001; the implementer's recorded 3420-decision differential did not contain these forms. Round 1 FIND-001 is fixed: every form it named, and the variants the implementer added, now decide as on the merge-base (reviewer-probe2.mjs against the merge-base guard prints no DIFF; the extended TC-SUBSTITUTION-IN-EXPANSION-SPLITS passes). The requested behavior is met: simpleCommands returns the exact arrays of AC_001, the guard blocks `git -C ${HOME}/x push origin master` for every role with the reason of the quoted forms and allows the status call (AC_002), and command-group braces still separate (REQ_002). Gates through STATE gate-run at 907936bb: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (1033 tests: 1032 passed, 1 skipped, 0 failed; the five WI-0198 tests passed), work-item validate exit 0, STATE validate exit 0; work-item trace 9 rows, 0 gaps, 0 unresolved references. Changed paths are only .claude/hooks/sdlc-agent-guard.mjs, tests/agent-definitions.test.ts and WI-0198 records."
     actor:
       id: sdlc-reviewer
       role: code-reviewer
@@ -119,40 +119,63 @@ task:
     criteriaEvaluations:
       - criterionRef: "#criterion/CRIT-001"
         status: satisfied
-        summary: "simpleCommands keeps `${HOME}/x` and `/a/${NAME}/b` in their words and the simple command continues; for every role in ROLES the push is blocked with the same stderr as the quoted and plain forms, and `git -C ${HOME}/x status --short` is allowed (TC-PUSH-THROUGH-EXPANSION-BLOCKED passes)."
+        summary: "simpleCommands keeps `${HOME}/x` and `/a/${NAME}/b` in their words and the simple command continues; for every role in ROLES the push is blocked with the same stderr as the quoted and plain forms, and `git -C ${HOME}/x status --short` is allowed (TC-PUSH-THROUGH-EXPANSION-BLOCKED passes; the hook probe shows the push exit 0 on the merge-base guard and 2 on the branch)."
         evidenceRefs:
           - EVID-001
           - EVID-002
+          - EVID-003
         findingRefs: []
       - criterionRef: "#criterion/CRIT-002"
         status: satisfied
-        summary: "The new branch fires only for an unquoted `$` followed by `{` whose closing `}` exists; the group forms `{ git push; }` and `{ git status; git push origin master; }` split as before, a `${` without a closing brace splits as before, and the planner's grouped commit is blocked with the plain form's reason. How much the expansion branch swallows is the cause of FIND-001."
+        summary: "The expansion branch fires only for an unquoted `$` followed by `{` whose closing `}` exists and whose text holds no command boundary; the group forms `{ git push; }` and `{ git status; git push origin master; }` split as before, a `${` without a closing brace splits as before, and the planner's grouped commit is blocked with the plain form's reason."
         evidenceRefs:
           - EVID-001
           - EVID-002
         findingRefs: []
       - criterionRef: "#criterion/CRIT-003"
         status: unsatisfied
-        summary: "The diff touches only simpleCommands, its new helper expansionEnd, the tests and the WI-0198 records, and no existing assertion changed. But guard rules decide differently for calls they already saw: merge-as-is and push calls inside a `${...}` expansion that holds a command substitution are blocked on master and allowed on the branch (FIND-001). The non-goal that no rule decide differently for a call it already sees is not met."
+        summary: "The diff touches only simpleCommands, the two new helpers expansionEnd and keptExpansionEnd, the tests and the WI-0198 records, and no existing assertion changed. The round 1 forms are fixed, but guard rules still decide differently for calls they already saw: a call after a leading `${...}` word or a wrapper, and a command in an expansion's default word that starts with whitespace, are blocked on the merge-base guard and allowed on the branch (FIND-003). The non-goal that no rule decide differently for a call it already sees is not met."
         evidenceRefs:
           - EVID-003
           - EVID-004
         findingRefs:
-          - "#finding/WI-0198-30000000_FIND-001"
+          - "#finding/WI-0198-30000000_FIND-003"
       - criterionRef: "#criterion/CRIT-004"
         status: unsatisfied
-        summary: "Four executable cases, each with one testImplementations entry and one marker directly above a test whose title holds the id, at tests/agent-definitions.test.ts; trace shows 8 rows, 0 gaps. Tests use fixtureRepository temporary repositories and a planning worktree beside them, not live .docs data or HOME. The added case TC-NESTED-EXPANSION-MATCHED is justified, in scope (AC_001) and covered (COV-001). typecheck, build and the full suite pass. The tests do not cover a command substitution inside an expansion, so they cannot see FIND-001 (a missing case for the non-goal that no decision changes)."
+        summary: "Five executable cases, each with one testImplementations entry and one marker directly above a test whose title holds the id, at tests/agent-definitions.test.ts; trace shows 9 rows, 0 gaps. Tests use fixtureRepository temporary repositories and a planning worktree beside them, not live .docs data or HOME. TC-NESTED-EXPANSION-MATCHED and TC-SUBSTITUTION-IN-EXPANSION-SPLITS are justified, in scope (AC_001, REQ_003) and covered (COV-001, COV-004). typecheck, build and the full suite pass. No test covers a command that follows a leading expansion word or a command in an expansion's default word, so the tests cannot see FIND-003."
         evidenceRefs:
           - EVID-002
           - EVID-005
         findingRefs:
-          - "#finding/WI-0198-30000000_FIND-001"
+          - "#finding/WI-0198-30000000_FIND-003"
     findings:
       - id: WI-0198-30000000_FIND-001
         severity: required
+        status: resolved
+        message: "Round 1 finding (a command substitution inside an unquoted `${...}` was hidden from the rules). Resolved on 907936bb: keptExpansionEnd returns -1 for an expansion whose text holds `;`, `|`, `&`, a parenthesis, a backquote or a newline, so every form named in the finding splits as on the merge-base. The reviewer's reviewer-probe2.mjs (base guard against the branch guard, reviewer, planner and implementer) prints no DIFF (.claude/.scratch/WI-0198/reviewer-r2-probe2-out.txt)."
+        requestedChange: "None."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - .claude/hooks/sdlc-agent-guard.mjs
+        evidenceRefs:
+          - EVID-004
+      - id: WI-0198-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Round 1, unchanged. Priority lesser; not pursued. A `}` inside a command substitution that sits inside an expansion is matched by expansionEnd as closing the expansion; a shell parses these in ways a splitter cannot follow, the guard is a best-effort backstop, and the substitution forms are split as before by keptExpansionEnd anyway."
+        requestedChange: "None in this work item."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - .claude/hooks/sdlc-agent-guard.mjs
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0198-30000000_FIND-003
+        severity: required
         status: open
-        message: "Priority high (guard rules decide differently for calls they already saw; the work item's objective, the non-goal excluded-by-the-request and WI-0198_REQ_003 forbid it). The expansion branch of simpleCommands swallows everything up to the closing `}`, including a command substitution (`$(...)` or backquotes) that was split at its `(` or backquote on master and so analysed. runsMergeAsIs reads only simpleCommands, so `echo ${x:-$(node /a/sdlc-orchestrator-state.mjs merge-as-is --work-item WI-1)}` and the backquote form are no longer recognised: the guard blocked them on master for every non-dispatcher role and allows them on the branch (reviewer, planner and implementer exit 2 on master, 0 on the branch; .claude/.scratch/WI-0198/reviewer-probe.mjs and reviewer-probe2.mjs against .claude/.scratch/WI-0198/reviewer-master-guard.mjs, the master copy). toolCalls loses the push in `echo ${x:-$(git push origin master $(date))}` too, because its separate substitution regex excludes a substitution that holds parentheses, and master saw the push through the split at `(`. The implementer's 810-decision differential did not contain these forms."
-        requestedChange: "Keep a command substitution inside an unquoted `${...}` visible exactly as on master. The smallest change inside simpleCommands: do not take the expansion branch when the text between `${` and its closing `}` contains `$(` or a backquote, so such an expansion splits as today and the rules keep seeing the substitution. Add a marked test (a new test case, or an extension of TC-NESTED-EXPANSION-MATCHED) that fails on the branch today: simpleCommands for a push inside `echo ${x:-$(...)}` and for the merge-as-is form must still expose the inner command as its own simple command, and the guard must block the nested-substitution push and the merge-as-is form for a non-dispatcher role with the reasons it gives on master. Re-run a differential of the guard's decisions against master over these forms and record it in the implementation result."
+        message: "Priority high (guard rules decide differently for calls the merge-base guard blocked; the work item's objective, the non-goal excluded-by-the-request and WI-0198_REQ_003 forbid it). The invariant the implementer states, that an expansion stays in its word only when the merge-base splitter found no command boundary inside it, ignores two other places where the merge-base splitter ended a simple command. Class A, the `}` that closes the expansion: on the merge-base it ended a command, so what follows was its own simple command with its own head; on the branch the expansion is a word of that command, and a leading `${...}` word, or one after a wrapper (env, command, exec, time, nice, nohup, sudo), becomes the head, so toolCalls (the head-based sdlc test and the `sh -c` and `eval` analysis) and runsMergeAsIs no longer see the call. Class B, the `{` and the whitespace inside the expansion: a default word that starts with whitespace and holds a command, `${x:- git push origin master}`, was split on the merge-base into a `git` word and a push the guard blocked; on the branch it is one word and the push, including inside `eval`, is invisible. A real shell runs all of these when the variable is unset or empty (checked with bash 5.3: `${x} sh -c 'echo ran'`, `eval ${x:- echo ran}`, `${x:-echo ran}`). Hook-process evidence, exit 2 on the merge-base guard and 0 on the branch for each of the reviewer, planner and implementer roles: `${x} sh -c \"git push origin master\"`, `${x} sdlc work-item new --title t`, `${x} bash -c \"node <state script> merge-as-is --work-item WI-1\"`, `env ${x} sh -c \"git push origin master\"`, `sudo ${x} sdlc work-item new --title t`, `${x:- git push origin master}`, `eval ${x:- git push origin master}`, `${x:-node <state script> merge-as-is --work-item WI-1}` (27 differing decisions in .claude/.scratch/WI-0198/reviewer-r2-hook-probe-out.txt, run by reviewer-r2-hook-probe.mjs; reviewer-r2-decide.mjs gives the same through decide() for every role: 156 of 1170 decisions differ, all in these classes, none in the cd-with-expansion forms). The implementer's 3420-decision differential did not contain a command after a leading expansion word, and the limitation it recorded for `${git push origin master}` (a bad substitution) does not cover `${x:- git push ...}`, which is valid and runs."
+        requestedChange: "State the invariant the work item needs: every tool call and every merge-as-is recognition that the merge-base guard derives from a command line is still derived on the branch (the intended new calls, a Git call that continues after `${...}` in its words, are additions, not replacements). Make that true for the two classes above and add a marked test or extend TC-SUBSTITUTION-IN-EXPANSION-SPLITS so it fails on 907936bb: the cases of this finding for a non-dispatcher role must stay blocked with the reasons the merge-base guard gives, while `git -C ${HOME}/x push origin master` stays blocked and `git -C ${HOME}/x status --short` stays allowed. The reviewer does not prescribe the splitter change: REQ_001's `stays part of that word` and REQ_003 may not both be satisfiable inside simpleCommands for a leading expansion word, because a word that keeps the expansion cannot also be the end of the previous command. If the implementer concludes that an acceptance criterion's wording must give way, it asks through `STATE amend-request` instead of weakening the behavior; keeping the old split in the head and wrapper-following positions, or any other change that keeps these forms visible, is for the implementer to choose. The rework must re-run a differential of the guard's decisions against the merge-base guard that includes a command after a leading `${...}` word, after each wrapper, and after an assignment word; `${x:-...}`, `${x:+...}` and `${x:=...}` default words with leading, inner and trailing whitespace; and the forms of FIND-001; the reviewer's scripts reviewer-r2-hook-probe.mjs and reviewer-r2-decide.mjs are the check to pass."
         criterionRefs:
           - "#criterion/CRIT-003"
           - "#criterion/CRIT-004"
@@ -162,55 +185,56 @@ task:
         evidenceRefs:
           - EVID-003
           - EVID-004
-      - id: WI-0198-30000000_FIND-002
+      - id: WI-0198-30000000_FIND-004
         severity: informational
         status: waived
-        message: "Priority lesser; not pursued. A `}` inside a command substitution that sits inside an expansion (for example `${x:-$(echo })}`) is matched by expansionEnd as closing the expansion, and the quoted-section parse covers only quotes and escapes. A shell parses these in ways a splitter cannot follow, the guard is a best-effort backstop, and command substitutions are owned by WI-0196. The pre-existing gap that runsMergeAsIs does not look inside double-quoted substitutions is likewise outside this work item."
+        message: "Priority lesser; not pursued. The merge-base guard already allows the same calls behind a plain `$x` word (`$x sh -c \"git push origin master\"` and `$x sdlc work-item new --title t` exit 0 on the merge-base): a variable that heads a command hides the real command from the head-based rules, which is a pre-existing gap of the guard, not caused by this work item. The guard cannot know a variable's value and is a best-effort backstop against accidents; closing it would be a change of the rules, which this work item excludes. No request filed for the reasons above."
         requestedChange: "None in this work item."
         criterionRefs:
-          - "#criterion/CRIT-002"
+          - "#criterion/CRIT-003"
         affectedRefs:
           - .claude/hooks/sdlc-agent-guard.mjs
         evidenceRefs:
-          - EVID-001
+          - EVID-004
     evidence:
       - id: EVID-001
         kind: diff
         ref: WI-0198-20000000#result/implementation
-        claim: "The reviewer read the whole `git diff master...HEAD` at fed480c2 (4 files): the new expansionEnd helper, the one new branch in simpleCommands, the four tests, and the strategy and implementation records. Changed paths are inside ownedPaths and .docs/work-items/WI-0198/; the test diff adds 54 lines and removes none."
+        claim: "The reviewer read the whole `git diff master...HEAD` at 907936bb (5 files): expansionEnd, keptExpansionEnd, the one new branch in simpleCommands, the five tests, and the strategy and implementation records. The master branch has since moved (e71a68d7: ROLES, sdlcAction, stability-improver rules and 212 test lines) in hunks that do not overlap simpleCommands; the diff against the merge base fa139a90 was reviewed. Changed paths are inside ownedPaths and .docs/work-items/WI-0198/; the test diff adds 83 lines and removes none."
         tier: inspection
         source: agent
       - id: EVID-002
         kind: test
-        ref: .claude/.scratch/WI-0198/reviewer-gate-yarn-test.txt
-        claim: "Through STATE gate-run at fed480c2: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (45 files, 1032 tests: 1031 passed, 1 skipped, 0 failed; the skip is tests/live-work-items-guard.test.ts as on master). `work-item trace --work-item WI-0198`: 8 rows, 0 gaps, 0 unresolved references. STATE validate --work-item WI-0198 exit 0."
+        ref: .claude/.scratch/WI-0198/reviewer-r2-test.json
+        claim: "Through STATE gate-run at 907936bb: yarn typecheck exit 0, yarn build exit 0 (.claude/.scratch/WI-0198/reviewer-r2-gate-exits.txt), yarn test --reporter=json exit 0 (1033 tests: 1032 passed, 1 skipped, 0 failed; the five WI-0198 tests passed); `work-item validate --work-item WI-0198 --json` exit 0 and STATE validate --work-item WI-0198 exit 0 (reviewer-r2-validate.txt, reviewer-r2-statevalidate.txt); `work-item trace` exit 0 with 9 rows, 0 gaps, 0 unresolved references (reviewer-r2-trace.txt)."
         tier: integration
         source: host
       - id: EVID-003
         kind: command
-        ref: .claude/.scratch/WI-0198/reviewer-probe.mjs
-        claim: "Run against master's guard (.claude/.scratch/WI-0198/reviewer-master-guard.mjs, from the master copy of the hook) and the branch's: runsMergeAsIs is true on master and false on the branch for the merge-as-is call inside `echo ${x:-$(...)}` and its backquote form."
-        tier: unit
+        ref: .claude/.scratch/WI-0198/reviewer-r2-hook-probe-out.txt
+        claim: "reviewer-r2-hook-probe.mjs feeds the real hook (the merge-base copy, reviewer-r2-base-guard.mjs, against the branch copy, reviewer-r2-branch-guard.mjs) the same PreToolUse input in a temporary repository on master for the reviewer, planner and implementer roles: eight commands of FIND-003 exit 2 on the merge-base and 0 on the branch for each role (24 decisions), the merge-as-is-in-default-word and `${x:- git push ...}` forms included; the intended change `git -C ${HOME}/x push origin master` exits 0 on the merge-base and 2 on the branch (3 decisions); `${x:-git push origin master}` and `$x sh -c ...` are the same on both. 27 decisions differ in total."
+        tier: integration
         source: agent
       - id: EVID-004
         kind: command
-        ref: .claude/.scratch/WI-0198/reviewer-probe2.mjs
-        claim: "Feeding the real hook (master copy and branch copy) the same PreToolUse input for roles reviewer, planner and implementer: three commands (the nested-substitution push and the two merge-as-is forms) exit 2 on master and 0 on the branch, nine decisions that differ. The other probed forms (a commit and a work-item new inside a substitution inside an expansion, a push in backquotes) do not differ."
-        tier: integration
+        ref: .claude/.scratch/WI-0198/reviewer-r2-decide.mjs
+        claim: "Calling decide() of both guards for every role in ROLES on 130 commands (ten expansion prefixes and wrappers by thirteen calls) gives 1170 decisions, 156 differ, all from a command after a leading or wrapper-following `${...}` word that is a `sh -c`, `bash -c` or `sdlc` call; reviewer-r2-targeted.mjs shows the same at toolCalls and runsMergeAsIs level. reviewer-probe2.mjs (round 1 forms, base against branch) prints no DIFF (reviewer-r2-probe2-out.txt). reviewer-r2-fuzz.mjs (random expansion contents) was used only to look for classes: most of its 25,863 `lost` rows are data text inside an expansion that no shell runs, so the count is not cited as regressions."
+        tier: unit
         source: agent
       - id: EVID-005
         kind: command
-        ref: .claude/.scratch/WI-0198/reviewer-gate-yarn-test.txt
-        claim: "work-item trace: TC-EXPANSION-STAYS-IN-WORD, TC-NESTED-EXPANSION-MATCHED, TC-PUSH-THROUGH-EXPANSION-BLOCKED and TC-COMMAND-GROUP-SEPARATES each have one implementation and one marker (lines 1834, 1843, 1853, 1872); TC-SCOPE-AND-GATES is operational with a passed verification entry, reproduced by the reviewer through STATE gate-run."
+        ref: .claude/.scratch/WI-0198/reviewer-r2-trace.txt
+        claim: "work-item trace: TC-EXPANSION-STAYS-IN-WORD, TC-NESTED-EXPANSION-MATCHED, TC-PUSH-THROUGH-EXPANSION-BLOCKED, TC-COMMAND-GROUP-SEPARATES and TC-SUBSTITUTION-IN-EXPANSION-SPLITS each have one implementation and one marker (lines 1834, 1843, 1853, 1872, 1888); TC-SCOPE-AND-GATES is operational with a passed verification entry; the gates of the entry were reproduced through STATE gate-run."
         tier: cli-audit
         source: agent
     limitations:
       - "work-item merge-check is not registered in this build, so no merge-check result is recorded."
-      - "The reviewer did not rerun the fail-without-change proof of the four tests; it relies on the implementer's recorded run and on reasoning: TC-EXPANSION-STAYS-IN-WORD and TC-PUSH-THROUGH-EXPANSION-BLOCKED assert the joined word and the blocked decision, which master's splitter cannot produce."
+      - "The reviewer did not rerun the fail-without-change proof; it relies on the implementer's recorded runs and on reasoning (the five tests assert behavior the merge-base splitter cannot produce, except TC-COMMAND-GROUP-SEPARATES, which guards behavior that must keep)."
       - "The probes decide hook input in scratch runs; they do not show a real agent session's behavior. The guard is a best-effort backstop."
-      - "Only a few substitution forms inside an expansion were probed; the fix must be checked against the forms in the finding and their variants, not only these."
+      - "The branch is not rebased onto the current master (e71a68d7); master's changes to the guard and to the same test file do not overlap this change's hunks as read, but a rebase may still conflict in tests/agent-definitions.test.ts."
+      - "The classes of FIND-003 were found by targeted probes and a random differential; others may exist, so the rework must check the invariant rather than the listed forms."
     nonClaims:
       - "This review does not approve deployment, remote publication, or production readiness."
     executionReceipt:
-      executionId: WI-0198-30000000_EXEC-REVIEW-R1
+      executionId: WI-0198-30000000_EXEC-REVIEW-R2
       status: succeeded
