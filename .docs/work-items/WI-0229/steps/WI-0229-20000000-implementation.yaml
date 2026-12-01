@@ -1,0 +1,125 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0229
+taskUid: WI-0229-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Count every agent-starting stage as waiting in sdlc-status
+objective: Make `status()` of sdlc-status.mjs count unclaimed work items in every stage of the classification's ACTIONABLE_STAGES other than `needs-user` and `steward`, among them `split` and `scope-request-review`, instead of its own WAITING_STAGES list, and add the marked tests.
+references:
+  required:
+    - .docs/work-items/WI-0229/work-item.json
+    - .docs/work-items/WI-0229/steps/WI-0229-10000000-test-strategy.yaml
+    - .claude/scripts/sdlc-status.mjs
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+    - tests/claude-entry-dispatch.test.ts
+  informational:
+    - .docs/work-items/WI-0160/work-item.json
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+dependsOn:
+  - WI-0229-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0229/steps/WI-0229-20000000-implementation.yaml
+    - .claude/scripts/sdlc-status.mjs
+    - tests/claude-entry-dispatch.test.ts
+  commitSubject: "WI-0229: fix(orchestrator): count every agent-starting stage as waiting"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0229
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: One change to the waiting count of sdlc-status.mjs and two marked tests in a new describe block of tests/claude-entry-dispatch.test.ts.
+    changeTypes:
+      - production-code
+      - test-code
+    changeIntent: bugfix
+    inputs:
+      - id: WI-0229-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0229#work-item.json#requirement/WI-0229_REQ_001
+        purpose: Count the split and scope-request-review stages as waiting.
+        required: true
+      - id: WI-0229-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0229#work-item.json#requirement/WI-0229_REQ_002
+        purpose: Take the waiting stages from the classification's stage list.
+        required: true
+      - id: WI-0229-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0229#work-item.json#requirement/WI-0229_REQ_003
+        purpose: Existing behavior otherwise unchanged; only sdlc-status.mjs and its tests change.
+        required: true
+    objectives:
+      - id: WI-0229-20000000_OBJ-001
+        statement: "`status()` of sdlc-status.mjs counts an unclaimed work item under its stage when the stage is in `ACTIONABLE_STAGES` imported from ./sdlc-dispatch-preview.mjs and is neither `needs-user` nor `steward`; the `WAITING_STAGES` literal is removed."
+        inputRefs:
+          - WI-0229-20000000_INPUT-REQ-001
+          - WI-0229-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0229-10000000#test-case/WI-0229-10000000_TC-WAITING-NEW-STAGES
+          - WI-0229-10000000#test-case/WI-0229-10000000_TC-DERIVED-STAGES
+      - id: WI-0229-20000000_OBJ-002
+        statement: Claimed work items, needs-user work items and the stages counted before keep their treatment; only sdlc-status.mjs and tests/claude-entry-dispatch.test.ts change, and the gates pass.
+        inputRefs:
+          - WI-0229-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0229-10000000#test-case/WI-0229-10000000_TC-WAITING-UNCHANGED
+          - WI-0229-10000000#test-case/WI-0229-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+      - .claude/scripts/sdlc-status.mjs
+      - tests/claude-entry-dispatch.test.ts
+    nonGoals:
+      - Do not change .claude/scripts/sdlc-dispatch-preview.mjs (including ACTIONABLE_STAGES and its exports), .claude/scripts/sdlc-dispatch-watch.mjs, .claude/scripts/sdlc-orchestrator-state.mjs, .claude/scripts/sdlc-orchestrator-lib.mjs, or anything under .claude/agents/.
+      - Do not change src/, schemas/, scripts/, .claude/hooks/, .claude/sdlc-orchestrator.json or SKILL.md.
+      - Do not change the needs-user, running, blocked or rendering parts of sdlc-status.mjs.
+      - Do not change the assertions of existing tests, and do not read the repository's .docs data, its live orchestrator state or event log, its configuration file, or the real HOME configuration in tests.
+      - Do not edit other work items' records or branches.
+    steps:
+      - "Stop condition: before any edit, confirm that WI-0160 is `complete` on master, that `split` is in ACTIONABLE_STAGES of .claude/scripts/sdlc-dispatch-preview.mjs there, and that its split fixture is in tests/claude-entry-dispatch.test.ts. If not, stop and report it without changing anything."
+      - "Ordering: other non-complete work items own the same files. .claude/scripts/sdlc-status.mjs: WI-0145 and WI-0237. tests/claude-entry-dispatch.test.ts: WI-0106, WI-0110, WI-0119, WI-0122, WI-0127, WI-0131, WI-0143, WI-0144, WI-0145, WI-0149, WI-0160, WI-0173, WI-0175, WI-0178, WI-0202, WI-0209, WI-0212 and WI-0237. If any of these lands on master first, rebase the context branch onto master (never merge master into it) and keep both changes."
+      - Add the two executable tests first, in a new describe block of tests/claude-entry-dispatch.test.ts that uses that file's scope-request fixture, the split fixture WI-0160 adds and its state-script helpers; run them against the unchanged sdlc-status.mjs and record which fail.
+      - In `status()` of .claude/scripts/sdlc-status.mjs, import ACTIONABLE_STAGES from ./sdlc-dispatch-preview.mjs (beside classifyRepository) and count an unclaimed item when its stage is in ACTIONABLE_STAGES and is neither `needs-user` nor `steward`; remove WAITING_STAGES.
+      - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0229-10000000_TC-* id, with the id in the test title. TC-DERIVED-STAGES (inspection) and TC-SCOPE-AND-GATES (operational) get no marker."
+      - Run the gates and the diff-scope check, and record a verification.tests entry for TC-SCOPE-AND-GATES.
+  result: null
