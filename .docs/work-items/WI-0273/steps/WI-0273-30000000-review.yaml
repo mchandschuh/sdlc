@@ -1,0 +1,124 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0273
+taskUid: WI-0273-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0273-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the background verification of the primary branch and the master-broken signal
+objective: Independently review the WI-0273 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0273/work-item.json
+    - .docs/work-items/WI-0273/steps/WI-0273-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0273/steps/WI-0273-20000000-implementation.yaml
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - .claude/scripts/sdlc-orchestrator-lib.mjs
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+    - .claude/agents/sdlc-integrator.md
+    - .claude/agents/sdlc-implementer.md
+    - tests/claude-entry-dispatch.test.ts
+    - tests/orchestrator-gate-run.test.ts
+    - tests/agent-definitions.test.ts
+  informational:
+    - .docs/work-items/WI-0097/work-item.json
+    - .docs/work-items/WI-0144/work-item.json
+    - .docs/work-items/WI-0228/work-item.json
+dependsOn:
+  - WI-0273-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0273/steps/WI-0273-30000000-review.yaml
+  commitSubject: "WI-0273: review(orchestrator): inspect the background master verification"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - .claude/scripts/sdlc-orchestrator-state.mjs
+        - validate
+        - --work-item
+        - WI-0273
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the verify and check commands, the signal and its bisection, the dispatch hold, the definition changes, the tests, scope and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0273-20000000
+      result:
+        ref: WI-0273-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: "primary-gates-verify returns at once and runs the gates on the tip in a temporary checkout within the gate-run turns, bisect probes included, recording as primary-gates does; it files, approves, fixes and reverts nothing (WI-0273_REQ_001)."
+        purpose: Verify the background verification.
+        required: true
+        evidenceRefs:
+          - WI-0273-20000000#result/implementation
+      - id: CRIT-002
+        statement: "A failing verification records the signal with tip, failing gates and a bisected first bad merge; a later failure updates it without probes; an earlier tip's late failure sets nothing; a passing result at the signal's tip or later clears it (WI-0273_REQ_002, WI-0273_REQ_004)."
+        purpose: Verify the signal.
+        required: true
+        evidenceRefs:
+          - WI-0273-20000000#result/implementation
+      - id: CRIT-003
+        statement: "While the signal is set the classification holds every integrate item of the branch whatever its tip, except an item admitted for the signal's tip, never holds plan-integrate, and reports one primary-gates-failed entry with firstBadMerge; primary-gates-check exits 3 exactly when the signal holds the work item and writes nothing (WI-0273_REQ_003, WI-0273_REQ_005)."
+        purpose: Verify the hold and the check.
+        required: true
+        evidenceRefs:
+          - WI-0273-20000000#result/implementation
+      - id: CRIT-004
+        statement: "The integrator starts the verification after every merge without waiting, no longer runs the suite on the primary branch after an integrate merge, keeps the rebuild and its Gate section, and both the integrator's integrate preconditions and the implementer's rebase rule run the check (WI-0273_REQ_006, WI-0273_REQ_007)."
+        purpose: Verify the definitions.
+        required: true
+        evidenceRefs:
+          - WI-0273-20000000#result/implementation
+      - id: CRIT-005
+        statement: "Existing primary-gates, gate-run and hold behavior is unchanged while no signal is set, the WI-0097, WI-0144, WI-0108 and WI-0228 tests keep their assertions, the only change to an earlier test is the WI-0108 re-pin, the diff stays in ownedPaths and outside every forbiddenFileWrites, tests use temporary repositories only, and the gates pass (WI-0273_REQ_008)."
+        purpose: Verify unchanged behavior, scope and isolation.
+        required: true
+        evidenceRefs:
+          - WI-0273-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0273-20000000#result/implementation
+        purpose: Inspect the state-script, library, preview and definition changes, the tests, the re-pin and the recorded fail-before runs.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0273/steps/WI-0273-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null

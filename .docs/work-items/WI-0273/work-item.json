@@ -1,0 +1,282 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0273",
+  "status": "planned",
+  "title": "PERF: INTEGRATOR: verify master in a background worktree and signal when master is broken",
+  "type": "feature",
+  "priority": "urgent",
+  "authoredBy": "sdlc-claude-entry WI-0262",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "high"
+  },
+  "objective": "Take the full-suite run on the primary branch after a merge off the integrator's critical path, and keep a broken primary branch from collecting more integrations. A new command of the orchestrator state script .claude/scripts/sdlc-orchestrator-state.mjs, `STATE primary-gates-verify [--primary <branch>]`, starts a detached process (not an agent) and returns at once; that process runs every configured gate, in order, on the branch tip in a fresh temporary checkout, as `primary-gates` does and within the gate-run turns that WI-0228 gives `primary-gates`, and records the result as `primary-gates` does. When it fails, it records a master-broken signal for the branch in the orchestrator state that names the tip, the failing gates and the first bad merge, found by bisecting the first-parent merge commits after the last tip whose recorded result passed. While the signal is set, the existing hold of integrations in the dispatch classification (`holdIntegrationsWhilePrimaryFails` in .claude/scripts/sdlc-dispatch-preview.mjs) lists every `integrate` item of that branch `blocked`, also after the tip moves, except a work item admitted with `primary-gates-admit` for the signal's tip; `plan-integrate` is not held, and one `primary-gates-failed` attention entry reports the failure with its first bad merge. A passing `primary-gates` result recorded for the signal's tip or a later tip clears the signal. A read-only `STATE primary-gates-check [--work-item <ID>] [--primary <branch>]` exits 3 while the signal holds that work item. The integrator definition starts the verification after every merge it lands and no longer runs the full test suite on the primary branch after a merge; its `integrate` preconditions and the implementer's rebase rule run the check and do not rebase onto, or merge into, a broken primary branch.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0273-primary-background-verification",
+      "created": false,
+      "rationale": "Isolates the state-script commands, the classification change, the two agent definitions and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nIn the sdlc repository the integrator re-runs the full suite on master after each merge, while holding the single\nintegrator slot (steward process review 18, proposal P31). If that run were taken off the integrator's critical path\n(see the request \"PERF: INTEGRATOR: skip the second full-suite run when the merged tree equals the gated tree\"),\nsomething else must still notice a broken master quickly and stop work that would pile onto it.\n\nRelated mechanisms already exist: WI-0097 reports a failing gate on the primary branch once, WI-0144 adds\n`primary-gates-admit`, and the dispatch classification holds integrations while the primary gates fail\n(`holdIntegrationsWhilePrimaryFails`).\n\n## Required behavior\n\n- After each merge to the primary branch, a deterministic process (not an agent) cuts a fresh worktree at the new tip\n  and runs the gates there, under the gate-concurrency limit. The integrator does not wait for it.\n- When it fails, it records a master-broken signal in the orchestrator state. The signal names the failing gate,\n  the tip and, by bisecting the merge commits since the last good tip, the first bad merge.\n- While the signal is set:\n  - the dispatcher starts no `integrate` stage; `plan-integrate` still proceeds, because it adds only\n    `.docs/work-items/<id>/` files;\n  - the rebase and integrate preconditions in the agent definitions stop an agent from rebasing or merging onto a\n    broken master.\n- The signal clears when the gates pass at a later tip. The failure is shown to the user as an attention entry, as\n  `primary-gates-failed` is today.\n- The deterministic process needs to be non-blocking and not prevent agents from continuing. It's purpose is to\n  increase merge to master throughput by offloading final master merge full test suite runs.\n\n## Scope limits\n\n- The process files no work item and approves nothing. Turning a failure into a work item stays with the user or\n  the existing request-draft path; the \"master-urgent priority with automatic filing\" idea is not part of this\n  request.\n- Build on `primary-gates` and `holdIntegrationsWhilePrimaryFails` rather than add a parallel mechanism.\n- Do not change which gates run or their order.\n",
+    "sha256": "3fc74b7c617e42ced1bd32d10f02403381a5eaaecce1f33d9878fb6e3a5a5fa2"
+  },
+  "dependsOn": [
+    "WI-0097",
+    "WI-0108",
+    "WI-0144",
+    "WI-0228"
+  ],
+  "scope": [
+    {
+      "name": "verify-command",
+      "description": "Add `primary-gates-verify [--primary <branch>]` to .claude/scripts/sdlc-orchestrator-state.mjs (default branch: the classification's primary branch, as for `primary-gates`). It starts a detached process and exits 0 at once, or exits 1 and starts nothing when the branch does not exist. The process verifies the tip the command was started on: it runs the gates there as `primary-gates` does (a temporary detached checkout outside the main checkout, prepared as `primary-gates` prepares it, every configured gate in order, each within a gate-run turn), records the result in the same record and event, and then updates the master-broken signal. Its usage comment in the script header says so.",
+      "reason": "Request, \"Required behavior\": \"After each merge to the primary branch, a deterministic process (not an agent) cuts a fresh worktree at the new tip and runs the gates there, under the gate-concurrency limit. The integrator does not wait for it.\" and \"The deterministic process needs to be non-blocking and not prevent agents from continuing.\" Scope limits: \"Build on `primary-gates` ... rather than add a parallel mechanism.\""
+    },
+    {
+      "name": "master-broken-signal",
+      "description": "A master-broken signal per primary branch in the orchestrator state (beside the `primary-gates` record; .claude/scripts/sdlc-orchestrator-lib.mjs reads it and documents its file in the state-directory layout). A failing verification sets it, naming the verified tip, the commands of its failing gates and the first bad merge, found by bisecting the first-parent merge commits after the last tip whose recorded `primary-gates` result passed, with probes that run the configured gates in order in temporary checkouts within gate-run turns and record no `primary-gates` result; a failing verification of a later tip while it is set updates its tip and gates and keeps its first bad merge. A failing verification of a tip that a later tip's recorded passing result contains sets nothing. Any passing `primary-gates` result (of a verification, `primary-gates` or `primary-gates-rerun`) recorded for the signal's tip or a commit that contains it clears it.",
+      "reason": "Request, \"Required behavior\": \"When it fails, it records a master-broken signal in the orchestrator state. The signal names the failing gate, the tip and, by bisecting the merge commits since the last good tip, the first bad merge.\" and \"The signal clears when the gates pass at a later tip.\""
+    },
+    {
+      "name": "dispatch-hold",
+      "description": "Extend `holdIntegrationsWhilePrimaryFails` in .claude/scripts/sdlc-dispatch-preview.mjs: while the signal is set for a branch, every item of that branch that would be `integrate` is listed `blocked` with a reason naming the signal's tip, failing gates and first bad merge, whatever the current tip, except an item whose `primaryGatesAdmission` names the branch and the signal's tip; one `primary-gates-failed` needs-user attention entry per branch reports it with `firstBadMerge`. The per-tip hold of WI-0097 and its attention entry stay as they are when no signal is set. No other stage changes.",
+      "reason": "Request, \"Required behavior\": \"the dispatcher starts no `integrate` stage; `plan-integrate` still proceeds\" and \"The failure is shown to the user as an attention entry, as `primary-gates-failed` is today.\" Scope limits: \"Build on `primary-gates` and `holdIntegrationsWhilePrimaryFails` rather than add a parallel mechanism.\""
+    },
+    {
+      "name": "check-command",
+      "description": "Add the read-only `primary-gates-check [--work-item <ID>] [--primary <branch>]` to the state script: it prints the branch, the signal (or null) and whether the work item is admitted for the signal's tip, exits 3 when the signal is set and the work item, when given, is not admitted for its tip, 0 otherwise, and 1 when the branch does not exist. It writes nothing, not even an event.",
+      "reason": "Request, \"Required behavior\": \"the rebase and integrate preconditions in the agent definitions stop an agent from rebasing or merging onto a broken master.\" A precondition needs a deterministic check with an exit status the agents can act on."
+    },
+    {
+      "name": "agent-definitions",
+      "description": "In .claude/agents/sdlc-integrator.md: after the merge commit of stage `plan-integrate` and of stage `integrate` lands, run `STATE primary-gates-verify --primary <primary>` without waiting; stage `integrate` no longer runs the full test suite on the primary branch after the merge (the rebuild of the main checkout in the sdlc repository stays, with its own post-merge failure path); the stage `integrate` preconditions run `STATE primary-gates-check --work-item <ID>`. In .claude/agents/sdlc-implementer.md, \"Keeping the branch current\" runs the same check first.",
+      "reason": "Request, \"Required behavior\": \"The integrator does not wait for it.\", \"the rebase and integrate preconditions in the agent definitions stop an agent from rebasing or merging onto a broken master\", and \"It's purpose is to increase merge to master throughput by offloading final master merge full test suite runs.\""
+    },
+    {
+      "name": "tests",
+      "description": "A new describe block in tests/claude-entry-dispatch.test.ts built on the WI-0097 gate fixture (`gatesFixture`, `setGates`, `classifyWith`, `showGates`, `stateSnapshot`, `commitOnMaster`); one test in the WI-0228 describe block of tests/orchestrator-gate-run.test.ts built on its fixture and fake gates; three tests in tests/agent-definitions.test.ts built on its `agentBody`, `definitionSection`, `markdownSection` and `sectionBullets` helpers; and the re-pin of the WI-0108 assertion that pins the integrator's suite run on the primary branch.",
+      "reason": "The closest completed work items, WI-0097 and WI-0144, test the primary-gates hold in tests/claude-entry-dispatch.test.ts; WI-0228 tests primary-gates within the gate-run turns in tests/orchestrator-gate-run.test.ts."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-filing-or-approval",
+      "description": "The verification and the signal file no work item, write no request draft, approve or reject nothing, and never fix, revert or skip anything; turning a failure into a work item stays with the user or the existing request-draft path. No priority such as master-urgent is added.",
+      "reason": "Request, \"Scope limits\": \"The process files no work item and approves nothing. Turning a failure into a work item stays with the user or the existing request-draft path; the \\\"master-urgent priority with automatic filing\\\" idea is not part of this request.\"",
+      "forbiddenFileWrites": [
+        ".claude/scripts/sdlc-request-filer.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "gates-and-order-unchanged",
+      "description": "Do not change which gates run, their order, `gateConcurrency` or its default, or the orchestrator configuration; a bisect probe runs the same configured gates in the same order.",
+      "reason": "Request, \"Scope limits\": \"Do not change which gates run or their order.\"",
+      "forbiddenFileWrites": [
+        ".claude/sdlc-orchestrator.json",
+        "scripts/launch.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-hook-or-guard",
+      "description": "No Git hook starts or runs the verification, and the agent guard does not restrict the new commands: the integrator starts the verification after the merges it lands.",
+      "reason": "Planning decision (see Decisions): the merges to the primary branch are the integrator's, and the request asks for a process the integrator does not wait for, built on the state script's `primary-gates`.",
+      "forbiddenFileWrites": [
+        "scripts/git_hooks.mjs",
+        ".claude/hooks/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "presentation-and-dispatch-command",
+      "description": "Do not change sdlc-status.mjs, the dispatch watcher, the dispatcher definition and its answers to a `primary-gates-failed` question, `sdlc work-item dispatch` in src/, or schemas/: the attention entry keeps its kind and gains only `firstBadMerge`.",
+      "reason": "Request: the failure is shown \"as `primary-gates-failed` is today\". WI-0145 owns the presentation of that entry; WI-0097 left `sdlc work-item dispatch` without the hold.",
+      "forbiddenFileWrites": [
+        ".claude/scripts/sdlc-status.mjs",
+        ".claude/scripts/sdlc-dispatch-watch.mjs",
+        ".claude/agents/sdlc-claude-entry.md",
+        "src/",
+        "schemas/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "pre-merge-gates-and-other-throughput-work",
+      "description": "The integrator's rebase, conflict, re-review and pre-merge gate steps (its `### Gate` section) stay as they are. No merge train, no rebasing of waiting branches in advance, no rebaser agent, and no rule for skipping a suite run by comparing trees.",
+      "reason": "Only the run after the merge is offloaded (request: \"offloading final master merge full test suite runs\"). The other integrator throughput changes are the requests WI-0274, WI-0275, WI-0276 and WI-0277.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data",
+      "description": "Tests do not read or write this repository's .docs data, its orchestrator state or event log, the user's HOME or configuration, or the network.",
+      "reason": "Repository test policy.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0273_REQ_001",
+        "name": "background-verification",
+        "description": "`STATE primary-gates-verify [--primary <branch>]` must start a deterministic process, not an agent, that runs every configured gate, in order, on the tip of the primary branch in a fresh temporary checkout outside the main checkout's working tree, each gate only while it holds one of the `gateConcurrency` turns that `STATE gate-run` uses, and records the result as `primary-gates` does; the command must return without waiting for the gates, and the process must hold no agent or stage while it runs.",
+        "reason": "Request: \"After each merge to the primary branch, a deterministic process (not an agent) cuts a fresh worktree at the new tip and runs the gates there, under the gate-concurrency limit. The integrator does not wait for it.\" and \"The deterministic process needs to be non-blocking and not prevent agents from continuing.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0273_REQ_001_AC_001",
+            "description": "`STATE primary-gates-verify` exits 0 while the first configured gate of its verification is still running; while that gate runs, the dispatch classification lists every work item with the stage it had before the command and reports no `primary-gates-failed` entry; once the gates have ended, `primary-gates-show` prints a result for the tip the command was started on with every configured gate in configured order; and the main checkout's HEAD, index, status, branch refs and worktree list are as before the command, with no file written under .docs/ and no request draft."
+          },
+          {
+            "id": "WI-0273_REQ_001_AC_002",
+            "description": "With `gateConcurrency` 1, while a `gate-run` command holds the only turn, a verification started then starts none of its gates, neither at the tip nor in its bisect probes, until that command has ended, and `primary-gates-verify` has exited 0 before that command ends."
+          },
+          {
+            "id": "WI-0273_REQ_001_AC_003",
+            "description": "`primary-gates-verify --primary <branch>` for a branch that does not exist exits 1, runs no gate and records nothing."
+          }
+        ]
+      },
+      {
+        "id": "WI-0273_REQ_002",
+        "name": "master-broken-signal",
+        "description": "When a verification fails, it must record a master-broken signal for the branch in the orchestrator state that names the tip it verified, the commands of the failing gates, and the first bad merge: the earliest of the merge commits on the branch's first-parent history after the last tip whose recorded `primary-gates` result passed, up to the verified tip, at which the configured gates fail, found by bisecting those merge commits; it is null when no passing result was recorded for the branch before. While the signal is set, a failing verification of a later tip updates its tip and gates and keeps its first bad merge.",
+        "reason": "Request: \"When it fails, it records a master-broken signal in the orchestrator state. The signal names the failing gate, the tip and, by bisecting the merge commits since the last good tip, the first bad merge.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0273_REQ_002_AC_001",
+            "description": "After a passing `primary-gates` result is recorded at a tip G, and eight merge commits M1 to M8 land on the branch's first-parent history, of which M4 makes a configured gate fail, a verification of M8 records a signal whose tip is M8, whose gates are the failing gate's command and whose first bad merge is M4; the gates run at M8 and at no more than three other commits; and `primary-gates-show` prints the result for M8."
+          },
+          {
+            "id": "WI-0273_REQ_002_AC_002",
+            "description": "A failing verification of a branch for which no passing `primary-gates` result was recorded before records a signal with its tip, its failing gates and a null first bad merge, and runs the gates at that tip only."
+          },
+          {
+            "id": "WI-0273_REQ_002_AC_003",
+            "description": "While the signal is set, a failing verification of a later tip changes the signal's tip and gates to that tip's, keeps its first bad merge, and runs the gates at that tip only."
+          },
+          {
+            "id": "WI-0273_REQ_002_AC_004",
+            "description": "A failing verification of a tip T1 that ends after a passing `primary-gates` result was recorded for a later tip T2 that contains T1 records no signal."
+          }
+        ]
+      },
+      {
+        "id": "WI-0273_REQ_003",
+        "name": "hold-integrations-while-broken",
+        "description": "While the signal is set for a branch, the dispatch classification must start no `integrate` stage for a work item of that branch, whatever the branch's current tip, must let `plan-integrate` proceed, and must report the failure as one `primary-gates-failed` attention entry, through the existing hold of integrations while the primary gates fail and the existing admission of a work item that fixes the failing gate.",
+        "reason": "Request: \"While the signal is set: the dispatcher starts no `integrate` stage; `plan-integrate` still proceeds, because it adds only `.docs/work-items/<id>/` files\" and \"The failure is shown to the user as an attention entry, as `primary-gates-failed` is today.\" Scope limits: \"Build on `primary-gates` and `holdIntegrationsWhilePrimaryFails` rather than add a parallel mechanism.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0273_REQ_003_AC_001",
+            "description": "With the signal set and the branch tip moved to a later commit that has no recorded result, every work item that would be `integrate` is listed `blocked` with a reason that names the signal's tip, its failing gate and its first bad merge; the start list has no `integrate` entry; a work item in `plan-integrate` keeps that stage and its start entry; and exactly one `primary-gates-failed` needs-user attention entry names the branch, the signal's tip as `commit`, its failing gates as `gates` and its first bad merge as `firstBadMerge`."
+          },
+          {
+            "id": "WI-0273_REQ_003_AC_002",
+            "description": "While the signal is set, a work item admitted with `primary-gates-admit` for the branch and the signal's tip keeps stage `integrate` with the start entry it has without a signal, and every other work item of the branch that would be `integrate` stays `blocked`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0273_REQ_004",
+        "name": "signal-clears-on-a-pass",
+        "description": "The signal must clear when a `primary-gates` result recorded for the branch passes at the signal's tip or at a later tip that contains it, whether a verification, `primary-gates` or `primary-gates-rerun` recorded it; a moved tip without such a result does not clear it.",
+        "reason": "Request: \"The signal clears when the gates pass at a later tip.\" The pass at the signal's own tip comes from `primary-gates-rerun`, the existing answer to a `primary-gates-failed` question that the request keeps (\"as `primary-gates-failed` is today\"); see Decisions.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0273_REQ_004_AC_001",
+            "description": "After a verification of a later tip passes, `primary-gates-check` exits 0 and prints a null signal, every work item of the branch that the signal held is listed `integrate` again, and no `primary-gates-failed` entry is reported."
+          },
+          {
+            "id": "WI-0273_REQ_004_AC_002",
+            "description": "A `primary-gates-rerun` that passes at the signal's own tip clears the signal in the same way."
+          }
+        ]
+      },
+      {
+        "id": "WI-0273_REQ_005",
+        "name": "signal-check-command",
+        "description": "A read-only `STATE primary-gates-check [--work-item <ID>] [--primary <branch>]` must exit 3 and print the signal when the signal is set for the branch and the work item, when given, is not admitted for the signal's tip, and exit 0 otherwise, so that the agent definitions can test the signal deterministically.",
+        "reason": "Request: \"the rebase and integrate preconditions in the agent definitions stop an agent from rebasing or merging onto a broken master.\" The preconditions need a check whose exit status an agent acts on.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0273_REQ_005_AC_001",
+            "description": "Without a signal it exits 0 and prints a null signal; with the signal set it exits 3 and prints the signal's tip, gates and first bad merge, also with `--work-item` naming a work item that is not admitted; with `--work-item` naming the work item admitted for the signal's tip it exits 0; for a branch that does not exist it exits 1; and no run of it changes a file of the orchestrator state directory or the event log."
+          }
+        ]
+      },
+      {
+        "id": "WI-0273_REQ_006",
+        "name": "no-rebase-or-merge-onto-a-broken-primary",
+        "description": "The stage `integrate` preconditions of the integrator definition and the implementer definition's rule for rebasing its branch onto the primary branch must run `STATE primary-gates-check --work-item <ID>` before a rebase onto the primary branch or a merge into it, and must neither rebase nor merge when it exits 3.",
+        "reason": "Request: \"the rebase and integrate preconditions in the agent definitions stop an agent from rebasing or merging onto a broken master.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0273_REQ_006_AC_001",
+            "description": "The `### Preconditions` of stage `integrate` in .claude/agents/sdlc-integrator.md hold a precondition that `STATE primary-gates-check --work-item <ID>` exits 0, and say that when it exits 3 the integrator neither rebases the context branch nor merges it, releases the integrator lock, reports that the primary branch is broken, and flags nothing."
+          },
+          {
+            "id": "WI-0273_REQ_006_AC_002",
+            "description": "The \"Keeping the branch current\" section of .claude/agents/sdlc-implementer.md has the implementer run `STATE primary-gates-check --work-item <ID>` before `git rebase <primary>`, and, when it exits 3, not rebase, keep working on the branch as it is, and say in its report that the primary branch is broken."
+          }
+        ]
+      },
+      {
+        "id": "WI-0273_REQ_007",
+        "name": "integrator-offloads-the-run-after-a-merge",
+        "description": "The integrator definition must start `STATE primary-gates-verify` after every merge it lands on the primary branch, in stage `plan-integrate` and in stage `integrate`, without waiting for it, and stage `integrate` must no longer run the full test suite on the primary branch after the merge; the rebuild of the main checkout in the sdlc repository stays.",
+        "reason": "Request: \"After each merge to the primary branch, a deterministic process ... runs the gates there ... The integrator does not wait for it.\" and \"It's purpose is to increase merge to master throughput by offloading final master merge full test suite runs.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0273_REQ_007_AC_001",
+            "description": "In .claude/agents/sdlc-integrator.md, the `plan-integrate` and the `integrate` stage sections each tell the integrator, once the merge commit is on the primary branch, to run `STATE primary-gates-verify --primary <primary>` and not to wait for its result; the `integrate` stage section no longer has the integrator run the full test suite on the primary branch after the merge, or flag the item for a failure of that run; and the rebuild of the main checkout in the sdlc repository is still there."
+          }
+        ]
+      },
+      {
+        "id": "WI-0273_REQ_008",
+        "name": "existing-behavior-unchanged",
+        "description": "Existing behavior is otherwise unchanged: `primary-gates`, `primary-gates-rerun`, `primary-gates-show` and `primary-gates-admit` behave as before while no signal is set, the gates and their order are unchanged, and the integrator's pre-merge gate steps are unchanged.",
+        "reason": "The one permitted \"otherwise unchanged\" criterion; it carries the scope limits \"Build on `primary-gates` and `holdIntegrationsWhilePrimaryFails` rather than add a parallel mechanism\" and \"Do not change which gates run or their order.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0273_REQ_008_AC_001",
+            "description": "The WI-0097 and WI-0144 tests in tests/claude-entry-dispatch.test.ts and the WI-0108 and WI-0228 tests in tests/orchestrator-gate-run.test.ts pass with their assertions unchanged; the `### Gate` section of .claude/agents/sdlc-integrator.md is unchanged; the branch changes only the implementation task's ownedPaths and .docs/work-items/WI-0273/, and none of the non-goals' forbiddenFileWrites; and `yarn typecheck`, `yarn build`, `yarn test` and `node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0273` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0273/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds two orchestrator state-script commands and a signal in the orchestrator state, extends the dispatch hold, and changes the integrator's and implementer's procedures; no published sdlc CLI command, schema or hook changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
