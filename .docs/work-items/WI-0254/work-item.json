@@ -1,0 +1,133 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0254",
+  "status": "planned",
+  "title": "List the hold commands among the state commands the dispatcher runs for the user",
+  "type": "feature",
+  "priority": "low",
+  "complexity": {
+    "planning": "routine",
+    "implementation": "routine",
+    "testing": "routine"
+  },
+  "objective": "Let the dispatcher carry out a user's answer that takes a work item over by hand or hands it back. The \"Ask the user\" section of .claude/agents/sdlc-claude-entry.md lists the state commands the entry session runs to carry out the user's answer; it gains `hold --work-item <ID> [--reason <text>]` for a work item the user takes over by hand and `clear --work-item <ID> --key hold` for a work item the user hands back, the commands WI-0178 adds to the orchestrator state script. The definition also tells the dispatcher to report a work item that the classification lists with a reason beginning `held for manual handling` as held by the user, and not to ask the user about it in each cycle.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0254-entry-hold-commands",
+      "created": false,
+      "rationale": "Isolates the dispatcher definition change and its definition test from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nRepository: sdlc. Observed in the round 1 review of WI-0178 (\"Ability to mark work-item to prevent\ndispatching\"), branch WI-0178-dispatch-hold at 2cc0ba3e.\n\nWI-0178 adds `hold --work-item <ID> [--reason <text>]` and `clear --work-item <ID> --key hold` to\n`.claude/scripts/sdlc-orchestrator-state.mjs`, and makes the dispatch classification list a held work item\n`blocked` (\"held for manual handling\"), so the dispatcher starts no agent for it. The request behind it reads:\n\"Sometimes I'll pick up a work item to handle it manually. We need a mechanism to inform the dispatcher\".\n\nThe user usually informs the dispatcher by telling the dispatcher session. `.claude/agents/sdlc-claude-entry.md`\n(\"Carry out the user's answer with the state script, and only with it:\") lists the state commands the entry\nsession runs for the user: `release`, `unlock`, `clear --key needs-user`, `clear --key planning`,\n`request approve` and `request reject`. It names neither `hold` nor `clear --key hold`. WI-0178 left the\nagent definitions alone on purpose (its non-goal `no-agent-definition-change`), because the classification is\nwhat the dispatcher acts on. So a user who says \"I'm handling WI-#### myself\" or \"hand WI-#### back\" depends on\nthe entry session finding the command in the script's usage comment, and a needs-user question the user answers\nwith \"I'll do it by hand\" has no listed command to carry it out.\n\n## Required behavior\n\n- The entry agent's list of state commands it runs to carry out the user's answer includes\n  `hold --work-item <ID> [--reason <text>]` for a work item the user takes over by hand, and\n  `clear --work-item <ID> --key hold` for a work item the user hands back.\n- The entry agent reports a work item the classification lists as `held for manual handling` as held by the\n  user, and does not ask the user about it in each cycle.\n\n## Scope limits\n\n- Only `.claude/agents/sdlc-claude-entry.md` (and its pinned tests, if any pin that list). The hold command and\n  the classification of WI-0178 stay as they are.\n- No new state command, schema, CLI command or hook.\n",
+    "sha256": "d418e60b6562ac914dd83763e87c62d3183cec8e27cf930962e98b17c47f59f8"
+  },
+  "dependsOn": [
+    "WI-0178"
+  ],
+  "scope": [
+    {
+      "name": "dispatcher-hold-commands",
+      "description": "In the \"Ask the user\" section of .claude/agents/sdlc-claude-entry.md, add to the list that follows \"Carry out the user's answer with the state script, and only with it:\" an entry for a work item the user takes over by hand, `hold --work-item <ID> [--reason <text>]`, and one for a work item the user hands back, `clear --work-item <ID> --key hold`.",
+      "reason": "Request, Required behavior bullet 1."
+    },
+    {
+      "name": "dispatcher-held-items",
+      "description": "In the same definition, say that a work item the classification lists with a reason beginning `held for manual handling` is reported as held by the user (\"Report\" section) and is not asked about (\"Ask the user\" section).",
+      "reason": "Request, Required behavior bullet 2."
+    },
+    {
+      "name": "definition-test",
+      "description": "Extend tests/agent-definitions.test.ts, which pins the carry-out list of the same section (WI-0131-10000000_TC-DISPATCHER-MERGE-AS-IS), with marked tests for the new entries and the held items.",
+      "reason": "Request, Scope limits: \"Only `.claude/agents/sdlc-claude-entry.md` (and its pinned tests, if any pin that list).\" The dispatcher's behavior is its definition text."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "hold-and-classification-unchanged",
+      "description": "Do not change the hold command, the `clear` command, the dispatch classification or its reasons, the orchestrator state script, the watcher or status scripts, the other agent definitions, the agent guard, SKILL.md, the sdlc CLI, any schema or any Git hook; add no state command.",
+      "reason": "Request, Scope limits: \"The hold command and the classification of WI-0178 stay as they are.\" and \"No new state command, schema, CLI command or hook.\"",
+      "forbiddenFileWrites": [
+        ".claude/scripts/",
+        ".claude/hooks/",
+        "src/",
+        "schemas/",
+        "scripts/",
+        "SKILL.md",
+        "tests/claude-entry-dispatch.test.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-state-and-external-publication",
+      "description": "Tests do not read or write the repository's own .docs data, its live orchestrator state, the user's HOME configuration, or the network, and start no real agent. Do not push, tag, or publish.",
+      "reason": "Repository test policy and delivery boundary.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0254_REQ_001",
+        "name": "carry-out-hold-commands",
+        "description": "The dispatcher's list of the state commands it runs to carry out the user's answer must include `hold --work-item <ID> [--reason <text>]` for a work item the user takes over by hand, and `clear --work-item <ID> --key hold` for a work item the user hands back.",
+        "reason": "Request, Required behavior: \"The entry agent's list of state commands it runs to carry out the user's answer includes `hold --work-item <ID> [--reason <text>]` for a work item the user takes over by hand, and `clear --work-item <ID> --key hold` for a work item the user hands back.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0254_REQ_001_AC_001",
+            "description": "In the \"Ask the user\" section of .claude/agents/sdlc-claude-entry.md, the list between \"Carry out the user's answer with the state script, and only with it:\" and \"Anything the answer requires beyond these\" has one entry that names a work item the user takes over by hand and the command `hold --work-item <ID> [--reason <text>]`, and another entry that names a work item the user hands back and the command `clear --work-item <ID> --key hold`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0254_REQ_002",
+        "name": "held-items-reported-not-asked",
+        "description": "The dispatcher must report a work item that the classification lists as `held for manual handling` as held by the user, and must not ask the user about it in each cycle.",
+        "reason": "Request, Required behavior: \"The entry agent reports a work item the classification lists as `held for manual handling` as held by the user, and does not ask the user about it in each cycle.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0254_REQ_002_AC_001",
+            "description": "The \"Report\" section of sdlc-claude-entry.md says that a work item whose classification reason begins with `held for manual handling` is reported as held by the user, and the \"Ask the user\" section says not to ask the user about such a work item; the bullets after \"Ask about:\" still name the `needs-user` items and do not name held work items."
+          }
+        ]
+      },
+      {
+        "id": "WI-0254_REQ_003",
+        "name": "otherwise-unchanged",
+        "description": "Existing dispatcher behavior is otherwise unchanged: the commands already in the carry-out list stay, only the definition and its test change, and the gates pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged, bounded by the request's Scope limits: \"Only `.claude/agents/sdlc-claude-entry.md` (and its pinned tests, if any pin that list).\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0254_REQ_003_AC_001",
+            "description": "The carry-out list of the \"Ask the user\" section still holds `release --work-item <ID>`, `unlock --name <integrator|main-checkout|steward>`, `clear --work-item <ID> --key needs-user`, `clear --work-item <ID> --key planning`, `request approve <key>`, `request reject <key> --reason <the user's reason>`, the `merge-as-is` entry and the `config-invalid` entry."
+          },
+          {
+            "id": "WI-0254_REQ_003_AC_002",
+            "description": "`git diff --name-only master...HEAD` lists only .claude/agents/sdlc-claude-entry.md, tests/agent-definitions.test.ts and paths under .docs/work-items/WI-0254/; no existing test is removed or has an assertion changed; and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0254 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0254/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only the dispatcher agent definition and its test change; no sdlc command, state command, schema, Git hook, or report contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
