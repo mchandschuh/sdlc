@@ -84,20 +84,26 @@
 //            rejected (reason required) sends it to needs-user.
 //
 //   amend-request --work-item <ID> --target <id> --text <wording> [--target <id> --text <wording> ...] --reason <text>
-//                 --by <agent> [--primary <branch>]
-//            Ask to amend the wording of an acceptance criterion of the work item's work-item.json or of a test
-//            case of its test-strategy record, when the work cannot meet what it states and the paths a scope
-//            request could add are not the problem. Give every amendment the work needs in one request, each
-//            --target with its own --text, in the order to apply them. The --text of a criterion is its new
-//            description; the --text of a test case is a JSON object of the properties it replaces, each top-level
-//            property replacing that property whole (without `id`: renaming a test case would remove it). The
-//            deterministic checks run first, against the context branch: each target must name a criterion or a test
-//            case of the work item, each wording must be able to replace it, and any failure refuses the whole
-//            request with exit 3 and records nothing. Unequal --target and --text counts exit 1. An open amendment
-//            request is refused with exit 2. An accepted request sends the item to amendment-review, where
-//            sdlc-reviewer applies exactly the requested wording on the context branch or asks the user. An
-//            amendment never removes a requirement or acceptance criterion taken from the request and never adds
-//            work the request does not ask for.
+//                 [--conflicts-with <id> ...] --by <agent> [--primary <branch>]
+//            Ask to amend the wording of a requirement or an acceptance criterion of the work item's work-item.json,
+//            or of a test case of its test-strategy record, when the work cannot meet what it states and the paths a
+//            scope request could add are not the problem. Give every amendment the work needs in one request, each
+//            --target with its own --text, in the order to apply them. The --text of a requirement or a criterion
+//            is its new description; the --text of a test case is a JSON object of the properties it replaces, each
+//            top-level property replacing that property whole (without `id`: renaming a test case would remove it).
+//            --conflicts-with, repeatable, names a requirement or acceptance criterion of another work item whose
+//            work-item.json is on the primary branch, which the new wording is made to agree with: the reviewer
+//            judges the request by the precedence rule and keeps the conflicting ids in the amendmentHistory
+//            entries it appends; the open request records them in order (an empty list without the option) and
+//            the amendment-review prompt names them in a `Conflicts with:` line. The deterministic checks run
+//            first, against the context branch and the primary branch: each target must name a requirement, a
+//            criterion or a test case of the work item, each wording must be able to replace it, each
+//            --conflicts-with must name a requirement or criterion of another work item on the primary branch, and
+//            any failure refuses the whole request with exit 3 and records nothing. Unequal --target and --text
+//            counts exit 1. An open amendment request is refused with exit 2. An accepted request sends the item to
+//            amendment-review, where sdlc-reviewer applies exactly the requested wording on the context branch or
+//            asks the user. An amendment never removes a requirement or acceptance criterion taken from the request
+//            and never adds work the request does not ask for.
 //   amend-resolve --work-item <ID> --decision <approved|rejected> --by <agent> [--reason <text>]
 //            Close the open amendment request. approved returns the item to its implementer (stage resume);
 //            rejected (reason required: the question for the user) sends it to needs-user.
@@ -222,7 +228,7 @@ const PLANNING_STATUSES = ['drafting', 'upgrade-requested', 'revise-requested', 
 const SCOPE_DECISIONS = ['approved', 'rejected'];
 const REPEATABLE = new Set(['path', 'file']);
 // Options that only some commands accept more than once; every other command keeps a single value.
-const REPEATABLE_FOR = { 'amend-request': new Set([...REPEATABLE, 'target', 'text']), 'steward-reviewed': new Set([...REPEATABLE, 'work-item']), 'wait-planning': new Set([...REPEATABLE, 'on']), 'merge-as-is': new Set([...REPEATABLE, 'finding']) };
+const REPEATABLE_FOR = { 'amend-request': new Set([...REPEATABLE, 'target', 'text', 'conflicts-with']), 'steward-reviewed': new Set([...REPEATABLE, 'work-item']), 'wait-planning': new Set([...REPEATABLE, 'on']), 'merge-as-is': new Set([...REPEATABLE, 'finding']) };
 // Pseudo work items: agents that do not work on one work item, claimed under these names.
 const PSEUDO_WORK_ITEMS = ['steward', 'stability-improver'];
 
@@ -901,13 +907,14 @@ const commands = {
       print({ requested: false, reason: 'an amendment request is already open for this work item; wait for its review', open });
       return 2;
     }
-    const check = amendmentRequestCheck(root, primaryBranch(root, options), id, targets.map((target, index) => ({ target, text: texts[index] })));
+    const conflictsWith = options['conflicts-with'] ?? [];
+    const check = amendmentRequestCheck(root, primaryBranch(root, options), id, targets.map((target, index) => ({ target, text: texts[index] })), conflictsWith);
     if (check.problems.length > 0) {
       logEvent(root, { type: 'amend-request-refused', workItemId: id, targets, by, problems: check.problems });
       print({ requested: false, problems: check.problems });
       return 3;
     }
-    const amendment = { status: 'requested', branch: check.branch, amendments: check.amendments, reason, by, at: new Date().toISOString() };
+    const amendment = { status: 'requested', branch: check.branch, amendments: check.amendments, conflictsWith: check.conflictsWith, reason, by, at: new Date().toISOString() };
     updateItemState(root, id, (current) => ({ ...current, amendment }));
     logEvent(root, { type: 'amend-request', workItemId: id, ...amendment });
     print({ requested: true, amendment });

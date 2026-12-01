@@ -16,6 +16,7 @@ import { validateBranchContext } from './branch-validation.js';
 import { buildDependencyGraph } from './dependency-graph.js';
 import type { RepositoryRegistry } from './foreign-work-items.js';
 import { validateWorkItemDependencies } from './work-item-dependencies.js';
+import { amendsRefPaths, validateAmendmentLinks } from './work-item-amendments.js';
 
 export const WORK_ITEM_VALIDATION_SCHEMA = 'https://schemas.handschuh.dev/sdlc/work-item-validation/v2';
 
@@ -506,14 +507,20 @@ const WORK_ITEM_EXCLUDED_REFERENCE_PATHS: ReadonlySet<string> = new Set(['$.requ
 
 /**
  * The work-item.json paths the generic reference discovery skips: the request prose, and each root `dependsOn`
- * entry, whose references the dependency validation reports, so each entry is listed once.
+ * entry, whose references the dependency validation reports, and each `amends[].ref`, which the amendment link
+ * validation reports, so each entry is listed once.
  */
 function workItemExcludedReferencePaths(workItemObject: unknown): ReadonlySet<string> {
   const dependsOn = workItemObject && typeof workItemObject === 'object' && !Array.isArray(workItemObject)
     ? (workItemObject as Record<string, unknown>).dependsOn
     : undefined;
-  if (!Array.isArray(dependsOn)) return WORK_ITEM_EXCLUDED_REFERENCE_PATHS;
-  return new Set([...WORK_ITEM_EXCLUDED_REFERENCE_PATHS, ...dependsOn.map((_entry, index) => `$.dependsOn[${index}]`)]);
+  // The `ref` of every `amends` entry is checked by validateAmendmentLinks, so each is reported once.
+  const amends = amendsRefPaths(workItemObject);
+  return new Set([
+    ...WORK_ITEM_EXCLUDED_REFERENCE_PATHS,
+    ...(Array.isArray(dependsOn) ? dependsOn.map((_entry, index) => `$.dependsOn[${index}]`) : []),
+    ...amends,
+  ]);
 }
 
 /**
@@ -720,6 +727,9 @@ export async function validateWorkItem(
     const dependencyValidation = selectedTaskUid
       ? { references: [], findings: [], remediation: [] }
       : await validateWorkItemDependencies(repositoryRoot, schemaRoot, workItemId, workItemObject, options.repositories);
+    const amendmentValidation = selectedTaskUid
+      ? { findings: [], remediation: [] }
+      : await validateAmendmentLinks(repositoryRoot, workItemId, workItemObject);
     const workItemReferenceFindings = [
       ...await discoverReferenceFindings(repositoryRoot, schemaRoot, workItemObject, '$', undefined, workItemExcludedReferencePaths(workItemObject)),
       ...dependencyValidation.references,
@@ -740,8 +750,8 @@ export async function validateWorkItem(
       path: `.docs/work-items/${workItemId}/work-item.json`,
       ...workItemIdentity,
       objectType: 'work-item',
-      valid: workItemFindings.length === 0 && !workItemReferenceFindings.some(isReferenceFailure) && (!branchPolicyApplies || branchFindings.length === 0) && versionFindings.length === 0 && dependencyValidation.findings.length === 0,
-      findings: [...workItemFindings.map((finding) => `${finding}\nRemediation: ${remediationForSchema(`schemas/${workItemSchemaPath}`, workItemRepositoryPath)}`), ...workItemReferenceFindings.filter(isReferenceFailure).map((finding) => `${finding.path}: ${finding.reason}\nRemediation: ${finding.remediation}`), ...(branchPolicyApplies ? branchFindings : []), ...versionFindings, ...dependencyValidation.findings],
+      valid: workItemFindings.length === 0 && !workItemReferenceFindings.some(isReferenceFailure) && (!branchPolicyApplies || branchFindings.length === 0) && versionFindings.length === 0 && dependencyValidation.findings.length === 0 && amendmentValidation.findings.length === 0,
+      findings: [...workItemFindings.map((finding) => `${finding}\nRemediation: ${remediationForSchema(`schemas/${workItemSchemaPath}`, workItemRepositoryPath)}`), ...workItemReferenceFindings.filter(isReferenceFailure).map((finding) => `${finding.path}: ${finding.reason}\nRemediation: ${finding.remediation}`), ...(branchPolicyApplies ? branchFindings : []), ...versionFindings, ...dependencyValidation.findings, ...amendmentValidation.findings],
       schemaFindings: [...workItemFindings, ...versionFindings],
       referenceFindings: workItemReferenceFindings,
       remediation: [
@@ -750,6 +760,7 @@ export async function validateWorkItem(
         ...(branchPolicyApplies ? branchFindings.map(() => `Switch to the declared merge target or context branch, or run sdlc work-item start --work-item ${workItemId} from the merge target.`) : []),
         ...versionFindings.map(() => `Add versionSuggestion with impact, rationale, and disclaimer to ${workItemRepositoryPath}, then rerun validation.`),
         ...dependencyValidation.remediation,
+        ...amendmentValidation.remediation,
       ],
     });
     const taskReport = await discoverTasks(repositoryRoot, workItemId);

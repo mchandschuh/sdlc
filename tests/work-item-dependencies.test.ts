@@ -397,6 +397,13 @@ describe('work-item v4 schema', { timeout: 60_000 }, () => {
       if (name === 'schema' || name === 'baseline') continue;
       // WI-0142 changes v4 `dependsOn` only: v4 also accepts global work-item references; v3 keeps bare IDs.
       if (name === 'dependsOn') continue;
+      // WI-0259 adds `amends` to v4 requirements only; the rest of the requirements definition is v3's.
+      if (name === 'requirements') {
+        const withoutAmends = structuredClone(v4.properties[name]);
+        delete withoutAmends.properties.items.items.properties.amends;
+        expect(withoutAmends, name).toEqual(definition);
+        continue;
+      }
       expect(v4.properties[name], name).toEqual(definition);
     }
     for (const name of v3.required) expect(v4.required, name).toContain(name);
@@ -1150,5 +1157,79 @@ describe('work-item v4 request origin', { timeout: 60_000 }, () => {
         expect(schemaFindings.some((finding) => /additional/iu.test(finding)), label).toBe(false);
       }
     }
+  });
+});
+
+/** Give a fixture work item one requirement `<id>_REQ_001` with the acceptance criterion `<id>_REQ_001_AC_001`, optionally extended. */
+async function setRequirement(root: string, workItemId: string, extend: Record<string, unknown> = {}, criterionExtend: Record<string, unknown> = {}, schema?: string): Promise<void> {
+  const path = join(root, '.docs', 'work-items', workItemId, 'work-item.json');
+  const record = JSON.parse(await readFile(path, 'utf8')) as Record<string, any>;
+  record.requirements = {
+    items: [{
+      id: `${workItemId}_REQ_001`,
+      name: 'fixture-requirement',
+      description: 'The fixture requirement.',
+      reason: 'The fixture needs one.',
+      acceptanceCriteria: [{ id: `${workItemId}_REQ_001_AC_001`, description: 'The fixture criterion.', ...criterionExtend }],
+      ...extend,
+    }],
+  };
+  if (schema !== undefined) {
+    record.schema = schema;
+    delete record.baseline;
+  }
+  await writeFile(path, `${JSON.stringify(record, null, 2)}\n`);
+}
+
+const HISTORY_ENTRY = { previousDescription: 'The earlier wording.', reason: 'A later work item landed.', conflictRefs: ['WI-0001_REQ_001'] };
+const AMENDS_ENTRIES = [
+  { ref: 'WI-0001_REQ_001', kind: 'supersedes', reason: 'The requirement is replaced.' },
+  { ref: 'WI-0001_REQ_001_AC_001', kind: 'amends', reason: 'The criterion changes.' },
+];
+
+describe('work-item amendment links and history validation (WI-0259)', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0259-10000000_TC-RECORDS-ACCEPTED
+  it('WI-0259-10000000_TC-RECORDS-ACCEPTED accepts amends links on a v4 requirement and amendmentHistory entries on v3 and v4 requirements and criteria', async () => {
+    const root = await createDependencyRepository();
+    await setRequirement(root, 'WI-0001', {}, {}, WORK_ITEM_V4);
+    await setRequirement(root, 'WI-0002', { amends: AMENDS_ENTRIES }, {}, WORK_ITEM_V4);
+    const amends = await validate(root, 'WI-0002');
+    expect(amends.findings, amends.findings.join('\n')).toEqual([]);
+    expect(amends.valid, 'v4 amends').toBe(true);
+    for (const schema of [WORK_ITEM_V3, WORK_ITEM_V4]) {
+      await setRequirement(root, 'WI-0002', { amendmentHistory: [HISTORY_ENTRY] }, { amendmentHistory: [HISTORY_ENTRY] }, schema);
+      const report = await validate(root, 'WI-0002');
+      expect(report.findings, `${schema}\n${report.findings.join('\n')}`).toEqual([]);
+      expect(report.valid, schema).toBe(true);
+      expect(workItemObject(report).schemaFindings ?? [], schema).toEqual([]);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0259-10000000_TC-RECORDS-REFUSED
+  it('WI-0259-10000000_TC-RECORDS-REFUSED refuses links that name no requirement or criterion of another work item, and incomplete link and history entries', async () => {
+    const root = await createDependencyRepository();
+    await setRequirement(root, 'WI-0001', {}, {}, WORK_ITEM_V4);
+    const valid = { amends: AMENDS_ENTRIES, amendmentHistory: [HISTORY_ENTRY] };
+    const variants: ReadonlyArray<readonly [string, Record<string, unknown>, Record<string, unknown>, RegExp]> = [
+      ['an amends ref naming no requirement', { ...valid, amends: [{ ...AMENDS_ENTRIES[0], ref: 'WI-0099_REQ_001' }] }, {}, /\$\.requirements\.items\[0\]\.amends\[0\]\.ref\b.*WI-0099_REQ_001/u],
+      ['an amends ref naming no acceptance criterion of an existing work item', { ...valid, amends: [{ ...AMENDS_ENTRIES[1], ref: 'WI-0001_REQ_001_AC_009' }] }, {}, /\$\.requirements\.items\[0\]\.amends\[0\]\.ref\b.*WI-0001_REQ_001_AC_009/u],
+      ['an amends ref naming the work item\'s own requirement', { ...valid, amends: [{ ...AMENDS_ENTRIES[0], ref: 'WI-0002_REQ_001' }] }, {}, /\$\.requirements\.items\[0\]\.amends\[0\]\.ref\b.*WI-0002_REQ_001/u],
+      ['a conflictRefs entry naming no requirement', { ...valid, amendmentHistory: [{ ...HISTORY_ENTRY, conflictRefs: ['WI-0001_REQ_009'] }] }, {}, /\$\.requirements\.items\[0\]\.amendmentHistory\[0\]\.conflictRefs\[0\].*WI-0001_REQ_009/u],
+      ['a conflictRefs entry naming the work item\'s own criterion', valid, { amendmentHistory: [{ ...HISTORY_ENTRY, conflictRefs: ['WI-0002_REQ_001_AC_001'] }] }, /\$\.requirements\.items\[0\]\.acceptanceCriteria\[0\]\.amendmentHistory\[0\]\.conflictRefs\[0\].*WI-0002_REQ_001_AC_001/u],
+      ['an amends kind other than amends and supersedes', { ...valid, amends: [{ ...AMENDS_ENTRIES[0], kind: 'replaces' }] }, {}, /^\s*\/requirements\/items\/0\/amends\/0\/kind \[enum\]/mu],
+      ['an amends entry without reason', { ...valid, amends: [{ ref: 'WI-0001_REQ_001', kind: 'amends' }] }, {}, /^\s*\/requirements\/items\/0\/amends\/0 \[required\].*reason/mu],
+      ['an amendmentHistory entry without previousDescription', { ...valid, amendmentHistory: [{ reason: 'why' }] }, {}, /^\s*\/requirements\/items\/0\/amendmentHistory\/0 \[required\].*previousDescription/mu],
+      ['an amendmentHistory entry without reason', valid, { amendmentHistory: [{ previousDescription: 'before' }] }, /^\s*\/requirements\/items\/0\/acceptanceCriteria\/0\/amendmentHistory\/0 \[required\].*reason/mu],
+    ];
+    for (const [name, requirement, criterion, location] of variants) {
+      await setRequirement(root, 'WI-0002', requirement, criterion, WORK_ITEM_V4);
+      const report = await validate(root, 'WI-0002');
+      const label = `${name}\n${workItemObject(report).findings.join('\n')}`;
+      expect(report.valid, label).toBe(false);
+      expect(workItemObject(report).findings.some((finding) => location.test(finding)), label).toBe(true);
+    }
+    // Control: the unchanged valid record is accepted, so each refusal above comes from its one change.
+    await setRequirement(root, 'WI-0002', valid, {}, WORK_ITEM_V4);
+    expect((await validate(root, 'WI-0002')).findings).toEqual([]);
   });
 });

@@ -28,6 +28,7 @@ const expectedCommandFiles = [
   'cli/commands/task/next.command.ts',
   'cli/commands/task/validate.command.ts',
   'cli/commands/work-item/abandon.command.ts',
+  'cli/commands/work-item/amendments.command.ts',
   'cli/commands/work-item/data.command.ts',
   'cli/commands/work-item/dispatch.command.ts',
   'cli/commands/work-item/list.command.ts',
