@@ -4,7 +4,7 @@ taskUid: WI-0210-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0210-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the working-directory independence of the cli tests
 objective: Independently review the WI-0210 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -50,7 +50,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -102,4 +102,138 @@ task:
         ref: .docs/work-items/WI-0210/steps/WI-0210-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: >-
+      Round 1 review of branch WI-0210-cli-test-working-directory at tip 3345b427 (one commit on master 958da750; not rebased). The work meets
+      every requirement and acceptance criterion. packageRoot is now realpathSync of the parent of the test file's directory, so no test locates a
+      repository file through process.cwd(); the repository-file reads, copies, validateWorkItem and resolveReference roots, the repository info,
+      git and stat calls of the repository's own checkout use it. inDirectory records each running call in a set and the per-test cleanup
+      (cleanUpAfterTest) waits for those calls before deleting the registered directories, so a test abandoned for its time limit leaves the
+      next test its working directory and files. The reads of the two failing tests moved into two functions that those tests and the new test
+      call. Gates through STATE gate-run: yarn typecheck 0, yarn build 0, yarn test with the JSON reporter 0 (1088 tests, 1087 passed, 0 failed,
+      1 opt-in skip; both WI-0210 tests passed), schema-validate over every schema 0, STATE validate 0, work-item validate 0 with no findings,
+      hook precommit testCase 0, work-item trace 0 gaps. The whole of tests/cli.test.ts also passes (102 of 102) with the working directory in a
+      removed directory outside any repository. No high finding; two lesser findings, not pursued.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: '#criterion/CRIT-001'
+      status: satisfied
+      summary: >-
+        Read the diff. process.cwd() remains only as a saved working directory to restore (originalCwd, startingDirectory) and in the two new
+        tests' observations; every join(process.cwd(), ...) and every path of the workItem26Fixture copies, schemaRoot, repositoryRoot, the
+        validateWorkItem calls, repository info (absolute --path, git cwd packageRoot, expected packageRoot), statTrackedPath and the two
+        stat calls that resolve the repository from the working directory (now inDirectory(packageRoot)) use packageRoot. Of the 16 removed
+        expect lines, 12 reappear unchanged (moved into the two functions) and 4 are the same matcher and value with a root from packageRoot.
+        TC-DELETED-CWD-REPOSITORY-FILES runs both functions after chdir into a primed and then removed directory; with packageRoot taken from
+        process.cwd() the first read fails with the ENOENT of the report (the implementer recorded exactly that fail-before run, and by reading
+        the code the primed cached path is the removed directory). Reproduced the outside-directory run of the whole file: 102 passed.
+      evidenceRefs:
+      - WI-0210-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs:
+      - '#finding/WI-0210-30000000_FIND-001'
+    - criterionRef: '#criterion/CRIT-002'
+      status: satisfied
+      summary: >-
+        The mechanism is the second one the task names (the cleanup waits), chosen because the first needs src/ changes (non-goal). The
+        tracked handle has its own rejection handler and removes itself in finally; cleanUpAfterTest takes the directory list before its first
+        await and waits for the set before deleting. TC-TIMED-OUT-IN-DIRECTORY holds the callback with a promise, runs cleanUpAfterTest,
+        observes process.cwd() and a repository read afterwards, with no failing, skipped or retried test. Without the wait the cleanup
+        finishes inside the 250 ms window and process.cwd() is the fixture, so the test fails (recorded 10 of 10 runs); with the wait it
+        passes (recorded x10, and passed in my full run). The 250 ms is an observation delay, not a test time limit.
+      evidenceRefs:
+      - WI-0210-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      findingRefs:
+      - '#finding/WI-0210-30000000_FIND-002'
+    - criterionRef: '#criterion/CRIT-003'
+      status: satisfied
+      summary: >-
+        git diff --name-only master...HEAD lists tests/cli.test.ts and the two WI-0210 task records only. The added lines hold no skip, todo,
+        only, fails, retry or test time limit (the one setTimeout is the observation window), no test removed, nothing limits concurrent
+        suites. Each of the two executable cases has one testImplementations entry and one marker directly above a test whose title holds the
+        id (trace 0 gaps); the two operational cases have verification entries, reproduced through gate-run above.
+      evidenceRefs:
+      - WI-0210-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs: []
+    findings:
+    - id: WI-0210-30000000_FIND-001
+      severity: informational
+      status: waived
+      message: >-
+        Priority lesser; not pursued. About twenty existing tests had their path expressions changed from process.cwd() to packageRoot (and
+        two stat calls wrapped in inDirectory) without a marker of this work item, while the trace-gate rule marks every test a diff modifies.
+        A marker names exactly one test, the approved strategy planned TC-NO-CWD-REPOSITORY-PATHS as an operational case for these edits, the
+        values asserted are equal, and the whole-file run from outside any repository shows they hold. The rule cannot be met for a mechanical
+        edit of many tests, and the strategy review accepted the plan; a work item to clarify the rule would add little.
+      requestedChange: None.
+      criterionRefs:
+      - '#criterion/CRIT-001'
+      affectedRefs:
+      - tests/cli.test.ts
+      evidenceRefs:
+      - EVID-001
+    - id: WI-0210-30000000_FIND-002
+      severity: informational
+      status: waived
+      message: >-
+        Priority lesser; not pursued. As the implementation result states, the wait of cleanUpAfterTest runs under vitest's hook time limit, a
+        callback that outlasts it still lets the next test start in the fixture directory (its repository reads still succeed from the
+        root), and a late chdir back can move the working directory under a later test; tests that call process.chdir outside inDirectory are
+        not covered. The request names inDirectory, and the limits are stated in the result; changing them would need time-limit or
+        production-style changes the non-goals exclude.
+      requestedChange: None.
+      criterionRefs:
+      - '#criterion/CRIT-002'
+      affectedRefs:
+      - tests/cli.test.ts
+      evidenceRefs:
+      - EVID-001
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0210-20000000#result/implementation
+      claim: >-
+        Read work-item.json, the three task records, the implementation result and the full git diff master...HEAD. Fail-without-change: the
+        recorded run (.claude/.scratch/WI-0210/implementer-failbefore-1.txt and implementer-failbefore-timed-x10.txt) shows both new tests
+        failing without the change; by reasoning, the deleted-directory test fails if any read resolves from process.cwd() and the timed-out test
+        fails if the cleanup does not wait for the running callback. The reviewer ran no mutant of its own.
+      tier: inspection
+      source: repository
+    - id: EVID-002
+      kind: command
+      ref: .claude/.scratch/WI-0210/reviewer-yarn-test.json
+      claim: >-
+        Through STATE gate-run --agent sdlc-reviewer: yarn typecheck exit 0, yarn build exit 0, yarn test --reporter=json exit 0 (1088 tests,
+        1087 passed, 0 failed, 1 skipped; both WI-0210 tests passed), schema-validate over every schema exit 0, STATE validate 0, work-item
+        validate --json valid with no findings, hook precommit testCase 0.
+      tier: cli-audit
+      source: host
+    - id: EVID-003
+      kind: command
+      ref: tests/cli.test.ts
+      claim: >-
+        vitest run of tests/cli.test.ts with the process working directory in a directory outside any repository (removed afterwards): 102 of
+        102 passed. sdlc work-item trace --work-item WI-0210: 6 rows, 0 gaps, 0 unresolved references.
+      tier: cli-audit
+      source: host
+    limitations:
+    - This build does not register work-item merge-check (Unknown arguments), so no merge-check result exists.
+    - The tests reproduce the order of events after a timeout; no host load or real vitest timeout was produced.
+    - The branch was not rebased onto the current master tip; the integrator handles that.
+    nonClaims:
+    - This review does not approve deployment, remote publication, or production readiness.
+    executionReceipt:
+      executionId: WI-0210-30000000_EXEC-REVIEW-R1
+      status: succeeded
