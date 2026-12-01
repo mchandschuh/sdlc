@@ -1,0 +1,263 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0248
+taskUid: WI-0248-10000000
+orderKey: "10000000"
+parentTaskUid: null
+taskType: test-strategy
+processingStatus: processing_completed
+title: Define the test strategy for the request filer's undo when work-item new reported no commit
+objective: Define the cases that prove that, when `sdlc work-item new` reported no commit, the filer's undo keeps on master a request commit another process landed on `before`, still undoes the request commit this filing's `work-item new` made, and that nothing outside the undo path changes.
+references:
+  required:
+    - .docs/work-items/WI-0248/work-item.json
+    - .docs/work-items/WI-0248/steps/WI-0248-10000000-test-strategy.yaml
+    - .claude/scripts/sdlc-request-filer.mjs
+    - tests/orchestrator-request-drafts.test.ts
+  informational:
+    - .docs/work-items/WI-0232/work-item.json
+    - .docs/work-items/WI-0232/steps/WI-0232-10000000-test-strategy.yaml
+    - src/core/work-item-new.ts
+    - src/git/git.ts
+dependsOn: []
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0248/steps/WI-0248-10000000-test-strategy.yaml
+  commitSubject: "WI-0248: docs(planning): undo only the filer's own unreported request commit"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0248
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: defined
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
+  intent:
+    summary: Two marked tests in tests/orchestrator-request-drafts.test.ts run a filing pass on a temporary repository, one with a foreign request commit landing on `before` while the filer's `work-item new` fails on its compare-and-swap, one with the filer's own `work-item new` moving master and ending before it reports; one operational case records the scope of the diff and the gates.
+    inputs:
+      - id: WI-0248-10000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0248#work-item.json#requirement/WI-0248_REQ_001
+        purpose: "Request: with no reported commit, the undo moves master only when it shows the tip is this filing's commit, and otherwise leaves it with the note."
+        required: true
+      - id: WI-0248-10000000_INPUT-REQ-001-AC-001
+        kind: acceptanceCriterion
+        ref: WI-0248#work-item.json#acceptance-criterion/WI-0248_REQ_001_AC_001
+        purpose: Trace WI-0248_REQ_001_AC_001.
+        required: true
+      - id: WI-0248-10000000_INPUT-REQ-001-AC-002
+        kind: acceptanceCriterion
+        ref: WI-0248#work-item.json#acceptance-criterion/WI-0248_REQ_001_AC_002
+        purpose: Trace WI-0248_REQ_001_AC_002.
+        required: true
+      - id: WI-0248-10000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0248#work-item.json#requirement/WI-0248_REQ_002
+        purpose: The one permitted "otherwise unchanged" requirement, from the request's scope limits.
+        required: true
+      - id: WI-0248-10000000_INPUT-REQ-002-AC-001
+        kind: acceptanceCriterion
+        ref: WI-0248#work-item.json#acceptance-criterion/WI-0248_REQ_002_AC_001
+        purpose: Trace WI-0248_REQ_002_AC_001.
+        required: true
+    requirements:
+      - id: REQ-001
+        kind: requirement
+        statement: When `work-item new` reported no commit, the undo moves master only when it shows that the tip is the commit this filing's `work-item new` made; otherwise master stays and the reason gets the `master moved to <tip> and was left there` note.
+        inputRefs:
+          - WI-0248-10000000_INPUT-REQ-001
+        required: true
+      - id: REQ-001-AC-001
+        kind: acceptanceCriterion
+        statement: "A foreign request commit F on `before`, adding the same work-item id's request path with another document, while the filer's `work-item new` fails on its compare-and-swap: the line for the draft ends with `; master moved to <F> and was left there`, master is exactly F with its request unchanged, and the draft is in failed/ with that note in its reason."
+        inputRefs:
+          - WI-0248-10000000_INPUT-REQ-001-AC-001
+        required: true
+      - id: REQ-001-AC-002
+        kind: acceptanceCriterion
+        statement: "This filing's `work-item new` moved master to its request commit C on `before` and ended without reporting it: the line carries no note, master is exactly `before`, C is not on master, the request is gone from the main checkout, which has no tracked changes, and the draft is in failed/."
+        inputRefs:
+          - WI-0248-10000000_INPUT-REQ-001-AC-002
+        required: true
+      - id: REQ-002
+        kind: requirement
+        statement: Only the filer's undo path and its tests change, and the gates pass.
+        inputRefs:
+          - WI-0248-10000000_INPUT-REQ-002
+        required: true
+      - id: REQ-002-AC-001
+        kind: acceptanceCriterion
+        statement: The branch diff lists only the filer, its test file and WI-0248 records; the filer diff is confined to the undo path and the comments that describe it; the existing tests are unchanged; the gates exit 0 after the final edit.
+        inputRefs:
+          - WI-0248-10000000_INPUT-REQ-002-AC-001
+        required: true
+    invariants:
+      - id: WI-0248-10000000_INV-001
+        statement: Tests run the filer as a child process on temporary repositories with a temporary HOME; they never read the repository's own .docs/work-items data, the user's HOME or configuration, or the network.
+        inputRefs:
+          - WI-0248-10000000_INPUT-REQ-002
+        required: true
+    objectives:
+      - id: WI-0248-10000000_OBJ-001
+        statement: A request commit another process landed on `before` stays on master when the filer's `work-item new` fails without committing, and the failure names where master was left.
+        inputRefs:
+          - WI-0248-10000000_INPUT-REQ-001
+          - WI-0248-10000000_INPUT-REQ-001-AC-001
+        requirementRefs:
+          - REQ-001
+          - REQ-001-AC-001
+        invariantRefs:
+          - WI-0248-10000000_INV-001
+      - id: WI-0248-10000000_OBJ-002
+        statement: A request commit this filing's `work-item new` made and did not report is still removed from master and from the main checkout.
+        inputRefs:
+          - WI-0248-10000000_INPUT-REQ-001
+          - WI-0248-10000000_INPUT-REQ-001-AC-002
+        requirementRefs:
+          - REQ-001
+          - REQ-001-AC-002
+        invariantRefs:
+          - WI-0248-10000000_INV-001
+      - id: WI-0248-10000000_OBJ-003
+        statement: Nothing outside the undo path and its tests changes, and the gates pass.
+        inputRefs:
+          - WI-0248-10000000_INPUT-REQ-002
+          - WI-0248-10000000_INPUT-REQ-002-AC-001
+        requirementRefs:
+          - REQ-002
+          - REQ-002-AC-001
+        invariantRefs:
+          - WI-0248-10000000_INV-001
+    nonGoals:
+      - Do not test a request commit whose parent is not `before`; that window belongs to WI-0234.
+      - Do not test a foreign request commit whose document is byte for byte the one this filing's `work-item new` would write; the request does not name it, and such a commit cannot be told apart from the filer's own.
+  result:
+    status: defined
+    testCases:
+      - id: WI-0248-10000000_TC-FILER-UNDO-KEEPS-FOREIGN-REQUEST
+        title: A request commit another process landed on `before` stays on master when the filer's work-item new fails without committing
+        type: integration
+        requirementLevel: required
+        purpose: "Negative case for WI-0248_REQ_001_AC_001, as the request's second bullet asks: the undo cannot show that the tip is this filing's commit, so it leaves master where it is and says so."
+        procedure:
+          executionMode: executable
+          target: One filing pass of .claude/scripts/sdlc-request-filer.mjs (`--once`) on a temporary repository of the FIX-DRAFTS-REPO kind, with one valid draft in accepted/
+          steps:
+            - "Note the master tip `before`, then run one filing pass during which a request commit F lands on master with parent `before` after the filer's `work-item new` has read master and before its compare-and-swap, so that `work-item new` fails without committing. F has the subject `<WI>: request: <another title>` and adds only `.docs/work-items/<WI>/work-item-request.md`, where `<WI>` is the work-item id the filer's `work-item new` allocates (WI-0001 in a fresh fixture), with a request document whose title and body differ from the draft's. The test lands F by its own means, without a change to the filer outside the undo path; the implementer chooses the mechanism."
+        expectedOutcome: The filing fails, master keeps F, and the failure line and reason name the tip master was left at.
+        passCriteria: "The pass exits 0 and prints exactly one line, which starts with `failed <key>: ` and ends with `; master moved to <F> and was left there`, `<F>` being F's full commit id; master is exactly F afterwards, and F's request document on master is the one the test wrote; accepted/ holds no draft, failed/<key>.md holds the draft unchanged and failed/<key>.reason ends with the same note; the main-checkout lock is free after the pass. The test fails against the undo at the planning commit, which moves master back to `before` and drops F; that fail-before run is recorded in the implementation result."
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-DRAFTS-REPO
+        limitations:
+          - Lands F at one point of the window; it does not race a real concurrent writer.
+      - id: WI-0248-10000000_TC-FILER-UNDO-OWN-UNREPORTED-COMMIT
+        title: A request commit the filer's work-item new made and did not report is still undone
+        type: integration
+        requirementLevel: required
+        purpose: "Positive case for WI-0248_REQ_001_AC_002: when the undo can show that the tip is this filing's own request commit, it still moves master back to `before` and removes the request."
+        procedure:
+          executionMode: executable
+          target: One filing pass of .claude/scripts/sdlc-request-filer.mjs (`--once`) on a temporary repository of the FIX-DRAFTS-REPO kind, with one valid draft in accepted/
+          steps:
+            - Note the master tip `before`, then run one filing pass during which the filer's `work-item new` moves master to its request commit C and ends before it prints its report, so that the filer sees a failed `work-item new` with no reported commit and C at the tip. The test ends `work-item new` by its own means, without a change to the filer outside the undo path; the implementer chooses the mechanism.
+        expectedOutcome: The filing fails, its own request commit is removed from master and from the main checkout, and no note is added.
+        passCriteria: "The pass exits 0 and prints exactly one line, which starts with `failed <key>: ` and contains neither `master moved to` nor `could not be moved back`; the test confirms that C (parent `before`, adding the request with the draft's title) reached master during the pass; master is exactly `before` afterwards and C is not an ancestor of master; the request path is in neither the main checkout's index nor its working tree, and `git status --porcelain --untracked-files=no` prints nothing; accepted/ holds no draft, failed/<key>.md holds the draft unchanged and failed/<key>.reason is not empty. This case passes before and after the change: it guards the existing undo of the filer's own unreported commit against a fix that never moves master."
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-DRAFTS-REPO
+        limitations:
+          - Ends `work-item new` at one point after its ref update; it does not cover every way it can fail after committing.
+      - id: WI-0248-10000000_TC-UNDO-SCOPE-AND-GATES
+        title: The diff stays in the filer's undo path and its test file, and the gates pass
+        type: operational
+        requirementLevel: required
+        purpose: "Boundary case for WI-0248_REQ_002_AC_001: the fix changes no other filer rule, no lock protocol and no `work-item new` behavior, and the suite passes."
+        procedure:
+          executionMode: operational
+          target: The WI-0248 context branch, the repository quality commands, and WI-0248 self-validation
+          steps:
+            - Run `git diff --name-only master...HEAD`, `git diff master...HEAD -- .claude/scripts/sdlc-request-filer.mjs` and `git diff master...HEAD -- tests/orchestrator-request-drafts.test.ts`.
+            - Run `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0248 --json`.
+        expectedOutcome: The diff is confined to the undo path, the new tests and WI-0248 records; all commands exit 0.
+        passCriteria: The name list holds only .claude/scripts/sdlc-request-filer.mjs, tests/orchestrator-request-drafts.test.ts and paths under .docs/work-items/WI-0248/; every changed line of the filer is in `undoFiling`, a function only the undo calls, the `filing` record or the `undoFiling` call in `fileDraft`, or a comment that describes the undo (header step 6, the doc comment of `undoFiling`); the test-file diff only adds the new tests and any helpers they need, and changes no existing test; all four commands exit 0 in one run after the final edit, recorded in the implementation result's verification.
+        evidenceTier: cli-audit
+        fixtureRefs:
+          - FIX-CONTEXT-WORKTREE
+        limitations: []
+    fixtures:
+      - id: FIX-DRAFTS-REPO
+        name: request-drafts-repository
+        purpose: The temporary repository of tests/orchestrator-request-drafts.test.ts (its `fixture()` helper), a main checkout on master with a local Git identity, an orchestrator configuration with a commit trailer, and a temporary HOME.
+        setup: Created by the file's existing `fixture()` helper; the filer runs with this worktree's built CLI.
+        teardown: The file's `afterEach` removes the temporary directory.
+        sourceRefs:
+          - WI-0248#work-item.json#requirement/WI-0248_REQ_001
+      - id: FIX-CONTEXT-WORKTREE
+        name: context-branch-worktree
+        purpose: The WI-0248 context-branch worktree after the final edit.
+        setup: Clean working tree on the WI-0248 context branch after the final edit.
+        teardown: Remove scratch output only.
+        sourceRefs:
+          - WI-0248#work-item.json#requirement/WI-0248_REQ_002
+    coverage:
+      - id: COV-001
+        requirementRefs:
+          - REQ-001
+          - REQ-001-AC-001
+        invariantRefs:
+          - WI-0248-10000000_INV-001
+        objectiveRefs:
+          - WI-0248-10000000_OBJ-001
+        testCaseRefs:
+          - WI-0248-10000000_TC-FILER-UNDO-KEEPS-FOREIGN-REQUEST
+        rationale: The case reproduces the reported window with a foreign commit that adds the same request path the filer's `work-item new` allocated, so neither the subject-and-parent check nor a check of the work-item id alone passes it; it fails against the undo at the planning commit.
+      - id: COV-002
+        requirementRefs:
+          - REQ-001
+          - REQ-001-AC-002
+        invariantRefs:
+          - WI-0248-10000000_INV-001
+        objectiveRefs:
+          - WI-0248-10000000_OBJ-002
+        testCaseRefs:
+          - WI-0248-10000000_TC-FILER-UNDO-OWN-UNREPORTED-COMMIT
+        rationale: The case fails for a fix that never moves master when no commit was reported, which would also pass COV-001.
+      - id: COV-003
+        requirementRefs:
+          - REQ-002
+          - REQ-002-AC-001
+        invariantRefs:
+          - WI-0248-10000000_INV-001
+        objectiveRefs:
+          - WI-0248-10000000_OBJ-003
+        testCaseRefs:
+          - WI-0248-10000000_TC-UNDO-SCOPE-AND-GATES
+        rationale: The diff shows that only the undo path and the new tests changed; the full suite covers the other filer rules.
+    minimumRequiredTestCaseRefs:
+      - WI-0248-10000000_TC-FILER-UNDO-KEEPS-FOREIGN-REQUEST
+      - WI-0248-10000000_TC-FILER-UNDO-OWN-UNREPORTED-COMMIT
+      - WI-0248-10000000_TC-UNDO-SCOPE-AND-GATES
+    recommendedTestCaseRefs: []
+    evidenceLimitations:
+      - The strategy defines procedures and expected outcomes; it does not claim that any test has executed or passed.
+      - The executable cases act at one point of each window; they do not race a real concurrent writer or process failure.
