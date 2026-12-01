@@ -93,7 +93,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: active
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -207,7 +207,7 @@ task:
       - "Mark each new executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it, for its WI-0119-10000000_TC-* id, with the id in the test title. Re-pinned tests and pinned-list entries get no marker."
       - Run the gates, the single-file schema-validate with HOME set to an empty directory, `sdlc hook precommit testCase`, and the diff-scope and inspection checks, and record verification.tests entries for TC-DISPATCH-TESTS-THROUGH-COMMAND and TC-SCOPE-AND-GATES. Record in the result why the interim module and tests/claude-entry-dispatch.test.ts stay.
   result:
-    status: partially-implemented
+    status: implemented
     implementation:
       summary: Adds the read-only command `sdlc work-item dispatch agents [--json]` with the closed cli-work-item-dispatch-agents/v1 response. Its
         core module src/core/work-item-dispatch-agents.ts is a synchronous port of the classification of .claude/scripts/sdlc-dispatch-preview.mjs
@@ -215,8 +215,8 @@ task:
         and strategy-round limits of the repository's effective configuration and writing nothing. sdlc-claude-entry runs it through `SDLC`. The interim
         script is reduced to an adapter whose classifyRepository and reviewLimitState return the code of the command from the same checkout's dist/,
         keeping the one write the old classification made (the configuration reload) before it delegates, and planningOverlap and scopeRequestCheck
-        unchanged. The eight marked tests pass. The golden help files and characterization rows of the new command are outside ownedPaths and wait
-        for an approved scope request.
+        unchanged. The eight marked tests pass. The golden help files and characterization rows of the new command
+        were added after the approved scope request.
       changes:
       - id: WI-0119-20000000_CHANGE-001
         type: production-code
@@ -311,6 +311,22 @@ task:
           Helper change the adapter requires: disposableSdlc() of tests/claude-entry-dispatch.test.ts copies this checkout''s package.json and dist/
           into the disposable checkout (untracked), because the copied adapter loads the build of its own checkout; eight WI-0147, WI-0170 and WI-0233
           tests failed without it with `The dispatch classification is not built`. The adapter test is wrapped in a helper that gives it an empty temporary HOME and no SDLC_CONFIG, and its two imports (vi, main) stand beside it, so the existing import line is unchanged.'
+      - id: WI-0119-20000000_CHANGE-008
+        type: test-code
+        objectiveRefs:
+        - WI-0119-20000000_OBJ-001
+        paths:
+        - tests/fixtures/cli-help/work-item-dispatch-agents.txt
+        - tests/fixtures/cli-help/work-item-dispatch.txt
+        - tests/fixtures/cli-help/work-item.txt
+        - tests/support/cli-command-fixture.ts
+        summary: 'Paths added by the approved scope request (commit 9fa67066). New golden help file of the new command (generated from `sdlc work-item
+          dispatch agents --help`), and the `Commands:` entry the new command adds to the golden help of `work-item dispatch` and `work-item`. In
+          tests/support/cli-command-fixture.ts: the row table entry `work-item dispatch agents` (a `success` row and an `unknown` row), the PARSER_SNAPSHOT
+          entry (keys help, json, version), and the CAPTURED_ROWS literals of those two rows plus the help, control and help-token rows the matrix
+          derives. No `--json` row: the report of a fixture repository holds the caps of the sdlc checkout and its steward lock, so it is not stable.
+          The `success` row prints the three start lines of the fixture (WI-0901 and WI-0903 implement, WI-0904 plan), which holds while the planner
+          cap is at least 1 and the implementer cap at least 2.'
       testImplementations:
       - testCaseRef: WI-0119-10000000#test-case/WI-0119-10000000_TC-AGENTS-REPORT
         path: tests/work-item-dispatch.test.ts
@@ -350,7 +366,7 @@ task:
           guard allows it
         traceMarker: 'SDLC-TEST-CASE: WI-0119-10000000_TC-ENTRY-RUNS-COMMAND'
     verification:
-      status: partial
+      status: passed
       objectiveRefs:
       - WI-0119-20000000_OBJ-001
       - WI-0119-20000000_OBJ-002
@@ -402,15 +418,17 @@ task:
         - WI-0119-10000000#test-case/WI-0119-10000000_TC-SCOPE-AND-GATES
         target: the WI-0119 context branch
         command: yarn typecheck; yarn build; yarn test
-        status: blocked
-        result: 'yarn typecheck and yarn build exit 0. yarn test: 1053 passed, 10 failed, 1 skipped (.claude/.scratch/WI-0119/implementer-suite-run-1.txt);
-          the ten failures are the cli-help and cli-command-behavior tests that need the golden help files tests/fixtures/cli-help/work-item-dispatch-agents.txt
-          (new), work-item-dispatch.txt and work-item.txt and the rows of the new command in tests/support/cli-command-fixture.ts, which are outside
-          ownedPaths. A scope request names those four paths. The final gate run and the diff-scope check follow the approved request.'
+        status: passed
+        result: 'After the final edit of production, test and fixture files, each through STATE gate-run: yarn typecheck exit 0; yarn build exit 0;
+          yarn test exit 0 with 1063 passed, 1 skipped, 0 failed in 46 files (.claude/.scratch/WI-0119/implementer-gate-yarn-test-2.txt; the first
+          run, .claude/.scratch/WI-0119/implementer-gate-yarn-test.txt, also passed with the same counts but overlapped the build, so it was rerun
+          alone). The earlier run with the ten cli-help and cli-command-behavior failures (1053 passed, 10 failed) is superseded: the four paths of
+          the approved scope request fixed them. Schema gate: HOME set to an empty directory, SDLC_CONFIG unset, schema-validate --root schemas on
+          schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json: PASS, exit 0. sdlc hook precommit testCase
+          exit 0. Diff scope (git diff --name-only against the merge base): only the owned paths, the four approved paths and this record; the
+          watcher, the status script, the state script, scripts/launch.mjs and schemas/sdlc-cli-work-item-dispatch/ are not in the diff; the only
+          changed lines of existing tests are the re-pins listed in CHANGE-007. work-item validate and trace are run by the final commit step.'
     limitations:
-    - 'Not finished: the four files outside ownedPaths that the cli-help and cli-command-behavior tests need (golden help files of the new command
-      and of its two parent commands, and the characterization rows of tests/support/cli-command-fixture.ts) wait for a scope request. The final gates,
-      the schema gate run after the final edit, the hook checks, the diff-scope check and the strategy status follow it.'
     - 'The module and tests/claude-entry-dispatch.test.ts stay, and the interim script is not deleted: the watcher, the status script and the state
       script (non-goal orchestrator-scripts) import classifyRepository, planningOverlap, scopeRequestCheck, reviewLimitState and fallbackPrimaryBranch
       synchronously from its path; planningOverlap and scopeRequestCheck back state-script subcommands that are not classification; and the tests
@@ -427,9 +445,15 @@ task:
       with the script, and they change no stage and no start entry.'
     - 'The configured review and strategy round limits are applied, not reported as keys: the report keeps the keys of the script''s report (the scope
       lists them), so there is no `reviewRounds` or `strategyRounds` property.'
-    - 'The characterization rows of the new command can only cover the human output and the unknown-option row: the `--json` report of a fixture repository
-      holds the caps of the sdlc checkout''s .claude/sdlc-orchestrator.json and the steward lock of the sdlc checkout, so it is not stable; the human
-      rows depend on those caps only through the planner and implementer caps being at least 2.'
+    - 'The characterization rows of the new command cover the human output and the unknown-option row only: the `--json` report of a fixture
+      repository holds the caps of the sdlc checkout''s .claude/sdlc-orchestrator.json and the steward lock of the sdlc checkout, so it is not
+      stable; the `success` row depends on those caps only through the planner cap being at least 1 and the implementer cap at least 2.'
     - The tests run on temporary repositories and in process; they do not show that a live dispatcher session started by scripts/launch.mjs behaves
       the same, which is not tested here. The first live run of `SDLC work-item dispatch agents --json` on this repository (read-only) printed the
       report with the live session, claims and caps.
+    - 'Branch currency: master has moved since this branch was cut and changed .claude/scripts/sdlc-dispatch-preview.mjs (WI-0173 inbox-blocker
+      hold, WI-0214 plan-amendment requests), .claude/agents/sdlc-claude-entry.md (tooling commit 5158acf4) and the tests of tests/claude-entry-dispatch.test.ts
+      and tests/agent-definitions.test.ts. The classification of those two work items is not in src/core/work-item-dispatch-agents.ts, because
+      the port reads the script as it was when implementation started. A rebase onto master conflicts in the script and the dispatcher definition;
+      resolving it must port the rules those work items added into the core module, so that the tests they added, which run through the adapter,
+      pass. The integrator is expected to hand the branch back for that.'
