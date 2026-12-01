@@ -1,28 +1,43 @@
 Usage: sdlc work-item new edit --work-item <id> [--title <title>] [--request <request | file path>]
-       [--repository-root <path>] [--json]
+       [--add-dependency <work-item-id>]... [--remove-dependency <work-item-id>]... [--repository-root <path>] [--json]
 
-Edit the title or request of a request-only work item on master.
+Edit the title, request, or dependencies of a request-only work item on master.
 
 Reads the work-item-request.md of a work item that has no work-item.json on master, in either request document format,
-replaces its title, its body, or both, and commits only that file to master. The priority and the front matter are kept.
-An edit that changes nothing succeeds without a commit.
+replaces its title, its body, or both, and adds work items to or removes them from the front-matter dependsOn, and
+commits only that file to master. The priority and the other front-matter keys are kept. At least one of --title,
+--request, --add-dependency, and --remove-dependency is required. --add-dependency and --remove-dependency need a
+front-matter request, not a legacy "# Title" one; added work items must have a request or a work-item.json on master, as
+--depends-on of work-item new requires. An edit that changes nothing succeeds without a commit.
 
 Options:
-  --work-item <id>                 Request-only work item to edit, such as WI-0001. Required.
-  --title <title>                  New work-item title. Required when --request is not given.
-  --request <request | file path>  New request text, or the path of a file that contains it. Required when --title is
-                                   not given.
-  --repository-root <path>         Use an explicit repository root instead of the current directory.
-  --json                           Emit the sdlc-cli-work-item-new-edit/v1 JSON response. Default: false.
-  -h, --help                       Show this help.
-  -v, --version                    Show the sdlc version.
+  --work-item <id>                    Request-only work item to edit, such as WI-0001. Required.
+  --title <title>                     New work-item title. Required when no other edit option is given.
+  --request <request | file path>     New request text, or the path of a file that contains it. Required when no other
+                                      edit option is given.
+  --add-dependency <work-item-id>     A work item to add to the front-matter dependsOn, after the declared ones, in the
+                                      given order; a bare work-item identifier such as WI-0001 that has a request or a
+                                      work-item.json on master, each given once. A declared one stays where it is.
+                                      Required when no other edit option is given. Repeatable.
+  --remove-dependency <work-item-id>  A work item to remove from the front-matter dependsOn; a bare work-item identifier
+                                      such as WI-0001, each given once, that need not exist on master. The key is
+                                      dropped when none is left. A value that is not declared removes nothing. Required
+                                      when no other edit option is given. Repeatable.
+  --repository-root <path>            Use an explicit repository root instead of the current directory.
+  --json                              Emit the sdlc-cli-work-item-new-edit/v1 JSON response. Default: false.
+  -h, --help                          Show this help.
+  -v, --version                       Show the sdlc version.
 
 Examples:
   sdlc work-item new edit --work-item WI-0001 --title 'Add a summary command'
   sdlc work-item new edit --work-item WI-0001 --request request.md --json
+  sdlc work-item new edit --work-item WI-0001 --add-dependency WI-0002 --remove-dependency WI-0003
 
 Exit status:
   0  The request was edited and committed, or it already had this content and nothing was committed.
-  1  --work-item is missing or malformed, neither --title nor --request is given, --title is empty, an option was given
-     twice, the work item has no request or is qualified on master, the request or the edit result is not a valid
-     request document, the edit cannot be committed, or an option or argument is not recognized.
+  1  --work-item is missing or malformed, none of --title, --request, --add-dependency, and --remove-dependency is
+     given, --title is empty, a dependency value is not a work-item identifier or is given twice, a work item is given
+     to both dependency options or an added one is the edited work item or has neither work-item-request.md nor
+     work-item.json on master, a dependency option is given for a legacy "# Title" request, an option was given twice,
+     the work item has no request or is qualified on master, the request or the edit result is not a valid request
+     document, the edit cannot be committed, or an option or argument is not recognized.

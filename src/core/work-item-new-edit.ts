@@ -6,7 +6,7 @@ import YAML from 'yaml';
 import { CommittedButNotStagedError } from '../git/git.js';
 import { Git } from '../git/index.js';
 import { DiscoveryError } from './discovery.js';
-import { commitFailure, removeGeneratedRequest, requestContent, titleValue } from './work-item-new.js';
+import { assertDependenciesExist, commitFailure, dependsOnValues, removeGeneratedRequest, requestContent, titleValue } from './work-item-new.js';
 import { parseRequestDocument, type RequestDocument } from './work-item-request.js';
 
 const TARGET_BRANCH = 'master';
@@ -16,12 +16,16 @@ const execFileAsync = promisify(execFile);
 
 export const WORK_ITEM_NEW_EDIT_SCHEMA = 'https://schemas.handschuh.dev/sdlc/cli-work-item-new-edit/v1';
 
-export type WorkItemNewEditField = 'title' | 'request';
+export type WorkItemNewEditField = 'title' | 'request' | 'dependsOn';
 
 export interface WorkItemNewEditOptions {
   readonly workItemId: string;
   readonly title?: string;
   readonly request?: string;
+  /** `--add-dependency` values: work items appended to the front-matter `dependsOn` when not declared yet (WI-0261). */
+  readonly addDependencies?: readonly string[];
+  /** `--remove-dependency` values: work items removed from the front-matter `dependsOn` (WI-0261). */
+  readonly removeDependencies?: readonly string[];
 }
 
 export interface WorkItemNewEditReport {
@@ -90,23 +94,82 @@ function frontMatterWithTitle(frontMatter: string, title: string): string {
   return `${frontMatter.slice(0, range[0])}${value}${frontMatter.slice(range[1])}`;
 }
 
+/** The front-matter `dependsOn` after an edit: the declared entries without the removed ones, then the added ones not declared yet. */
+function editedDependencies(declared: readonly string[], add: readonly string[], remove: readonly string[]): string[] {
+  return [...declared.filter((entry) => !remove.includes(entry)), ...add.filter((entry) => !declared.includes(entry))];
+}
+
+/** What an edit changes in the front matter: a new title, and the added and removed `dependsOn` entries. */
+interface FrontMatterEdit {
+  readonly title?: string;
+  readonly add: readonly string[];
+  readonly remove: readonly string[];
+}
+
+/**
+ * Apply an edit to the YAML of a front-matter block, keeping the other keys, the key order, and comments. The title is
+ * replaced in place; a dependsOn change re-serializes the YAML. An existing `dependsOn` sequence is changed
+ * in place, so its style and comments stay; a missing one is created after the other keys; an empty one is removed.
+ */
+function frontMatterWithEdit(frontMatter: string, edit: FrontMatterEdit): string {
+  // The title is replaced in place first, so the other bytes (an acceptance mapping included) are not re-serialized by it.
+  const titled = edit.title !== undefined ? frontMatterWithTitle(frontMatter, edit.title) : frontMatter;
+  if (edit.add.length === 0 && edit.remove.length === 0) return titled;
+  const yaml = YAML.parseDocument(titled, { uniqueKeys: true });
+  const sequence = yaml.get('dependsOn', true);
+  const entry = (item: unknown): unknown => (YAML.isScalar(item) ? item.value : item);
+  if (YAML.isSeq(sequence)) {
+    let removed = false;
+    for (let index = sequence.items.length - 1; index >= 0; index -= 1) {
+      if (edit.remove.includes(String(entry(sequence.items[index])))) {
+        sequence.delete(index);
+        removed = true;
+      }
+    }
+    const declared = sequence.items.map((item) => String(entry(item)));
+    for (const added of edit.add) if (!declared.includes(added)) sequence.add(yaml.createNode(added));
+    if (sequence.items.length === 0 && removed) yaml.delete('dependsOn');
+  } else if (edit.add.length > 0) {
+    yaml.set('dependsOn', yaml.createNode([...edit.add]));
+  }
+  return yaml.toString({ lineWidth: 0 });
+}
+
 /**
  * Build the edited request from master's bytes. In a front-matter document `--title` replaces
  * the `title` value and keeps the `priority`, the origin keys, the key order, and every byte from the closing
  * `---` line on (a `status: withdrawn` line and an `acceptance` mapping included); in a legacy heading document it replaces the heading line with
- * `# <title>` and keeps every byte from its line break on. `--request` keeps the head (or the retitled head) and
- * replaces everything below it with a blank line and the content. The result is checked against
- * the request document rule and against the intended title, priority, origin, status, and body before it is used.
+ * `# <title>` and keeps every byte from its line break on. `--add-dependency` and `--remove-dependency` change the
+ * front-matter `dependsOn` (WI-0261) and keep every other key, its value, comments, and the key order. `--request` keeps
+ * the head (or the edited head) and replaces everything below it with a blank line and the content. The result is
+ * checked against the request document rule and against the intended title, priority, origin, dependsOn, status, and
+ * body before it is used. A head whose title and dependsOn do not change keeps its bytes, so repeating an edit commits nothing.
  */
-function editedRequest(current: Buffer, requestPath: string, title: string | undefined, content: string | undefined): { readonly bytes: Buffer; readonly title: string } {
+function editedRequest(
+  current: Buffer,
+  requestPath: string,
+  title: string | undefined,
+  content: string | undefined,
+  add: readonly string[],
+  remove: readonly string[],
+): { readonly bytes: Buffer; readonly title: string } {
   const { document, head, body } = readRequestDocument(current, requestPath);
+  const frontMatter = document.priority !== undefined;
+  const declared = document.dependsOn ?? [];
+  const dependencies = editedDependencies(declared, add, remove);
+  const dependenciesChanged = dependencies.length !== declared.length || dependencies.some((entry, index) => entry !== declared[index]);
+  const titleChanged = title !== undefined && frontMatter && title !== document.title;
   let newHead = head;
-  // An unchanged front-matter title keeps its head bytes, so repeating an edit commits nothing.
-  if (title !== undefined && document.priority !== undefined && title !== document.title) {
+  if (titleChanged || dependenciesChanged) {
     const opening = FRONT_MATTER_OPENING.exec(head)![0];
     const closing = FRONT_MATTER_CLOSING.exec(head)![0];
-    newHead = `${opening}${frontMatterWithTitle(head.slice(opening.length, head.length - closing.length), title)}${closing}`;
-  } else if (title !== undefined && document.priority === undefined) {
+    const edit: FrontMatterEdit = {
+      ...(titleChanged ? { title } : {}),
+      add: dependenciesChanged ? add : [],
+      remove: dependenciesChanged ? remove : [],
+    };
+    newHead = `${opening}${frontMatterWithEdit(head.slice(opening.length, head.length - closing.length), edit)}${closing}`;
+  } else if (title !== undefined && !frontMatter) {
     newHead = `# ${title}${LINE_BREAK_END.exec(head)?.[0] ?? ''}`;
   }
   const bytes = content === undefined
@@ -115,6 +178,7 @@ function editedRequest(current: Buffer, requestPath: string, title: string | und
 
   const expectedTitle = title ?? document.title;
   const expectedBody = content === undefined ? document.body : `\n${content}`;
+  const expectedDependencies = dependenciesChanged ? (dependencies.length === 0 ? undefined : dependencies) : document.dependsOn;
   const result = parseRequestDocument(bytes.toString('utf8'));
   if (result === undefined) {
     throw new DiscoveryError(`The edited ${requestPath} would not be a valid work-item request document, so nothing was written or committed; choose a title that fits the request's ${document.priority === undefined ? '"# <title>" heading line' : 'front matter'}.`);
@@ -124,11 +188,12 @@ function editedRequest(current: Buffer, requestPath: string, title: string | und
     || result.priority !== document.priority
     || result.authoredBy !== document.authoredBy
     || result.fromRepository !== document.fromRepository
+    || JSON.stringify(result.dependsOn) !== JSON.stringify(expectedDependencies)
     || result.status !== document.status
     || !isDeepStrictEqual(result.acceptance, document.acceptance)
     || result.body !== expectedBody
   ) {
-    throw new DiscoveryError(`The edited ${requestPath} would not keep the requested title, the priority, the origin, the acceptance mapping, and the body, so nothing was written or committed.`);
+    throw new DiscoveryError(`The edited ${requestPath} would not keep the requested title, the priority, the origin, the dependencies, the acceptance mapping, and the body, so nothing was written or committed.`);
   }
   return { bytes, title: expectedTitle };
 }
@@ -290,7 +355,8 @@ export async function commitFileToMaster(repositoryRoot: string, change: MasterF
 }
 
 /**
- * Rewrite the title line, the body, or both of a request-only work item's request on master.
+ * Rewrite the title line, the body, the front-matter dependencies, or any of them in one commit, of a request-only
+ * work item's request on master.
  *
  * The current request and the request-only decision come from master's tree only. A changing
  * edit is committed to master through Git.commitToBranch, which stages the request from the
@@ -299,14 +365,22 @@ export async function commitFileToMaster(repositoryRoot: string, change: MasterF
  */
 export async function editWorkItemRequest(repositoryRoot: string, options: WorkItemNewEditOptions): Promise<WorkItemNewEditReport> {
   const workItemId = workItemIdValue(options.workItemId);
-  if (options.title === undefined && options.request === undefined) {
-    throw new DiscoveryError('--title, --request, or both are required.');
+  const addValues = options.addDependencies ?? [];
+  const removeValues = options.removeDependencies ?? [];
+  if (options.title === undefined && options.request === undefined && addValues.length === 0 && removeValues.length === 0) {
+    throw new DiscoveryError('--title, --request, --add-dependency, or --remove-dependency is required.');
   }
   const title = options.title === undefined ? undefined : titleValue(options.title);
   const content = options.request === undefined ? undefined : await requestContent(options.request);
+  const add = dependsOnValues(addValues, '--add-dependency');
+  const remove = dependsOnValues(removeValues, '--remove-dependency');
+  if (add.includes(workItemId)) throw new DiscoveryError(`--add-dependency cannot name the edited work item ${workItemId}.`);
+  const both = add.filter((entry) => remove.includes(entry));
+  if (both.length > 0) throw new DiscoveryError(`--add-dependency and --remove-dependency both name ${both.join(', ')}; give each work item to one of them.`);
   const fields: WorkItemNewEditField[] = [
     ...(title === undefined ? [] : ['title' as const]),
     ...(content === undefined ? [] : ['request' as const]),
+    ...(add.length > 0 || remove.length > 0 ? ['dependsOn' as const] : []),
   ];
 
   const workItemDirectory = `.docs/work-items/${workItemId}`;
@@ -324,7 +398,15 @@ export async function editWorkItemRequest(repositoryRoot: string, options: WorkI
     throw new DiscoveryError(`${workItemId} is qualified (it has work-item.json on ${TARGET_BRANCH}); only request-only work items can be edited.`);
   }
 
-  const edited = editedRequest(current, requestPath, title, content);
+  if (add.length > 0 || remove.length > 0) {
+    // A legacy "# <title>" request has no front matter to hold dependsOn.
+    if (readRequestDocument(current, requestPath).document.priority === undefined) {
+      throw new DiscoveryError(`${requestPath} is a legacy "# <title>" request without front matter, so --add-dependency and --remove-dependency cannot edit it; nothing was written or committed.`);
+    }
+    // The rule `work-item new --depends-on` applies: an added work item must have a request or a work-item.json on master.
+    await assertDependenciesExist(repositoryRoot, add, '--add-dependency', parent);
+  }
+  const edited = editedRequest(current, requestPath, title, content, add, remove);
   const report = { schema: WORK_ITEM_NEW_EDIT_SCHEMA, workItemId, requestPath, fields } as const;
   if (edited.bytes.equals(current)) return { ...report, changed: false, commit: null, message: null };
 
