@@ -1,0 +1,226 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0259",
+  "status": "planned",
+  "title": "Define and implement a traceable process for amending requirements of earlier work items",
+  "type": "feature",
+  "priority": "urgent",
+  "authoredBy": "sdlc-claude-entry WI-0118",
+  "fromRepository": "sdlc",
+  "objective": "Give sdlc one traceable process for changing requirements that earlier work items stated. A work item that is still in progress is amended in place through an amendment request (WI-0214's `STATE amend-request`), which this work item extends to requirement descriptions and to `--conflicts-with`, naming the requirements of other work items the new wording is made to agree with; the reviewer that applies it keeps every replaced wording in a new `amendmentHistory` list on the requirement or acceptance criterion. A complete work item's record is never edited: a later work item supersedes or amends its requirements by declaring them in a new `amends` list on its own requirements, written by its planner. `sdlc work-item validate` checks every such link, and a new read-only command, `sdlc work-item amendments --work-item <ID> [--json]`, shows for each requirement and acceptance criterion of a work item its history, the later requirements that amend or supersede it, the requirements that were amended to agree with it, and whether it is in force or which requirement the code and tests follow instead, together with what the work item's own requirements amend. The planner, implementer, reviewer and integrator definitions and SKILL.md describe the process and one precedence rule for conflicting requirements, so that an agent that finds a conflict takes a defined path instead of flagging the user with no path forward.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0259-requirement-amendments",
+      "created": false,
+      "rationale": "Isolates the record fields, the link validation, the amendments command, the amendment-request extension, the agent-definition and SKILL.md changes and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nIn the sdlc repository, WI-0118 was flagged needs-user by its implementer (review FIND-005, high,\n`.docs/work-items/WI-0118/steps/WI-0118-30000000-review.yaml`). WI-0118_REQ_001 says a successful Git hook\nwrites nothing, and WI-0118_REQ_002 says a blocked pre-commit prints only its findings. WI-0187, which is\ncomplete on master, later added a pre-commit notice line ('Validating staged work items with the schemas of\nthe tree being committed ...') that WI-0187_REQ_003 and its tests require. The two work items' requirements\nnow contradict each other, and SKILL.md section 7 contradicts itself.\n\nThe user's decision: the original requirement (\"success yields no output\") was right when written, but there\nare now cases, such as notices to agents, where output is wanted. sdlc has no process for amending an\nearlier work item's requirements, or for a new work item to update them, while keeping the history.\n\nWI-0160 hit the same gap: its requirements (WI-0160_REQ_003_AC_001, TC-IMPLEMENTER-SPLIT) conflict with\nWI-0232, which landed after them, and must be amended.\n\nWI-0214 (\"Let an implementer request amendments to its own acceptance criteria and test cases\") only covers\namending a work item's own criteria during its implementation. It does not cover amending another work\nitem's requirements, or tracing a requirement across work items.\n\n## Required behavior\n\n- Determine the best process for these two cases, and implement it:\n  - amending the requirements of an earlier work item (complete or in progress);\n  - a new work item that supersedes or updates earlier requirements.\n- Keep traceability in both directions between old and new requirements, and between the earlier and the\n  later work items. A reader, human or agent, must be able to see:\n  - how a requirement evolved;\n  - which work item changed it, and why;\n  - which requirement version the code and tests follow.\n- The traceability must be usable for context engineering. An agent reading a requirement must be pointed\n  to its amendments and superseding requirements.\n- The agents (planner, implementer, reviewer, integrator) and SKILL.md must use the process when they find\n  conflicting requirements, instead of flagging needs-user with no path forward.\n\n## Scope limits\n\n- The process and its tooling, records and schema changes, agent-definition and SKILL.md updates, and tests.\n- WI-0118 and WI-0187 are to depend on this work item. The user asked that they stay blocked until this work\n  item is merged into master. Resolving WI-0118 FIND-005 and WI-0160's conflict with the new process is\n  follow-up work, not part of this item.\n",
+    "sha256": "37c9a08fb4d4f25981668b09bf8e63fc78689b3ea52831ace0c0dff6a9fde10a"
+  },
+  "dependsOn": [
+    "WI-0214"
+  ],
+  "scope": [
+    {
+      "name": "amendment-records",
+      "description": "In schemas/work-item/v4/work-item.schema.json, an optional `amends` list on each requirement (entries `{ ref, kind, reason }`, `ref` a requirement or acceptance-criterion id of another work item, `kind` `amends` or `supersedes`), and in schemas/work-item/v3 and v4 an optional `amendmentHistory` list on each requirement and acceptance criterion (entries `{ previousDescription, reason, conflictRefs? }`). `sdlc work-item validate` reports every `amends` ref and every `conflictRefs` entry that names no requirement or acceptance criterion of another work item of the repository.",
+      "reason": "Request: \"Determine the best process for these two cases, and implement it\" (both cases need a record), \"Keep traceability in both directions between old and new requirements, and between the earlier and the later work items\", and \"A reader, human or agent, must be able to see: how a requirement evolved; which work item changed it, and why\". Scope limit: \"records and schema changes\"."
+    },
+    {
+      "name": "in-progress-amendments",
+      "description": "Extend WI-0214's amendment request: `STATE amend-request` accepts a requirement of the work item as a target (its description) and a repeatable `--conflicts-with <id>` naming requirements or acceptance criteria of other work items on the primary branch, checked before anything is recorded; the amendment-review prompt names them. The reviewer's amendment-review section appends an `amendmentHistory` entry to every requirement and acceptance criterion it amends, and judges an amendment that names conflicting requirements by the precedence rule.",
+      "reason": "Request: \"amending the requirements of an earlier work item (complete or in progress)\", \"which work item changed it, and why\", and \"The agents (planner, implementer, reviewer, integrator) and SKILL.md must use the process when they find conflicting requirements, instead of flagging needs-user with no path forward.\" WI-0214 already provides the request, the review stage and the reviewer who applies it; this work item extends it instead of adding a second amendment mechanism."
+    },
+    {
+      "name": "amendments-view",
+      "description": "A read-only command `sdlc work-item amendments --work-item <ID> [--json]` (src/cli/commands/work-item/amendments.command.ts, src/core/work-item-amendments.ts, response schema schemas/sdlc-cli-work-item-amendments/v1/) that reads every work-item.json of the checkout and reports, for each requirement and acceptance criterion of the work item, its amendment history, the requirements of other work items that amend or supersede it, the requirements and criteria whose history names it as conflicting, and whether it is in force or which requirement the code and tests follow instead; and the work item's own outgoing `amends` links.",
+      "reason": "Request: \"Keep traceability in both directions\", \"which requirement version the code and tests follow\", and \"The traceability must be usable for context engineering. An agent reading a requirement must be pointed to its amendments and superseding requirements.\" A complete work item's record cannot be edited, so the pointers from it to later requirements are computed."
+    },
+    {
+      "name": "process-in-definitions-and-guide",
+      "description": "The planner, implementer, reviewer and integrator definitions and SKILL.md state the process: the two cases, the record fields, the amendments command that every agent reading a requirement runs, the precedence rule for conflicting requirements and what each agent does when it finds a conflict; SKILL.md section 2 lists the new command.",
+      "reason": "Request: \"The agents (planner, implementer, reviewer, integrator) and SKILL.md must use the process when they find conflicting requirements, instead of flagging needs-user with no path forward.\" Scope limit: \"agent-definition and SKILL.md updates\"."
+    },
+    {
+      "name": "tests",
+      "description": "Extend tests/work-item-dependencies.test.ts (validation), tests/claude-entry-dispatch.test.ts (the amendment fixture of WI-0214) and tests/agent-definitions.test.ts (definition and SKILL.md pins), and add tests/work-item-amendments.test.ts for the new command, following WI-0098, WI-0214 and WI-0165.",
+      "reason": "Scope limit: \"and tests\"."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "cited-work-items-unchanged",
+      "description": "The records of WI-0118, WI-0160, WI-0187 and WI-0232 are not changed. Resolving WI-0118 FIND-005 and WI-0160's conflict with WI-0232 through the new process is follow-up work. This work item also does not write the `dependsOn` of WI-0118 and WI-0187 on itself: that entry belongs in their records on the primary branch now, which neither the planner nor this work item's context branch can write.",
+      "reason": "Scope limit: \"Resolving WI-0118 FIND-005 and WI-0160's conflict with the new process is follow-up work, not part of this item.\" A dependency written on this work item's context branch would land only with its own merge, when it is complete and blocks nothing, and the pre-commit hook refuses another work item's record on this branch (its branch-policy validation).",
+      "forbiddenFileWrites": [
+        ".docs/work-items/WI-0118/",
+        ".docs/work-items/WI-0160/",
+        ".docs/work-items/WI-0187/",
+        ".docs/work-items/WI-0232/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-cross-record-writes",
+      "description": "No command, hook or agent step writes another work item's record: the links from an earlier requirement to the requirements that amend it are computed by `sdlc work-item amendments`, never stored in the earlier record, and links name work items of the current repository only, by bare id.",
+      "reason": "A complete work item's record is history. The request does not ask for links across repositories.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "guard-hooks-trace-unchanged",
+      "description": "The agent guard, the Git hooks, the installer and launcher scripts, the work-item/v2 schema and `sdlc work-item trace` are not changed. An in-place amendment changes the wording that trace already reads; a work-item/v2 record is never amended in place because none is open.",
+      "reason": "The reviewer already may write its work item's work-item.json on the context branch, the new command is read-only, and the request does not ask to change the trace gate.",
+      "forbiddenFileWrites": [
+        ".claude/hooks/",
+        "scripts/",
+        "schemas/work-item/v2/",
+        "src/core/work-item-trace.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "own-amendments-otherwise-unchanged",
+      "description": "An amendment request without `--conflicts-with` keeps WI-0214's behavior apart from the requirement target and the history entry; `amend-resolve`, the stage `amendment-review` and its role, scope requests and test-case amendments are not changed.",
+      "reason": "The request says WI-0214 covers amending a work item's own criteria during its implementation; this work item adds only what the cross-work-item case needs.",
+      "forbiddenFileWrites": [
+        ".claude/agents/sdlc-scope-request-reviewer.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "test-isolation-and-publication",
+      "description": "Tests use temporary repositories; they never read or write this repository's .docs data, the user's HOME or configuration, or the network. Do not push, tag, or publish.",
+      "reason": "Repository test policy and delivery boundary.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0259_REQ_001",
+        "name": "amendment-records",
+        "description": "A requirement of a work-item/v4 record must be able to declare the requirements and acceptance criteria of other work items it amends or supersedes, each with the kind and the reason (`amends`), and a requirement or acceptance criterion of a work-item/v3 or v4 record must be able to carry the history of its in-place amendments (`amendmentHistory`), each entry with the description it replaced, the reason, and optionally the requirements and acceptance criteria of other work items it was amended to agree with (`conflictRefs`); `sdlc work-item validate` must report every such link that names no requirement or acceptance criterion of another work item.",
+        "reason": "Request: \"Determine the best process for these two cases, and implement it: amending the requirements of an earlier work item (complete or in progress); a new work item that supersedes or updates earlier requirements.\" \"Keep traceability in both directions between old and new requirements, and between the earlier and the later work items. A reader, human or agent, must be able to see: how a requirement evolved; which work item changed it, and why\". Scope limit: \"records and schema changes\". `amends` is the forward link of the later work item (v4 only, because every new plan is v4); `amendmentHistory` keeps the wording an in-place amendment replaced, in v3 too because open work items such as WI-0118 are v3 records.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0259_REQ_001_AC_001",
+            "description": "In a temporary repository where WI-0001 has requirement WI-0001_REQ_001 with acceptance criterion WI-0001_REQ_001_AC_001, `sdlc work-item validate --work-item <ID> --json` exits 0 with no findings for: a work-item/v4 record of WI-0002 whose requirement declares `amends` entries naming WI-0001_REQ_001 with kind `supersedes` and WI-0001_REQ_001_AC_001 with kind `amends`, each with a reason; and a work-item/v3 and a work-item/v4 record in each of which a requirement and an acceptance criterion carry an `amendmentHistory` entry with `previousDescription`, `reason` and `conflictRefs` naming WI-0001_REQ_001."
+          },
+          {
+            "id": "WI-0259_REQ_001_AC_002",
+            "description": "`sdlc work-item validate --work-item <ID> --json` exits 1 with a finding that names the path of the offending value when an `amends` ref or a `conflictRefs` entry names a requirement or acceptance criterion that no work-item.json of the repository holds, or one of the validated work item's own; when an `amends` entry has a `kind` other than `amends` and `supersedes` or no `reason`; and when an `amendmentHistory` entry has no `previousDescription` or no `reason`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0259_REQ_002",
+        "name": "in-progress-amendments",
+        "description": "An amendment request (`STATE amend-request`, which WI-0214 adds) must also accept a requirement of the work item as a target, for its description, and a repeatable `--conflicts-with <id>` naming the requirements and acceptance criteria of other work items that the new wording is made to agree with; the reviewer that approves an amendment request must append to every requirement and acceptance criterion it amends an `amendmentHistory` entry with the replaced description, the reason, and the request's conflicting requirements, and must judge an amendment that names conflicting requirements by the precedence rule; and this work item's own record must declare in `amends` the WI-0214 requirements this changes.",
+        "reason": "Request: \"amending the requirements of an earlier work item (complete or in progress)\"; \"which work item changed it, and why\"; \"The agents ... must use the process when they find conflicting requirements, instead of flagging needs-user with no path forward.\" WI-0118 (in progress) needs its requirement descriptions changed because WI-0187 (complete) landed after them, so a requirement must be a target; WI-0214 already provides the request, the review stage and the reviewer who applies it. This changes what WI-0214_REQ_001 accepts as a target and what WI-0214_REQ_003 has the reviewer write. By the precedence rule this work item introduces, WI-0214's requirements would otherwise prevail over the change, so WI-0259_REQ_002 declares them in `amends` once the v4 schema has the field; it cannot be declared at planning, when the schema does not have it yet.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0259_REQ_002_AC_001",
+            "description": "On WI-0214's amendment fixture, with a requirement R and its acceptance criterion A in the active work item's work-item.json on its context branch and another work item on the primary branch with requirement Q and acceptance criterion QA, `amend-request --target R --text <wording> --target A --text <wording> --conflicts-with Q --conflicts-with QA --reason <why> --by sdlc-implementer` exits 0; the printed and recorded request list the amendment of R marked as a requirement with the path of the work item's work-item.json, the amendment of A, and Q and QA as conflicting requirements in the order given; and the prompt of the `amendment-review` start entry names Q and QA beside each target, its wording and the reason."
+          },
+          {
+            "id": "WI-0259_REQ_002_AC_002",
+            "description": "`amend-request` exits 3, prints a problem naming the value, records nothing and leaves the work item's stage unchanged when a `--conflicts-with` value names no requirement or acceptance criterion of a work item whose work-item.json is on the primary branch, or names one of the work item's own, also when every other value of the request is valid; a request without `--conflicts-with` is recorded with no conflicting requirements, as WI-0214 records it."
+          },
+          {
+            "id": "WI-0259_REQ_002_AC_003",
+            "description": "The `amendment-review` section of .claude/agents/sdlc-reviewer.md says that on approval the reviewer replaces the description of each named requirement and acceptance criterion and appends to it one `amendmentHistory` entry with the replaced description as `previousDescription`, the request's reason as `reason`, and the request's conflicting requirements, when it names any, as `conflictRefs`; that an amendment naming conflicting requirements may ask less than the request sentence its requirement traces to only where a conflicting requirement of a work item complete on the primary branch makes the old wording unmeetable, and no further; and that otherwise the reviewer rejects it with a question for the user that names a new work item amending the conflicting requirement as the alternative."
+          },
+          {
+            "id": "WI-0259_REQ_002_AC_004",
+            "description": "On the WI-0259 context branch, WI-0259_REQ_002 in .docs/work-items/WI-0259/work-item.json declares in `amends` WI-0214_REQ_001 and WI-0214_REQ_003, each with kind `amends` and a reason that names what changes, and `sdlc work-item amendments --work-item WI-0214 --json` run there lists WI-0259_REQ_002 as amending both."
+          }
+        ]
+      },
+      {
+        "id": "WI-0259_REQ_003",
+        "name": "amendments-view",
+        "description": "A read-only command `sdlc work-item amendments --work-item <ID> [--json]` must report, from the work-item.json records of the checkout, for each requirement and acceptance criterion of the work item: its `amendmentHistory`; each requirement of another work item whose `amends` names it, with that work item's id and status, the kind and the reason; each requirement or acceptance criterion of another work item whose `amendmentHistory` names it in `conflictRefs`, with that work item's id and status and the reason; and whether it is in force or, when a requirement of a complete work item amends or supersedes it or its requirement, which requirement the code and tests follow instead. It must also report the work item's own `amends` links, each with the target's work item and status.",
+        "reason": "Request: \"Keep traceability in both directions between old and new requirements, and between the earlier and the later work items.\" \"A reader, human or agent, must be able to see: how a requirement evolved; which work item changed it, and why; which requirement version the code and tests follow.\" \"The traceability must be usable for context engineering. An agent reading a requirement must be pointed to its amendments and superseding requirements.\" A complete work item's record is never edited, so its pointers to later requirements are computed from the later records; an amendment is in force once its work item is complete, because it lands with the code and tests that follow it.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0259_REQ_003_AC_001",
+            "description": "In a temporary repository where complete WI-0001 has requirement WI-0001_REQ_001 with one acceptance criterion and requirement WI-0001_REQ_002 with acceptance criteria WI-0001_REQ_002_AC_001 and WI-0001_REQ_002_AC_002; complete WI-0002 has a requirement that amends WI-0001_REQ_001 and supersedes WI-0001_REQ_002_AC_002; planned WI-0003 has a requirement that supersedes WI-0001_REQ_002_AC_001; and active WI-0004 has a requirement with an `amendmentHistory` entry whose `conflictRefs` names WI-0001_REQ_002: `sdlc work-item amendments --work-item WI-0001 --json` exits 0 with a response that validates against schemas/sdlc-cli-work-item-amendments/v1 and reports WI-0001_REQ_001 and its criterion as not in force, with WI-0002's requirement (complete, kind `amends`, its reason) as the requirement the code and tests follow; WI-0001_REQ_002_AC_002 as not in force, with WI-0002's requirement (complete, kind `supersedes`) as the one the code and tests follow; WI-0001_REQ_002_AC_001 as in force and superseded by WI-0003's requirement (planned, kind `supersedes`, its reason); and WI-0001_REQ_002 as in force and named as conflicting by WI-0004's requirement (active, its reason). For WI-0002 it reports the link to WI-0001_REQ_001 with WI-0001's status, and for WI-0004 the history entry with its previous description, reason and conflicting requirement. The output without `--json` names the same requirements and work items. The command changes no file, index entry or ref."
+          },
+          {
+            "id": "WI-0259_REQ_003_AC_002",
+            "description": "`sdlc work-item amendments` exits 1 and prints no response on stdout, with and without `--json`, when the named work item has no directory or only a work-item-request.md, printing one line on stderr that names the work item, and when `--work-item` is missing."
+          }
+        ]
+      },
+      {
+        "id": "WI-0259_REQ_004",
+        "name": "process-in-definitions-and-guide",
+        "description": "The planner, implementer, reviewer and integrator definitions and SKILL.md must describe the process and use it on conflicting requirements: a work item in progress is amended in place through an amendment request naming the requirements it is made to agree with; a complete work item's record is never edited, and a later work item amends or supersedes its requirements by declaring them in `amends`; an agent reading requirements runs `sdlc work-item amendments`; and one precedence rule decides a conflict: a requirement that declares the other in `amends` prevails, otherwise the requirement of the work item complete on the primary branch prevails and the other work item amends its own requirement to agree, and when neither work item is complete the one that lands second resolves it.",
+        "reason": "Request: \"The agents (planner, implementer, reviewer, integrator) and SKILL.md must use the process when they find conflicting requirements, instead of flagging needs-user with no path forward.\" \"An agent reading a requirement must be pointed to its amendments and superseding requirements.\" The precedence rule is the one the user chose for WI-0118 (keep WI-0187's notice, amend WI-0118) and the one the request states for WI-0160 (its criteria \"conflict with WI-0232, which landed after them, and must be amended\").",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0259_REQ_004_AC_001",
+            "description": "Section 3 of .claude/agents/sdlc-planner.md says that when the request changes behavior that a requirement or acceptance criterion of another work item states, complete or not and including each one whose tests the plan re-pins, the requirement that makes the change declares it in `amends` with kind `amends` or `supersedes` and the reason; that the planner runs `sdlc work-item amendments --work-item <ID>` for each such work item and names the requirement in force, not one that a complete work item already amends or supersedes; that a plan never contradicts a requirement of another work item that it does not declare in `amends`; and that an amendment never removes another work item's task records or marked tests: a test whose behavior it changes is re-pinned or changed under the rules of SKILL.md section 6."
+          },
+          {
+            "id": "WI-0259_REQ_004_AC_002",
+            "description": ".claude/agents/sdlc-implementer.md says that it runs `sdlc work-item amendments --work-item <ID>` when it starts and follows the requirements in force, and has a section on conflicting requirements that applies the precedence rule: when its plan declares the other requirement in `amends`, it implements the change; when the other work item is complete on the primary branch, it first brings its branch up to date with the primary branch as \"Keeping the branch current\" says, so that its records are validated with schemas that accept `amendmentHistory`, and then requests an amendment of its own requirement, criteria and test cases with `STATE amend-request` and `--conflicts-with` naming the other requirement instead of flagging; otherwise it keeps to its own requirements; and it never edits another work item's record."
+          },
+          {
+            "id": "WI-0259_REQ_004_AC_003",
+            "description": ".claude/agents/sdlc-reviewer.md says that it reads the work item's amendments with `sdlc work-item amendments --work-item <ID>`; and that a finding about conflicting requirements names both requirements and prescribes the action the precedence rule gives (an amendment request with `--conflicts-with` naming the requirement of the work item complete on the primary branch, or the declared `amends`), not a question for the user alone."
+          },
+          {
+            "id": "WI-0259_REQ_004_AC_004",
+            "description": "Gate step 2 of stage `integrate` in .claude/agents/sdlc-integrator.md says that when the two work items' requirements conflict, the integrator restores the old tip and hands the branch over with `STATE handoff`, not a flag, with a brief that names both requirements, says that the requirement of the work item complete on the primary branch prevails, and tells the implementer to request an amendment with `--conflicts-with` naming it; a flag remains for a resolution that would change scope."
+          },
+          {
+            "id": "WI-0259_REQ_004_AC_005",
+            "description": "SKILL.md has a subsection on amending requirements that states the two cases (a work item in progress is amended in place through an amendment request with `--conflicts-with`; a complete work item's record is never edited, and a later work item amends or supersedes its requirements through `amends` in its plan), the `amends` and `amendmentHistory` fields, `sdlc work-item amendments` and that agents reading requirements run it, the precedence rule, and that a requirement is in force until a requirement of a complete work item amends or supersedes it, which the code and tests then follow, and that an amendment never removes another work item's task records or marked tests; and its section 2 command table lists `work-item amendments`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0259_REQ_005",
+        "name": "existing-behavior-unchanged",
+        "description": "The records of the cited work items, the agent guard, the Git hooks, the installer and launcher scripts, the work-item/v2 schema and `sdlc work-item trace` must stay as they are, records without the new fields validate as before, existing tests keep their assertions apart from the pinned lists the new command extends and the re-pins this work item's changes require, and the gates pass.",
+        "reason": "The one permitted \"otherwise unchanged\" criterion; it also carries the scope limit \"Resolving WI-0118 FIND-005 and WI-0160's conflict with the new process is follow-up work, not part of this item.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0259_REQ_005_AC_001",
+            "description": "`git diff --name-only master...HEAD` lists no path under .docs/work-items/WI-0118/, .docs/work-items/WI-0160/, .docs/work-items/WI-0187/, .docs/work-items/WI-0232/, .claude/hooks/, scripts/ or schemas/work-item/v2/, and not src/core/work-item-trace.ts or .claude/agents/sdlc-scope-request-reviewer.md; every existing test passes, and one whose assertions change only adds the new command to a pinned list or re-pins text or behavior this work item changes; every command `STATE gates` prints, `STATE validate --work-item WI-0259` and `sdlc hook precommit testCase` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0259/steps/",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "moderate"
+  },
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds optional fields to the work-item/v3 and v4 schemas, link validation, a read-only command with its response schema, an option and a target kind to the amendment request, and agent rules; existing records, commands and options keep their behavior.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract beyond this."
+  }
+}
