@@ -1,0 +1,249 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0262",
+  "status": "planned",
+  "title": "Support sdlc-integrator per mergeTarget branch",
+  "type": "feature",
+  "priority": "urgent",
+  "authoredBy": "michael",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "moderate"
+  },
+  "objective": "Let the orchestrator run one sdlc-integrator per merge target instead of one per repository. The dispatch classification of .claude/scripts/sdlc-dispatch-preview.mjs starts at most `caps.integratorPerTarget` (1) integrators for each merge-target branch: an integration's `context.mergeTarget.branch`, and the primary branch for a planning merge. The integrator lock becomes one lock per merge target, which the orchestrator state script takes and releases with `--target <branch>`; without `--target` it is the primary branch's lock, the `sdlc-integrator.lock` of today. The dispatch start list, the stale-lock report and the agent guard check the lock of the merge target concerned. The configuration's integrator cap `caps.integrator` becomes `caps.integratorPerTarget`, fixed at 1, in the built-in defaults and in .claude/sdlc-orchestrator.json. The integrator and dispatcher definitions and SKILL.md say so.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0262-integrator-per-merge-target",
+      "created": false,
+      "rationale": "Isolates the per-merge-target integrator start rule, lock, guard check and configuration key of the orchestrator scripts, the definition and SKILL.md wording, and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n# Details\n\nthe only reason why we limit the number of sdlc-integrator agents is due to locks on master.\nif we have multiple mergeTarget.branch in the set waiting for merge then we can have multiple\nsdlc-integrator. We still take locks and ensure one-at-a-time.\n\nsdlc-orchestrator.json needs its integrator cap updated to integratorPerTarget=1 as well.",
+    "sha256": "0016619ec67498044f5f53edb034d123298803b14175937f3ec6a2b4b39eda99"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "start-per-merge-target",
+      "description": "In the start list of .claude/scripts/sdlc-dispatch-preview.mjs, count running integrators and apply `caps.integratorPerTarget` per merge target (an `integrate` candidate's `context.mergeTarget.branch`, the primary branch for a `plan-integrate` candidate), and apply the integrate-before-plan-integrate rule of WI-0251 within each merge target.",
+      "reason": "Request: \"the only reason why we limit the number of sdlc-integrator agents is due to locks on master.\" \"if we have multiple mergeTarget.branch in the set waiting for merge then we can have multiple sdlc-integrator.\""
+    },
+    {
+      "name": "lock-per-merge-target",
+      "description": "One integrator lock per merge target in .claude/scripts/sdlc-orchestrator-lib.mjs, taken and released by `lock` and `unlock --name integrator [--target <branch>]` of .claude/scripts/sdlc-orchestrator-state.mjs and reported per target by `status` and by the classification; the start list and the stale-lock attention entries of the classification, and the integrator check of .claude/hooks/sdlc-agent-guard.mjs, use the lock of the merge target concerned. The primary branch's lock stays the `sdlc-integrator.lock` directory of today.",
+      "reason": "Request: \"We still take locks and ensure one-at-a-time.\""
+    },
+    {
+      "name": "configuration",
+      "description": "Replace `caps.integrator` with `caps.integratorPerTarget`, which must be 1, in DEFAULT_CONFIG and validateConfig of .claude/scripts/sdlc-orchestrator-lib.mjs and in .claude/sdlc-orchestrator.json.",
+      "reason": "Request: \"sdlc-orchestrator.json needs its integrator cap updated to integratorPerTarget=1 as well.\""
+    },
+    {
+      "name": "definitions-and-guide",
+      "description": "The integrator definition takes and releases the lock of the merge target its prompt names; the dispatcher definition releases a stale integrator lock by its target and states the per-target start rule; SKILL.md states one integrator per merge target.",
+      "reason": "Request: \"if we have multiple mergeTarget.branch in the set waiting for merge then we can have multiple sdlc-integrator.\" \"We still take locks and ensure one-at-a-time.\" The integrator follows its definition to take its lock, and SKILL.md section 1 requires the guide to be updated by the work item that changes the process."
+    },
+    {
+      "name": "tests",
+      "description": "Marked tests in tests/claude-entry-dispatch.test.ts and tests/agent-definitions.test.ts, and the re-pins of existing tests whose pinned caps key, lock report shape or definition text this change changes.",
+      "reason": "Proves the requirements; the re-pins follow from them."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "merge-location",
+      "description": "Do not change where the integrator merges. Its definition merges in the main checkout and stops at its precondition when the main checkout is not on the primary branch its prompt names; a merge target that the main checkout does not have checked out is not landed by this work item. A request draft for the sdlc repository asks for it.",
+      "reason": "No sentence of the request asks where a second merge target is merged; the request asks for the integrator count and the locks.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "merge-target-policy",
+      "description": "Do not widen the merge targets a work item may declare: `work-item validate` keeps accepting only `main` and `master` as `context.mergeTarget.branch`.",
+      "reason": "The request takes the existing merge targets as given.",
+      "forbiddenFileWrites": [
+        "src/core/branch-validation.ts",
+        "schemas/work-item/v4/work-item.schema.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "cli-dispatch",
+      "description": "Do not change `sdlc work-item dispatch` or its response schema: it keeps reporting `locks.integrator` from `sdlc-integrator.lock`, which stays the lock of the primary branch, and it builds no start list.",
+      "reason": "The request concerns the orchestrator's integrator agents; the CLI command classifies the primary branch's work items only and starts nothing.",
+      "forbiddenFileWrites": [
+        "src/core/work-item-dispatch.ts",
+        "src/cli/commands/work-item/dispatch.command.ts",
+        "schemas/sdlc-cli-work-item-dispatch/v1/sdlc-cli-work-item-dispatch.schema.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-locks-caps-filer",
+      "description": "Do not change the main-checkout and steward locks, the caps and urgent caps of the other roles, the absence of an integrator urgent cap, the ordering keys within one merge target, the claims, the launch options, or the request filer, which keeps waiting while the primary branch's integrator lock is held.",
+      "reason": "The request changes only the integrator count, its lock and its cap key.",
+      "forbiddenFileWrites": [
+        ".claude/scripts/sdlc-request-filer.mjs",
+        "scripts/launch.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data",
+      "description": "Tests do not read, copy or write the repository's own .docs data or orchestrator state, the user's HOME or configuration, or the network; they use temporary repositories.",
+      "reason": "Repository test policy.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0262_REQ_001",
+        "name": "one-integrator-per-merge-target",
+        "description": "The dispatch classification must start integrators per merge target: at most `caps.integratorPerTarget` integrators for each merge-target branch, counting the integrator claims of that target, so that integrator candidates of different merge targets start in the same classification. The merge target of an `integrate` candidate is its work item's `context.mergeTarget.branch`; the merge target of a `plan-integrate` candidate is the primary branch its planning branch lands on. The merge target of an integrator claim is the `context.mergeTarget.branch` of its work item's work-item.json on the primary branch, whatever that record's status, and the primary branch when the primary branch has no work-item.json for it.",
+        "reason": "Request: \"the only reason why we limit the number of sdlc-integrator agents is due to locks on master.\" \"if we have multiple mergeTarget.branch in the set waiting for merge then we can have multiple sdlc-integrator.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0262_REQ_001_AC_001",
+            "description": "With `integrate` candidates of two merge targets and no integrator claim or lock, the start list has exactly one sdlc-integrator entry for each merge target, each for the candidate the existing order puts first among that target's candidates, and the prompt of each entry names its merge target in its `Primary branch:` line. With several candidates of one merge target only, the start list has one sdlc-integrator entry."
+          },
+          {
+            "id": "WI-0262_REQ_001_AC_002",
+            "description": "An integrator claim whose merge target (as WI-0262_REQ_001 defines it for a claim) is T keeps every integrator candidate of T from starting and leaves the candidates of every other merge target startable. A `plan-integrate` claim, and a claim of a work item without a work-item.json on the primary branch, count for the primary branch."
+          },
+          {
+            "id": "WI-0262_REQ_001_AC_003",
+            "description": "The rule that an `integrate` candidate starts before any `plan-integrate` candidate (WI-0251) applies within one merge target: a `plan-integrate` candidate is held while an `integrate` candidate of the primary branch can start, and is not held by an `integrate` candidate of another merge target."
+          }
+        ]
+      },
+      {
+        "id": "WI-0262_REQ_002",
+        "name": "lock-per-merge-target",
+        "description": "The integrator lock must be one lock per merge target, taken and released by the orchestrator state script with `--target <branch>`, so that integrators of different merge targets hold their locks at the same time and one integrator at a time holds the lock of a merge target.",
+        "reason": "Request: \"We still take locks and ensure one-at-a-time.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0262_REQ_002_AC_001",
+            "description": "`lock --name integrator --target A` and `lock --name integrator --target B` both exit 0 when A and B differ. A second `lock --name integrator --target A` exits 2, reports `acquired: false` with the holder's owner record, and leaves that record unchanged. `unlock --name integrator --target A` releases the lock of A and leaves the lock of B held."
+          },
+          {
+            "id": "WI-0262_REQ_002_AC_002",
+            "description": "`lock` and `unlock --name integrator` without `--target` act on the lock of the primary branch (master when it exists, otherwise main), and that lock is the lock of today, the `sdlc-integrator.lock` directory in the Git common directory: `lock --name integrator` without `--target` creates it, and `lock --name integrator --target <primary branch>` is then refused with exit 2."
+          },
+          {
+            "id": "WI-0262_REQ_002_AC_003",
+            "description": "`status` reports `locks.integrator` as an object with one property for each merge target whose integrator lock is held, named by the target branch, whose value is that lock's owner record, and as `{}` when none is held. Its `main-checkout` and `steward` entries are unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0262_REQ_003",
+        "name": "dispatch-applies-target-locks",
+        "description": "The dispatch classification must apply and report the integrator lock of each merge target: a held lock keeps the integrator candidates of its target from starting, and a held lock whose integrator is gone is reported for the user.",
+        "reason": "Request: \"We still take locks and ensure one-at-a-time.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0262_REQ_003_AC_001",
+            "description": "While the integrator lock of merge target T is held, no integrator candidate of T gets a start entry, and the candidates of another merge target whose lock is free still do. The classification reports `locks.integrator` in the shape `status` reports (WI-0262_REQ_002_AC_003)."
+          },
+          {
+            "id": "WI-0262_REQ_003_AC_002",
+            "description": "A held integrator lock of merge target T is reported as one `stale-lock` attention entry with `lock: 'integrator'` and `target: T` when the entry session that took it is gone, or when an entry session runs and no live integrator claim whose merge target (as WI-0262_REQ_001 defines it for a claim) is T exists, also while an integrator of another merge target runs. A lock of T held while an integrator claim of T is live in the running session is not reported, also when that claim's work item is already `complete` on the primary branch."
+          }
+        ]
+      },
+      {
+        "id": "WI-0262_REQ_004",
+        "name": "guard-checks-target-lock",
+        "description": "The agent guard must let the integrator merge into or commit on a primary branch only while the integrator lock of that branch is held.",
+        "reason": "Request: \"We still take locks and ensure one-at-a-time.\" The guard is what holds the integrator to its lock today: .claude/hooks/sdlc-agent-guard.mjs requires sdlc-integrator.lock before an integrator merge or commit on master or main.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0262_REQ_004_AC_001",
+            "description": "For the integrator role, in a repository that has both `master` and `main`, `git merge` in a checkout on `master` is blocked while only the integrator lock of `main` is held and allowed while the lock of `master` is held, and `git merge` in a checkout on `main` is allowed while the lock of `main` is held and blocked while only the lock of `master` is held."
+          }
+        ]
+      },
+      {
+        "id": "WI-0262_REQ_005",
+        "name": "integrator-per-target-cap",
+        "description": "The orchestrator configuration's integrator cap must be `caps.integratorPerTarget`, which must be 1, in the built-in defaults and in .claude/sdlc-orchestrator.json, replacing `caps.integrator`.",
+        "reason": "Request: \"sdlc-orchestrator.json needs its integrator cap updated to integratorPerTarget=1 as well.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0262_REQ_005_AC_001",
+            "description": "`DEFAULT_CONFIG.caps` and the `caps` of .claude/sdlc-orchestrator.json hold `integratorPerTarget: 1` and no `integrator` key, the configuration resolved from .claude/sdlc-orchestrator.json has no problems, and the classification reports `caps.integratorPerTarget: 1`."
+          },
+          {
+            "id": "WI-0262_REQ_005_AC_002",
+            "description": "Configuration validation rejects a `caps.integratorPerTarget` other than 1 (for example 2 or 0) with a problem naming `caps.integratorPerTarget`, and rejects a configuration that sets `caps.integrator` with a problem naming `caps.integrator`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0262_REQ_006",
+        "name": "definitions-and-guide",
+        "description": "The integrator definition must take and release the integrator lock of the merge target its prompt names, and the dispatcher definition and SKILL.md must describe one integrator and one integrator lock per merge target.",
+        "reason": "Request: \"if we have multiple mergeTarget.branch in the set waiting for merge then we can have multiple sdlc-integrator.\" \"We still take locks and ensure one-at-a-time.\" The integrator takes its lock as its definition says, the dispatcher releases a stale lock as its definition says, and SKILL.md section 1 requires the guide to be updated by the work item that changes the process.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0262_REQ_006_AC_001",
+            "description": "In .claude/agents/sdlc-integrator.md, every `STATE lock --name integrator` and `STATE unlock --name integrator` command carries `--target <primary branch>`, the primary branch being the one the prompt names, and the description says one instance per merge target at a time, not per repository."
+          },
+          {
+            "id": "WI-0262_REQ_006_AC_002",
+            "description": "In .claude/agents/sdlc-claude-entry.md, the stale-lock remedy releases an integrator lock with `--target` and the attention entry's target, and the `start` bullet keeps saying that the start list gives the integrator slot to an `integrate` entry before any `plan-integrate` entry and lists a `plan-integrate` entry only when no integration can start, and adds that the start list starts at most one integrator per merge target and applies that rule within each merge target."
+          },
+          {
+            "id": "WI-0262_REQ_006_AC_003",
+            "description": "The SKILL.md paragraph on the orchestrator's dispatch start list says that one integrator serves the two integrator stages of each merge target, and that the integrate-before-plan-integrate rule applies within a merge target; it no longer says that one integrator serves the repository."
+          }
+        ]
+      },
+      {
+        "id": "WI-0262_REQ_007",
+        "name": "otherwise-unchanged",
+        "description": "Apart from the per-merge-target integrator count, lock and cap key, the orchestrator and the existing tests must behave as before, and the gates must pass.",
+        "reason": "The one criterion that existing behavior is otherwise unchanged; it covers the scope the request leaves alone.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0262_REQ_007_AC_001",
+            "description": "Every existing test passes with its expected values, except re-pins of expectations that this change changes, each named in the implementation result with the requirement that changes it: the `integrator` key of pinned or overridden `caps` literals, the `locks.integrator` value of pinned `status` and classification outputs and of `toBeNull` expectations, and the integrator definition commands pinned in tests/agent-definitions.test.ts. Re-pinned tests keep their markers and titles. `git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0262/, and `yarn typecheck`, `yarn build`, `yarn test` and `node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0262` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0262/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds the `--target` option of the state script's lock commands and lets the orchestrator run one integrator per merge target; renames the configuration key `caps.integrator` to `caps.integratorPerTarget` (no registered repository file sets it) and changes the shape of `locks.integrator` in `status` and the dispatch classification.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
