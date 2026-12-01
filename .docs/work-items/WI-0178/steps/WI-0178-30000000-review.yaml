@@ -4,7 +4,7 @@ taskUid: WI-0178-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0178-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review marking a work item so the dispatcher does not dispatch it
 objective: Independently review the WI-0178 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -53,7 +53,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -105,4 +105,154 @@ task:
         ref: .docs/work-items/WI-0178/steps/WI-0178-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "RE-REVIEW of the rebased branch, tip 402e377b (WI-0178-dispatch-hold on master 6fb7e3b2): the original round 1 acceptance below stays valid. Files both sides changed: .claude/scripts/sdlc-dispatch-preview.mjs, .claude/scripts/sdlc-orchestrator-state.mjs, tests/claude-entry-dispatch.test.ts. The rebase conflict was in tests/claude-entry-dispatch.test.ts, both sides appending at the end of the file. Master changed these files for WI-0173 (e39d1dc0: `holdForOpenQuestions`, which lists an item `blocked` with `waiting for the answer to HQ-####` only when its stage is in START_ORDER, and reads .docs/human-questions) and earlier work items; no demand competes with the hold: a held item is already `blocked`, which is outside START_ORDER, so holdForOpenQuestions leaves it alone and its reason stays `held for manual handling`, and the `hold` branch of `push` sits before the needs-user and stale-claim branches without touching the WI-0173 code. The merged test file keeps the WI-0173 describe block intact and the WI-0178 block appended after it (the diff against master is 148 added lines, none removed; no helper or type name collides, typecheck passes); the three WI-0173 tests and the six WI-0178 tests all pass. The `hold` command, the `clear` key and the usage comment merged without change. Gates on the rebased tip, each through STATE gate-run: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (1092 tests, 1091 passed, 0 failed, 1 skipped: the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA); `work-item trace` exit 0; `work-item validate` valid; `STATE validate` exit 0. No new finding; decision unchanged. Original round 1 summary follows. Round 1 review of branch tip 2cc0ba3e (WI-0178-dispatch-hold, one implementation commit on merge base 5b9a1922). `hold --work-item <ID> [--reason <text>]` of .claude/scripts/sdlc-orchestrator-state.mjs validates the identifier with workItem(options) before any write, records `hold: { reason?, at }` in the work item's orchestrator state with updateItemState, logs a `hold` event and prints the record; `clear --key hold` removes it and `clear --key all` already did. The `push` helper of `classify` in .claude/scripts/sdlc-dispatch-preview.mjs, the one place both the request-only and the work-item.json paths pass through, checks the hold first and gives the item stage `blocked` and the reason `held for manual handling`, followed by `: <reason>` when one was recorded. `blocked` is outside START_ORDER, so a held item is never a start candidate and its cap slot goes to the next candidate of its role; the post-loop integration holds only change `integrate` items and leave a held item alone. The six executable cases are marked once each, pass in the reviewer's full suite run, failed against the unchanged scripts as recorded, and three reviewer mutants of the code were each caught. Only owned paths and WI-0178 records changed; the test-file diff only adds. All gates pass. No high finding; six lesser findings, one pursued as a request draft for the sdlc repository."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: "#criterion/CRIT-001"
+      status: satisfied
+      summary: "Read in the diff. `hold(root, options)` calls `workItem(options)` first, which throws a UsageError (exit 1) for a missing --work-item (`required`) or a value that does not match WORK_ITEM_ID, before updateItemState or logEvent run; the record is `{ reason, at }`, without `reason` when --reason is absent or empty (parse() refuses `--reason` without a value); a later hold replaces the earlier one. `status` prints every item state file of the state directory, so the hold shows there. `clear` maps the new key `hold` to `['hold']`, and its error message lists the keys from the same map. The usage comment documents `hold`, its reason suffix, that a later hold replaces the reason, that it does not stop a running agent, and the new `clear` key. Tests: TC-HOLD-RECORDED asserts exit 0 and `items.WI-0002.hold` matching the reason in `status`, with no hold on any other item; TC-HOLD-REFUSED asserts exit 1, a non-empty stderr, and an unchanged `status` items object and unchanged state-file bytes (after a flag on WI-0005 makes the directory non-empty) for both invalid calls, then a well-formed hold exits 0; TC-HOLD-CLEARED asserts that `clear --key hold` exits 0 and `status` shows no hold. Mutant M2 (hold without the identifier check) fails TC-HOLD-REFUSED."
+      evidenceRefs:
+      - WI-0178-20000000#result/implementation
+      - EVID-001
+      - EVID-003
+      findingRefs:
+      - "#finding/WI-0178-30000000_FIND-006"
+    - criterionRef: "#criterion/CRIT-002"
+      status: satisfied
+      summary: "Read in the diff and the surrounding classify(). Every item the loop lists goes through `push` (the request-only path, the invalid-JSON path, and, through the primaryBranch wrapper, every work-item.json path); complete work items are not pushed and need no hold. With a hold the result's stage and reason are overwritten whatever the classified stage was, before the needs-user flag and the stale-claim branches; a live claim still sets claimedBy, and the start list excludes claimed items anyway. The start list takes only items whose stage is in START_ORDER, so a held item is never a candidate and takes no cap slot; the integration holds after the loop (re-review, accepted re-review, failing primary gates) change only `integrate` items. Once the hold is cleared the state has no `hold` key, so the item takes the unchanged branches. Tests: TC-HELD-REQUEST (request-only `plan` item), TC-HELD-BRANCH-STAGES (`implement`, `review`, `rework`, `integrate`, each reason contained, WI-0001 and WI-0003 unchanged), TC-HELD-FREES-SLOT (implementer cap 1: [WI-0006 rework] before, [WI-0002 implement] after) and TC-HOLD-CLEARED (stage, reason and start entry stage, agent and prompt equal to those before the hold) prove REQ_002_AC_001 and AC_002. Mutants M1 (reason suffix dropped) and M3 (hold ignored by the classifier) fail TC-HELD-BRANCH-STAGES, and, for M3, also TC-HELD-REQUEST, TC-HELD-FREES-SLOT and TC-HOLD-CLEARED."
+      evidenceRefs:
+      - WI-0178-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs:
+      - "#finding/WI-0178-30000000_FIND-002"
+      - "#finding/WI-0178-30000000_FIND-003"
+      - "#finding/WI-0178-30000000_FIND-004"
+      - "#finding/WI-0178-30000000_FIND-005"
+    - criterionRef: "#criterion/CRIT-003"
+      status: satisfied
+      summary: "Scope: `git diff --name-only master...HEAD` lists .claude/scripts/sdlc-dispatch-preview.mjs, .claude/scripts/sdlc-orchestrator-state.mjs, tests/claude-entry-dispatch.test.ts (all in the implementation task's ownedPaths) and the two WI-0178 step records; no path under src/, schemas/, scripts/git_hooks.mjs, .claude/hooks/, .claude/agents/, sdlc-dispatch-watch.mjs, sdlc-status.mjs or SKILL.md. The test-file diff is one added hunk at the end of the file with no removed line, so no existing test, marker or assertion changed. The new tests use the file's existing fixture() (a mkdtemp repository whose orchestrator state lives in its own .git), state()/stateResult() with gitEnvironment and `--repository <fixture>`, and dispatchWithCaps with an explicit configuration; they read no live .docs data, live orchestrator state, network or provider. `hold` and logEvent write only under stateDirectory(fixture), the fixture's own .git/sdlc-orchestrator, and the in-process classification reads the fixture's steward state there (stewardStateFile takes the HOME path only for the sdlc repository itself); the state script runs with the inherited HOME, as every existing test of the file does, and the new commands write nothing under it. Trace: `sdlc work-item trace --work-item WI-0178` exit 0, 16 rows, 0 gaps, 0 unresolved references; each of the six executable cases has exactly one testImplementations entry and exactly one marker directly above the `it(` whose title starts with the id (lines 5111, 5123, 5139, 5156, 5180, 5194), and `git grep` finds no other WI-0178 marker in source. The operational TC-SCOPE-AND-GATES has verification entry EXEC-002, which the reviewer reproduced: every `STATE gates` command (yarn typecheck, yarn build, yarn test) through `STATE gate-run` exit 0, `work-item validate --work-item WI-0178 --json` valid, `STATE validate --work-item WI-0178` exit 0. No test case was added during implementation. Fail-before evidence: .claude/.scratch/WI-0178/implementer-fail-before-2.txt shows all six failing on the unchanged scripts at a `hold` call, and implementer-pass-after.txt all six passing; the reviewer's mutants (EVID-003) show the classification assertions themselves can fail."
+      evidenceRefs:
+      - WI-0178-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      - EVID-004
+      findingRefs:
+      - "#finding/WI-0178-30000000_FIND-001"
+    findings:
+    - id: WI-0178-30000000_FIND-001
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. The full suite run skips one marked test, WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA in tests/live-work-items-guard.test.ts, which runs only under `it.runIf(process.env.SDLC_TEST_WITHOUT_LIVE_DATA === '1')`. The file is unchanged on this branch and the opt-in skip predates this work item, as earlier reviews (WI-0158, WI-0166) recorded."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-003"
+      affectedRefs:
+      - tests/live-work-items-guard.test.ts
+      evidenceRefs:
+      - EVID-002
+    - id: WI-0178-30000000_FIND-002
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. The expected outcome of TC-HELD-FREES-SLOT in the strategy says WI-0006's rework is ahead of WI-0002's implement on the fixture; since WI-0233, WI-0003's dependency on WI-0002 gives WI-0002 a higher unblocks weight, so the plain fixture starts WI-0002 first. The test first commits WI-0003 without that dependency, the step WI-0073-10000000_TC-DISPATCH-PRIORITY-BEFORE-STAGE takes for the same reason, and then asserts the case's pass criteria exactly. The implementation result records this in its first limitation. The criterion (a held item's slot goes to the next candidate of its role) is proven as stated; only the strategy's explanation of the ordering is stale. Correcting a completed strategy's prose adds nothing to the proof."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-002"
+      affectedRefs:
+      - .docs/work-items/WI-0178/steps/WI-0178-10000000-test-strategy.yaml
+      - tests/claude-entry-dispatch.test.ts
+      evidenceRefs:
+      - EVID-001
+    - id: WI-0178-30000000_FIND-003
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. A held work item with a stale claim is listed as held, not `needs-user`, and the `stale-claim` attention entry is added only for claims without an items entry, so the user is not asked about it while the hold lasts; the stale claim still counts toward its role's running total in the start list. Not pursued: a dispatcher session runs `release-ended` at its start (step 1 of Start in .claude/agents/sdlc-claude-entry.md, WI-0124), which releases the claims of every ended session, so a stale claim exists only before that release, and once the hold is cleared the item reports the stale claim as `needs-user` as before. The implementation result records it as a limitation."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-002"
+      affectedRefs:
+      - .claude/scripts/sdlc-dispatch-preview.mjs
+      evidenceRefs:
+      - EVID-001
+    - id: WI-0178-30000000_FIND-004
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. A held work item that would be `review` with a re-review is `blocked`, so holdIntegrationsDuringReReview no longer holds the integrations that share its files, and a held item that would be `integrate` with an accepted re-review is not in `integrating`, so it holds nothing either. A work item flagged for the user behaves the same way today (WI-0086 TC-RELEASE-NEEDS-USER), and the user who holds the item is handling it; when the hold is cleared the holds apply again. Recorded as a limitation in the implementation result."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-002"
+      affectedRefs:
+      - .claude/scripts/sdlc-dispatch-preview.mjs
+      evidenceRefs:
+      - EVID-001
+    - id: WI-0178-30000000_FIND-005
+      severity: informational
+      status: waived
+      message: "Priority lesser; pursued as a request draft for the sdlc repository. .claude/agents/sdlc-claude-entry.md lists the state commands the dispatcher runs to carry out the user's answer (release, unlock, clear --key needs-user, clear --key planning, request approve/reject) and names neither `hold` nor `clear --key hold`, so a user who tells the dispatcher session that they handle a work item by hand relies on the session finding the command in the script's usage comment. This work item's non-goal no-agent-definition-change forbids the change here. Draft: /home/michael/src/github/sdlc/.claude/.scratch/sdlc-work-item-new/requires-approval/WI-0178-sdlc-reviewer-entry-hold-command.md (priority low); no duplicate among WI-0161, WI-0173, WI-0231, WI-0252 or the queued drafts."
+      requestedChange: "None in this work item; the draft, if approved, adds the hold commands to the entry agent's list."
+      criterionRefs:
+      - "#criterion/CRIT-002"
+      affectedRefs:
+      - .claude/agents/sdlc-claude-entry.md
+      evidenceRefs:
+      - EVID-001
+    - id: WI-0178-30000000_FIND-006
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. `hold` does not check that the work item exists, so a mistyped but well-formed identifier records a hold that holds nothing, and the intended item is still dispatched. `flag` and the other per-item state commands behave the same way, the work item's criteria do not ask for an existence check, and the mistake is visible: the intended item is not listed `held for manual handling`. Recorded as a limitation in the implementation result."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-001"
+      affectedRefs:
+      - .claude/scripts/sdlc-orchestrator-state.mjs
+      evidenceRefs:
+      - EVID-001
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0178-20000000#result/implementation
+      claim: "The reviewer read `git diff master...HEAD` at 2cc0ba3e: the two scripts, tests/claude-entry-dispatch.test.ts and the strategy and implementation records; the work item, the request and all three task records; classify() and the integration-hold functions of sdlc-dispatch-preview.mjs; parse, required, workItem, status and clear of sdlc-orchestrator-state.mjs; stateDirectory of sdlc-orchestrator-lib.mjs; the fixture, state, stateResult, dispatchWithCaps and commitOnPrimary test helpers; and the user-answer command list of .claude/agents/sdlc-claude-entry.md."
+      tier: inspection
+      source: repository
+    - id: EVID-002
+      kind: command
+      ref: .claude/.scratch/WI-0178/reviewer-test-results.json
+      claim: "Every `STATE gates --work-item WI-0178` command at 2cc0ba3e, each through `STATE gate-run --agent sdlc-reviewer`: yarn typecheck exit 0 (.claude/.scratch/WI-0178/reviewer-gate-typecheck.txt); yarn build exit 0 (reviewer-gate-build.txt); `yarn test --reporter=json` exit 0, success true, 937 tests, 936 passed, 0 failed, 1 skipped (the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA); the six WI-0178 tests passed (reviewer-test-results.json, reviewer-gate-test.txt)."
+      tier: cli-audit
+      source: host
+    - id: EVID-003
+      kind: test
+      ref: .claude/.scratch/WI-0178/reviewer-mutation-hold-ignored.txt
+      claim: "Mutation spot-check on a copy of the tree at 2cc0ba3e (git archive) outside the worktree, deleted afterwards, running `vitest run tests/claude-entry-dispatch.test.ts -t WI-0178` per mutant. All three were killed: M1 reason suffix dropped from the held reason (TC-HELD-BRANCH-STAGES fails, reviewer-mutation-no-reason.txt); M2 hold takes --work-item without validation (TC-HOLD-REFUSED fails, reviewer-mutation-hold-no-id-check.txt); M3 the classifier ignores the hold (TC-HELD-REQUEST, TC-HELD-BRANCH-STAGES, TC-HELD-FREES-SLOT and TC-HOLD-CLEARED fail, reviewer-mutation-hold-ignored.txt)."
+      tier: unit
+      source: host
+    - id: EVID-004
+      kind: command
+      ref: .claude/.scratch/WI-0178/reviewer-trace.txt
+      claim: "`sdlc work-item trace --work-item WI-0178` exit 0, 16 rows, 0 gaps, 0 unresolved references (reviewer-trace.txt); `STATE validate --work-item WI-0178` exit 0, no findings (reviewer-validate.txt); `node ./bin/cli.js work-item validate --work-item WI-0178 --json` valid, 0 findings, also through `STATE gate-run` on the review commit (reviewer-gate-validate.txt); `git diff --name-only master...HEAD` lists the implementation task's owned paths and WI-0178 records only, and the test-file diff removes no line. The same three checks were rerun on the review commit's tree after the status changes."
+      tier: cli-audit
+      source: host
+    - id: EVID-005
+      kind: command
+      ref: .claude/.scratch/WI-0178/reviewer-rr-test-results.json
+      claim: "Re-review at tip 402e377b: yarn typecheck (reviewer-rr-typecheck.txt) and yarn build (reviewer-rr-build.txt) exit 0; `yarn test --reporter=json` exit 0, success true, 1092 tests, 1091 passed, 0 failed, 1 skipped (reviewer-rr-test-results.json, reviewer-rr-test.txt), the six WI-0178 and the three WI-0173 inbox tests passed; `work-item trace --work-item WI-0178` exit 0, every case one implementation and one marker (reviewer-rr-trace.txt); `STATE validate --work-item WI-0178` exit 0 (reviewer-rr-validate.txt); `git diff --name-only master...HEAD` lists the owned paths and WI-0178 records only."
+      tier: cli-audit
+      source: host
+    limitations:
+    - "This build registers `work-item trace`, used for the trace gate, but not `work-item merge-check`; no merge-check result exists."
+    - "Superseded by the re-review: the branch was rebased onto master 6fb7e3b2 and the conflict in tests/claude-entry-dispatch.test.ts is resolved (see the summary). Round 1 note: The branch is behind master (merge base 5b9a1922; master at a981599d). Master changed .claude/scripts/sdlc-dispatch-preview.mjs and tests/claude-entry-dispatch.test.ts since that base (WI-0237, 7956b7c1 and ce0e06af), and `git merge-tree --write-tree master HEAD` reports a conflict in tests/claude-entry-dispatch.test.ts, both sides appending at the end of the file. The review covers the branch as it is; the rebase and the re-review it requires belong to the integrator."
+    - "No test combines a hold with a needs-user flag or a claim; the order (hold before needs-user and the stale claim, claimedBy kept for a live claim) was checked by reading the code."
+    - "The tests prove what the classification reports on temporary repositories; no dispatcher session was run. The opt-in suite run without live work-item data (SDLC_TEST_WITHOUT_LIVE_DATA=1) was not run."
+    nonClaims:
+    - "This review does not approve deployment or publication; integration into master is the integrator's step."
+    executionReceipt:
+      executionId: WI-0178-30000000_EXEC-REVIEW-R1
+      status: succeeded
