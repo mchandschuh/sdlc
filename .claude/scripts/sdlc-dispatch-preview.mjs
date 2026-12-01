@@ -16,6 +16,9 @@
 // .claude/.scratch/sdlc-work-item-new/requires-approval/, because drafts are never committed. They are
 // reported as `counts["requires-approval"]` and `requests`, and change no stage and no start entry.
 // Strategy-review rounds and verdicts are committed on the planning branch and read from there.
+// The human-questions inbox (.docs/human-questions/HQ-####.json, designed in .docs/human-questions-design.md by
+// WI-0123) is read from the primary branch's committed tree too: an open blocking question holds the work items
+// in its `blocks` (WI-0173, holdForOpenQuestions).
 //
 // Committed records, task lists and branch existence are read with a few `git cat-file --batch` processes
 // per classification (CommittedObjects), and each history query runs once per classification. Nothing read
@@ -41,6 +44,9 @@ import {
 export const DISPATCH_PREVIEW_SCHEMA = 'sdlc-claude-entry/dispatch-preview/v2';
 export const ACTIONABLE_STAGES = ['plan-integrate', 'integrate', 'review', 'strategy-review', 'scope-request-review', 'amendment-review', 'rework', 'resume', 'implement', 'plan-revise', 'plan', 'steward', 'stability-improver', 'needs-user'];
 const WORK_ITEMS = '.docs/work-items';
+// The human-questions inbox of .docs/human-questions-design.md (WI-0123): one committed `<question id>.json` per question.
+const HUMAN_QUESTIONS = '.docs/human-questions';
+const QUESTION_FILE = /^(HQ-[0-9]{4,})\.json$/u;
 export const STRATEGY_REVIEWS = 'strategy-review';
 const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
 // The global work-item reference form a work-item/v4 dependsOn entry may take, as src/core/work-item-dependencies.ts
@@ -1324,6 +1330,48 @@ function holdIntegrationsWhilePrimaryFails(root, fallbackPrimary, items, attenti
   }
 }
 
+/**
+ * The open blocking questions of the human-questions inbox on the primary branch `primary`, in id order, as
+ * .docs/human-questions-design.md (WI-0123) defines them: a question is open while its `state` is `open`, and
+ * blocking when its `blocks` array is not empty; `blocks` names the work items it holds. Only the committed
+ * tree is read. An entry that is not a JSON object, or names no work item in `blocks`, holds nothing.
+ */
+function openBlockingQuestions(objects, primary) {
+  const files = listNames(objects, primary, HUMAN_QUESTIONS).filter((name) => QUESTION_FILE.test(name)).sort(compareIds);
+  prefetchSafely(objects, () => files.map((name) => `${primary}:${HUMAN_QUESTIONS}/${name}`));
+  const questions = [];
+  for (const name of files) {
+    const entry = readJson(objects, primary, `${HUMAN_QUESTIONS}/${name}`);
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    if (entry.state !== 'open' || !Array.isArray(entry.blocks)) continue;
+    const blocks = entry.blocks.filter((id) => typeof id === 'string' && WORK_ITEM_ID.test(id));
+    if (blocks.length === 0) continue;
+    questions.push({ questionId: QUESTION_FILE.exec(name)[1], title: typeof entry.title === 'string' ? entry.title : undefined, blocks });
+  }
+  return questions;
+}
+
+/**
+ * An open blocking question holds the work items it blocks (WI-0173; rule 1 of "Dispatching" in
+ * .docs/human-questions-design.md): every item in a start-order stage that such a question names in `blocks`
+ * is listed `blocked`, with the reason `waiting for the answer to HQ-####: <title>` for each question that
+ * holds it, so no agent is started for it. A non-blocking, answered, resolved or withdrawn question holds
+ * nothing, and an item no open blocking question names keeps its classification, including the work item a
+ * question came from. Runs after the other holds, so they see the stages they always saw; only `stage` and
+ * `reason` change, and no wait between work items is added.
+ */
+function holdForOpenQuestions(objects, primary, items) {
+  const questions = openBlockingQuestions(objects, primary);
+  if (questions.length === 0) return;
+  for (const item of items) {
+    if (!START_ORDER.includes(item.stage)) continue;
+    const holding = questions.filter((question) => question.blocks.includes(item.workItemId));
+    if (holding.length === 0) continue;
+    item.stage = 'blocked';
+    item.reason = holding.map((question) => `waiting for the answer to ${question.questionId}${question.title === undefined ? '' : `: ${question.title}`}`).join('; ');
+  }
+}
+
 // The owner the request filer takes the main-checkout lock as (sdlc-request-filer.mjs). While it holds the
 // lock, no integrator starts: both integrator stages merge in the main checkout the filer is committing to.
 const REQUEST_FILER = 'sdlc-request-filer';
@@ -1390,7 +1438,9 @@ export function classifyRepository(root, options = {}) {
 function classify(root, options) {
   const { config, invalid } = options.config ? { config: options.config } : reloadConfig(root);
   const objects = new CommittedObjects(root);
-  prefetchSafely(objects, () => (options.primary === undefined ? ['refs/heads/master^{commit}', `master:${WORK_ITEMS}`, `main:${WORK_ITEMS}`] : [`${options.primary}:${WORK_ITEMS}`]));
+  prefetchSafely(objects, () => (options.primary === undefined
+    ? ['refs/heads/master^{commit}', `master:${WORK_ITEMS}`, `main:${WORK_ITEMS}`, `master:${HUMAN_QUESTIONS}`, `main:${HUMAN_QUESTIONS}`]
+    : [`${options.primary}:${WORK_ITEMS}`, `${options.primary}:${HUMAN_QUESTIONS}`]));
   const fallbackPrimary = options.primary ?? (refExists(objects, 'refs/heads/master') ? 'master' : 'main');
   const workItemIds = listNames(objects, fallbackPrimary, WORK_ITEMS).filter((name) => WORK_ITEM_ID.test(name)).sort();
   prefetchRecords(objects, options, fallbackPrimary, workItemIds);
@@ -1558,6 +1608,7 @@ function classify(root, options) {
   holdIntegrationsDuringReReview(root, fallbackPrimary, items, waits);
   holdIntegrationsAfterAcceptedReReview(root, fallbackPrimary, integrating, accepted, waits);
   holdIntegrationsWhilePrimaryFails(root, fallbackPrimary, items, attention);
+  holdForOpenQuestions(objects, fallbackPrimary, items);
 
   // Waiting sets and effective priorities, once every hold has set the stages; reported, never written.
   const ranking = waitingSets(items, waits, priorityRanks);
