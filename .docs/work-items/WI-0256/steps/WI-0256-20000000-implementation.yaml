@@ -65,7 +65,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -124,4 +124,60 @@ task:
       - Run `yarn build` and `node ./bin/cli.js --version`, then the gates after the final edit.
       - "In the implementation commit's Next section and the final report: the release version; the command `git tag --annotate <version> -m \"Release <version>\" <commit>` with the version filled in, to run on master where <commit> is the master commit that merges WI-0256; that no agent creates or pushes the tag; and that repositories bound to an earlier sdlc version (.sdlc/version.json) refuse to run their entry scripts until `node <sdlc checkout>/scripts/install.mjs` is run in them on main or master."
       - This strategy has no executable test cases, so no `// SDLC-TEST-CASE:` marker is added. Record one verification.tests entry per test case with the commands or inspection performed, exit codes, and test counts.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "Computed the release version for the master commit the context branch is based on (git merge-base master HEAD = 9cbf035e, the WI-0256 start commit) with .claude/.scratch/WI-0256/implementer-release-version.mjs, which applies the rule of WI-0256_REQ_001_AC_001: the baseline is the highest annotated SemVer tag reachable from that commit, 0.12.0 (0.13.0, 0.14.0 and 0.15.0 are annotated but not reachable from master; 0.5.0 and 0.10.1 are lightweight); 151 work items are complete there and not complete or absent at 0.12.0, two of them major (WI-0050, WI-0150) and 46 minor, so the impact is major and the version is 1.0.0, the baseline raised as nextVersion in scripts/git_hooks.mjs raises it. No tag named 1.0.0 exists and 1.0.0 is above every SemVer tag (0.4.0 to 0.15.0). Set the `version` of package.json from 0.12.0 to 1.0.0, changing no other byte; after yarn build, node ./bin/cli.js --version prints 1.0.0. The implementation commit's Next section gives the user the version, the command git tag --annotate 1.0.0 -m \"Release 1.0.0\" <commit> to run on master at the commit that merges WI-0256, that no agent creates or pushes the tag, and that repositories bound to an earlier sdlc version need install.mjs rerun. No tag was created, moved or pushed and nothing was pushed."
+      changes:
+        - id: WI-0256-20000000_CHANGE-001
+          type: configuration
+          summary: "package.json: the `version` line changes from \"0.12.0\" to \"1.0.0\"; no other line changes. The built CLI's --version reads it."
+          objectiveRefs:
+            - WI-0256-20000000_OBJ-001
+            - WI-0256-20000000_OBJ-002
+          paths:
+            - package.json
+        - id: WI-0256-20000000_CHANGE-002
+          type: configuration
+          summary: "Lifecycle: the test strategy WI-0256-10000000 moved from defined to awaiting-review; no test case was added, removed, or changed. This task moved from planned to implemented and records its result. The work item was already active from the `sdlc work-item start` commit 9cbf035e on master, so work-item.json is unchanged."
+          objectiveRefs:
+            - WI-0256-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0256/steps/WI-0256-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0256/steps/WI-0256-20000000-implementation.yaml
+      testImplementations: []
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0256-20000000_OBJ-001
+        - WI-0256-20000000_OBJ-002
+        - WI-0256-20000000_OBJ-003
+      tests:
+        - id: WI-0256-20000000_EXEC-001
+          type: cli-audit
+          testCaseRefs:
+            - WI-0256-10000000#test-case/WI-0256-10000000_TC-RELEASE-VERSION
+          target: The WI-0256 context worktree, its base commit 9cbf035e on master, and the repository's tags
+          command: "node .claude/.scratch/WI-0256/implementer-release-version.mjs (computes the rule's version for git merge-base master HEAD, lists every tag matching ^\\d+\\.\\d+\\.\\d+$ with git for-each-ref refs/tags, reads package.json, runs node ./bin/cli.js --version), once before the change after STATE gate-run yarn build, and once after the change after STATE gate-run yarn build."
+          status: passed
+          result: "Before the change (implementer-release-version-before.json): rule version 1.0.0, package.json 0.12.0, --version 0.12.0, check exit 1 (fails as expected). After the change (implementer-release-version-after.json): base commit 9cbf035e264410089dc9225a4f5d7aaeafa04955; baseline tag 0.12.0; 151 work items completed since, major: WI-0050 and WI-0150; rule version 1.0.0; package.json version 1.0.0; node ./bin/cli.js --version exit 0 printing 1.0.0; SemVer tags 0.4.0, 0.5.0, 0.7.0 to 0.7.4, 0.8.0, 0.9.0, 0.10.0, 0.10.1, 0.11.0, 0.12.0, 0.13.0, 0.14.0, 0.15.0; no tag 1.0.0; 1.0.0 above every one; check exit 0."
+        - id: WI-0256-20000000_EXEC-002
+          type: inspection
+          testCaseRefs:
+            - WI-0256-10000000#test-case/WI-0256-10000000_TC-TAG-INSTRUCTION
+          target: "The Next section of the implementation commit on the context branch (subject 'WI-0256: chore(release): set the release version in package.json')"
+          command: "git log -1 --format=%B on the implementation commit; read its Next section."
+          status: passed
+          result: "The Next section names the release version 1.0.0 and the command git tag --annotate 1.0.0 -m \"Release 1.0.0\" <commit>, to run on master where <commit> is the master commit that merges WI-0256 (named by description, because it does not exist yet), and says that no agent creates or pushes the tag. It also says that repositories bound to an earlier sdlc version refuse to run their entry scripts until scripts/install.mjs is rerun in them on main or master."
+        - id: WI-0256-20000000_EXEC-003
+          type: cli-audit
+          testCaseRefs:
+            - WI-0256-10000000#test-case/WI-0256-10000000_TC-SCOPE-AND-GATES
+          target: The WI-0256 context worktree after the final edit of package.json
+          command: "STATE gate-run --work-item WI-0256 --agent sdlc-implementer --command for each of yarn typecheck, yarn build, yarn test; STATE validate --work-item WI-0256; sdlc hook precommit testCase with the changes staged; git diff --name-only master...HEAD and git diff master...HEAD -- package.json after the commit."
+          status: passed
+          result: "After the final edit of package.json, in one sequence through STATE gate-run: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 45 test files passed, 1027 tests passed, 1 skipped, 0 failed (.claude/.scratch/WI-0256/implementer-gate-typecheck.log, -build.log, -test.log). STATE validate --work-item WI-0256 (node ./bin/cli.js work-item validate --work-item WI-0256 --json) exit 0, valid true; sdlc hook precommit testCase exit 0 with no findings. The branch diff lists only package.json and the two WI-0256 task records, and the package.json diff removes and adds only the line holding \"version\"."
+    limitations:
+      - "The version is proven against the local tags and master at 9cbf035e. The pre-push check computes its baseline from the remote's last pushed master commit, which was not read because nothing contacts a remote. Work items that land on master before the merge cannot change the result while the baseline stays 0.12.0, because the impact is already major."
+      - "No tag was created and nothing was pushed: creating the annotated tag 1.0.0 at the merge commit, pushing master with it, and rebinding the repositories pinned to an earlier sdlc version (.sdlc/version.json) are the user's steps."
+      - "No executable test case exists, so no SDLC-TEST-CASE marker was added; the fail-without-change proof is the before run of EXEC-001, where the check exits 1 with package.json and --version at 0.12.0."
