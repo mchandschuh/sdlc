@@ -1,0 +1,242 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0274",
+  "status": "planned",
+  "title": "PERF: INTEGRATOR: merge a train of non-conflicting work items under one master lock",
+  "type": "feature",
+  "priority": "urgent",
+  "authoredBy": "sdlc-claude-entry WI-0262",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "high"
+  },
+  "objective": "Add the merge train: a deterministic process, .claude/scripts/sdlc-merge-train.mjs, that the dispatcher runs as a Monitor. It finds the work items the dispatch classification lists in stage `integrate` that can be merged without a conflict, judged with `git merge-tree --write-tree` between each pair of them and between each of them and the primary branch, never with ownedPaths, and takes those whose integrator preconditions hold into a train, in dispatch priority order. Holding the integrator lock for the whole train and the main-checkout lock around each merge, it rebases each item onto the current tip of the primary branch, runs the gates on the rebased tip, merges it with `git merge --no-ff` and the integrator's merge-message rules, and cleans it up, without a second suite run on the primary branch because the merged tree equals the gated tree. A failure ejects the item to the integrator agent with its branch restored and the primary branch at the last good merge; a primary branch that moves in anything but other work items' records ends the train and starts a new one. While the train runs, the dispatch classification starts the integrator agent only for the items the train left. The dispatcher and integrator definitions and SKILL.md describe the train.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0274-merge-train",
+      "created": false,
+      "rationale": "Isolates the merge-train script, the classification change, the definition and guide changes and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nIn the sdlc repository on 2026-12-01 the `integrate` queue reached 14 completed work items while one integrator merged\none item at a time. Each merge rebased the branch, ran three gates, merged and re-ran the suite on master, which\ntook roughly four to five minutes per item. Most queued items shared no files with each other.\n\n## Required behavior\n\n- A deterministic process looks at the work items in stage `integrate` and finds the ones that can be merged without\n  a conflict. It uses `git merge-tree --write-tree` between each pair, and between each item and the primary branch,\n  and does not rely on `ownedPaths`.\n- It forms a train of those items, in dispatch priority order, takes the primary-branch lock (the integrator lock\n  and the main-checkout lock it needs) and, for each item in turn:\n  1. rebases the branch onto the current tip;\n  2. runs the gates on the rebased tip;\n  3. merges it with `--no-ff`, with the same merge-message rules as the integrator;\n  4. skips the second suite run on master, because the merged tree equals the gated tree (see the request\n     \"PERF: INTEGRATOR: skip the second full-suite run when the merged tree equals the gated tree\").\n- A failure ejects that item from the train, leaves the primary branch at the last good merge, and sends the item\n  back to its normal path. A rebase that stops on a conflict ejects the item as well, and the existing re-review\n  rule (WI-0122) applies to it.\n- The lock is released when the train ends. Items that conflict with the train, or with each other, stay in\n  `integrate` for the integrator agent, which handles them as it does today.\n- The train is valid only while the primary branch moves only in `.docs/work-items/<id>/` records of other work\n  items (the landed-records case of WI-0128). Any other movement ends the train and starts a new one.\n\n## Scope limits\n\n- Do not weaken any pre-merge gate, the review requirement, or the re-review rule.\n- The integrator agent keeps handling every item the train does not take.\n- This request does not cover keeping branches rebased in advance (see \"PERF: INTEGRATOR: keep pending integrate\n  branches rebased and tested\") or a background verifier of master.\n",
+    "sha256": "0879499bddbd51b17166c6620593c89fe89ee0aea2321adaae59c86e35945e68"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "merge-train-script",
+      "description": "A new script, .claude/scripts/sdlc-merge-train.mjs, in the form of .claude/scripts/sdlc-request-filer.mjs (WI-0232): `[--repository <path>] [--interval <seconds>] [--once]`, a pass every interval, one outcome line per merged or ejected item. A pass forms a train from the `integrate` items of the classification, runs it, and forms a new train when the primary branch moved in another file; it writes the items it left, with their tips and reasons, to `<git-common-dir>/sdlc-orchestrator/merge-train.json` with its process id and the primary tip, and records each ejection in the ejected item's orchestrator state. Shared names (the train's owner name and the record path) live in .claude/scripts/sdlc-orchestrator-lib.mjs.",
+      "reason": "Request, \"Required behavior\" bullets 1 to 5: \"A deterministic process looks at the work items in stage `integrate` and finds the ones that can be merged without a conflict.\" and the steps, failures, lock release and train validity that follow."
+    },
+    {
+      "name": "dispatch-precedence",
+      "description": "In `classifyRepository` of .claude/scripts/sdlc-dispatch-preview.mjs: while the process recorded in merge-train.json is alive, the start list gives the integrator agent only the `integrate` items the train's latest pass left at their current branch tip and the current tip of the primary branch; and an integrator lock held by the merge train is reported stale only when the train's process is gone. Without a live train the classification is as before.",
+      "reason": "Request, \"Required behavior\": \"Items that conflict with the train, or with each other, stay in `integrate` for the integrator agent, which handles them as it does today.\"; \"Scope limits\": \"The integrator agent keeps handling every item the train does not take.\""
+    },
+    {
+      "name": "definitions-and-guide",
+      "description": "The dispatcher definition starts the merge train as a third Monitor and reports its lines, and does not count an integrator that stopped on the integrator lock the train holds as a failed precondition; the integrator definition names the train among the processes that change the primary branch; SKILL.md says that the merge train, too, changes branch history, and that while it runs the dispatch start list gives the integrator only the items it left.",
+      "reason": "Request, \"Required behavior\" bullet 4 and \"Scope limits\" bullet 2; the guide rule that the work item that changes a process updates the guide."
+    },
+    {
+      "name": "tests",
+      "description": "Marked tests in a new file, tests/orchestrator-merge-train.test.ts, that run the train script and the state script as child processes on temporary repositories with their own orchestrator state, in the manner of tests/orchestrator-request-drafts.test.ts, and read the definitions and SKILL.md of this worktree.",
+      "reason": "Request, \"Required behavior\"; the repository test policy."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-gate-review-or-rereview-change",
+      "description": "Do not weaken or change any pre-merge gate (which gates run, their order, `validate`, the test-case check), the review requirement, the re-review rule of WI-0122, or the integrator's Gate and Merge steps for the items it handles.",
+      "reason": "Request, \"Scope limits\": \"Do not weaken any pre-merge gate, the review requirement, or the re-review rule.\" and \"The integrator agent keeps handling every item the train does not take.\"",
+      "forbiddenFileWrites": [
+        ".claude/sdlc-orchestrator.json",
+        ".claude/agents/sdlc-reviewer.md",
+        "scripts/git_hooks.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-advance-rebase-or-background-verifier",
+      "description": "Do not keep branches rebased in advance, add an sdlc-rebaser agent, add a background verifier of the primary branch or a master-broken signal, or change the integrator agent's second suite run (WI-0275, WI-0273, WI-0276).",
+      "reason": "Request, \"Scope limits\": \"This request does not cover keeping branches rebased in advance (see \\\"PERF: INTEGRATOR: keep pending integrate branches rebased and tested\\\") or a background verifier of master.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-cli-or-schema-change",
+      "description": "Do not change any `sdlc` command or schema; the train is an orchestrator script.",
+      "reason": "The request asks for a deterministic orchestrator process; no command or record format changes.",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data",
+      "description": "Tests do not read, copy or write the repository's own .docs data or orchestrator state, the user's HOME or configuration, or the network; they use temporary repositories.",
+      "reason": "Repository test policy.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0274_REQ_001",
+        "name": "train-selection",
+        "description": "The merge train, a deterministic process, must find among the work items the dispatch classification lists in stage `integrate` for the primary branch the ones that can be merged without a conflict, using `git merge-tree --write-tree` between each pair of them and between each of them and the tip of the primary branch, and not ownedPaths; it must form a train of those items in dispatch priority order, taking an item only when it merges without a conflict with the primary branch and with every item taken before it; an item that conflicts with the primary branch or with an item of the train stays in `integrate` for the integrator agent.",
+        "reason": "Request, \"Required behavior\": \"A deterministic process looks at the work items in stage `integrate` and finds the ones that can be merged without a conflict. It uses `git merge-tree --write-tree` between each pair, and between each item and the primary branch, and does not rely on `ownedPaths`.\" \"It forms a train of those items, in dispatch priority order\" \"Items that conflict with the train, or with each other, stay in `integrate` for the integrator agent\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0274_REQ_001_AC_001",
+            "description": "In one pass over `integrate` items of which some merge without a conflict with the primary branch and with each other, one conflicts with the primary branch, and one conflicts with a higher-ranked item but not with the primary branch, the train merges exactly the conflict-free items, in the order the dispatch start list ranks `integrate` candidates (effective priority, unblocks weight, unblocks count, waiting time, work-item id), and the result does not depend on ownedPaths: two items whose ownedPaths overlap but whose changes merge cleanly are both merged, and an item whose declared ownedPaths are disjoint from a higher-ranked item's but whose changes conflict with it is not. Each item not taken keeps its branch tip, is not ejected, and is listed in the train record as left with its tip and a reason naming the primary branch or the work item it conflicts with."
+          }
+        ]
+      },
+      {
+        "id": "WI-0274_REQ_002",
+        "name": "train-preconditions",
+        "description": "The merge train must take an item only when the preconditions the integrator checks in stage `integrate` hold for it (the work item, its implementation task, its review task and its test strategy are `complete` on the context branch, the latest review has no `high` finding, and every work item in its `dependsOn` is complete on the primary branch) and no user merge-as-is decision is recorded for it; it must leave every other item for the integrator agent.",
+        "reason": "Request, \"Scope limits\": \"Do not weaken any pre-merge gate, the review requirement, or the re-review rule.\" and \"The integrator agent keeps handling every item the train does not take.\" The merge-as-is path adds a status commit and a trace check that only the integrator definition carries.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0274_REQ_002_AC_001",
+            "description": "An `integrate` item whose review task is not `complete`, one whose latest review has a `high` finding, one with a `dependsOn` work item that is not complete on the primary branch, and one with a recorded merge-as-is decision are each not merged, keep their branch tips, are not ejected, and are listed in the train record as left with a reason naming the failed precondition or the decision, while a conflict-free item with every precondition in the same pass is merged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0274_REQ_003",
+        "name": "train-locks",
+        "description": "The merge train must take the primary-branch lock it needs: the integrator lock, held for the whole train, and the main-checkout lock, held around each merge in the main checkout; it must not start a train while the integrator lock is held or an integrator agent holds a claim, and it must release both locks when the train ends, on every path out of it.",
+        "reason": "Request, \"Required behavior\": \"takes the primary-branch lock (the integrator lock and the main-checkout lock it needs)\" and \"The lock is released when the train ends.\" The main-checkout lock is held only around each merge because implementers take it for `sdlc work-item start` and wait for it for at most minutes, and the request expects the primary branch to move in other work items' records during a train.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0274_REQ_003_AC_001",
+            "description": "At the moment of each merge of a train, the integrator lock and the main-checkout lock are both held with owner `sdlc-merge-train`; while an item of the train is gated, the integrator lock is held by the train and the main-checkout lock is free; after a pass that merged items and after a pass that ejected an item, both locks are free."
+          },
+          {
+            "id": "WI-0274_REQ_003_AC_002",
+            "description": "A pass while the integrator lock is held by another owner, and a pass while an integrator agent holds a claim, merge nothing, rebase no branch, write no ejection, and leave the lock and the claim as they were."
+          }
+        ]
+      },
+      {
+        "id": "WI-0274_REQ_004",
+        "name": "train-item-steps",
+        "description": "For each item in turn the merge train must rebase the context branch onto the current tip of the primary branch in the item's worktree, run on the rebased tip every configured gate through `gate-run`, then `validate` and the test-case check the integrator runs, merge it into the primary branch in the main checkout with `git merge --no-ff` and the integrator's merge-message rules, skip the second suite run on the primary branch because the merged tree equals the gated tree, and then clean up the item's worktree and branch as the integrator does.",
+        "reason": "Request, \"Required behavior\": \"1. rebases the branch onto the current tip; 2. runs the gates on the rebased tip; 3. merges it with `--no-ff`, with the same merge-message rules as the integrator; 4. skips the second suite run on master, because the merged tree equals the gated tree\". The cleanup after a merge is the integrator's, which the request keeps apart from the suite run.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0274_REQ_004_AC_001",
+            "description": "For two merged items that both change one file in places that do not conflict, each merge commit on the primary branch has the previous tip as first parent and the gated tip as second parent; each gated tip contains the primary tip it was rebased onto; every configured gate ran once per item, in the item's worktree, at its gated tip, and no gate or suite command ran in the main checkout; each merge commit's tree equals its gated tip's tree; each message has the subject `Merge branch '<branch>'` and the configured trailer as its last paragraph, and only the second item's has a `Shared files:` paragraph naming the shared file; the pass prints `merged <ID> at <merge commit>` for each; and each item's worktree and branch no longer exist."
+          }
+        ]
+      },
+      {
+        "id": "WI-0274_REQ_005",
+        "name": "train-ejection",
+        "description": "A failure on an item's path (a rebase that stops on a conflict, a failing gate or check, or a failing merge) must eject that item from the train: the train does not merge it, restores its context branch to its tip from before the train (aborting a rebase that stopped), leaves the primary branch at the last good merge, records the ejection in the item's orchestrator state so that no later train takes the item at that tip, prints `ejected <ID>: <reason>`, and goes on with the next item; the item stays in `integrate` for the integrator agent, so a rebase that stopped on a conflict is handled under the re-review rule of WI-0122 when the integrator resolves it.",
+        "reason": "Request, \"Required behavior\": \"A failure ejects that item from the train, leaves the primary branch at the last good merge, and sends the item back to its normal path. A rebase that stops on a conflict ejects the item as well, and the existing re-review rule (WI-0122) applies to it.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0274_REQ_005_AC_001",
+            "description": "In a train of three items where the second has a configured gate that fails on its rebased tip, and in another where an item's work-item.json on its context branch fails `validate` while the gates pass, the failing item is not merged, its branch is at its tip from before the train, its worktree is clean, an ejection naming that tip is recorded, the pass prints `ejected <ID>: <reason>`, the other items are merged, the primary branch's first-parent history contains no commit of the failing item, and a second pass leaves the ejected item unmerged at that tip while the dispatch classification still lists it `integrate`."
+          },
+          {
+            "id": "WI-0274_REQ_005_AC_002",
+            "description": "An item whose rebase onto the current tip stops on a conflict is not merged; its worktree has no rebase in progress, its branch is at its tip from before the train, the ejection is recorded, no re-review request is recorded for it, and the dispatch classification lists it `integrate`, not `review`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0274_REQ_006",
+        "name": "train-validity",
+        "description": "Before it merges an item, the merge train must list the commits on the primary branch that the item's gated tip does not contain, each with the files it changes against its first parent: when every one changes only files under `.docs/work-items/<other ID>/` of a work item other than the item, it merges without a new rebase or gate run and names them in a `Landed records:` paragraph as the integrator does; when any changes another file, the train ends without merging that item, and a new train is formed from the current tip.",
+        "reason": "Request, \"Required behavior\": \"The train is valid only while the primary branch moves only in `.docs/work-items/<id>/` records of other work items (the landed-records case of WI-0128). Any other movement ends the train and starts a new one.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0274_REQ_006_AC_001",
+            "description": "When a commit that changes only `.docs/work-items/<other ID>/` files lands on the primary branch after an item is gated and before it is merged, the item is merged with no second rebase and no second gate run, its merge commit's first parent is that commit, and its message has a `Landed records:` paragraph naming the commit id and its paths."
+          },
+          {
+            "id": "WI-0274_REQ_006_AC_002",
+            "description": "When a commit that changes any other file lands on the primary branch after an item is gated and before it is merged, that train merges nothing more and the item is not ejected; in the same pass a new train rebases the item onto the new tip, runs its gates again at a tip that contains that commit, and merges it with a merge commit whose first parent descends from that commit."
+          }
+        ]
+      },
+      {
+        "id": "WI-0274_REQ_007",
+        "name": "dispatch-precedence",
+        "description": "While the merge train runs, the dispatch classification must start the integrator agent for an `integrate` item of the primary branch only when the train's latest pass left it at its current branch tip and the current tip of the primary branch, and must report an integrator lock the train holds as stale only when the train's process is gone; without a running train the classification must be as before.",
+        "reason": "Request, \"Required behavior\": \"Items that conflict with the train, or with each other, stay in `integrate` for the integrator agent, which handles them as it does today.\"; \"Scope limits\": \"The integrator agent keeps handling every item the train does not take.\" The dispatcher starts the integrator as soon as it is free, so without this the integrator agent would take the train's items too.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0274_REQ_007_AC_001",
+            "description": "With the merge train running: an `integrate` item the latest pass left at its current tip and the current primary tip gets the integrator start entry; an `integrate` item the record does not list, or lists at another branch tip, or a record whose primary tip is not the current tip, gets none, and no `plan-integrate` entry starts while such an item waits; every one of these items keeps stage `integrate`. After the train's process has ended, the start list and items are equal to those of the same repository without a train record."
+          },
+          {
+            "id": "WI-0274_REQ_007_AC_002",
+            "description": "While a train holds the integrator lock and no integrator claim exists in a running entry session, the classification reports no stale integrator lock and starts no integrator; once the train's process is gone, the same lock is reported as a stale integrator lock for the user."
+          }
+        ]
+      },
+      {
+        "id": "WI-0274_REQ_008",
+        "name": "definitions-and-guide",
+        "description": "The dispatcher definition must start the merge train as a Monitor, report its outcome lines, and not count an integrator that stopped because the merge train held the integrator lock as a failed precondition; the integrator definition must name the merge train among the processes that change the primary branch and say that it handles every `integrate` item the train does not take; SKILL.md must name the merge train among those that change branch history and say that while it runs the dispatch start list gives the integrator only the items it left.",
+        "reason": "Request, \"Required behavior\" bullet 4: \"Items that conflict with the train, or with each other, stay in `integrate` for the integrator agent, which handles them as it does today.\"; \"Scope limits\": \"The integrator agent keeps handling every item the train does not take.\" The dispatcher starts every process of a session, and the guide rule that the work item that changes a process updates the guide.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0274_REQ_008_AC_001",
+            "description": "The `## Start` section of .claude/agents/sdlc-claude-entry.md has a step that starts a Monitor on `node SCRIPTS/sdlc-merge-train.mjs` and says to report each `merged` and `ejected` line, before the step that runs the first dispatch cycle; its `## Dispatch cycle` section says that an integrator that reports that the merge train holds the integrator lock has not stopped on a failed precondition; the opening of .claude/agents/sdlc-integrator.md names the merge train (`sdlc-merge-train.mjs`) and says it handles every `integrate` work item the train does not take; and SKILL.md names the merge train in the sentence that lists who changes branch history and says that while it runs the dispatch start list gives the integrator only the items it left."
+          }
+        ]
+      },
+      {
+        "id": "WI-0274_REQ_009",
+        "name": "existing-behavior-unchanged",
+        "description": "Apart from these changes, the gates, the review and re-review rules, the integrator's handling of the items the train does not take, the classification without a running train, and every other orchestrator behavior must stay as they are, and the gates must pass.",
+        "reason": "Request, \"Scope limits\": \"Do not weaken any pre-merge gate, the review requirement, or the re-review rule.\" and \"The integrator agent keeps handling every item the train does not take.\" The one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0274_REQ_009_AC_001",
+            "description": "`git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0274/; the `## Stage `integrate`` section of .claude/agents/sdlc-integrator.md is unchanged; no existing test is removed or has an assertion changed unless the implementation result names it with the rule of this work item that changes it; and `yarn typecheck`, `yarn build`, `yarn test` and `node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0274` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0274/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds an orchestrator feature: the merge-train script, its orchestrator-state record, and a classification rule while it runs, with definition and guide changes. No CLI command, option or schema changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
