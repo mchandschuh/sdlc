@@ -61,6 +61,8 @@ const FLAG_OPTIONS = new Set(['take-over', 'print-config', 'dry-run', 'help']);
 
 function fail(message) {
   console.error(`launch: ${message}`);
+  // The reason above can be read as one more warning; say outright that no session was started.
+  console.error('launch: error: claude was not started.');
   process.exit(1);
 }
 
@@ -76,17 +78,17 @@ function parse(argv) {
       options.help = true;
       continue;
     }
-    if (!token.startsWith('--')) fail(`unexpected argument "${token}" (pass extra claude arguments after --)`);
+    if (!token.startsWith('--')) fail(`unexpected argument "${token}"; pass extra claude arguments after --, or run with --help for the options`);
     const [name, inline] = token.slice(2).split(/=(.*)/su);
     if (FLAG_OPTIONS.has(name)) {
       options[name] = true;
     } else if (VALUE_OPTIONS.has(name)) {
       const value = inline ?? argv[++index];
-      if (value === undefined) fail(`option --${name} needs a value`);
+      if (value === undefined) fail(`option --${name} needs a value; give it as --${name} <value> or --${name}=<value>`);
       if (name === 'gate') options.gate.push(value);
       else options[name] = value;
     } else {
-      fail(`unknown option --${name}`);
+      fail(`unknown option --${name}; run with --help for the options, and pass claude's own options after --`);
     }
   }
   return options;
@@ -95,7 +97,7 @@ function parse(argv) {
 function count(options, name) {
   if (options[name] === undefined) return undefined;
   const value = Number(options[name]);
-  if (!Number.isInteger(value) || value < 1) fail(`--${name} must be an integer of at least 1`);
+  if (!Number.isInteger(value) || value < 1) fail(`--${name} must be an integer of at least 1, but is "${options[name]}"; correct the value`);
   return value;
 }
 
@@ -208,13 +210,13 @@ function preflight(root, config) {
   const errors = [];
   const warnings = [];
   const version = spawnSync('claude', ['--version'], { encoding: 'utf8' });
-  if (version.error || version.status !== 0) errors.push('the `claude` command is not on PATH');
+  if (version.error || version.status !== 0) errors.push('the `claude` command is not on PATH; install Claude Code, or add its directory to PATH (check with `claude --version`)');
 
   const agents = join(SDLC_ROOT, '.claude', 'agents');
   if (realpath(join(homedir(), '.claude', 'agents')) !== realpath(agents)) {
     errors.push(`~/.claude/agents is not linked to ${agents}; run: node ${join(SDLC_ROOT, 'scripts', 'install.mjs')}`);
   }
-  for (const agent of AGENTS) if (!existsSync(join(agents, `${agent}.md`))) errors.push(`agent definition missing: ${join(agents, `${agent}.md`)}`);
+  for (const agent of AGENTS) if (!existsSync(join(agents, `${agent}.md`))) errors.push(`agent definition missing: ${join(agents, `${agent}.md`)}; restore it with: git -C ${SDLC_ROOT} restore .claude/agents/${agent}.md`);
   if (existsSync(join(agents, 'sdlc-advisor.md'))) {
     warnings.push('sdlc-advisor.md is still present; the advisor agent was replaced by the advisor model, so remove it with `git rm`');
   }
@@ -222,7 +224,7 @@ function preflight(root, config) {
     warnings.push(`the sdlc skill is not linked; run: node ${join(SDLC_ROOT, 'scripts', 'install.mjs')} --skill ~/.claude/skills/sdlc`);
   }
   for (const file of ['hooks/sdlc-agent-guard.mjs', 'scripts/sdlc-dispatch-preview.mjs', 'scripts/sdlc-dispatch-watch.mjs', 'scripts/sdlc-orchestrator-state.mjs']) {
-    if (!existsSync(join(SDLC_ROOT, '.claude', file))) errors.push(`missing ${join(SDLC_ROOT, '.claude', file)}`);
+    if (!existsSync(join(SDLC_ROOT, '.claude', file))) errors.push(`missing ${join(SDLC_ROOT, '.claude', file)}; restore it with: git -C ${SDLC_ROOT} restore .claude/${file}`);
   }
   try {
     createRequire(join(SDLC_ROOT, '.claude', 'scripts', 'sdlc-dispatch-preview.mjs')).resolve('yaml');
@@ -232,11 +234,11 @@ function preflight(root, config) {
   if (!existsSync(join(SDLC_ROOT, 'dist'))) errors.push(`${join(SDLC_ROOT, 'dist')} is missing; run \`yarn build\` in the sdlc repository (the shared Git hooks run it)`);
 
   const primary = ['master', 'main'].find((branch) => git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`]) !== undefined);
-  if (!primary) errors.push('the repository has neither a master nor a main branch');
+  if (!primary) errors.push('the repository has neither a master nor a main branch; create one with a commit on it (for example `git switch -c main`, then commit)');
   const current = git(root, ['symbolic-ref', '--quiet', '--short', 'HEAD'])?.trim();
   if (primary && current !== primary) errors.push(`the main checkout is on "${current ?? 'a detached HEAD'}"; switch it to ${primary} before launching`);
   if (git(root, ['rev-parse', '--git-dir'])?.trim() !== git(root, ['rev-parse', '--git-common-dir'])?.trim()) {
-    errors.push('launch from the main checkout, not from a linked worktree');
+    errors.push('launch from the main checkout, not from a linked worktree; `git worktree list` shows the main checkout first, so run this there or pass it with --repository');
   }
   const dirty = (git(root, ['status', '--porcelain', '--untracked-files=no']) ?? '').split('\n').filter(Boolean);
   if (dirty.length > 0) {
@@ -252,7 +254,8 @@ function takeEntryLock(root, name, takeOver) {
   const lock = join(stateDirectory(root), 'entry.lock');
   const holder = entryOwner(root);
   if (holder) {
-    if (holder.alive) fail(`an orchestrator session is already running for this repository (pid ${holder.pid}, started ${holder.at}, name "${holder.name}")`);
+    if (holder.alive) fail(`an orchestrator session is already running for this repository (pid ${holder.pid}, started ${holder.at}, name "${holder.name}").\n` +
+      `        Use that session, or end it (exit claude there, or \`kill ${holder.pid}\`) and launch again.`);
     if (!takeOver) {
       fail(`a stale entry lock exists (pid ${holder.pid}, started ${holder.at}) and that process is gone.\n` +
         '        Agents it started are no longer running: the new session releases their claims when it starts,\n' +
@@ -264,7 +267,7 @@ function takeEntryLock(root, name, takeOver) {
   try {
     mkdirSync(lock);
   } catch {
-    fail('another launch took the entry lock just now');
+    fail('another launch took the entry lock just now; use the session it started, or launch again if it did not start one');
   }
   const owner = { pid: process.pid, name, repository: root, at: new Date().toISOString() };
   writeJsonFile(join(lock, 'owner.json'), owner);
@@ -278,12 +281,19 @@ if (options.help) {
 }
 
 const root = repositoryRoot(resolve(options.repository ?? process.cwd()));
-if (!root) fail(`not inside a Git repository: ${options.repository ?? process.cwd()}`);
+if (!root) fail(`not inside a Git repository: ${options.repository ?? process.cwd()}; run this from the repository to orchestrate, or pass it with --repository <path>`);
 
 const launchOverrides = overrides(options);
 const repositoryFile = repositoryConfigFile(root);
-const { config: resolved, problems: configErrors, files: configFiles } = resolveConfig(CONFIG_FILE, launchOverrides, repositoryFile);
-if (!resolved) fail(`invalid configuration:\n  - ${configErrors.join('\n  - ')}`);
+const CONFIG_REMEDY = 'Correct the file or option each problem names (--print-config shows the files read), then launch again.';
+let resolution;
+try {
+  resolution = resolveConfig(CONFIG_FILE, launchOverrides, repositoryFile);
+} catch (error) {
+  fail(`${error instanceof Error ? error.message : String(error)}\n        ${CONFIG_REMEDY}`);
+}
+const { config: resolved, problems: configErrors, files: configFiles } = resolution;
+if (!resolved) fail(`invalid configuration:\n  - ${configErrors.join('\n  - ')}\n        ${CONFIG_REMEDY}`);
 let config = resolved;
 
 if (options['print-config']) {
@@ -294,7 +304,7 @@ if (options['print-config']) {
 const name = options.name ?? basename(root);
 const { errors, warnings } = preflight(root, config);
 for (const warning of warnings) console.error(`launch: warning: ${warning}`);
-if (errors.length > 0) fail(`cannot launch:\n  - ${errors.join('\n  - ')}`);
+if (errors.length > 0) fail(`cannot launch:\n  - ${errors.join('\n  - ')}\n        Resolve each problem above as it says, then launch again; --dry-run repeats these checks without launching.`);
 
 const claudeArguments = ['--agent', ENTRY_AGENT, '--name', name, '--permission-mode', options['permission-mode'] ?? 'acceptEdits'];
 if (config.advisor !== 'off') claudeArguments.push('--advisor', config.advisor);
@@ -324,7 +334,7 @@ try {
   config = recordSession(root, { configFile: CONFIG_FILE, repositoryFile, overrides: launchOverrides });
 } catch (error) {
   release();
-  fail(error instanceof Error ? error.message : String(error));
+  fail(`${error instanceof Error ? error.message : String(error)}\n        ${CONFIG_REMEDY}`);
 }
 logEvent(root, { type: 'entry-started', name, pid: process.pid, config });
 
@@ -356,7 +366,7 @@ for (const signal of ['SIGTERM', 'SIGHUP']) {
 }
 child.on('error', (error) => {
   release();
-  fail(`could not start claude: ${error.message}`);
+  fail(`could not start claude: ${error.message}; check that \`claude --version\` runs in this shell, then launch again`);
 });
 child.on('exit', (code, signal) => {
   release();
