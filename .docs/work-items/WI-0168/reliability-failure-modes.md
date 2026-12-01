@@ -52,8 +52,8 @@ this report:
 - [P8] Martin Fowler, "SemanticConflict", martinfowler.com bliki.
 - [P9] Qingzhou Luo, Farah Hariri, Lamyaa Eloussi and Darko Marinov, "An Empirical Analysis of Flaky Tests", FSE 2014.
 - [P10] Martin Kleppmann, "How to do distributed locking", martin.kleppmann.com, 2016.
-- [P11] OpenAI, "Introducing SWE-bench Verified", 2024 (screening found tests that reject correct solutions and issue texts
-  that under-specify the task).
+- [P11] OpenAI, "Introducing SWE-bench Verified", 2024 (a screening of a benchmark of agent-written code changes found
+  that its tests and issue texts do not always judge a change by what the task asked).
 
 ## The failure modes at a glance
 
@@ -62,13 +62,13 @@ this report:
 | FM-01 | Verification that cannot fail | G-RAIL | WI-0155, WI-0190 | D1 | partial, rest filed |
 | FM-02 | Completion accepted on missing, stale or open evidence | G-RAIL, G-RES | WI-0155 | D2 | partial, rest filed |
 | FM-03 | Work outside its boundary | G-RAIL, G-VIS | WI-0133, WI-0272 | D3 | partial, rest filed |
-| FM-04 | Controls bypassed through gaps in the guard's own parsing | G-RAIL, G-RES | WI-0102, WI-0196, WI-0198, WI-0199, WI-0245, WI-0249, WI-0253, WI-0271 | D7 | partial, rest filed |
+| FM-04 | Controls bypassed through gaps in the guard's own parsing | G-RAIL, G-RES | WI-0102, WI-0196, WI-0198, WI-0199, WI-0245, WI-0249, WI-0271 | D7 | partial, rest filed |
 | FM-05 | Loops and stalls that nothing counts | G-RES, G-HUM | WI-0175, WI-0241 | D4 | partial, rest filed |
 | FM-06 | The operator as the bottleneck | G-HUM, G-RES | WI-0161, WI-0173, WI-0178, WI-0205, WI-0206, WI-0231, WI-0252 | D6 | partial, rest filed |
 | FM-07 | Plans and requirements overtaken by later landings | G-RAIL, G-HUM | WI-0171, WI-0214, WI-0259, WI-0260 | D8 | partial, rest filed |
 | FM-08 | Concurrent writers on shared state | G-RES | WI-0127, WI-0203, WI-0204 | D4 | partial, rest filed |
 | FM-09 | False failures from resource contention | G-RES, G-HUM | WI-0106, WI-0209, WI-0210, WI-0211, WI-0228 | none | complete |
-| FM-10 | Requests outside the vision, scope or bounds are planned and built | G-VIS | WI-0263, WI-0264, WI-0267, WI-0268, WI-0269, WI-0270, WI-0272 | none | complete |
+| FM-10 | Requests outside the vision, scope or bounds are planned and built | G-VIS | WI-0263, WI-0264, WI-0265, WI-0266, WI-0267, WI-0268, WI-0269, WI-0270, WI-0272 | none | complete |
 
 Wiring the check commands of D1 to D4, D7 and D8 into Git hooks and review gates is one more filed request, D9. It is
 asked for separately so that a hook is added only after the commands have been used by agents across several work
@@ -117,8 +117,7 @@ approves a draft, the request filer files it as a request-only work item whose f
 | D8 | `WI-0168-implementer-plan-currency` | Add sdlc work-item plan-currency: report what landed on the primary branch since a plan that the plan or its tests depend on | process check | FM-07 | identifier recorded after filing |
 | D9 | `WI-0168-implementer-wire-reliability-checks` | Wire the reliability check commands into Git hooks and review gates once agents have used them | hook wiring | FM-01 to FM-05, FM-07 | identifier recorded after filing |
 
-D5 is not used: an earlier outline that merged a dispatcher "circuit breaker" with D4 was reduced to the report of D4,
-because the dispatcher's wiring is a later step (D9) after the report has soaked.
+The numbering skips D5, which was dropped: acting on the report of D4 belongs to D9, after the report has been used.
 
 Each queued request is written to stand alone, because this report is on the context branch of WI-0168 until it is
 merged: its "Observed need" names its failure modes by identifier and title, cites this report by path
@@ -132,7 +131,7 @@ merged: its "Observed need" names its failure modes by identifier and title, cit
   works: a test that a wrong implementation also passes, a test removed or weakened to make the suite pass, a marker
   that is not above its test. The system then reports verified work that is not.
 - **Sources.** [P1] "no or incomplete verification" and "incorrect verification"; [P2] on a system satisfying the letter of
-  its objective instead of the intent; [P11] on tests that accept wrong solutions. In this repository:
+  its objective instead of the intent; [P11] on tests that do not judge a change by what the task asked. In this repository:
   `.docs/process-reviews/2026-11-29.md`, issue "Tests were deleted to make the suite pass" (commit
   42944f4 removed four dispatch tests; the suite was green) and the issue "Required strategy findings: a test case that
   a wrong implementation passes" (4 of 6 required findings, for example WI-0141 SR-1: a definition that keeps the old
@@ -157,8 +156,9 @@ merged: its "Observed need" names its failure modes by identifier and title, cit
   accepted review has 10 findings with status `open`; the same title recurs with 4 of 9 and 8 of 19 accepted reviews
   checked); the issue "An accepted review with a criterion that failed as written" (WI-0077 REQ_003_AC_001); and the
   issue "A re-review after a rebase without a conflict found a required defect that every gate passed" (WI-0090).
-- **In this repository.** The review result schema allows finding statuses `open`, `resolved` and `waived`
-  (`schemas/sdlc-task-review/v1/sdlc-task-review.schema.json`), and nothing derives from the Git history whether the
+- **In this repository.** The review result schema allows finding statuses `open`, `resolved`, `waived` and `not-applicable`
+  (`schemas/sdlc-task-review/v1/sdlc-task-review.schema.json`; the schema has no condition that ties the decision
+  `accepted` to them), and nothing derives from the Git history whether the
   evidence in an implementation result or a review record is older than the last change to the code it covers. The
   completeness document's `work-item completion-check` and `merge-check` are listed as not implemented
   (`SKILL.md`, section 9), and the roadmap proposes them as requests 1102 and 1103 of `.docs/roadmaps/2026-12-01/`,
@@ -198,14 +198,15 @@ merged: its "Observed need" names its failure modes by identifier and title, cit
 - **In this repository.** WI-0196 (a command substitution splits a Git call and its subcommand is missed, so
   `git -C $(pwd) push` is allowed), WI-0198 (the same for `${...}`), WI-0199 (a quoted config value starting with `<`
   or `>` read as a redirection), WI-0245 and WI-0249 (backticks and `$(...)` inside single quotes read as
-  substitutions), WI-0102 (heredoc text written to a file read as a command), WI-0253 (`git reset <path>` blocked as a
-  replacement of the primary tip), WI-0271 (a quote in a comment or non-data heredoc hides commands after a stripped
-  heredoc). The process reviews count 3 to 40 distinct blocked calls per window (the "Guard blocks" issue of each
+  substitutions), WI-0102 (heredoc text written to a file read as a command), WI-0271 (a quote in a comment or
+  non-data heredoc hides commands after a stripped data heredoc). WI-0253 (`git reset <path>` blocked as a replacement of
+  the primary tip) is a false positive of one rule, not of the splitter; it is not counted here, although D7's request
+  lists it among the cases. The process reviews count 3 to 40 distinct blocked calls per window (the "Guard blocks" issue of each
   review in `.docs/process-reviews/2026-11-29.md` and `.docs/process-reviews/2026-11-30.md`; 40 in the second review
   of 2026-11-30).
 - **Goals.** G-RAIL (a bypass lets an agent do what the rules forbid), G-RES (a false block stops agents and costs a flag).
-- **Addressed by.** Existing: the eight work items above, each fixing one splitter defect (statuses at the status
-  commit: WI-0102, WI-0196, WI-0198 active; WI-0199, WI-0245 planned; WI-0249, WI-0253, WI-0271 written). None checks the
+- **Addressed by.** Existing: the seven work items above, each fixing one splitter defect (statuses at the status
+  commit: WI-0102, WI-0196, WI-0198 active; WI-0199, WI-0245 planned; WI-0249, WI-0271 written). None checks the
   splitter as a whole, so the next defect is found by an agent in a live run. Rest filed: D7.
 
 ### FM-05 Loops and stalls that nothing counts
@@ -244,8 +245,9 @@ merged: its "Observed need" names its failure modes by identifier and title, cit
   to file requests cost a flag and a question each).
 - **In this repository.** Plumbing that stops a question from holding other work is in progress (the human-questions inbox,
   `.docs/human-questions-design.md`). What is not decided anywhere is which decisions an agent may take on its own:
-  an agent that stops on a failed precondition has its work item flagged `needs-user` through `STATE flag`
-  (`.claude/agents/sdlc-claude-entry.md`, dispatch cycle rule 4), whatever the precondition is about.
+  an agent that stops on the same failed precondition twice for one work item and stage has the work item flagged
+  `needs-user` through `STATE flag` (`.claude/agents/sdlc-claude-entry.md`, dispatch cycle rule 4), whatever the
+  precondition is about, and the other decisions that no rule settles reach the user as questions.
 - **Goals.** G-HUM, G-RES.
 - **Addressed by.** Existing: WI-0161 (written; needs-user items must not block dispatch), WI-0173 (active; dispatch
   understands human-inbox blockers), WI-0252 (written; a blocking question holds the item ahead of needs-user), WI-0205
@@ -301,10 +303,15 @@ merged: its "Observed need" names its failure modes by identifier and title, cit
   other fail" (8 of 27 runs; load average 27 to 55 on 18 CPUs); WI-0106's request (cli tests time out under agent load);
   WI-0209's and WI-0210's requests (WI-0137's measurements: 14 of 18 overlapped runs failed one test).
 - **In this repository.** `STATE gate-run` limits concurrent gate runs (WI-0108, complete). The remaining causes are
-  fixed time limits and a test that changes the working directory.
+  fixed time limits and a test that changes the working directory. WI-0137's report
+  (`.docs/work-items/WI-0137/test-concurrency-report.md`, "Groups, causes and solutions") maps each measured group to a
+  work item: G1 (fixed time limits) to WI-0104 (complete) for two tests, WI-0106 for two and WI-0209 for the other
+  thirteen; G2 (the shared temporary directory) to WI-0105 (complete); G3 (a timed-out test moves the working
+  directory) to WI-0210; G4 (the hostile-configuration guard's nested run) to WI-0211.
 - **Goals.** G-RES, G-HUM (each false failure is a flag).
 - **Addressed by.** Existing: WI-0106 (active), WI-0209 (planned), WI-0210 (planned), WI-0211 (planned), WI-0228 (planned; keeps
-  `STATE primary-gates` inside the concurrency limit). Together they cover the measured causes; no filed request.
+  `STATE primary-gates` inside the concurrency limit). With the two complete items above they cover every group that
+  WI-0137 measured; no filed request.
 
 ### FM-10 Requests outside the vision, scope or bounds are planned and built
 
@@ -321,7 +328,8 @@ merged: its "Observed need" names its failure modes by identifier and title, cit
   guidelines file does not exist yet.
 - **Goals.** G-VIS.
 - **Addressed by.** Existing, all written (request-only) at the status commit: WI-0263 (the guidelines file format and `sdlc
-  guidelines validate`), WI-0264 (`sdlc guidelines show`), WI-0267 (the `accept` dispatch stage), WI-0268 (the
+  guidelines validate`), WI-0264 (`sdlc guidelines show`), WI-0265 (the acceptance decision in the request's front
+  matter), WI-0266 (`sdlc work-item accept` and `reject`), WI-0267 (the `accept` dispatch stage), WI-0268 (the
   `sdlc-request-acceptor` agent), WI-0269 (reconsidering decisions when the guidelines change), WI-0270 (requesters read
   the guidelines), WI-0272 (the owner's escalation areas). They cover the whole failure mode, from the owner's file to the
   check at request, plan, review and merge; the owner's own guidelines remain the owner's to write. No filed request.
@@ -340,7 +348,14 @@ see where filed requests meet them.
 - Request drafts waiting in `requires-approval/` on the status date that relate to a failure mode and are not work items:
   `WI-0237-steward-config-edit-stops-integration` (FM-08), `WI-0149-steward-draft-approvals-stop-dispatch` (FM-06),
   `WI-0127-sdlc-reviewer-implementer-trace-exit-zero` (FM-02), `WI-0166-steward-load-measurement-beside-gates` (FM-09).
-  The filed requests ask for different behavior from each.
+  Two of the filed requests meet waiting drafts at a line of an agent definition, and the second one planned adjusts:
+  D2 asks the implementer definition to run `evidence-check` before `implemented`, as
+  `WI-0127-sdlc-reviewer-implementer-trace-exit-zero` asks it to run `sdlc work-item trace` and finish only on exit 0 (D2
+  reuses the trace result as one finding and does not change the trace); D4 asks the steward definition to run its report
+  in each review, as `WI-0194-implementer-steward-issue-kinds` asks it to classify wasted time and rework by hand from
+  events (D4 gives it one command for the runs-without-progress part, and the draft changes no command). D6 and
+  `WI-0194-implementer-steward-issue-kinds` both give the steward counting duties: D6 counts questions by class and
+  decisions recorded, the draft counts the five kinds of issue per repository.
 
 ## Considered and not catalogued
 
@@ -358,11 +373,13 @@ see where filed requests meet them.
   work once implemented.
 - Published sources are cited by title and author or publisher and were not fetched; whether they support the statement
   made of them is not proven here.
-- An agent may not edit a request draft after it is written, and three statements in the queued drafts are less precise
+- An agent may not edit a request draft after it is written, and five statements in the queued drafts are less precise
   than the evidence: D6 says the issue "Questions held the dispatcher" recurs "in every review" of
   `.docs/process-reviews/2026-11-29.md` and `2026-11-30.md` (it recurs in most of them); D7 says those files count "10 to
   40" distinct blocked calls per window (the counts are 3 to 40); D8 places WI-0242's required finding in "review round
-  2" (it was a re-review that found FIND-006 after the plan). None changes a requirement of a draft; the user may correct
+  2" (it was a re-review that found FIND-006 after the plan); D6 says every failed precondition is flagged `needs-user`
+  (rule 4 flags after the second stop on the same precondition); D7 lists WI-0253 among splitter defects (it is a false
+  positive of one rule). None changes a requirement of a draft; the user may correct
   the wording before approving.
 - Whether the catalog is exhaustive, whether a work item addresses a failure mode in full, and whether two requests ask
   for the same behavior, are judgments for the reviewer.
