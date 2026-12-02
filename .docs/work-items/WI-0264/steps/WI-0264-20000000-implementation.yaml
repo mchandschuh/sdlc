@@ -86,7 +86,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -205,4 +205,239 @@ task:
     - 'Document the command in SKILL.md: a row in the command table and the text of section 3.6.'
     - 'Mark each executable test with exactly one `// SDLC-TEST-CASE: <id>` line directly above it, with the id in the test title, for the ten ids of the objectives. A re-pinned list or characterization row gets no marker.'
     - Run the gates and the diff checks of TC-HELP-AND-ROWS, TC-SKILL-DOCUMENTATION and TC-SCOPE-AND-GATES, and record a verification.tests entry for each.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: Adds `sdlc guidelines show [--future | --all | --history] [--json]`. src/cli/commands/guidelines/show.command.ts
+        reads .docs/repository-guidelines.md from the committed tree of the primary branch with the reader that `guidelines validate`
+        uses (readPrimaryBranchFile and gitOutput are now exported from validate.command.ts, with no change to what validate prints
+        or returns), parses it with parseRepositoryGuidelines, refuses a missing or invalid file with one line on stderr and exit
+        1, refuses more than one of the three view options, and prints the form as labelled human output or as a cli-guidelines-show/v1
+        response. parseRepositoryGuidelines also returns vision.now, vision.direction and changeLog (HTML comments removed, fenced
+        code and deeper headings kept). The closed response schema, help metadata, golden help files, characterization rows, the
+        guidelines fixture kind and SKILL.md document it; ten marked tests prove it.
+      changes:
+      - id: WI-0264-20000000_CHANGE-001
+        type: production-code
+        summary: 'src/core/repository-guidelines.ts: RepositoryGuidelines gains `vision` ({ now, direction }) and `changeLog`,
+          the trimmed lines of Vision / Now, Vision / Direction and the Change log section without HTML comments. contentLines
+          now also lists fenced lines, marked `fenced`, which the clause and heading pass skips as before, so every existing property
+          and finding is unchanged (tests/repository-guidelines.test.ts is untouched and passes).'
+        objectiveRefs:
+        - WI-0264-20000000_OBJ-001
+        - WI-0264-20000000_OBJ-002
+        - WI-0264-20000000_OBJ-003
+        paths:
+        - src/core/repository-guidelines.ts
+      - id: WI-0264-20000000_CHANGE-002
+        type: production-code
+        summary: 'src/cli/commands/guidelines/validate.command.ts: `export` added to gitOutput and readPrimaryBranchFile so that
+          `guidelines show` shares the reader; nothing else changes. src/cli/commands/guidelines/show.command.ts (new): HELP metadata,
+          the four forms (current, future, all, history) as buildShowResponse and formatShow, the primary-branch reader, `git
+          log --format=%H %s refs/heads/<branch> -- <file>` for the commits, and the one-line refusals on stderr with exit 1 (missing
+          file, invalid file with the count and first finding, duplicate option, two of --future/--all/--history).'
+        objectiveRefs:
+        - WI-0264-20000000_OBJ-001
+        - WI-0264-20000000_OBJ-002
+        - WI-0264-20000000_OBJ-003
+        - WI-0264-20000000_OBJ-004
+        paths:
+        - src/cli/commands/guidelines/validate.command.ts
+        - src/cli/commands/guidelines/show.command.ts
+      - id: WI-0264-20000000_CHANGE-003
+        type: schema
+        summary: 'schemas/sdlc-cli-guidelines-show/v1/sdlc-cli-guidelines-show.schema.json (`$id` https://schemas.handschuh.dev/sdlc/cli-guidelines-show/v1):
+          a root object that is exactly one of four closed definitions (Current, Future, All, History), each with its own required
+          properties and no others, closed Clause, FrontMatter and commit objects, descriptions and examples on every field (generated
+          by .claude/.scratch/WI-0264/implementer-gen-schema.py, not committed).'
+        objectiveRefs:
+        - WI-0264-20000000_OBJ-004
+        paths:
+        - schemas/sdlc-cli-guidelines-show/v1/sdlc-cli-guidelines-show.schema.json
+      - id: WI-0264-20000000_CHANGE-004
+        type: test-code
+        summary: 'tests/guidelines-show.test.ts (new): ten marked tests with temporary repositories, a temporary HOME config for
+          --repository, the Example document of guidelines-template.md as an inline literal with distinctive text in each part,
+          and the schema through validateAgainstSchema.'
+        objectiveRefs:
+        - WI-0264-20000000_OBJ-001
+        - WI-0264-20000000_OBJ-002
+        - WI-0264-20000000_OBJ-003
+        - WI-0264-20000000_OBJ-004
+        - WI-0264-20000000_OBJ-005
+        paths:
+        - tests/guidelines-show.test.ts
+      - id: WI-0264-20000000_CHANGE-005
+        type: test-code
+        summary: 'src/cli/help.ts: the `guidelines` group summary is now `Validate and show the repository guidelines.`; golden
+          files tests/fixtures/cli-help/guidelines-show.txt (new), guidelines.txt and root.txt; tests/support/cli-command-fixtures/guidelines-show.json
+          (rows, captured literals and parser entry, no --history row) and a new fixture-repository kind `guidelines` (createGuidelinesRepository)
+          in tests/support/cli-command-fixture.ts that commits the valid guidelines document as .docs/repository-guidelines.md
+          on master; the `guidelines show` entry of the pinned module lists of tests/command-discovery.test.ts and tests/collection-list-removal.test.ts
+          (no marker).'
+        objectiveRefs:
+        - WI-0264-20000000_OBJ-006
+        paths:
+        - src/cli/help.ts
+        - tests/fixtures/cli-help/guidelines-show.txt
+        - tests/fixtures/cli-help/guidelines.txt
+        - tests/fixtures/cli-help/root.txt
+        - tests/support/cli-command-fixtures/guidelines-show.json
+        - tests/support/cli-command-fixture.ts
+        - tests/command-discovery.test.ts
+        - tests/collection-list-removal.test.ts
+      - id: WI-0264-20000000_CHANGE-006
+        type: documentation
+        summary: 'SKILL.md: a `guidelines show` row in the command table and, in section 3.6, the four forms, the primary-branch
+          source, the human layout, the cli-guidelines-show/v1 fields, the refusal of a missing or invalid file and `sdlc --repository
+          <name> guidelines show`.'
+        objectiveRefs:
+        - WI-0264-20000000_OBJ-006
+        paths:
+        - SKILL.md
+      testImplementations:
+      - testCaseRef: WI-0264-10000000#test-case/WI-0264-10000000_TC-DEFAULT
+        path: tests/guidelines-show.test.ts
+        selector: WI-0264-10000000_TC-DEFAULT prints the version, owner, date, Vision / Now, the clauses of Scope, Bounds and
+          Constraints, and Roadmap / Now
+        traceMarker: 'SDLC-TEST-CASE: WI-0264-10000000_TC-DEFAULT'
+      - testCaseRef: WI-0264-10000000#test-case/WI-0264-10000000_TC-FUTURE
+        path: tests/guidelines-show.test.ts
+        selector: WI-0264-10000000_TC-FUTURE prints Vision / Direction and Roadmap / Next, Later and Not planned only
+        traceMarker: 'SDLC-TEST-CASE: WI-0264-10000000_TC-FUTURE'
+      - testCaseRef: WI-0264-10000000#test-case/WI-0264-10000000_TC-ALL
+        path: tests/guidelines-show.test.ts
+        selector: WI-0264-10000000_TC-ALL prints every part of the file, with the front-matter values and the change log
+        traceMarker: 'SDLC-TEST-CASE: WI-0264-10000000_TC-ALL'
+      - testCaseRef: WI-0264-10000000#test-case/WI-0264-10000000_TC-OPTION-CONFLICT
+        path: tests/guidelines-show.test.ts
+        selector: WI-0264-10000000_TC-OPTION-CONFLICT refuses two of --future, --all and --history with one line on stderr and
+          nothing on stdout
+        traceMarker: 'SDLC-TEST-CASE: WI-0264-10000000_TC-OPTION-CONFLICT'
+      - testCaseRef: WI-0264-10000000#test-case/WI-0264-10000000_TC-COMMITTED-ONLY
+        path: tests/guidelines-show.test.ts
+        selector: WI-0264-10000000_TC-COMMITTED-ONLY prints the master commit only, in the main checkout and a linked worktree,
+          and nothing for an untracked file
+        traceMarker: 'SDLC-TEST-CASE: WI-0264-10000000_TC-COMMITTED-ONLY'
+      - testCaseRef: WI-0264-10000000#test-case/WI-0264-10000000_TC-MISSING-INVALID
+        path: tests/guidelines-show.test.ts
+        selector: WI-0264-10000000_TC-MISSING-INVALID refuses a missing or invalid committed file with one line on stderr and
+          changes nothing
+        traceMarker: 'SDLC-TEST-CASE: WI-0264-10000000_TC-MISSING-INVALID'
+      - testCaseRef: WI-0264-10000000#test-case/WI-0264-10000000_TC-HISTORY
+        path: tests/guidelines-show.test.ts
+        selector: WI-0264-10000000_TC-HISTORY prints the change log and exactly the commits of master that changed the file, newest
+          first
+        traceMarker: 'SDLC-TEST-CASE: WI-0264-10000000_TC-HISTORY'
+      - testCaseRef: WI-0264-10000000#test-case/WI-0264-10000000_TC-JSON-FORMS
+        path: tests/guidelines-show.test.ts
+        selector: WI-0264-10000000_TC-JSON-FORMS prints a response of each form that validates against the closed schema and holds
+          the printed values
+        traceMarker: 'SDLC-TEST-CASE: WI-0264-10000000_TC-JSON-FORMS'
+      - testCaseRef: WI-0264-10000000#test-case/WI-0264-10000000_TC-JSON-SCHEMA-CLOSED
+        path: tests/guidelines-show.test.ts
+        selector: WI-0264-10000000_TC-JSON-SCHEMA-CLOSED rejects an extra property, a missing schema, an unknown view and a commit
+          without a subject
+        traceMarker: 'SDLC-TEST-CASE: WI-0264-10000000_TC-JSON-SCHEMA-CLOSED'
+      - testCaseRef: WI-0264-10000000#test-case/WI-0264-10000000_TC-REPOSITORY
+        path: tests/guidelines-show.test.ts
+        selector: WI-0264-10000000_TC-REPOSITORY prints the guidelines of the registered repository and nothing of the caller
+          repository
+        traceMarker: 'SDLC-TEST-CASE: WI-0264-10000000_TC-REPOSITORY'
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0264-20000000_OBJ-001
+      - WI-0264-20000000_OBJ-002
+      - WI-0264-20000000_OBJ-003
+      - WI-0264-20000000_OBJ-004
+      - WI-0264-20000000_OBJ-005
+      - WI-0264-20000000_OBJ-006
+      tests:
+      - id: WI-0264-20000000_EXEC-001
+        type: unit
+        testCaseRefs:
+        - WI-0264-10000000#test-case/WI-0264-10000000_TC-DEFAULT
+        - WI-0264-10000000#test-case/WI-0264-10000000_TC-FUTURE
+        - WI-0264-10000000#test-case/WI-0264-10000000_TC-ALL
+        - WI-0264-10000000#test-case/WI-0264-10000000_TC-OPTION-CONFLICT
+        - WI-0264-10000000#test-case/WI-0264-10000000_TC-COMMITTED-ONLY
+        - WI-0264-10000000#test-case/WI-0264-10000000_TC-MISSING-INVALID
+        - WI-0264-10000000#test-case/WI-0264-10000000_TC-HISTORY
+        target: tests/guidelines-show.test.ts (human forms, refusals, committed tree, history)
+        command: yarn vitest run tests/guidelines-show.test.ts, and as part of yarn test (EXEC-006)
+        status: passed
+        result: 'All ten tests of the file pass (implementer-gate-yarn-test.txt). Fail-without-change: with show.command.ts, the
+          schema, and the parser and validate.command.ts changes removed (copied away to .claude/.scratch/WI-0264/implementer-*.bak
+          and restored), all ten tests fail because `guidelines show` is not a command (.claude/.scratch/WI-0264/implementer-fail-without-change.txt).
+          Every test needs the command, so none passes either way; a partial regression (for example reading the working tree)
+          is caught by TC-COMMITTED-ONLY, whose main checkout holds a staged and a working-tree edit and whose linked worktree
+          holds another version.'
+      - id: WI-0264-20000000_EXEC-002
+        type: unit
+        testCaseRefs:
+        - WI-0264-10000000#test-case/WI-0264-10000000_TC-JSON-FORMS
+        - WI-0264-10000000#test-case/WI-0264-10000000_TC-JSON-SCHEMA-CLOSED
+        target: tests/guidelines-show.test.ts (--json responses and the closed schema)
+        command: yarn vitest run tests/guidelines-show.test.ts, and as part of yarn test (EXEC-006)
+        status: passed
+        result: Both pass; both fail without the change (same record as EXEC-001). TC-JSON-SCHEMA-CLOSED rejects seven broken
+          responses (extra top-level and clause properties, a part of another form, commits in the all form, a missing schema,
+          a view outside the four values, a commit without a subject) after accepting each valid response.
+      - id: WI-0264-20000000_EXEC-003
+        type: integration
+        testCaseRefs:
+        - WI-0264-10000000#test-case/WI-0264-10000000_TC-REPOSITORY
+        target: tests/guidelines-show.test.ts (a temporary HOME registering repository A, working directory in repository B)
+        command: yarn vitest run tests/guidelines-show.test.ts, and as part of yarn test (EXEC-006)
+        status: passed
+        result: 'Passes; fails without the change (the command does not exist). The option reached the command with no change
+          to the code outside the new command: resolveCommandContext, which validate uses too, follows the repository selection.'
+      - id: WI-0264-20000000_EXEC-004
+        type: operational
+        testCaseRefs:
+        - WI-0264-10000000#test-case/WI-0264-10000000_TC-HELP-AND-ROWS
+        target: help metadata, golden help files, characterization rows
+        command: yarn vitest run tests/cli-help.test.ts tests/cli-command-behavior.test.ts tests/command-discovery.test.ts tests/collection-list-removal.test.ts
+        status: passed
+        result: Exit 0, all pass after the final edit. The HELP export has a one-sentence summary, the options --future, --all,
+          --history and --json with descriptions, three examples and exit statuses 0 and 1; tests/fixtures/cli-help/guidelines-show.txt
+          exists and matches the rendered help; guidelines.txt and root.txt list `guidelines show` and the new group summary;
+          tests/support/cli-command-fixtures/guidelines-show.json holds eight rows, their captured literals and the parser entry
+          (captured by implementer-capture.ts from the implementation, then compared by the tests).
+      - id: WI-0264-20000000_EXEC-005
+        type: inspection
+        testCaseRefs:
+        - WI-0264-10000000#test-case/WI-0264-10000000_TC-SKILL-DOCUMENTATION
+        target: SKILL.md
+        command: Read the command table row and section 3.6 of SKILL.md and compare them with the implemented command and its
+          help.
+        status: passed
+        result: The row names the command, its four forms, the primary branch as source, the refusal, `--json` with cli-guidelines-show/v1
+          and `--repository`; section 3.6 states the four forms and that they are alternatives, the human layout, the response
+          fields and which forms hold them, the one-line refusal with exit 1 and `sdlc --repository <name> guidelines show`. They
+          agree with the help text and the implementation.
+      - id: WI-0264-20000000_EXEC-006
+        type: operational
+        testCaseRefs:
+        - WI-0264-10000000#test-case/WI-0264-10000000_TC-SCOPE-AND-GATES
+        target: the WI-0264 context branch
+        command: 'git diff --name-only master...HEAD (run before the commit as git status --short, as the branch has no commit
+          of its own yet); git diff master -- tests/repository-guidelines.test.ts tests/support/cli-command-fixtures/guidelines-validate.json;
+          STATE gate-run: yarn typecheck; yarn build; yarn test; HOME="$PWD/.schema-validate-home" env -u SDLC_CONFIG schema-validate
+          --root schemas $(find schemas -type f -name ''*.schema.json'' -print | sort); node ./bin/cli.js work-item validate --work-item
+          WI-0264 --json'
+        status: passed
+        result: 'After the final edit: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (55 files, 1213 passed, 1 skipped;
+          implementer-gate-yarn-test.txt); schema-validate over every schemas/**/*.schema.json exit 0 (89 PASS, implementer-schema-gate.txt);
+          work-item validate WI-0264 --json exit 0 (see the limitations for the order of this record and the run). tests/repository-guidelines.test.ts
+          and tests/support/cli-command-fixtures/guidelines-validate.json are unchanged (empty diff). The changed paths are the
+          ownedPaths of the task and the records under .docs/work-items/WI-0264/; none is under a forbiddenFileWrites entry; the
+          edits to existing tests are the `guidelines show` entries of the two pinned lists.'
+    limitations:
+    - Every marked test needs the new command, so the fail-without-change proof shows ten failures from one cause; no test passes either way.
+    - '`--history` has no characterization row, as the task says: its output holds commit ids that differ in each run. TC-HISTORY proves it.'
+    - 'The commit in `commits` and in the human output is the full 40-character object name, so the values are stable.'
+    - 'The work-item status was already `active` from the start commit; the test strategy status is set to `awaiting-review` and this task to `implemented` in this commit, and the reviewer sets `complete`.'
+    - 'The EXEC-006 gate results were recorded after the gates ran; the final `work-item validate` and `task validate` runs happen after this record was written and are reported in the implementer report, not in this record.'
+    - 'The context branch was cut from master at the start and has not been rebased; no change on master was needed.'

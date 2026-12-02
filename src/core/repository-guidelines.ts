@@ -44,6 +44,10 @@ export interface RepositoryGuidelines {
   readonly clauses: Readonly<Record<GuidelinesClauseKind, readonly GuidelinesClause[]>>;
   /** The roadmap clauses by subsection, in file order. */
   readonly roadmap: Readonly<Record<GuidelinesRoadmapSection, readonly GuidelinesClause[]>>;
+  /** The text of the two Vision subsections (WI-0264): lines without HTML comments, trimmed; empty when there is none. */
+  readonly vision: { readonly now: string; readonly direction: string };
+  /** The text below `## Change log` (WI-0264): lines without HTML comments, trimmed; empty when there is none. */
+  readonly changeLog: string;
   /** One string for each violation of the format; the document validates exactly when there is none. */
   readonly findings: readonly string[];
 }
@@ -158,11 +162,13 @@ function splitFrontMatter(lines: readonly string[], findings: string[]): { front
 interface BodyLine {
   /** The 1-based line number in the document. */
   readonly number: number;
-  /** The text of the line without HTML comments; fenced code lines are not listed. */
+  /** The text of the line without HTML comments; for a fenced line (see `fenced`) the line as written. */
   readonly text: string;
+  /** The line is a fence delimiter or stands inside a fenced code block: it holds no heading and no list item. */
+  readonly fenced?: true;
 }
 
-/** The content lines of the body: fenced code blocks and HTML comments (also across lines) are removed. */
+/** The content lines of the body: HTML comments (also across lines) are removed; fenced lines are marked `fenced`. */
 function contentLines(lines: readonly string[], bodyStart: number): BodyLine[] {
   const result: BodyLine[] = [];
   let fenced = false;
@@ -171,9 +177,13 @@ function contentLines(lines: readonly string[], bodyStart: number): BodyLine[] {
     const raw = lines[index]!;
     if (!comment && FENCE.test(raw)) {
       fenced = !fenced;
+      result.push({ number: index + 1, text: raw, fenced: true });
       continue;
     }
-    if (fenced) continue;
+    if (fenced) {
+      result.push({ number: index + 1, text: raw, fenced: true });
+      continue;
+    }
     let text = '';
     let rest = raw;
     while (rest.length > 0) {
@@ -237,8 +247,17 @@ export function parseRepositoryGuidelines(source: string): RepositoryGuidelines 
   let subsection: string | undefined;
   let item: Item | undefined;
   let afterBlank = false;
-  for (const { number, text } of contentLines(lines, bodyStart)) {
-    const heading = HEADING.exec(text);
+  const prose: Record<'visionNow' | 'visionDirection' | 'changeLog', string[]> = { visionNow: [], visionDirection: [], changeLog: [] };
+  for (const { number, text, fenced } of contentLines(lines, bodyStart)) {
+    // The prose parts keep every line of their section, fenced code and level-three and deeper headings included.
+    const heading = fenced ? null : HEADING.exec(text);
+    const boundary = heading !== null && (heading[1]!.length === 2 || (heading[1]!.length === 3 && section === 'Vision'));
+    if (!boundary) {
+      if (section === 'Vision' && subsection === 'Now') prose.visionNow.push(text);
+      else if (section === 'Vision' && subsection === 'Direction') prose.visionDirection.push(text);
+      else if (section === 'Change log') prose.changeLog.push(text);
+    }
+    if (fenced) continue;
     if (heading) {
       const level = heading[1]!.length;
       item = undefined;
@@ -331,5 +350,7 @@ export function parseRepositoryGuidelines(source: string): RepositoryGuidelines 
     if (roadmapSection?.key) roadmap[roadmapSection.key].push(clause);
   }
 
-  return { frontMatter, clauses, roadmap, findings };
+  const proseText = (linesOfPart: readonly string[]): string => linesOfPart.join('\n').trim();
+  const vision = { now: proseText(prose.visionNow), direction: proseText(prose.visionDirection) };
+  return { frontMatter, clauses, roadmap, vision, changeLog: proseText(prose.changeLog), findings };
 }
