@@ -7492,9 +7492,9 @@ describe('one integrator per merge target (WI-0262)', () => {
     expect(held.integrator, 'both records reported by target, the holder unchanged').toEqual({ main: main.output.owner, master: master.output.owner });
     expect(held['main-checkout']).toBeNull();
 
-    expect((await state(root, ['unlock', '--name', 'integrator', '--target', 'master'])).output.released).toBe(true);
+    expect((await state(root, ['unlock', '--name', 'integrator', '--target', 'master', '--owner', 'owner-master', '--work-item', 'WI-0001'])).output.released).toBe(true);
     expect((await locksOf()).integrator, 'only main is left').toEqual({ main: main.output.owner });
-    expect((await state(root, ['unlock', '--name', 'integrator', '--target', 'main'])).output.released).toBe(true);
+    expect((await state(root, ['unlock', '--name', 'integrator', '--target', 'main', '--owner', 'owner-main', '--work-item', 'WI-0002'])).output.released).toBe(true);
     expect((await locksOf()).integrator, 'none is left').toEqual({});
   }, WI0262_TIMEOUT);
 
@@ -7508,7 +7508,7 @@ describe('one integrator per merge target (WI-0262)', () => {
     expect((await state(both, lockArgs('main', 'other'))).status, 'main is another target').toBe(0);
     const held = ((await state(both, ['status'])).output.locks as { integrator: Record<string, unknown> }).integrator;
     expect(Object.keys(held).sort(), 'both are reported by branch').toEqual(['main', 'master']);
-    expect((await state(both, ['unlock', '--name', 'integrator'])).output.released, 'unlock without a target').toBe(true);
+    expect((await state(both, ['unlock', '--name', 'integrator', '--owner', 'sdlc-integrator', '--work-item', 'WI-0007'])).output.released, 'unlock without a target').toBe(true);
     expect(existsSync(lockDirectory), 'the primary branch\'s lock is gone').toBe(false);
     expect(Object.keys(((await state(both, ['status'])).output.locks as { integrator: Record<string, unknown> }).integrator), 'main stays held').toEqual(['main']);
 
@@ -7531,7 +7531,7 @@ describe('one integrator per merge target (WI-0262)', () => {
     expect(mainHeld.locks.integrator, 'reported as status reports it').toEqual({ main: main.output.owner });
     expect(mainHeld.locks.integrator, 'only main').not.toHaveProperty('master');
 
-    expect((await state(root, ['unlock', '--name', 'integrator', '--target', 'main'])).status).toBe(0);
+    expect((await state(root, ['unlock', '--name', 'integrator', '--target', 'main', '--owner', 'sdlc-integrator', '--work-item', 'WI-0002'])).status).toBe(0);
     const master = await state(root, lockArgs('master', 'sdlc-integrator', 'WI-0003'));
     expect(master.status).toBe(0);
     const masterHeld = await classifyTargets(root);
