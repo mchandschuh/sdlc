@@ -4,7 +4,7 @@ taskUid: WI-0248-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Undo only a request commit the filer can show is its own when work-item new reported none
 objective: In `undoFiling` of .claude/scripts/sdlc-request-filer.mjs, when `work-item new` reported no commit, move master from the tip to `before` only when the undo shows that the tip is the request commit this filing's `work-item new` made, and otherwise leave master with the existing `master moved to <tip> and was left there` note; add the two marked tests of the WI-0248 strategy to tests/orchestrator-request-drafts.test.ts.
 references:
@@ -66,7 +66,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -121,4 +121,62 @@ task:
       - "Add one test per executable case, WI-0248-10000000_TC-FILER-UNDO-KEEPS-FOREIGN-REQUEST and WI-0248-10000000_TC-FILER-UNDO-OWN-UNREPORTED-COMMIT, in a new describe block of tests/orchestrator-request-drafts.test.ts, each with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it and the id at the start of its title, built on the file's `fixture()`, `draft`, `putDraft`, `filer`, `masterTip`, `outputLines`, `draftPath` and `git` helpers. Land the foreign commit, and end the filer's `work-item new` after its ref update, by test-owned means only, for example a `git` executable written into the fixture's temporary directory and put first on the filer's PATH through the `extra` environment of `filer`; the implementer chooses the mechanism."
       - Record fail-before evidence that WI-0248-10000000_TC-FILER-UNDO-KEEPS-FOREIGN-REQUEST fails against the undo at the planning commit (master ends at `before` and F is lost) and passes after the change, and that WI-0248-10000000_TC-FILER-UNDO-OWN-UNREPORTED-COMMIT passes before and after.
       - Run the operational case after the final edit and record a verification.tests entry for WI-0248-10000000_TC-UNDO-SCOPE-AND-GATES (the diff checks and the four commands).
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "In .claude/scripts/sdlc-request-filer.mjs, `undoFiling` no longer takes a tip with a request subject and `before` as its parent for the request commit of this filing's `work-item new`. A new helper only it calls, `ownRequestCommit`, shows it: the tip's parent is `before`, it adds exactly one path `.docs/work-items/<WI>/work-item-request.md`, its subject is `<WI>: request: <draft title>`, and the document it adds is the one `work-item new` writes for the draft (front matter of exactly title, priority, `authoredBy` from `requestedBy` and `fromRepository`, then a blank line and the draft body unchanged). `fileDraft` hands the draft to the undo through the `filing` record. A tip that is not shown to be this filing's stays where it is and the reason gets the existing `; master moved to <tip> and was left there` note. Header step 6 and the doc comment of `undoFiling` say how an unreported request commit is recognized. Two marked tests in a new describe block of tests/orchestrator-request-drafts.test.ts use a `git` wrapper first on the filer's PATH that, once, at the `update-ref` of `work-item new`, either lands a foreign request commit on `before` (compare-and-swap fails) or lets the update-ref succeed and kills the CLI before it reports."
+      changes:
+        - id: WI-0248-20000000_CHANGE-001
+          type: production-code
+          summary: ".claude/scripts/sdlc-request-filer.mjs: new `ownRequestCommit` (shows that a tip is this filing's own unreported request commit); `undoFiling` uses it in place of the subject-and-parent check; `fileDraft` puts the draft into the `filing` record; header step 6 and the `undoFiling` doc comment updated. The yaml package is loaded inside `ownRequestCommit` with `process.getBuiltinModule('node:module').createRequire`, as sdlc-orchestrator-lib.mjs loads it, so no import line outside the undo path changes."
+          objectiveRefs:
+            - WI-0248-20000000_OBJ-001
+            - WI-0248-20000000_OBJ-002
+          paths:
+            - .claude/scripts/sdlc-request-filer.mjs
+        - id: WI-0248-20000000_CHANGE-002
+          type: test-code
+          summary: "tests/orchestrator-request-drafts.test.ts: the helper `gitWrapper` and a describe block with the two marked WI-0248 tests; no existing test changed."
+          objectiveRefs:
+            - WI-0248-20000000_OBJ-001
+            - WI-0248-20000000_OBJ-002
+          paths:
+            - tests/orchestrator-request-drafts.test.ts
+      testImplementations:
+        - testCaseRef: WI-0248-10000000#test-case/WI-0248-10000000_TC-FILER-UNDO-KEEPS-FOREIGN-REQUEST
+          path: tests/orchestrator-request-drafts.test.ts
+          selector: "WI-0248-10000000_TC-FILER-UNDO-KEEPS-FOREIGN-REQUEST keeps on master a request commit another process landed on before when the filer's work-item new fails without committing"
+          traceMarker: "SDLC-TEST-CASE: WI-0248-10000000_TC-FILER-UNDO-KEEPS-FOREIGN-REQUEST"
+        - testCaseRef: WI-0248-10000000#test-case/WI-0248-10000000_TC-FILER-UNDO-OWN-UNREPORTED-COMMIT
+          path: tests/orchestrator-request-drafts.test.ts
+          selector: "WI-0248-10000000_TC-FILER-UNDO-OWN-UNREPORTED-COMMIT still moves master back to before and removes the request when work-item new made its request commit and ended without reporting it"
+          traceMarker: "SDLC-TEST-CASE: WI-0248-10000000_TC-FILER-UNDO-OWN-UNREPORTED-COMMIT"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0248-20000000_OBJ-001
+        - WI-0248-20000000_OBJ-002
+        - WI-0248-20000000_OBJ-003
+      tests:
+        - id: WI-0248-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0248-10000000#test-case/WI-0248-10000000_TC-FILER-UNDO-KEEPS-FOREIGN-REQUEST
+            - WI-0248-10000000#test-case/WI-0248-10000000_TC-FILER-UNDO-OWN-UNREPORTED-COMMIT
+          target: tests/orchestrator-request-drafts.test.ts
+          command: "yarn vitest run tests/orchestrator-request-drafts.test.ts -t WI-0248 (before the filer change), then yarn vitest run tests/orchestrator-request-drafts.test.ts (after it)"
+          status: passed
+          result: "Fail-before proof, on the filer at the planning commit with the new tests added (.claude/.scratch/WI-0248/implementer-before-fix.txt): TC-FILER-UNDO-KEEPS-FOREIGN-REQUEST fails at its first assertion (the filing line carries no `master moved to <F> and was left there` note: the old undo takes F for its own commit and moves master from F back to `before`); TC-FILER-UNDO-OWN-UNREPORTED-COMMIT passes before the change, as the strategy says it does, because the old undo also undid the filer's own unreported commit; it guards against a fix that never moves master. After the change (.claude/.scratch/WI-0248/implementer-after-fix.txt) all 12 tests of the file pass, the two WI-0248 tests among them. The foreign-commit test runs two scenarios on fresh fixtures: a foreign commit under another title, and one under the draft's own title (same subject) with another priority, origin and body; a mutation check that skips the document comparison in ownRequestCommit makes the second scenario fail (the first is rejected by the subject), and the helper was restored afterwards. The own-commit test shows that the check accepts the filer's real document: the undo moves master only if ownRequestCommit returns it."
+        - id: WI-0248-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0248-10000000#test-case/WI-0248-10000000_TC-UNDO-SCOPE-AND-GATES
+          target: the WI-0248 context branch after the final edit
+          command: "git diff --name-only master...HEAD; git diff master...HEAD -- .claude/scripts/sdlc-request-filer.mjs; git diff master...HEAD -- tests/orchestrator-request-drafts.test.ts; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0248 --json"
+          status: passed
+          result: "Name list: .claude/scripts/sdlc-request-filer.mjs, tests/orchestrator-request-drafts.test.ts and paths under .docs/work-items/WI-0248/ only. The filer diff holds the header step 6 comment, `ownRequestCommit`, the `undoFiling` doc comment and condition, and `const filing = { draft };` in `fileDraft`; the test diff only appends a helper and a describe block. Run after the final edit of the filer and the tests (the task records were written after the gates ran, as in WI-0232's record), each through STATE gate-run: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (58 files passed, 1278 tests passed, 1 skipped; output in .claude/.scratch/WI-0248/implementer-gate-yarn-test.txt); work-item validate exit 0."
+    limitations:
+      - "The tests act at one point of each window: the wrapper lands the foreign commit, or ends `work-item new`, at its `update-ref`; they do not race a real concurrent writer."
+      - "A foreign request commit whose document is byte for byte the one this filing's `work-item new` would write (same title, priority, origin and body, same id, same parent) cannot be told apart from the filer's own commit and is still undone; the request does not name it and the strategy lists it as a non-goal."
+      - "The check relies on `work-item new` writing `---`, the YAML front matter, `---`, a blank line and the unchanged body (formatRequestDocument in src/core/work-item-request.ts); a change to that format makes the undo leave master alone with the note, the safe direction, until the check follows it."
+      - "When the foreign commit adds the same request path, the failed `work-item new` removes its generated copy from the main checkout's working tree, so that checkout may show the foreign request as deleted; the undo leaves the checkout alone in that case, as the request says."
