@@ -1,0 +1,248 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0275",
+  "status": "planned",
+  "title": "PERF: INTEGRATOR: keep pending integrate branches rebased and tested, with an sdlc-rebaser agent for conflicts",
+  "type": "feature",
+  "priority": "urgent",
+  "authoredBy": "sdlc-claude-entry WI-0262",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "high"
+  },
+  "objective": "Take rebasing and testing off the integrator's critical path. A new deterministic script, .claude/scripts/sdlc-branch-refresher.mjs, which the dispatcher runs as a Monitor, takes the work items the dispatch classification lists in stage `integrate`, in start-list order, and for each one whose branch is not yet tested on the current primary tip takes a new per-branch lock (`STATE lock --name branch --work-item <ID>`), rebases the context branch onto the primary tip in its worktree, runs the configured gates through the `gateConcurrency` limit of `STATE gate-run`, and records the outcome (`refresh` in the item state). The branch moves only after a clean rebase with passing gates, which needs no re-review (WI-0122). A conflicting rebase leaves the branch as it was and puts the work item in a new dispatch stage `rebase`, for a new agent sdlc-rebaser (guard role `rebaser`, cap `caps.rebaser`) that only resolves the conflict, runs the gates and records the re-review the existing rules then send to the reviewer and the integrator. A failing gate leaves the branch as it was and hands the work item to an implementer with the existing handoff. The integrator, finding a branch whose record covers its current tip (`STATE refreshed`), merges without rebasing or re-running the configured gates. The integrator, dispatcher and implementer definitions and SKILL.md describe the change.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0275-integrate-branch-refresher",
+      "created": false,
+      "rationale": "Isolates the branch refresher script, the branch lock and refresh record of the state script, the `rebase` stage of the classification, the sdlc-rebaser definition and guard role, the definition and SKILL.md wording, and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nIn the sdlc repository on 2026-12-01 the integrator did the rebase, resolved conflicts, and ran the gates for each\nwork item while holding the single integrator slot. WI-0110, WI-0214, WI-0173 and WI-0135 each needed a conflicting\nrebase, then a re-review, then another trip through the integrator. Test failures and conflicts are easier to fix\nwhen the branch is only a few commits behind master; the longer a branch waits, the more it has to absorb, and the\nmore likely it fails when the integrator finally reaches it.\n\n## Required behavior\n\n- A deterministic background process keeps each branch in stage `integrate` rebased on the current primary branch\n  and tested, in dispatch priority order. It takes a per-branch lock for each rebase, runs the gates under the\n  gate-concurrency limit, and records the rebased tip and gate results. It moves a branch only when the rebase is\n  clean and the gates pass.\n- A clean rebase does not need a re-review (WI-0122). A rebase that stops on a conflict goes to a new `sdlc-rebaser`\n  agent, whose only job is to resolve it and run the gates. After that the existing rules apply: the work item\n  goes to the reviewer for a re-review, then to the integrator for the merge.\n- An already rebased and tested branch lets the integrator verify and merge, rather than rebase and test, so the\n  integrator slot is held for less time.\n- A failing gate on a rebased branch goes back to an implementer through the existing rework path.\n\n## Scope limits\n\n- The `sdlc-rebaser` agent does not review, merge, or change anything beyond what the conflict resolution needs.\n- Do not weaken the review or re-review requirements.\n- This request does not cover the merge train, the second-suite-run skip or the background verifier of master; it\n  should be designed to work with them.\n",
+    "sha256": "6f2ec1a24afb48cd97472c62b683cd9a2d8510b6033e66cb240e308d9cd48737"
+  },
+  "scope": [
+    {
+      "name": "branch-refresher-script",
+      "description": "Add .claude/scripts/sdlc-branch-refresher.mjs (new): `[--repository <path>] [--interval <seconds>] [--once]`, modelled on .claude/scripts/sdlc-request-filer.mjs. Each pass classifies the repository with `classifyRepository`, takes the `integrate` work items in start-list order, and for each one that needs it takes the branch lock, rebases the context branch in its worktree onto the primary tip when it is behind, runs the gates through the gate-turn limit, records the outcome, hands a failing branch off, and releases the lock. It prints one line per work item handled.",
+      "reason": "Request, \"Required behavior\" 1: \"A deterministic background process keeps each branch in stage `integrate` rebased on the current primary branch and tested, in dispatch priority order.\" Request, \"Required behavior\" 1: \"It takes a per-branch lock for each rebase, runs the gates under the gate-concurrency limit, and records the rebased tip and gate results.\" Request, \"Required behavior\" 1: \"It moves a branch only when the rebase is clean and the gates pass.\" \"Required behavior\" 2: \"A clean rebase does not need a re-review (WI-0122).\""
+    },
+    {
+      "name": "state-and-library",
+      "description": "In .claude/scripts/sdlc-orchestrator-lib.mjs and .claude/scripts/sdlc-orchestrator-state.mjs: the branch lock (`lock` with `--pid` and `unlock --name branch --work-item <ID>`, and the refusal of `claim` while it is held), the `refresh` record in the item state, the read-only `refreshed --work-item <ID>` command, and `caps.rebaser` in DEFAULT_CONFIG and validateConfig.",
+      "reason": "Request, \"Required behavior\" 1: \"It takes a per-branch lock for each rebase, runs the gates under the gate-concurrency limit, and records the rebased tip and gate results.\" Request, \"Required behavior\" 3: \"An already rebased and tested branch lets the integrator verify and merge, rather than rebase and test, so the integrator slot is held for less time.\""
+    },
+    {
+      "name": "classification",
+      "description": "In .claude/scripts/sdlc-dispatch-preview.mjs: the stage `rebase` (role rebaser, agent sdlc-rebaser) for an `integrate` work item whose conflict record names its branch tip, with its prompt; an `integrate` work item whose branch lock is held listed `in-progress`; stale branch locks as `stale-lock` attention entries; and the start-list ranking of `integrate` candidates exported for the refresher, with no new report field.",
+      "reason": "Request, \"Required behavior\" 1: \"A deterministic background process keeps each branch in stage `integrate` rebased on the current primary branch and tested, in dispatch priority order.\" Request, \"Required behavior\" 2: \"A rebase that stops on a conflict goes to a new `sdlc-rebaser` agent, whose only job is to resolve it and run the gates. After that the existing rules apply: the work item goes to the reviewer for a re-review, then to the integrator for the merge.\" \"Scope limits\": \"The `sdlc-rebaser` agent does not review, merge, or change anything beyond what the conflict resolution needs.\""
+    },
+    {
+      "name": "rebaser-agent",
+      "description": "Add .claude/agents/sdlc-rebaser.md (new) and the guard role `rebaser` in .claude/hooks/sdlc-agent-guard.mjs; add sdlc-rebaser to the dispatcher's Agent tool list.",
+      "reason": "Request, \"Required behavior\" 2: \"A rebase that stops on a conflict goes to a new `sdlc-rebaser` agent, whose only job is to resolve it and run the gates. After that the existing rules apply: the work item goes to the reviewer for a re-review, then to the integrator for the merge.\" \"Scope limits\": \"The `sdlc-rebaser` agent does not review, merge, or change anything beyond what the conflict resolution needs.\""
+    },
+    {
+      "name": "definitions-and-guide",
+      "description": "The dispatcher definition starts the refresher Monitor and answers stale branch locks; the integrator definition verifies and merges a refreshed branch; the implementer definition's handoff rework covers refresher and rebaser briefs and re-reviews every file it changed; SKILL.md section 7 describes the refresher and the rebaser.",
+      "reason": "Request, \"Required behavior\" 3: \"An already rebased and tested branch lets the integrator verify and merge, rather than rebase and test, so the integrator slot is held for less time.\" Request, \"Required behavior\" 4: \"A failing gate on a rebased branch goes back to an implementer through the existing rework path.\" With \"Scope limits\": \"Do not weaken the review or re-review requirements.\" Request, \"Scope limits\": \"Do not weaken the review or re-review requirements.\" and \"it should be designed to work with them\"; SKILL.md section 1: the guide is updated in the work item that changes the process; plus the one permitted criterion that existing behavior is otherwise unchanged."
+    },
+    {
+      "name": "tests",
+      "description": "A new tests/orchestrator-branch-refresher.test.ts for the refresher, the `rebase` stage flow and `STATE refreshed`, on temporary repositories with linked worktrees, modelled on tests/orchestrator-request-drafts.test.ts; the branch lock and its classification in tests/claude-entry-dispatch/WI-0275.test.ts and the guard role and the definitions in tests/agent-definitions/WI-0275.test.ts, with the helpers of tests/support/claude-entry-dispatch.ts and tests/support/agent-definitions.ts; plus entries added to pinned lists and re-pinned expected values in tests/claude-entry-dispatch.test.ts and tests/agent-definitions.test.ts.",
+      "reason": "The test strategy WI-0275-10000000 proves every acceptance criterion; no existing test file covers a background script that rebases branches."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "other-integrator-perf-requests",
+      "description": "Do not build the merge train (WI-0274), the skip of the second full-suite run (WI-0276) or the background verifier of master (WI-0273): no train, no change to the post-merge suite run of the integrator's Merge subsection, and no gate run of the primary branch after a merge. The refresher works with them because it processes only work items the classification lists `integrate`, so a hold of the primary-gates result keeps it away from them.",
+      "reason": "Request \"Scope limits\": \"This request does not cover the merge train, the second-suite-run skip or the background verifier of master; it should be designed to work with them.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "review-rules-unchanged",
+      "description": "Do not change the reviewer definition, the re-review classification rules (WI-0122, WI-0201), or the integrator's own conflict resolution and re-review steps for a branch it rebases itself.",
+      "reason": "Request \"Scope limits\": \"Do not weaken the review or re-review requirements.\" The integrator's own conflict path is pinned by WI-0122 tests and is not what the request changes.",
+      "forbiddenFileWrites": [
+        ".claude/agents/sdlc-reviewer.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-cli-schema-hook-or-repository-configuration-change",
+      "description": "Do not change the sdlc CLI (`sdlc work-item dispatch` included), any schema, the Git hooks, or the repository's .claude/sdlc-orchestrator.json; `caps.rebaser` takes its built-in default.",
+      "reason": "The request concerns the orchestrator scripts and agents only.",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/",
+        "scripts/git_hooks.mjs",
+        ".claude/sdlc-orchestrator.json"
+      ],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0275_REQ_001",
+        "name": "background-branch-refresher",
+        "description": "A deterministic background process, the new script .claude/scripts/sdlc-branch-refresher.mjs that the dispatcher runs as a Monitor, must keep the context branch of every work item in stage `integrate` rebased on the current tip of its primary branch and tested, taking the work items in dispatch priority order.",
+        "reason": "Request, \"Required behavior\" 1: \"A deterministic background process keeps each branch in stage `integrate` rebased on the current primary branch and tested, in dispatch priority order.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0275_REQ_001_AC_001",
+            "description": "One pass (`--once`) handles every work item that the dispatch classification (`classifyRepository` of .claude/scripts/sdlc-dispatch-preview.mjs) lists in stage `integrate`, that no claim holds, whose branch lock (WI-0275_REQ_002) is free, and whose context-branch tip has no `refreshed` record (WI-0275_REQ_002_AC_003) onto the current tip of its primary branch: when that primary tip is not an ancestor of the branch tip it rebases the branch onto it, and in every case it runs the gates. It prints one line per work item it handled, naming the work item and the outcome `refreshed`, `conflict` or `gates-failed`. A work item in any other stage is not touched. Without `--once` the script keeps running and runs a further pass every `--interval <seconds>`."
+          },
+          {
+            "id": "WI-0275_REQ_001_AC_002",
+            "description": "A pass handles the work items in the order in which the start list ranks `integrate` candidates (effective priority, unblocks weight, unblocks count, waiting time, work-item id), so the gates of a higher-ranked work item start before those of a lower-ranked one."
+          },
+          {
+            "id": "WI-0275_REQ_001_AC_003",
+            "description": "A work item whose branch tip has a `refreshed` record onto the current primary tip, with the gate commands in force, is left alone: no rebase, no gate run, no new record and no output line. A work item that a claim holds, or whose branch lock another holder has, is left alone as well, and that lock stays with its holder."
+          },
+          {
+            "id": "WI-0275_REQ_001_AC_004",
+            "description": "The dispatcher definition (.claude/agents/sdlc-claude-entry.md) starts `node SCRIPTS/sdlc-branch-refresher.mjs` as a Monitor when its session starts, beside the dispatch watcher and the request filer, and reports the lines it prints; it answers a stale branch lock with `unlock --name branch --work-item <ID> --owner sdlc-claude-entry --override \"<the user's answer>\"` of the state script."
+          }
+        ]
+      },
+      {
+        "id": "WI-0275_REQ_002",
+        "name": "branch-lock-gates-and-record",
+        "description": "The refresher must take a per-branch lock for each rebase, run the gates under the gate-concurrency limit, and record the rebased tip and the gate results.",
+        "reason": "Request, \"Required behavior\" 1: \"It takes a per-branch lock for each rebase, runs the gates under the gate-concurrency limit, and records the rebased tip and gate results.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0275_REQ_002_AC_001",
+            "description": "`STATE lock --name branch --work-item <ID> --owner <agent> [--pid <pid>]` of .claude/scripts/sdlc-orchestrator-state.mjs takes the branch lock of that work item's context branch and exits 0, recording `--pid` (a positive integer) as `pid` in the lock's owner record; while it is held a second `lock` exits 2 naming the holder, and `STATE claim` for that work item exits 2 naming the holder and records no claim; `STATE unlock --name branch --work-item <ID> --owner <agent>` releases it for its holder, as `unlock` releases every lock (WI-0127); `--name branch` without `--work-item` exits 1 and takes nothing. The refresher holds the work item's branch lock, with its own process id as `pid`, from before it changes the branch until it has recorded the outcome, and releases it on every path."
+          },
+          {
+            "id": "WI-0275_REQ_002_AC_002",
+            "description": "The refresher runs every command `STATE gates` prints, in order, each within the `gateConcurrency` limit that `STATE gate-run` applies: each run logs a `gate-start` and a `gate-end` event with agent `sdlc-branch-refresher` and the work item."
+          },
+          {
+            "id": "WI-0275_REQ_002_AC_003",
+            "description": "The refresher records the outcome under `refresh` in the work item's orchestrator item state, which `STATE status` shows: `outcome` (`refreshed`, `conflict` or `gates-failed`), `onto` (the primary commit), `from` (the branch tip before the pass), `tip` (the branch tip after a `refreshed` outcome), `sharedFiles` (the files the primary branch changed since the branch's old base that the branch also changes), `files` (the conflicting files, for `conflict`), `gates` (each gate's `command`, `passed`, `exitCode` and output `summary`), and `at`."
+          },
+          {
+            "id": "WI-0275_REQ_002_AC_004",
+            "description": "The dispatch classification lists an `integrate` work item whose branch lock is held as `in-progress`, with a reason naming the holder, and gives it no start entry. A branch lock whose holder is gone is a `stale-lock` attention entry (stage `needs-user`) naming the work item: one whose owner record has a `pid` of a process that is no longer alive, and one taken in an entry session that has ended. Any other branch lock, such as one whose `pid` process is alive and that was taken outside an entry session, is not stale."
+          }
+        ]
+      },
+      {
+        "id": "WI-0275_REQ_003",
+        "name": "move-only-when-clean-and-passing",
+        "description": "The refresher must move a branch only when its rebase is clean and every gate passes, and a clean rebase must not require a re-review.",
+        "reason": "Request, \"Required behavior\" 1: \"It moves a branch only when the rebase is clean and the gates pass.\" \"Required behavior\" 2: \"A clean rebase does not need a re-review (WI-0122).\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0275_REQ_003_AC_001",
+            "description": "After a rebase that finished without stopping on a conflict and gates that all passed, the context branch's tip is the rebased commit, of which the primary tip is an ancestor; the context worktree is clean at that tip; the record's outcome is `refreshed`; no re-review request is recorded, and the classification lists the work item `integrate`, not `review`."
+          },
+          {
+            "id": "WI-0275_REQ_003_AC_002",
+            "description": "After a rebase that stopped on a conflict, or a clean rebase with a failing gate, the context branch's tip is the tip it had before the pass, and its worktree is clean at that tip with no rebase in progress."
+          }
+        ]
+      },
+      {
+        "id": "WI-0275_REQ_004",
+        "name": "rebaser-agent-for-conflicts",
+        "description": "A rebase of the refresher that stops on a conflict must go to a new agent, sdlc-rebaser, whose only job is to resolve the conflict and run the gates; after that the existing rules send the work item to a re-review and then to the integrator.",
+        "reason": "Request, \"Required behavior\" 2: \"A rebase that stops on a conflict goes to a new `sdlc-rebaser` agent, whose only job is to resolve it and run the gates. After that the existing rules apply: the work item goes to the reviewer for a re-review, then to the integrator for the merge.\" \"Scope limits\": \"The `sdlc-rebaser` agent does not review, merge, or change anything beyond what the conflict resolution needs.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0275_REQ_004_AC_001",
+            "description": "The classification lists a work item that would be `integrate`, whose `refresh` record has outcome `conflict` and names the branch's current tip as `from`, in the new stage `rebase`. Its start entry starts agent `sdlc-rebaser` within the new cap `caps.rebaser` (default 1, an integer of at least 1, which the configuration check enforces; no urgent cap), and its prompt names the stage, the context branch and the conflicting files."
+          },
+          {
+            "id": "WI-0275_REQ_004_AC_002",
+            "description": "Once the branch tip is no longer the `from` of the conflict record, the existing rules apply: after the rebased tip is recorded with `STATE rereview`, the work item is `review` with a re-review naming the recorded files, and after an accepted re-review it is `integrate` again."
+          },
+          {
+            "id": "WI-0275_REQ_004_AC_003",
+            "description": "The new definition .claude/agents/sdlc-rebaser.md, guard role `rebaser`, which the dispatcher may start: in stage `rebase` it rebases the context branch onto the primary branch in its worktree, resolves only the conflicts, runs every gate through `STATE gate-run`, and when they pass records `STATE rereview --by sdlc-rebaser` naming the shared files and every file whose conflict it resolved. It never reviews, merges, changes the primary branch, commits anything but the rebase's own continuation, or edits a file without a conflict."
+          },
+          {
+            "id": "WI-0275_REQ_004_AC_004",
+            "description": "The agent guard's role `rebaser` allows `git rebase` (also `--continue`, `--skip`, `--abort`), `git add` and `git reset --hard` in a linked worktree on a context branch, and blocks `git merge`, `git cherry-pick`, `git commit`, `git switch` and `git checkout` there, and `git rebase` and `git reset` on a primary-branch checkout; it allows Write and Edit only for a file with an unresolved conflict in a context worktree, its scratch directory and a new request draft."
+          }
+        ]
+      },
+      {
+        "id": "WI-0275_REQ_005",
+        "name": "integrator-verifies-refreshed-branch",
+        "description": "An already rebased and tested branch must let the integrator verify and merge instead of rebasing and testing.",
+        "reason": "Request, \"Required behavior\" 3: \"An already rebased and tested branch lets the integrator verify and merge, rather than rebase and test, so the integrator slot is held for less time.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0275_REQ_005_AC_001",
+            "description": "`STATE refreshed --work-item <ID>` prints the work item's `refresh` record and whether it covers the branch, and exits 0 exactly when the record's outcome is `refreshed` with every gate passed, its `tip` is the current tip of the work item's context branch, and its gate commands are the commands `STATE gates --work-item <ID>` prints; otherwise, also without a record, it exits 3. It writes nothing."
+          },
+          {
+            "id": "WI-0275_REQ_005_AC_002",
+            "description": "In stage `integrate`, without a `User decision:` line, when `STATE refreshed --work-item <ID>` exits 0 the integrator definition neither rebases nor runs a configured gate: the recorded tip is the gated tip, the record's shared files are the Gate's shared files, it runs `STATE validate` and `sdlc hook precommit testCase` (and the merge-check when registered), and goes to Merge; otherwise its Gate steps apply as today."
+          }
+        ]
+      },
+      {
+        "id": "WI-0275_REQ_006",
+        "name": "failing-gate-goes-to-rework",
+        "description": "A failing gate on a rebased branch must send the work item back to an implementer through the existing rework path.",
+        "reason": "Request, \"Required behavior\" 4: \"A failing gate on a rebased branch goes back to an implementer through the existing rework path.\" With \"Scope limits\": \"Do not weaken the review or re-review requirements.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0275_REQ_006_AC_001",
+            "description": "When a gate fails on the cleanly rebased branch, the refresher records `gates-failed`, leaves the branch as WI-0275_REQ_003_AC_002 requires, and records a handoff as `STATE handoff` does, with a brief naming the primary commit and each failing gate with its output summary: the classification then lists the work item `rework` with the brief as its record, and `STATE refreshed` exits 3."
+          },
+          {
+            "id": "WI-0275_REQ_006_AC_002",
+            "description": "The rebaser definition restores the old tip and hands the work item to an implementer with `STATE handoff` when a gate fails after its resolution. The implementer definition's handoff-brief rework covers briefs of the integrator, the rebaser and the branch refresher, and records `STATE rereview` naming every file whose conflict it resolved and every file it changed to make the gates pass, so the fix is re-reviewed."
+          }
+        ]
+      },
+      {
+        "id": "WI-0275_REQ_007",
+        "name": "review-kept-and-guide",
+        "description": "The review and re-review requirements must not be weakened, SKILL.md must describe the changed process, and existing behavior must otherwise be unchanged.",
+        "reason": "Request, \"Scope limits\": \"Do not weaken the review or re-review requirements.\" and \"it should be designed to work with them\"; SKILL.md section 1: the guide is updated in the work item that changes the process; plus the one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0275_REQ_007_AC_001",
+            "description": "The refresher leaves alone (no rebase, no gate run, no record) an `integrate` work item whose accepted re-review gives it precedence over other integrations (WI-0201), so the hold it places on the integrations that share its files stays until it lands."
+          },
+          {
+            "id": "WI-0275_REQ_007_AC_002",
+            "description": "SKILL.md section 7 states that the branch refresher keeps `integrate` branches rebased and tested and moves a branch only after a clean rebase with passing gates, which needs no re-review; that a conflict of the refresher goes to the sdlc-rebaser, then to a re-review, then to the integrator; and names the branch refresher and the rebaser among those that change branch history."
+          },
+          {
+            "id": "WI-0275_REQ_007_AC_003",
+            "description": "Only owned paths change; the integrator's own Gate steps for a branch it rebases itself, its conflict and re-review rules, the reviewer definition and `sdlc work-item dispatch` are unchanged; existing tests keep their assertions except entries added to pinned lists and re-pinned expected values; the gates and work-item validation pass after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "dependsOn": [],
+  "stepsPath": ".docs/work-items/WI-0275/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds an orchestrator script, an agent definition and guard role, a dispatch stage, a state-script lock name and command, and a configuration key, without changing a CLI command, schema or Git hook.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
