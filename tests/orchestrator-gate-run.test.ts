@@ -768,4 +768,48 @@ describe('STATE primary-gates', () => {
     expect(resultB.code, 'gate-run B exits 0').toBe(0);
     expect((await gateRecord(fx, 'gB', 'start'))!.at, 'gate B starts after the kill').toBeGreaterThanOrEqual(killedAt);
   }, TEST_TIMEOUT_MS);
+
+  // SDLC-TEST-CASE: WI-0273-10000000_TC-VERIFY-GATE-TURNS
+  it('WI-0273-10000000_TC-VERIFY-GATE-TURNS with gateConcurrency 1 a verification, bisect probes included, starts no gate while a gate-run holds the turn', async () => {
+    const fx = await fixture({});
+    const commands = [await gate(fx, 'v1'), 'test ! -e bad.flag'];
+    await writeFile(join(fx.main, '.git', 'sdlc-orchestrator', 'config.json'), `${JSON.stringify({ gateConcurrency: 1, gates: commands })}\n`);
+    // A passing result at G, then two merges, the second of which makes the second gate fail: the verification bisects.
+    const scratch = join(dirname(fx.coordination), 'primary-tmp');
+    await mkdir(scratch, { recursive: true });
+    const env = { ...gitEnvironment, TMPDIR: scratch };
+    expect((await (await primaryGates(fx)).done).code, 'the passing result at G').toBe(0);
+    const merge = async (name: string, file: string): Promise<string> => {
+      await git(fx.main, ['switch', '--quiet', '-c', name, 'master']);
+      await writeFile(join(fx.main, file), `${name}\n`);
+      await git(fx.main, ['add', '--', file]);
+      await git(fx.main, ['commit', '--quiet', '--no-verify', '-m', name]);
+      await git(fx.main, ['switch', '--quiet', 'master']);
+      await git(fx.main, ['merge', '--quiet', '--no-ff', '-m', `Merge ${name}`, name]);
+      return git(fx.main, ['rev-parse', 'master']);
+    };
+    await merge('m1', 'm1.txt');
+    const secondMerge = await merge('m2', 'bad.flag');
+    const startsBefore = await startCount(fx, 'v1');
+    expect(startsBefore, 'the run at G').toBe(1);
+
+    const holder = gateRun(fx.worktree, { workItem: 'WI-0001', agent: 'holder', command: await gate(fx, 'gA', { hold: true }) });
+    await waitFor('gate A to start', gateStarted(fx, 'gA'));
+    const verify = await execFileAsync(process.execPath, [stateScript, 'primary-gates-verify'], { cwd: fx.main, encoding: 'utf8', env });
+    expect(JSON.parse(verify.stdout), 'primary-gates-verify returns while the gate-run holds the only turn').toMatchObject({ branch: 'master', commit: secondMerge, started: true });
+    await sleep(HOLD_MS);
+    expect(await startCount(fx, 'v1'), 'no verification gate starts while gate A runs').toBe(startsBefore);
+    expect(await gateRecord(fx, 'gA', 'end'), 'gate A still runs').toBeUndefined();
+
+    await release(fx, 'gA');
+    const resultA = await holder.done;
+    expect(resultA.code, 'gate-run exits 0').toBe(0);
+    await waitFor('the verification to end', async () => (await allEvents(fx)).some((event) => event.type === 'primary-gates-verify' && event.phase === 'end'));
+    const a = await bothRecords(fx, 'gA');
+    const last = (await gateRecord(fx, 'v1', 'start'))!;
+    expect(last.at, 'the verification starts its gates no earlier than gate A ended').toBeGreaterThanOrEqual(a.end.at);
+    expect((await startCount(fx, 'v1')) - startsBefore, 'the first gate ran at the tip and in a bisect probe').toBeGreaterThan(1);
+    const checked = JSON.parse((await execFileAsync(process.execPath, [stateScript, 'primary-gates-check'], { cwd: fx.main, encoding: 'utf8', env }).catch((error: { stdout: string }) => error)).stdout) as { signal: { tip: string; firstBadMerge: string } | null };
+    expect(checked.signal, 'the signal names the second merge').toMatchObject({ tip: secondMerge, firstBadMerge: secondMerge });
+  }, TEST_TIMEOUT_MS);
 });
