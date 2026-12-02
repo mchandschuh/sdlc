@@ -1,0 +1,118 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0281
+taskUid: WI-0281-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0281-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the binding library, the repository identity, the registry and repository list
+objective: Independently review the WI-0281 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0281/work-item.json
+    - .docs/work-items/WI-0281/steps/WI-0281-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0281/steps/WI-0281-20000000-implementation.yaml
+    - scripts/install.mjs
+    - src/core/repository-selection.ts
+    - src/core/work-item-dispatch-agents.ts
+    - schemas/sdlc-config/v1/sdlc-config.schema.json
+    - README.md
+    - SKILL.md
+  informational:
+    - tests/repository-option.test.ts
+    - tests/foreign-repository-hooks.test.ts
+    - tests/git-hooks.test.ts
+dependsOn:
+  - WI-0281-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0281/steps/WI-0281-30000000-review.yaml
+  commitSubject: "WI-0281: review(repository): inspect the binding file, identity and registry"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0281
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the binding schema and library, the id checks, the identity and its fallbacks, the installer registration and migration, the registry readers, --repository, repository list, the three schemas, the marked tests, the changed existing tests, the documentation, the changed paths and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0281-20000000
+      result:
+        ref: WI-0281-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: The binding schema is closed at every level and forbids paths, file URLs, query strings, any user part in an https URL and any ssh or scp user other than `git`; the reader, writer and generator behave as stated, the legacy pin reads as legacy with a warning, and every bundle id is checked before a path is built from it.
+        purpose: Verify the binding file and the library.
+        required: true
+        evidenceRefs:
+          - WI-0281-20000000#result/implementation
+      - id: CRIT-002
+        statement: The identity reads the binding committed on the primary branch, falls back to the origin hash and the root hash, resolves worktrees to their main checkout, and the installer computes the same id, registers the main checkout, moves a root on an identity change, migrates the old map once and refuses invalid files without changing them; repositoryIdentifier is unchanged.
+        purpose: Verify the identity and the registration.
+        required: true
+        evidenceRefs:
+          - WI-0281-20000000#result/implementation
+      - id: CRIT-003
+        statement: Every reader of the registered repositories (--repository, validate, next, dispatch, the dispatch preview, repository list) reads the registry when it exists and only then, falls back to the configuration map otherwise, writes nothing, and --repository reports ambiguity on one line before any command runs.
+        purpose: Verify the readers.
+        required: true
+        evidenceRefs:
+          - WI-0281-20000000#result/implementation
+      - id: CRIT-004
+        statement: The existing tests change only as the implementation task's steps state and keep their markers and titles; only owned paths change, none of the protected files; README.md and SKILL.md describe the implemented behavior with no /home/ path; the three schemas pass the schema gate and the gates pass.
+        purpose: Verify scope, tests and documentation.
+        required: true
+        evidenceRefs:
+          - WI-0281-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0281-20000000#result/implementation
+        purpose: Inspect the library, the installer step, the readers, the command, the schemas, the tests and the recorded runs.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve a release, deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0281/steps/WI-0281-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
