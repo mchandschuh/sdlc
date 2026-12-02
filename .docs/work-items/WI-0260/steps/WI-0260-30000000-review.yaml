@@ -1,0 +1,102 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0260
+taskUid: WI-0260-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0260-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the SKILL.md rule on filing through request drafts
+objective: Independently review the WI-0260 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0260/work-item.json
+    - .docs/work-items/WI-0260/steps/WI-0260-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0260/steps/WI-0260-20000000-implementation.yaml
+    - SKILL.md
+    - .claude/scripts/sdlc-request-filer.mjs
+    - .claude/hooks/sdlc-agent-guard.mjs
+  informational:
+    - .docs/work-items/WI-0232/work-item.json
+    - .docs/work-items/WI-0160/work-item.json
+dependsOn:
+  - WI-0260-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0260/steps/WI-0260-30000000-review.yaml
+  commitSubject: "WI-0260: review(skill): inspect the rule on filing through request drafts"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0260
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the SKILL.md section 3 rule against the agent guard and the request filer, the two text pins and their markers, the scope of the diff, and the gate run.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0260-20000000
+      result:
+        ref: WI-0260-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: "SKILL.md section 3 states that wherever a work item, plan or document tells an agent to file a work item with `sdlc work-item new` (including `--request`), the agent does not run the command, writes a request draft into `requires-approval/` of the main checkout's `.claude/.scratch/sdlc-work-item-new/`, and waits until the user approves it and the request filer files it, with no case in which the agent runs the command; and that a later step that needs the new work item waits for the filing and names the work item whose request commit on the primary branch carries `Request-Draft: <key>`. Each statement agrees with the guard and the filer on master."
+        purpose: Verify WI-0260_REQ_001 and WI-0260_REQ_002.
+        required: true
+        evidenceRefs:
+          - WI-0260-20000000#result/implementation
+      - id: CRIT-002
+        statement: TC-SKILL-FILING-RULE and TC-SKILL-FILED-WORK-ITEM each have one test with its marker that fails on SKILL.md before the change; the diff is limited to SKILL.md section 3, the WI-0260 test file and WI-0260 records; no existing test assertion changes; the gates pass.
+        purpose: Verify WI-0260_REQ_003, scope, and traceability.
+        required: true
+        evidenceRefs:
+          - WI-0260-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0260-20000000#result/implementation
+        purpose: Inspect the SKILL.md change and the new tests.
+        required: true
+        minimumTier: static
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0260/steps/WI-0260-10000000-test-strategy.yaml
+        purpose: Check each test case against its evidence.
+        required: true
+  result: null
