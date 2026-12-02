@@ -1,0 +1,59 @@
+{
+  "workItemId": "WI-0281",
+  "round": 1,
+  "commit": "66b5153db4614d316fa8733bec3c9eec8afc6344",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 8,
+      "subject": "WI-0281-10000000_TC-MALICIOUS-ID",
+      "problem": "The last step lists \"the parent of the temporary directory\" before and after, and the expected outcome and pass criteria require that its entries are unchanged. That parent is the shared system temporary directory, which vitest workers running the other test files (including the installer tests that create and remove their own temp directories) change at any time, so the case depends on other tests' side effects and can fail without any defect. The id `../../outside` also climbs two levels, so a sandbox one level deep would not contain a violation.",
+      "fix": "In TC-MALICIOUS-ID (steps, expectedOutcome, passCriteria) and in the matching clause of WI-0281_REQ_002_AC_001's test: create one directory with mkdtemp that only this test uses, put the sdlc home two levels below it (for example <dir>/a/home), record a recursive listing of <dir> before and after, and assert it is unchanged. Do not list the system temporary directory."
+    },
+    {
+      "id": "SR-2",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0281_REQ_001_AC_001",
+      "problem": "The request says the binding holds \"No machine paths, tokens or sdlc code\". The criterion and TC-BINDING-SCHEMA reject a URL only for a password (`scheme://user:secret@host`), a query string, a `file:` URL or a path. A token in the user part, the usual form of a personal access token (`https://<token>@example.invalid/owner/sdlc.git`), is neither rejected nor listed as a defect variant, so a schema that lets a token into `source.url` or an archive `url` passes every listed check while violating the request sentence.",
+      "fix": "In WI-0281_REQ_001_AC_001 reject any `userinfo` in an `https://` URL (source.url and archive url); keep `git@` of `ssh://git@<host>/<path>` and `git@<host>:<path>` as the only accepted user part. In TC-BINDING-SCHEMA add `https://ghp_0123456789abcdef@example.invalid/sdlc.git` and `https://user@example.invalid/sdlc.git` to the defect variants of source.url and archive url. No new case."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0281_REQ_001_AC_001",
+      "problem": "The criterion says `repositoryId`, `hash`, `lockfileSha256`, archive `sha256`, `commit` and `tree` must be lowercase hex, but the defect list gives an uppercase variant only for the bundle id (`1.2.3-0123456789AB`); the other fields are tried only with a wrong length (and a `/` for repositoryId). A schema pattern `[0-9a-fA-F]` on those fields would pass.",
+      "fix": "In the defect variants of TC-BINDING-SCHEMA add one uppercase value of the right length for each of repositoryId, hash, lockfileSha256, archive sha256, commit and tree."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 10,
+      "subject": "WI-0281 dependsOn / WI-0280",
+      "problem": "WI-0280 (planned on master, not listed in Decisions as a reader) specifies that `sdlc bundle list` reads the `repositories` map of the sdlc configuration to find the registered repositories that reference a bundle. This work item's migration removes that map once the installer runs, so that reader would then see no repository. REQ_005 names only validate, next, dispatch and the preview as readers, and the Decisions section rejects WI-0280 only for SDLC_HOME.",
+      "fix": "Add one sentence to the Decisions section and to the ordering step of the implementation task: WI-0280's `bundle list` reads the configuration map; whichever of the two lands second makes that reader use the registry roots (a rebase and a scope request, not a new requirement here). Do not add a dependsOn or a requirement."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-2", "SR-3"],
+    "2": "pass",
+    "3": "pass",
+    "4": "pass",
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": ["SR-1"],
+    "9": "pass",
+    "10": ["SR-4"],
+    "11": "pass"
+  },
+  "unverified": [
+    "schemas/sdlc-bundle/v1 does not exist on this branch yet (WI-0279 is active, not landed), so the manifest property names that TC-BINDING-WRITE-READ maps to the binding (version, hash, id, lockfileSha256, node) could not be checked; the test builds the manifest from the schema once it exists.",
+    "The WI-0152 dispatch fixture that gives `implement` for a planned dependent whose foreign dependency is complete was not run; TC-REGISTRY-DEPENDENCIES and TC-PREVIEW-REGISTRY rely on it as described.",
+    "The bin/cli.js of the planning worktree has no dist; work-item validate and task validate were run with the main checkout's CLI and --repository-root and report the work item and the test-strategy task valid.",
+    "Whether src/core/foreign-work-items.ts (not in ownedPaths) accepts a registry record keyed so that same-named roots do not collide was not verified; the plan states it keeps the ForeignWorkItemReader contract."
+  ]
+}

@@ -1,0 +1,306 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0281",
+  "status": "planned",
+  "title": "[installer] Repository binding file, repository identity and registry",
+  "type": "feature",
+  "priority": "urgent",
+  "authoredBy": "claude-code",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "high"
+  },
+  "objective": "Define `.sdlc/binding.json` with the closed schema sdlc-binding/v1 and a reader/writer library that reads the legacy `.sdlc/version.json` as `legacy` with a warning and rejects malicious bundle ids before any path is built; give every repository an identity (the committed `repositoryId`, otherwise a hash of the normalized remote URL, otherwise of the root path, with linked worktrees resolving to their repository); and replace the basename map in `~/.sdlc/config.json` with the registry `~/.sdlc/registry.json`, which maps each id to its clone roots, is written by the installer's registration step (migrating the old map), is read by `sdlc --repository <name>` (which reports ambiguity) and by the dependency resolution, and is listed by the new command `sdlc repository list`.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0281-binding-registry",
+      "created": false,
+      "rationale": "Isolates the binding library, the identity and registry modules, the installer registration step, the new command, the three schemas and the tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\nDefine `.sdlc/binding.json`, the only file a repository must commit, and a collision-free repository registry.\n- Schema `sdlc-binding/v1`: `repositoryId` (random, committed), `sdlc.{version, hash, id, source{name, url?, commit, tree, tag}, archives[{url, sha256}], lockfileSha256, node}`. No machine paths, tokens or sdlc code. A reader/writer library; the legacy `.sdlc/version.json` reads as `legacy` with a warning. Ids containing `/`, `..` or not matching `<semVer>-<12 hex>` are rejected before any path is built.\n- Repository identity: the committed `repositoryId`; unbound repositories fall back to a hash of the normalized remote URL, then of the root path; the directory name is only a display slug. `~/.sdlc/registry.json` maps id to clone roots and replaces the basename map in `~/.sdlc/config.json` (migrated), fixing the collision where two repositories with the same directory name overwrite each other. `--repository <name>` resolves through it and reports ambiguity; add `sdlc repository list`. Linked worktrees resolve to their repository.\nAcceptance: two clones named `llm` in different directories both register and `--repository` reports the ambiguity; a v1 pin reads as legacy; a malicious id is rejected.\nNon-goals: the shim, hooks, installer rewrite.\nDepends on: the bundle item. Unblocks: shim, config.\n\nSeries constraints (installer series, stage 0 of the versioned-install effort):\n- Non-negotiable goal: after `scripts/install.mjs` has installed sdlc for a repository, nothing at runtime (CLI, git hooks, agents, launch, orchestrator, schema validation) may reference or require the sdlc source checkout. The installed copy lives under `~/.sdlc/<semVer>-<hash12>/` (several versions coexist).\n- Tests never touch the real `~/.sdlc` or `~/.claude`: use `SDLC_HOME` (or a temp HOME) pointing at a temporary directory; no network in tests.\n- Every new persisted or emitted shape gets a versioned JSON Schema under `schemas/`.\n- SKILL.md section 7 and README describe the behavior as implemented, updated in the same work item, with no `/home/<user>` paths.\n- The installer, shim and hooks never modify the sdlc repository itself.\n- Hot shared files (agent definitions, SKILL.md, tests/agent-definitions.test.ts): keep changes minimal and add new tests in new files to limit rebase conflicts.\n",
+    "sha256": "909d70ea61ffdb1ff6a331d3395f20333d56a007fe97765c09be84e987eed178"
+  },
+  "dependsOn": [
+    "WI-0279"
+  ],
+  "scope": [
+    {
+      "name": "binding-file-and-library",
+      "description": "Add the closed schema sdlc-binding/v1 at schemas/sdlc-binding/v1/sdlc-binding.schema.json and a library in src/ that reads, validates and writes `.sdlc/binding.json`, reads a repository with only `.sdlc/version.json` as `legacy` with a warning, and builds a bundle directory path only from an id it has checked.",
+      "reason": "Request: \"Define `.sdlc/binding.json` ... Schema `sdlc-binding/v1` ... No machine paths, tokens or sdlc code. A reader/writer library; the legacy `.sdlc/version.json` reads as `legacy` with a warning. Ids containing `/`, `..` or not matching `<semVer>-<12 hex>` are rejected before any path is built.\""
+    },
+    {
+      "name": "repository-identity",
+      "description": "Add a function in src/ that gives the identity of the repository containing a path: the `repositoryId` of the `.sdlc/binding.json` committed on its primary branch, otherwise a hash of its normalized origin URL, otherwise a hash of its root path, with the directory name of the root as display slug; a linked worktree resolves to its main checkout.",
+      "reason": "Request: \"Repository identity: the committed `repositoryId`; unbound repositories fall back to a hash of the normalized remote URL, then of the root path; the directory name is only a display slug ... Linked worktrees resolve to their repository.\""
+    },
+    {
+      "name": "registry-and-installer-registration",
+      "description": "Add `~/.sdlc/registry.json` with the closed schema sdlc-registry/v1, mapping each repository id to its clone roots; change only the registration step of scripts/install.mjs to register the repository there by its identity instead of in the `repositories` map of `~/.sdlc/config.json`, migrating that map into the registry.",
+      "reason": "Request: \"`~/.sdlc/registry.json` maps id to clone roots and replaces the basename map in `~/.sdlc/config.json` (migrated), fixing the collision where two repositories with the same directory name overwrite each other.\" The installer's registration step is the only writer of the old map, so it is the step that registers in the new one."
+    },
+    {
+      "name": "registry-readers",
+      "description": "Make `sdlc --repository <name>` resolve through the registry by repository id or by the directory name of a registered root and report an ambiguous name; make the dependency resolution of `work-item validate`, `work-item next`, `work-item dispatch` and the dispatch preview read the registered roots from the registry; read the `repositories` map of the sdlc configuration, unchanged and without writing anything, only while the registry file does not exist.",
+      "reason": "Request: \"`--repository <name>` resolves through it and reports ambiguity\", and the registry \"replaces the basename map\", which the dependency resolution reads today."
+    },
+    {
+      "name": "repository-list-command",
+      "description": "Add the read-only command `sdlc repository list [--json]` with its help, golden help file, characterization rows and the closed response schema sdlc-cli-repository-list/v1.",
+      "reason": "Request: \"add `sdlc repository list`\", and the series constraint \"Every new persisted or emitted shape gets a versioned JSON Schema under `schemas/`.\""
+    },
+    {
+      "name": "documentation-and-tests",
+      "description": "Describe the binding file, the identity, the registry, its migration, the ambiguity and `repository list` in README.md and SKILL.md (sections 2, 5 and 7, minimal edits); add the marked tests in new test files and change the existing tests that pin the old registration.",
+      "reason": "Series constraints: \"SKILL.md section 7 and README describe the behavior as implemented, updated in the same work item, with no `/home/<user>` paths\" and \"add new tests in new files to limit rebase conflicts\"."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "shim-hooks-and-installer-rewrite",
+      "description": "Do not add the shim, change the Git hooks or the hook dispatcher, or rewrite the installer: in scripts/install.mjs only the registration step and its help text change, and the hook installation, the `.sdlc/version.json` pin and entry-script commit, the agents and skill links and the `.gitignore` step stay as they are. Nothing writes or commits `.sdlc/binding.json` outside the library and its tests, and nothing reads a binding to choose a bundle yet.",
+      "reason": "Request, \"Non-goals: the shim, hooks, installer rewrite.\"",
+      "forbiddenFileWrites": [
+        "scripts/git_hooks.mjs",
+        "scripts/launch.mjs",
+        "scripts/repository-entry.mjs",
+        ".claude/hooks/",
+        ".claude/scripts/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "global-reference-identifier",
+      "description": "Do not change `repositoryIdentifier` or the repository ID inside `sdlc://repo/<repository-id>/...` references (the normalized origin URL, otherwise `local/<basename>`), which committed `dependsOn` entries use and the dependency resolution matches on; the registry id is a separate identity.",
+      "reason": "The request defines the identity that keys the registry; it does not ask to change the identifier that committed global references carry.",
+      "forbiddenFileWrites": [
+        "src/core/global-reference.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "configuration-and-dependencies",
+      "description": "Do not change how the sdlc configuration is resolved or which properties it accepts (the `repositories` property stays accepted), the agent definitions, package.json, yarn.lock, the package.json `version`, or any tag; do not publish or push.",
+      "reason": "WI-0278 and WI-0215 own the configuration resolution, and WI-0283 the configuration layering; the series keeps hot shared files minimal.",
+      "forbiddenFileWrites": [
+        "src/core/configuration.ts",
+        ".claude/agents/",
+        "package.json",
+        "yarn.lock"
+      ],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0281_REQ_001",
+        "name": "binding-schema-and-library",
+        "description": "`.sdlc/binding.json` has the closed schema sdlc-binding/v1 (`schema`, `repositoryId`, and `sdlc` with `version`, `hash`, `id`, `source` with `name`, optional `url`, `commit`, `tree` and `tag`, `archives` of `url` and `sha256`, `lockfileSha256` and `node`) and holds no machine path, token or code; a library reads and writes it, and reads a repository that has only the legacy `.sdlc/version.json` as `legacy` with a warning.",
+        "reason": "Request: \"Define `.sdlc/binding.json`, the only file a repository must commit ... Schema `sdlc-binding/v1`: `repositoryId` (random, committed), `sdlc.{version, hash, id, source{name, url?, commit, tree, tag}, archives[{url, sha256}], lockfileSha256, node}`. No machine paths, tokens or sdlc code. A reader/writer library; the legacy `.sdlc/version.json` reads as `legacy` with a warning.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0281_REQ_001_AC_001",
+            "description": "schemas/sdlc-binding/v1/sdlc-binding.schema.json (`$id` https://schemas.handschuh.dev/sdlc/binding/v1) is closed at every level and accepts a binding with every stated property, without `source.url` and with a `source.url` of the form `https://<host>/<path>`, `ssh://git@<host>/<path>` or `git@<host>:<path>`, with `tag` a string or null and with an empty `archives`; it rejects a binding with a required property missing or an unknown property at any level, a `repositoryId` that is not 32 lowercase hex characters, a `version` that is not a semantic version, an `id` that is not `<semVer>-<12 lowercase hex>`, a `hash`, `lockfileSha256` or archive `sha256` that is not 64 lowercase hex characters, a `commit` or `tree` that is not 40 lowercase hex characters, and a `source.url` or archive `url` that is a `file:` URL or a file-system path, has a query string, or carries a user part: any user name, token or password in an `https://` URL (such as `https://<token>@<host>/<path>`), and any user other than `git` in `ssh://<user>@<host>/<path>` or `<user>@<host>:<path>`."
+          },
+          {
+            "id": "WI-0281_REQ_001_AC_002",
+            "description": "The library's writer writes `.sdlc/binding.json` below a given directory from a binding whose `sdlc.version`, `hash`, `id`, `lockfileSha256` and `node` are taken from a bundle manifest that validates against sdlc-bundle/v1 and whose `repositoryId` comes from the library's generator (32 lowercase hex characters; two calls give different values); the written file validates against sdlc-binding/v1, contains neither the directory it was written into nor the HOME path, and reads back through the reader as `bound` with a binding equal to the one written. The writer refuses a binding that breaks a rule of WI-0281_REQ_001_AC_001 with an error and writes no file."
+          },
+          {
+            "id": "WI-0281_REQ_001_AC_003",
+            "description": "The reader gives `unbound` for a directory without `.sdlc/binding.json` and `.sdlc/version.json`, and `legacy` with the pinned version and one warning line that names `.sdlc/version.json` and `.sdlc/binding.json` for a directory with only `.sdlc/version.json`; a `.sdlc/binding.json` that is not valid JSON or breaks a rule of WI-0281_REQ_001_AC_001 is an error that names the file, also when `.sdlc/version.json` exists beside it."
+          }
+        ]
+      },
+      {
+        "id": "WI-0281_REQ_002",
+        "name": "malicious-id-rejected",
+        "description": "A bundle id that contains `/` or `..`, or does not match `<semVer>-<12 hex>`, is rejected before any path is built from it.",
+        "reason": "Request: \"Ids containing `/`, `..` or not matching `<semVer>-<12 hex>` are rejected before any path is built.\" and \"Acceptance: ... a malicious id is rejected.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0281_REQ_002_AC_001",
+            "description": "The reader rejects a binding whose `sdlc.id` is `../../outside`, `1.2.3-0123456789ab/..`, `1.2.3-0123456789ab/x`, `1.2.3`, `1.2.3-0123456789AB` or `1.2.3-0123456789abc`, with an error naming the id; the library's function that builds the directory of a bundle from an sdlc home directory and an id throws for each of these ids without returning a path, and returns `<home>/<id>` for a valid id; neither the reader nor the function creates or removes a file or directory, in the sdlc home or in the two directories above it."
+          }
+        ]
+      },
+      {
+        "id": "WI-0281_REQ_003",
+        "name": "repository-identity",
+        "description": "The identity of a repository is the `repositoryId` of the `.sdlc/binding.json` committed on its primary branch; an unbound repository falls back to a hash of its normalized origin URL, then of its root path; its directory name is only a display slug; a linked worktree resolves to its repository.",
+        "reason": "Request: \"Repository identity: the committed `repositoryId`; unbound repositories fall back to a hash of the normalized remote URL, then of the root path; the directory name is only a display slug.\" and \"Linked worktrees resolve to their repository.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0281_REQ_003_AC_001",
+            "description": "For a repository whose primary branch (`master`, otherwise `main`) has `.sdlc/binding.json` committed, the identity function gives that file's `repositoryId` with source `binding`, the absolute root and the root's directory name as slug, also when the checked-out branch has no such file and when the working-tree copy holds another `repositoryId`; a committed binding that is not valid JSON or has no `repositoryId` of 32 lowercase hex characters is an error that names the file and the branch."
+          },
+          {
+            "id": "WI-0281_REQ_003_AC_002",
+            "description": "A repository without a committed binding on its primary branch, including one with only `.sdlc/version.json`, gets the first 32 hex characters of the sha256 of its normalized origin URL with source `remote`, equal for an origin given as `git@<host>:<owner>/<name>.git` and as `https://<host>/<owner>/<name>`; without an origin it gets the first 32 hex characters of the sha256 of its absolute root path with source `path`, and so does a path that does not exist or is not inside a Git repository, from the path as given. Two repositories with the same directory name and no origin get different ids and the same slug."
+          },
+          {
+            "id": "WI-0281_REQ_003_AC_003",
+            "description": "In a linked worktree whose directory name differs from the main checkout's and whose branch has no `.sdlc/binding.json` while the primary branch has one, the identity function gives the same id as in the main checkout, with the main checkout's root and slug."
+          }
+        ]
+      },
+      {
+        "id": "WI-0281_REQ_004",
+        "name": "registry-and-registration",
+        "description": "`~/.sdlc/registry.json`, with the closed schema sdlc-registry/v1, maps each repository id to its clone roots; every run of scripts/install.mjs registers the repository it runs in there by its identity, instead of in the `repositories` map of `~/.sdlc/config.json`, and migrates that map into the registry, so two repositories with the same directory name both stay registered.",
+        "reason": "Request: \"`~/.sdlc/registry.json` maps id to clone roots and replaces the basename map in `~/.sdlc/config.json` (migrated), fixing the collision where two repositories with the same directory name overwrite each other.\" and \"Acceptance: two clones named `llm` in different directories both register\".",
+        "amends": [
+          {
+            "ref": "WI-0138_REQ_001",
+            "kind": "supersedes",
+            "reason": "The installer registers the repository in ~/.sdlc/registry.json by its identity, not as its basename in the repositories map of ~/.sdlc/config.json, and moves that map into the registry."
+          },
+          {
+            "ref": "WI-0257_REQ_001",
+            "kind": "supersedes",
+            "reason": "A run in a linked worktree registers the main checkout in ~/.sdlc/registry.json under the repository identity, never the worktree path, instead of writing repositories[<directory name>] in ~/.sdlc/config.json."
+          },
+          {
+            "ref": "WI-0257_REQ_002",
+            "kind": "supersedes",
+            "reason": "The installer report gives the registration in a `registry` entry (path, id, root, status) instead of the `config` entry."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0281_REQ_004_AC_001",
+            "description": "Run in a repository with a HOME that has no `.sdlc` directory, scripts/install.mjs exits 0, creates no `~/.sdlc/config.json`, and creates `~/.sdlc/registry.json`, which validates against schemas/sdlc-registry/v1/sdlc-registry.schema.json (`$id` https://schemas.handschuh.dev/sdlc/registry/v1) and holds exactly one entry: the id the library's identity function gives for the repository, with `roots` holding the absolute root; its JSON report has `registry` with `path`, `id`, `root` and `status` `registered`, and a second run reports `present` and leaves the file byte-identical. Run in a linked worktree, it registers the main checkout's root under the repository's id and no root is the worktree path. When the repository's identity changes (a binding is committed on the primary branch), the next run lists the root only under the new id and removes the entry left without roots. A binding committed on the primary branch that is not valid JSON or has no `repositoryId` of 32 lowercase hex characters makes the installer exit non-zero with one stderr line naming the file and the branch, and the registry is byte-identical afterwards."
+          },
+          {
+            "id": "WI-0281_REQ_004_AC_002",
+            "description": "Run in two repositories both named `llm` in different parent directories and without an origin, then in two clones named `llm` and a third clone named `llm-copy` of one origin in three more directories, scripts/install.mjs leaves a registry with two entries for the unrelated repositories, each with its own root, and one entry for the three clones with their three roots; no run removes a root an earlier run registered."
+          },
+          {
+            "id": "WI-0281_REQ_004_AC_003",
+            "description": "With a HOME whose `~/.sdlc/config.json` holds another property and a `repositories` map naming two repositories, a linked worktree of the first and a path that does not exist, and no `~/.sdlc/registry.json`, scripts/install.mjs exits 0, writes a registry that holds each mapped repository's main-checkout root once under its repository's id (the worktree folded into its main checkout), the missing path under its `path` identity, and the repository it runs in, and rewrites `~/.sdlc/config.json` without `repositories`, keeping the other property; a second run leaves both files byte-identical. A `~/.sdlc/registry.json` that is not valid JSON or breaks sdlc-registry/v1, or a `~/.sdlc/config.json` it must migrate that is not valid JSON, makes the installer exit non-zero with one stderr line that names that file, and both files are byte-identical afterwards."
+          }
+        ]
+      },
+      {
+        "id": "WI-0281_REQ_005",
+        "name": "registry-readers",
+        "description": "Every reader of the registered repositories reads `~/.sdlc/registry.json` when it exists, and only then: the dependency resolution of `work-item validate`, `work-item next`, `work-item dispatch` and the dispatch preview. While the file does not exist they read the `repositories` map of the sdlc configuration as before, and no reader writes either file.",
+        "reason": "Request: the registry \"replaces the basename map in `~/.sdlc/config.json` (migrated)\"; the dependency resolution reads that map today, and dispatch is documented as writing nothing.",
+        "amends": [
+          {
+            "ref": "WI-0151_REQ_001",
+            "kind": "amends",
+            "reason": "work-item validate finds the registered checkouts in ~/.sdlc/registry.json when it exists, and in the repositories map of the sdlc configuration only while it does not."
+          },
+          {
+            "ref": "WI-0152_REQ_001",
+            "kind": "amends",
+            "reason": "work-item next finds the registered checkouts in ~/.sdlc/registry.json when it exists, and in the repositories map of the sdlc configuration only while it does not."
+          },
+          {
+            "ref": "WI-0152_REQ_003",
+            "kind": "amends",
+            "reason": "work-item dispatch and the dispatch preview find the registered checkouts in ~/.sdlc/registry.json when it exists, and in the repositories map of the sdlc configuration only while it does not."
+          },
+          {
+            "ref": "WI-0280_REQ_004_AC_002",
+            "kind": "amends",
+            "reason": "sdlc bundle list finds the registered repositories in ~/.sdlc/registry.json when it exists, and in the repositories map of the sdlc configuration only while it does not."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0281_REQ_005_AC_001",
+            "description": "With a HOME whose `~/.sdlc/registry.json` registers repository B and whose configuration has no `repositories`, run in repository A with a work item whose `dependsOn` holds a global reference to a work item of B: `work-item validate --json` reports that entry as a resolved `target` reference, `work-item next --json` treats it as satisfied when it is `complete` on B's primary branch and as blocked when it is not, and `work-item dispatch --json` classifies the dependent `implement` and `blocked` in the same two cases. With the registry not naming B and the configuration's `repositories` naming it, the same entry is `pending` in validate and blocks as `unavailable` in next and dispatch."
+          },
+          {
+            "id": "WI-0281_REQ_005_AC_002",
+            "description": "`classifyRepository` of .claude/scripts/sdlc-dispatch-preview.mjs, with a temporary HOME whose `~/.sdlc/registry.json` registers B and whose configuration has no `repositories`, classifies the dependent of WI-0281_REQ_005_AC_001 `implement` when the dependency is `complete` on B's primary branch and `blocked` when it is not."
+          },
+          {
+            "id": "WI-0281_REQ_005_AC_003",
+            "description": "With a HOME whose `~/.sdlc/config.json` has a `repositories` map naming a main checkout and a linked worktree of it under two names, and repository B, and no `~/.sdlc/registry.json`, `sdlc --repository <name>` runs the command in the path mapped to that exact name, as before, for each of the two names, `repository list --json` lists every mapped path with `legacy` true, and the dependency resolution of WI-0281_REQ_005_AC_001 finds B through the map; afterwards no `~/.sdlc/registry.json` exists and `~/.sdlc/config.json` is byte-identical."
+          }
+        ]
+      },
+      {
+        "id": "WI-0281_REQ_006",
+        "name": "repository-option-resolution",
+        "description": "`sdlc --repository <name>` resolves `<name>` through the registry, as a repository id or the directory name of a registered root, and reports a name that matches more than one registered root as ambiguous instead of running the command; while the registry file does not exist, `<name>` is a name of the configuration's `repositories` map, as before.",
+        "reason": "Request: \"`--repository <name>` resolves through it and reports ambiguity\" and \"Acceptance: two clones named `llm` in different directories both register and `--repository` reports the ambiguity\".",
+        "amends": [
+          {
+            "ref": "WI-0138_REQ_003",
+            "kind": "amends",
+            "reason": "<name> is a repository id of ~/.sdlc/registry.json or the directory name of a root registered there, a name that matches more than one registered root is reported as ambiguous, and a name of the repositories map of the sdlc configuration is read only while the registry file does not exist."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0281_REQ_006_AC_001",
+            "description": "With a registry in which one root matches, `sdlc --repository <directory name of the root> work-item list --json` and `sdlc --repository <id> work-item list --json`, run from another repository, exit 0 and list that root's work items and none of the caller's."
+          },
+          {
+            "id": "WI-0281_REQ_006_AC_002",
+            "description": "With the registry of WI-0281_REQ_004_AC_002, `sdlc --repository llm work-item new --title <title> --authored-by <author> --from-repository <repository>` exits 1 with exactly one stderr line that names `llm` and the id and root of each of the four registered roots named `llm`, prints nothing on stdout and commits nothing in any of them; `sdlc --repository llm-copy work-item list --json` and `sdlc --repository <id of one unrelated repository> work-item list --json` list the work items of that clone and of that repository; `sdlc --repository <id of the clones>` exits 1 with one line naming the three clone roots."
+          },
+          {
+            "id": "WI-0281_REQ_006_AC_003",
+            "description": "With a registry file, `sdlc --repository <unregistered name>`, `sdlc --repository` with no further argument, and `sdlc --repository <name>` whose only matching root is not a directory each exit 1 with exactly one stderr line, which names the unregistered name and the registry file, `--repository`, or the root respectively, and run no command."
+          }
+        ]
+      },
+      {
+        "id": "WI-0281_REQ_007",
+        "name": "repository-list-command",
+        "description": "`sdlc repository list [--json]` lists, read-only, every registered root with its repository id and its directory name as display slug.",
+        "reason": "Request: \"add `sdlc repository list`\", and the series constraint \"Every new persisted or emitted shape gets a versioned JSON Schema under `schemas/`.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0281_REQ_007_AC_001",
+            "description": "With the registry of WI-0281_REQ_004_AC_002, `sdlc repository list` exits 0 and prints one line per registered root with its directory name, its repository id and the root, ordered by directory name, then id, then the registry's order of the roots; `--json` prints a `cli-repository-list/v1` response with `schema`, `path` (the registry file), `legacy` (false) and `repositories` (one `{ id, slug, root }` per root, in that order), which validates against the closed schema schemas/sdlc-cli-repository-list/v1/sdlc-cli-repository-list.schema.json; with no registry and no `repositories` map it prints `No repositories registered.` (and `repositories: []` with `--json`). The registry bytes are unchanged and no file is created."
+          },
+          {
+            "id": "WI-0281_REQ_007_AC_002",
+            "description": "A registry file that is not valid JSON or breaks sdlc-registry/v1 makes `sdlc repository list` exit 1 with one stderr line naming the file, with and without `--json`; an unknown option exits 1 naming it; the command has a golden help file and characterization rows like every other command."
+          }
+        ]
+      },
+      {
+        "id": "WI-0281_REQ_008",
+        "name": "documentation-and-unchanged-behavior",
+        "description": "README.md and SKILL.md describe the binding file, the identity, the registry and its migration, the ambiguity of `--repository` and `sdlc repository list` as implemented, with no `/home/<user>` path; everything else is unchanged.",
+        "reason": "Series constraints: \"SKILL.md section 7 and README describe the behavior as implemented, updated in the same work item, with no `/home/<user>` paths\"; \"Hot shared files ... keep changes minimal\"; and \"Non-goals: the shim, hooks, installer rewrite.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0281_REQ_008_AC_001",
+            "description": "README.md and SKILL.md (section 2: the command table row for `repository list` and the `--repository` paragraph; section 5: the registry the dependency resolution reads; section 7: the installer's registration step) name `.sdlc/binding.json` and sdlc-binding/v1, the `legacy` reading of `.sdlc/version.json`, the identity and its fallbacks, `~/.sdlc/registry.json` and the migration of the `repositories` map, the ambiguity of `--repository`, and `sdlc repository list`; the added text contains no `/home/` path."
+          },
+          {
+            "id": "WI-0281_REQ_008_AC_002",
+            "description": "The diff of the context branch against master changes only the owned paths of the implementation task and none of scripts/git_hooks.mjs, scripts/launch.mjs, scripts/repository-entry.mjs, .claude/agents, .claude/hooks, .claude/scripts, src/core/global-reference.ts, src/core/configuration.ts, package.json and yarn.lock; typecheck, build, the complete test suite, the schema gate and `work-item validate` pass after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0281/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds the binding file and its schema, the registry and its schema, the identity, and the command `sdlc repository list` with its response schema; the installer registers in the new registry and migrates the old map, and `--repository` keeps resolving the names it resolved, adding an ambiguity error.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
