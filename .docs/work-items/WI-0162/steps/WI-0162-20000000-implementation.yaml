@@ -80,7 +80,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: active
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -171,7 +171,7 @@ task:
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0162-10000000_TC-* id, with the id in the test title."
       - Run the audit of TC-SCHEMA-AUDIT and the diff checks and gates of TC-COMPAT-AND-GATES after the final edit, and record a verification entry for each.
   result:
-    status: partially-implemented
+    status: implemented
     implementation:
       summary: '`work-item new` matches `WI-<digits>` directories of any width, allocates one above the highest numeric value, pads to four digits below 10000 and has no 9999 limit; `work-item new edit` accepts `WI-[0-9]+`; the two v1 response schemas and, after an approved scope request, the work-item withdraw and update-priority response schemas are widened in place; the guide, the help and its golden file drop the four-digit wording; four marked tests prove it. The schema audit and the gates are recorded below; two operational test cases need an amendment of their wording before they can pass as written (see limitations).'
       changes:
@@ -242,11 +242,12 @@ task:
         selector: WI-0162-10000000_TC-EDIT-MALFORMED-ID rejects malformed --work-item values without changing the repository
         traceMarker: 'SDLC-TEST-CASE: WI-0162-10000000_TC-EDIT-MALFORMED-ID'
     verification:
-      status: failed
+      status: passed
       objectiveRefs:
       - WI-0162-20000000_OBJ-001
       - WI-0162-20000000_OBJ-002
       - WI-0162-20000000_OBJ-003
+      - WI-0162-20000000_OBJ-004
       tests:
       - id: WI-0162-20000000_EXEC-001
         type: integration
@@ -269,17 +270,15 @@ task:
         - WI-0162-10000000#test-case/WI-0162-10000000_TC-SCHEMA-AUDIT
         target: schemas/ on the WI-0162 context branch after the final edit
         command: "grep -rnE '(WI|\\[A-Z\\]\\{1,10\\}|\\[A-Z\\]\\+)-(\\[0-9\\]|\\\\\\\\d)\\{' schemas; grep -rniE 'four-digit|four digit' schemas; HOME=\"$PWD/.schema-validate-home\" env -u SDLC_CONFIG schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort)"
-        status: failed
-        result: "As the case is written it does not pass. The first grep (fixed digit count after WI- or a prefix class) prints nothing (.claude/.scratch/WI-0162/implementer-audit-1.txt; on master it printed the withdraw, update-priority, new and new-edit patterns). The schema gate exits 0 (.claude/.scratch/WI-0162/implementer-final-schema-gate.txt). The second grep (four-digit|four digit) prints nothing about a work-item identifier (the cli-work-item-new/v1 description was reworded) but still prints nine lines (.claude/.scratch/WI-0162/implementer-audit-2.txt): the description of the HQ- question id in human-question/v1 (eight lines) and cli-question-list/v1 (one line), 'HQ- and at least four digits'. That states a minimum for a question id, not a work-item identifier and not a limit, so it is outside WI-0162_REQ_003; the case's 'both greps print nothing' wording cannot be met by any change within the requirements. An amendment of the case's expectedOutcome and passCriteria is requested."
+        status: passed
+        result: "Passed after the amendment of the case's wording was applied (3884ccea), in one run after the final edit. First grep (fixed digit count after WI- or a prefix class) prints nothing (.claude/.scratch/WI-0162/implementer-audit-3.txt, grep exit 1, 0 lines); on master it printed the new, new-edit, withdraw and update-priority patterns. Second grep (four-digit|four digit) prints nine lines (.claude/.scratch/WI-0162/implementer-audit-4.txt), every one the description of the HQ- question id ('HQ- and at least four digits' in human-question/v1, eight lines, and cli-question-list/v1, one line); none describes a work-item identifier, which the amended passCriteria accept. Schema gate exit 0 (.claude/.scratch/WI-0162/implementer-r3-schema-gate.txt)."
       - id: WI-0162-20000000_EXEC-003
         type: operational
         testCaseRefs:
         - WI-0162-10000000#test-case/WI-0162-10000000_TC-COMPAT-AND-GATES
         target: the WI-0162 context-branch worktree after the final edit
         command: "git diff master...HEAD (test files, names, grep of four-digit|WI-#### in SKILL.md, new.command.ts and the golden help); yarn typecheck; yarn build; yarn test (each through STATE gate-run --work-item WI-0162 --agent sdlc-implementer); STATE validate --work-item WI-0162; node ./bin/cli.js work-item validate --work-item WI-0162 --json; node ./bin/cli.js hook precommit testCase"
-        status: failed
-        result: "Gates after the final edit: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (54 files, 1198 passed, 1 skipped; .claude/.scratch/WI-0162/implementer-final-yarn-*.txt), schema gate exit 0, STATE validate and work-item validate exit 0 (valid), hook precommit testCase no findings. The test-file diff against master removes one line only, `['--work-item', 'WI-1']` from the malformed list of WI-0051-10000000_TC-MALFORMED-WORK-ITEM. The grep prints only SKILL.md lines 373, 375, 399 and 565, the `WI-####` placeholders the case accepts. The branch diff lists the case's owned files plus the two schemas the approved scope request added (schemas/sdlc-cli-work-item-withdraw/v1/sdlc-cli-work-item-withdraw.schema.json and schemas/sdlc-cli-work-item-update-priority/v1/sdlc-cli-work-item-update-priority.schema.json, which REQ_003 requires), and the case's passCriteria list does not name them. An amendment of the passCriteria is requested; the case is otherwise met."
+        status: passed
+        result: "Passed after the amendment of the passCriteria was applied (3884ccea), after the final edit. yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (54 files, 1198 passed, 1 skipped; .claude/.scratch/WI-0162/implementer-r3-yarn-*.txt), schema gate exit 0, STATE validate and work-item validate exit 0 (valid), hook precommit testCase no findings. The test-file diff against master removes one line only, `['--work-item', 'WI-1']` from the malformed list of WI-0051-10000000_TC-MALFORMED-WORK-ITEM. The branch diff (.claude/.scratch/WI-0162/implementer-diff-names.txt) lists only the owned files, the four response schemas and paths under .docs/work-items/WI-0162/. The grep prints only SKILL.md lines 373, 375, 399 and 565, the WI-#### placeholders the case accepts."
     limitations:
-    - "TC-SCHEMA-AUDIT and TC-COMPAT-AND-GATES cannot pass as worded and are recorded as failed in EXEC-002 and EXEC-003: the audit's `four-digit|four digit` grep matches the HQ- question id descriptions ('at least four digits'), which are not work-item identifiers, and the compatibility case's branch-diff list omits the withdraw and update-priority schemas that the approved scope request added. Amendments of both cases are requested; the next instance records the final status after they are applied."
-    - src/core/work-item-update-priority.ts (WORK_ITEM_ID `WI-[0-9]{4}`) and .claude/scripts/sdlc-request-filer.mjs (`WI-[0-9]{4}` at lines 109 and 159) still pin four digits; they are outside the requirements
-      and non-goals of this work item and are queued as a request draft.
+    - "src/core/work-item-update-priority.ts (WORK_ITEM_ID `WI-[0-9]{4}`) and .claude/scripts/sdlc-request-filer.mjs (`WI-[0-9]{4}` at lines 109 and 159) still pin four digits; they are outside the requirements and non-goals of this work item and are queued as a request draft."
