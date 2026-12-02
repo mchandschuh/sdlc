@@ -122,6 +122,14 @@ branch onto the primary branch. Never merge the primary branch into the branch.
   every test this work item adds or modifies carries exactly one `// SDLC-TEST-CASE: <id>` marker directly
   above it, naming a test case defined in this work item's strategy, and its title contains that id. An
   `it.each` table is one test.
+- Each work item adds its own test file, and an existing shared test file changes only when the work item
+  changes behavior that file already pins. Put a test about an agent definition or the agent guard in
+  `tests/agent-definitions/<work-item id>.test.ts` and a test about the dispatch preview, the state script
+  or the dispatch classification in `tests/claude-entry-dispatch/<work-item id>.test.ts`, with the helpers
+  they share from `tests/support/agent-definitions.ts` and `tests/support/claude-entry-dispatch.ts`. Put a
+  command's characterization rows, captured literals and parser entry in a contribution file of its own
+  under `tests/support/cli-command-fixtures/`, not in `tests/support/cli-command-fixture.ts`, which a command
+  edits only for a new fixture-repository kind its rows need.
 - Adding or removing an entry in a list an existing test pins (for example the expected command modules in
   `tests/command-discovery.test.ts`, or `PLANNED_COMMANDS` in `tests/agent-definitions.test.ts`) is not a
   test modification that needs a marker. Add no marker and no test case for it, rename nothing, and leave

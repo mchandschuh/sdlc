@@ -4,7 +4,7 @@ taskUid: WI-0277-30000000
 orderKey: '30000000'
 parentTaskUid: WI-0277-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the file-per-work-item test layout, the fixture registry and the guidance
 objective: Independently review the WI-0277 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -54,7 +54,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -112,4 +112,114 @@ task:
       ref: .docs/work-items/WI-0277/steps/WI-0277-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 re-review of the rebased branch tip 1b687b88 (WI-0277-split-tests-by-work-item, rebased onto master 280a8c52; the decision stays accepted, no high finding). The first review accepted b2e3efa3 (merge base 31e4d4f3); the integrator then rebased the branch onto 280a8c52 and the rebase stopped on a conflict, so this is the re-review. The files master and the branch both changed are SKILL.md, tests/support/cli-command-fixture.ts, tests/support/cli-command-fixtures/work-item-new-edit.json and tests/support/cli-command-fixtures/work-item-update-dependents.json; the conflict was in tests/support/cli-command-fixture.ts, the layout change FIND-001 predicted. Why master changed them: WI-0171 (87253867, the work-item update-dependents command) added its two rows, eight captured literals and parser entry to the three tables of tests/support/cli-command-fixture.ts and a section 5 paragraph to SKILL.md; WI-0261 (75a2c089, e22e5ece, the dependency options of work-item new edit) added two missing-option rows, changed two captured stderr literals and the parser entry of work-item new edit, and edited SKILL.md sections 2 and 3.1. The two work items do not compete: WI-0277 only moves where table entries live, and the resolution moved the WI-0171 and WI-0261 entries into work-item-update-dependents.json and work-item-new-edit.json unchanged. I dumped characterizationRows(), CAPTURED_ROWS and PARSER_SNAPSHOT from a git archive of master 280a8c52 and from the branch with reviewer-dump.ts (reviewer-rr-dump.ts): 184 rows, 400 literals and 30 parser entries in both and cmp reports the canonical dumps identical, so every entry of WI-0171 and WI-0261 is in the registry exactly as master has it. SKILL.md: git diff master HEAD shows only this work item's two hunks (the section 2 sentence on a new command's rows and the section 3.3 paragraph), and no WI-0171 or WI-0261 text is lost. The four existing test files, WI-0203 files, src, schemas, scripts and hooks are absent from git diff master...HEAD. The full trace gate and the criteria were run again at 1b687b88 through STATE gate-run: yarn typecheck 0, yarn build 0, yarn test with the JSON reporter 0 (reviewer-rr-test-run.json: 1180 tests, 1179 passed, 0 failed, 1 skipped, the skipped one being WI-0056 TC-SUITE-WITHOUT-LIVE-DATA, not this work item's; the nine WI-0277 tests passed, cli-command-behavior and cli-help unchanged and passing), STATE validate 0, work-item validate --json 0; STATE gates prints yarn typecheck, yarn build and yarn test only. work-item trace for WI-0277 reports valid, 25 rows, 0 gaps, 0 unresolved references. work-item merge-check is not registered in this build (Unknown arguments), so there is no merge-check result. The round 1 evaluations below stand and were checked again against the rebased tree."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "TC-DISPATCH-HELPERS classifies the fixture repository through the support module only (written WI-0001 plan, planned WI-0002 implement, dependent WI-0003 blocked) and checks by regular expression that neither the test file nor the support module imports tests/claude-entry-dispatch.test.ts. TC-DISPATCH-REBASE builds a temporary repository whose first commit holds the checkout's tests/claude-entry-dispatch.test.ts, adds on two branches a test in tests/claude-entry-dispatch/<id>.test.ts and rebases with exit 0 and no conflicted path, and in the control appends the same blocks to the shared file and requires a nonzero rebase with that file conflicted; it fails if either half changes. The git helper pins GIT_CONFIG_GLOBAL=/dev/null and a fixed author date, and the repositories are in the system temporary directory and removed after each test, so the tests are isolated and deterministic."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "The registry reads the .json files of tests/support/cli-command-fixtures/ in file-name order and names both files when two contribute the same key; no file lists the contributions. tests/support/cli-command-fixture.ts keeps the exported names and holds none of the tables. I reproduced the comparison independently of the implementer: with a script of my own (reviewer-dump.ts) that canonicalises key order, I dumped characterizationRows(), CAPTURED_ROWS and PARSER_SNAPSHOT from a git archive of the merge base 31e4d4f3 and from the branch: 180 rows, 390 literals and 29 parser entries in both, and the two dumps are byte-identical (cmp; rows compared as a sorted set, since the rows across modules follow file-name order, which no test depends on). TC-REGISTRY-NO-SHARED-LIST requires every discovered command module to have a contribution file as the source of its rows, parser entry and captured literals, no file as the source of two modules' rows, and no captured row id in the text of the shared file; TC-REGISTRY-CONTRIBUTION assembles exactly two made-up files. cli-command-behavior.test.ts and cli-help.test.ts pass unchanged."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0277-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "git diff master...HEAD for tests/claude-entry-dispatch.test.ts, tests/agent-definitions.test.ts, tests/cli-help.test.ts and tests/cli-command-behavior.test.ts prints nothing, so ids, markers, titles and assertions are untouched; no new file carries a marker of another work item (grep: every marker in the new test files names WI-0277-10000000_TC-*). Spot-checking the recorded trace comparison, work-item trace for WI-0203 (24 rows, 0 gaps) and WI-0060 (120 rows, 0 gaps) gives the same counts from the context worktree and from the main checkout on master; the implementer's run covers all 54 work items with a marker in the four files (0 differ)."
+        evidenceRefs:
+          - EVID-001
+          - EVID-005
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "Checklist item 11 of the strategy reviewer sits inside the numbered list after the ten existing items (unchanged), says advisory and never required, names the three shared files and the file of its own, and excludes a change to a test the file already pins. The planner (Follow an established pattern bullet and step 5 sentence), the implementer (test-case rules) and SKILL.md (section 2 and 3.3) state one rule; grep over .claude/agents and SKILL.md finds every remaining mention of tests/support/cli-command-fixture.ts or tests/claude-entry-dispatch.test.ts either in a not-in sentence or in the checklist item, and TC-NO-STALE-POINTER proves it can fail by planting stale sentences. The only edit to an existing sentence is 'plan to extend them' to 'plan to follow them', within the rule sentences the work item may change; no agent rule, source, schema, hook, script or the WI-0203 files change. Every changed path is inside the implementation task's ownedPaths and outside the forbiddenFileWrites entries. The gates pass."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+    findings:
+      - id: WI-0277-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued; confirmed in the re-review: the rebase stopped on exactly this conflict and its resolution is correct (the rebased tables equal master's). master moved after the branch point: WI-0171 added the work-item update-dependents command and its rows, captured literals and parser entry to the three tables of tests/support/cli-command-fixture.ts (git merge-tree --write-tree of master and the branch conflicts in that file only). The rebase onto master stops once on that conflict, the implementer or integrator moves those entries into tests/support/cli-command-fixtures/work-item-update-dependents.json, and the stopped rebase requires a re-review; this is the layout change the plan and the implementation limitations name, and the branch cannot avoid it. Not filed."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - tests/support/cli-command-fixture.ts
+        evidenceRefs:
+          - EVID-004
+      - id: WI-0277-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. tests/support/claude-entry-dispatch.ts holds copies of the helpers of tests/claude-entry-dispatch.test.ts, as the WI-0203 support module does, so a change to a copied helper must be made in both places. The work item accepts this because it must leave that file byte for byte as it is, and the implementation records it as a limitation. A later work item may make the existing file import the support module once few branches change it."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - tests/support/claude-entry-dispatch.ts
+          - tests/claude-entry-dispatch.test.ts
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0277-20000000#result/implementation
+        claim: "git diff master...HEAD read in full for the guidance, the registry, the fixture file head and the three WI-0277 test files; 42 paths against the merge base, all of them paths of the implementation task's ownedPaths and .docs/work-items/WI-0277/; none of the four forbidden test files, src, schemas, scripts, hooks or .claude/scripts is in the diff."
+        tier: static
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: .claude/.scratch/WI-0277/reviewer-test-run-1.json
+        claim: "Through STATE gate-run at b2e3efa3: yarn typecheck exit 0, yarn build exit 0, yarn test (vitest JSON reporter) exit 0 with 1144 tests, 1143 passed, 0 failed, 1 skipped (WI-0056, not this work item's); the nine WI-0277 tests passed; STATE validate exit 0; work-item validate --json exit 0."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: .claude/.scratch/WI-0277/reviewer-trace.json
+        claim: "node ./bin/cli.js work-item trace --work-item WI-0277 --json exits 0: 25 rows, 0 gaps, 0 unresolved references."
+        tier: cli-audit
+        source: agent
+      - id: EVID-004
+        kind: command
+        ref: .claude/.scratch/WI-0277/reviewer-tables-branch.json
+        claim: "reviewer-dump.ts run on a git archive of 31e4d4f3 (reviewer-tables-base.json) and on the branch (reviewer-tables-branch.json): characterizationRows() 180, CAPTURED_ROWS 390, PARSER_SNAPSHOT 29; cmp reports the canonical dumps identical. git merge-tree --write-tree master HEAD conflicts only in tests/support/cli-command-fixture.ts."
+        tier: cli-audit
+        source: agent
+      - id: EVID-005
+        kind: command
+        ref: git diff master...HEAD -- tests/claude-entry-dispatch.test.ts tests/agent-definitions.test.ts tests/cli-help.test.ts tests/cli-command-behavior.test.ts
+        claim: "Prints 0 bytes; work-item trace --json for WI-0203 and WI-0060 gives equal row and gap counts from the context worktree and from the main checkout on master."
+        tier: cli-audit
+        source: agent
+      - id: EVID-006
+        kind: validation
+        ref: .claude/.scratch/WI-0277/reviewer-rr-test-run.json
+        claim: "Re-review at 1b687b88 through STATE gate-run: yarn typecheck 0, yarn build 0, yarn test 0 (1180 tests, 1179 passed, 0 failed, 1 skipped, WI-0056); work-item trace 25 rows 0 gaps (reviewer-rr-trace.json); STATE validate and work-item validate 0; the canonical table dumps of master 280a8c52 and the branch are identical (reviewer-rr-tables-master.json, reviewer-rr-tables-branch.json: 184 rows, 400 literals, 30 parser entries)."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "I did not mutate the tests in a copy; the fail-without-change evidence is the implementer's recorded run (six of the seven guidance and registry tests fail with the production diff reversed, the three that load the new modules fail to load without them), and I judged the rebase test and the registry tests by reading: each has a control or a planted counterexample that makes it fail if the behavior breaks."
+      - "The first review compared the tables against the merge base 31e4d4f3; the re-review compares them against master 280a8c52, which holds the WI-0171 and WI-0261 entries, so that limitation no longer applies."
+      - "The re-review did not repeat the trace comparison for the other work items with markers in the four existing test files; those files are byte for byte master's, so their rows cannot differ."
+      - "I reproduced the trace comparison for two of the 54 work items (WI-0203, WI-0060); the other 52 rest on the implementer's run and on the four files being byte-identical."
+      - "The rule tests prove the guidance text, not that a planner, strategy reviewer or implementer follows it."
+      - "work-item merge-check is not registered in this build, so no merge-check result exists."
+    nonClaims:
+      - This review does not approve deployment, remote publication, or production readiness.
+    executionReceipt:
+      executionId: WI-0277-30000000_EXEC-REREVIEW-R1
+      status: succeeded
