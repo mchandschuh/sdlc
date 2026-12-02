@@ -4,7 +4,7 @@ taskUid: WI-0247-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Let gate-run accept the steward, and have the steward run the suite through it
 objective: Make `gate-run` accept `--work-item steward` as `claim` and `release` do, so a steward run takes its turn and is logged like every other run, say in the steward definition to run the suite after a definition edit through `STATE gate-run` in the sdlc repository's main checkout, and add the marked tests.
 references:
@@ -68,7 +68,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -132,4 +132,86 @@ task:
       - "In the `Improve agent definitions` section of .claude/agents/sdlc-steward.md, change the bullet \"After editing, the sdlc test suite must pass; ...\" so it says to run the sdlc test suite in the sdlc repository's main checkout through `STATE gate-run --work-item steward --agent sdlc-steward --command \"<test command>\"`, never straight to the command, and that it must pass; keep its mention of tests/agent-definitions.test.ts. Change nothing else in the definition."
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0247-10000000_TC-* id, with the id in the test title. Change no existing assertion."
       - Run the gates through `STATE gate-run` and the diff-scope check after the final edit, and record a verification.tests entry for TC-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "`gate-run` accepts `--work-item steward`: its work item is `steward` when the option has exactly that value and otherwise taken with workItem(options), so a missing option and every other value that is not a work-item identifier (`stewards`, `stability-improver`) is refused as before; the run then takes its turn, waits, runs and logs its gate-start and gate-end events like any other run, with workItemId `steward`. The usage comment names `<ID|steward>`. The steward definition's \"After editing\" bullet says to run the suite in the main checkout of the sdlc repository through `STATE gate-run --work-item steward --agent sdlc-steward --command \"<test command>\"`, never straight to the command, and keeps its mention of tests/agent-definitions.test.ts and that the suite must pass. Two marked integration tests and one marked definition test were added; no existing assertion changed."
+      changes:
+        - id: WI-0247-20000000_CHANGE-001
+          type: production-code
+          summary: ".claude/scripts/sdlc-orchestrator-state.mjs: in the `gate-run` command `const workItemId = workItem(options);` becomes `options['work-item'] === 'steward' ? 'steward' : workItem(options)` with a one-line comment, and the usage comment reads `gate-run --work-item <ID|steward> ...`. Nothing else in the command or the file changed. The plan's step names `workItem(options, true)`, as `claim` does; that would also accept `stability-improver`, which REQ_001 (a value that is neither a work-item identifier nor `steward` must stay refused) does not allow, so the check names `steward` alone."
+          objectiveRefs:
+            - WI-0247-20000000_OBJ-001
+          paths:
+            - .claude/scripts/sdlc-orchestrator-state.mjs
+        - id: WI-0247-20000000_CHANGE-002
+          type: documentation
+          summary: ".claude/agents/sdlc-steward.md, `Improve agent definitions`: the \"After editing\" bullet gains a sentence: run it in the main checkout of the sdlc repository through `STATE gate-run --work-item steward --agent sdlc-steward --command \"<test command>\"`, never straight to the command, so that it waits for a turn like every other gate run. The rest of the definition is unchanged."
+          objectiveRefs:
+            - WI-0247-20000000_OBJ-002
+          paths:
+            - .claude/agents/sdlc-steward.md
+        - id: WI-0247-20000000_CHANGE-003
+          type: test-code
+          summary: "tests/orchestrator-gate-run.test.ts: two tests at the end of `STATE gate-run`, TC-STEWARD-RUN-COUNTED (limit 1: a WI-0001 run A holds its gate, the steward run B logs gate-start but its gate waits for A, then B's gate runs while a further WI-0001 run C logs gate-start and waits; B exits 3 with its stdout and stderr bytes, and logs one gate-start and one gate-end with workItemId steward, agent sdlc-steward, its command, one runId and exitCode 3) and TC-OTHER-VALUE-REFUSED (`stewards`: exit 1, one stderr line naming it, no command, no gate event). They use the existing helpers only. No existing line changed."
+          objectiveRefs:
+            - WI-0247-20000000_OBJ-001
+            - WI-0247-20000000_OBJ-003
+          paths:
+            - tests/orchestrator-gate-run.test.ts
+        - id: WI-0247-20000000_CHANGE-004
+          type: test-code
+          summary: "tests/agent-definitions/WI-0247.test.ts (new): TC-STEWARD-DEFINITION reads the one bullet starting with \"After editing\" in the steward's `Improve agent definitions` section with the shared helpers of tests/support/agent-definitions.ts and expects `STATE gate-run --work-item steward --agent sdlc-steward`, the main checkout of the sdlc repository, `must pass`, and the mention of tests/agent-definitions.test.ts. WI-0203 has landed, so the test is in this file and not in tests/agent-definitions.test.ts, which is unchanged."
+          objectiveRefs:
+            - WI-0247-20000000_OBJ-002
+          paths:
+            - tests/agent-definitions/WI-0247.test.ts
+        - id: WI-0247-20000000_CHANGE-005
+          type: documentation
+          summary: "Task records: the test strategy moves from defined to awaiting-review (result.status stays defined) and this task from planned to implemented with processingStatus processing_completed. work-item.json was set active by the start commit on master. No test case was added to the strategy."
+          objectiveRefs:
+            - WI-0247-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0247/steps/WI-0247-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0247/steps/WI-0247-20000000-implementation.yaml
+      testImplementations:
+        - testCaseRef: WI-0247-10000000#test-case/WI-0247-10000000_TC-STEWARD-RUN-COUNTED
+          path: tests/orchestrator-gate-run.test.ts
+          selector: WI-0247-10000000_TC-STEWARD-RUN-COUNTED a steward run waits for a turn, holds it against another run, and logs its gate-start and gate-end events
+          traceMarker: "SDLC-TEST-CASE: WI-0247-10000000_TC-STEWARD-RUN-COUNTED"
+        - testCaseRef: WI-0247-10000000#test-case/WI-0247-10000000_TC-OTHER-VALUE-REFUSED
+          path: tests/orchestrator-gate-run.test.ts
+          selector: WI-0247-10000000_TC-OTHER-VALUE-REFUSED still refuses a --work-item value that is neither a work-item identifier nor steward, before any command starts
+          traceMarker: "SDLC-TEST-CASE: WI-0247-10000000_TC-OTHER-VALUE-REFUSED"
+        - testCaseRef: WI-0247-10000000#test-case/WI-0247-10000000_TC-STEWARD-DEFINITION
+          path: tests/agent-definitions/WI-0247.test.ts
+          selector: WI-0247-10000000_TC-STEWARD-DEFINITION the steward definition runs the suite after a definition edit through STATE gate-run in the main checkout
+          traceMarker: "SDLC-TEST-CASE: WI-0247-10000000_TC-STEWARD-DEFINITION"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0247-20000000_OBJ-001
+        - WI-0247-20000000_OBJ-002
+        - WI-0247-20000000_OBJ-003
+      tests:
+        - id: WI-0247-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0247-10000000#test-case/WI-0247-10000000_TC-STEWARD-RUN-COUNTED
+            - WI-0247-10000000#test-case/WI-0247-10000000_TC-OTHER-VALUE-REFUSED
+            - WI-0247-10000000#test-case/WI-0247-10000000_TC-STEWARD-DEFINITION
+          target: tests/orchestrator-gate-run.test.ts and tests/agent-definitions/WI-0247.test.ts in the WI-0247 worktree
+          command: "STATE gate-run --work-item WI-0247 --agent sdlc-implementer --command \"yarn vitest run tests/orchestrator-gate-run.test.ts tests/agent-definitions/WI-0247.test.ts\", first with the tests written and the script and definition unchanged, then after the change"
+          status: passed
+          result: "Fail without the change (.claude/.scratch/WI-0247/implementer-fail-before.txt: 2 failed, 14 passed): TC-STEWARD-RUN-COUNTED fails (the unchanged script refuses the steward run with exit 1, so its gate-start event never appears and the test times out waiting for it); TC-STEWARD-DEFINITION fails (the bullet names neither STATE gate-run nor the main checkout). TC-OTHER-VALUE-REFUSED passes either way: `stewards` is refused before and after, so the test guards against a change that accepts too much (dropping the check, or matching `steward` as a prefix) and cannot show the change itself. With the change all 16 tests of the two files pass."
+        - id: WI-0247-20000000_EXEC-002
+          type: cli-audit
+          testCaseRefs:
+            - WI-0247-10000000#test-case/WI-0247-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0247 context branch worktree after the final edit
+          command: "git diff --name-only master...HEAD; git diff master...HEAD -- .claude/scripts/sdlc-orchestrator-state.mjs tests/orchestrator-gate-run.test.ts; STATE gate-run --work-item WI-0247 --agent sdlc-implementer --command \"<gate>\" for yarn typecheck, yarn build and yarn test (.claude/.scratch/WI-0247/implementer-gates.sh); STATE validate --work-item WI-0247; sdlc hook precommit testCase"
+          status: passed
+          result: "Diff scope: .claude/scripts/sdlc-orchestrator-state.mjs (the usage comment line and the `gate-run` work-item line with its comment), .claude/agents/sdlc-steward.md (the one bullet), tests/orchestrator-gate-run.test.ts (two added tests, no removed line), tests/agent-definitions/WI-0247.test.ts (new) and the two WI-0247 step records; nothing under .claude/hooks/, .claude/scripts/sdlc-orchestrator-lib.mjs or .claude/sdlc-orchestrator.json. Gates through STATE gate-run after the final edit to the code and tests: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 59 test files passed and 1279 tests passed, 1 skipped (1280). STATE validate --work-item WI-0247 and sdlc hook precommit testCase: see the commit's Validation."
+    limitations:
+      - The definition test proves what the steward definition says, not that a steward run follows it.
+      - "`gate-run` accepts `steward` only; `stability-improver`, which `claim` accepts, stays refused because the request and REQ_001 name the steward alone."
