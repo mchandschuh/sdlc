@@ -63,7 +63,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -108,4 +108,60 @@ task:
       - Add the two executable tests in the `dynamic command discovery` describe block of tests/command-discovery.test.ts, with the location check as a helper in that file that both use; build FIX-MISPLACED-COMMAND in a temporary directory as the existing duplicate-path test does. Run TC-COMMAND-LOCATION-MISPLACED once with the check made to accept every module, or otherwise show it fails when the check is absent, and record the result.
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0164-10000000_TC-* id, with the id in the test title."
       - Run the gates and the diff checks of TC-SCOPE-AND-GATES, and record a verification.tests entry for it.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: Adds a location check to tests/command-discovery.test.ts and two marked tests in the `dynamic command discovery` block. The helper `assertCommandLocations` loads every module through the two-argument `discoverCommands`, pairs each command with its file from `enumerateCommandFiles` (asserting equal counts), compares the first token of the command path with the first path segment below the commands directory (directory name, or file name without `.command.<ext>`), and throws one error naming each mismatched module and its expected location. No production file, command, help, golden file or record other than the WI-0164 task records changed.
+      changes:
+      - id: WI-0164-20000000_CHANGE-001
+        type: test-code
+        summary: 'tests/command-discovery.test.ts: the helper assertCommandLocations (message per mismatch: `<module path below commands>: first command token "<token>" differs from "<expected>"; move it below <token>/ (or to <token>.command.<ext>)`), the test WI-0164-10000000_TC-COMMAND-LOCATION-CURRENT (all current modules; compared count equals the `enumerateCommandFiles` count and is not zero) and WI-0164-10000000_TC-COMMAND-LOCATION-MISPLACED (temporary directory with alpha.command.js declaring `alpha`, alpha/one.command.js declaring `alpha one`, misc/foo.command.js declaring `work-item foo`; asserts the message contains `misc/foo.command.js` and `work-item/` and does not contain `alpha`). The only changed existing lines are the two import lines, extended with dirname, relative, sep and fileURLToPath.'
+        objectiveRefs:
+        - WI-0164-20000000_OBJ-001
+        - WI-0164-20000000_OBJ-002
+        paths:
+        - tests/command-discovery.test.ts
+      - id: WI-0164-20000000_CHANGE-002
+        type: documentation
+        summary: 'Task records: this implementation result (task `implemented`) and test strategy WI-0164-10000000 moved from `defined` to `awaiting-review`. No test case was added to or changed in the strategy.'
+        objectiveRefs:
+        - WI-0164-20000000_OBJ-002
+        paths:
+        - .docs/work-items/WI-0164/steps/WI-0164-20000000-implementation.yaml
+        - .docs/work-items/WI-0164/steps/WI-0164-10000000-test-strategy.yaml
+      testImplementations:
+      - testCaseRef: WI-0164-10000000#test-case/WI-0164-10000000_TC-COMMAND-LOCATION-CURRENT
+        path: tests/command-discovery.test.ts
+        selector: WI-0164-10000000_TC-COMMAND-LOCATION-CURRENT every current command module sits under its command's first token
+        traceMarker: 'SDLC-TEST-CASE: WI-0164-10000000_TC-COMMAND-LOCATION-CURRENT'
+      - testCaseRef: WI-0164-10000000#test-case/WI-0164-10000000_TC-COMMAND-LOCATION-MISPLACED
+        path: tests/command-discovery.test.ts
+        selector: WI-0164-10000000_TC-COMMAND-LOCATION-MISPLACED a misplaced command module fails the check with its path and expected location
+        traceMarker: 'SDLC-TEST-CASE: WI-0164-10000000_TC-COMMAND-LOCATION-MISPLACED'
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0164-20000000_OBJ-001
+      - WI-0164-20000000_OBJ-002
+      tests:
+      - id: WI-0164-20000000_EXEC-001
+        type: unit
+        testCaseRefs:
+        - WI-0164-10000000#test-case/WI-0164-10000000_TC-COMMAND-LOCATION-CURRENT
+        - WI-0164-10000000#test-case/WI-0164-10000000_TC-COMMAND-LOCATION-MISPLACED
+        target: tests/command-discovery.test.ts
+        command: yarn vitest run tests/command-discovery.test.ts
+        status: passed
+        result: 'With the change: 5 tests pass (3 existing, 2 new). Fail-without-check: with the comparison in assertCommandLocations neutered (`if (expected === first) return;` replaced by `return;`), the same command ran 5 tests, and TC-COMMAND-LOCATION-MISPLACED failed with `expected undefined to be an instance of Error` while the 4 others passed (.claude/.scratch/WI-0164/implementer-neutered-run.txt). TC-COMMAND-LOCATION-CURRENT passes either way: it asserts that the current tree has no misplaced module, so it can only fail when a module is misplaced, and TC-COMMAND-LOCATION-MISPLACED proves the check reports one. The test file was restored from .claude/.scratch/WI-0164/implementer-test-backup.ts before the gates.'
+      - id: WI-0164-20000000_EXEC-002
+        type: operational
+        testCaseRefs:
+        - WI-0164-10000000#test-case/WI-0164-10000000_TC-SCOPE-AND-GATES
+        target: the WI-0164 context branch after the final edit of the test file
+        command: git diff --name-only master...HEAD; git diff master...HEAD -- tests/command-discovery.test.ts; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0164 --json; sdlc hook precommit testCase
+        status: passed
+        result: 'Each gate ran through STATE gate-run after the final edit of tests/command-discovery.test.ts (only task records changed afterwards): yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 54 test files, 1197 tests: 1196 passed, 1 skipped (the pre-existing opt-in guard), 0 failed (.claude/.scratch/WI-0164/implementer-gate-yarn-test.txt). Diff scope: the test-file diff changes exactly two existing lines (the `node:path` and `node:url` import lines, extended) and otherwise only adds the helper and the two marked tests; no src/ path changed. The branch diff against master after the commit lists tests/command-discovery.test.ts and the WI-0164 records. node ./bin/cli.js work-item validate --work-item WI-0164 --json exit 0 (valid, 0 invalid objects); STATE validate --work-item WI-0164 exit 0; sdlc hook precommit testCase exit 0 with no findings.'
+    limitations:
+    - The check compares each module's file with the command path its factory returns, so a module that declares several commands is not possible by the descriptor contract; it covers the modules present in the tree the suite runs in.
+    - The helper pairs commands with files by index, which holds because `discoverCommands` without a selection loads every file in the order of `enumerateCommandFiles`; the helper asserts the two counts are equal.
+    - The test does not exercise the module selection of `main()` (a non-goal of the strategy).
