@@ -1,0 +1,116 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0279
+taskUid: WI-0279-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0279-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the bundle build, its hash and manifest, and the relocated bundle
+objective: Independently review the WI-0279 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0279/work-item.json
+    - .docs/work-items/WI-0279/steps/WI-0279-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0279/steps/WI-0279-20000000-implementation.yaml
+    - scripts/build-bundle.mjs
+    - schemas/sdlc-bundle/v1/sdlc-bundle.schema.json
+    - config/defaults.json
+    - README.md
+    - SKILL.md
+    - tests/build-bundle.test.ts
+  informational:
+    - tests/support/build-bundle.ts
+dependsOn:
+  - WI-0279-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0279/steps/WI-0279-30000000-review.yaml
+  commitSubject: "WI-0279: review(bundle): inspect the bundle build"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0279
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the build script, the placeholder and root rewriting, the hash and manifest against their formulas, the schema, the marked tests, the recorded real build, the documentation, the changed paths and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0279-20000000
+      result:
+        ref: WI-0279-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: The bundle holds exactly the stated file set from the tracked files of HEAD, node_modules comes from a frozen-lockfile production install outside the source checkout, a failing step leaves no bundle.json, and the source checkout is never written.
+        purpose: Verify the file set and the install.
+        required: true
+        evidenceRefs:
+          - WI-0279-20000000#result/implementation
+      - id: CRIT-002
+        statement: The placeholder and the ~/.claude/agents derivation are replaced only in the bundle's copies, every expression resolves into the final path, and the hash is taken before the replacements by the stated formula, with no directory, time or host in it.
+        purpose: Verify the rewriting and the hash.
+        required: true
+        evidenceRefs:
+          - WI-0279-20000000#result/implementation
+      - id: CRIT-003
+        statement: bundle.json has the stated fields and digests, fits the closed schema sdlc-bundle/v1, and the schema passes the schema gate; the recorded real build from two clean clones has equal hashes, no checkout path, and the four commands working with the clone renamed.
+        purpose: Verify the manifest and the acceptance.
+        required: true
+        evidenceRefs:
+          - WI-0279-20000000#result/implementation
+      - id: CRIT-004
+        statement: Only owned paths change, none of the installer, hook, source agent, orchestrator, dependency and source files, the README and SKILL.md additions describe the implemented behavior with no /home/ path, no tag is created, and the gates pass.
+        purpose: Verify scope and documentation.
+        required: true
+        evidenceRefs:
+          - WI-0279-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0279-20000000#result/implementation
+        purpose: Inspect the build script, the schema, the tests and the recorded runs.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve a release, deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0279/steps/WI-0279-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
