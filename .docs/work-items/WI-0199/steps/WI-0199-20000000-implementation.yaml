@@ -65,7 +65,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -114,4 +114,69 @@ task:
       - "Add one test for WI-0199-10000000_TC-QUOTED-WORDS-NOT-REDIRECTIONS at the end of the `sdlc agent guard` describe block of tests/agent-definitions.test.ts, using its fixtureRepository, runGuard and expectSharedConfigReason helpers, with exactly one `// SDLC-TEST-CASE: WI-0199-10000000_TC-QUOTED-WORDS-NOT-REDIRECTIONS` line directly above it and the id in its title. Change no existing test."
       - Record fail-before evidence that the five write rows of WI-0199-10000000_TC-QUOTED-WORDS-NOT-REDIRECTIONS are allowed by the guard before the change, and that the whole test passes after it.
       - Run the gates after the final edit and record a verification.tests entry for WI-0199-10000000_TC-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "The agent guard no longer reads a quoted word as a redirection when it classifies a Git call's arguments. simpleCommands still returns the same words, split in the same places, and now also records on each list of words `quotedRedirections`: the indices of the words that match REDIRECTION (an optional file-descriptor number or `&`, then `<` or `>`) and in whose matched leading characters at least one character was quoted by single quotes, double quotes or a backslash. toolCalls hands that set to each Git call, re-indexed to the call's `args`. A new helper, redirectionTargets, replaces the two inline REDIRECTION checks (isConfigWrite and optionsAndOperands): a word in the set is an ordinary argument, any other word that matches REDIRECTION is skipped, with the next word as its target when it is an operator. The five quoted writes of the strategy (a value of `<me@example.invalid>` in double quotes, `>x` in double quotes, `<` alone in single quotes before `x`, a backslash-escaped `>` before `x`, and `2>x` in double quotes) are now blocked with the shared Git configuration reason, and the six redirected reads stay allowed. Two marked tests in the `sdlc agent guard` describe block, the second for a test case added during implementation (the branch-move classification shares the check)."
+      changes:
+        - id: WI-0199-20000000_CHANGE-001
+          type: production-code
+          summary: ".claude/hooks/sdlc-agent-guard.mjs: simpleCommands tracks the offset of the first quoted or escaped character of the current word (`quotedFrom`, set by the new addQuoted for every character taken inside quotes or after a backslash) and, when a word ends, adds its index to `words.quotedRedirections` if the word matches REDIRECTION and `quotedFrom` lies inside the matched prefix; the words, their order and the places where commands and words split are unchanged. toolCalls sets `call.quotedRedirections` (indices into `call.args`) on each Git call. redirectionTargets is the one place that decides whether an argument is a redirection (undefined when it is not or when its index is in the set, otherwise 0 or 1 following words to skip). isConfigWrite and optionsAndOperands (used by branchMove) take the set and use the helper; the comment at the check says that quoted words are never redirections. optionsAndOperands is a second place that recognised redirection words in a Git call's arguments (the work item names only isConfigWrite): it shares the helper so that the guard has one rule for what a redirection word is, and its decisions change only for a word whose leading `<` or `>` was quoted."
+          objectiveRefs:
+            - WI-0199-20000000_OBJ-001
+            - WI-0199-20000000_OBJ-002
+          paths:
+            - .claude/hooks/sdlc-agent-guard.mjs
+        - id: WI-0199-20000000_CHANGE-002
+          type: test-code
+          summary: "tests/agent-definitions.test.ts: two marked tests appended at the end of the `sdlc agent guard` describe block. TC-QUOTED-WORDS-NOT-REDIRECTIONS, for the implementer and the planner role, in the linked worktree of a fixtureRepository: the five quoted writes must have status 2 and a reason that passes expectSharedConfigReason, the six redirected reads status 0. TC-QUOTED-BRANCH-TARGETS-BLOCKED, for the integrator holding the integrator lock in the main checkout of a primaryFixture: four moves of master with a quoted `<` or `>` target must have status 2 and a reason that passes expectReplacementReason. No existing test, helper, marker or title changed; the diff only adds lines."
+          objectiveRefs:
+            - WI-0199-20000000_OBJ-001
+            - WI-0199-20000000_OBJ-002
+          paths:
+            - tests/agent-definitions.test.ts
+        - id: WI-0199-20000000_CHANGE-003
+          type: documentation
+          summary: "The test strategy task status is set to awaiting-review. One test case is added, WI-0199-10000000_TC-QUOTED-BRANCH-TARGETS-BLOCKED (purpose beginning \"Added during implementation:\"), with the coverage entry COV-003 for REQ-001 and an entry in minimumRequiredTestCaseRefs: the work item's plan says that isConfigWrite is the only place that recognises redirection words, but optionsAndOperands, used by branchMove for `git reset`, `git branch -f` and `git update-ref`, did too, and the probe .claude/.scratch/WI-0199/implementer-probe-branch.txt shows that sharing the change flips 15 decisions of the probe (a quoted `>x` or `<x` target of a move of master is blocked now and was allowed before; every other row is unchanged). No existing test case was removed or changed."
+          objectiveRefs:
+            - WI-0199-20000000_OBJ-001
+            - WI-0199-20000000_OBJ-002
+          paths:
+            - .docs/work-items/WI-0199/steps/WI-0199-10000000-test-strategy.yaml
+      testImplementations:
+        - testCaseRef: WI-0199-10000000#test-case/WI-0199-10000000_TC-QUOTED-WORDS-NOT-REDIRECTIONS
+          path: tests/agent-definitions.test.ts
+          selector: sdlc agent guard WI-0199-10000000_TC-QUOTED-WORDS-NOT-REDIRECTIONS blocks shared configuration writes whose value was quoted in its leading < or >, and still allows redirected reads
+          traceMarker: "SDLC-TEST-CASE: WI-0199-10000000_TC-QUOTED-WORDS-NOT-REDIRECTIONS"
+        - testCaseRef: WI-0199-10000000#test-case/WI-0199-10000000_TC-QUOTED-BRANCH-TARGETS-BLOCKED
+          path: tests/agent-definitions.test.ts
+          selector: sdlc agent guard WI-0199-10000000_TC-QUOTED-BRANCH-TARGETS-BLOCKED blocks a move of master whose target is a word that was quoted in its leading < or >
+          traceMarker: "SDLC-TEST-CASE: WI-0199-10000000_TC-QUOTED-BRANCH-TARGETS-BLOCKED"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0199-20000000_OBJ-001
+        - WI-0199-20000000_OBJ-002
+      tests:
+        - id: WI-0199-20000000_EXEC-001
+          type: unit
+          testCaseRefs:
+            - WI-0199-10000000#test-case/WI-0199-10000000_TC-QUOTED-WORDS-NOT-REDIRECTIONS
+            - WI-0199-10000000#test-case/WI-0199-10000000_TC-QUOTED-BRANCH-TARGETS-BLOCKED
+          target: tests/agent-definitions.test.ts on the WI-0199 context branch
+          command: "Fail-without-change: yarn vitest run tests/agent-definitions.test.ts -t WI-0199-10000000_TC-QUOTED with the first test written and the guard unchanged (.claude/.scratch/WI-0199/implementer-before-change.txt), the same command with both tests written and the guard of the commit before the change copied in (implementer-before-change-2.txt; the changed guard restored byte for byte), the mutation run with redirectionTargets returning undefined for every word (implementer-mutation-no-redirection.txt; restored byte for byte), and the probes .claude/.scratch/WI-0199/implementer-probe.mjs against the unchanged and the changed guard (implementer-probe-before.txt, implementer-probe-after.txt, implementer-probe-branch.txt). After the change: yarn vitest run tests/agent-definitions.test.ts."
+          status: passed
+          result: "On the unchanged guard the test fails at its first row (implementer, double-quoted <me@example.invalid> value: expected status 0 to be 2); the probe shows that all five quoted writes are allowed by the unchanged guard for both roles, while the unquoted write `git config user.name x` and the redirected write `git config user.name x 2>/dev/null` are blocked and the six redirected reads are allowed. After the change the probe blocks the five writes (and three quoted-operator writes not in the test: a single-quoted > before a target word, `2\\>x`, and a double-quoted > before a value word), still allows the six redirected reads, and the test passes: all 152 tests of tests/agent-definitions.test.ts pass. The second test, TC-QUOTED-BRANCH-TARGETS-BLOCKED, fails too on the unchanged guard (git reset with a double-quoted >x target: expected status 0 to be 2), so both tests fail without the change; with both written and the changed guard both pass. Mutation: with redirectionTargets returning undefined for every word the first test fails on its first read row (`git config user.name 2>/dev/null`: expected status 2 to be 0) and the second passes, so the six read rows catch a fix that stops recognising unquoted redirection words. The six read rows pass on the unchanged guard by design: they pin the unquoted redirection words."
+        - id: WI-0199-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0199-10000000#test-case/WI-0199-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0199 context-branch worktree after the final guard and test edit
+          command: git diff --name-only master...HEAD; git diff master...HEAD -- tests/agent-definitions.test.ts; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0199 --json; sdlc hook precommit testCase
+          status: passed
+          result: "After the final guard, test and strategy edit: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0, 54 files, 1217 passed, 1 skipped (the pre-existing conditional skip; .claude/.scratch/WI-0199/implementer-gate-yarn-test.txt). The test-file diff only adds lines (the two tests: git diff --numstat shows no deleted line), so every existing guard test keeps its commands and expected values and passes. work-item validate --work-item WI-0199 --json, sdlc hook precommit testCase on the staged tree and git diff --name-only master...HEAD after the commit: see the exit codes and file list in implementer-final-checks.txt in the scratch directory of the work item; the list holds only .claude/hooks/sdlc-agent-guard.mjs, tests/agent-definitions.test.ts and files under .docs/work-items/WI-0199/."
+    limitations:
+      - "The tests prove the guard's decision for the command texts named; the guard parses command lines without running a shell, so they do not prove that no other quoting form can hide a write."
+      - "Scope finding: the work item says the redirection check of isConfigWrite is the only place that recognises redirection words; optionsAndOperands (branchMove) did too. It shares the change, which alters decisions of another guard rule: a move of master (`git reset --hard`, `git branch -f master`, `git update-ref refs/heads/master`) whose target is a quoted word starting with `<` or `>` was allowed because the word was dropped as a redirection and is blocked now as an unresolvable target (15 rows of implementer-probe-branch.txt flip, all from allow to block; the reviewer may judge whether this is inside the requirement REQ_001, which says a quoted word is never a redirection when the guard classifies a Git call's arguments, or against the non-goal that other rules' decisions stay). It is covered by the added test case TC-QUOTED-BRANCH-TARGETS-BLOCKED; reverting the optionsAndOperands change and that test case would restore the previous branch-move decisions."
+      - "`eval` joins its words and parses them again, as the shell does, so an escaped `>` after eval is an unquoted redirection and the guard allows it, as before."
+      - "Ordering: WI-0102 (also changes simpleCommands) and other work items own .claude/hooks/sdlc-agent-guard.mjs and tests/agent-definitions.test.ts; whichever lands second rebases and keeps both changes. The change adds a property to the lists simpleCommands returns and to Git calls from toolCalls, and changes no existing field."

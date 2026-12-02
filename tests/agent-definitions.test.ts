@@ -2723,6 +2723,35 @@ describe('sdlc agent guard', () => {
     }
   });
 
+  // SDLC-TEST-CASE: WI-0199-10000000_TC-QUOTED-WORDS-NOT-REDIRECTIONS
+  it('WI-0199-10000000_TC-QUOTED-WORDS-NOT-REDIRECTIONS blocks shared configuration writes whose value was quoted in its leading < or >, and still allows redirected reads', async () => {
+    const { worktree } = await fixtureRepository();
+    for (const role of ['implementer', 'planner']) {
+      const decideIn = (command: string) => runGuard(role, { tool_name: 'Bash', tool_input: { command }, cwd: worktree });
+      for (const command of [
+        'git config user.email "<me@example.invalid>"',
+        'git config user.name ">x"',
+        'git config user.name \'<\'x',
+        'git config user.name \\>x',
+        'git config user.name "2>x"',
+      ]) {
+        const result = await decideIn(command);
+        expect(result.status, `${role}: ${command}`).toBe(2);
+        expectSharedConfigReason(result.stderr, `${role}: ${command}`);
+      }
+      for (const command of [
+        'git config user.name 2>/dev/null',
+        'git config user.name > out.txt',
+        'git config remote.origin.url 2>/dev/null',
+        'git config remote.origin.url > out.txt',
+        'git config --type bool --default false core.bare 2>&1',
+        'git config user.name >> out.txt 2>&1',
+      ]) {
+        expect((await decideIn(command)).status, `${role}: ${command}`).toBe(0);
+      }
+    }
+  });
+
   // SDLC-TEST-CASE: WI-0198-10000000_TC-CALL-AFTER-EXPANSION-VISIBLE
   it('WI-0198-10000000_TC-CALL-AFTER-EXPANSION-VISIBLE keeps a call that follows an unquoted ${...}, or sits in its default word, visible to the guard rules', async () => {
     const { simpleCommands, ROLES } = await import(guardPath) as { simpleCommands(command: string): string[][]; ROLES: readonly string[] };
@@ -2803,6 +2832,21 @@ describe('sdlc agent guard', () => {
       }
     }
     expect(decisions).toEqual(expected);
+  });
+
+  // SDLC-TEST-CASE: WI-0199-10000000_TC-QUOTED-BRANCH-TARGETS-BLOCKED
+  it('WI-0199-10000000_TC-QUOTED-BRANCH-TARGETS-BLOCKED blocks a move of master whose target is a word that was quoted in its leading < or >', async () => {
+    const { main } = await primaryFixture({ lock: true });
+    for (const command of [
+      'git reset --hard ">x"',
+      'git reset --hard \'<\'x',
+      'git branch -f master \\>x',
+      'git update-ref refs/heads/master ">x"',
+    ]) {
+      const result = await runGuard('integrator', { tool_name: 'Bash', tool_input: { command }, cwd: main });
+      expect(result.status, command).toBe(2);
+      expectReplacementReason(result.stderr, command);
+    }
   });
 });
 
