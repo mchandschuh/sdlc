@@ -34,7 +34,11 @@
 //      filing unless a commit that is not the filer's reached master in between, and then it is that commit;
 //      a commit the filer did not create is never moved past. The request is removed from the main checkout's
 //      index and working tree, and the draft is moved to failed/ with the reason. The pass goes on with the
-//      next draft.
+//      next draft. When `work-item new` reported no commit, the tip counts as its request commit only when the undo
+//      shows it: the tip sits on `before`, adds exactly one request document,
+//      `.docs/work-items/<WI>/work-item-request.md`, under the subject `<WI>: request: <title>`, and that document is
+//      the one `work-item new` writes for this draft (its title, priority, origin and body). Otherwise another process
+//      made the commit; master stays there and the reason says so.
 //   7. The main-checkout lock is released on every path out of the pass.
 // Each outcome is one line: `filed <key> as <WI> at <sha>`, `failed <key>: <reason>`, or `waiting for lock`.
 // Running as a Monitor, it prints a line only when it differs from the lines of the previous pass, so the
@@ -148,22 +152,51 @@ function removeRequest(main, requestPath) {
 }
 
 /**
+ * Whether `tip` is the request commit that `work-item new` made for `draft` on `before`, as { requestPath } or
+ * undefined. Another `work-item new` run on the same `before` allocates the same work-item id, so neither the
+ * subject, the parent nor the path decide: the document the tip adds must be the one `work-item new` writes for the
+ * draft (the front matter holds exactly its title, priority, `requestedBy` as `authoredBy` and `fromRepository`,
+ * and the body follows unchanged). Anything that cannot be read or does not match is not shown.
+ */
+function ownRequestCommit(main, before, tip, draft) {
+  if (draft === undefined) return undefined;
+  try {
+    if (gitOptional(main, ['rev-parse', '--verify', '--quiet', `${tip}^`]) !== before) return undefined;
+    const changes = git(main, ['diff-tree', '-r', '--no-renames', '--name-status', before, tip]).trim();
+    const added = /^A\t(\.docs\/work-items\/(WI-[0-9]{4})\/work-item-request\.md)$/u.exec(changes);
+    if (!added) return undefined;
+    if (git(main, ['log', '-1', '--format=%s', tip]).trim() !== `${added[2]}: request: ${draft.title}`) return undefined;
+    const text = git(main, ['show', `${tip}:${added[1]}`]);
+    const closing = text.indexOf('\n---\n', 3);
+    if (!text.startsWith('---\n') || closing < 0 || text.slice(closing + 5) !== `\n${draft.body}`) return undefined;
+    // Loaded where it is used, as sdlc-orchestrator-lib.mjs does: the package sits in the sdlc checkout's node_modules.
+    const header = process.getBuiltinModule('node:module').createRequire(import.meta.url)('yaml').parse(text.slice(4, closing));
+    const expected = { title: draft.title, priority: draft.priority, authoredBy: draft.requestedBy, fromRepository: draft.fromRepository };
+    const keys = header !== null && typeof header === 'object' ? Object.keys(header) : [];
+    if (keys.length !== 4 || Object.entries(expected).some(([name, value]) => header[name] !== value)) return undefined;
+    return { requestPath: added[1] };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Undo a failed filing: when master holds one of this filing's commits, move it back to that commit's own parent
- * (compare-and-swap on the tip), so a commit the filer did not create is never dropped, and remove the request
- * from the main checkout. Returns a note for the reason when master could not be put back.
+ * (compare-and-swap on the tip), so a commit the filer did not create is never dropped, and remove the
+ * request from the main checkout. When `work-item new` reported no commit, the tip is this filing's only when
+ * ownRequestCommit shows it; any other tip is left where it is. Returns a note for the reason when master could not
+ * be put back or was left at a commit that is not this filing's.
  */
 function undoFiling(main, before, filing) {
   const tip = gitOptional(main, ['rev-parse', '--verify', '--quiet', PRIMARY_REF]);
   let note = '';
   let ours = [filing.rewritten, filing.requestCommit].filter(Boolean).includes(tip);
   if (!ours && tip !== undefined && tip !== before && filing.requestCommit === undefined) {
-    // work-item new failed after committing: its request commit sits directly on `before`.
-    const parent = gitOptional(main, ['rev-parse', '--verify', '--quiet', `${tip}^`]);
-    const subject = gitOptional(main, ['log', '-1', '--format=%s', tip]) ?? '';
-    const path = /^(WI-[0-9]{4}): request:/u.exec(subject)?.[1];
-    if (parent === before && path !== undefined) {
+    // work-item new may have failed after committing; the tip is its request commit only when that is shown.
+    const own = ownRequestCommit(main, before, tip, filing.draft);
+    if (own !== undefined) {
       ours = true;
-      filing.requestPath ??= `.docs/work-items/${path}/work-item-request.md`;
+      filing.requestPath ??= own.requestPath;
     }
   }
   if (ours) {
@@ -187,7 +220,7 @@ function undoFiling(main, before, filing) {
 /** File one valid draft; returns its outcome line. Throws when the filing failed (after undoing it). */
 function fileDraft(root, main, draft, trailer) {
   const before = git(main, ['rev-parse', '--verify', PRIMARY_REF]).trim();
-  const filing = {};
+  const filing = { draft };
   const temporary = mkdtempSync(join(tmpdir(), 'sdlc-request-filer-'));
   try {
     const bodyFile = join(temporary, 'request.md');
