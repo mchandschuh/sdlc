@@ -1,0 +1,227 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0282",
+  "status": "planned",
+  "title": "[installer] Version-independent shim: sdlc runs the bundle the repository pins",
+  "type": "feature",
+  "priority": "urgent",
+  "authoredBy": "claude-code",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "moderate",
+    "testing": "moderate"
+  },
+  "objective": "Add scripts/sdlc-shim.mjs, the version-independent file that the installer series installs as `<home>/bin/sdlc.mjs` and that `sdlc` on PATH runs: a single Node.js script with no sdlc logic and no import but Node.js built-in modules, which never resolves into a checkout, chooses the bundle by `SDLC_BUNDLE`, a leading `--repository <name>`, the nearest `.sdlc/binding.json` walking up from the working directory, and `<home>/current.json` (one warning line; `SDLC_STRICT=1` makes it an error), verifies the bundle against the binding before running it, runs the bundle's `bin/cli.js` with the arguments, working directory, standard streams, exit code and signals forwarded, exits 1 with an actionable message when the bundle is missing, invalid or modified, and answers `sdlc version [--json]` with the id, version and source of the resolution; the schemas of the two new shapes (`current.json` and the version response), README.md and SKILL.md section 7 describe it as implemented.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0282-sdlc-shim",
+      "created": false,
+      "rationale": "Isolates the shim, its two schemas, the tests and the documentation from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n`~/.sdlc/bin/sdlc.mjs` (no sdlc logic) is what `sdlc` on PATH runs; it never resolves into a checkout.\n- Resolution order: `SDLC_BUNDLE`, `--repository`, the nearest `.sdlc/binding.json` walking up from the working directory, `~/.sdlc/current.json` (one warning line; `SDLC_STRICT=1` makes it an error).\n- Verifies `bundle.json`'s hash against the binding before running; forwards arguments, cwd, stdio, exit code and signals.\n- Missing bundle: exit 1, run nothing, message names the binding file, the id and the fix (the repository's setup script, or `bundle install`). Never silently falls back.\n- `sdlc version [--json]` reports id, version and the source of the resolution (pin, env, current).\nAcceptance: two repositories pinned to different bundles report their own ids when run concurrently; a missing bundle yields the actionable error; a modified bundle file is detected.\nNon-goals: hooks, agents, installer rewrite.\nDepends on: install item, binding item. Unblocks: hooks, installer rewrite.\n\nSeries constraints (installer series, stage 0 of the versioned-install effort):\n- Non-negotiable goal: after `scripts/install.mjs` has installed sdlc for a repository, nothing at runtime (CLI, git hooks, agents, launch, orchestrator, schema validation) may reference or require the sdlc source checkout. The installed copy lives under `~/.sdlc/<semVer>-<hash12>/` (several versions coexist).\n- Tests never touch the real `~/.sdlc` or `~/.claude`: use `SDLC_HOME` (or a temp HOME) pointing at a temporary directory; no network in tests.\n- Every new persisted or emitted shape gets a versioned JSON Schema under `schemas/`.\n- SKILL.md section 7 and README describe the behavior as implemented, updated in the same work item, with no `/home/<user>` paths.\n- The installer, shim and hooks never modify the sdlc repository itself.\n- Hot shared files (agent definitions, SKILL.md, tests/agent-definitions.test.ts): keep changes minimal and add new tests in new files to limit rebase conflicts.\n",
+    "sha256": "eb6bf4e84a917b06f4d4ae6487977bab340aa2a3ab40836144b1370e834e7203"
+  },
+  "dependsOn": [
+    "WI-0279",
+    "WI-0280",
+    "WI-0281"
+  ],
+  "scope": [
+    {
+      "name": "shim-file",
+      "description": "Add the single file scripts/sdlc-shim.mjs (Node.js built-in modules only, no sdlc logic). It takes the sdlc home from `SDLC_HOME` when that is set and not empty, otherwise `~/.sdlc`, as `bundle install` of WI-0280 does, and it is the file a later item installs as `<home>/bin/sdlc.mjs`; this item does not install it.",
+      "reason": "Request: \"`~/.sdlc/bin/sdlc.mjs` (no sdlc logic) is what `sdlc` on PATH runs; it never resolves into a checkout.\""
+    },
+    {
+      "name": "resolution-and-verification",
+      "description": "Resolve the bundle by the stated order, verify it before running it against the binding (or, without a binding, against its own manifest), and forward arguments, working directory, standard streams, exit code and signals to its `bin/cli.js`.",
+      "reason": "Request: \"Resolution order: `SDLC_BUNDLE`, `--repository`, the nearest `.sdlc/binding.json` walking up from the working directory, `~/.sdlc/current.json` (one warning line; `SDLC_STRICT=1` makes it an error).\" and \"Verifies `bundle.json`'s hash against the binding before running; forwards arguments, cwd, stdio, exit code and signals.\""
+    },
+    {
+      "name": "missing-bundle",
+      "description": "A bundle that the resolution names and that is not installed, or an invalid binding file, `current.json` or registry, makes the shim exit 1 with one actionable line; it never falls back to another source.",
+      "reason": "Request: \"Missing bundle: exit 1, run nothing, message names the binding file, the id and the fix (the repository's setup script, or `bundle install`). Never silently falls back.\""
+    },
+    {
+      "name": "version-command",
+      "description": "The shim itself answers `sdlc version [--json]` with the id, the version and the source of the resolution (`pin`, `env`, `current`); it is not a command of the CLI in src/.",
+      "reason": "Request: \"`sdlc version [--json]` reports id, version and the source of the resolution (pin, env, current).\""
+    },
+    {
+      "name": "schemas-documentation-and-tests",
+      "description": "Add the closed schemas sdlc-current/v1 (the shape of `<home>/current.json`, which the shim reads) and sdlc-cli-version/v1 (the `--json` response of `sdlc version`); describe the shim in README.md and SKILL.md section 7 as implemented; add the marked tests in new files.",
+      "reason": "Series constraints: \"Every new persisted or emitted shape gets a versioned JSON Schema under `schemas/`.\", \"SKILL.md section 7 and README describe the behavior as implemented, updated in the same work item, with no `/home/<user>` paths.\" and \"add new tests in new files to limit rebase conflicts\"."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "installer-hooks-and-agents",
+      "description": "Do not install the shim into the sdlc home or on PATH, write `.sdlc/binding.json`, `current.json` or the registry, change how hooks or agents find sdlc, or rewrite the installer: scripts/install.mjs, scripts/launch.mjs, scripts/git_hooks.mjs and scripts/repository-entry.mjs, the agent definitions and the hooks stay as they are. The shim only reads these files and writes nothing.",
+      "reason": "Request: \"Non-goals: hooks, agents, installer rewrite.\" and \"The installer, shim and hooks never modify the sdlc repository itself.\"",
+      "forbiddenFileWrites": [
+        "scripts/install.mjs",
+        "scripts/launch.mjs",
+        "scripts/git_hooks.mjs",
+        "scripts/repository-entry.mjs",
+        ".claude/agents/",
+        ".claude/hooks/",
+        ".claude/scripts/",
+        ".claude/sdlc-orchestrator.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "bundle-binding-and-cli",
+      "description": "Do not change the bundle build, the bundle install, the binding library or the registry, the manifest, binding and registry schemas, or the CLI in src/: `sdlc version` is answered by the shim, not by a command of bin/cli.js, and the shim reads the files those items define as they are.",
+      "reason": "Request: \"`sdlc version [--json]` reports id, version and the source of the resolution\" is a command of the shim, and \"Depends on: install item, binding item\".",
+      "forbiddenFileWrites": [
+        "scripts/build-bundle.mjs",
+        "src/",
+        "schemas/sdlc-bundle/",
+        "schemas/sdlc-binding/",
+        "schemas/sdlc-registry/",
+        "config/defaults.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "dependencies-and-release",
+      "description": "Do not change package.json or yarn.lock, add a dependency, change the package version, create a tag, publish or push.",
+      "reason": "Request: the shim has \"no sdlc logic\", and the series constraint that nothing at runtime requires the sdlc source checkout.",
+      "forbiddenFileWrites": [
+        "package.json",
+        "yarn.lock"
+      ],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0282_REQ_001",
+        "name": "standalone-shim-file",
+        "description": "`scripts/sdlc-shim.mjs` is a single Node.js script that imports only Node.js built-in modules and holds no sdlc logic; run from `<home>/bin/sdlc.mjs`, where `<home>` is `$SDLC_HOME` when that is set and not empty and otherwise `~/.sdlc`, it runs the `bin/cli.js` of the installed bundle `<home>/<id>` that its resolution selects, and it never resolves into an sdlc source checkout.",
+        "reason": "Request: \"`~/.sdlc/bin/sdlc.mjs` (no sdlc logic) is what `sdlc` on PATH runs; it never resolves into a checkout.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0282_REQ_001_AC_001",
+            "description": "Every import specifier in scripts/sdlc-shim.mjs, static or dynamic, names a `node:` built-in module."
+          },
+          {
+            "id": "WI-0282_REQ_001_AC_002",
+            "description": "A copy of the file at `<SDLC_HOME>/bin/sdlc.mjs` and a copy at another path outside `<SDLC_HOME>`, each run with SDLC_HOME set, with no sdlc checkout in the sandbox and with a working directory inside a repository whose `.sdlc/binding.json` names a bundle installed in `<SDLC_HOME>`, run that bundle's `bin/cli.js`; with SDLC_HOME unset or empty and HOME a temporary directory, a copy looks the bundle up in `<HOME>/.sdlc` and never in the directory its own file is in; and a copy placed in the `bin` directory of a different home uses the home of its environment."
+          }
+        ]
+      },
+      {
+        "id": "WI-0282_REQ_002",
+        "name": "resolution-order",
+        "description": "The shim chooses the bundle by the first of these that applies and consults no later one: the environment variable `SDLC_BUNDLE`, which holds the id of a bundle installed in the home; a first argument `--repository <name>`, which selects the `.sdlc/binding.json` of the repository registered in `~/.sdlc/registry.json` (the file `sdlc --repository` reads) by that id or directory name; the nearest `.sdlc/binding.json` found walking up from the working directory; and `<home>/current.json`, which makes the shim print one warning line on standard error, or exit 1 when `SDLC_STRICT=1`.",
+        "reason": "Request: \"Resolution order: `SDLC_BUNDLE`, `--repository`, the nearest `.sdlc/binding.json` walking up from the working directory, `~/.sdlc/current.json` (one warning line; `SDLC_STRICT=1` makes it an error).\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0282_REQ_002_AC_001",
+            "description": "With four bundles installed (E for SDLC_BUNDLE, B for a registered repository R, P for the repository holding the working directory, C for current.json), the bundle that runs is E when SDLC_BUNDLE is set, otherwise B when the first argument is `--repository R`, otherwise P, otherwise C; from a subdirectory of the repository the nearest binding file of the directories above it decides, a nearer one before an outer one; and a run changes no file or directory of the home or of the repositories."
+          },
+          {
+            "id": "WI-0282_REQ_002_AC_002",
+            "description": "With only current.json naming an installed bundle, the bundle runs and exactly one warning line that names current.json is written to standard error besides the bundle's own output; with `SDLC_STRICT=1` the same run exits 1 with one line that names SDLC_STRICT and runs nothing; with a binding file present SDLC_STRICT=1 changes nothing and no warning is written; with no binding file and no current.json the shim exits 1 with one line, with and without SDLC_STRICT, and runs nothing."
+          },
+          {
+            "id": "WI-0282_REQ_002_AC_003",
+            "description": "`--repository <name>` selects the repository whose id or directory name is `<name>` in `~/.sdlc/registry.json`, uses its binding file instead of the one of the working directory, and the bundle receives every argument unchanged, `--repository <name>` included; a name that does not match exactly one registered root with a binding file (no root, or more than one root, whether under one id or several) exits 1 with one line that names the cause and runs nothing, and does not fall back to the binding of the working directory."
+          }
+        ]
+      },
+      {
+        "id": "WI-0282_REQ_003",
+        "name": "verify-and-forward",
+        "description": "Before it runs a bundle the shim verifies it, and it then runs the bundle's `bin/cli.js` with the arguments, the working directory, the standard streams, the exit code and the signals forwarded. Resolved by a binding, the `hash` and `id` of the bundle's `bundle.json` must equal the binding's; whatever source resolved it, the hash must follow from the manifest by the formula of WI-0279_REQ_003_AC_001, and every file the manifest lists must exist with the bytes of its `installedSha256`.",
+        "reason": "Request: \"Verifies `bundle.json`'s hash against the binding before running; forwards arguments, cwd, stdio, exit code and signals.\" and \"Acceptance: ... a modified bundle file is detected.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0282_REQ_003_AC_001",
+            "description": "A bundle whose binding, manifest and files agree runs; a run exits 1 with one standard error line that names the bundle id and the disagreement, and runs nothing, when the manifest `hash` differs from the binding's, the manifest `id` differs from the binding's, a file listed in the manifest has other bytes, a listed file is missing, a `files[].sha256` entry was altered so that the hash no longer follows, or bundle.json is not valid JSON; a file altered in a bundle that is named by SDLC_BUNDLE or by current.json is detected as well."
+          },
+          {
+            "id": "WI-0282_REQ_003_AC_002",
+            "description": "The bundle's `bin/cli.js` receives the arguments exactly as given (empty strings, spaces and `--version` included), the shim's working directory and the shim's standard input; the shim's standard output, standard error and exit status are the bundle's, a non-zero status included, and the shim writes nothing of its own on a successful run."
+          },
+          {
+            "id": "WI-0282_REQ_003_AC_003",
+            "description": "A signal sent to the shim (SIGTERM and SIGINT) reaches the bundle's process, and the shim ends with the status the bundle ends with; when the bundle ends because of a signal, the shim ends because of the same signal."
+          }
+        ]
+      },
+      {
+        "id": "WI-0282_REQ_004",
+        "name": "missing-or-invalid-bundle",
+        "description": "A bundle that the resolution names and that is not installed makes the shim exit 1, run nothing and consult no later source, with one line on standard error that names the file or variable that named the bundle (the binding file, `SDLC_BUNDLE` or `current.json`), the bundle id and the fix, the repository's setup script or `bundle install`; a binding file, `current.json` or registry that is unreadable, is not valid JSON, or names no valid bundle id (`<semVer>-<12 lowercase hex>`) is refused the same way, naming the file.",
+        "reason": "Request: \"Missing bundle: exit 1, run nothing, message names the binding file, the id and the fix (the repository's setup script, or `bundle install`). Never silently falls back.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0282_REQ_004_AC_001",
+            "description": "With a binding file that names an id that is not installed, while current.json names an installed bundle and SDLC_STRICT is unset, the shim exits 1 with exactly one standard error line that contains the path of the binding file, the id and `bundle install`, writes nothing to standard output, and runs no bundle; SDLC_BUNDLE naming an id that is not installed and current.json naming one each produce the same line with `SDLC_BUNDLE` or the path of current.json in place of the binding file."
+          },
+          {
+            "id": "WI-0282_REQ_004_AC_002",
+            "description": "A binding file, current.json or registry that is not valid JSON, a binding file or current.json without a valid id, and an id such as `../outside` in a binding file, in current.json or in SDLC_BUNDLE, exit 1 with one line that names the file or variable and run nothing, although a runnable bundle exists at the path that a join of the home and the id would give."
+          }
+        ]
+      },
+      {
+        "id": "WI-0282_REQ_005",
+        "name": "version-command",
+        "description": "`sdlc version [--json]`, with `version` as the first argument (after an optional leading `--repository <name>`), is answered by the shim without running the bundle: it resolves and verifies the bundle as for any run and reports the bundle's `id`, its `version` and the source of the resolution, `env` for SDLC_BUNDLE, `pin` for a binding file (`--repository` included) and `current` for current.json; `--json` prints the closed response sdlc-cli-version/v1.",
+        "reason": "Request: \"`sdlc version [--json]` reports id, version and the source of the resolution (pin, env, current).\" and \"Acceptance: two repositories pinned to different bundles report their own ids when run concurrently\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0282_REQ_005_AC_001",
+            "description": "For each of the sources `env`, `pin`, `--repository` (source `pin`) and `current`, `sdlc version` exits 0 and prints one line that contains the bundle's id, its version and the source, and `sdlc version --json` prints one JSON object `{ schema, id, version, source }` that validates against schemas/sdlc-cli-version/v1/sdlc-cli-version.schema.json; the bundle's `bin/cli.js` is not run; a modified bundle file makes it exit 1 with the line of REQ_003 and no output on standard output; `--version` and every other command are forwarded to the bundle."
+          },
+          {
+            "id": "WI-0282_REQ_005_AC_002",
+            "description": "Two repositories pinned to different bundles, each running `sdlc version --json` and a forwarded command at the same time against one home, report and run their own bundle ids, and neither run is affected by the other."
+          }
+        ]
+      },
+      {
+        "id": "WI-0282_REQ_006",
+        "name": "schemas-documentation-and-unchanged",
+        "description": "The `current.json` the shim reads and the response of `sdlc version --json` each have a closed versioned schema; README.md and SKILL.md describe the shim, its resolution order, `SDLC_BUNDLE`, `SDLC_STRICT`, `current.json`, the verification, the missing-bundle message and `sdlc version` as implemented, with no `/home/<user>` path; everything else is unchanged.",
+        "reason": "Series constraints: \"Every new persisted or emitted shape gets a versioned JSON Schema under `schemas/`.\", \"SKILL.md section 7 and README describe the behavior as implemented, updated in the same work item, with no `/home/<user>` paths.\" and the request's \"Non-goals: hooks, agents, installer rewrite.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0282_REQ_006_AC_001",
+            "description": "schemas/sdlc-current/v1/sdlc-current.schema.json (`$id` https://schemas.handschuh.dev/sdlc/current/v1) is a closed object schema requiring `schema` and `id` (`<semVer>-<12 lowercase hex>`), and schemas/sdlc-cli-version/v1/sdlc-cli-version.schema.json (`$id` https://schemas.handschuh.dev/sdlc/cli-version/v1) is a closed object schema requiring `schema`, `id`, `version` and `source` (`pin`, `env` or `current`); each accepts a complete document and rejects a missing property, an unknown property, an id that is not `<semVer>-<12 lowercase hex>`, and for the response a `source` outside the three values."
+          },
+          {
+            "id": "WI-0282_REQ_006_AC_002",
+            "description": "README.md has a level-two section and SKILL.md section 7 has a paragraph that name scripts/sdlc-shim.mjs, the sdlc home (`SDLC_HOME`), the resolution order, `SDLC_BUNDLE`, `SDLC_STRICT`, current.json and sdlc-current/v1, the verification against the binding, the missing-bundle message and `sdlc version`; neither document contains a `/home/` path in the added text."
+          },
+          {
+            "id": "WI-0282_REQ_006_AC_003",
+            "description": "The diff of the context branch against master changes only the owned paths of the implementation task: it touches none of scripts/install.mjs, scripts/launch.mjs, scripts/git_hooks.mjs, scripts/repository-entry.mjs, scripts/build-bundle.mjs, src/, .claude/agents, .claude/hooks, .claude/scripts, .claude/sdlc-orchestrator.json, package.json and yarn.lock, and typecheck, build, the complete test suite, the schema gate and `work-item validate` pass after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0282/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds the version-independent shim script, the `sdlc version` command it answers, and two closed schemas; no existing command, schema or hook changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}

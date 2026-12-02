@@ -1,0 +1,114 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0282
+taskUid: WI-0282-30000000
+orderKey: '30000000'
+parentTaskUid: WI-0282-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the shim, its resolution, verification and forwarding, and sdlc version
+objective: Independently review the WI-0282 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+  - .docs/work-items/WI-0282/work-item.json
+  - .docs/work-items/WI-0282/steps/WI-0282-10000000-test-strategy.yaml
+  - .docs/work-items/WI-0282/steps/WI-0282-20000000-implementation.yaml
+  - scripts/repository-entry.mjs
+  - README.md
+  - SKILL.md
+  informational:
+  - tests/install-binding.test.ts
+  - tests/work-item-withdraw.test.ts
+dependsOn:
+- WI-0282-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0282/steps/WI-0282-30000000-review.yaml
+  commitSubject: 'WI-0282: review(installer): inspect the version-independent shim'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0282
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the shim file, the resolution order, the verification before running, the forwarding, the missing and invalid bundle errors, sdlc version, the two schemas, the marked tests, the documentation, the changed paths and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0282-20000000
+      result:
+        ref: WI-0282-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+    - id: CRIT-001
+      statement: The shim is one file that imports only Node.js built-in modules, takes the home from SDLC_HOME or ~/.sdlc and never from its own location, checks every id before a path is built, and never falls back from a named bundle that is missing or invalid.
+      purpose: Verify the standalone shim and the missing-bundle behavior.
+      required: true
+      evidenceRefs:
+      - WI-0282-20000000#result/implementation
+    - id: CRIT-002
+      statement: The resolution order is SDLC_BUNDLE, --repository, the nearest binding, current.json with one warning or SDLC_STRICT error; the verification compares the manifest hash and id with the binding, recomputes the hash from the manifest's `files[].sha256` and checks every listed file against its `installedSha256`, so a file modified on its own is detected (one edited together with its `installedSha256` entry is not); the shim writes nothing.
+      purpose: Verify the resolution and the verification.
+      required: true
+      evidenceRefs:
+      - WI-0282-20000000#result/implementation
+    - id: CRIT-003
+      statement: Arguments, working directory, standard streams, environment, exit status and signals are forwarded; sdlc version is answered by the shim with id, version and source and the closed schema, and two pinned repositories run their own bundles at once.
+      purpose: Verify forwarding and sdlc version.
+      required: true
+      evidenceRefs:
+      - WI-0282-20000000#result/implementation
+    - id: CRIT-004
+      statement: Only owned paths change, none of the protected files; both schemas are closed and pass the schema gate; README.md and SKILL.md describe the implemented behavior with no /home/ path; the marked tests match the strategy and the gates pass.
+      purpose: Verify scope, schemas, tests and documentation.
+      required: true
+      evidenceRefs:
+      - WI-0282-20000000#result/implementation
+    evidenceRequirements:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0282-20000000#result/implementation
+      purpose: Inspect the shim, the schemas, the tests and the recorded runs.
+      required: true
+      minimumTier: inspection
+    nonGoals:
+    - id: NON-001
+      statement: This review does not approve a release, deployment, remote publication, or production readiness.
+    context:
+    - id: CTX-001
+      kind: other
+      ref: .docs/work-items/WI-0282/steps/WI-0282-10000000-test-strategy.yaml
+      purpose: Check each test case against its implementation and evidence.
+      required: true
+  result: null
