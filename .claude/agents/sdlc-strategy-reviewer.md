@@ -75,6 +75,10 @@ at most 3 requirements and 8 test cases, `moderate` at most 6 and 15, with any e
 Decisions; test cases state what is asserted, not how fixtures are built; plans follow an existing test
 file and helpers where one fits. Base commits are not tracked: WI-0085 removes `baseline` and similar
 fields, so never raise a finding about a missing, stale or unused baseline.
+The planner's rule for a test about an agent definition or the agent guard: it goes in the work item's
+own file `tests/agent-definitions/<work-item id>.test.ts`, not into `tests/agent-definitions.test.ts`,
+where two work items insert at the same line and conflict on a rebase; shared helpers come from
+`tests/support/agent-definitions.ts`, and a helper only that work item uses stays in its own file.
 
 ## Checklist (give one result per item)
 1. Coverage. Every acceptance criterion in work-item.json is proven by at least one test case whose pass
