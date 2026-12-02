@@ -376,6 +376,18 @@ using `WI-####: request: <title>`. It uses an isolated Git index and refuses
 unsafe target-worktree conditions. Request intake is separate from
 qualification and task materialization.
 
+An agent never runs `sdlc work-item new`: the agent guard blocks it for every
+agent, and the user approves each request before the request filer files it.
+Wherever a work item, plan or document tells an agent to file a work item with
+`sdlc work-item new`, including the form with `--request`, the agent does not
+run the command. It writes a request draft into `requires-approval/` of the
+main checkout's `.claude/.scratch/sdlc-work-item-new/` instead, and waits until
+the user approves the draft and the request filer files it. A later step that
+needs the new work item, for example a command that names it, waits until the
+draft is filed, and names the work item filed from that draft: the work item
+whose request commit on the primary branch carries the line
+`Request-Draft: <key>`, `<key>` being the draft's key.
+
 `--authored-by <author>` and `--from-repository <repository>` record where the
 request came from: who wrote it (an agent files with its own name, for example
 `sdlc-steward`) and the repository it was filed from (an agent gives the
