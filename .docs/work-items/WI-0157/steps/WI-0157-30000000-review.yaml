@@ -4,7 +4,7 @@ taskUid: WI-0157-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0157-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review help calls of guarded sdlc actions in the agent guard
 objective: Independently review the WI-0157 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -53,7 +53,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -105,4 +105,89 @@ task:
         ref: .docs/work-items/WI-0157/steps/WI-0157-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 4ae67bd9 (WI-0157-guard-help-calls; merge base a1ba7deb; master has since moved to 6e41eb6f, not a re-review; git merge-tree of master with the branch is clean). The decision is accepted: no high finding. The branch adds isHelpCall to .claude/hooks/sdlc-agent-guard.mjs (24 lines) and one first line in sdlcAction that returns no action for it, and four marked tests in the `sdlc agent guard` describe block of tests/agent-definitions.test.ts (87 insertions, 0 deletions). isHelpCall is true only when the simple command's words start with the launcher (`sdlc` by basename, a word ending in bin/cli.js, or node followed by such a word) and the rest is exactly the path of the four guarded actions (work-item new, work-item new edit, work-item start, ref migrate-<name>) plus one last word --help or -h; nothing else changes, so every other form and every running call is decided as before, per simple command. Gates through STATE gate-run at 4ae67bd9: yarn typecheck 0, yarn build 0, yarn test with the JSON reporter 0 (reviewer-test.json: 1110 tests, 1109 passed, 0 failed, 1 skipped; the four WI-0157 tests passed), work-item validate --json 0, STATE validate 0; STATE gates prints yarn typecheck, yarn build and yarn test only. work-item trace for WI-0157 reports 5 rows, 0 gaps, 0 unresolved references; each of the four executable cases has one testImplementations entry and exactly one marker at tests/agent-definitions.test.ts, and TC-UNCHANGED-AND-GATES (operational) has a passed verification.tests entry whose commands I reproduced. git diff --name-only master...HEAD lists the guard, the test file and task records of WI-0157, all inside ownedPaths and outside every forbiddenFileWrites entry. work-item merge-check is not registered in this build."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "TC-HELP-ALLOWED-EVERY-ROLE decides all 9 roles x 5 paths x 2 options x 3 launchers (270 calls) through runGuard with a fixture-repository cwd and requires status 0 for each; TC-OBSERVED-HELP-CALLS decides the four observed strategy-reviewer calls of the request table (the sed -n && call and the three-call && chain included) and requires status 0 with an empty reason. I also ran the guard on probes (.claude/.scratch/WI-0157/reviewer-probe.mjs): a quoted help option, an env FOO=1 or sudo prefix and an sh -c string are allowed (toolCalls drops assignments and wrapper words before isHelpCall sees the words, so the implementation's limitation about prefix words is stricter than the code; the call still only prints help)."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0157-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "TC-HELP-NOT-READ-BLOCKED requires, for the 4 read-only-class roles x 5 paths and for planner and steward with work-item start, that `-- --help`, `--help false`, `-h false`, `--help=false` and `--json --help` give status 2 with exactly the reason of the bare call; isHelpCall fails each (the last word is not the help option, or the path has an extra word), and the test would fail if the exemption ignored extra words or the last-word check. TC-RUNNING-CALL-BLOCKED requires status 2 and the bare call's reason for help joined to a running call (&& for the read-only class, a semicolon for planner and steward). My probes confirm that a redirection word, 2>&1, an unexpanded variable word, a help call joined to a running call by a newline, and a help call next to a command substitution that runs the action stay blocked. isHelpCall names only the four actions; update-priority, withdraw and abandon stay blocked."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-004
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "git diff master...HEAD -- .claude/hooks/sdlc-agent-guard.mjs adds 24 lines and removes none: isHelpCall and its call line in sdlcAction; checkUniversal, checkWrite, logBlock, simpleCommands, toolCalls and the Git rules are untouched. The test file diff is 87 insertions and 0 deletions, so no existing assertion changed; the existing guard tests pass in the full run. The new tests use runGuard with cwd in a fixtureRepository main checkout and no session_id or hook_event_name, so no event log is written. Fail-without-change: the implementer recorded 2 of 4 failing on master (the two positive cases); the two negative cases pass either way by design, which I accept, since master already blocks every form they decide, and I judged by reading that they fail if the exemption were widened. Each marker line sits directly above the test whose title holds the id. Master moved after the branch point (WI-0203 added tests/agent-definitions/ for new guard tests); this work item's ownedPaths name tests/agent-definitions.test.ts, which still exists on master, and the merge is clean."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-005
+        findingRefs: []
+    findings:
+      - id: WI-0157-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The implementation result's limitation says a help call behind an environment assignment, env, command, time or another prefix word is not recognised as a help call and stays blocked; the code recognises it (toolCalls drops assignments and WRAPPERS before building the call words, so an env-prefixed or sudo-prefixed help call is allowed, and the CLI prints only help for it). The result is harmless and within the request (a call that prints only help), and the sentence lives in a completed task record; a request to correct it would cost more than it adds."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .docs/work-items/WI-0157/steps/WI-0157-20000000-implementation.yaml
+        evidenceRefs:
+          - EVID-004
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0157-20000000#result/implementation
+        claim: "git diff master...HEAD read in full: the guard, the four tests, the two task records; all changed paths inside ownedPaths, none under a forbiddenFileWrites entry."
+        tier: static
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: .claude/.scratch/WI-0157/reviewer-test.json
+        claim: "Through STATE gate-run at 4ae67bd9: yarn typecheck 0, yarn build 0, vitest with the JSON reporter 0 (1110 tests, 1109 passed, 0 failed, 1 skipped; the four WI-0157 tests passed), work-item validate --json 0, STATE validate 0."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: node ./bin/cli.js work-item trace --work-item WI-0157
+        claim: "5 rows, 0 gaps, 0 unresolved references; each executable case has one implementation entry and one marker at tests/agent-definitions.test.ts lines 1397, 1417, 1435 and 1456; the operational case has a passed execution."
+        tier: cli-audit
+        source: agent
+      - id: EVID-004
+        kind: command
+        ref: .claude/.scratch/WI-0157/reviewer-probe.mjs
+        claim: "decide on ten probe calls as strategy-reviewer: env and sudo prefixes, a quoted help option and an sh -c string are allowed; a redirection, 2>&1, an unexpanded variable word, a running substitution next to a help call, and a help call joined to a running call by && or a newline are blocked."
+        tier: unit
+        source: agent
+      - id: EVID-005
+        kind: command
+        ref: git merge-tree --write-tree --name-only master HEAD
+        claim: "Exit 0, no conflicted path: the branch merges into master 6e41eb6f cleanly."
+        tier: cli-audit
+        source: agent
+    limitations:
+      - "I did not mutate a copy of the guard to run the tests against it; the negative cases were judged by reading and by the probes of EVID-004, and the fail-without-change run for the two positive cases is the implementer's capture."
+      - "That the CLI prints help and runs nothing for these forms is proven by WI-0060-10000000_TC-HELP-TRIGGER-GOLDEN, not re-run here; the CLI's reading of the help-with-value forms was not re-run."
+      - "The tests prove the guard's decisions on the listed inputs, not that an agent cannot reach a guarded action another way."
+      - work-item merge-check is not registered in this build, so no merge-check result exists.
+    nonClaims:
+      - This review does not approve deployment, remote publication, or production readiness.
+    executionReceipt:
+      executionId: WI-0157-30000000_EXEC-REVIEW-R1
+      status: succeeded
