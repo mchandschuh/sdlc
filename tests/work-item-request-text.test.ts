@@ -8,7 +8,6 @@ import YAML from 'yaml';
 import { afterEach, describe, expect, it } from 'vitest';
 import { validateAgainstSchema, validateWorkItem, type WorkItemObjectValidation, type WorkItemValidationReport } from '../src/core/work-item-validation.js';
 import { fixtureTaskEnvelope, fixtureTaskPath } from './support/work-item-fixture-repository.js';
-import { existsSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { vi } from 'vitest';
 
@@ -286,8 +285,7 @@ describe('work-item validation skips reference discovery in request text', { tim
 /** The schema-validate executable that src/core/work-item-validation.ts selects, used to run the CLI as the oracle. */
 function schemaValidateExecutable(): string {
   if (process.env.SDLC_SCHEMA_VALIDATE) return process.env.SDLC_SCHEMA_VALIDATE;
-  const local = '/home/michael/.cline/skills/sdlc/node_modules/.bin/schema-validate';
-  return existsSync(local) ? local : 'schema-validate';
+  return join(process.cwd(), 'bin', 'schema-validate.js');
 }
 
 async function temporaryDirectory(prefix: string): Promise<string> {

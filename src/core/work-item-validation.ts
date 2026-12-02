@@ -99,11 +99,17 @@ const execFileAsync = promisify(execFile);
 const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
+/** The launcher of the schema validator that ships in this package (src/vendor/schema-validate), found from the package root. */
+const bundledValidator = join(packageRoot, 'bin', 'schema-validate.js');
+
+/** The validator executable: `SDLC_SCHEMA_VALIDATE` when set, otherwise the package's own launcher; PATH is never searched. */
 function validatorExecutable(): string {
-  const configured = process.env.SDLC_SCHEMA_VALIDATE;
-  if (configured) return configured;
-  const local = '/home/michael/.cline/skills/sdlc/node_modules/.bin/schema-validate';
-  return existsSync(local) ? local : 'schema-validate';
+  return process.env.SDLC_SCHEMA_VALIDATE || bundledValidator;
+}
+
+/** The process that runs `executable`: the package's own launcher runs under the Node.js that runs this code. */
+function validatorCommand(executable: string): { readonly file: string; readonly args: readonly string[] } {
+  return executable === bundledValidator ? { file: process.execPath, args: [bundledValidator] } : { file: executable, args: [] };
 }
 
 function taskSchemaPath(schemaUri: string): string {
@@ -306,7 +312,7 @@ interface SchemaValidatePackage {
   };
 }
 
-/** Loaded schema-validate packages by the real path of the validator executable; undefined when it cannot be used in process. */
+/** Loaded schema-validate packages (the vendored one for the package's own launcher) by the real path of the validator executable; undefined when it cannot be used in process. */
 const schemaValidatePackages = new Map<string, Promise<SchemaValidatePackage | undefined>>();
 
 /** The file execFile would run for `executable`: a path is taken relative to cwd, a bare name is looked up on PATH. */
@@ -337,6 +343,15 @@ function packageExport(entry: unknown): string | undefined {
  * executable (a wrapper, a stub, a different tool) yields undefined, and the validator then runs as a process.
  */
 async function loadSchemaValidatePackage(executableRealPath: string): Promise<SchemaValidatePackage | undefined> {
+  if (executableRealPath === bundledValidator || (existsSync(bundledValidator) && realpathSync(bundledValidator) === executableRealPath)) {
+    const index = await import('../vendor/schema-validate/index.js');
+    const registry = await import('../vendor/schema-validate/core/schema/registry.js');
+    return {
+      SchemaRegistryConfiguration: registry.SchemaRegistryConfiguration,
+      CachedRegistrySchemaResolver: index.CachedRegistrySchemaResolver,
+      SchemaInstanceValidator: index.SchemaInstanceValidator,
+    } as unknown as SchemaValidatePackage;
+  }
   let directory = dirname(executableRealPath);
   while (!existsSync(join(directory, 'package.json'))) {
     if (dirname(directory) === directory) return undefined;
@@ -404,7 +419,9 @@ function captureValidatorConsoleOutput(): void {
 async function validateDocumentInProcess(schemaRoot: string, schemaFile: string, documentPath: string, cwd: string, environment: NodeJS.ProcessEnv): Promise<string[] | undefined> {
   try {
     if (![schemaRoot, schemaFile, documentPath, cwd].every(isAbsolute) || extname(documentPath).toLowerCase() !== '.json') return undefined;
-    const executable = executableFile(validatorExecutable(), cwd, environment);
+    // The package's own validator is the vendored code of this build, which needs no executable file to be loaded.
+    const configured = validatorExecutable();
+    const executable = configured === bundledValidator ? bundledValidator : executableFile(configured, cwd, environment);
     if (!executable) return undefined;
     let loading = schemaValidatePackages.get(executable);
     if (!loading) {
@@ -440,7 +457,8 @@ async function validateDocument(schemaRoot: string, schemaPath: string, document
   const inProcess = await validateDocumentInProcess(schemaRoot, join(schemaRoot, schemaPath), documentPath, cwd, environment);
   if (inProcess) return inProcess;
   try {
-    await execFileAsync(validatorExecutable(), ['--root', schemaRoot, '--schema', join(schemaRoot, schemaPath), '--document', documentPath], {
+    const command = validatorCommand(validatorExecutable());
+    await execFileAsync(command.file, [...command.args, '--root', schemaRoot, '--schema', join(schemaRoot, schemaPath), '--document', documentPath], {
       cwd,
       env: environment,
       encoding: 'utf8',
