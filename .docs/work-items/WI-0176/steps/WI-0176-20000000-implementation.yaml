@@ -67,7 +67,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -142,4 +142,84 @@ task:
       - Add one sentence to the HELP description stating that, without `--json`, findings are printed on stderr, one per line; regenerate tests/fixtures/cli-help/work-item-next.txt from the rendered help so tests/cli-help.test.ts still passes.
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0176-10000000_TC-* id, with the id in the test title."
       - Run the gates and the diff checks of TC-SCOPE-AND-GATES, and record a verification.tests entry for it.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: 'Without `--json`, `work-item next` now prints each finding of the report on stderr as `Finding: <text>`, one line per finding in report order (the form `work-item list` and `work-item validate` use), and says `No work item could be selected because of the findings.` instead of `No incomplete work item found.` when no work item was selected, none was skipped, and the report has findings. The help describes this and the golden help file matches it.'
+      changes:
+      - id: WI-0176-20000000_CHANGE-001
+        type: production-code
+        summary: 'In the human-output branch of the handler, `console.error(''Finding: <entry>'')` for each entry of `report.findings` after the stdout lines, and the no-selection result line is the findings line when there are findings (and nothing was skipped). The `--json` branch, the skipped lines, the `Next work item:` and waiting lines and the exit code are untouched. The help description gains one sentence about the stderr findings.'
+        objectiveRefs:
+        - WI-0176-20000000_OBJ-001
+        - WI-0176-20000000_OBJ-002
+        - WI-0176-20000000_OBJ-003
+        paths:
+        - src/cli/commands/work-item/next.command.ts
+      - id: WI-0176-20000000_CHANGE-002
+        type: test-code
+        summary: 'Golden help file regenerated from the built CLI (`node bin/cli.js work-item next --help`); only the description paragraph changes.'
+        objectiveRefs:
+        - WI-0176-20000000_OBJ-003
+        paths:
+        - tests/fixtures/cli-help/work-item-next.txt
+      - id: WI-0176-20000000_CHANGE-003
+        type: test-code
+        summary: 'Five marked tests in a new WI-0176 describe block of tests/work-item-next.test.ts. The run helper also records stderr (RunResult.stderr, one entry per console.error call; the console.error spy used to discard it); no existing assertion changed.'
+        objectiveRefs:
+        - WI-0176-20000000_OBJ-001
+        - WI-0176-20000000_OBJ-002
+        - WI-0176-20000000_OBJ-003
+        - WI-0176-20000000_OBJ-004
+        paths:
+        - tests/work-item-next.test.ts
+      testImplementations:
+      - testCaseRef: WI-0176-10000000#test-case/WI-0176-10000000_TC-FINDINGS-ON-STDERR
+        path: tests/work-item-next.test.ts
+        selector: WI-0176-10000000_TC-FINDINGS-ON-STDERR
+        traceMarker: '// SDLC-TEST-CASE: WI-0176-10000000_TC-FINDINGS-ON-STDERR'
+      - testCaseRef: WI-0176-10000000#test-case/WI-0176-10000000_TC-STDOUT-AND-EXIT-UNCHANGED
+        path: tests/work-item-next.test.ts
+        selector: WI-0176-10000000_TC-STDOUT-AND-EXIT-UNCHANGED
+        traceMarker: '// SDLC-TEST-CASE: WI-0176-10000000_TC-STDOUT-AND-EXIT-UNCHANGED'
+      - testCaseRef: WI-0176-10000000#test-case/WI-0176-10000000_TC-NO-SELECTION-LINE
+        path: tests/work-item-next.test.ts
+        selector: WI-0176-10000000_TC-NO-SELECTION-LINE
+        traceMarker: '// SDLC-TEST-CASE: WI-0176-10000000_TC-NO-SELECTION-LINE'
+      - testCaseRef: WI-0176-10000000#test-case/WI-0176-10000000_TC-HELP-STDERR
+        path: tests/work-item-next.test.ts
+        selector: WI-0176-10000000_TC-HELP-STDERR
+        traceMarker: '// SDLC-TEST-CASE: WI-0176-10000000_TC-HELP-STDERR'
+      - testCaseRef: WI-0176-10000000#test-case/WI-0176-10000000_TC-JSON-UNCHANGED
+        path: tests/work-item-next.test.ts
+        selector: WI-0176-10000000_TC-JSON-UNCHANGED
+        traceMarker: '// SDLC-TEST-CASE: WI-0176-10000000_TC-JSON-UNCHANGED'
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0176-20000000_OBJ-001
+      - WI-0176-20000000_OBJ-002
+      - WI-0176-20000000_OBJ-003
+      - WI-0176-20000000_OBJ-004
+      tests:
+      - id: WI-0176-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0176-10000000#test-case/WI-0176-10000000_TC-FINDINGS-ON-STDERR
+        - WI-0176-10000000#test-case/WI-0176-10000000_TC-STDOUT-AND-EXIT-UNCHANGED
+        - WI-0176-10000000#test-case/WI-0176-10000000_TC-NO-SELECTION-LINE
+        - WI-0176-10000000#test-case/WI-0176-10000000_TC-HELP-STDERR
+        - WI-0176-10000000#test-case/WI-0176-10000000_TC-JSON-UNCHANGED
+        command: npx vitest run tests/work-item-next.test.ts tests/cli-help.test.ts -t WI-0176 (focused) and yarn test (complete)
+        status: passed
+        result: 'Fail-without-change proof: with the tests written and the production code and golden help unchanged, `npx vitest run tests/work-item-next.test.ts -t WI-0176` failed 4 and passed 1 (.claude/.scratch/WI-0176/implementer-before-run.txt): TC-FINDINGS-ON-STDERR (`lone invalid record: expected [] to have a length of 1 but got +0`), TC-STDOUT-AND-EXIT-UNCHANGED (stderr empty where one finding line was expected), TC-NO-SELECTION-LINE (the line was `No incomplete work item found.`) and TC-HELP-STDERR (no sentence names findings and stderr) failed. TC-JSON-UNCHANGED passed either way: it is a regression guard for the unchanged --json response. After the change all five pass, with tests/cli-help.test.ts (golden help) in one run: 56 passed.'
+      - id: WI-0176-20000000_EXEC-002
+        type: operational
+        testCaseRefs:
+        - WI-0176-10000000#test-case/WI-0176-10000000_TC-SCOPE-AND-GATES
+        command: 'git diff master...HEAD -- tests/work-item-next.test.ts; git diff --name-only master...HEAD; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0176 --json'
+        status: passed
+        result: 'After the final edit: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (54 files, 1205 passed, 1 skipped, 1206 tests); the validate command exit 0 (see the implementer report). The test-file diff removes two lines only, both in the run helper: the `console.error` spy that discarded stderr and `return { code, stdout }`, replaced by a spy that records stderr and `return { code, stdout, stderr }`; no expect is removed or weakened. The branch diff lists only src/cli/commands/work-item/next.command.ts, tests/work-item-next.test.ts, tests/fixtures/cli-help/work-item-next.txt and paths under .docs/work-items/WI-0176/. Gate output: .claude/.scratch/WI-0176/implementer-gate-*.txt.'
+    limitations:
+    - 'The command emits sdlc-cli-work-item-next/v3 (WI-0152), so WI-0176_REQ_004_AC_001 ("valid against the v2 schema") is proven in TC-JSON-UNCHANGED against the v3 schema for the response itself and against the v2 schema for its v2 shape, as the WI-0064 response-schema test does.'
+    - 'The finding line is `Finding: <text>`, the prefix of the other commands, not the bare text; the tests require each stderr line to contain its finding.'
