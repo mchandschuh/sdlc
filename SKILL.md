@@ -151,6 +151,7 @@ The current command registry exposes these families:
 | `work-item start` | Commit `status: active` and `context.branch.created: true` to the merge target, create the context branch at that commit, and add a dedicated worktree for it; the current checkout stays put. |
 | `work-item abandon` | Abandon a started (`active`) work item: commit `status: abandoned` to the merge target, then remove the worktree that has its context branch checked out and delete the branch, naming the branch tip in the commit (section 4). |
 | `guidelines validate` | Validate `.docs/repository-guidelines.md` in the committed tree of the primary branch, or the file given with `--file`, against the repository guidelines format (section 3.6): exit 0 when it validates, exit 1 with each finding as `Finding: <finding>` on stderr when it does not; `--json` emits `cli-guidelines-validate/v1`. Read-only. |
+| `guidelines show` | Read-only: print, from the committed tree of the primary branch, the current vision and roadmap with the scope, bounds and constraints clauses (default), the future vision and roadmap (`--future`), everything the file holds (`--all`), or the change log and the commits that changed the file (`--history`); a missing or invalid file is one line on stderr and exit 1; `--json` emits `cli-guidelines-show/v1`; works with `sdlc --repository <name>` (section 3.6). |
 | `work-item trace` | Read-only matrix of one work item's acceptance criteria against its test cases, testImplementations entries, `SDLC-TEST-CASE` markers in the committed tree (HEAD), and recorded executions; prints each gap with remediation and exits 1 when any gap or unresolved reference remains. |
 | `question list` | Read-only: list the valid entries of the human-questions inbox, `open` ones by default (`--state open\|answered\|resolved\|withdrawn\|all`, `--work-item <ID>`), ordered by priority, asked-at time, and question id; an invalid entry is a finding and exits 1 (section 2, "The human-questions inbox"). |
 | `question show` | Read-only: print one inbox entry whole, with its options, who carries each out, the answer, the resolution, and the withdrawal; `--json` emits `cli-question-show/v1`. |
@@ -896,6 +897,38 @@ change, that retired identifiers are never reused, the form of the change-log
 entries, and the links of roadmap clauses.
 
 The pre-commit hook runs the same check on the staged content (section 7).
+
+`sdlc guidelines show [--future | --all | --history] [--json]` prints the
+guidelines in force, so nobody needs to know the path, and changes nothing. It
+reads `.docs/repository-guidelines.md` from the committed tree of the primary
+branch as `guidelines validate` does, never from the working tree, the index or
+the checked-out branch. It has four forms, which are alternatives (giving more
+than one of `--future`, `--all` and `--history` exits 1 with one line on
+stderr):
+
+- Without an option: the `version`, `updated` and `owner` values, `Vision /
+  Now`, the clauses of Scope, Bounds and Constraints, and `Roadmap / Now`.
+- `--future`: `Vision / Direction` and the clauses of `Roadmap / Next`, `Later`
+  and `Not planned`.
+- `--all`: every part of the file, in file order, with the change log.
+- `--history`: the change log and the commits that changed the file on the
+  primary branch, newest first, each as its commit and its subject.
+
+Human output starts with the file and branch, then prints each part under a
+label that names its heading, a clause as `<ID>: <text>`, and `(none)` for an
+empty part. With `--json` one `cli-guidelines-show/v1` response
+(`https://schemas.handschuh.dev/sdlc/cli-guidelines-show/v1`, closed schema
+`schemas/sdlc-cli-guidelines-show/v1/sdlc-cli-guidelines-show.schema.json`) is
+printed: `schema`, `branch`, `path` and `view` (`current`, `future`, `all` or
+`history`), and the parts of its form: `frontMatter` (`version`, `updated`,
+`owner`), `vision` (`now` and `direction`, as the form holds them), `scope`,
+`bounds` and `constraints` (arrays of `{ id, text }`), `roadmap` (`now`, `next`,
+`later` and `notPlanned`, as the form holds them), `changeLog`, and for
+`history` `commits` (an array of `{ commit, subject }`). A file that does not
+exist on the primary branch, or does not validate (the findings of `guidelines
+validate`), is one line on stderr that names the file, nothing on stdout, and
+exit status 1, with and without `--json`. Another registered repository's
+guidelines are read with `sdlc --repository <name> guidelines show` (section 2).
 
 ## 4. Branch-safe work-item processing
 
