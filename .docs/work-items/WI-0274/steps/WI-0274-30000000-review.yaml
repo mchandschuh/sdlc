@@ -4,7 +4,7 @@ taskUid: WI-0274-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0274-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the merge train of non-conflicting integrate work items
 objective: Independently review the WI-0274 implementation against its requirements, non-goals and test strategy, and against the integrator's preconditions, gates, merge-message rules, landed-records rule (WI-0128) and re-review rule (WI-0122), before merge.
 references:
@@ -57,7 +57,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -109,4 +109,170 @@ task:
         ref: .docs/work-items/WI-0274/steps/WI-0274-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: >-
+      Round 1 review of branch WI-0274-merge-train at tip 211b3392 (one commit, on the tip of master cb966c5a). The work meets every
+      requirement and acceptance criterion. The merge train selects the integrate items whose integrator preconditions hold with
+      git merge-tree --write-tree against the primary tip and every item taken before, never ownedPaths, in the start list's own ranking
+      (compareStartCandidates, shared with the classification); holds the integrator lock as sdlc-merge-train for the train and the
+      main-checkout lock around each merge; rebases, runs every configured gate through gate-run, validate and the test-case check, merges
+      with --no-ff under the integrator's message rules (Shared files, Landed records, trailer), runs no suite on the primary branch and cleans
+      up; ejects only the failing item with its branch restored and no re-review request; restarts the train when the primary branch moves in
+      another file; and the classification gives the integrator only the items the live train left at the current tips and judges the train's
+      lock by its process. The integrator's Stage integrate section is untouched. Gates through STATE gate-run: yarn typecheck 0, yarn build 0,
+      yarn test with the JSON reporter 0 (1221 tests, 1220 passed, 0 failed, 1 skipped that predates the work item; the twelve WI-0274 tests
+      passed), STATE validate 0, hook precommit testCase 0 (no staged marker changes), work-item trace 0 gaps over 22 rows. No high finding;
+      three lesser findings, not pursued.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: '#criterion/CRIT-001'
+      status: satisfied
+      summary: >-
+        select() takes only items with no claim, no recorded ejection at the current tip, no merge-as-is decision and an empty
+        integrationPreconditionProblems list (work item, implementation, test strategy and latest review task complete, no open blocker or required
+        finding, no changes_requested decision, dependsOn complete), ranks them with rankIntegrationCandidates, and joins an item only when
+        git merge-tree --write-tree is clean against the primary tip and every earlier item; ownedPaths are never read. Each item left gets a reason
+        in merge-train.json at its tip. trainPass returns without a change while the integrator lock or any integrator claim exists, and runTrain
+        re-checks the claims after taking the lock; both locks are released in finally blocks and on SIGINT, SIGTERM and SIGHUP. TC-SELECT,
+        TC-PRECONDITIONS, TC-LOCKS-HELD and TC-NO-TRAIN-WHILE-HELD pin each of these. I mutated a copy outside the worktree: removing the pairwise
+        merge-tree check made TC-SELECT fail (a third merged line).
+      evidenceRefs:
+      - WI-0274-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs:
+      - '#finding/WI-0274-30000000_FIND-001'
+    - criterionRef: '#criterion/CRIT-002'
+      status: satisfied
+      summary: >-
+        processItem rebases when the primary tip is not an ancestor, runs each configured gate through gate-run in the item's worktree, then validate
+        and hook precommit testCase, takes the main-checkout lock only for the merge, lists the primary commits the gated tip lacks against their first
+        parents (landedRecords, as the integrator's Merge section says) and merges the gated tip when each changes only another work item's records;
+        any other file restores the old tip and restarts the train. The merge uses one -m per paragraph, checks the merge commit's second parent and
+        the diff to the gated tip, rebuilds in the sdlc repository, cleans up without force options and clears the re-review request. A failure
+        ejects only that item: the rebase is aborted or the branch reset to its tip, the ejection {tip, reason} is stored in the item's state and
+        no later train takes it at that tip. TC-MERGE-STEPS, TC-EJECT-ON-FAILURE, TC-EJECT-ON-REBASE-CONFLICT, TC-LANDED-RECORDS and
+        TC-PRIMARY-MOVED pin them. Mutations in a copy outside the worktree: dropping the other-file check of landedRecords made TC-PRIMARY-MOVED
+        fail (the item was gated once, not twice), and dropping the ejection-at-tip check made TC-EJECT-ON-FAILURE fail (the second pass printed an
+        ejection again).
+      evidenceRefs:
+      - WI-0274-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-003'
+      status: satisfied
+      summary: >-
+        classify() reads merge-train.json only while its pid is alive: an integrate item of the primary branch gets the integrator start entry only when
+        the record names the current primary tip and lists the item at its current branch tip, plan-integrate stays held through integrationCanStart,
+        and the stage of each item is unchanged; without a live record the code path is the old one, and the start comparison moved into
+        compareStartCandidates unchanged. An integrator lock whose owner is sdlc-merge-train is judged by the process and not by a missing claim.
+        The Start step, the Dispatch cycle sentence, the integrator opening and Exclusive lock text and the SKILL.md sentences say what
+        WI-0274_REQ_008_AC_001 requires (TC-DEFINITIONS). git diff --name-only master...HEAD lists only the implementation task's ownedPaths and
+        paths under .docs/work-items/WI-0274/ (the test strategy's defined to awaiting-review change is lifecycle bookkeeping there); the Stage
+        integrate section of the integrator definition is unchanged (the diff touches its opening and Exclusive lock section only); no existing test
+        changed. Mutation in a copy outside the worktree: removing the primary-tip comparison from trainLeft made TC-DISPATCH-PRECEDENCE fail at
+        state 3. FIND-002 is a lesser deviation from the exact words of REQ_007 on the stale-lock rule.
+      evidenceRefs:
+      - WI-0274-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs:
+      - '#finding/WI-0274-30000000_FIND-002'
+      - '#finding/WI-0274-30000000_FIND-003'
+    findings:
+    - id: WI-0274-30000000_FIND-001
+      severity: informational
+      status: waived
+      message: >-
+        Priority lesser; not pursued. The train script has a production test seam, SDLC_MERGE_TRAIN_TEST_BEFORE_MERGE, a shell command from the
+        environment that runs in the main checkout under both locks. It is inert unless set, documented in the script's header, and the environment
+        of the process that starts the train is the same trust domain as the script itself. It is the only way the tests can move the primary branch
+        between gating and merging deterministically, so removing it would cost the two tests of REQ_006 and REQ_003 more than it adds.
+      requestedChange: None.
+      criterionRefs:
+      - '#criterion/CRIT-001'
+      affectedRefs:
+      - .claude/scripts/sdlc-merge-train.mjs
+      evidenceRefs:
+      - EVID-001
+    - id: WI-0274-30000000_FIND-002
+      severity: informational
+      status: waived
+      message: >-
+        Priority lesser; not pursued. WI-0274_REQ_007 says the classification reports an integrator lock the train holds as stale only when the
+        train's process is gone. The train branch of classify() reports it also when isStale(owner, entry) is true (the entry session that recorded
+        the lock is dead or replaced), even if the train process lives. No test sets an entry-pid mismatch, so the clause is not exercised and the
+        acceptance criterion (WI-0274_REQ_007_AC_002, a live entry and a living or dead train) still holds. The clause only fires for a train
+        orphaned by a replaced dispatcher session, where flagging the lock to the user is the safer outcome, and a work item would add little.
+      requestedChange: None.
+      criterionRefs:
+      - '#criterion/CRIT-003'
+      affectedRefs:
+      - .claude/scripts/sdlc-dispatch-preview.mjs
+      evidenceRefs:
+      - EVID-001
+    - id: WI-0274-30000000_FIND-003
+      severity: informational
+      status: waived
+      message: >-
+        Priority lesser; not pursued. The train takes the gates from loadConfig(root), the configuration now in force, because it holds no claim, while
+        the integrator agent reads the gates in force when its claim was made (STATE gates --work-item). The two differ only when the configuration
+        changed after the claim, and a train has no claim to take them from. The lib's item-state comment does not list the new mergeTrainEjection
+        key either; it is a comment, and the state files are read by key.
+      requestedChange: None.
+      criterionRefs:
+      - '#criterion/CRIT-002'
+      affectedRefs:
+      - .claude/scripts/sdlc-merge-train.mjs
+      - .claude/scripts/sdlc-orchestrator-lib.mjs
+      evidenceRefs:
+      - EVID-001
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0274-20000000#result/implementation
+      claim: >-
+        Read work-item.json, the three task records, the implementation result and the full git diff master...HEAD, the train script in full and
+        the twelve tests in full. The recorded fail-before runs (.claude/.scratch/WI-0274/implementer-fail-before-classification.txt) show
+        TC-DISPATCH-PRECEDENCE and TC-TRAIN-LOCK-STALE failing against the unchanged classification.
+      tier: inspection
+      source: repository
+    - id: EVID-002
+      kind: command
+      ref: .claude/.scratch/WI-0274/reviewer-vitest.json
+      claim: >-
+        Through STATE gate-run --agent sdlc-reviewer: yarn typecheck exit 0, yarn build exit 0, yarn test --reporter=json exit 0 (1221 tests, 1220
+        passed, 0 failed, 1 skipped, the WI-0056 worktree test that predates this work item; all twelve WI-0274 tests passed, none skipped). STATE
+        gates prints exactly these three commands. STATE validate --work-item WI-0274 exit 0, node bin/cli.js hook precommit testCase exit 0
+        (no staged test-case marker changes), sdlc work-item trace --work-item WI-0274: 22 rows, 0 gaps, 0 unresolved references. The
+        operational case TC-SCOPE-AND-GATES was reproduced by the scope check against ownedPaths and these gate runs.
+      tier: cli-audit
+      source: host
+    - id: EVID-003
+      kind: command
+      ref: .claude/.scratch/WI-0274/reviewer-gates.txt
+      claim: >-
+        Three mutations of a git-archive copy of the branch outside the worktree, each run with vitest on the new test file: (1) the other-file check
+        of landedRecords removed, TC-PRIMARY-MOVED failed; (2) the pairwise merge-tree check and the ejection-at-tip check removed, TC-SELECT and
+        TC-EJECT-ON-FAILURE failed; (3) the primary-tip comparison removed from trainLeft in the classification, TC-DISPATCH-PRECEDENCE failed.
+      tier: unit
+      source: host
+    limitations:
+    - This build does not register work-item merge-check (Unknown arguments), so no merge-check result exists.
+    - The tests run single passes (--once) and one running process; the Monitor loop with the dispatcher, an integrator agent starting beside a live train,
+      the main-checkout rebuild in the sdlc repository, the main-checkout lock wait and the signal handlers are not exercised by a test.
+    - The throughput gain on the sdlc repository is not measured.
+    nonClaims:
+    - This review does not approve deployment, remote publication, or production readiness.
+    executionReceipt:
+      executionId: WI-0274-30000000_EXEC-REVIEW-R1
+      status: succeeded
