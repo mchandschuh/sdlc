@@ -136,13 +136,13 @@ The current command registry exposes these families:
 
 | Command | Purpose |
 | --- | --- |
-| `work-item list` | List complete work-item records and request-only intake entries. |
+| `work-item list` | List complete work-item records and request-only intake entries. A request-only entry is `written`, `withdrawn` when its front matter says so, otherwise `accepted` or `rejected` when its request records an `acceptance` decision (section 3.1); `--status` accepts each of them. |
 | `work-item new` | Create and commit a titled request artifact on `master`. |
 | `work-item new edit` | Rewrite the title, the body, or both of a request-only work item's request on `master`, in either request document format. |
 | `work-item withdraw` | Withdraw a request-only work item, or a `planned` one whose context branch does not exist, that will not be done: one commit on `master` sets its status to `withdrawn` (section 3.5). |
 | `work-item update-priority` | Set the priority of one work item in its `work-item-request.md` and `work-item.json` on `master` and on its existing context branch together, bringing the checkouts of both branches in line (section 3.4). |
-| `work-item next` | Select, among the non-complete work items whose `dependsOn` work items are all `complete`, the one with the highest priority (`urgent`, `high`, `medium`, `low`, `nit`; `medium` when none is stated), discovery order breaking ties; skip an item while any work item in its `dependsOn` is not `complete`, whatever its priority, and report the blocking dependencies in that order. A dependency on another repository's work item must be `complete` on that repository's primary branch, read through the `repositories` registry. A request-only work item waits while a work item its request's front-matter `dependsOn` declares has no `work-item.json`. `abandoned` work items are passed over as `complete` ones are and are not reported as skipped. |
-| `work-item summary` | Print, read-only and wrapped to 120 characters per line, `<id>: <title>`, `Status: <status>` (`written` for a request-only work item), `Objective: <objective>` from `work-item.json`, a table of the task records under its `stepsPath` with each task's type, `task.status`, and title in `task list` order (or `Tasks: none`), and the request; taken from `work-item.json` when it exists, otherwise from `work-item-request.md`. A record without `status`, `objective`, or `stepsPath`, or an unreadable task record, fails the command. `--json` emits the same information as `cli-work-item-summary/v2`, with the unwrapped request. |
+| `work-item next` | Select, among the non-complete work items whose `dependsOn` work items are all `complete`, the one with the highest priority (`urgent`, `high`, `medium`, `low`, `nit`; `medium` when none is stated), discovery order breaking ties; skip an item while any work item in its `dependsOn` is not `complete`, whatever its priority, and report the blocking dependencies in that order. A dependency on another repository's work item must be `complete` on that repository's primary branch, read through the `repositories` registry. A request-only work item waits while a work item its request's front-matter `dependsOn` declares has no `work-item.json`. `abandoned`, `withdrawn` and `rejected` work items are passed over as `complete` ones are and are not reported as skipped; a rejected request never satisfies `dependsOn`. |
+| `work-item summary` | Print, read-only and wrapped to 120 characters per line, `<id>: <title>`, `Status: <status>` (`written` for a request-only work item, followed by the lines of its `acceptance` decision when it records one: `Decision:`, `Reason:`, `Clauses:` when present, `Guidelines version:`, `Decided by:`, `Decided at:`), `Objective: <objective>` from `work-item.json`, a table of the task records under its `stepsPath` with each task's type, `task.status`, and title in `task list` order (or `Tasks: none`), and the request; taken from `work-item.json` when it exists, otherwise from `work-item-request.md`. A record without `status`, `objective`, or `stepsPath`, or an unreadable task record, fails the command. `--json` emits the same information as `cli-work-item-summary/v2`, with the unwrapped request and, for a request that records a decision, its optional `acceptance` mapping. |
 | `work-item amendments` | Read-only: for each requirement and acceptance criterion of one work item (`--work-item <ID> [--json]`), print its `amendmentHistory`, the requirements of other work items whose `amends` names it (with that work item's status, the kind and the reason), the requirements and criteria whose `amendmentHistory` names it in `conflictRefs`, and whether it is in force or which requirement of a complete work item the code and tests follow instead, then the `amends` links the work item's own requirements declare. Every agent that reads requirements runs it (section 6, "Amending requirements"). A missing or request-only work item exits 1. `--json` emits `cli-work-item-amendments/v1`. |
 | `work-item data` | Read-only: print the value at an exact `--path` of one work item's `work-item.json`. |
 | `work-item validate` | Validate one complete work item, its references, tasks, payloads, and dependency graph. |
@@ -326,8 +326,8 @@ The request, in Markdown.
 ```
 
 - The first line is `---`; a YAML mapping with the required keys `title` and
-  `priority`, the optional keys `authoredBy`, `fromRepository`, `dependsOn` and
-  `status`, and no other key follows, and a closing `---` line ends it. The
+  `priority`, the optional keys `authoredBy`, `fromRepository`, `dependsOn`,
+  `status` and `acceptance`, and no other key follows, and a closing `---` line ends it. The
   Markdown body below the closing line is the request.
 - `title` is a non-empty, single-line string. Quote it in YAML when it contains
   `: ` or ` #`; `work-item new` quotes it as needed and keeps it on one line.
@@ -369,6 +369,25 @@ The request, in Markdown.
   item will not be done, and `work-item withdraw` (section 3.5) sets it. Without
   the key the work item is `written`; `written` is never a stored value, and any
   other `status` value breaks the rule.
+- `acceptance` is optional: one mapping that records the decision of the request
+  acceptance stage, written by the decision commands of a later work item and
+  read by the commands here. It holds exactly `decision` (`accepted` or
+  `rejected`), `reason` (a string with a non-whitespace character; it may span
+  lines), `guidelinesVersion` (an integer of at least 1, or `null` when the
+  repository had no guidelines file), `decidedBy` (a non-empty, single-line
+  string), `decidedAt` (an ISO 8601 UTC timestamp,
+  `YYYY-MM-DDTHH:MM:SS[.fraction]Z`), and optionally `clauses` (a non-empty
+  sequence of distinct, non-empty, single-line strings); a mapping that breaks
+  this, or another key in it, breaks the rule for the whole request. A request
+  without the mapping has not been checked and is `written`. `work-item list`
+  shows a request-only work item that has it as `accepted` or `rejected`, or
+  `withdrawn` when the front matter also says `status: withdrawn`, and
+  `--status` accepts both values; `work-item summary` keeps `Status: written` and
+  shows the decision (`Decision:`, `Reason:`, `Clauses:`, `Guidelines version:`,
+  `Decided by:`, `Decided at:`), and its `--json` report has the mapping as
+  `acceptance`; `work-item new edit` keeps its bytes. `work-item next` passes
+  over a rejected request, and a rejected request never satisfies `dependsOn`
+  (section 5).
 - A legacy document whose first line is a level-one heading `# Title`, followed
   by the request, stays valid. It states no priority. Existing requests are not
   migrated.
@@ -406,8 +425,8 @@ is refused, because qualification has copied the request into `request.text`
 with its digest. It edits both request document formats:
 
 - In a front-matter document, `--title` replaces the `title` value, quoted as
-  `work-item new` quotes it, and keeps the `priority` value, a `status:
-  withdrawn` line, the key order, and every byte from the closing `---` line on. `--request` keeps the front matter
+  `work-item new` quotes it, and keeps every other byte: the `priority` value, a `status:
+  withdrawn` line, an `acceptance` mapping, the key order, and every byte from the closing `---` line on. `--request` keeps the front matter
   byte for byte and replaces everything below the closing `---` line with a
   blank line and the new content.
 - In a legacy document, `--title` replaces the first line with `# <title>` and
@@ -418,8 +437,8 @@ with its digest. It edits both request document formats:
 
 The edit enforces the request document rule above, with the check `work-item
 list` and `work-item summary` use. A request on `master` that breaks the rule
-(for example an unclosed front-matter block, a key other than `title` and
-`priority`, an unknown priority, or an empty title) is refused with one line,
+(for example an unclosed front-matter block, a key the rule of section 3.1 does
+not list, a malformed `acceptance` mapping, an unknown priority, or an empty title) is refused with one line,
 `Invalid work-item request document on master: <path>; ...`. The document the
 edit would write is checked against the same rule, and against the intended
 title, priority, and body, before anything is written; a result that fails,
@@ -1008,8 +1027,9 @@ to another repository as belonging to that repository, and every reference
 field other than a work item's `dependsOn` resolves only in the current
 repository.
 
-`work-item next` passes over `withdrawn` work items as it passes over `complete`
-ones: it never selects one and does not list it in `skipped`. It walks the
+`work-item next` passes over `withdrawn` and `rejected` work items (a request
+whose `acceptance` decision is `rejected`, section 3.1) as it passes over
+`complete` ones: it never selects one and does not list it in `skipped`. It walks the
 non-complete work items by priority, highest first
 (`urgent`, `high`, `medium`, `low`, `nit`), and in discovery order within one
 priority. The priority is the `priority` of the work item's `work-item.json`, or
@@ -1021,9 +1041,9 @@ whose declared dependencies are all `complete`: the ready work item with the
 highest priority, discovery order breaking ties. A dependency is selected at its
 own priority; priority is not inherited. Only the item's own `dependsOn` entries
 are checked, using the same entries validation resolves; a dependency that is
-missing, request-only (`written`), `withdrawn`, unreadable, the item itself, or
-part of a cycle is not `complete`, so it blocks: `withdrawn` never satisfies
-`dependsOn`. The command reports every skipped item
+missing, request-only (`written`, `accepted` or `rejected`), `withdrawn`, unreadable, the item itself, or
+part of a cycle is not `complete`, so it blocks: `withdrawn` and `rejected` never satisfy
+`dependsOn`, and a rejected dependency is reported with status `rejected`. The command reports every skipped item
 with its blocking dependencies and their statuses, in the order of the walk: in
 the `skipped` array of its `cli-work-item-next/v3` JSON response, and as one line
 per skipped item in human output. Blockers are not findings and do not change the
@@ -1101,7 +1121,12 @@ work item for the work items its recorded planning wait names (`wait-planning`
 of the state script, which a later call extends): its `dependsOn` lists the
 front-matter entries in declaration order, then the recorded wait's entries in
 the order recorded, each once, and its reason is `waits for planning of <IDs>`;
-nothing is written when the wait ends. They never build a file path from an entry they have not parsed, read
+nothing is written when the wait ends. In the reason of either classifier a waited-for
+request whose request records the decision `rejected` is written `<ID> (rejected)`
+and every other one `<ID>`, so `request waits on dependencies without a
+work-item.json: WI-0001 (rejected), WI-0002` names the rejected request; a rejected
+request never satisfies `dependsOn`, and dispatch keeps the stage of a decided
+request itself as it is. They never build a file path from an entry they have not parsed, read
 the registry and compute repository IDs only when some entry is not a bare ID, and
 read each other repository's records with a fixed number of Git processes,
 whatever the number of records. Nothing is fetched: `work-item next` and dispatch

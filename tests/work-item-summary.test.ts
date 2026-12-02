@@ -1024,3 +1024,125 @@ describe('work-item list and summary request origin', { timeout: 60_000 }, () =>
     }
   });
 });
+
+/** The `acceptance` block of a front-matter request: the six keys, each line replaceable or removable by a test. */
+function acceptanceBlock(overrides: Readonly<Record<string, string | null>> = {}): string {
+  const lines: Record<string, string> = {
+    decision: 'accepted',
+    reason: '"A local read-only report command is inside SCOPE-1."',
+    clauses: '\n    - SCOPE-1\n    - ROADMAP-2',
+    guidelinesVersion: '4',
+    decidedBy: 'sdlc-request-acceptor',
+    decidedAt: '2026-12-01T18:00:00Z',
+  };
+  const body = Object.entries({ ...lines, ...overrides })
+    .filter((entry): entry is [string, string] => entry[1] !== null)
+    .map(([key, value]) => `  ${key}: ${value}`)
+    .join('\n');
+  return `acceptance:\n${body}\n`;
+}
+
+function decidedRequest(acceptance: string, title = 'Decided request'): string {
+  return `---\ntitle: ${title}\npriority: high\n${acceptance}---\n\nDecided body line.\n`;
+}
+
+describe('work-item request acceptance mapping in summary and list (WI-0265)', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0265-10000000_TC-REQUEST-RULE-REFUSED
+  it('WI-0265-10000000_TC-REQUEST-RULE-REFUSED fails summary and list with the invalid-document finding for each malformed acceptance mapping', async () => {
+    const malformed: ReadonlyArray<readonly [string, string]> = [
+      ['unknown decision', acceptanceBlock({ decision: 'deferred' })],
+      ['no decidedBy', acceptanceBlock({ decidedBy: null })],
+      ['extra key', acceptanceBlock({ owner: 'someone' })],
+      ['string guidelinesVersion', acceptanceBlock({ guidelinesVersion: '"4"' })],
+      ['bad decidedAt', acceptanceBlock({ decidedAt: 'yesterday' })],
+      ['scalar clauses', acceptanceBlock({ clauses: 'BOUND-2' })],
+      ['scalar acceptance', 'acceptance: accepted\n'],
+    ];
+    for (const [label, block] of malformed) {
+      const root = await createRepository();
+      await writeFixture(root, requestPath('WI-0001'), decidedRequest(block));
+      for (const asJson of [false, true]) {
+        const result = await summary(root, 'WI-0001', asJson);
+        expect(result.code, label).toBe(1);
+        expect(result.stdout, label).toEqual([]);
+        expect(result.stderr, label).toBe('Invalid work-item request document: .docs/work-items/WI-0001/work-item-request.md');
+      }
+      const list = await run(['work-item', 'list', '--json'], root);
+      expect(list.code, label).toBe(1);
+      const report = listReport(list);
+      expect(report.items.map((item) => item.workItemId), label).not.toContain('WI-0001');
+      expect(report.findings.some((finding) => finding.startsWith('Invalid work-item request document: ') && finding.endsWith(`/${requestPath('WI-0001')}`)), `${label}\n${report.findings.join('\n')}`).toBe(true);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0265-10000000_TC-SUMMARY-DECISION
+  it('WI-0265-10000000_TC-SUMMARY-DECISION shows the decision of a request in plain and JSON output and validates the report', async () => {
+    const root = await createRepository();
+    await writeFixture(root, requestPath('WI-0001'), decidedRequest(acceptanceBlock(), 'Accepted request'));
+    await writeFixture(root, requestPath('WI-0002'), decidedRequest(acceptanceBlock({ decision: 'rejected', clauses: null, guidelinesVersion: 'null' }), 'Rejected request'));
+
+    const accepted = await summary(root, 'WI-0001');
+    expect(accepted.code).toBe(0);
+    expect(accepted.stderr).toBe('');
+    expect(accepted.stdout).toEqual([
+      'WI-0001: Accepted request',
+      'Status: written',
+      'Decision: accepted',
+      'Reason: A local read-only report command is inside SCOPE-1.',
+      'Clauses: SCOPE-1, ROADMAP-2',
+      'Guidelines version: 4',
+      'Decided by: sdlc-request-acceptor',
+      'Decided at: 2026-12-01T18:00:00Z',
+      '',
+      'Tasks: none',
+      '',
+      'Decided body line.',
+    ]);
+    const rejected = await summary(root, 'WI-0002');
+    expect(rejected.code).toBe(0);
+    expect(rejected.stderr).toBe('');
+    expect(rejected.stdout).toEqual([
+      'WI-0002: Rejected request',
+      'Status: written',
+      'Decision: rejected',
+      'Reason: A local read-only report command is inside SCOPE-1.',
+      'Guidelines version: none',
+      'Decided by: sdlc-request-acceptor',
+      'Decided at: 2026-12-01T18:00:00Z',
+      '',
+      'Tasks: none',
+      '',
+      'Decided body line.',
+    ]);
+
+    const acceptedJson = await summary(root, 'WI-0001', true);
+    const rejectedJson = await summary(root, 'WI-0002', true);
+    for (const result of [acceptedJson, rejectedJson]) {
+      expect(result.code).toBe(0);
+      expect(result.stderr).toBe('');
+    }
+    const acceptedReport = JSON.parse(acceptedJson.stdout.join('\n')) as Record<string, unknown>;
+    const rejectedReport = JSON.parse(rejectedJson.stdout.join('\n')) as Record<string, unknown>;
+    expect(acceptedReport).toEqual(expect.objectContaining({ status: 'written', acceptance: {
+      decision: 'accepted',
+      reason: 'A local read-only report command is inside SCOPE-1.',
+      clauses: ['SCOPE-1', 'ROADMAP-2'],
+      guidelinesVersion: 4,
+      decidedBy: 'sdlc-request-acceptor',
+      decidedAt: '2026-12-01T18:00:00Z',
+    } }));
+    expect(rejectedReport).toEqual(expect.objectContaining({ status: 'written', acceptance: {
+      decision: 'rejected',
+      reason: 'A local read-only report command is inside SCOPE-1.',
+      guidelinesVersion: null,
+      decidedBy: 'sdlc-request-acceptor',
+      decidedAt: '2026-12-01T18:00:00Z',
+    } }));
+    expect(Object.keys(rejectedReport.acceptance as object)).not.toContain('clauses');
+    for (const report of [acceptedReport, rejectedReport]) expect(await validateAgainstSchema(SUMMARY_V2_SCHEMA_PATH, report)).toEqual([]);
+
+    const { decision: _decision, ...withoutDecision } = acceptedReport.acceptance as Record<string, unknown>;
+    expect((await validateAgainstSchema(SUMMARY_V2_SCHEMA_PATH, { ...acceptedReport, acceptance: withoutDecision })).length).toBeGreaterThan(0);
+    expect((await validateAgainstSchema(SUMMARY_V2_SCHEMA_PATH, { ...acceptedReport, acceptance: { ...(acceptedReport.acceptance as object), owner: 'someone' } })).length).toBeGreaterThan(0);
+  });
+});

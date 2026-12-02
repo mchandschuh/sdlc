@@ -2,7 +2,7 @@ import { lstat, readFile } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import YAML from 'yaml';
 import { DiscoveryError, enumerateWorkItemObjects } from './discovery.js';
-import { parseRequestDocument } from './work-item-request.js';
+import { parseRequestDocument, type RequestAcceptance } from './work-item-request.js';
 
 export const WORK_ITEM_SUMMARY_SCHEMA = 'https://schemas.handschuh.dev/sdlc/cli-work-item-summary/v2' as const;
 
@@ -32,6 +32,11 @@ export interface WorkItemSummaryReport {
   readonly objective: string | null;
   /** The task records under the work item's stepsPath, in `task list` order; empty for a request-only work item. */
   readonly tasks: readonly WorkItemSummaryTask[];
+  /**
+   * The front-matter `acceptance` mapping of a request-only work item (WI-0265), as written, without `clauses` when
+   * the request has none; absent when the work item has no recorded decision. The status stays `written`.
+   */
+  readonly acceptance?: RequestAcceptance;
   readonly source: WorkItemSummarySource;
   /** The repository-relative path of the one file that supplied the title and request. */
   readonly path: string;
@@ -152,13 +157,24 @@ export function formatTaskTable(tasks: readonly WorkItemSummaryTask[]): string[]
 }
 
 /**
- * The plain output lines, each wrapped to SUMMARY_LINE_WIDTH: `<id>: <title>`, `Status: <status>`,
- * `Objective: <objective>` when there is one, a blank line, the task table or `Tasks: none`, and a blank line and
+ * The plain output lines, each wrapped to SUMMARY_LINE_WIDTH: `<id>: <title>`, `Status: <status>`, the decision
+ * lines of a request with an `acceptance` mapping (`Decision:`, `Reason:`, `Clauses:` only when it has some,
+ * `Guidelines version:` with `none` for null, `Decided by:`, `Decided at:`), `Objective: <objective>` when there is
+ * one, a blank line, the task table or `Tasks: none`, and a blank line and
  * the request when it is non-empty.
  */
 export function formatWorkItemSummary(report: WorkItemSummaryReport): string[] {
   const lines = wrapSummaryText(`${report.workItemId}: ${report.title}`);
   lines.push(...wrapSummaryText(`Status: ${report.status}`));
+  if (report.acceptance !== undefined) {
+    const { acceptance } = report;
+    lines.push(...wrapSummaryText(`Decision: ${acceptance.decision}`));
+    lines.push(...wrapSummaryText(`Reason: ${acceptance.reason}`));
+    if (acceptance.clauses !== undefined) lines.push(...wrapSummaryText(`Clauses: ${acceptance.clauses.join(', ')}`));
+    lines.push(...wrapSummaryText(`Guidelines version: ${acceptance.guidelinesVersion ?? 'none'}`));
+    lines.push(...wrapSummaryText(`Decided by: ${acceptance.decidedBy}`));
+    lines.push(...wrapSummaryText(`Decided at: ${acceptance.decidedAt}`));
+  }
   if (report.objective !== null) lines.push(...wrapSummaryText(`Objective: ${report.objective}`));
   lines.push('');
   if (report.tasks.length === 0) lines.push('Tasks: none');
@@ -252,6 +268,7 @@ async function summaryFromRequest(repositoryRoot: string, workItemId: string, pa
     status: 'written',
     objective: null,
     tasks: [],
+    ...(document.acceptance === undefined ? {} : { acceptance: document.acceptance }),
     source: 'work-item-request.md',
     path,
     request: normalizeRequestText(document.body),

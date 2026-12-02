@@ -8,8 +8,9 @@ import YAML from 'yaml';
  *   single-line string) and `priority` (one of REQUEST_PRIORITIES), the optional origin keys `authoredBy` and
  *   `fromRepository` (each a non-empty, single-line string; WI-0150), optionally (WI-0156) `dependsOn` (a
  *   sequence of distinct bare work-item identifiers, the work items the request depends on), optionally `status`,
- *   whose only allowed value is `withdrawn` (WI-0143), and no other key, a closing `---` line, and a Markdown body
- *   that is the request. Without `status` the work item is `written`; or
+ *   whose only allowed value is `withdrawn` (WI-0143), optionally (WI-0265) `acceptance`, the decision record of
+ *   the request (see RequestAcceptance), and no other key, a closing `---` line, and a Markdown body that is the
+ *   request. Without `status` and `acceptance` the work item is `written`; or
  * - a legacy heading document: a first line that is a level-one heading `# Title`, followed by the request. It
  *   states no priority.
  *
@@ -36,6 +37,29 @@ export const REQUEST_ORIGIN_KEYS = ['authoredBy', 'fromRepository'] as const;
 /** The only value the optional front-matter `status` key allows: the work item will not be done. */
 export const WITHDRAWN_STATUS = 'withdrawn';
 
+/** The decisions of the optional front-matter `acceptance` mapping (WI-0265), in the order the schema lists them. */
+export const ACCEPTANCE_DECISIONS = ['accepted', 'rejected'] as const;
+
+export type AcceptanceDecision = (typeof ACCEPTANCE_DECISIONS)[number];
+
+/**
+ * The decision record of a request: the optional front-matter `acceptance` mapping (WI-0265). It holds exactly
+ * `decision`, `reason`, `guidelinesVersion`, `decidedBy`, `decidedAt` and optionally `clauses`; a request whose
+ * mapping breaks this breaks the request document rule.
+ */
+export interface RequestAcceptance {
+  readonly decision: AcceptanceDecision;
+  /** Why the request is inside or outside the guidelines: text with a non-whitespace character; it may span lines. */
+  readonly reason: string;
+  /** The clause identifiers the decision rests on, in the order given; absent when the decision names none. */
+  readonly clauses?: readonly string[];
+  /** The version of the guidelines when the decision was made (an integer of at least 1), or null when there were none. */
+  readonly guidelinesVersion: number | null;
+  readonly decidedBy: string;
+  /** An ISO 8601 UTC timestamp, `YYYY-MM-DDTHH:MM:SS[.fraction]Z`. */
+  readonly decidedAt: string;
+}
+
 export interface RequestDocument {
   readonly title: string;
   /** The front-matter priority; undefined for a legacy heading document. */
@@ -51,6 +75,8 @@ export interface RequestDocument {
   readonly dependsOn?: readonly string[];
   /** The front-matter status, `withdrawn` when the key is present; undefined when it is absent (the item is `written`). */
   readonly status?: typeof WITHDRAWN_STATUS;
+  /** The front-matter `acceptance` mapping (WI-0265); undefined when it is absent (the request has not been checked). */
+  readonly acceptance?: RequestAcceptance;
   /** Everything after the closing `---` line, or after the heading line, unchanged. */
   readonly body: string;
 }
@@ -68,7 +94,12 @@ const LINE_BREAK = /\r?\n/gu;
 export const REQUEST_DEPENDENCY_ID = /^[A-Z]{1,10}-[0-9]+$/u;
 /** The front-matter keys a request document may hold. */
 const REQUIRED_KEYS = ['priority', 'title'] as const;
-const OPTIONAL_KEYS = [...REQUEST_ORIGIN_KEYS, 'dependsOn', 'status'] as const;
+const OPTIONAL_KEYS = [...REQUEST_ORIGIN_KEYS, 'dependsOn', 'status', 'acceptance'] as const;
+/** The keys of an `acceptance` mapping that are always present, and its optional `clauses`. */
+const ACCEPTANCE_REQUIRED_KEYS = ['decision', 'reason', 'guidelinesVersion', 'decidedBy', 'decidedAt'] as const;
+/** An ISO 8601 UTC timestamp: the `decidedAt` pattern of the work-item-request/v1 schema. */
+const ACCEPTANCE_TIMESTAMP = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?Z$/u;
+const NON_WHITESPACE = /\S/u;
 
 function isSingleLineValue(value: unknown): value is string {
   return typeof value === 'string' && FRONT_MATTER_TITLE.test(value);
@@ -105,6 +136,36 @@ function declaredDependencies(value: unknown): readonly string[] | undefined {
   return identifiers;
 }
 
+/**
+ * An `acceptance` value that follows the rule: a mapping of exactly `decision` (`accepted` or `rejected`), `reason`
+ * (a string with a non-whitespace character), `guidelinesVersion` (an integer of at least 1, or null), `decidedBy` (a
+ * non-empty single-line string), `decidedAt` (an ISO 8601 UTC timestamp), and optionally `clauses` (a non-empty
+ * sequence of distinct non-empty single-line strings); otherwise undefined.
+ */
+function declaredAcceptance(value: unknown): RequestAcceptance | undefined {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record);
+  if (!ACCEPTANCE_REQUIRED_KEYS.every((key) => keys.includes(key))) return undefined;
+  if (!keys.every((key) => key === 'clauses' || (ACCEPTANCE_REQUIRED_KEYS as readonly string[]).includes(key))) return undefined;
+  const { decision, reason, guidelinesVersion, decidedBy, decidedAt } = record;
+  if (typeof decision !== 'string' || !(ACCEPTANCE_DECISIONS as readonly string[]).includes(decision)) return undefined;
+  if (typeof reason !== 'string' || !NON_WHITESPACE.test(reason)) return undefined;
+  if (guidelinesVersion !== null && !(typeof guidelinesVersion === 'number' && Number.isInteger(guidelinesVersion) && guidelinesVersion >= 1)) return undefined;
+  if (!isSingleLineValue(decidedBy)) return undefined;
+  if (typeof decidedAt !== 'string' || !ACCEPTANCE_TIMESTAMP.test(decidedAt)) return undefined;
+  const base = { decision: decision as AcceptanceDecision, reason, guidelinesVersion, decidedBy, decidedAt };
+  if (!('clauses' in record)) return base;
+  const clauses = record.clauses;
+  if (!Array.isArray(clauses) || clauses.length === 0) return undefined;
+  const identifiers: string[] = [];
+  for (const clause of clauses) {
+    if (!isSingleLineValue(clause) || identifiers.includes(clause)) return undefined;
+    identifiers.push(clause);
+  }
+  return { ...base, clauses: identifiers };
+}
+
 function parseFrontMatter(yamlText: string, body: string): RequestDocument | undefined {
   const document = YAML.parseDocument(yamlText, { uniqueKeys: true });
   if (document.errors.length > 0) return undefined;
@@ -128,17 +189,24 @@ function parseFrontMatter(yamlText: string, body: string): RequestDocument | und
     if (record.status !== WITHDRAWN_STATUS) return undefined;
     withdrawn.status = WITHDRAWN_STATUS;
   }
-  if (!('dependsOn' in record)) return { title, priority, ...origin, ...withdrawn, body };
+  const decided: { acceptance?: RequestAcceptance } = {};
+  if ('acceptance' in record) {
+    const acceptance = declaredAcceptance(record.acceptance);
+    if (acceptance === undefined) return undefined;
+    decided.acceptance = acceptance;
+  }
+  if (!('dependsOn' in record)) return { title, priority, ...origin, ...withdrawn, ...decided, body };
   const dependsOn = declaredDependencies(record.dependsOn);
   if (dependsOn === undefined) return undefined;
-  return { title, priority, ...origin, dependsOn, ...withdrawn, body };
+  return { title, priority, ...origin, dependsOn, ...withdrawn, ...decided, body };
 }
 
 /**
  * Read a request document. Returns undefined when the document breaks the rule: a front-matter document that
  * is unclosed, is not valid YAML, does not hold a valid `title` and `priority`, holds an origin key whose value is
  * not a non-empty single-line string, holds a `dependsOn` that is not a sequence of distinct bare work-item
- * identifiers, holds a `status` other than `withdrawn`, or holds any other key; or a document that starts with
+ * identifiers, holds a `status` other than `withdrawn`, holds an `acceptance` that is not a valid decision record
+ * (see declaredAcceptance), or holds any other key; or a document that starts with
  * neither `---` nor a level-one heading.
  */
 export function parseRequestDocument(source: string): RequestDocument | undefined {

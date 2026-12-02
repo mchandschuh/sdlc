@@ -21,12 +21,13 @@ export interface WorkItemSummary {
 
 /**
  * The title and status of a front-matter or `# Title` request document (src/core/work-item-request.ts): the
- * status is `withdrawn` when the front matter says so, otherwise `written`.
+ * status is `withdrawn` when the front matter says so, otherwise the `decision` of its `acceptance` mapping
+ * (`accepted` or `rejected`, WI-0265) when it has one, otherwise `written`.
  */
 function requestDocumentSummary(source: string, path: string): { readonly title: string; readonly status: string } {
   const document = parseRequestDocument(source);
   if (!document) throw new DiscoveryError(`Invalid work-item request document: ${path}`);
-  return { title: document.title, status: document.status ?? 'written' };
+  return { title: document.title, status: document.status ?? document.acceptance?.decision ?? 'written' };
 }
 
 export interface TaskSummary {

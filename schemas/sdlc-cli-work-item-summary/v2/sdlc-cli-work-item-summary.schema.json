@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.handschuh.dev/sdlc/cli-work-item-summary/v2",
   "title": "SDLC CLI Work-Item Summary v2",
-  "description": "Closed JSON response envelope for the work-item summary command: the work item's title, status, objective, task records, and request, read from work-item.json and the task records under its stepsPath when work-item.json exists, and from work-item-request.md otherwise.",
+  "description": "Closed JSON response envelope for the work-item summary command: the work item's title, status, objective, task records, and request, read from work-item.json and the task records under its stepsPath when work-item.json exists, and from work-item-request.md otherwise. A request-only work item whose request records an acceptance decision (WI-0265) also has the optional acceptance property.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "workItemId", "title", "status", "objective", "tasks", "source", "path", "request"],
@@ -27,7 +27,7 @@
     "status": {
       "type": "string",
       "minLength": 1,
-      "description": "The work-item lifecycle status from work-item.json, or written for a request-only work item, as work-item list reports it.",
+      "description": "The work-item lifecycle status from work-item.json, or written for a request-only work item, as work-item list reports it; a decided request is still written here, and its decision is in acceptance.",
       "examples": ["active", "written"]
     },
     "objective": {
@@ -40,6 +40,21 @@
       "description": "One entry per task record under the work item's stepsPath, in the order task list lists them; empty when there are none, including for a request-only work item.",
       "items": {"$ref": "#/$defs/Task"},
       "examples": [[], [{"taskType": "implementation", "title": "Add the status and task table", "status": "active"}]]
+    },
+    "acceptance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["decision", "reason", "guidelinesVersion", "decidedBy", "decidedAt"],
+      "description": "Optional. Only for a request-only work item whose request has an acceptance mapping in its front matter: that mapping as written, without clauses when the request has none. A work item without a recorded decision has no acceptance property.",
+      "examples": [{"decision": "rejected", "reason": "A hosted dashboard is a hosted service, which BOUND-2 excludes.", "clauses": ["BOUND-2"], "guidelinesVersion": 4, "decidedBy": "sdlc-request-acceptor", "decidedAt": "2026-12-01T18:00:00Z"}],
+      "properties": {
+        "decision": {"type": "string", "enum": ["accepted", "rejected"], "description": "The decision: accepted or rejected.", "examples": ["rejected"]},
+        "reason": {"type": "string", "pattern": "\\S", "description": "Why the request is inside or outside the guidelines.", "examples": ["A hosted dashboard is a hosted service, which BOUND-2 excludes."]},
+        "clauses": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1, "uniqueItems": true, "description": "Optional. The clause identifiers the decision rests on, in the order given.", "examples": [["BOUND-2"]]},
+        "guidelinesVersion": {"anyOf": [{"type": "integer", "minimum": 1}, {"type": "null"}], "description": "The version of the guidelines when the decision was made, or null when the repository had none.", "examples": [4, null]},
+        "decidedBy": {"type": "string", "minLength": 1, "description": "Who decided.", "examples": ["sdlc-request-acceptor"]},
+        "decidedAt": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$", "description": "When the decision was made, as an ISO 8601 UTC timestamp.", "examples": ["2026-12-01T18:00:00Z"]}
+      }
     },
     "source": {
       "type": "string",
@@ -98,6 +113,18 @@
       "tasks": [],
       "source": "work-item-request.md",
       "path": ".docs/work-items/WI-0071/work-item-request.md",
+      "request": ""
+    },
+    {
+      "schema": "https://schemas.handschuh.dev/sdlc/cli-work-item-summary/v2",
+      "workItemId": "WI-0072",
+      "title": "Add a hosted web dashboard for work items",
+      "status": "written",
+      "objective": null,
+      "tasks": [],
+      "acceptance": {"decision": "rejected", "reason": "A hosted dashboard is a hosted service, which BOUND-2 excludes.", "clauses": ["BOUND-2"], "guidelinesVersion": 4, "decidedBy": "sdlc-request-acceptor", "decidedAt": "2026-12-01T18:00:00Z"},
+      "source": "work-item-request.md",
+      "path": ".docs/work-items/WI-0072/work-item-request.md",
       "request": ""
     }
   ]
