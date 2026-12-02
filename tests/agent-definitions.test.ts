@@ -3122,3 +3122,19 @@ describe('work-item overrides in the planner definition (WI-0174)', () => {
     expect(step, 'but no deviation').toMatch(/\bbut you do not deviate from the override\b/u);
   });
 });
+
+describe('sdlc-claude-entry asks about the primary-gates-failed entry (WI-0145)', () => {
+  // SDLC-TEST-CASE: WI-0145-10000000_TC-DISPATCHER-ASKS
+  it('WI-0145-10000000_TC-DISPATCHER-ASKS the dispatcher\'s question list and classification description name the primary-gates-failed entry', async () => {
+    const body = await agentBody('sdlc-claude-entry.md');
+    // Only the two bullets count: `primary-gates-failed` named in the answer list or elsewhere does not satisfy them.
+    const ask = sectionBullets(definitionSection(body, 'Ask the user (AskUserQuestion), never decide')).map(flat)
+      .filter((bullet) => bullet.startsWith('every `attention` entry whose stage is `needs-user`'));
+    expect(ask, 'one bullet asks about needs-user attention entries').toHaveLength(1);
+    expect(ask[0], 'the question list names the entry').toContain('`primary-gates-failed`');
+    const attention = sectionBullets(definitionSection(body, 'The classification (your only source of truth)')).map(flat)
+      .filter((bullet) => bullet.startsWith('`attention`:'));
+    expect(attention, 'one attention bullet describes the classification').toHaveLength(1);
+    expect(attention[0], 'the classification description names the entry').toContain('`primary-gates-failed`');
+  });
+});
