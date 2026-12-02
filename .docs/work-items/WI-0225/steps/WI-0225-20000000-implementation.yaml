@@ -72,7 +72,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -136,4 +136,102 @@ task:
       - "In the two response schemas, change only the string at /$defs/WorkItem/properties/status/description so it still names the work-item lifecycle status and says that a request-only entry has the status `written`, or `withdrawn` when its front matter has `status: withdrawn`."
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0225-10000000_TC-* id, with the id in the test title."
       - Run the gates and the diff checks of TC-DESCRIPTION-ONLY-AND-GATES, and record a verification.tests entry for it.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: Names the `withdrawn` status beside `written` for request-only entries in the `work-item list` help description,
+        its golden help file, and the `status` descriptions of the list v1 and next v3 response schemas. Only description text
+        changes; two marked tests prove it.
+      changes:
+      - id: WI-0225-20000000_CHANGE-001
+        type: production-code
+        summary: 'src/cli/commands/work-item/list.command.ts: the request-only clause of the help description now reads `a request-only
+          entry has the status written, or withdrawn when its front matter has status: withdrawn`; the rest of the sentence is
+          unchanged.'
+        objectiveRefs:
+        - WI-0225-20000000_OBJ-001
+        paths:
+        - src/cli/commands/work-item/list.command.ts
+      - id: WI-0225-20000000_CHANGE-002
+        type: test-code
+        summary: 'tests/fixtures/cli-help/work-item-list.txt: replaced by the help `node ./bin/cli.js work-item list --help` prints
+          (the longer clause wraps one more line). No characterization row holds the description, so none changes.'
+        objectiveRefs:
+        - WI-0225-20000000_OBJ-001
+        paths:
+        - tests/fixtures/cli-help/work-item-list.txt
+      - id: WI-0225-20000000_CHANGE-003
+        type: schema
+        summary: 'The string at /$defs/WorkItem/properties/status/description of the list v1 and next v3 response schemas is now
+          `The work-item lifecycle status; a request-only entry has the status written, or withdrawn when its front matter has
+          status: withdrawn.` Each diff is that one line; no keyword, enum, required property, example, or `$id` changes.'
+        objectiveRefs:
+        - WI-0225-20000000_OBJ-002
+        paths:
+        - schemas/sdlc-cli-work-item-list/v1/sdlc-cli-work-item-list.schema.json
+        - schemas/sdlc-cli-work-item-next/v3/sdlc-cli-work-item-next.schema.json
+      - id: WI-0225-20000000_CHANGE-004
+        type: test-code
+        summary: 'tests/work-item-list-filter.test.ts: a new describe block `WI-0225 ...` at the end of the file with two marked
+          tests (the help, and the two schema descriptions). No existing assertion changes.'
+        objectiveRefs:
+        - WI-0225-20000000_OBJ-001
+        - WI-0225-20000000_OBJ-002
+        paths:
+        - tests/work-item-list-filter.test.ts
+      testImplementations:
+      - testCaseRef: WI-0225-10000000#test-case/WI-0225-10000000_TC-LIST-HELP-WITHDRAWN
+        path: tests/work-item-list-filter.test.ts
+        selector: WI-0225-10000000_TC-LIST-HELP-WITHDRAWN names written and withdrawn for request-only entries in the work-item
+          list help
+        traceMarker: 'SDLC-TEST-CASE: WI-0225-10000000_TC-LIST-HELP-WITHDRAWN'
+      - testCaseRef: WI-0225-10000000#test-case/WI-0225-10000000_TC-SCHEMA-STATUS-WITHDRAWN
+        path: tests/work-item-list-filter.test.ts
+        selector: WI-0225-10000000_TC-SCHEMA-STATUS-WITHDRAWN names written and withdrawn in the status descriptions of the list
+          v1 and next v3 response schemas
+        traceMarker: 'SDLC-TEST-CASE: WI-0225-10000000_TC-SCHEMA-STATUS-WITHDRAWN'
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0225-20000000_OBJ-001
+      - WI-0225-20000000_OBJ-002
+      - WI-0225-20000000_OBJ-003
+      tests:
+      - id: WI-0225-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0225-10000000#test-case/WI-0225-10000000_TC-LIST-HELP-WITHDRAWN
+        - WI-0225-10000000#test-case/WI-0225-10000000_TC-SCHEMA-STATUS-WITHDRAWN
+        target: tests/work-item-list-filter.test.ts (WI-0225 block)
+        command: yarn vitest run tests/work-item-list-filter.test.ts -t WI-0225, and as part of yarn test (EXEC-002)
+        status: passed
+        result: 'Both pass after the change. Fail-without-change: with the tests added and the three description edits not yet
+          made, both failed (.claude/.scratch/WI-0225/implementer-fail-without-change.txt: 2 failed, 37 skipped). Neither passes
+          either way: the help and both schema descriptions on master name no `withdrawn`.'
+      - id: WI-0225-20000000_EXEC-002
+        type: operational
+        testCaseRefs:
+        - WI-0225-10000000#test-case/WI-0225-10000000_TC-DESCRIPTION-ONLY-AND-GATES
+        target: the WI-0225 context branch
+        command: 'git diff --name-only master...HEAD and git diff on the two schemas and list.command.ts; STATE gate-run: yarn
+          typecheck; yarn build; yarn test; HOME="$PWD/.schema-validate-home" env -u SDLC_CONFIG schema-validate --root schemas
+          $(find schemas -type f -name ''*.schema.json'' -print | sort); node ./bin/cli.js work-item validate --work-item WI-0225
+          --json; yarn vitest run tests/work-item-list-filter.test.ts tests/cli-help.test.ts tests/cli-command-behavior.test.ts
+          tests/work-item-next.test.ts --reporter=verbose'
+        status: passed
+        result: 'After the final edit: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (55 files, 1263 passed, 1 skipped;
+          implementer-gate-yarn-test.txt); schema-validate over every schemas/**/*.schema.json exit 0; the verbose run shows WI-0042-10000000_TC-JSON-CONTRACT,
+          WI-0143-10000000_TC-LIST-WITHDRAWN, WI-0152-10000000_TC-NEXT-RESPONSE-SCHEMA-V3, WI-0060-10000000_TC-GOLDEN-HELP and
+          WI-0060-10000000_TC-COMMAND-CHARACTERIZATION passing with their assertions unchanged (implementer-targeted.txt). The
+          diff before the commit changes only the five owned files (list.command.ts, work-item-list.txt, the two schemas, tests/work-item-list-filter.test.ts)
+          plus WI-0225 records; each schema diff is the one status description line, the list.command.ts diff the one help description
+          line. The final work-item validate run is reported in the implementer report.'
+    limitations:
+    - Both marked tests need the new wording, so the fail-without-change proof shows two failures from one cause; no test passes
+      either way.
+    - 'The request-only status wording follows the request: it names `written` and `withdrawn` only. master also lists request-only
+      entries as `accepted` or `rejected` (WI-0265), which the help and the two descriptions still do not mention; that is outside
+      this work item''s requirements.'
+    - node_modules in the worktree is a symlink to the main checkout's, git-ignored, so the gates could run.
+    - The work-item status was already `active` from the start commit; the test strategy is set to `awaiting-review` and this
+      task to `implemented` in this commit, and the reviewer sets `complete`.
