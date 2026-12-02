@@ -1,0 +1,209 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0269",
+  "status": "planned",
+  "title": "Reconsider acceptance decisions after the repository guidelines change",
+  "priority": "medium",
+  "authoredBy": "sdlc-implementer WI-0154",
+  "fromRepository": "sdlc",
+  "type": "feature",
+  "complexity": {
+    "planning": "high",
+    "implementation": "moderate",
+    "testing": "moderate"
+  },
+  "objective": "Implement entry 7 of .docs/work-item-request-acceptance/implementation-plan.md (WI-0154), as .docs/work-item-request-acceptance/stage.md, \"Changing a decision\", and guidelines.md, \"How you evolve them\", describe it. `sdlc work-item reconsider --work-item <ID> [--reason <text>] [--json]` removes the `acceptance` mapping (WI-0265) of a request with one commit on master that changes only work-item-request.md, with the subject `<ID>: request(reconsider): <title>`, so the request is `written` again and is checked again; it refuses what `sdlc work-item accept` and `reject` (WI-0266) refuse, commits with their compare-and-swap and rollback, and is treated by the agent guard as they are; a request without a decision reports `changed: false`. `sdlc work-item list --stale-decisions` keeps only rejected requests whose `guidelinesVersion` is lower than the `version` of the guidelines (WI-0263) committed on the primary branch. Both come with help metadata, golden help files, characterization rows and SKILL.md text. Nothing is reconsidered automatically.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0269-reconsider-decisions",
+      "created": false,
+      "rationale": "Isolates the reconsider command, its response schema, the --stale-decisions filter of work-item list, the agent-guard entry, their help and fixtures, and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nWI-0154 designed a pre-plan acceptance stage whose decisions record the version of the guidelines they were made\nunder, so that a rejection can be reconsidered when the guidelines change; the design is in\n`.docs/work-item-request-acceptance/` (entry document `README.md`). This request implements entry 7 of\n`.docs/work-item-request-acceptance/implementation-plan.md`, as described in\n`.docs/work-item-request-acceptance/stage.md`, section \"Changing a decision\", and\n`.docs/work-item-request-acceptance/guidelines.md`, section \"How you evolve them\".\n\nThe documentation reaches master when WI-0154 merges; until then it is on branch `WI-0154-request-acceptance-plan`.\nDo not plan this work item before WI-0154 is complete. Plan it only after plan entries 1 (\"Add the repository\nguidelines file format and sdlc guidelines validate\", draft `WI-0154-acceptance-1-guidelines-format`), 3 (\"Record a\nrequest's acceptance decision in its front matter\", draft `WI-0154-acceptance-3-decision-record`) and 4 (\"Add sdlc\nwork-item accept and sdlc work-item reject\", draft `WI-0154-acceptance-4-accept-reject-commands`) are planned, and\ndepend on all three; their work-item identifiers are recorded in the plan.\n\n## Required behavior\n\n- `sdlc work-item reconsider --work-item <ID> [--reason <text>] [--json]` removes the `acceptance` mapping of a\n  request in one commit on the primary branch with the subject `<ID>: request(reconsider): <title>`, so the request\n  is `written` again and is checked again; the refusals, the compare-and-swap, the rollback and the agent-guard\n  treatment are those of `sdlc work-item accept` and `reject`. A request without a decision reports\n  `changed: false`.\n- `sdlc work-item list --stale-decisions` keeps only rejected requests whose `guidelinesVersion` is lower than the\n  `version` of the guidelines on the primary branch.\n- Help metadata, golden help files, characterization rows and SKILL.md text.\n\n## Scope limits\n\n- Nothing is reconsidered automatically when the guidelines change.\n- Keep this work item's output to a medium size: at most 6 requirements and 15 test cases, in one area (see \"What\n  medium size means here\" in `.docs/work-item-request-acceptance/implementation-plan.md`). If it cannot be kept\n  medium, create additional work items to avoid a large work item.\n",
+    "sha256": "2b9ebd0f1d76656c044095298704cf63865affc470fc0ad2b0c95a66299eccd0"
+  },
+  "dependsOn": [
+    "WI-0143",
+    "WI-0154",
+    "WI-0263",
+    "WI-0265",
+    "WI-0266"
+  ],
+  "scope": [
+    {
+      "name": "reconsider-command",
+      "description": "Add `sdlc work-item reconsider` (src/cli/commands/work-item/reconsider.command.ts with its help metadata) over a reconsider function added to src/core/work-item-decision.ts, the module of `work-item accept` and `reject` (WI-0266), so that it shares their request read from master, their refusals and their commit through commitFileToMaster of src/core/work-item-new-edit.ts. It removes the lines of the `acceptance` mapping from the request on master and keeps every other byte, commits only work-item-request.md with the subject `<ID>: request(reconsider): <title>` and the --reason text, when given, as the body, and reports `changed: false` without a commit for a request that has no mapping. The --json response is a new cli-work-item-reconsider/v1 schema, schemas/sdlc-cli-work-item-reconsider/v1/sdlc-cli-work-item-reconsider.schema.json.",
+      "reason": "Request, Required behavior, bullet 1: \"`sdlc work-item reconsider --work-item <ID> [--reason <text>] [--json]` removes the `acceptance` mapping of a request in one commit on the primary branch ... A request without a decision reports `changed: false`.\""
+    },
+    {
+      "name": "stale-decisions-filter",
+      "description": "Add the boolean `--stale-decisions` option to `sdlc work-item list` (src/cli/commands/work-item/list.command.ts and src/core/work-item-list-filter.ts): it keeps only request-only work items whose request records `decision: rejected` with a `guidelinesVersion` lower than the front-matter `version` of .docs/repository-guidelines.md committed on the primary branch (master, otherwise main), and combines with the other filters as they combine with each other. The sdlc-cli-work-item-list/v1 response is unchanged.",
+      "reason": "Request, Required behavior, bullet 2: \"`sdlc work-item list --stale-decisions` keeps only rejected requests whose `guidelinesVersion` is lower than the `version` of the guidelines on the primary branch.\""
+    },
+    {
+      "name": "guard-help-docs",
+      "description": "The agent guard (.claude/hooks/sdlc-agent-guard.mjs) treats `work-item reconsider` as a command that changes repository state, as it treats `work-item accept` and `reject`. The new command gets a golden help file and a characterization contribution file, the work-item group listing gains it, the list command's golden help file and contribution file and the `work-item list` usage lines pinned in tests/cli.test.ts gain `--stale-decisions`, the two pinned command-module lists gain the new module, and SKILL.md documents the command and the option.",
+      "reason": "Request, Required behavior, bullet 1: \"the agent-guard treatment [is] those of `sdlc work-item accept` and `reject`\", and bullet 3: \"Help metadata, golden help files, characterization rows and SKILL.md text.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-automatic-reconsideration",
+      "description": "Nothing removes or changes a decision when the guidelines change: no Git hook, dispatch classification, orchestrator script, agent definition or other command reconsiders a request; only an explicit `work-item reconsider` run does. `--stale-decisions` only lists.",
+      "reason": "Request scope limit: \"Nothing is reconsidered automatically when the guidelines change.\"",
+      "forbiddenFileWrites": [
+        "scripts/git_hooks.mjs",
+        "src/core/work-item-dispatch.ts",
+        ".claude/scripts/",
+        ".claude/agents/",
+        "scripts/launch.mjs",
+        ".claude/sdlc-orchestrator.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-record-or-guidelines-rule-change",
+      "description": "Do not change the request document rule or the `acceptance` mapping it accepts (WI-0265), the readers of the decision (`work-item summary`, `next`, `new edit`, discovery), the guidelines format, its parser and `guidelines validate` (WI-0263), the `work-item list` response contract, or what `work-item accept` and `reject` (WI-0266) do; the new command and option use them as they are.",
+      "reason": "The request asks for a command that removes a decision and a list filter; the record format, the guidelines format and the decision commands are entries 3, 1 and 4.",
+      "forbiddenFileWrites": [
+        "schemas/work-item-request/",
+        "src/core/work-item-request.ts",
+        "src/core/discovery.ts",
+        "src/core/work-item-summary.ts",
+        "src/core/work-item-next.ts",
+        "src/core/repository-guidelines.ts",
+        "src/cli/commands/guidelines/",
+        "schemas/repository-guidelines/",
+        "schemas/sdlc-cli-work-item-list/",
+        "schemas/sdlc-cli-work-item-decision/",
+        "src/cli/commands/work-item/accept.command.ts",
+        "src/cli/commands/work-item/reject.command.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-work-item-data-in-tests",
+      "description": "Tests do not read or copy the repository's own .docs/work-items data or .docs/repository-guidelines.md, the user's HOME or configuration, or the network; they use temporary repositories.",
+      "reason": "Repository test policy (WI-0056).",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0269_REQ_001",
+        "name": "reconsider-decision",
+        "description": "`sdlc work-item reconsider --work-item <ID> [--reason <text>] [--json]` must remove the `acceptance` mapping of the request in one commit on master that changes only `work-item-request.md`, with the subject `<ID>: request(reconsider): <title>`, so that the request is `written` again, and the command and `work-item list --stale-decisions` must come with help metadata, golden help files, characterization rows and SKILL.md text.",
+        "reason": "Request, Required behavior, bullet 1: \"`sdlc work-item reconsider --work-item <ID> [--reason <text>] [--json]` removes the `acceptance` mapping of a request in one commit on the primary branch with the subject `<ID>: request(reconsider): <title>`, so the request is `written` again and is checked again\" and bullet 3: \"Help metadata, golden help files, characterization rows and SKILL.md text.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0269_REQ_001_AC_001",
+            "description": "On two front-matter requests that each record an `acceptance` mapping, one `accepted` and one `rejected` with `clauses` and a reason over several lines whose mapping is followed by another front-matter key, `work-item reconsider --work-item <ID> --reason <R> --json` on the first and `work-item reconsider --work-item <ID> --json` on the second each exit 0 and advance master by exactly one commit whose parent is the previous master tip, which changes only `.docs/work-items/<ID>/work-item-request.md`, and whose message is `<ID>: request(reconsider): <title>`, followed by a blank line and R when --reason is given and with no body without it. The request on master is then the earlier request with exactly the lines of its `acceptance` mapping removed, and `work-item list` shows the work item `written`. The JSON report validates against cli-work-item-reconsider/v1 with `changed: true`, `commit` equal to the new master tip and `message` equal to the commit message."
+          },
+          {
+            "id": "WI-0269_REQ_001_AC_002",
+            "description": "`work-item reconsider` declares help metadata with --work-item required, --reason and --json, at least one example and the exit statuses 0 and 1, and the help metadata of `work-item list` documents `--stale-decisions`; the golden help files tests/fixtures/cli-help/work-item-reconsider.txt, work-item-list.txt and the work-item group listing work-item.txt hold that help, the contribution file tests/support/cli-command-fixtures/work-item-reconsider.json has success, json, missing, invalid and unknown rows, tests/support/cli-command-fixtures/work-item-list.json has a `--stale-decisions` row and the option in its parser entry, and tests/cli-help.test.ts and tests/cli-command-behavior.test.ts pass."
+          },
+          {
+            "id": "WI-0269_REQ_001_AC_003",
+            "description": "SKILL.md lists `work-item reconsider` in the section 2 command table, describes its options, the commit and its subject, the --reason body, the refusals, `changed: false` for a request without a decision, the compare-and-swap and rollback and the agent-guard treatment, and describes `work-item list --stale-decisions` and that nothing is reconsidered automatically. Every other command behaves as before: on the context branch `git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0269/, no existing test is removed, and `yarn typecheck`, `yarn build`, `yarn test`, schema-validate of every schema and `node ./bin/cli.js work-item validate --work-item WI-0269 --json` exit 0 after the final edit."
+          }
+        ]
+      },
+      {
+        "id": "WI-0269_REQ_002",
+        "name": "refusals",
+        "description": "`work-item reconsider` must refuse, with exit status 1 and nothing changed, what `work-item accept` and `reject` refuse: a work item without a request on master, one with `work-item.json` on master, a withdrawn request, and one whose planning branch exists.",
+        "reason": "Request, Required behavior, bullet 1: \"the refusals ... are those of `sdlc work-item accept` and `reject`\", whose refusals WI-0266_REQ_003 states.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0269_REQ_002_AC_001",
+            "description": "A `work-item reconsider` run for a work item with no directory on master, for a work item with `work-item.json` on master, for a request that records an `acceptance` mapping and `status: withdrawn`, and for a request that records an `acceptance` mapping and whose `<ID>-planning` branch exists exits 1 with one stderr line naming its cause and nothing on stdout, and leaves master, every branch tip, the worktree list, the request in the working tree, the index and `git status --porcelain` as they were."
+          }
+        ]
+      },
+      {
+        "id": "WI-0269_REQ_003",
+        "name": "no-decision",
+        "description": "For a request without an `acceptance` mapping, `work-item reconsider` must commit nothing and report `changed: false`.",
+        "reason": "Request, Required behavior, bullet 1: \"A request without a decision reports `changed: false`.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0269_REQ_003_AC_001",
+            "description": "On a front-matter request without an `acceptance` mapping and on a legacy `# Title` request, `work-item reconsider --work-item <ID> --json` exits 0, master does not move, the request bytes on master and in the working tree are unchanged, and the JSON report has `changed: false`, `commit: null` and `message: null` and validates against cli-work-item-reconsider/v1."
+          }
+        ]
+      },
+      {
+        "id": "WI-0269_REQ_004",
+        "name": "commit-safety",
+        "description": "The reconsider commit must be a compare-and-swap on the master tip the request was read from and must roll back, when staging in a master checkout fails, as `work-item accept` and `reject` do, which is as `work-item new edit` does.",
+        "reason": "Request, Required behavior, bullet 1: \"the compare-and-swap, the rollback ... are those of `sdlc work-item accept` and `reject`\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0269_REQ_004_AC_001",
+            "description": "When master moves to another commit after `work-item reconsider` has read the request and before it commits, the run exits 1 with one stderr line naming the moved branch, and master is the other commit with no reconsider commit on it; when the run is made in a clean master checkout while `.git/index.lock` is held, it exits 1 with one stderr line that names the index lock and says nothing was committed, and master, the request, its index entry and `git status --porcelain` are as before the run."
+          }
+        ]
+      },
+      {
+        "id": "WI-0269_REQ_005",
+        "name": "guard",
+        "description": "The agent guard must treat `work-item reconsider` as a command that changes repository state, as it treats `work-item accept` and `reject`.",
+        "reason": "Request, Required behavior, bullet 1: \"the agent-guard treatment [is] those of `sdlc work-item accept` and `reject`\", which WI-0266_REQ_006 states.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0269_REQ_005_AC_001",
+            "description": "For the read-only, dispatcher, strategy-reviewer and scope-request-reviewer roles, .claude/hooks/sdlc-agent-guard.mjs blocks (exit status 2) the Bash commands `sdlc work-item reconsider --work-item WI-0001` and `node ./bin/cli.js work-item reconsider --work-item WI-0001 --reason r`, and still allows `sdlc work-item list --stale-decisions`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0269_REQ_006",
+        "name": "stale-decisions",
+        "description": "`sdlc work-item list --stale-decisions` must keep only rejected requests whose `guidelinesVersion` is lower than the `version` of the guidelines committed on the primary branch.",
+        "reason": "Request, Required behavior, bullet 2: \"`sdlc work-item list --stale-decisions` keeps only rejected requests whose `guidelinesVersion` is lower than the `version` of the guidelines on the primary branch.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0269_REQ_006_AC_001",
+            "description": "With valid guidelines of `version: 3` committed on master and the working-tree copy of .docs/repository-guidelines.md changed to `version: 5` without a commit, and rejected requests decided under `guidelinesVersion` 2, null and 3, a request accepted under version 1, a request without a decision and a planned work item, `work-item list --stale-decisions --json` and `work-item list --status rejected --stale-decisions --json` exit 0 without findings and list exactly the requests rejected under version 2 and under null (a decision made without guidelines counts as older than every version); `work-item list --json` still lists all six work items."
+          },
+          {
+            "id": "WI-0269_REQ_006_AC_002",
+            "description": "With no guidelines file committed on master, `work-item list --stale-decisions --json` exits 0 and lists no item although rejected requests decided under version 1 and under null exist; with a guidelines file committed on master that does not validate, it exits 1, lists no item, and reports one finding naming .docs/repository-guidelines.md (in `findings` with --json, as a `Finding:` line on stderr without it)."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0269/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds the work-item reconsider command with its cli-work-item-reconsider/v1 response schema and guard treatment, and the --stale-decisions option of work-item list; existing commands, records and outputs are unchanged.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
