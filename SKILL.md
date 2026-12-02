@@ -399,6 +399,15 @@ naming the option before anything is written. The command writes them into the
 front matter as `authoredBy` and `fromRepository`; the commit subject and the
 report do not change.
 
+`--request` takes the request body alone: the command writes its own front
+matter, a blank line, and the content. Content, given inline or read from a
+file, that begins with a front-matter block (a first line `---`, a YAML
+mapping, and a closing `---` line) is refused with exit 1 and one line that
+says to pass the body without the front matter, and nothing is written or
+committed. A `---` line elsewhere in the content, such as a Markdown horizontal
+rule or a table delimiter row, is accepted unchanged. To file a complete
+request document, use `--file`.
+
 `--file <file-path>` takes a complete request document instead of `--title`,
 `--authored-by`, `--from-repository`, `--request`, `--priority`,
 `--depends-on`, and `--override`, and cannot be combined with any of them. The file must be an
@@ -553,7 +562,11 @@ node ./bin/cli.js work-item new edit \
 `--work-item` is required and must be a canonical `WI-####` identifier; at least
 one of `--title`, `--request`, `--add-dependency`, and `--remove-dependency` is
 required, and `--title` and `--request` accept the same values as in
-`work-item new`. The command reads the current request from `master` only,
+`work-item new`; in particular `--request` takes the body alone, and content
+that begins with a front-matter block (a `---` line, a YAML mapping, and a
+closing `---` line) is refused with exit 1 and one line, with nothing written
+or committed, instead of being written below the request's own front matter.
+The command reads the current request from `master` only,
 never from the working tree, and edits only request-only work items: a work item
 without `work-item-request.md` on `master`, or with `work-item.json` on `master`,
 is refused, because qualification has copied the request into `request.text`

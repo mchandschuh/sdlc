@@ -76,7 +76,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -160,4 +160,97 @@ task:
       - State the rule in SKILL.md section 3.1 in the `work-item new` text and in the `work-item new edit` text about `--request`.
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0224-10000000_TC-* id, with the id in the test title."
       - Record the TC-DOCUMENTS inspection, run the gates and the diff checks of TC-SCOPE-AND-GATES, and record a verification.tests entry for it.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "requestContent of src/core/work-item-new.ts, which `work-item new` and `work-item new edit` both call before they read master or write anything, now refuses resolved `--request` content (inline or read from a file) whose first line is `---` and whose lines up to the first later `---` line parse as a YAML mapping, with a DiscoveryError carrying exactly the refusal line `--request content begins with a front-matter block (a --- line, a YAML mapping, and a closing --- line); pass the request body alone, without the front matter.` (exit 1, nothing written or committed). Which keys the mapping holds is not checked, so a block that is not valid request front matter is refused as well. Content with a `---` line after its first line, an unclosed block, and a block that is not a mapping are accepted unchanged. The exit-status 1 help of both commands, their golden help files and SKILL.md section 3.1 state the rule. Four marked tests were added; no existing test was changed."
+      changes:
+        - id: WI-0224-20000000_CHANGE-001
+          type: production-code
+          summary: "src/core/work-item-new.ts: import of YAML; new constants FRONT_MATTER_FENCE and FRONT_MATTER_REQUEST_REFUSAL and function beginsWithFrontMatter (split on \\r?\\n, first line exactly `---`, first later `---` line, the lines between parsed with YAML.parseDocument, no parse error and a non-null non-array object); requestContent keeps its empty-value check, resolves the value through the former body, now the function resolvedRequestContent (a regular file's bytes, otherwise the inline value; ENOENT and ENAMETOOLONG fall back to the inline value, a directory is refused), and throws the refusal when beginsWithFrontMatter holds. src/core/work-item-new-edit.ts, src/core/work-item-request.ts, the schemas and `--file` are untouched."
+          objectiveRefs:
+            - WI-0224-20000000_OBJ-001
+            - WI-0224-20000000_OBJ-002
+          paths:
+            - src/core/work-item-new.ts
+        - id: WI-0224-20000000_CHANGE-002
+          type: documentation
+          summary: "The exit-status 1 description of HELP in src/cli/commands/work-item/new.command.ts and new-edit.command.ts names the refusal (`the --request content begins with a front-matter block (a --- line, a YAML mapping, and a closing --- line), so the body must be passed alone`); tests/fixtures/cli-help/work-item-new.txt and work-item-new-edit.txt are regenerated from the built CLI and differ only in that exit-status 1 paragraph's wrapping and text. SKILL.md section 3.1: a new paragraph after the `--authored-by` paragraph says that `--request` takes the body alone, that content beginning with a front-matter block is refused with exit 1 and one line and nothing is written or committed, that a `---` line elsewhere is accepted unchanged, and that a complete request document is filed with `--file`; the `work-item new edit` paragraph says the same about `--request`."
+          objectiveRefs:
+            - WI-0224-20000000_OBJ-003
+          paths:
+            - src/cli/commands/work-item/new.command.ts
+            - src/cli/commands/work-item/new-edit.command.ts
+            - tests/fixtures/cli-help/work-item-new.txt
+            - tests/fixtures/cli-help/work-item-new-edit.txt
+            - SKILL.md
+        - id: WI-0224-20000000_CHANGE-003
+          type: test-code
+          summary: "tests/work-item-new-edit.test.ts: the import of node:path adds dirname, and a new describe block `work-item new edit refuses --request content that begins with front matter (WI-0224)` at the end holds TC-EDIT-FRONT-MATTER-REFUSED (FIX-FRONT-MATTER-REPO, a superset of FIX-EDIT-REPO: a file holding a complete request document, the same document inline as one `--request=<document>` argument, and a file holding the `owner: someone` block; each run exits 1 with empty stdout and exactly the refusal line, and the repository state (master tip, work-item directories, `git status --porcelain --ignored`, index) and the request on master are unchanged) and TC-EDIT-DASH-LINES-ACCEPTED. tests/work-item-new.test.ts: a new describe block `work-item new refuses --request content that begins with front matter (WI-0224)` at the end holds TC-NEW-FRONT-MATTER-REFUSED (a file holding a complete document and inline `owner: someone` content; exit 1, empty stdout, exactly the refusal line, master tip, master and checkout work-item directories and status unchanged) and TC-NEW-DASH-LINES-ACCEPTED. No existing test or assertion changed; the block is appended."
+          objectiveRefs:
+            - WI-0224-20000000_OBJ-001
+            - WI-0224-20000000_OBJ-002
+          paths:
+            - tests/work-item-new-edit.test.ts
+            - tests/work-item-new.test.ts
+        - id: WI-0224-20000000_CHANGE-004
+          type: documentation
+          summary: "Task records: the test strategy WI-0224-10000000 set to awaiting-review with no test case added or changed; this implementation task set to implemented with this result."
+          objectiveRefs:
+            - WI-0224-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0224/steps/WI-0224-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0224/steps/WI-0224-20000000-implementation.yaml
+      testImplementations:
+        - testCaseRef: WI-0224-10000000#test-case/WI-0224-10000000_TC-EDIT-FRONT-MATTER-REFUSED
+          path: tests/work-item-new-edit.test.ts
+          selector: WI-0224-10000000_TC-EDIT-FRONT-MATTER-REFUSED work-item new edit refuses --request content that begins with a front-matter block
+          traceMarker: 'SDLC-TEST-CASE: WI-0224-10000000_TC-EDIT-FRONT-MATTER-REFUSED'
+        - testCaseRef: WI-0224-10000000#test-case/WI-0224-10000000_TC-NEW-FRONT-MATTER-REFUSED
+          path: tests/work-item-new.test.ts
+          selector: WI-0224-10000000_TC-NEW-FRONT-MATTER-REFUSED work-item new refuses --request content that begins with a front-matter block
+          traceMarker: 'SDLC-TEST-CASE: WI-0224-10000000_TC-NEW-FRONT-MATTER-REFUSED'
+        - testCaseRef: WI-0224-10000000#test-case/WI-0224-10000000_TC-EDIT-DASH-LINES-ACCEPTED
+          path: tests/work-item-new-edit.test.ts
+          selector: WI-0224-10000000_TC-EDIT-DASH-LINES-ACCEPTED work-item new edit accepts --request content with --- lines after its first line unchanged
+          traceMarker: 'SDLC-TEST-CASE: WI-0224-10000000_TC-EDIT-DASH-LINES-ACCEPTED'
+        - testCaseRef: WI-0224-10000000#test-case/WI-0224-10000000_TC-NEW-DASH-LINES-ACCEPTED
+          path: tests/work-item-new.test.ts
+          selector: WI-0224-10000000_TC-NEW-DASH-LINES-ACCEPTED work-item new accepts --request content with --- lines after its first line unchanged
+          traceMarker: 'SDLC-TEST-CASE: WI-0224-10000000_TC-NEW-DASH-LINES-ACCEPTED'
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0224-20000000_OBJ-001
+        - WI-0224-20000000_OBJ-002
+        - WI-0224-20000000_OBJ-003
+      tests:
+        - id: WI-0224-20000000_EXEC-001
+          type: integration
+          testCaseRefs: &executable
+            - WI-0224-10000000#test-case/WI-0224-10000000_TC-EDIT-FRONT-MATTER-REFUSED
+            - WI-0224-10000000#test-case/WI-0224-10000000_TC-NEW-FRONT-MATTER-REFUSED
+            - WI-0224-10000000#test-case/WI-0224-10000000_TC-EDIT-DASH-LINES-ACCEPTED
+            - WI-0224-10000000#test-case/WI-0224-10000000_TC-NEW-DASH-LINES-ACCEPTED
+          command: "Fail-without-change: yarn vitest run tests/work-item-new.test.ts tests/work-item-new-edit.test.ts -t WI-0224 through sdlc-orchestrator-state.mjs gate-run, with the four tests written and src/core/work-item-new.ts, the command modules, the golden help files and SKILL.md unchanged from the start commit (output .claude/.scratch/WI-0224/implementer-before-fix.txt, not committed)"
+          status: passed
+          result: "2 failed, 2 passed, 87 skipped (filtered out by -t), exit 1. TC-EDIT-FRONT-MATTER-REFUSED and TC-NEW-FRONT-MATTER-REFUSED failed, because the unchanged code exits 0 and commits the block as a second block. TC-EDIT-DASH-LINES-ACCEPTED and TC-NEW-DASH-LINES-ACCEPTED passed without the change, as they must: they guard against a check that refuses every `---` line, which the old code did not do. After the change all four pass."
+        - id: WI-0224-20000000_EXEC-002
+          type: inspection
+          testCaseRefs:
+            - WI-0224-10000000#test-case/WI-0224-10000000_TC-DOCUMENTS
+          command: "Read SKILL.md section 3.1 (the paragraph after the `--authored-by` paragraph of `work-item new`, and the `--work-item is required` paragraph of `work-item new edit`), the exit-status 1 description of HELP in src/cli/commands/work-item/new.command.ts and new-edit.command.ts, and the Exit status section of tests/fixtures/cli-help/work-item-new.txt and work-item-new-edit.txt; git diff -- tests/fixtures/cli-help/."
+          status: passed
+          result: "Each of the two SKILL.md texts says that `--request` content beginning with a front-matter block (a `---` line, a YAML mapping, and a closing `---` line) is refused with exit 1 and nothing written or committed, and that the body is passed alone. The exit-status 1 description of both commands, in the module and in the golden help file, names the refusal. The golden file diffs touch only the exit-status 1 paragraph; the golden files were taken from the built CLI and tests/cli-help.test.ts passes with them."
+        - id: WI-0224-20000000_EXEC-003
+          type: operational
+          testCaseRefs:
+            - WI-0224-10000000#test-case/WI-0224-10000000_TC-SCOPE-AND-GATES
+          command: "In the WI-0224 worktree after the final code, test and documentation edit, each gate through sdlc-orchestrator-state.mjs gate-run --work-item WI-0224 --agent sdlc-implementer: yarn typecheck; yarn build; yarn test (outputs .claude/.scratch/WI-0224/implementer-gate-yarn-typecheck.txt, implementer-gate-yarn-build.txt, implementer-gate-yarn-test.txt, not committed). Then sdlc-orchestrator-state.mjs validate --work-item WI-0224, node ./bin/cli.js work-item validate --work-item WI-0224 --json, sdlc hook precommit testCase on the staged commit, git diff --name-only master...HEAD and git diff master...HEAD -- tests/."
+          status: passed
+          result: "yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (54 test files passed; 1255 tests passed, 1 skipped). Only the two task records changed after the gate run. STATE validate --work-item WI-0224 exit 0, work-item validate --work-item WI-0224 --json exit 0, and sdlc hook precommit testCase with no findings, all on the staged commit. On the commit, `git diff master...HEAD --name-only` lists only src/core/work-item-new.ts, the two command modules, the two golden help files, the two test files, SKILL.md and the two task records under .docs/work-items/WI-0224/steps/. `git diff master...HEAD -- tests/` removes one line, `import { join } from 'node:path';`, which is replaced by the same import with `dirname`, and otherwise only appends the two describe blocks; no assertion is removed or changed. The golden help diffs change only lines of the exit-status 1 paragraph."
+    limitations:
+      - "The refusal accepts a block that is not closed, is not a YAML mapping, or does not parse (for example a first line `---` with no later `---` line): those do not begin a front-matter block as the request document rule defines it, and such content is still accepted unchanged and written into the body. A `---` first line with an empty or comment-only block is not a mapping and is accepted."
+      - "Content with CRLF line endings is recognised as front matter; a `---` line followed by trailing spaces is not, as parseRequestDocument also requires the exact line."
+      - "Amendment approved (commit c97ee8c0): the acceptance criterion WI-0224_REQ_003_AC_001 and the test case TC-NEW-DASH-LINES-ACCEPTED now state the committed `work-item new` document with the `authoredBy` and `fromRepository` lines that --authored-by and --from-repository (WI-0150) produce; TC-NEW-DASH-LINES-ACCEPTED asserts exactly that, and the content bytes are unchanged."
+      - Local tests do not establish remote publication or production readiness.

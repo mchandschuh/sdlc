@@ -1372,3 +1372,39 @@ describe('work-item new --override (WI-0174)', { timeout: 60_000 }, () => {
     expect(await gitOutput(repositoryRoot, ['show', `master:${report.requestPath}`])).toBe(accepted);
   });
 });
+
+const FRONT_MATTER_REFUSAL = '--request content begins with a front-matter block (a --- line, a YAML mapping, and a closing --- line); pass the request body alone, without the front matter.';
+
+describe('work-item new refuses --request content that begins with front matter (WI-0224)', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0224-10000000_TC-NEW-FRONT-MATTER-REFUSED
+  it('WI-0224-10000000_TC-NEW-FRONT-MATTER-REFUSED work-item new refuses --request content that begins with a front-matter block', async () => {
+    const { repositoryRoot, requests } = await createFileFixture();
+    const complete = await writeRequestFile(requests, 'complete.md', '---\ntitle: Conforming request\npriority: medium\n---\n\n# Details\n\nBody.\n');
+    const output: string[] = [];
+    const errors: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => errors.push(values.join(' ')));
+
+    for (const request of [['--request', complete], ['--request=---\nowner: someone\n---\n\nBody.\n']]) {
+      const before = await fileFixtureState(repositoryRoot);
+      output.length = 0;
+      errors.length = 0;
+      await expect(main(['work-item', 'new', '--title', 'Refused', ...ORIGIN, ...request, '--repository-root', repositoryRoot]), request.join(' ')).resolves.toBe(1);
+      expect(output).toEqual([]);
+      expect(errors).toEqual([FRONT_MATTER_REFUSAL]);
+      expect(await fileFixtureState(repositoryRoot)).toEqual(before);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0224-10000000_TC-NEW-DASH-LINES-ACCEPTED
+  it('WI-0224-10000000_TC-NEW-DASH-LINES-ACCEPTED work-item new accepts --request content with --- lines after its first line unchanged', async () => {
+    const { repositoryRoot } = await createFileFixture();
+    const content = 'First paragraph.\n\n---\n\nSecond paragraph.\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n';
+    const output: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+
+    await expect(main(['work-item', 'new', '--title', 'Kept', ...ORIGIN, '--request', content, '--repository-root', repositoryRoot, '--json'])).resolves.toBe(0);
+    const report = JSON.parse(output.join('\n')) as { requestPath: string };
+    expect(await gitOutput(repositoryRoot, ['show', `master:${report.requestPath}`])).toBe(`---\ntitle: Kept\npriority: medium\nauthoredBy: work-item-new-tests\nfromRepository: fixture-repository\n---\n\n${content}`);
+  });
+});
