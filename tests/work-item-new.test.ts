@@ -604,6 +604,22 @@ describe('work-item new --file', { timeout: 60_000 }, () => {
     expect(await gitOutput(repositoryRoot, ['status', '--porcelain'])).toBe(statusBefore);
   });
 
+  // SDLC-TEST-CASE: WI-0195-10000000_TC-FILE-TITLE-TRIMMED
+  it('WI-0195-10000000_TC-FILE-TITLE-TRIMMED reports and records the trimmed front-matter title and commits the file unchanged', async () => {
+    const { repositoryRoot, requests } = await createFileFixture();
+    const output: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+
+    const document = '---\ntitle: "  spaced: title  "\npriority: medium\nauthoredBy: work-item-new-tests\nfromRepository: fixture-repository\n---\n\nBody.\n';
+    const path = await writeRequestFile(requests, 'spaced.md', document);
+    await expect(main(['work-item', 'new', '--file', path, '--repository-root', repositoryRoot, '--json'])).resolves.toBe(0);
+
+    const report = JSON.parse(output.join('\n')) as { workItemId: string; requestPath: string; commit: string; message: string };
+    expect(report.message).toBe(`${report.workItemId}: request: spaced: title`);
+    expect(await gitOutput(repositoryRoot, ['show', '--no-patch', '--format=%s', report.commit])).toBe(`${report.message}\n`);
+    expect(await gitOutput(repositoryRoot, ['show', `master:${report.requestPath}`])).toBe(document);
+  });
+
   // SDLC-TEST-CASE: WI-0183-10000000_TC-FILE-HELP
   it('WI-0183-10000000_TC-FILE-HELP names --file in the help and marks --title as required only without --file', async () => {
     const output: string[] = [];
