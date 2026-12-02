@@ -181,6 +181,35 @@
 //            integrator still runs every gate on the rebased branch and merges only when they pass. Exit 1,
 //            writing nothing, when no failing result is recorded for the current tip.
 //
+//   primary-gates-verify [--primary <branch>]
+//            Start a detached process, not an agent, that verifies the tip of the primary branch as it is now and
+//            return at once: print { branch, commit, started, pid } and exit 0 without waiting for any gate, or exit
+//            1 and start nothing, record nothing and run no gate when the branch does not exist. The process runs
+//            every configured gate, in order, on that commit in a temporary detached checkout outside the main
+//            checkout's working tree, prepared and run as `primary-gates` does and only while it holds one of the
+//            `gateConcurrency` turns that gate-run takes, and records the result and the `primary-gates` event as
+//            `primary-gates` does (it does not replace the record of a commit that contains the verified one). It
+//            holds no agent, claim or stage. When a gate fails it sets the master-broken signal of the branch
+//            (`master-broken/<branch>.json` in the orchestrator state): { branch, tip, gates, firstBadMerge,
+//            lastGood, at } with the verified tip, the commands of the failing gates, and the first bad merge: the
+//            earliest merge commit of the branch's first-parent history after `lastGood`, the last commit whose
+//            recorded result passed, up to the tip, at which the gates fail, found by bisecting those merges with
+//            probes that run the same gates in the same order in temporary checkouts, each within a turn, and
+//            record no result; null when no passing result was recorded for an ancestor of the tip. While a signal
+//            is set, a failing verification of a later tip updates its tip and gates, keeps its first bad merge and
+//            runs the gates at that tip only; a failing verification of a tip that a recorded passing result
+//            contains sets nothing. A passing result of any command (this one, primary-gates, primary-gates-rerun)
+//            for the signal's tip or a commit that contains it removes the signal. The process logs a
+//            `primary-gates-verify` event with phase `end` when it is done. It files no work item, writes no
+//            request draft, and never changes a ref, the main checkout, or a work item.
+//   primary-gates-check [--work-item <ID>] [--primary <branch>]
+//            Read-only: print { branch, tip, signal, workItem, admitted }: the master-broken signal of the
+//            branch (null when none is set) and, with --work-item, whether that work item was admitted with
+//            primary-gates-admit for the branch and the signal's tip. Exit 3 when the signal is set and the work
+//            item, when given, is not admitted for its tip, 0 otherwise, 1 when the branch does not exist. Writes
+//            nothing, not even an event; the integrator and the implementer run it before they rebase onto or
+//            merge into the primary branch.
+//
 //   validate --work-item <ID>
 //            Run `<sdlc>/bin/cli.js work-item validate --work-item <ID> --json`, with <sdlc> the checkout these
 //            scripts run from, in the repository root, and exit with its status; its standard output and
@@ -250,7 +279,8 @@ import { amendmentRequestCheck, classifyRepository, fallbackPrimaryBranch, pausa
 import { defaultTranscriptsDirectory, isDirectory, mainWorkingTree, planningTiers, runRecords, usageReport } from './sdlc-run-usage.mjs';
 import {
   acquireLock, claimPath, COMMITTED_STEWARD_STATE_PATH, entryOwner, git, isAlive, isStale, itemStatePath, listClaims, loadConfig, LOCK_NAMES,
-  lockOwner, logEvent, integratorLocks, isSdlcRepository, mainCheckout, primaryGatesPath, readItemState, readJsonFile, readPrimaryGates, readStabilityCoverage, releaseLock,
+  lockOwner, logEvent, integratorLocks, isSdlcRepository, mainCheckout, masterBrokenPath, primaryGatesPassedPath, primaryGatesPath, readItemState, readJsonFile, readMasterBroken, readPrimaryGates,
+  readPrimaryGatesPassed, readStabilityCoverage, releaseLock,
   readPauses, repositoryRoot, REQUEST_DRAFT_KEY, requestDraftDirectory, SDLC_ROOT, sdlcStewardStateFile, stabilityCoveragePath, stateDirectory, stewardStateFile,
   updateItemState, withCommonDirectoryMemo, writeJsonFile, writePauses, writeStabilityCoverage,
 } from './sdlc-orchestrator-lib.mjs';
@@ -637,28 +667,42 @@ async function runPrimaryGates(root, options, reuse) {
   }
   const config = loadConfig(root);
   const gates = config.gates;
+  const limit = gateLimit(config);
+  // One turn covers every gate of the run; the checkout is created and removed within it.
+  return withGateTurn(root, limit, () => runGatesInCheckout(root, branch, commit, gates));
+}
+
+/** `gateConcurrency` of `config`, refused when it is not an integer of at least 1, as gate-run refuses it. */
+function gateLimit(config) {
   const limit = config.gateConcurrency;
   if (!Number.isInteger(limit) || limit < 1) throw new UsageError(`gateConcurrency must be an integer of at least 1, not ${JSON.stringify(limit)}`);
-  // The gates run only while this process holds one of the turns gate-run takes, the file named with its own
-  // pid so that a run that ends in any way, a killed process included, holds nothing (see holdsTurn).
-  // One turn covers every gate of the run; the checkout is created and removed within it.
+  return limit;
+}
+
+/**
+ * Runs `work` while this process holds one of `limit` turns shared with gate-run, the file named with its own
+ * pid so that a run that ends in any way, a killed process included, holds nothing (see holdsTurn).
+ */
+async function withGateTurn(root, limit, work) {
   const turnDirectory = join(stateDirectory(root), 'gate-turns');
   const turn = `${process.pid}-${randomUUID()}`;
   try {
     await takeGateTurn(turnDirectory, turn, limit);
-    return await runGatesInCheckout(root, branch, commit, gates);
+    return await work();
   } finally {
     rmSync(join(turnDirectory, turn), { force: true });
   }
 }
 
-/** The part of runPrimaryGates that runs while it holds a turn: check out `commit`, run `gates`, record and report. */
-function runGatesInCheckout(root, branch, commit, gates) {
+/**
+ * Check out `commit` in a temporary detached checkout, run `gates` there in order and remove the checkout again.
+ * Returns the result of each gate. Throws when the checkout cannot be created or prepared. Records nothing.
+ */
+function checkGatesAt(root, branch, commit, gates) {
   const temporary = mkdtempSync(join(tmpdir(), 'sdlc-primary-gates-'));
   const checkout = join(temporary, 'checkout');
   let added = false;
   let created = [];
-  let results;
   try {
     try {
       execFileSync('git', ['-C', root, 'worktree', 'add', '--detach', '--quiet', checkout, commit], {
@@ -669,15 +713,201 @@ function runGatesInCheckout(root, branch, commit, gates) {
       throw new Error(`cannot create a checkout of ${branch} at ${commit}: ${String(error?.stderr ?? error?.message ?? error).trim()}`);
     }
     created = prepareCheckout(root, checkout);
-    results = runGates(gates, checkout, temporary);
+    return runGates(gates, checkout, temporary);
   } finally {
     removeCheckout(root, temporary, checkout, added, created);
   }
-  const result = { branch, commit, passed: results.every((gate) => gate.passed), gates: results, at: new Date().toISOString() };
-  writeJsonFile(primaryGatesPath(root, branch), result);
-  logEvent(root, { type: 'primary-gates', branch, commit, passed: result.passed, failing: results.filter((gate) => !gate.passed).map((gate) => gate.command) });
+}
+
+/** The part of runPrimaryGates that runs while it holds a turn: check out `commit`, run `gates`, record and report. */
+function runGatesInCheckout(root, branch, commit, gates) {
+  const result = recordPrimaryResult(root, branch, commit, checkGatesAt(root, branch, commit, gates), false);
   print(result);
   return result.passed ? 0 : 3;
+}
+
+/** True when `ancestor` is `commit` or one of its ancestors. */
+function isAncestor(root, ancestor, commit) {
+  return git(root, ['merge-base', '--is-ancestor', ancestor, commit]) !== undefined;
+}
+
+/** Runs `work` while holding the short mutex of the primary-gates files of `branch`; a dead owner holds nothing. */
+function withBranchLock(root, branch, work) {
+  const directory = join(stateDirectory(root), 'primary-gates-locks');
+  mkdirSync(directory, { recursive: true });
+  const lock = join(directory, `${encodeURIComponent(branch)}.lock`);
+  const deadline = Date.now() + 60_000;
+  for (;;) {
+    try {
+      mkdirSync(lock);
+      writeFileSync(join(lock, 'pid'), String(process.pid));
+      break;
+    } catch (error) {
+      if (error?.code !== 'EEXIST') throw error;
+      let owner = Number.NaN;
+      try {
+        owner = Number(readFileSync(join(lock, 'pid'), 'utf8'));
+      } catch {
+        // its owner is between creating the directory and naming itself
+      }
+      let abandoned = Number.isInteger(owner) && !holdsTurn(owner);
+      if (!abandoned && !Number.isInteger(owner)) {
+        try {
+          abandoned = Date.now() - lstatSync(lock).mtimeMs > 10_000;
+        } catch {
+          abandoned = false;
+        }
+      }
+      if (abandoned) {
+        rmSync(lock, { recursive: true, force: true });
+        continue;
+      }
+      if (Date.now() > deadline) throw new Error(`the primary-gates mutex ${lock} stayed held by process ${owner}`);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+    }
+  }
+  try {
+    return work();
+  } finally {
+    rmSync(lock, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Record the result of running `results` at `commit`, as primary-gates does: the record of the branch, and the
+ * `primary-gates` event. A verification does not replace the record of a commit that contains its own (a later
+ * tip's result, which an earlier tip that ends late must not overwrite). A passing result updates the last
+ * passing commit of the branch and removes the master-broken signal when its tip is `commit` or an ancestor.
+ */
+function recordPrimaryResult(root, branch, commit, results, verification) {
+  const result = { branch, commit, passed: results.every((gate) => gate.passed), gates: results, at: new Date().toISOString() };
+  return withBranchLock(root, branch, () => {
+    const recorded = readPrimaryGates(root, branch);
+    const stale = verification && recorded !== undefined && recorded.commit !== commit && isAncestor(root, commit, recorded.commit);
+    if (!stale) writeJsonFile(primaryGatesPath(root, branch), result);
+    logEvent(root, { type: 'primary-gates', branch, commit, passed: result.passed, failing: results.filter((gate) => !gate.passed).map((gate) => gate.command), ...(stale ? { stale: true } : {}) });
+    if (result.passed) notePrimaryPass(root, branch, commit);
+    return result;
+  });
+}
+
+/** A passing result at `commit`, under the branch mutex: remember it as the last good commit and clear the signal it covers. */
+function notePrimaryPass(root, branch, commit) {
+  const passed = readPrimaryGatesPassed(root, branch);
+  if (passed === undefined || passed.commit === commit || !isAncestor(root, commit, passed.commit)) {
+    writeJsonFile(primaryGatesPassedPath(root, branch), { branch, commit, at: new Date().toISOString() });
+  }
+  const signal = readMasterBroken(root, branch);
+  if (signal !== undefined && isAncestor(root, signal.tip, commit)) {
+    rmSync(masterBrokenPath(root, branch), { force: true });
+    logEvent(root, { type: 'master-broken-cleared', branch, tip: signal.tip, passedAt: commit });
+  }
+}
+
+/**
+ * The commits of `branch` whose recorded result passed and that are ancestors of `commit` (not `commit` itself):
+ * the last passing commit and the recorded result when it passed. The latest of them, the one that contains the
+ * others, or undefined when there is none.
+ */
+function lastGoodCommit(root, branch, commit) {
+  const recorded = readPrimaryGates(root, branch);
+  const candidates = [readPrimaryGatesPassed(root, branch)?.commit, recorded?.passed ? recorded.commit : undefined]
+    .filter((candidate) => typeof candidate === 'string' && candidate !== commit && isAncestor(root, candidate, commit));
+  return candidates.reduce((best, candidate) => (best === undefined || isAncestor(root, best, candidate) ? candidate : best), undefined);
+}
+
+/** True when a passing result is recorded for a commit that contains `commit` and is not `commit` itself. */
+function passedLater(root, branch, commit) {
+  const recorded = readPrimaryGates(root, branch);
+  return [readPrimaryGatesPassed(root, branch)?.commit, recorded?.passed ? recorded.commit : undefined]
+    .some((candidate) => typeof candidate === 'string' && candidate !== commit && isAncestor(root, commit, candidate));
+}
+
+/**
+ * The first bad merge between `lastGood` (passing) and `commit` (failing): the earliest merge commit of the
+ * first-parent history in `lastGood..commit` at which the gates fail, by binary search, so that a range of n
+ * merges takes at most ceil(log2(n)) probes; a merge `commit` itself is known bad and is not probed. Null
+ * when no merge of the range is bad (a failing tip that is no merge on top of passing merges) or a probe cannot run.
+ * A probe runs every gate in a temporary checkout within a turn and records nothing.
+ */
+async function bisectFirstBadMerge(root, branch, commit, lastGood, gates, limit) {
+  const merges = (git(root, ['rev-list', '--first-parent', '--merges', '--reverse', `${lastGood}..${commit}`]) ?? '').split('\n').filter(Boolean);
+  let low = 0;
+  let high = merges.at(-1) === commit ? merges.length - 1 : merges.length;
+  let probes = 0;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    probes += 1;
+    const results = await withGateTurn(root, limit, () => checkGatesAt(root, branch, merges[middle], gates));
+    if (results.every((gate) => gate.passed)) low = middle + 1;
+    else high = middle;
+  }
+  return { firstBadMerge: low < merges.length ? merges[low] : null, probes };
+}
+
+/**
+ * The detached process of `primary-gates-verify` (internal command `primary-gates-verify-run --primary <branch>
+ * --commit <commit>`): verify `commit`, record the result, and set, update or clear the master-broken signal.
+ * Logs a `primary-gates-verify` event with phase `end` and its outcome whatever happens.
+ */
+async function runVerification(root, options) {
+  const branch = required(options, 'primary');
+  const commit = required(options, 'commit');
+  const end = { type: 'primary-gates-verify', phase: 'end', branch, commit };
+  try {
+    const config = loadConfig(root);
+    const gates = config.gates;
+    const limit = gateLimit(config);
+    const results = await withGateTurn(root, limit, () => checkGatesAt(root, branch, commit, gates));
+    const failing = results.filter((gate) => !gate.passed).map((gate) => gate.command);
+    if (failing.length === 0) {
+      recordPrimaryResult(root, branch, commit, results, true);
+      logEvent(root, { ...end, outcome: 'passed' });
+      return;
+    }
+    // Under the mutex: a failure that a passing result of a later commit covers sets nothing; otherwise the signal
+    // is set at once (the hold must not wait for the bisect), and the bisect is the part that takes long.
+    const decision = withBranchLock(root, branch, () => {
+      if (passedLater(root, branch, commit)) return { superseded: true };
+      const signal = readMasterBroken(root, branch);
+      const at = new Date().toISOString();
+      if (signal !== undefined) {
+        if (signal.tip !== commit && isAncestor(root, commit, signal.tip)) return { signal };
+        const updated = { ...signal, tip: commit, gates: failing, at };
+        writeJsonFile(masterBrokenPath(root, branch), updated);
+        return { signal: updated };
+      }
+      const lastGood = lastGoodCommit(root, branch, commit) ?? null;
+      const set = { branch, tip: commit, gates: failing, firstBadMerge: null, lastGood, at };
+      writeJsonFile(masterBrokenPath(root, branch), set);
+      logEvent(root, { type: 'master-broken-set', branch, tip: commit, gates: failing, lastGood });
+      return { signal: set, bisect: lastGood !== null };
+    });
+    if (decision.superseded) {
+      logEvent(root, { ...end, outcome: 'superseded' });
+      return;
+    }
+    let probes = 0;
+    if (decision.bisect) {
+      let found = { firstBadMerge: null, probes: 0 };
+      try {
+        found = await bisectFirstBadMerge(root, branch, commit, decision.signal.lastGood, gates, limit);
+      } catch (error) {
+        logEvent(root, { type: 'primary-gates-verify', phase: 'bisect-failed', branch, commit, error: error instanceof Error ? error.message : String(error) });
+      }
+      probes = found.probes;
+      withBranchLock(root, branch, () => {
+        const current = readMasterBroken(root, branch);
+        if (current === undefined || current.firstBadMerge !== null || current.lastGood !== decision.signal.lastGood) return;
+        writeJsonFile(masterBrokenPath(root, branch), { ...current, firstBadMerge: found.firstBadMerge });
+        logEvent(root, { type: 'master-broken-located', branch, tip: current.tip, firstBadMerge: found.firstBadMerge, probes });
+      });
+    }
+    recordPrimaryResult(root, branch, commit, results, true);
+    logEvent(root, { ...end, outcome: 'failed', probes });
+  } catch (error) {
+    logEvent(root, { ...end, outcome: 'error', error: error instanceof Error ? error.message : String(error) });
+  }
 }
 
 const commands = {
@@ -1116,6 +1346,41 @@ const commands = {
 
   'primary-gates-rerun'(root, options) {
     return runPrimaryGates(root, options, false);
+  },
+
+  // Starts the verification in a detached process of this script and returns at once; see the usage header.
+  'primary-gates-verify'(root, options) {
+    const branch = primaryBranch(root, options);
+    const commit = primaryTip(root, branch);
+    if (!commit) throw new Error(`the primary branch ${branch} does not exist; no verification was started and nothing was recorded`);
+    const child = spawn(process.execPath, [import.meta.filename, 'primary-gates-verify-run', '--repository', root, '--primary', branch, '--commit', commit], {
+      cwd: root, env: process.env, detached: true, stdio: 'ignore',
+    });
+    child.on('error', () => {});
+    child.unref();
+    logEvent(root, { type: 'primary-gates-verify', phase: 'start', branch, commit, pid: child.pid ?? null });
+    print({ branch, commit, started: true, pid: child.pid ?? null });
+  },
+
+  // Internal: what the detached process of primary-gates-verify runs.
+  'primary-gates-verify-run'(root, options) {
+    return runVerification(root, options);
+  },
+
+  // Read-only: no logEvent and no write.
+  'primary-gates-check'(root, options) {
+    const branch = primaryBranch(root, options);
+    const tip = primaryTip(root, branch);
+    if (!tip) throw new Error(`the primary branch ${branch} does not exist`);
+    const signal = readMasterBroken(root, branch) ?? null;
+    const id = options['work-item'] === undefined ? null : workItem(options);
+    let admitted = null;
+    if (id !== null) {
+      const admission = readItemState(root, id).primaryGatesAdmission;
+      admitted = signal !== null && admission?.branch === branch && admission?.commit === signal.tip;
+    }
+    print({ branch, tip, signal, workItem: id, admitted });
+    return signal !== null && admitted !== true ? 3 : 0;
   },
 
   'primary-gates-admit'(root, options) {

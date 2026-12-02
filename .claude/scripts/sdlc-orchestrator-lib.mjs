@@ -28,9 +28,21 @@
 //                                       the gate result recorded for the tip of a primary branch
 //                                       (sdlc-orchestrator-state.mjs primary-gates); the branch name is
 //                                       URI-encoded
-//   sdlc-orchestrator/gate-turns/       one file per `gate-run` or `primary-gates` run waiting for or
-//                                       holding a turn, named <pid>-<runId>; a file whose pid is dead
-//                                       holds nothing
+//   sdlc-orchestrator/primary-gates-passed/<branch>.json
+//                                       the last commit of a primary branch whose gate result passed, { branch,
+//                                       commit, at }, kept when a later result overwrites the one above (WI-0273);
+//                                       the branch name is URI-encoded
+//   sdlc-orchestrator/master-broken/<branch>.json
+//                                       the master-broken signal of a primary branch while it is set (WI-0273):
+//                                       { branch, tip, gates: [failing commands], firstBadMerge, lastGood, at },
+//                                       set by a failing `primary-gates-verify`, removed by a passing result for
+//                                       its tip or a commit that contains it; the branch name is URI-encoded
+//   sdlc-orchestrator/primary-gates-locks/<branch>.lock/
+//                                       short mutex of the commands that update the three files above for one
+//                                       branch; it holds the pid of its owner, and a dead owner holds nothing
+//   sdlc-orchestrator/gate-turns/       one file per `gate-run`, `primary-gates` or `primary-gates-verify` run
+//                                       (and bisect probe) waiting for or holding a turn, named <pid>-<runId>; a
+//                                       file whose pid is dead holds nothing
 //   sdlc-orchestrator/stability-improver.json   the stability improver's coverage: { reviewedAt, covered:
 //                                       [work-item ids] }, written only by the state script
 //   sdlc-orchestrator/pauses.json       the user's pauses of dispatching (WI-0231): { pauses: [{ stage, reason,
@@ -512,6 +524,43 @@ export function readPrimaryGates(root, branch) {
   const result = readJsonFile(path);
   if (!isObject(result) || typeof result.commit !== 'string' || typeof result.passed !== 'boolean' || !Array.isArray(result.gates)) return undefined;
   return result;
+}
+
+export function primaryGatesPassedPath(root, branch) {
+  return join(stateDirectory(root), 'primary-gates-passed', `${encodeURIComponent(branch)}.json`);
+}
+
+/** The last commit of primary branch `branch` whose gate result passed, `{ branch, commit, at }`, or undefined. */
+export function readPrimaryGatesPassed(root, branch) {
+  let path;
+  try {
+    path = primaryGatesPassedPath(root, branch);
+  } catch {
+    return undefined;
+  }
+  const record = readJsonFile(path);
+  return isObject(record) && typeof record.commit === 'string' ? record : undefined;
+}
+
+export function masterBrokenPath(root, branch) {
+  return join(stateDirectory(root), 'master-broken', `${encodeURIComponent(branch)}.json`);
+}
+
+/**
+ * The master-broken signal of primary branch `branch`: `{ branch, tip, gates, firstBadMerge, lastGood, at }`, or
+ * undefined while none is set or the record is unreadable. `firstBadMerge` and `lastGood` are a commit or null.
+ * Never runs a gate and writes nothing.
+ */
+export function readMasterBroken(root, branch) {
+  let path;
+  try {
+    path = masterBrokenPath(root, branch);
+  } catch {
+    return undefined;
+  }
+  const signal = readJsonFile(path);
+  if (!isObject(signal) || typeof signal.tip !== 'string' || !Array.isArray(signal.gates)) return undefined;
+  return signal;
 }
 
 /** Best effort: the event log must never break the operation that writes to it. */

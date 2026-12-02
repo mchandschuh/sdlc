@@ -111,7 +111,9 @@ planner declined that round's required findings as out of proportion to the requ
    `Declined findings:` paragraph naming the round and quoting the reason, and last, in every case, the
    trailer. Do not rebase the planning branch. Planning touches only its own directory, so a conflict
    means something is wrong: `git merge --abort`, flag the item (below), and stop. No merge landed, so
-   the planning branch and its worktree stay.
+   the planning branch and its worktree stay. Once the merge commit is on the primary branch, start the
+   verification of the new tip: `STATE primary-gates-verify --primary <primary>`, in the main checkout. It
+   returns at once, and a background process runs the gates; do not wait for its result.
 4. `sdlc work-item validate --work-item <ID> --json` in the main checkout is valid. Planning changes no
    code and tests never read the repository's own `.docs` data, so neither the planner nor you run the
    test suite for planning. If it is not valid, do not revert without instruction; the merge has already
@@ -138,6 +140,11 @@ planner declined that round's required findings as out of proportion to the requ
 - On the context branch the work item, its implementation task, its review task, and its test strategy
   are `complete`, and the latest review has no `high` finding.
 - Every work item in its `dependsOn` is `complete` on the primary branch of its own repository.
+- `STATE primary-gates-check --work-item <ID>` exits 0. Exit 3 means the primary branch is broken: a failing
+  verification of it set the master-broken signal, and this work item is not admitted for the signal's tip.
+  Then neither rebase the context branch nor merge it, release the integrator lock (`STATE unlock --name
+  integrator --target <primary branch> --owner sdlc-integrator --work-item <ID>`), report that the primary
+  branch is broken (the tip, failing gates and first bad merge that the command prints), and flag nothing.
 - When your prompt has a `User decision:` line, the user's decision replaces the first precondition and
   the latest review's acceptance: `STATE status` shows `mergeAsIs` for the work item, naming the review
   record and round of that line, and `git rev-parse <branch>:<review record>` still prints its
@@ -232,6 +239,12 @@ step 3), a `Shared files:` paragraph naming each of them, then, when there are l
 changed, then, with a user decision, its `User decision:` paragraph (see "A user decision"), then the
 trailer. A commit that is on the primary branch is never amended or replaced: if its
 message is wrong, leave it and say so in your report.
+
+Once the merge commit is on the primary branch, start the verification of the new tip: run
+`STATE primary-gates-verify --primary <primary>` in the main checkout. It returns at once, and a background
+process runs every gate on the new tip, records the result, and sets or clears the master-broken signal; do
+not wait for its result and do not run it again for this merge.
+
 Confirm that the merge commit's tree equals the gated tip's tree except for the paths of the commits that
 paragraph names: `git diff --name-only <gated tip> <merge commit>` lists no other path, and no path at all
 when it names none. If this repository is the sdlc repository itself, rebuild the main checkout, because
