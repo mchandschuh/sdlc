@@ -4,7 +4,7 @@ taskUid: WI-0234-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0234-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the request filer's undo of its own commit
 objective: Independently review the WI-0234 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -51,7 +51,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -103,4 +103,85 @@ task:
         ref: .docs/work-items/WI-0234/steps/WI-0234-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: |-
+      Round 1 review of tip 03ec7e9a (one implementation commit on master). Decision: accepted, with no high finding and no finding at all.
+      `undoFiling` now moves master from the failed filing's own commit at the tip to that commit's own parent, `git update-ref <ref> <tip>^ <tip>`, instead of to `before`. For the rewritten commit the parent is `before`, as before. For a request commit on a commit X that reached master after the filer read the tip, it is X, so X stays. The single `if (ours)` block is the only master update left in the undo path. The test lands X with a `git` wrapper of its own, and no filer seam changed.
+      Gates, all run through STATE gate-run on the tip: yarn typecheck 0, yarn build 0, full suite 0 (1263 tests, 1262 passed, 0 failed, 1 skipped). `work-item trace`: 4 rows, 0 gaps, 0 unresolved. STATE validate and `work-item validate` pass. `work-item merge-check` is not registered in this build. `work-item amendments` shows every requirement in force with no amendment or conflict.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: |-
+          Met in the code and by the test.
+          - In `undoFiling`, when `ours` the code reads `<tip>^` and runs `update-ref -m ... refs/heads/master <parent> <tip>`, a compare-and-swap on the tip. In the reported window the tip is the reported request commit C, which is `filing.requestCommit`, so `ours` is true and master goes to C^ = X. `fileDraft` is unchanged, so the filing still fails with `the request commit C is not on before`. `removeRequest` then runs because no note was set.
+          - TC-FILER-UNDO-KEEPS-INJECTED-COMMIT writes a POSIX `git` wrapper into the fixture's temporary directory and puts it first on the filer's PATH through the `extra` environment of `filer`. After the filer's first `git -C <main> rev-parse --verify refs/heads/master` (the read of `before` in `fileDraft`), the wrapper commits X once, guarded by a marker file; every other call runs the real Git. The test asserts that X was injected, that master ends at X, that X sits on `before`, and that the pass prints exactly one line `failed x-key: the request commit <C> is not on <before>` with `<before>` equal to the noted tip and `<C>` on X, with no note appended. It also asserts that C is not an ancestor of master, that no commit on master touches .docs, that the index and working tree hold no request, that there are no tracked changes, that the draft is in failed/ unchanged with a non-empty reason, that accepted/ is empty, and that the lock is free. This covers every part of WI-0234_REQ_001_AC_001.
+          - Fail-before, reproduced by the reviewer: the filer of master copied over a `git archive HEAD` copy of the tip in the session scratchpad (outside the worktree) ran 11 tests with 1 failure, the new one, at `master ends at X: expected 'fixture' to be 'injected commit X'`. The other 10 pass either way. This matches the implementer's recorded run (.claude/.scratch/WI-0234/implementer-fail-before.txt).
+          - The comments are updated: header step 6 and the doc comment of `undoFiling` describe the own-parent undo.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: |-
+          Met. `undoFiling` has exactly one update of master. It runs only when `ours` is true: the tip is the rewritten commit or the reported request commit, or, when `work-item new` failed after committing and reported nothing, a tip whose subject is `WI-####: request:` and whose parent is `before`. Its new value is `<tip>^`, read first; when the parent cannot be read nothing is updated and a note says so. Its expected old value is the tip it just read. For the rewritten commit the parent is `before`. When the tip is none of these, master is left alone and the `master moved to ... left there` note is set, as before. No other update of master names `before` as its new value. WI-0232-10000000_TC-FILER-ROLLBACK, which fails a filing after its message rewrite and expects master at the earlier filing commit, passes unchanged in the reviewer's full run. The reviewer did not find a path that moves master past a commit the filer did not create: a foreign commit can only be the tip when it is none of the three recognized kinds, and then the undo does not move master.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: |-
+          Met. `git diff --name-only master...HEAD` lists .claude/scripts/sdlc-request-filer.mjs, tests/orchestrator-request-drafts.test.ts and the two WI-0234 task records that the implementer changed (the review record and work-item.json are changed by this review). The filer diff has three hunks: header step 6, the doc comment of `undoFiling`, and the `if (ours)` block of `undoFiling`. `fileDraft`, the filing pass, the lock handling and the test seams are untouched. The test-file diff only appends one new describe block with one test; no existing test or helper changed. Nothing under src/, the lib, the state script, hooks or agents changed, so the non-goals hold, and no test reads live data: the test uses the file's temporary fixture and HOME. The executable case has exactly one marker (tests/orchestrator-request-drafts.test.ts:499) above a test whose title holds the id, at the recorded path and selector. The two operational cases have verification entries with passed status and results that match what the reviewer reproduced.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-004
+        findingRefs: []
+    findings: []
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0234-20000000#result/implementation
+        tier: inspection
+        source: agent
+        claim: "The reviewer read work-item.json, the three task records, the strategy and the full `git diff master...HEAD` at 03ec7e9a, and `undoFiling` and `fileDraft` in full in the worktree."
+      - id: EVID-002
+        kind: test
+        ref: tests/orchestrator-request-drafts.test.ts
+        tier: integration
+        source: host
+        claim: |-
+          Run through `STATE gate-run --work-item WI-0234 --agent sdlc-reviewer` on the tip:
+          - yarn typecheck: exit 0 (.claude/.scratch/WI-0234/reviewer-yarn-typecheck.log);
+          - yarn build: exit 0 (.claude/.scratch/WI-0234/reviewer-yarn-build.log);
+          - `yarn test --reporter=json`: exit 0, 1263 tests, 1262 passed, 0 failed, 1 skipped (.claude/.scratch/WI-0234/reviewer-test.json, reviewer-yarn-test.log). WI-0234-10000000_TC-FILER-UNDO-KEEPS-INJECTED-COMMIT and WI-0232-10000000_TC-FILER-ROLLBACK both passed.
+          `STATE validate --work-item WI-0234` passed and `work-item validate --work-item WI-0234 --json` reports valid. `STATE gates` prints yarn typecheck, yarn build and yarn test only.
+      - id: EVID-003
+        kind: test
+        ref: .claude/scripts/sdlc-request-filer.mjs
+        tier: integration
+        source: agent
+        claim: "Mutation: the filer of master (undo to `before`) in a `git archive HEAD` copy under the session scratchpad, outside the worktree, with tests/orchestrator-request-drafts.test.ts of the tip: 1 failed, 10 passed; the failure is the new test at `master ends at X`."
+      - id: EVID-004
+        kind: command
+        ref: .docs/work-items/WI-0234/steps/WI-0234-20000000-implementation.yaml
+        tier: cli-audit
+        source: host
+        claim: "`sdlc work-item trace --work-item WI-0234`: exit 0, 4 rows, 0 gaps, 0 unresolved; the executable case has 1 implementation, 1 marker and 1 passed execution; the two operational cases have a passed execution each. `sdlc work-item amendments --work-item WI-0234`: all requirements and criteria in force, no amendment or conflicting requirement. `work-item merge-check` is not registered in this build (`sdlc work-item --help` lists no such command)."
+    limitations:
+      - The test lands X at one point of the window, right after the filer's read of the tip; it does not race a real concurrent writer, and it needs a POSIX shell for its `git` wrapper. This is recorded in the strategy and the implementation.
+      - A commit that reaches master after `work-item new` and before the message rewrite is not tested, as the plan's non-goals say; the code leaves master alone when the tip is none of the filing's commits, which the reviewer read but did not run.
+      - "`work-item merge-check` is not registered in this build, so there is no merge-check result."
+    nonClaims:
+      - This review is not an approval to deploy or publish; integration into master is the integrator's step.
+    executionReceipt:
+      executionId: WI-0234-30000000_EXEC-REVIEW-R1
+      status: succeeded
