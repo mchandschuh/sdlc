@@ -4,7 +4,7 @@ taskUid: WI-0247-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0247-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review steward runs through STATE gate-run
 objective: Independently review the WI-0247 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -53,7 +53,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -105,4 +105,65 @@ task:
         ref: .docs/work-items/WI-0247/steps/WI-0247-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch WI-0247-steward-gate-run at 5b74d04a (one commit on master 235d4cd4). gate-run takes its work item as `steward` when the option has exactly that value and otherwise through workItem(options), so `stewards` and `stability-improver` stay refused (the plan's `workItem(options, true)` would also admit stability-improver, which WI-0247_REQ_001_AC_002 does not allow; the implementer's narrower check is the one the requirement asks for). The steward definition's \"After editing\" bullet names STATE gate-run --work-item steward --agent sdlc-steward in the sdlc main checkout and that the suite must pass. Gates through STATE gate-run: yarn typecheck 0, yarn build 0, yarn test 0 (1280 tests: 1279 passed, 0 failed, 1 opt-in skip; the three WI-0247 tests passed); STATE validate 0; work-item trace 6 rows, 0 gaps. No high finding; no lesser finding worth a draft."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Read the gate-run change: only the `--work-item` line (steward literal, else workItem(options)) and the usage comment changed; the turn-taking, logging and command execution after it are untouched, so a steward run is logged with workItemId steward like any other. TC-STEWARD-RUN-COUNTED (limit 1) shows the steward run logging gate-start while run A holds the turn, its command starting only after A ended, run C waiting while the steward command runs, the command's stdout/stderr bytes and exit code 3 passed through, and exactly one gate-start and one gate-end with workItemId steward, agent sdlc-steward, the command, one runId and exitCode. TC-OTHER-VALUE-REFUSED asserts `stewards` exits 1 with one stderr line naming it, no command started and no gate event. Fail-without-change: the implementer's .claude/.scratch/WI-0247/implementer-fail-before.txt shows TC-STEWARD-RUN-COUNTED failing on the unchanged script (refused with exit 1); by reasoning, dropping the check or matching a prefix makes TC-OTHER-VALUE-REFUSED start the command and fail."
+        evidenceRefs:
+          - WI-0247-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "The diff of .claude/agents/sdlc-steward.md changes only the \"After editing\" bullet of Improve agent definitions: it keeps the sentence that the suite must pass and the mention of tests/agent-definitions.test.ts and adds that it is run in the main checkout of the sdlc repository through STATE gate-run --work-item steward --agent sdlc-steward --command \"<test command>\". TC-STEWARD-DEFINITION reads exactly that bullet through the shared helpers and passed; it failed before the change per the implementer's record."
+        evidenceRefs:
+          - WI-0247-20000000#result/implementation
+          - EVID-001
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "git diff --name-only master...HEAD lists the state script, the steward definition, tests/orchestrator-gate-run.test.ts, tests/agent-definitions/WI-0247.test.ts and two WI-0247 step records; every source path is in the implementation task's ownedPaths and nothing under .claude/hooks/, sdlc-orchestrator-lib.mjs or .claude/sdlc-orchestrator.json changes. The test file diff has no removed line, so the WI-0108 cases keep their markers and assertions. Each of the three executable cases has one testImplementations entry and one marker directly above a test whose title contains the case id (trace: 6 rows, 0 gaps); the operational case TC-SCOPE-AND-GATES is reproduced (EVID-002). Tests use the existing temporary-repository fixture and read no .docs data, HOME or network. The WI-0247 definition test is in its own file as the skill requires. The amendments command shows every requirement in force, with no amendment or conflict."
+        evidenceRefs:
+          - WI-0247-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+    findings: []
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0247-20000000#result/implementation
+        claim: "Read git diff master...HEAD in full, the gate-run command, workItem() and PSEUDO_WORK_ITEMS, the strategy, the implementation result and strategy-review round 1 (two advisory findings, accepted). The implementation's deviation from the plan step (steward literal instead of workItem(options, true)) follows WI-0247_REQ_001 and AC_002, which keep every value that is neither a work-item identifier nor steward refused; PSEUDO_WORK_ITEMS also holds stability-improver. No test case was added during implementation. The strategy's task.status moved defined to awaiting-review, as in earlier work items."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: command
+        ref: .docs/work-items/WI-0247/steps/WI-0247-20000000-implementation.yaml
+        claim: "Every gate STATE gates --work-item WI-0247 prints ran through STATE gate-run --work-item WI-0247 --agent sdlc-reviewer in the clean worktree: yarn typecheck exit 0 (.claude/.scratch/WI-0247/reviewer-yarn-typecheck.txt); yarn build exit 0 (reviewer-yarn-build.txt); yarn test with the JSON reporter exit 0 (.claude/.scratch/WI-0247/reviewer-suite.json: 1280 total, 1279 passed, 0 failed, 1 skipped; the three WI-0247 tests passed); STATE validate --work-item WI-0247 exit 0; sdlc hook precommit testCase exit 0."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0247/steps/WI-0247-10000000-test-strategy.yaml
+        claim: "sdlc work-item trace --work-item WI-0247 exit 0: 6 rows, 0 gaps, 0 unresolved references; markers at tests/orchestrator-gate-run.test.ts lines 552 and 595 and tests/agent-definitions/WI-0247.test.ts line 9, each with a passed execution; the REQ_003 row is the operational case with one passed execution. sdlc work-item merge-check is not registered in this build."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "sdlc work-item merge-check is not registered in this build; no merge-check result exists."
+      - "The definition test proves what the steward definition says, not that a steward run follows it."
+      - "The branch is at master 235d4cd4 plus one commit; master may have moved since, and the integrator brings the branch up to date and runs the gates."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    executionReceipt:
+      executionId: WI-0247-30000000_EXEC-REVIEW-R1
+      status: succeeded
