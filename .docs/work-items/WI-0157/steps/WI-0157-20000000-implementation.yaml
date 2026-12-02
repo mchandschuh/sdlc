@@ -66,7 +66,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -124,4 +124,78 @@ task:
       - "In .claude/hooks/sdlc-agent-guard.mjs, make sdlcAction (or a helper it calls) return no action for an sdlc call whose words after the launcher are exactly `work-item new`, `work-item new edit`, `work-item start`, or `ref` and one word starting with `migrate-`, followed by one word that is `--help` or `-h`, and nothing else. The launcher is the first word when its basename is `sdlc`, otherwise the first word matching the `bin/cli.js` pattern toolCalls already uses; words before the launcher are treated as today. Every other call keeps today's result."
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0157-10000000_TC-* id, with the id in the test title."
       - Run the gates and the diff checks of TC-UNCHANGED-AND-GATES after the final edit, and record a verification.tests entry for it.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "The agent guard no longer treats the help-only form of a guarded sdlc action as that action. A new helper isHelpCall of .claude/hooks/sdlc-agent-guard.mjs is true for a simple command whose launcher (the word `sdlc` by basename, or a word ending in `bin/cli.js`, at the start of the command or directly after `node`) is followed by exactly the command path of `work-item new`, `work-item new edit`, `work-item start` or `ref migrate-<name>` and one last word `--help` or `-h`; sdlcAction returns no action for it. Every other form (`--` before the option, a value after it, `--help=<value>`, any other argument, a help option before the path, `--repository`, redirection words) and every call that runs an action is decided as before, per simple command, so a help call joined to a running call does not exempt the running one. Four marked tests were added to the `sdlc agent guard` describe block of tests/agent-definitions.test.ts."
+      changes:
+        - id: WI-0157-20000000_CHANGE-001
+          type: production-code
+          summary: "isHelpCall added and called first in sdlcAction; no other function of the guard changed (the diff touches no line of checkUniversal, checkWrite, logBlock, simpleCommands, toolCalls or any Git-call rule). A word after the launcher that is not exactly the path plus the one help option makes the call not a help call, so the guard blocks as today when it cannot tell."
+          objectiveRefs:
+            - WI-0157-20000000_OBJ-001
+            - WI-0157-20000000_OBJ-002
+          paths:
+            - .claude/hooks/sdlc-agent-guard.mjs
+        - id: WI-0157-20000000_CHANGE-002
+          type: test-code
+          summary: "Four marked tests added to the `sdlc agent guard` describe block with two constants (HELP_CALL_ROLES, GUARDED_PATHS); they decide hook input through runGuard with the working directory in the main checkout of a fixtureRepository repository and no session_id or hook_event_name. No existing line of the file is changed or removed."
+          objectiveRefs:
+            - WI-0157-20000000_OBJ-001
+            - WI-0157-20000000_OBJ-002
+            - WI-0157-20000000_OBJ-003
+          paths:
+            - tests/agent-definitions.test.ts
+        - id: WI-0157-20000000_CHANGE-003
+          type: documentation
+          summary: "Task records: the test strategy WI-0157-10000000 set to awaiting-review with no test case added or changed; this implementation task set to implemented with this result; work-item.json is already active."
+          objectiveRefs:
+            - WI-0157-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0157/steps/WI-0157-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0157/steps/WI-0157-20000000-implementation.yaml
+      testImplementations:
+        - testCaseRef: WI-0157-10000000#test-case/WI-0157-10000000_TC-HELP-ALLOWED-EVERY-ROLE
+          path: tests/agent-definitions.test.ts
+          selector: WI-0157-10000000_TC-HELP-ALLOWED-EVERY-ROLE allows the help-only call of every guarded sdlc action for every role, help option and launcher
+          traceMarker: 'SDLC-TEST-CASE: WI-0157-10000000_TC-HELP-ALLOWED-EVERY-ROLE'
+        - testCaseRef: WI-0157-10000000#test-case/WI-0157-10000000_TC-OBSERVED-HELP-CALLS
+          path: tests/agent-definitions.test.ts
+          selector: WI-0157-10000000_TC-OBSERVED-HELP-CALLS allows the strategy reviewer's blocked help calls from the request's table
+          traceMarker: 'SDLC-TEST-CASE: WI-0157-10000000_TC-OBSERVED-HELP-CALLS'
+        - testCaseRef: WI-0157-10000000#test-case/WI-0157-10000000_TC-HELP-NOT-READ-BLOCKED
+          path: tests/agent-definitions.test.ts
+          selector: WI-0157-10000000_TC-HELP-NOT-READ-BLOCKED keeps blocking a help option the CLI does not read, and every other form of a guarded call
+          traceMarker: 'SDLC-TEST-CASE: WI-0157-10000000_TC-HELP-NOT-READ-BLOCKED'
+        - testCaseRef: WI-0157-10000000#test-case/WI-0157-10000000_TC-RUNNING-CALL-BLOCKED
+          path: tests/agent-definitions.test.ts
+          selector: WI-0157-10000000_TC-RUNNING-CALL-BLOCKED keeps blocking a call that runs a guarded action when the same Bash call also prints its help
+          traceMarker: 'SDLC-TEST-CASE: WI-0157-10000000_TC-RUNNING-CALL-BLOCKED'
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0157-20000000_OBJ-001
+        - WI-0157-20000000_OBJ-002
+        - WI-0157-20000000_OBJ-003
+      tests:
+        - id: WI-0157-20000000_EXEC-001
+          type: unit
+          testCaseRefs: &executable
+            - WI-0157-10000000#test-case/WI-0157-10000000_TC-HELP-ALLOWED-EVERY-ROLE
+            - WI-0157-10000000#test-case/WI-0157-10000000_TC-OBSERVED-HELP-CALLS
+            - WI-0157-10000000#test-case/WI-0157-10000000_TC-HELP-NOT-READ-BLOCKED
+            - WI-0157-10000000#test-case/WI-0157-10000000_TC-RUNNING-CALL-BLOCKED
+          command: "Fail-without-change: with the new tests in place and .claude/hooks/sdlc-agent-guard.mjs restored to master, `npx vitest run tests/agent-definitions.test.ts -t WI-0157` through sdlc-orchestrator-state.mjs gate-run (output .claude/.scratch/WI-0157/implementer-without-change.txt). Then the same command with the change (the patch is .claude/.scratch/WI-0157/implementer-guard.patch)."
+          status: passed
+          result: "Without the guard change: 2 failed, 2 passed, 125 skipped, exit 1; TC-HELP-ALLOWED-EVERY-ROLE and TC-OBSERVED-HELP-CALLS fail (the help calls are blocked on master). TC-HELP-NOT-READ-BLOCKED and TC-RUNNING-CALL-BLOCKED pass either way: they are negative cases that guard against an exemption that is too wide, and master already blocks every form they decide. With the change: 4 passed, 125 skipped."
+        - id: WI-0157-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0157-10000000#test-case/WI-0157-10000000_TC-UNCHANGED-AND-GATES
+          command: "After the final edit, each gate through sdlc-orchestrator-state.mjs gate-run --work-item WI-0157 --agent sdlc-implementer: yarn typecheck; yarn build; yarn test (outputs .claude/.scratch/WI-0157/implementer-gate-yarn-typecheck.txt, implementer-gate-yarn-build.txt, implementer-gate-yarn-test.txt); then node ./bin/cli.js work-item validate --work-item WI-0157 --json, sdlc-orchestrator-state.mjs validate --work-item WI-0157, sdlc hook precommit testCase, git diff --name-only master...HEAD, and git diff of the guard and the test file."
+          status: passed
+          result: "yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (48 test files passed; 1109 tests passed, 1 skipped); work-item validate, orchestrator validate and the testCase hook exit 0 with no findings (see the commit). The guard diff adds isHelpCall and one line in sdlcAction and touches no line of checkUniversal, checkWrite, logBlock, simpleCommands, toolCalls or a Git-call rule; the test-file diff only adds lines (87 insertions, 0 deletions). The changed paths are .claude/hooks/sdlc-agent-guard.mjs, tests/agent-definitions.test.ts and paths under .docs/work-items/WI-0157/."
+    limitations:
+      - "The tests prove the guard's decision only; that the CLI prints help and runs nothing for these forms is proven by WI-0060-10000000_TC-HELP-TRIGGER-GOLDEN, and the CLI's reading of `--help false`, `-h false` and `--help=false` was observed by the planner, not re-run."
+      - "A help call behind an environment assignment, `env`, `command`, `time` or another prefix word, or `node` with an option before the script, is not recognised as a help call and is blocked as today."
+      - Local tests do not establish remote publication or production readiness.
