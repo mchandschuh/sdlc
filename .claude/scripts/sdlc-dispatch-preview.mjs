@@ -600,47 +600,92 @@ function requestPriority(text) {
   }
 }
 
-// The request document rule of src/core/work-item-request.ts (parseRequestDocument): the front-matter keys and the
-// title pattern. The script reads the rule here instead of importing the CLI build, as it duplicates PRIORITIES.
+// The request document rule of src/core/work-item-request.ts (parseRequestDocument): the front-matter keys, the
+// title pattern and the `acceptance` mapping. The script reads the rule here instead of importing the CLI build, as it
+// duplicates PRIORITIES.
 const REQUEST_KEYS = ['title', 'priority'];
-const OPTIONAL_REQUEST_KEYS = ['authoredBy', 'fromRepository', 'dependsOn', 'status'];
+const OPTIONAL_REQUEST_KEYS = ['authoredBy', 'fromRepository', 'dependsOn', 'status', 'acceptance'];
+/** The keys an `acceptance` mapping must hold (WI-0265); `clauses` is its only optional key. */
+const ACCEPTANCE_KEYS = ['decision', 'reason', 'guidelinesVersion', 'decidedBy', 'decidedAt'];
+/** An ISO 8601 UTC timestamp, the `decidedAt` rule of the work-item-request/v1 schema. */
+const ACCEPTANCE_TIMESTAMP = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?Z$/u;
 /** The optional request-origin keys (WI-0150): each one present is a single-line string, as `title` is. */
 const REQUEST_ORIGIN_KEYS = ['authoredBy', 'fromRepository'];
 const REQUEST_TITLE = /^[^\r\n]*\S[^\r\n]*$/u;
 
 /**
- * The work items a work-item-request.md declares in its front-matter `dependsOn` (WI-0156), in declaration order,
- * as parseRequestDocument of src/core/work-item-request.ts reads them: a front matter holding a valid `title` and
- * `priority`, optionally `authoredBy` and `fromRepository` (WI-0150), each a non-empty single-line string, and a
- * `dependsOn` that is a sequence of distinct bare work-item identifiers, optionally `status: withdrawn` (WI-0143), and no
- * other key.
- * A request without the key, a `# Title` document, and a document that breaks the rule declare nothing.
+ * True when `value` is an `acceptance` mapping that follows the rule of parseRequestDocument (WI-0265): exactly
+ * `decision` (`accepted` or `rejected`), `reason` (a string with a non-whitespace character), `guidelinesVersion` (an
+ * integer of at least 1, or null), `decidedBy` (a non-empty single-line string), `decidedAt` (an ISO 8601 UTC
+ * timestamp), and optionally `clauses` (a non-empty sequence of distinct non-empty single-line strings).
  */
-function requestDependencies(text) {
-  if (typeof text !== 'string') return [];
+function validAcceptance(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+  const keys = Object.keys(value);
+  if (!ACCEPTANCE_KEYS.every((key) => keys.includes(key)) || !keys.every((key) => key === 'clauses' || ACCEPTANCE_KEYS.includes(key))) return false;
+  if (value.decision !== 'accepted' && value.decision !== 'rejected') return false;
+  if (typeof value.reason !== 'string' || !/\S/u.test(value.reason)) return false;
+  if (value.guidelinesVersion !== null && !(Number.isInteger(value.guidelinesVersion) && value.guidelinesVersion >= 1)) return false;
+  if (typeof value.decidedBy !== 'string' || !REQUEST_TITLE.test(value.decidedBy)) return false;
+  if (typeof value.decidedAt !== 'string' || !ACCEPTANCE_TIMESTAMP.test(value.decidedAt)) return false;
+  if (!('clauses' in value)) return true;
+  const clauses = value.clauses;
+  return Array.isArray(clauses) && clauses.length > 0
+    && clauses.every((clause, index) => typeof clause === 'string' && REQUEST_TITLE.test(clause) && clauses.indexOf(clause) === index);
+}
+
+/**
+ * The front matter of a work-item-request.md as parseRequestDocument of src/core/work-item-request.ts reads it: a
+ * front matter holding a valid `title` and `priority`, optionally `authoredBy` and `fromRepository` (WI-0150), each a
+ * non-empty single-line string, a `dependsOn` that is a sequence of distinct bare work-item identifiers (WI-0156),
+ * `status: withdrawn` (WI-0143), and an `acceptance` mapping that follows the rule (WI-0265), and no other key.
+ * A `# Title` document and a document that breaks the rule have none (undefined).
+ */
+function requestFrontMatter(text) {
+  if (typeof text !== 'string') return undefined;
   const lines = text.split(/\r?\n/u);
-  if (lines[0] !== '---') return [];
+  if (lines[0] !== '---') return undefined;
   const end = lines.indexOf('---', 1);
-  if (end < 0) return [];
+  if (end < 0) return undefined;
   let value;
   try {
     const document = YAML.parseDocument(lines.slice(1, end).join('\n'), { uniqueKeys: true });
-    if (document.errors.length > 0) return [];
+    if (document.errors.length > 0) return undefined;
     value = document.toJS();
   } catch {
-    return [];
+    return undefined;
   }
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return [];
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
   const keys = Object.keys(value);
-  if (!REQUEST_KEYS.every((key) => keys.includes(key)) || !keys.every((key) => REQUEST_KEYS.includes(key) || OPTIONAL_REQUEST_KEYS.includes(key))) return [];
-  if (typeof value.title !== 'string' || !REQUEST_TITLE.test(value.title) || !PRIORITIES.includes(value.priority)) return [];
-  if (!REQUEST_ORIGIN_KEYS.every((key) => !(key in value) || (typeof value[key] === 'string' && REQUEST_TITLE.test(value[key])))) return [];
-  if ('status' in value && value.status !== 'withdrawn') return [];
-  if (!('dependsOn' in value)) return [];
-  const declared = value.dependsOn;
-  if (!Array.isArray(declared)) return [];
-  if (!declared.every((entry, index) => typeof entry === 'string' && WORK_ITEM_ID.test(entry) && declared.indexOf(entry) === index)) return [];
-  return declared;
+  if (!REQUEST_KEYS.every((key) => keys.includes(key)) || !keys.every((key) => REQUEST_KEYS.includes(key) || OPTIONAL_REQUEST_KEYS.includes(key))) return undefined;
+  if (typeof value.title !== 'string' || !REQUEST_TITLE.test(value.title) || !PRIORITIES.includes(value.priority)) return undefined;
+  if (!REQUEST_ORIGIN_KEYS.every((key) => !(key in value) || (typeof value[key] === 'string' && REQUEST_TITLE.test(value[key])))) return undefined;
+  if ('status' in value && value.status !== 'withdrawn') return undefined;
+  if ('acceptance' in value && !validAcceptance(value.acceptance)) return undefined;
+  if ('dependsOn' in value) {
+    const declared = value.dependsOn;
+    if (!Array.isArray(declared)) return undefined;
+    if (!declared.every((entry, index) => typeof entry === 'string' && WORK_ITEM_ID.test(entry) && declared.indexOf(entry) === index)) return undefined;
+  }
+  return value;
+}
+
+/**
+ * The work items a work-item-request.md declares in its front-matter `dependsOn` (WI-0156), in declaration order, as
+ * requestFrontMatter reads it. A request without the key, a `# Title` document, and a document that breaks the rule
+ * declare nothing.
+ */
+function requestDependencies(text) {
+  return requestFrontMatter(text)?.dependsOn ?? [];
+}
+
+/**
+ * The decision (`accepted` or `rejected`) of the front-matter `acceptance` mapping of a work-item-request.md
+ * (WI-0265), as requestFrontMatter reads it; undefined for a request without the mapping, a `# Title` document, and a
+ * document that breaks the rule.
+ */
+function requestDecision(text) {
+  return requestFrontMatter(text)?.acceptance?.decision;
 }
 
 /**
@@ -1560,8 +1605,10 @@ function classify(root, options) {
         const unplanned = planning.stage === 'plan'
           ? waitsFor.filter((dependency) => readJson(objects, fallbackPrimary, `${WORK_ITEMS}/${dependency}/work-item.json`) === undefined)
           : [];
+        // A work item whose request records the decision `rejected` is named `<ID> (rejected)` in the reason (WI-0265).
+        const named = (dependency) => requestDecision(show(objects, fallbackPrimary, `${WORK_ITEMS}/${dependency}/work-item-request.md`)) === 'rejected' ? `${dependency} (rejected)` : dependency;
         push(unplanned.length > 0
-          ? { stage: 'blocked', reason: `waits for planning of ${unplanned.join(', ')}`, dependsOn: unplanned }
+          ? { stage: 'blocked', reason: `waits for planning of ${unplanned.map(named).join(', ')}`, dependsOn: unplanned }
           : planning);
       }
       continue;

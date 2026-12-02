@@ -835,3 +835,69 @@ describe('work-item new edit of a withdrawn request (WI-0143)', () => {
     expect(await listedStatus(repositoryRoot, 'WI-0010')).toBe('withdrawn');
   });
 });
+
+describe('work-item new edit keeps the acceptance mapping (WI-0265)', () => {
+  const ACCEPTANCE_LINES = [
+    'acceptance:',
+    '  decision: rejected',
+    '  reason: "A hosted dashboard is a hosted service, which BOUND-2 excludes. A',
+    '    local read-only report command would be inside SCOPE-1."',
+    '  clauses:',
+    '    - BOUND-2',
+    '    - SCOPE-1',
+    '  guidelinesVersion: 4',
+    '  decidedBy: sdlc-request-acceptor',
+    '  decidedAt: 2026-12-01T18:00:00Z',
+  ];
+  async function listedStatus(repositoryRoot: string, workItemId: string): Promise<string | undefined> {
+    const result = await run(['work-item', 'list', '--json'], repositoryRoot);
+    const report = JSON.parse(result.stdout.join('\n')) as { items: Array<{ workItemId: string; status: string }> };
+    return report.items.find((item) => item.workItemId === workItemId)?.status;
+  }
+  const DECIDED_REQUEST = `---\ntitle: Old title\npriority: medium\nauthoredBy: sdlc-steward\nfromRepository: fixture-repository\n${ACCEPTANCE_LINES.join('\n')}\n---\n\nBody line\n`;
+
+  // SDLC-TEST-CASE: WI-0265-10000000_TC-EDIT-KEEPS-ACCEPTANCE
+  it('WI-0265-10000000_TC-EDIT-KEEPS-ACCEPTANCE keeps every line of the acceptance mapping when work-item new edit edits the title, the body, or both', async () => {
+    const repositoryRoot = await createEditFixture();
+    await writeRequest(repositoryRoot, 'WI-0010', DECIDED_REQUEST);
+    await git(repositoryRoot, ['add', '--', '.']);
+    await git(repositoryRoot, ['commit', '--quiet', '-m', 'decided request']);
+    const commitCount = async (): Promise<number> => Number((await git(repositoryRoot, ['rev-list', '--count', 'master'])).trim());
+    const closingOf = (document: string): number => document.indexOf('\n---\n') + '\n---\n'.length;
+
+    expect(await listedStatus(repositoryRoot, 'WI-0010')).toBe('rejected');
+    const original = await masterRequest(repositoryRoot, 'WI-0010');
+    expect(original).toBe(DECIDED_REQUEST);
+
+    let commits = await commitCount();
+    const retitleResult = await edit(repositoryRoot, ['--work-item', 'WI-0010', '--title', 'New title']);
+    expect(retitleResult.code, retitleResult.stderr.join('\n')).toBe(0);
+    expect(await commitCount()).toBe(commits + 1);
+    const retitled = await masterRequest(repositoryRoot, 'WI-0010');
+    const originalLines = original.split('\n');
+    const retitledLines = retitled.split('\n');
+    expect(retitledLines).toHaveLength(originalLines.length);
+    expect(retitledLines.flatMap((line, index) => line === originalLines[index] ? [] : [index])).toEqual([1]);
+    expect(retitledLines[1]).toBe('title: New title');
+    expect(await listedStatus(repositoryRoot, 'WI-0010')).toBe('rejected');
+
+    commits = await commitCount();
+    const rebodyResult = await edit(repositoryRoot, ['--work-item', 'WI-0010', '--request', 'Replaced body']);
+    expect(rebodyResult.code, rebodyResult.stderr.join('\n')).toBe(0);
+    expect(await commitCount()).toBe(commits + 1);
+    const rebodied = await masterRequest(repositoryRoot, 'WI-0010');
+    expect(rebodied.slice(0, closingOf(rebodied))).toBe(retitled.slice(0, closingOf(retitled)));
+    expect(rebodied).toBe(`${retitled.slice(0, closingOf(retitled))}\nReplaced body`);
+    expect(await listedStatus(repositoryRoot, 'WI-0010')).toBe('rejected');
+
+    commits = await commitCount();
+    const bothResult = await edit(repositoryRoot, ['--work-item', 'WI-0010', '--title', 'Newer title: with colon', '--request', 'Newer body']);
+    expect(bothResult.code, bothResult.stderr.join('\n')).toBe(0);
+    expect(await commitCount()).toBe(commits + 1);
+    const both = (await masterRequest(repositoryRoot, 'WI-0010')).split('\n');
+    const start = both.indexOf('acceptance:');
+    expect(both.slice(start, start + ACCEPTANCE_LINES.length)).toEqual(ACCEPTANCE_LINES);
+    expect((YAML.parse(both.slice(1, both.indexOf('---', 1)).join('\n')) as { title: string }).title).toBe('Newer title: with colon');
+    expect(await listedStatus(repositoryRoot, 'WI-0010')).toBe('rejected');
+  });
+});

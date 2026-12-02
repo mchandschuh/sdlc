@@ -9,7 +9,9 @@ const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
 
 /**
  * The work-item v3 lifecycle status values, `withdrawn` included, plus `written` for request-only intake
- * entries; a request-only entry whose front matter has `status: withdrawn` is `withdrawn`.
+ * entries and `rejected`, which only a request-only entry has. A request-only entry whose front matter has
+ * `status: withdrawn` is `withdrawn`; otherwise one whose `acceptance` mapping records a decision (WI-0265) is
+ * `accepted` or `rejected`. `accepted` is also a work-item.json status.
  */
 export const WORK_ITEM_LIST_STATUSES = [
   'planned',
@@ -23,6 +25,7 @@ export const WORK_ITEM_LIST_STATUSES = [
   'withdrawn',
   'abandoned',
   'written',
+  'rejected',
 ] as const;
 
 export type WorkItemListSort = 'asc' | 'desc';

@@ -52,8 +52,12 @@ export interface WorkItemNextReport extends WorkItemSelection {
   readonly findings: readonly string[];
 }
 
-/** Statuses that end a work item: it is never selected, walked, or listed in `skipped`; only `complete` satisfies a dependency. */
-const CLOSED_STATUSES: ReadonlySet<string> = new Set(['complete', 'withdrawn', 'abandoned']);
+/**
+ * Statuses that end a work item: it is never selected, walked, or listed in `skipped`; only `complete` satisfies a
+ * dependency. `rejected` is the decision of a request-only work item (WI-0265): a rejected request is passed over,
+ * and a dependency on it blocks with that status.
+ */
+const CLOSED_STATUSES: ReadonlySet<string> = new Set(['complete', 'withdrawn', 'abandoned', 'rejected']);
 
 /** The rank of a priority: 0 for `urgent` through 4 for `nit`; anything else ranks as `medium`, the WI-0072 default. */
 export function priorityRank(priority: unknown): number {
@@ -62,7 +66,7 @@ export function priorityRank(priority: unknown): number {
 
 /**
  * Select the non-complete work item with the highest priority whose declared dependencies are all `complete`, the
- * first in the given order among equal priorities. A `withdrawn` or `abandoned` item is passed over as a `complete` one is, and never
+ * first in the given order among equal priorities. A `withdrawn`, `rejected` or `abandoned` item is passed over as a `complete` one is, and never
  * satisfies a dependency. The non-complete items are walked by priority, highest first,
  * keeping the given order within a priority; every item passed over before the selection because of an unsatisfied
  * dependency is returned in `skipped`, in that walk order, with its unsatisfied dependencies in declaration order,
