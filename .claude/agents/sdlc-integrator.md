@@ -220,10 +220,15 @@ message is wrong, leave it and say so in your report.
 Confirm that the merge commit's tree equals the gated tip's tree except for the paths of the commits that
 paragraph names: `git diff --name-only <gated tip> <merge commit>` lists no other path, and no path at all
 when it names none. If this repository is the sdlc repository itself, rebuild the main checkout, because
-the shared Git hooks run its built CLI. Run the full test suite on the primary branch, through
-`STATE gate-run` in the main checkout. If it fails, do not revert without instruction; the merge has
-already landed: clean up (see "Clean up after a merge"), then flag the item (below) with the failures,
-release the lock, and report.
+the shared Git hooks run its built CLI; rebuild it also when you skip the suite run below.
+That same diff decides the full test suite run on the primary branch. When it lists no path, or lists only
+paths of commits that the `Landed records:` paragraph names, the merged code is the code the gates ran on,
+so skip the suite run, and record in your report that you skipped it and why: the merge tree equals the
+gated tip's tree, or it differs only in the paths of the named landed records, naming those commits.
+When it lists any other path, the primary branch is not the tree the gates ran on: Run the full test suite
+on the primary branch, through `STATE gate-run` in the main checkout. If the run fails, do not revert
+without instruction; the merge has already landed: clean up (see "Clean up after a merge"), then flag the
+item (below) with the failures, release the lock, and report.
 
 ### Clean up
 Clean up (see "Clean up after a merge") the work item's worktree and the context branch, then run
@@ -286,6 +291,7 @@ item was flagged before merging), there is nothing to clean up: keep the branch 
 
 ## Report
 Stage; whether the branch was rebased, from which old tip; merge commit; gate results with test counts;
+whether the suite run on the primary branch was skipped, with the reason, or its result;
 conflicts and how they were resolved; the overlap or
 re-review outcome; the merge-check result; the cleanup: the branch and worktree removed and confirmed
 gone, or each branch or worktree left behind, with the Git error, or that no merge landed and both were
