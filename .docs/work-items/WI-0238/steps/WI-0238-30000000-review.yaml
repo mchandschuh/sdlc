@@ -4,7 +4,7 @@ taskUid: WI-0238-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0238-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review array indexing in data paths
 objective: Independently review the WI-0238 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -53,7 +53,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -105,4 +105,106 @@ task:
         ref: .docs/work-items/WI-0238/steps/WI-0238-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: |-
+      Round 1 review of branch WI-0238-data-path-array-index at 559dc14c on master 5a78f8f9 (the branch has one implementation commit on top of the start commit). Decision: accepted, with no high finding.
+      The reviewer read work-item.json, the three task records and the full `git diff master...HEAD` (six paths: src/core/data-path.ts, SKILL.md, tests/data-path.test.ts, tests/data-command.test.ts and the two task records). `sdlc work-item amendments --work-item WI-0238` lists every requirement and criterion as in force with no amendments and no conflicts.
+      Gates run by the reviewer through STATE gate-run: yarn typecheck 0, yarn build 0, yarn test 0 with JSON results (1277 tests: 1276 passed, 0 failed, 1 skipped, the pre-existing env-gated case). The six WI-0238 tests and the re-pinned WI-0045-10000000_TC-SCALAR-ARRAY-BOUNDARY pass. `sdlc work-item trace --work-item WI-0238` exits 0 with 15 rows, 0 gaps, 0 unresolved references; `work-item validate --work-item WI-0238 --json` is valid; `hook precommit testCase` reports no problem. `work-item merge-check` is not registered in this build.
+      Smoke on the real record with the built CLI: `/requirements/items/0/id` prints "WI-0238_REQ_001"; `/requirements/items/acceptanceCriteria` and `/requirements/items/01` exit 1 with a boundary finding that says elements are selected by a zero-based index; `/requirements/items/9` exits 1 with a not-found finding naming the 4 elements.
+      Two lesser findings, neither pursued.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: |-
+          Met in the code. `selectDataSegments` now branches on `Array.isArray(current)` before the plain-object check. A segment that fails ARRAY_INDEX (`^(?:0|[1-9][0-9]*)$`) is a `boundary` finding naming the path and the array's quoted location and saying elements are selected by a zero-based index (no `array traversal is not supported`); an index at or past the length, or an unsafe integer, is a `missing-path` finding naming the path; otherwise the element is selected and traversal continues, so a null element is found with value null. Plain objects keep own-property selection, digits included (the `digits` test), strings, numbers, booleans and null still end in a boundary, `parseDataPath` and its rejections are unchanged (the diff touches no line of it), and `-`, `length`, `01` and `-1` select nothing.
+          Tests: TC-INDEX-SELECT, TC-INDEX-OUT-OF-RANGE (including an empty array and an index followed by further segments), TC-NON-INDEX-AT-ARRAY, and the command tests TC-CLI-INDEX-SELECT and TC-CLI-ARRAY-FINDINGS assert exact values, the finding kind and the quoted paths. By reasoning, removing the array branch makes TC-INDEX-SELECT, TC-INDEX-OUT-OF-RANGE and TC-NON-INDEX-AT-ARRAY fail, and the implementer's recorded run against the unchanged data-path.ts shows 5 of the 6 tests failing; TC-SKILL-RULE reads SKILL.md only and failed before the SKILL.md edit.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0238-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: |-
+          Met. The "Reading record data" section now says the path selects object properties and array elements, that at an array an array-index segment selects the element at that zero-based position and the rest continues from it with the example `--path /requirements/items/0/acceptanceCriteria`, that an index past the end is a not-found finding and any other segment (`/requirements/items/acceptanceCriteria`, `length`, `-`, `01`, `-1`) is a boundary finding, and that a property is never mapped over elements. The statements that array indexing is unsupported, that only object properties are selected, and that `/requirements/items/0` is a boundary finding are gone. TC-SKILL-RULE pins both the new phrases and the removed ones.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs:
+          - "#finding/WI-0238-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: |-
+          Met. `git diff --name-only master...HEAD` lists only the implementation task's ownedPaths (the record, src/core/data-path.ts, SKILL.md, the two test files) and the test-strategy record under .docs/work-items/WI-0238/, which WI-0238_REQ_004_AC_001 allows and earlier work items also update; no forbiddenFileWrites path (the two data command modules, schemas/sdlc-cli-data/, the golden help files, tests/support/cli-command-fixture.ts) changes. The only changed expectation of an existing test is the re-pin of WI-0045-10000000_TC-SCALAR-ARRAY-BOUNDARY: `/arr/0`, `/arr/0/x` and `/kinds/array/3/k` leave `boundaries`, `/arr/length` and `/arr/-` stay, and the array-message check moves to `/arr/length`; its marker and title are unchanged and no marker is added to it. The six executable cases each have one testImplementations entry and one marker directly above a test whose title starts with the case id (trace: 15 rows, 0 gaps); TC-EXISTING-AND-GATES is operational with a verification entry, which the reviewer reproduced (diff paths, typecheck, build, test, validate, precommit testCase). The tests use in-memory documents, temporary repositories and the checkout's SKILL.md; no live .docs data, HOME or network.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+          - EVID-004
+        findingRefs: []
+    findings:
+      - id: WI-0238-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The ordering note of the implementation task stands: WI-0174 (planned) also owns src/core/data-path.ts and builds on `parseDataPath`, which this item leaves unchanged, and WI-0209 changes time limits in tests/data-command.test.ts; whichever lands second keeps both changes. The branch merges into master without conflict today (the branch is one commit past the start commit on the current master tip)."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - src/core/data-path.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0238-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. In SKILL.md the first bullet of \"Reading record data\" was edited without re-wrapping, so one line exceeds the surrounding 80-column wrap. A cosmetic nit with no effect on the documented rule; not worth a work item."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - SKILL.md
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0238-20000000#result/implementation
+        tier: inspection
+        source: agent
+        claim: "The reviewer read work-item.json, the three task records, the full `git diff master...HEAD` at 559dc14c (six paths), the array branch of selectDataSegments, the SKILL.md section, the six new tests and the re-pin, and ran `sdlc work-item amendments --work-item WI-0238` (all requirements in force, none amended)."
+      - id: EVID-002
+        kind: test
+        ref: tests/data-path.test.ts
+        tier: integration
+        source: host
+        claim: "Through STATE gate-run --agent sdlc-reviewer: yarn typecheck exit 0, yarn build exit 0, and `yarn test --reporter=json --outputFile=.claude/.scratch/WI-0238/reviewer-test.json` exit 0: 1277 tests, 1276 passed, 0 failed, 1 skipped. All six WI-0238 tests and WI-0045-10000000_TC-SCALAR-ARRAY-BOUNDARY passed (.claude/.scratch/WI-0238/reviewer-gate-test.txt, reviewer-gate-yarn-typecheck.txt, reviewer-gate-yarn-build.txt)."
+      - id: EVID-003
+        kind: command
+        ref: WI-0238-20000000#result/verification
+        tier: cli-audit
+        source: host
+        claim: "`sdlc work-item trace --work-item WI-0238` exits 0 with 15 rows, 0 gaps, 0 unresolved references; `work-item validate --work-item WI-0238 --json` is valid; `hook precommit testCase` reports no staged marker changes; `git diff --name-only master...HEAD` lists only owned paths and WI-0238 records. `work-item merge-check` is not registered in this build."
+      - id: EVID-004
+        kind: command
+        ref: .claude/.scratch/WI-0238/implementer-red-run.txt
+        tier: cli-audit
+        source: agent
+        claim: "The implementer's fail-without-change runs (implementer-prefix-fail.txt: 6 failed before any edit; implementer-red-run.txt: 5 failed with data-path.ts restored to master) agree with the reviewer's reading of the tests. The reviewer also ran the built CLI against this work item's own record: an indexed path prints the element, the request's non-index path and `01` are boundary findings that name indexing, and `/requirements/items/9` is a not-found finding, each exit 1."
+    limitations:
+      - "Review of tip 559dc14c on master 5a78f8f9. A later change to master that touches src/core/data-path.ts, tests/data-command.test.ts or SKILL.md (WI-0174, WI-0209, other SKILL.md edits) needs the second lander to keep both changes."
+      - "`work-item merge-check` is not registered in this build, so there is no merge-check result."
+      - "The reviewer did not mutate a copy of the code; the fail-without-change proof rests on the implementer's recorded runs and on reasoning about the removed array branch."
+      - TC-SKILL-RULE proves the rule is stated by phrase matches, not that the prose reads well.
+    nonClaims:
+      - This review is not an approval to deploy or publish; integration into master is the integrator's step.
+    executionReceipt:
+      executionId: WI-0238-30000000_EXEC-REVIEW-R1
+      status: succeeded
