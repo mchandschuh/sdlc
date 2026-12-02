@@ -223,6 +223,18 @@ command: it waits while the configured number of gate runs execute across the re
 runs the command in the current directory and passes its output and exit code through unchanged. It never
 retries. Repeated full-suite runs made for a comparison (for example to tell a timing failure from a real
 one) go through `STATE gate-run` too.
+A branch the branch refresher already rebased and tested: unless your prompt has a `User decision:` line, run
+`STATE refreshed --work-item <ID>` first. It prints the work item's `refresh` record and exits 0 exactly when the
+record is a passing refresh of the current tip of the context branch with the gate commands in force. When it exits
+0 and the primary branch is an ancestor of the recorded `tip` (`onPrimary` in its output, or `git merge-base
+--is-ancestor <primary> <tip>`), the refresher rebased the branch onto the primary branch and ran every
+configured gate on that tip, so you neither rebase nor run a configured gate. The recorded `tip` is the gated tip,
+and the record's `sharedFiles` are the shared files that the Merge paragraph names. Run `STATE validate
+--work-item <ID>` and `sdlc hook precommit testCase` as step 4 says, with no findings, and step 5 when this build
+registers the merge-check, then go to Merge. A rebase of the refresher that finished without stopping on a
+conflict needs no re-review. When `STATE refreshed` exits 3, or the primary branch moved on since (also when
+Merge sends you back to step 1), the record does not apply and steps 1 to 5 apply as written.
+
 1. If the primary branch is already an ancestor of the context branch (`git merge-base --is-ancestor
    <primary> HEAD`), go to step 4. Otherwise rebase the context branch onto the primary branch (see
    "Bringing a context branch up to date"), noting the old tip and old base first.

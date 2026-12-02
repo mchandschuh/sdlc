@@ -95,7 +95,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: active
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -155,6 +155,7 @@ task:
           - WI-0275-10000000#test-case/WI-0275-10000000_TC-REFRESH-ORDER-AND-SKIPS
           - WI-0275-10000000#test-case/WI-0275-10000000_TC-REFRESH-KEEPS-PRECEDENCE
           - WI-0275-10000000#test-case/WI-0275-10000000_TC-BRANCH-LOCK
+          - WI-0275-10000000#test-case/WI-0275-10000000_TC-REFRESH-SKIPS
       - id: WI-0275-20000000_OBJ-002
         statement: A branch moves only after a clean rebase with passing gates; a conflict leads to stage `rebase` and then the existing re-review; a failing gate leads to a handoff.
         inputRefs:
@@ -165,6 +166,7 @@ task:
           - WI-0275-10000000#test-case/WI-0275-10000000_TC-REFRESH-CONFLICT
           - WI-0275-10000000#test-case/WI-0275-10000000_TC-REBASE-TO-REREVIEW
           - WI-0275-10000000#test-case/WI-0275-10000000_TC-REFRESH-GATE-FAILS
+          - WI-0275-10000000#test-case/WI-0275-10000000_TC-REFRESH-TERMINATED
       - id: WI-0275-20000000_OBJ-003
         statement: "`STATE refreshed` reports whether a record covers the branch, and the integrator uses it to merge without rebasing or re-running the configured gates."
         inputRefs:
@@ -220,4 +222,183 @@ task:
       - "Tests: add tests/orchestrator-branch-refresher.test.ts for WI-0275-10000000_TC-REFRESH-CLEAN, TC-REFRESH-CURRENT, TC-REFRESH-ORDER-AND-SKIPS, TC-REFRESH-CONFLICT, TC-REBASE-TO-REREVIEW, TC-REFRESH-GATE-FAILS, TC-REFRESH-KEEPS-PRECEDENCE and TC-REFRESHED-CHECK (a new file: no existing file tests a background script that rebases branches; reuse the fixture approach of tests/orchestrator-request-drafts.test.ts); the refresher file imports the helpers of tests/support/claude-entry-dispatch.ts that fit and keeps the fixture code only it uses. Add TC-BRANCH-LOCK to the new tests/claude-entry-dispatch/WI-0275.test.ts and TC-REBASER-GUARD, TC-REBASER-DEFINITION, TC-DEFINITION-WIRING and TC-SKILL-GUIDE to the new tests/agent-definitions/WI-0275.test.ts, with the helpers of tests/support/claude-entry-dispatch.ts and tests/support/agent-definitions.ts, as tests/claude-entry-dispatch/WI-0277.test.ts and tests/agent-definitions/WI-0203.test.ts do; a helper only this work item uses stays in its own file. Each executable case has exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above its test and the id in its title."
       - "Pinned lists and re-pins (no marker, no test case): add `sdlc-rebaser` to EXPECTED_AGENTS, `sdlc-rebaser.md` to the Write-tool definitions of the WI-0232 test and to the worktree-agents list, `rebaser` to FILING_ROLES and to the explicit role lists of the guard tests in tests/agent-definitions.test.ts; re-pin the expected values of WI0091_EXPECTED in tests/claude-entry-dispatch.test.ts that the new cap and stage change (`caps.rebaser: 1`, and the capacity and counts entries if the report lists the new role or stage there). Change no other line of an existing test; if another existing test fails, stop and use a scope or amendment request."
       - Record fail-before evidence for the executable cases against master, run the gates through `STATE gate-run` after the final edit, and record a verification.tests entry for WI-0275-10000000_TC-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: partially-implemented
+    implementation:
+      summary: 'The branch refresher, the branch lock, the refresh record and `STATE refreshed`, the `rebase` stage and caps.rebaser (in the classification script as it was when the branch started), the sdlc-rebaser definition and guard role, the dispatcher, integrator and implementer definition changes, the SKILL.md section 7 text and the tests of the strategy are written. The work stops before the gates and the review: master has since landed WI-0119, which moved the dispatch classification out of .claude/scripts/sdlc-dispatch-preview.mjs into src/core/work-item-dispatch-agents.ts (run by `sdlc work-item dispatch agents`). The stage, lock, stale-lock and prompt rules of this work item then belong under src/, which a non-goal of this work item forbids writing, and the plan says to stop and report in that case, so the plan must be revised.'
+      changes:
+      - id: WI-0275-20000000_CHANGE-001
+        type: production-code
+        summary: 'sdlc-orchestrator-lib.mjs: the lock name `branch` (one lock per work item, directory sdlc-branch.lock.<ID> of the Git common directory, owner record with `pid`), branchLocks, isBranchLockStale, the `refresh` record helpers (readRefresh, refreshCoversTip, REFRESH_OUTCOMES) and caps.rebaser (default 1, validated as an integer of at least 1, no urgent cap).'
+        objectiveRefs:
+        - WI-0275-20000000_OBJ-001
+        paths:
+        - .claude/scripts/sdlc-orchestrator-lib.mjs
+      - id: WI-0275-20000000_CHANGE-002
+        type: production-code
+        summary: 'sdlc-orchestrator-state.mjs: `lock`/`unlock --name branch --work-item <ID> [--pid <pid>]` (exit 1 without --work-item), `claim` refused with exit 2 while the work item''s branch lock is held (it writes its claim, then checks the lock, and removes the claim it wrote), and the read-only `refreshed --work-item <ID>` (exit 0 exactly when the refresh record is a passing refresh of the current branch tip with the gate commands in force, otherwise 3). `status` is unchanged.'
+        objectiveRefs:
+        - WI-0275-20000000_OBJ-001
+        - WI-0275-20000000_OBJ-003
+        paths:
+        - .claude/scripts/sdlc-orchestrator-state.mjs
+      - id: WI-0275-20000000_CHANGE-003
+        type: production-code
+        summary: 'sdlc-dispatch-preview.mjs (as it was at the start commit, before WI-0119 moved the classification into src/core/work-item-dispatch-agents.ts): the stage `rebase` (role rebaser, agent sdlc-rebaser) for an `integrate` work item whose refresh record is a conflict from the current branch tip, with `Branch:` and `Conflicting files:` in its prompt; an `integrate` work item whose branch lock is held listed `in-progress`; stale branch locks as `stale-lock` attention entries; and classifyForRefresh, which exports the start-list ranking of the `integrate` candidates and the work items whose accepted re-review gives them precedence, with no new report field.'
+        objectiveRefs:
+        - WI-0275-20000000_OBJ-001
+        - WI-0275-20000000_OBJ-002
+        paths:
+        - .claude/scripts/sdlc-dispatch-preview.mjs
+      - id: WI-0275-20000000_CHANGE-004
+        type: production-code
+        summary: 'Added .claude/scripts/sdlc-branch-refresher.mjs: one pass takes the `integrate` work items no claim holds, in start-list order, skips those with WI-0201 precedence, a user decision or a covering record, and for each takes the branch lock (own pid), rebases the branch in its worktree onto the primary tip when behind (a conflict is aborted and recorded; a rebase that fails without one only reported), runs every gate through `STATE gate-run --agent sdlc-branch-refresher`, records `refreshed`, or restores the old tip, records `gates-failed` and hands the work item over with `STATE handoff`; the lock is released on every path, a termination signal included. `--once`, `--interval`, `--repository`.'
+        objectiveRefs:
+        - WI-0275-20000000_OBJ-001
+        - WI-0275-20000000_OBJ-002
+        paths:
+        - .claude/scripts/sdlc-branch-refresher.mjs
+      - id: WI-0275-20000000_CHANGE-005
+        type: production-code
+        summary: 'sdlc-agent-guard.mjs: the role `rebaser` (git rebase, git add and git reset --hard only in a linked worktree on a context branch; every other mutating Git or sdlc command blocked; Write and Edit only for a file with an unresolved conflict there, besides scratch files and request drafts). Added .claude/agents/sdlc-rebaser.md.'
+        objectiveRefs:
+        - WI-0275-20000000_OBJ-004
+        paths:
+        - .claude/hooks/sdlc-agent-guard.mjs
+        - .claude/agents/sdlc-rebaser.md
+      - id: WI-0275-20000000_CHANGE-006
+        type: documentation
+        summary: The dispatcher definition (sdlc-rebaser in its Agent tool list, the refresher Monitor as Start step 4, the stale branch lock answer), the integrator definition (the refreshed-branch paragraph before Gate step 1; steps 1 to 5 and the Merge text unchanged), the implementer definition (the handoff-brief bullet of Rework) and SKILL.md section 7 (the refresher and the rebaser, and who changes branch history).
+        objectiveRefs:
+        - WI-0275-20000000_OBJ-003
+        - WI-0275-20000000_OBJ-004
+        paths:
+        - .claude/agents/sdlc-claude-entry.md
+        - .claude/agents/sdlc-integrator.md
+        - .claude/agents/sdlc-implementer.md
+        - SKILL.md
+      - id: WI-0275-20000000_CHANGE-007
+        type: test-code
+        summary: Added tests/orchestrator-branch-refresher.test.ts (ten marked tests on a temporary repository with linked worktrees), tests/claude-entry-dispatch/WI-0275.test.ts (TC-BRANCH-LOCK) and tests/agent-definitions/WI-0275.test.ts (TC-REBASER-GUARD, TC-REBASER-DEFINITION, TC-DEFINITION-WIRING, TC-SKILL-GUIDE).
+        objectiveRefs:
+        - WI-0275-20000000_OBJ-001
+        - WI-0275-20000000_OBJ-002
+        - WI-0275-20000000_OBJ-003
+        - WI-0275-20000000_OBJ-004
+        paths:
+        - tests/orchestrator-branch-refresher.test.ts
+        - tests/claude-entry-dispatch/WI-0275.test.ts
+        - tests/agent-definitions/WI-0275.test.ts
+      - id: WI-0275-20000000_CHANGE-008
+        type: test-code
+        summary: 'Pinned list entries and re-pins of existing tests, with no marker, title or assertion changed: tests/agent-definitions.test.ts (sdlc-rebaser in EXPECTED_AGENTS, the Write-tool definitions, the worktree-agents list and FILING_ROLES; rebaser in the two explicit role lists) and tests/claude-entry-dispatch.test.ts (caps.rebaser: 1 in WI0091_EXPECTED and in BASE_CONFIG).'
+        objectiveRefs:
+        - WI-0275-20000000_OBJ-005
+        paths:
+        - tests/agent-definitions.test.ts
+        - tests/claude-entry-dispatch.test.ts
+      testImplementations:
+      - testCaseRef: WI-0275-10000000#test-case/WI-0275-10000000_TC-REFRESH-CLEAN
+        path: tests/orchestrator-branch-refresher.test.ts
+        selector: WI-0275-10000000_TC-REFRESH-CLEAN rebases a behind integrate branch, tests it under its branch lock and the gate limit, moves it and records the result
+        traceMarker: 'SDLC-TEST-CASE: WI-0275-10000000_TC-REFRESH-CLEAN'
+      - testCaseRef: WI-0275-10000000#test-case/WI-0275-10000000_TC-REFRESH-CURRENT
+        path: tests/orchestrator-branch-refresher.test.ts
+        selector: WI-0275-10000000_TC-REFRESH-CURRENT tests a branch already on the primary tip without moving it, leaves it alone while covered, and refreshes it again in continuous mode when the primary tip or the gates change
+        traceMarker: 'SDLC-TEST-CASE: WI-0275-10000000_TC-REFRESH-CURRENT'
+      - testCaseRef: WI-0275-10000000#test-case/WI-0275-10000000_TC-REFRESH-ORDER-AND-SKIPS
+        path: tests/orchestrator-branch-refresher.test.ts
+        selector: WI-0275-10000000_TC-REFRESH-ORDER-AND-SKIPS refreshes integrate branches in start-list order and leaves claimed, locked and non-integrate work items alone
+        traceMarker: 'SDLC-TEST-CASE: WI-0275-10000000_TC-REFRESH-ORDER-AND-SKIPS'
+      - testCaseRef: WI-0275-10000000#test-case/WI-0275-10000000_TC-REFRESH-CONFLICT
+        path: tests/orchestrator-branch-refresher.test.ts
+        selector: WI-0275-10000000_TC-REFRESH-CONFLICT leaves a conflicting branch as it was and lists it in stage rebase for one sdlc-rebaser within caps.rebaser
+        traceMarker: 'SDLC-TEST-CASE: WI-0275-10000000_TC-REFRESH-CONFLICT'
+      - testCaseRef: WI-0275-10000000#test-case/WI-0275-10000000_TC-REBASE-TO-REREVIEW
+        path: tests/orchestrator-branch-refresher.test.ts
+        selector: WI-0275-10000000_TC-REBASE-TO-REREVIEW after the rebaser records its resolved tip, the work item goes to a re-review and then back to integrate
+        traceMarker: 'SDLC-TEST-CASE: WI-0275-10000000_TC-REBASE-TO-REREVIEW'
+      - testCaseRef: WI-0275-10000000#test-case/WI-0275-10000000_TC-REFRESH-GATE-FAILS
+        path: tests/orchestrator-branch-refresher.test.ts
+        selector: WI-0275-10000000_TC-REFRESH-GATE-FAILS leaves a branch whose gate fails after a clean rebase as it was and hands it to an implementer
+        traceMarker: 'SDLC-TEST-CASE: WI-0275-10000000_TC-REFRESH-GATE-FAILS'
+      - testCaseRef: WI-0275-10000000#test-case/WI-0275-10000000_TC-REFRESH-KEEPS-PRECEDENCE
+        path: tests/orchestrator-branch-refresher.test.ts
+        selector: WI-0275-10000000_TC-REFRESH-KEEPS-PRECEDENCE leaves alone an integrate branch whose accepted re-review holds other integrations
+        traceMarker: 'SDLC-TEST-CASE: WI-0275-10000000_TC-REFRESH-KEEPS-PRECEDENCE'
+      - testCaseRef: WI-0275-10000000#test-case/WI-0275-10000000_TC-REFRESHED-CHECK
+        path: tests/orchestrator-branch-refresher.test.ts
+        selector: WI-0275-10000000_TC-REFRESHED-CHECK STATE refreshed covers exactly a passing record of the current branch tip and the gates in force, and writes nothing
+        traceMarker: 'SDLC-TEST-CASE: WI-0275-10000000_TC-REFRESHED-CHECK'
+      - testCaseRef: WI-0275-10000000#test-case/WI-0275-10000000_TC-REFRESH-SKIPS
+        path: tests/orchestrator-branch-refresher.test.ts
+        selector: WI-0275-10000000_TC-REFRESH-SKIPS leaves a branch alone, with a reported reason and no record, when its worktree is dirty or missing, a rebase fails without a conflict, or the user decided to merge it as it is
+        traceMarker: 'SDLC-TEST-CASE: WI-0275-10000000_TC-REFRESH-SKIPS'
+      - testCaseRef: WI-0275-10000000#test-case/WI-0275-10000000_TC-REFRESH-TERMINATED
+        path: tests/orchestrator-branch-refresher.test.ts
+        selector: WI-0275-10000000_TC-REFRESH-TERMINATED puts the branch back and releases its lock when the refresher is terminated while a gate runs
+        traceMarker: 'SDLC-TEST-CASE: WI-0275-10000000_TC-REFRESH-TERMINATED'
+      - testCaseRef: WI-0275-10000000#test-case/WI-0275-10000000_TC-BRANCH-LOCK
+        path: tests/claude-entry-dispatch/WI-0275.test.ts
+        selector: WI-0275-10000000_TC-BRANCH-LOCK takes and releases a branch lock, keeps a locked integrate work item from being claimed or started, and reports a branch lock whose holder is gone
+        traceMarker: 'SDLC-TEST-CASE: WI-0275-10000000_TC-BRANCH-LOCK'
+      - testCaseRef: WI-0275-10000000#test-case/WI-0275-10000000_TC-REBASER-GUARD
+        path: tests/agent-definitions/WI-0275.test.ts
+        selector: WI-0275-10000000_TC-REBASER-GUARD the rebaser guard role allows only the rebase and conflict edits in a context worktree
+        traceMarker: 'SDLC-TEST-CASE: WI-0275-10000000_TC-REBASER-GUARD'
+      - testCaseRef: WI-0275-10000000#test-case/WI-0275-10000000_TC-REBASER-DEFINITION
+        path: tests/agent-definitions/WI-0275.test.ts
+        selector: WI-0275-10000000_TC-REBASER-DEFINITION the sdlc-rebaser definition is wired to its guard role and the dispatcher, and states its single job and its exits
+        traceMarker: 'SDLC-TEST-CASE: WI-0275-10000000_TC-REBASER-DEFINITION'
+      - testCaseRef: WI-0275-10000000#test-case/WI-0275-10000000_TC-DEFINITION-WIRING
+        path: tests/agent-definitions/WI-0275.test.ts
+        selector: WI-0275-10000000_TC-DEFINITION-WIRING the dispatcher, integrator and implementer definitions run the refresher, verify refreshed branches and re-review handoff fixes
+        traceMarker: 'SDLC-TEST-CASE: WI-0275-10000000_TC-DEFINITION-WIRING'
+      - testCaseRef: WI-0275-10000000#test-case/WI-0275-10000000_TC-SKILL-GUIDE
+        path: tests/agent-definitions/WI-0275.test.ts
+        selector: WI-0275-10000000_TC-SKILL-GUIDE SKILL.md section 7 describes the branch refresher and the rebaser
+        traceMarker: 'SDLC-TEST-CASE: WI-0275-10000000_TC-SKILL-GUIDE'
+    verification:
+      status: partial
+      objectiveRefs:
+      - WI-0275-20000000_OBJ-001
+      - WI-0275-20000000_OBJ-002
+      - WI-0275-20000000_OBJ-003
+      - WI-0275-20000000_OBJ-004
+      tests:
+      - id: WI-0275-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0275-10000000#test-case/WI-0275-10000000_TC-REFRESH-CLEAN
+        - WI-0275-10000000#test-case/WI-0275-10000000_TC-REFRESH-CURRENT
+        - WI-0275-10000000#test-case/WI-0275-10000000_TC-REFRESH-ORDER-AND-SKIPS
+        - WI-0275-10000000#test-case/WI-0275-10000000_TC-REFRESH-CONFLICT
+        - WI-0275-10000000#test-case/WI-0275-10000000_TC-REBASE-TO-REREVIEW
+        - WI-0275-10000000#test-case/WI-0275-10000000_TC-REFRESH-GATE-FAILS
+        - WI-0275-10000000#test-case/WI-0275-10000000_TC-REFRESH-KEEPS-PRECEDENCE
+        - WI-0275-10000000#test-case/WI-0275-10000000_TC-REFRESHED-CHECK
+        - WI-0275-10000000#test-case/WI-0275-10000000_TC-REFRESH-SKIPS
+        - WI-0275-10000000#test-case/WI-0275-10000000_TC-REFRESH-TERMINATED
+        - WI-0275-10000000#test-case/WI-0275-10000000_TC-BRANCH-LOCK
+        - WI-0275-10000000#test-case/WI-0275-10000000_TC-REBASER-GUARD
+        - WI-0275-10000000#test-case/WI-0275-10000000_TC-REBASER-DEFINITION
+        - WI-0275-10000000#test-case/WI-0275-10000000_TC-DEFINITION-WIRING
+        - WI-0275-10000000#test-case/WI-0275-10000000_TC-SKILL-GUIDE
+        target: tests/orchestrator-branch-refresher.test.ts, tests/claude-entry-dispatch/WI-0275.test.ts, tests/agent-definitions/WI-0275.test.ts
+        command: npx vitest run tests/orchestrator-branch-refresher.test.ts tests/claude-entry-dispatch/WI-0275.test.ts tests/agent-definitions/WI-0275.test.ts
+        status: passed
+        result: 'On this branch (the start commit 0ce74d0b plus the change) the fifteen tests pass: 3 files, 15 tests. Fail-without-change, run on an export of the start commit 0ce74d0b with only the three new test files added (.claude/.scratch/WI-0275/implementer-fail-before-run-1.txt): all 15 tests fail (3 files, 15 failed): the guard role, the definition and the SKILL.md text do not exist, `branch` is not a lock name, and the refresher script and `refreshed` command do not exist. On the current master the classification is no longer in the script these tests drive, so they cannot run there before the plan is revised.'
+      - id: WI-0275-20000000_EXEC-002
+        type: integration
+        testCaseRefs: []
+        target: tests/agent-definitions.test.ts, tests/claude-entry-dispatch.test.ts
+        command: npx vitest run tests/agent-definitions.test.ts tests/claude-entry-dispatch.test.ts
+        status: passed
+        result: 'With the list entries and the two re-pins the existing files pass on this branch: tests/agent-definitions.test.ts 151 tests, tests/claude-entry-dispatch.test.ts 204 tests. Run again after the last edit of the production scripts, together with the three new files: 5 files, 370 tests, all passed.'
+    limitations:
+    - 'The quality gates (yarn typecheck, yarn build, yarn test, work-item validate) were not run after a final edit: the work stopped for the plan revision, so WI-0275-10000000_TC-SCOPE-AND-GATES is not proven.'
+    - The branch is based on 0ce74d0b and does not contain WI-0119. A rebase onto master conflicts in .claude/scripts/sdlc-dispatch-preview.mjs (now an adapter), .claude/hooks/sdlc-agent-guard.mjs, .claude/agents/sdlc-claude-entry.md and SKILL.md, and the classification changes (CHANGE-003) have no place in the adapter.
+    - 'The refresher and `STATE refreshed` rest on classifyForRefresh, a new export of the classification script: in the new architecture they need the same ranking and precedence data from the classification of src/core/work-item-dispatch-agents.ts.'
+    - The two test cases WI-0275-10000000_TC-REFRESH-SKIPS and WI-0275-10000000_TC-REFRESH-TERMINATED were added to the strategy during implementation (edge cases of REQ_001_AC_001, REQ_002_AC_001 and REQ_003_AC_002 that the criteria leave open); a rebase that fails without a conflict, a dirty or missing worktree and a user decision leave the branch alone with a `skipped` line or none, and a termination signal restores the branch and releases the lock.
+    - 'The agents are not run: the definitions are proven by what they state, and the rebaser''s steps are performed by the test.'
+    - 'sdlc-status.mjs and sdlc-dispatch-watch.mjs (not owned paths) do not know the stage `rebase`: the watcher still reports it through the start list and the status script lists only the waiting stages it already knew.'
