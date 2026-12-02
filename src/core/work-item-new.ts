@@ -61,14 +61,15 @@ export function priorityValue(value: string | undefined): RequestPriority {
 }
 
 /**
- * The `--depends-on` values, in the given order: each must be a bare work-item identifier, given once. Every value is
- * checked before anything is written; the first that breaks the rule is refused with one line.
+ * The values of a dependency option (`--depends-on` of `work-item new`; `--add-dependency` and `--remove-dependency`
+ * of `work-item new edit`, WI-0261), in the given order: each must be a bare work-item identifier, given once. Every
+ * value is checked before anything is written; the first that breaks the rule is refused with one line naming `option`.
  */
-export function dependsOnValues(values: readonly string[]): string[] {
+export function dependsOnValues(values: readonly string[], option = '--depends-on'): string[] {
   const identifiers: string[] = [];
   for (const value of values) {
-    if (!REQUEST_DEPENDENCY_ID.test(value)) throw new DiscoveryError(`--depends-on must be a work-item identifier such as WI-0001: ${JSON.stringify(value)}`);
-    if (identifiers.includes(value)) throw new DiscoveryError(`--depends-on names ${value} more than once.`);
+    if (!REQUEST_DEPENDENCY_ID.test(value)) throw new DiscoveryError(`${option} must be a work-item identifier such as WI-0001: ${JSON.stringify(value)}`);
+    if (identifiers.includes(value)) throw new DiscoveryError(`${option} names ${value} more than once.`);
     identifiers.push(value);
   }
   return identifiers;
@@ -131,12 +132,12 @@ export async function requestFile(path: string): Promise<RequestFile> {
  * master holds neither work-item-request.md nor work-item.json, whatever the working tree holds. Checked before anything
  * is written; the refusal is one line naming every such identifier, in the given order.
  */
-async function assertDependenciesExist(repositoryRoot: string, dependencies: readonly string[], source: string): Promise<void> {
+export async function assertDependenciesExist(repositoryRoot: string, dependencies: readonly string[], source: string, ref = MASTER_REF): Promise<void> {
   if (dependencies.length === 0) return;
   const git = Git.fromRepository(repositoryRoot);
   const present = async (path: string): Promise<boolean> => {
     try {
-      return (await git.readFileAtRef(MASTER_REF, path)) !== undefined;
+      return (await git.readFileAtRef(ref, path)) !== undefined;
     } catch {
       return false;
     }

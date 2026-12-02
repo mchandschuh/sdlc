@@ -138,7 +138,7 @@ The current command registry exposes these families:
 | --- | --- |
 | `work-item list` | List complete work-item records and request-only intake entries. A request-only entry is `written`, `withdrawn` when its front matter says so, otherwise `accepted` or `rejected` when its request records an `acceptance` decision (section 3.1); `--status` accepts each of them. |
 | `work-item new` | Create and commit a titled request artifact on `master`. |
-| `work-item new edit` | Rewrite the title, the body, or both of a request-only work item's request on `master`, in either request document format. |
+| `work-item new edit` | Rewrite the title, the body, or the front-matter `dependsOn` (`--add-dependency`, `--remove-dependency`) of a request-only work item's request on `master`, any combination in one commit. |
 | `work-item withdraw` | Withdraw a request-only work item, or a `planned` one whose context branch does not exist, that will not be done: one commit on `master` sets its status to `withdrawn` (section 3.5). |
 | `work-item update-dependents` | Rebuild the reverse dependency map `.docs/work-item-dependents.json` from the `dependsOn` of every `work-item.json` and write it without committing (section 5). |
 | `work-item update-priority` | Set the priority of one work item in its `work-item-request.md` and `work-item.json` on `master` and on its existing context branch together, bringing the checkouts of both branches in line (section 3.4). |
@@ -414,12 +414,15 @@ node ./bin/cli.js work-item new edit \
   --work-item <id> \
   [--title "<title>"] \
   [--request "<inline request text | path to request file>"] \
+  [--add-dependency <work-item-id>]... \
+  [--remove-dependency <work-item-id>]... \
   --json
 ```
 
 `--work-item` is required and must be a canonical `WI-####` identifier; at least
-one of `--title` and `--request` is required, and both accept the same values as
-in `work-item new`. The command reads the current request from `master` only,
+one of `--title`, `--request`, `--add-dependency`, and `--remove-dependency` is
+required, and `--title` and `--request` accept the same values as in
+`work-item new`. The command reads the current request from `master` only,
 never from the working tree, and edits only request-only work items: a work item
 without `work-item-request.md` on `master`, or with `work-item.json` on `master`,
 is refused, because qualification has copied the request into `request.text`
@@ -435,6 +438,26 @@ with its digest. It edits both request document formats:
   everything below it with a blank line and the new content.
 - Both options together change the title and replace the body in one commit.
   The edit has no `--priority` option.
+- `--add-dependency <work-item-id>` and `--remove-dependency <work-item-id>`
+  are repeatable and edit the front-matter `dependsOn` of a front-matter
+  request; every byte outside the `dependsOn` block is kept (the other keys,
+  their order and comments, and an `acceptance` mapping's quoting and line
+  continuations), as the title edit keeps it.
+  Each value is a bare work-item identifier given once to its option.
+  `--add-dependency` appends each work item that is not declared yet after the
+  declared entries, in the given order, and creates the key after the other
+  keys when the request has none; a declared value stays where it is. It
+  follows the `--depends-on` rule of `work-item new`: the edited work item
+  itself is refused, and every value must name a work item whose directory on
+  `master` holds a `work-item-request.md` or a `work-item.json`, whatever the
+  working tree or another branch holds (one line names every missing
+  identifier). `--remove-dependency` removes each declared value, which need
+  not exist on `master`, keeps the order of the others, and drops the key when
+  none is left; a value that is not declared removes nothing. A work item given
+  to both options is refused, and so is either option on a legacy `# Title`
+  request, which has no front matter: the line names the request path. Both
+  can be combined with each other and with `--title` and `--request` in one
+  commit.
 
 The edit enforces the request document rule above, with the check `work-item
 list` and `work-item summary` use. A request on `master` that breaks the rule
@@ -450,7 +473,9 @@ committed. An empty or multi-line `--title` is refused as in `work-item new`.
 A changing edit is one commit to `master` that changes only the request path,
 with the subject `WI-####: request(edit): <resulting title>`; the JSON report
 (`cli-work-item-new-edit/v1`) gives `changed: true`, the edited `fields`, the
-commit, and the subject. An edit whose result is byte-identical to the request
+commit, and the subject; `fields` lists `title`, `request`, and `dependsOn`, in
+that order, for each part the invocation edited, and `dependsOn` whenever
+either dependency option is given. An edit whose result is byte-identical to the request
 on `master` succeeds without a commit and reports `changed: false` with a null
 `commit` and `message`. A non-`master` checkout is left exactly as it was; a
 `master` checkout moves to the new commit, and the edit is refused when the
