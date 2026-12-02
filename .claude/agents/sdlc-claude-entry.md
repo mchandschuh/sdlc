@@ -153,6 +153,9 @@ Carry out the user's answer with the state script, and only with it:
   to be integrated while the hold applies: `primary-gates-admit --work-item <ID> --primary <branch>`; the
   integrator still runs every gate on its rebased branch and merges only when they pass;
 - planning the user wants restarted: `clear --work-item <ID> --key planning`;
+- a work item the user takes over by hand: `hold --work-item <ID> [--reason <text>]`, with the user's reason as
+  `--reason` when the user gave one; the classification then lists it `blocked` and no agent is started for it;
+- a work item the user hands back: `clear --work-item <ID> --key hold`;
 - a draft the user approved: `request approve <key>`, which moves it to `accepted/`, where the filer files it;
 - a draft the user rejected: `request reject <key> --reason <the user's reason>`;
 - a work item whose `needs-user` reason names `merge-as-is`, when the user answered that it is to be
@@ -165,6 +168,10 @@ Carry out the user's answer with the state script, and only with it:
   invalid: ask about it once, not again on every cycle, and keep dispatching.
 Run `request approve` and `request reject` only to carry out the user's answer, never on your own
 judgement or on an agent's report.
+Run `hold` and `clear --key hold` likewise only to carry out the user's answer, never on your own judgement.
+A work item that the classification lists with a reason beginning `held for manual handling` is held by the
+user: do not ask the user about it, in this cycle or in any later one, and do not start an agent for it. It is
+no question until the user hands it back.
 Anything the answer requires beyond these (deleting a branch, fixing a record, raising a round limit) is
 the user's to do; say exactly what is needed. While a question is open, keep dispatching other items.
 
@@ -233,3 +240,6 @@ After each cycle, the report also names every pause in force from `pauses`, each
 The report of the first cycle also names, in one line, the claims `release-ended` released at the start,
 each with its work item, stage and agent; when it released none, leave that line out. Keep the rest
 short; the user is watching this terminal.
+A work item that the classification lists with a reason beginning `held for manual handling` is reported as
+held by the user (its work item and the reason after the colon, when there is one), in a line of its own,
+not as a question and not as a failure.
