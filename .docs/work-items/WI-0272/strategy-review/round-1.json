@@ -1,0 +1,46 @@
+{
+  "workItemId": "WI-0272",
+  "round": 1,
+  "commit": "f385e80c6e7725d9619ad920ce0385a2cd2d3312",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 4,
+      "subject": "WI-0272_REQ_003 (WI-0272-10000000_TC-ESCALATE-HOLDS, TC-APPROVE-RESUMES, TC-REJECT-HOLDS) and the scope item escalation-hold",
+      "problem": "The plan puts the hold of an escalated work item in .claude/scripts/sdlc-dispatch-preview.mjs and treats that script as the classifier ('WI-0119 may retire the dispatch preview: then the hold moves to the classifier in force through one scope request'). WI-0119 is complete and merged on master (17f4e352, after the planning branch was cut): the script is now only an adapter that 'classifies nothing' (its header), and the classification the dispatcher uses ('SDLC work-item dispatch agents --json', the only source in sdlc-claude-entry.md) lives in src/core/work-item-dispatch-agents.ts, which turns state.needsUser into stage needs-user (line 1408) and reads state.mergeAsIs. Its response is the closed cli-work-item-dispatch-agents/v1 (schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json, additionalProperties false), so an `escalation` property on an item must be added to that schema too. As planned, the implementation would put the hold where nothing classifies, the real dispatcher would never see the escalation, and the `escalation` property would fail the closed schema. Neither src/core/work-item-dispatch-agents.ts nor that schema is in ownedPaths, and the stated reason of the non-goal no-new-cli-command ('sdlc work-item dispatch reads committed records only, not the orchestrator item state') is wrong about the code (the classification reads the item state, for example state.needsUser and state.mergeAsIs); it is unclear whether that non-goal also covers the separate `dispatch agents` command. Master also moved the guard, sdlc-claude-entry.md, sdlc-planner.md and SKILL.md since the branch was cut.",
+      "fix": "Merge master into the planning branch (never rebase) and re-read the cited files. Then: (1) in REQ_003, the scope item escalation-hold, the objective, the strategy's TC targets and fixture text, and the implementation steps, replace 'sdlc-dispatch-preview.mjs' as the place of the hold with src/core/work-item-dispatch-agents.ts, and say the tests classify through the adapter's classifyRepository (it loads dist, so the tests need `yarn build`) or the `work-item dispatch agents --json` command; (2) add src/core/work-item-dispatch-agents.ts and schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json (the optional `escalation` item property) to the implementation task's ownedPaths, to the references of the strategy and review tasks, and, if tests/work-item-dispatch.test.ts, tests/claude-entry-dispatch.test.ts or tests/support/cli-command-fixtures/work-item-dispatch-agents.json pin the response and need a changed expected value, name them as re-pins; keep .claude/scripts/sdlc-dispatch-preview.mjs in ownedPaths only if a step still changes it, otherwise remove it; (3) reword the non-goal no-new-cli-command so it forbids new commands and changes to the options, help and exit statuses of `sdlc work-item dispatch` and `dispatch agents`, states that it does not cover the classification code, and permits that code to read the escalation from the item state; (4) correct the Decisions entry about WI-0119 (complete, not 'may retire') and its ownedPaths-overlap list."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 10,
+      "subject": "dependsOn of work-item.json",
+      "problem": "WI-0119 (complete) is the work item that moved the dispatch classification into src/core/work-item-dispatch-agents.ts and made the preview an adapter. Once SR-1 is fixed, this plan changes that code and depends on its contract, but WI-0119 is neither in dependsOn nor in the Decisions list of rejected dependencies (it appears only as an ownedPaths overlap).",
+      "fix": "Add WI-0119 to dependsOn with the reason 'the dispatch classification and its closed response schema that the hold extends', or record in Decisions why it is not declared."
+    }
+  ],
+  "checklist": {
+    "1": "pass",
+    "2": "pass",
+    "3": "pass",
+    "4": [
+      "SR-1"
+    ],
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": "pass",
+    "9": "pass",
+    "10": [
+      "SR-2"
+    ],
+    "11": "pass"
+  },
+  "unverified": [
+    "Code that WI-0264, WI-0266, WI-0267 and WI-0268 will add (guidelines show, work-item accept, the accept stage, the request-acceptor guard role and definition) is not on master, so the plan's claims about it (for example that the clause check of work-item accept takes every clause the parser returns) were taken from its Decisions, not checked.",
+    "Whether an integrator commit on the context branch after the accepting review keeps every integrator precondition true was not traced; the merge-as-is commit is the precedent the plan cites.",
+    "The guard, the planner and dispatcher definitions, and SKILL.md changed on master since the branch was cut; the plan's citations of them were not re-read against the new master. The planner's re-read after merging master should cover that."
+  ]
+}
