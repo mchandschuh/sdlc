@@ -110,6 +110,9 @@ Keep the marker rules, update the implementation result, rerun the gates through
 When the branch is behind the primary branch and you need what landed there (a handoff brief, a fix or a
 dependency your work relies on, or a gate failure that the primary branch already fixes), rebase the
 branch onto the primary branch. Never merge the primary branch into the branch.
+- Before you rebase, run `STATE primary-gates-check --work-item <ID>`. When it exits 3 the primary branch is
+  broken (a failing verification of it set the master-broken signal): do not rebase, keep working on the
+  branch as it is, and say in your report that the primary branch is broken.
 - Commit or finish your changes first: the worktree must be clean. Never use `--autostash` (the stash is
   shared between worktrees), `-i`, or `--exec`.
 - Note the old tip (`git rev-parse HEAD`) and keep the id. Run `git rebase <primary>`. On a conflict,
