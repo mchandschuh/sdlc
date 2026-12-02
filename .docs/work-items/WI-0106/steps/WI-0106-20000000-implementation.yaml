@@ -4,7 +4,7 @@ taskUid: WI-0106-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Fit the cli and claude-entry-dispatch test time limits to their measured duration under load
 objective: Time every test of tests/cli.test.ts and tests/claude-entry-dispatch.test.ts under load, and give each test whose limit is under 10 times its slowest measured duration a larger limit or less work, the same way as WI-0104, without retries, skips, or assertion changes.
 references:
@@ -63,7 +63,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -120,4 +120,577 @@ task:
       - "For each test under 10 times, set a limit that fits its work (a per-test or per-describe time limit, as tests/claude-entry-dispatch.test.ts already does with HOLD_TIMEOUT), or reduce its work, so the limit is at least 10 times its slowest duration. Change no assertion line and no test title."
       - Repeat the measurement after the final edit and record both tables and WI-0104's approach in a verification.tests entry for TC-LIMITS-FIT-LOAD; the same runs may serve TC-PASSES-UNDER-LOAD.
       - "Run the diff checks of TC-NO-HIDDEN-TIMEOUT and TC-SCOPE-AND-GATES and the gates after the final edit, and record a verification.tests entry for each. All four test cases are operational: no SDLC-TEST-CASE marker is added."
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "tests/cli.test.ts and tests/claude-entry-dispatch.test.ts get time limits sized from durations measured under concurrent load, in the form WI-0104 uses for tests/git-hooks.test.ts (named constants in the test file, set on describe blocks with { timeout: ... } and as per-test limits, a general and a longer integration value, no global testTimeout). tests/cli.test.ts: CLI_TEST_TIME_LIMIT_MS = 300_000 on its three describe blocks (its 100 tests had the 5000 ms vitest default). tests/claude-entry-dispatch.test.ts: DISPATCH_TEST_TIME_LIMIT_MS = 120_000 on the seven describe blocks without a limit (5000 ms default before, the WI-0111 block included) and as the value of PRIORITY_TIMEOUT, WI0091_TIMEOUT, USAGE_TIMEOUT, RELOAD_TIMEOUT and WI0124_TIMEOUT (60_000 before); DISPATCH_INTEGRATION_TEST_TIME_LIMIT_MS = 300_000 as the value of HOLD_TIMEOUT and WI0147_TIMEOUT (60_000 before). Rework round 2 (review FIND-003): the branch was rebased onto master 36205248, the current master, so that the record covers every test of both files as they are there (cli 100 tests, dispatch 127), and measured again at that merge base and after the final edit. At the merge base 51 of the 100 cli tests and 28 of the 127 dispatch tests had a limit under 10 times their slowest duration under load, and 24 of 83 cli runs failed with 'Test timed out in 5000ms'. After the final edit no test is under 10 times: the smallest ratio is 58.0x (cli) and 15.9x (dispatch) in the after-change batches, and 23.8x (cli) and 15.9x (dispatch) against the slowest duration of every batch at this merge base; every after-change run passed. No assertion, title, marker, retry, skip, hook, scripts/, src/, or vitest.config.ts change."
+      changes:
+        - id: WI-0106-20000000_CHANGE-001
+          type: test-code
+          summary: "tests/cli.test.ts: after `const temporaryDirectories`, a comment naming WI-0106, WI-0104's approach, the sizing rule and the slowest measured duration, and `const CLI_TEST_TIME_LIMIT_MS = 300_000;`; `describe('CLI interface', () => {`, `describe('discovery commands', () => {` and `describe('repository identity lookups (WI-0090)', () => {` get `{ timeout: CLI_TEST_TIME_LIMIT_MS }` as their second argument. Nothing else changes: no test body, assertion, title, marker, helper, or hook. The value was 120_000 until the r3-after-cli batch at this merge base measured 12625 ms (9.5x) for 'validates every object in a complete work item' at a load average of about 90; 300_000 is 23.8x over it. The module afterEach keeps vitest's 10000 ms hookTimeout: its slowest measured call under load was 675 ms (round 1 timing at a737b15, EXEC-001); this work item changes no hook."
+          objectiveRefs:
+            - WI-0106-20000000_OBJ-001
+            - WI-0106-20000000_OBJ-002
+          paths:
+            - tests/cli.test.ts
+        - id: WI-0106-20000000_CHANGE-002
+          type: test-code
+          summary: "tests/claude-entry-dispatch.test.ts: after `const temporaryDirectories`, a comment naming WI-0106, WI-0104's approach, the sizing rule, which constants take which value and why the others keep theirs, and `const DISPATCH_TEST_TIME_LIMIT_MS = 120_000;` and `const DISPATCH_INTEGRATION_TEST_TIME_LIMIT_MS = 300_000;`. The seven describe blocks without a limit ('sdlc-claude-entry dispatch preview', 'sdlc-claude-entry scope requests', 'sdlc-claude-entry scope requests during rework', 'sdlc-claude-entry started work items without branch commits (WI-0111)', 'sdlc-claude-entry re-review after a rebase', 'sdlc-claude-entry re-review after a branch is rewritten again', 'sdlc-claude-entry planning proportion') get `{ timeout: DISPATCH_TEST_TIME_LIMIT_MS }`. `const PRIORITY_TIMEOUT`, `WI0091_TIMEOUT`, `USAGE_TIMEOUT`, `RELOAD_TIMEOUT` and `WI0124_TIMEOUT = 60_000;` become `= DISPATCH_TEST_TIME_LIMIT_MS;`, and `const HOLD_TIMEOUT` and `WI0147_TIMEOUT = 60_000;` become `= DISPATCH_INTEGRATION_TEST_TIME_LIMIT_MS;` (HOLD_TIMEOUT serves the WI-0086, WI-0201 and WI-0097 blocks, whose tests reached 16986 ms in r3-base and 14862 ms in the intermediate r2-after-dispatch batch, under 10 times 120000 ms; WI0147_TIMEOUT serves the WI-0147 and WI-0170 blocks, whose tests reached 8758 ms in r3-base, under 10 times their 60000 ms and 13.7 times 120000 ms). WAITING_TIMEOUT, WI0152_TIMEOUT, WI0197_TIMEOUT and WI0233_TIMEOUT (120_000, set by their work items) and the 5000 ms default of 'WI-0232-10000000_TC-WATCH-SIGNATURE-REQUESTS', which imports a module and starts no process, are at least 10 times over every measured duration and are unchanged. Nothing else changes: no test body, assertion, title, marker, helper, or hook. The module afterEach keeps vitest's 10000 ms hookTimeout: its slowest measured call under load was 200 ms (round 1 timing at a737b15, EXEC-001)."
+          objectiveRefs:
+            - WI-0106-20000000_OBJ-001
+            - WI-0106-20000000_OBJ-002
+          paths:
+            - tests/claude-entry-dispatch.test.ts
+        - id: WI-0106-20000000_CHANGE-003
+          type: documentation
+          summary: "Records: test strategy WI-0106-10000000 task.status defined to awaiting-review (round 1); this task implemented with processingStatus processing_completed and this result, rewritten in rework round 2 for merge base 36205248. work-item.json was already active from the start commit (7ed0e60 on master) and is unchanged."
+          objectiveRefs:
+            - WI-0106-20000000_OBJ-002
+          paths:
+            - .docs/work-items/WI-0106/steps/WI-0106-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0106/steps/WI-0106-20000000-implementation.yaml
+      testImplementations: []
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0106-20000000_OBJ-001
+        - WI-0106-20000000_OBJ-002
+      tests:
+        - id: WI-0106-20000000_EXEC-001
+          type: cli-audit
+          testCaseRefs:
+            - WI-0106-10000000#test-case/WI-0106-10000000_TC-LIMITS-FIT-LOAD
+          target: tests/cli.test.ts and tests/claude-entry-dispatch.test.ts at the merge base 362052480f1699d4ac6f7a63eee08c8742349f4d (master when the branch was rebased for rework round 2) and after the final edit, in the WI-0106 worktree (18 CPUs), built with yarn build after the rebase; the batches of round 1 (a737b15) and of the intermediate base 69877095 are kept as supporting evidence
+          command: "node .claude/.scratch/WI-0106/implementer-measure.mjs <label> <test file> <workers> <qualified-run target> (adapted from WI-0104 implementer-measure2.mjs; each worker loops `npx vitest run <test file> --reporter=json --outputFile=<run>.json`); node .claude/.scratch/WI-0106/implementer-r2-limits.mjs <test file> <limits.json> (each test's limit read from the file with the TypeScript parser: its own limit argument, else its describe option, else 5000 ms); node .claude/.scratch/WI-0106/implementer-r2-summarize.mjs <label> <limits.json>; node .claude/.scratch/WI-0106/implementer-tables.mjs cli r3-base r3-after2 and dispatch r3-base r3-after"
+          status: passed
+          result: |-
+            Load: produced by concurrent runs of both files (one batch per file, started together) plus the other agents on the host. The one-minute load average (/proc/loadavg) is sampled at the start and end of every run and every 2 s; a run qualifies when every sample in its window is at least 40 and it started after the first sample of at least 40; each batch runs until its target of qualified runs has ended. Slowest durations are the maximum over ALL runs of the batches named (a superset of the qualified runs); a vitest per-test duration includes the hooks that run for the test. Each test's limit is read from the measured file by implementer-r2-limits.mjs and matched to the report by '<describe> > <title>' (it.each rows by their describe block); every test of both files matched.
+
+            Rebase (rework round 2, review FIND-003): the reviewed tip 33428bb8 (merge base 8c2f01e2) was rebased onto master 69877095, which had added the WI-0111, WI-0232, WI-0124, WI-0156 and WI-0233 tests to tests/claude-entry-dispatch.test.ts. The one conflict was the WI-0111 describe block, which master inserted directly above the 'sdlc-claude-entry re-review after a rebase' describe line that this branch changes: both were kept (the WI-0111 block as on master, the describe line with this branch's option). While that base was measured, master landed WI-0099 (8 tests with RELOAD_TIMEOUT = 60_000 in the same file), so the branch was rebased again, cleanly, from 64543e6b onto 362052480f1699d4ac6f7a63eee08c8742349f4d, with the uncommitted edits saved as implementer-r2-wip.patch and reapplied; every measurement below was taken at 36205248: the merge-base batches with both test files checked out from 36205248 (restored with git checkout HEAD afterwards) on the build of the rebased tree. tests/cli.test.ts is identical at 8c2f01e2, 69877095 and 36205248; WI-0060 had renamed some of its tests before 8c2f01e2, so its names are the ones below.
+
+            Merge-base batch r3-base (12 + 14 workers): cli 83 runs, 71 qualified, 24 runs FAILED with 'Test timed out in 5000ms' (the other failures in those runs are knock-on errors of a test still running after its time-out); dispatch 39 runs, 14 qualified, every run passed. This reproduces the request's failure and is the fail-without-change proof; the slowest durations of the tests that timed out are censored at about 5000 ms.
+
+            After the final edit: dispatch batch r3-after (14 workers, 39 runs, 14 qualified) ran with the final dispatch file. It ran together with cli batch r3-after (12 workers, 83 runs, 71 qualified, every run passed), whose file still had CLI_TEST_TIME_LIMIT_MS = 120_000: there 'validates every object in a complete work item' (12625 ms) and 'allows active task lifecycle records with null results' (12462 ms) were under 10 times 120000 ms, so the value became 300_000, and cli batch r3-after2 (12 workers, 63 runs, 51 qualified, every run passed) ran with the final cli file. Against the slowest duration of all three cli batches at this merge base (r3-base, r3-after, r3-after2) the final cli limits are at least 23.8x ('validates every object in a complete work item', 12625 ms; implementer-r3-cli-all-batches.txt). An intermediate after-batch at 69877095 (r2-after-dispatch) had found the WI-0201 hold tests at 14862 ms and 13841 ms, under 10 times 120000 ms, which is why HOLD_TIMEOUT takes 300_000; r3-base found the WI-0170 steward tests at up to 8758 ms under their 60000 ms limit, which is why WI0147_TIMEOUT does too. The only edit after the after-change batches is two comment lines of tests/claude-entry-dispatch.test.ts that state the slowest durations of the HOLD_TIMEOUT and WI0147_TIMEOUT tests correctly (implementer-r3-comment-edit.diff); the code is byte-identical to the measured file.
+
+            Tests whose merge-base limit was under 10 times their slowest merge-base duration: the lines marked '-> UNDER 10x' in the merge-base tables below and listed after them (cli 51 of 100, dispatch 28 of 127). After the final edit no test is under 10 times; smallest ratio in the after-change tables 58.0x (cli) and 15.9x (dispatch, 'sends a decline recorded for another round to the user, and refuses one without a round or reason', 7531 ms).
+
+            == cli: full test names: 100 in the first base report; 83/83 base reports and 63/63 after reports have exactly this set
+            == cli: merge-base table
+            batch r3-base-cli: 2026-11-30T19:25:25.695Z to 2026-11-30T19:30:15.183Z; 12 workers; 83 runs, 71 qualified (every sample in the run window >= 40; lowest qualified window minimum 65.49); 312 samples 8.49 to 136.74; runs failed: 24
+            WI-0060-10000000_TC-ROOT-HELP-FLAGS prints help for -h: limit 5000 ms; slowest 6305 ms (r3-base); 0.8x -> UNDER 10x
+            WI-0060-10000000_TC-ROOT-HELP-FLAGS prints help for --help: limit 5000 ms; slowest 2746 ms (r3-base); 1.8x -> UNDER 10x
+            exposes work-item start help: limit 5000 ms; slowest 63 ms (r3-base); 79.4x
+            resolves repository-dependent commands from a nested CWD repository: limit 5000 ms; slowest 954 ms (r3-base); 5.2x -> UNDER 10x
+            fails repository-dependent commands outside any Git repository: limit 5000 ms; slowest 612 ms (r3-base); 8.2x -> UNDER 10x
+            resolves configuration provenance without using a configured repository root fallback: limit 5000 ms; slowest 4800 ms (r3-base); 1.0x -> UNDER 10x
+            rejects invalid configured paths before selecting a repository: limit 5000 ms; slowest 223 ms (r3-base); 22.4x
+            prints repository-dependent command help without requiring a Git repository: limit 5000 ms; slowest 557 ms (r3-base); 9.0x -> UNDER 10x
+            WI-0060-10000000_TC-ROOT-HELP-NO-ARGUMENTS prints help when no option is supplied: limit 5000 ms; slowest 964 ms (r3-base); 5.2x -> UNDER 10x
+            fails with a stable message for an unknown option: limit 5000 ms; slowest 831 ms (r3-base); 6.0x -> UNDER 10x
+            WI-0060-10000000_TC-REF-VALIDATE-USAGE documents and validates reference command errors: limit 5000 ms; slowest 3005 ms (r3-base); 1.7x -> UNDER 10x
+            WI-0060-10000000_TC-REF-HELP-SYNOPSIS exposes generated help for ref resolve: limit 5000 ms; slowest 35 ms (r3-base); 142.9x
+            WI-0060-10000000_TC-REF-HELP-SYNOPSIS exposes generated help for ref migrate-task-local-up: limit 5000 ms; slowest 51 ms (r3-base); 98.0x
+            validates bare identity reference WI-0001: limit 5000 ms; slowest 2210 ms (r3-base); 2.3x -> UNDER 10x
+            validates bare identity reference WI-0001-80000000: limit 5000 ms; slowest 2402 ms (r3-base); 2.1x -> UNDER 10x
+            validates bare identity reference WI-0001_REQ_001: limit 5000 ms; slowest 1779 ms (r3-base); 2.8x -> UNDER 10x
+            validates bare identity reference WI-0001_REQ_001_AC_001: limit 5000 ms; slowest 2947 ms (r3-base); 1.7x -> UNDER 10x
+            returns global resource identity and repository path for canonical task-owned identifiers: limit 5000 ms; slowest 2446 ms (r3-base); 2.0x -> UNDER 10x
+            validates an external repository without a local schemas directory when explicitly selected: limit 5000 ms; slowest 7934 ms (r3-base); 0.6x -> UNDER 10x
+            resolves every canonical task-owned identifier prefix directly: limit 5000 ms; slowest 5829 ms (r3-base); 0.9x -> UNDER 10x
+            validates every root example from every marked reference schema: limit 5000 ms; slowest 5049 ms (r3-base); 1.0x -> UNDER 10x
+            confirms work-item.json is the authoritative requirement declaration source: limit 5000 ms; slowest 4277 ms (r3-base); 1.2x -> UNDER 10x
+            uses the installed reference schema registry outside a repository: limit 5000 ms; slowest 317 ms (r3-base); 15.8x
+            resolves bare work-item and task references to absolute documents and data: limit 5000 ms; slowest 4552 ms (r3-base); 1.1x -> UNDER 10x
+            resolves a bare requirement identifier from authoritative work-item.json data: limit 5000 ms; slowest 2458 ms (r3-base); 2.0x -> UNDER 10x
+            resolves a bare acceptance-criterion identifier from authoritative work-item.json data: limit 5000 ms; slowest 5026 ms (r3-base); 1.0x -> UNDER 10x
+            rejects malformed bare acceptance-criterion identifier WI-0002_REQ_001_AC_01: limit 5000 ms; slowest 316 ms (r3-base); 15.8x
+            rejects malformed bare acceptance-criterion identifier WI-0002_REQ_001_AC_ABC: limit 5000 ms; slowest 798 ms (r3-base); 6.3x -> UNDER 10x
+            resolves a bare requirement identifier from a nested repository CWD: limit 5000 ms; slowest 2038 ms (r3-base); 2.5x -> UNDER 10x
+            rejects malformed bare requirement identifier WI-0001_REQ_01: limit 5000 ms; slowest 54 ms (r3-base); 92.6x
+            rejects malformed bare requirement identifier WI-0001_REQ_0001: limit 5000 ms; slowest 52 ms (r3-base); 96.2x
+            rejects malformed bare requirement identifier WI-0001-REQ-001: limit 5000 ms; slowest 34 ms (r3-base); 147.1x
+            rejects malformed bare requirement identifier WI-0001_REQ_ABC: limit 5000 ms; slowest 36 ms (r3-base); 138.9x
+            reports missing and duplicate requirement identifiers without mutating the source: limit 5000 ms; slowest 166 ms (r3-base); 30.1x
+            resolves work-item-local and task-qualified selectors and reports unsupported scopes: limit 5000 ms; slowest 320 ms (r3-base); 15.6x
+            resolves explicit task-local intent/result JSON paths and rejects unrooted local paths: limit 5000 ms; slowest 351 ms (r3-base); 14.2x
+            accepts canonical hyphen task identifiers and rejects pipe-separated task references: limit 5000 ms; slowest 1380 ms (r3-base); 3.6x -> UNDER 10x
+            migrates recognized task-local references within the selected path and reports replacements: limit 5000 ms; slowest 630 ms (r3-base); 7.9x -> UNDER 10x
+            is a no-op for canonical content and rejects unsafe migration paths: limit 5000 ms; slowest 633 ms (r3-base); 7.9x -> UNDER 10x
+            preserves and reports recognized references whose task-local targets cannot resolve: limit 5000 ms; slowest 479 ms (r3-base); 10.4x
+            migrates an entire selected work item and leaves sibling work items unchanged: limit 5000 ms; slowest 233 ms (r3-base); 21.5x
+            rejects invalid, missing, and conflicting whole-work-item migration options: limit 5000 ms; slowest 185 ms (r3-base); 27.0x
+            provides a distinct migrate-work-item-up command with deterministic idempotent scope: limit 5000 ms; slowest 189 ms (r3-base); 26.5x
+            reports migrate-work-item-up help and rejects unsafe selections without writes: limit 5000 ms; slowest 832 ms (r3-base); 6.0x -> UNDER 10x
+            centralizes deterministic enumeration for every supported work-item object extension: limit 5000 ms; slowest 44 ms (r3-base); 113.6x
+            discovers migration task context for .json files: limit 5000 ms; slowest 132 ms (r3-base); 37.9x
+            discovers migration task context for .yaml files: limit 5000 ms; slowest 128 ms (r3-base); 39.1x
+            discovers migration task context for .yml files: limit 5000 ms; slowest 129 ms (r3-base); 38.8x
+            discovers migration task context for .ts files: limit 5000 ms; slowest 1376 ms (r3-base); 3.6x -> UNDER 10x
+            discovers migration task context for .md files: limit 5000 ms; slowest 773 ms (r3-base); 6.5x -> UNDER 10x
+            migrates a BTCUSD-style JSON task and no longer reports no-task-context for the JSON extension: limit 5000 ms; slowest 380 ms (r3-base); 13.2x
+            applies depth defaults and expands a flat deduplicated reference map by rounds: limit 5000 ms; slowest 721 ms (r3-base); 6.9x -> UNDER 10x
+            rejects malformed and duplicate depth options: limit 5000 ms; slowest 50 ms (r3-base); 100.0x
+            discovers repository information from nested files and directories: limit 5000 ms; slowest 175 ms (r3-base); 28.6x
+            rejects repository info paths without a repository and missing selectors: limit 5000 ms; slowest 90 ms (r3-base); 55.6x
+            validates every example from every schema-registered reference type dynamically: limit 5000 ms; slowest 3453 ms (r3-base); 1.4x -> UNDER 10x
+            returns one stable stat envelope for tracked text, JSON, and YAML files: limit 5000 ms; slowest 428 ms (r3-base); 11.7x
+            returns object identity and schema metadata for task envelopes: limit 5000 ms; slowest 332 ms (r3-base); 15.1x
+            WI-0060-10000000_TC-STAT-USAGE-ERROR rejects invalid stat options and untracked or escaping paths: limit 5000 ms; slowest 143 ms (r3-base); 35.0x
+            does not modify the inspected file: limit 5000 ms; slowest 40 ms (r3-base); 125.0x
+            lists work items from the repository in deterministic order: limit 5000 ms; slowest 248 ms (r3-base); 20.2x
+            lists selected work-item tasks from its declared steps path: limit 5000 ms; slowest 1695 ms (r3-base); 2.9x -> UNDER 10x
+            selects the first unprocessed task and reports no task when exhausted: limit 5000 ms; slowest 172 ms (r3-base); 29.1x
+            WI-0064-10000000_TC-NEXT-V2-CLI-REGRESSION selects dependency-aware tasks and initial non-complete work items read-only: limit 5000 ms; slowest 212 ms (r3-base); 23.6x
+            rejects invalid task-next selectors: limit 5000 ms; slowest 49 ms (r3-base); 102.0x
+            WI-0042-10000000_TC-HELP-USAGE documents the work-item inventory and normalized task option forms in command help: limit 5000 ms; slowest 80 ms (r3-base); 62.5x
+            rejects invalid normalized option form ["task","list"]: limit 5000 ms; slowest 53 ms (r3-base); 94.3x
+            rejects invalid normalized option form ["task","list","--work-item","WI-0001","--work-item","WI-0002"]: limit 5000 ms; slowest 31 ms (r3-base); 161.3x
+            rejects invalid normalized option form ["task","list","WI-0001"]: limit 5000 ms; slowest 35 ms (r3-base); 142.9x
+            validates every object in a complete work item: limit 5000 ms; slowest 5050 ms (r3-base); 1.0x -> UNDER 10x
+            validates one canonical task and reports structured reference metrics: limit 5000 ms; slowest 5076 ms (r3-base); 1.0x -> UNDER 10x
+            audits established x-sdlc metadata conventions while allowing additional fields: limit 5000 ms; slowest 204 ms (r3-base); 24.5x
+            documents the WI-0038 CLI response schema family and Phase 2 boundaries: limit 5000 ms; slowest 26 ms (r3-base); 192.3x
+            builds explicit dependency graphs with deterministic linearization and blocking findings: limit 5000 ms; slowest 111 ms (r3-base); 45.0x
+            allows planned task lifecycle records with omitted results: limit 5000 ms; slowest 5184 ms (r3-base); 1.0x -> UNDER 10x
+            allows active task lifecycle records with null results: limit 5000 ms; slowest 5059 ms (r3-base); 1.0x -> UNDER 10x
+            allows blocked task lifecycle records with partial results: limit 5000 ms; slowest 7037 ms (r3-base); 0.7x -> UNDER 10x
+            requires complete task results for milestone lifecycle statuses: limit 5000 ms; slowest 7742 ms (r3-base); 0.6x -> UNDER 10x
+            audits every persisted task status against its selected task contract: limit 5000 ms; slowest 5130 ms (r3-base); 1.0x -> UNDER 10x
+            covers the declared lifecycle vocabulary and result policy for every task type: limit 5000 ms; slowest 1603 ms (r3-base); 3.1x -> UNDER 10x
+            enforces generic lifecycle result policies and transition graphs: limit 5000 ms; slowest 35 ms (r3-base); 142.9x
+            covers lifecycle matrix edges for every supported task type: limit 5000 ms; slowest 1244 ms (r3-base); 4.0x -> UNDER 10x
+            preserves independent processing, lifecycle, outcome, review, validation, and work-item statuses: limit 5000 ms; slowest 5542 ms (r3-base); 0.9x -> UNDER 10x
+            exercises every marked reference schema example through complete work-item validation: limit 5000 ms; slowest 4799 ms (r3-base); 1.0x -> UNDER 10x
+            resolves task results to recorded results and reports results that are pending or missing: limit 5000 ms; slowest 502 ms (r3-base); 10.0x -> UNDER 10x
+            resolves test-case references only to their test-strategy definitions: limit 5000 ms; slowest 312 ms (r3-base); 16.0x
+            reports pending references in work-item validation without failing it: limit 5000 ms; slowest 5381 ms (r3-base); 0.9x -> UNDER 10x
+            continues reference validation after schema failure and preserves remediation context: limit 5000 ms; slowest 1375 ms (r3-base); 3.6x -> UNDER 10x
+            rejects non-canonical task validation identifiers: limit 5000 ms; slowest 60 ms (r3-base); 83.3x
+            reports malformed work-item objects without mutating the fixture: limit 5000 ms; slowest 321 ms (r3-base); 15.6x
+            lists all work items without a selector in plain and JSON forms: limit 5000 ms; slowest 360 ms (r3-base); 13.9x
+            lists request-only work items from their Markdown heading in plain and JSON forms: limit 5000 ms; slowest 210 ms (r3-base); 23.8x
+            reports request-only documents without a level-one heading: limit 5000 ms; slowest 46 ms (r3-base); 108.7x
+            discovers fixture records and preserves their bytes: limit 5000 ms; slowest 68 ms (r3-base); 73.5x
+            reports malformed records and unknown work-item IDs without throwing from the CLI: limit 5000 ms; slowest 317 ms (r3-base); 15.8x
+            WI-0090-10000000_TC-REF-FEWER-LOOKUPS runs three ref calls in one repository with fewer than nine identity-lookup git processes: limit 5000 ms; slowest 688 ms (r3-base); 7.3x -> UNDER 10x
+            WI-0090-10000000_TC-STAT-FEWER-LOOKUPS runs three stat calls in one repository with fewer than six identity-lookup git processes: limit 5000 ms; slowest 1148 ms (r3-base); 4.4x -> UNDER 10x
+            WI-0090-10000000_TC-IDENTITY-PER-REPOSITORY reports each repository's own root, Git directory, and global resource identifier in one process: limit 5000 ms; slowest 1497 ms (r3-base); 3.3x -> UNDER 10x
+            WI-0090-10000000_TC-ORIGIN-CHANGE-SEPARATE-PROCESSES follows an origin change between separate CLI processes: limit 5000 ms; slowest 3132 ms (r3-base); 1.6x -> UNDER 10x
+            WI-0090-10000000_TC-OUTSIDE-REPOSITORY still fails outside a Git repository after a repository was resolved in the same process: limit 5000 ms; slowest 1418 ms (r3-base); 3.5x -> UNDER 10x
+            tests: 100; under 10x: 51; smallest ratio 0.6x
+            under 10x: WI-0060-10000000_TC-ROOT-HELP-FLAGS prints help for -h; WI-0060-10000000_TC-ROOT-HELP-FLAGS prints help for --help; resolves repository-dependent commands from a nested CWD repository; fails repository-dependent commands outside any Git repository; resolves configuration provenance without using a configured repository root fallback; prints repository-dependent command help without requiring a Git repository; WI-0060-10000000_TC-ROOT-HELP-NO-ARGUMENTS prints help when no option is supplied; fails with a stable message for an unknown option; WI-0060-10000000_TC-REF-VALIDATE-USAGE documents and validates reference command errors; validates bare identity reference WI-0001; validates bare identity reference WI-0001-80000000; validates bare identity reference WI-0001_REQ_001; validates bare identity reference WI-0001_REQ_001_AC_001; returns global resource identity and repository path for canonical task-owned identifiers; validates an external repository without a local schemas directory when explicitly selected; resolves every canonical task-owned identifier prefix directly; validates every root example from every marked reference schema; confirms work-item.json is the authoritative requirement declaration source; resolves bare work-item and task references to absolute documents and data; resolves a bare requirement identifier from authoritative work-item.json data; resolves a bare acceptance-criterion identifier from authoritative work-item.json data; rejects malformed bare acceptance-criterion identifier WI-0002_REQ_001_AC_ABC; resolves a bare requirement identifier from a nested repository CWD; accepts canonical hyphen task identifiers and rejects pipe-separated task references; migrates recognized task-local references within the selected path and reports replacements; is a no-op for canonical content and rejects unsafe migration paths; reports migrate-work-item-up help and rejects unsafe selections without writes; discovers migration task context for .ts files; discovers migration task context for .md files; applies depth defaults and expands a flat deduplicated reference map by rounds; validates every example from every schema-registered reference type dynamically; lists selected work-item tasks from its declared steps path; validates every object in a complete work item; validates one canonical task and reports structured reference metrics; allows planned task lifecycle records with omitted results; allows active task lifecycle records with null results; allows blocked task lifecycle records with partial results; requires complete task results for milestone lifecycle statuses; audits every persisted task status against its selected task contract; covers the declared lifecycle vocabulary and result policy for every task type; covers lifecycle matrix edges for every supported task type; preserves independent processing, lifecycle, outcome, review, validation, and work-item statuses; exercises every marked reference schema example through complete work-item validation; resolves task results to recorded results and reports results that are pending or missing; reports pending references in work-item validation without failing it; continues reference validation after schema failure and preserves remediation context; WI-0090-10000000_TC-REF-FEWER-LOOKUPS runs three ref calls in one repository with fewer than nine identity-lookup git processes; WI-0090-10000000_TC-STAT-FEWER-LOOKUPS runs three stat calls in one repository with fewer than six identity-lookup git processes; WI-0090-10000000_TC-IDENTITY-PER-REPOSITORY reports each repository's own root, Git directory, and global resource identifier in one process; WI-0090-10000000_TC-ORIGIN-CHANGE-SEPARATE-PROCESSES follows an origin change between separate CLI processes; WI-0090-10000000_TC-OUTSIDE-REPOSITORY still fails outside a Git repository after a repository was resolved in the same process
+            == cli: after-change table
+            batch r3-after2-cli: 2026-11-30T19:38:27.385Z to 2026-11-30T19:40:49.232Z; 12 workers; 63 runs, 51 qualified (every sample in the run window >= 40; lowest qualified window minimum 48.18); 198 samples 48.18 to 72.52; runs failed: 0
+            WI-0060-10000000_TC-ROOT-HELP-FLAGS prints help for -h: limit 300000 ms; slowest 1404 ms (r3-after2); 213.7x
+            WI-0060-10000000_TC-ROOT-HELP-FLAGS prints help for --help: limit 300000 ms; slowest 72 ms (r3-after2); 4166.7x
+            exposes work-item start help: limit 300000 ms; slowest 72 ms (r3-after2); 4166.7x
+            resolves repository-dependent commands from a nested CWD repository: limit 300000 ms; slowest 153 ms (r3-after2); 1960.8x
+            fails repository-dependent commands outside any Git repository: limit 300000 ms; slowest 42 ms (r3-after2); 7142.9x
+            resolves configuration provenance without using a configured repository root fallback: limit 300000 ms; slowest 166 ms (r3-after2); 1807.2x
+            rejects invalid configured paths before selecting a repository: limit 300000 ms; slowest 38 ms (r3-after2); 7894.7x
+            prints repository-dependent command help without requiring a Git repository: limit 300000 ms; slowest 30 ms (r3-after2); 10000.0x
+            WI-0060-10000000_TC-ROOT-HELP-NO-ARGUMENTS prints help when no option is supplied: limit 300000 ms; slowest 27 ms (r3-after2); 11111.1x
+            fails with a stable message for an unknown option: limit 300000 ms; slowest 26 ms (r3-after2); 11538.5x
+            WI-0060-10000000_TC-REF-VALIDATE-USAGE documents and validates reference command errors: limit 300000 ms; slowest 355 ms (r3-after2); 845.1x
+            WI-0060-10000000_TC-REF-HELP-SYNOPSIS exposes generated help for ref resolve: limit 300000 ms; slowest 28 ms (r3-after2); 10714.3x
+            WI-0060-10000000_TC-REF-HELP-SYNOPSIS exposes generated help for ref migrate-task-local-up: limit 300000 ms; slowest 29 ms (r3-after2); 10344.8x
+            validates bare identity reference WI-0001: limit 300000 ms; slowest 373 ms (r3-after2); 804.3x
+            validates bare identity reference WI-0001-80000000: limit 300000 ms; slowest 330 ms (r3-after2); 909.1x
+            validates bare identity reference WI-0001_REQ_001: limit 300000 ms; slowest 307 ms (r3-after2); 977.2x
+            validates bare identity reference WI-0001_REQ_001_AC_001: limit 300000 ms; slowest 299 ms (r3-after2); 1003.3x
+            returns global resource identity and repository path for canonical task-owned identifiers: limit 300000 ms; slowest 439 ms (r3-after2); 683.4x
+            validates an external repository without a local schemas directory when explicitly selected: limit 300000 ms; slowest 852 ms (r3-after2); 352.1x
+            resolves every canonical task-owned identifier prefix directly: limit 300000 ms; slowest 1196 ms (r3-after2); 250.8x
+            validates every root example from every marked reference schema: limit 300000 ms; slowest 1518 ms (r3-after2); 197.6x
+            confirms work-item.json is the authoritative requirement declaration source: limit 300000 ms; slowest 288 ms (r3-after2); 1041.7x
+            uses the installed reference schema registry outside a repository: limit 300000 ms; slowest 45 ms (r3-after2); 6666.7x
+            resolves bare work-item and task references to absolute documents and data: limit 300000 ms; slowest 235 ms (r3-after2); 1276.6x
+            resolves a bare requirement identifier from authoritative work-item.json data: limit 300000 ms; slowest 214 ms (r3-after2); 1401.9x
+            resolves a bare acceptance-criterion identifier from authoritative work-item.json data: limit 300000 ms; slowest 195 ms (r3-after2); 1538.5x
+            rejects malformed bare acceptance-criterion identifier WI-0002_REQ_001_AC_01: limit 300000 ms; slowest 36 ms (r3-after2); 8333.3x
+            rejects malformed bare acceptance-criterion identifier WI-0002_REQ_001_AC_ABC: limit 300000 ms; slowest 31 ms (r3-after2); 9677.4x
+            resolves a bare requirement identifier from a nested repository CWD: limit 300000 ms; slowest 245 ms (r3-after2); 1224.5x
+            rejects malformed bare requirement identifier WI-0001_REQ_01: limit 300000 ms; slowest 30 ms (r3-after2); 10000.0x
+            rejects malformed bare requirement identifier WI-0001_REQ_0001: limit 300000 ms; slowest 43 ms (r3-after2); 6976.7x
+            rejects malformed bare requirement identifier WI-0001-REQ-001: limit 300000 ms; slowest 21 ms (r3-after2); 14285.7x
+            rejects malformed bare requirement identifier WI-0001_REQ_ABC: limit 300000 ms; slowest 53 ms (r3-after2); 5660.4x
+            reports missing and duplicate requirement identifiers without mutating the source: limit 300000 ms; slowest 175 ms (r3-after2); 1714.3x
+            resolves work-item-local and task-qualified selectors and reports unsupported scopes: limit 300000 ms; slowest 406 ms (r3-after2); 738.9x
+            resolves explicit task-local intent/result JSON paths and rejects unrooted local paths: limit 300000 ms; slowest 286 ms (r3-after2); 1049.0x
+            accepts canonical hyphen task identifiers and rejects pipe-separated task references: limit 300000 ms; slowest 278 ms (r3-after2); 1079.1x
+            migrates recognized task-local references within the selected path and reports replacements: limit 300000 ms; slowest 132 ms (r3-after2); 2272.7x
+            is a no-op for canonical content and rejects unsafe migration paths: limit 300000 ms; slowest 103 ms (r3-after2); 2912.6x
+            preserves and reports recognized references whose task-local targets cannot resolve: limit 300000 ms; slowest 95 ms (r3-after2); 3157.9x
+            migrates an entire selected work item and leaves sibling work items unchanged: limit 300000 ms; slowest 104 ms (r3-after2); 2884.6x
+            rejects invalid, missing, and conflicting whole-work-item migration options: limit 300000 ms; slowest 133 ms (r3-after2); 2255.6x
+            provides a distinct migrate-work-item-up command with deterministic idempotent scope: limit 300000 ms; slowest 141 ms (r3-after2); 2127.7x
+            reports migrate-work-item-up help and rejects unsafe selections without writes: limit 300000 ms; slowest 215 ms (r3-after2); 1395.3x
+            centralizes deterministic enumeration for every supported work-item object extension: limit 300000 ms; slowest 36 ms (r3-after2); 8333.3x
+            discovers migration task context for .json files: limit 300000 ms; slowest 124 ms (r3-after2); 2419.4x
+            discovers migration task context for .yaml files: limit 300000 ms; slowest 109 ms (r3-after2); 2752.3x
+            discovers migration task context for .yml files: limit 300000 ms; slowest 113 ms (r3-after2); 2654.9x
+            discovers migration task context for .ts files: limit 300000 ms; slowest 106 ms (r3-after2); 2830.2x
+            discovers migration task context for .md files: limit 300000 ms; slowest 125 ms (r3-after2); 2400.0x
+            migrates a BTCUSD-style JSON task and no longer reports no-task-context for the JSON extension: limit 300000 ms; slowest 130 ms (r3-after2); 2307.7x
+            applies depth defaults and expands a flat deduplicated reference map by rounds: limit 300000 ms; slowest 310 ms (r3-after2); 967.7x
+            rejects malformed and duplicate depth options: limit 300000 ms; slowest 47 ms (r3-after2); 6383.0x
+            discovers repository information from nested files and directories: limit 300000 ms; slowest 155 ms (r3-after2); 1935.5x
+            rejects repository info paths without a repository and missing selectors: limit 300000 ms; slowest 77 ms (r3-after2); 3896.1x
+            validates every example from every schema-registered reference type dynamically: limit 300000 ms; slowest 1878 ms (r3-after2); 159.7x
+            returns one stable stat envelope for tracked text, JSON, and YAML files: limit 300000 ms; slowest 309 ms (r3-after2); 970.9x
+            returns object identity and schema metadata for task envelopes: limit 300000 ms; slowest 212 ms (r3-after2); 1415.1x
+            WI-0060-10000000_TC-STAT-USAGE-ERROR rejects invalid stat options and untracked or escaping paths: limit 300000 ms; slowest 133 ms (r3-after2); 2255.6x
+            does not modify the inspected file: limit 300000 ms; slowest 28 ms (r3-after2); 10714.3x
+            lists work items from the repository in deterministic order: limit 300000 ms; slowest 205 ms (r3-after2); 1463.4x
+            lists selected work-item tasks from its declared steps path: limit 300000 ms; slowest 249 ms (r3-after2); 1204.8x
+            selects the first unprocessed task and reports no task when exhausted: limit 300000 ms; slowest 207 ms (r3-after2); 1449.3x
+            WI-0064-10000000_TC-NEXT-V2-CLI-REGRESSION selects dependency-aware tasks and initial non-complete work items read-only: limit 300000 ms; slowest 227 ms (r3-after2); 1321.6x
+            rejects invalid task-next selectors: limit 300000 ms; slowest 58 ms (r3-after2); 5172.4x
+            WI-0042-10000000_TC-HELP-USAGE documents the work-item inventory and normalized task option forms in command help: limit 300000 ms; slowest 77 ms (r3-after2); 3896.1x
+            rejects invalid normalized option form ["task","list"]: limit 300000 ms; slowest 36 ms (r3-after2); 8333.3x
+            rejects invalid normalized option form ["task","list","--work-item","WI-0001","--work-item","WI-0002"]: limit 300000 ms; slowest 35 ms (r3-after2); 8571.4x
+            rejects invalid normalized option form ["task","list","WI-0001"]: limit 300000 ms; slowest 30 ms (r3-after2); 10000.0x
+            validates every object in a complete work item: limit 300000 ms; slowest 5172 ms (r3-after2); 58.0x
+            validates one canonical task and reports structured reference metrics: limit 300000 ms; slowest 3050 ms (r3-after2); 98.4x
+            audits established x-sdlc metadata conventions while allowing additional fields: limit 300000 ms; slowest 154 ms (r3-after2); 1948.1x
+            documents the WI-0038 CLI response schema family and Phase 2 boundaries: limit 300000 ms; slowest 32 ms (r3-after2); 9375.0x
+            builds explicit dependency graphs with deterministic linearization and blocking findings: limit 300000 ms; slowest 130 ms (r3-after2); 2307.7x
+            allows planned task lifecycle records with omitted results: limit 300000 ms; slowest 4840 ms (r3-after2); 62.0x
+            allows active task lifecycle records with null results: limit 300000 ms; slowest 4201 ms (r3-after2); 71.4x
+            allows blocked task lifecycle records with partial results: limit 300000 ms; slowest 3979 ms (r3-after2); 75.4x
+            requires complete task results for milestone lifecycle statuses: limit 300000 ms; slowest 2300 ms (r3-after2); 130.4x
+            audits every persisted task status against its selected task contract: limit 300000 ms; slowest 978 ms (r3-after2); 306.7x
+            covers the declared lifecycle vocabulary and result policy for every task type: limit 300000 ms; slowest 100 ms (r3-after2); 3000.0x
+            enforces generic lifecycle result policies and transition graphs: limit 300000 ms; slowest 19 ms (r3-after2); 15789.5x
+            covers lifecycle matrix edges for every supported task type: limit 300000 ms; slowest 371 ms (r3-after2); 808.6x
+            preserves independent processing, lifecycle, outcome, review, validation, and work-item statuses: limit 300000 ms; slowest 2074 ms (r3-after2); 144.6x
+            exercises every marked reference schema example through complete work-item validation: limit 300000 ms; slowest 1455 ms (r3-after2); 206.2x
+            resolves task results to recorded results and reports results that are pending or missing: limit 300000 ms; slowest 241 ms (r3-after2); 1244.8x
+            resolves test-case references only to their test-strategy definitions: limit 300000 ms; slowest 226 ms (r3-after2); 1327.4x
+            reports pending references in work-item validation without failing it: limit 300000 ms; slowest 3208 ms (r3-after2); 93.5x
+            continues reference validation after schema failure and preserves remediation context: limit 300000 ms; slowest 334 ms (r3-after2); 898.2x
+            rejects non-canonical task validation identifiers: limit 300000 ms; slowest 26 ms (r3-after2); 11538.5x
+            reports malformed work-item objects without mutating the fixture: limit 300000 ms; slowest 307 ms (r3-after2); 977.2x
+            lists all work items without a selector in plain and JSON forms: limit 300000 ms; slowest 396 ms (r3-after2); 757.6x
+            lists request-only work items from their Markdown heading in plain and JSON forms: limit 300000 ms; slowest 199 ms (r3-after2); 1507.5x
+            reports request-only documents without a level-one heading: limit 300000 ms; slowest 33 ms (r3-after2); 9090.9x
+            discovers fixture records and preserves their bytes: limit 300000 ms; slowest 48 ms (r3-after2); 6250.0x
+            reports malformed records and unknown work-item IDs without throwing from the CLI: limit 300000 ms; slowest 403 ms (r3-after2); 744.4x
+            WI-0090-10000000_TC-REF-FEWER-LOOKUPS runs three ref calls in one repository with fewer than nine identity-lookup git processes: limit 300000 ms; slowest 460 ms (r3-after2); 652.2x
+            WI-0090-10000000_TC-STAT-FEWER-LOOKUPS runs three stat calls in one repository with fewer than six identity-lookup git processes: limit 300000 ms; slowest 470 ms (r3-after2); 638.3x
+            WI-0090-10000000_TC-IDENTITY-PER-REPOSITORY reports each repository's own root, Git directory, and global resource identifier in one process: limit 300000 ms; slowest 1239 ms (r3-after2); 242.1x
+            WI-0090-10000000_TC-ORIGIN-CHANGE-SEPARATE-PROCESSES follows an origin change between separate CLI processes: limit 300000 ms; slowest 2483 ms (r3-after2); 120.8x
+            WI-0090-10000000_TC-OUTSIDE-REPOSITORY still fails outside a Git repository after a repository was resolved in the same process: limit 300000 ms; slowest 516 ms (r3-after2); 581.4x
+            tests: 100; under 10x: 0; smallest ratio 58.0x
+            == cli: after-change limits against the slowest duration over all batches (r3-base, r3-after2): smallest ratio 37.8x, CLI interface > validates an external repository without a local schemas directory when explicitly selected (7934 ms)
+
+            == dispatch: full test names: 127 in the first base report; 39/39 base reports and 39/39 after reports have exactly this set
+            == dispatch: merge-base table
+            batch r3-base-dispatch: 2026-11-30T19:25:25.693Z to 2026-11-30T19:31:16.965Z; 14 workers; 39 runs, 14 qualified (every sample in the run window >= 40; lowest qualified window minimum 60.3); 255 samples 8.49 to 136.74; runs failed: 0
+            classifies each work item into the stage that needs an agent next, from committed state only: limit 5000 ms; slowest 2844 ms (r3-base); 1.8x -> UNDER 10x
+            WI-0095-10000000_TC-REVIEW-ROUNDS-PINNED returns to review after rework, and asks the user after three review rounds: limit 5000 ms; slowest 2939 ms (r3-base); 1.7x -> UNDER 10x
+            WI-0095-10000000_TC-REVIEW-LIMIT-FROM-FIXTURE a review-round limit of 1 in the fixture configuration sends WI-0006 to the user: limit 5000 ms; slowest 2037 ms (r3-base); 2.5x -> UNDER 10x
+            unblocks a dependent work item once its dependency is complete: limit 5000 ms; slowest 1189 ms (r3-base); 4.2x -> UNDER 10x
+            holds rework while the work item has an incomplete dependency: limit 5000 ms; slowest 599 ms (r3-base); 8.3x -> UNDER 10x
+            reports a held integrator lock and no planner lock: limit 5000 ms; slowest 425 ms (r3-base); 11.8x
+            signs only what the dispatcher acts on, so changes elsewhere do not wake it: limit 5000 ms; slowest 37 ms (r3-base); 135.1x
+            records every requested path, then lists the item for the scope-request reviewer with those paths: limit 5000 ms; slowest 1411 ms (r3-base); 3.5x -> UNDER 10x
+            refuses a second request while one is open: limit 5000 ms; slowest 900 ms (r3-base); 5.6x -> UNDER 10x
+            refuses the whole request when any path fails a deterministic check, and records nothing: limit 5000 ms; slowest 2217 ms (r3-base); 2.3x -> UNDER 10x
+            returns an approved request to the implementer and sends a rejected one to the user: limit 5000 ms; slowest 2336 ms (r3-base); 2.1x -> UNDER 10x
+            returns an approved rework item to an implementer when the task was set back to active: limit 5000 ms; slowest 1709 ms (r3-base); 2.9x -> UNDER 10x
+            WI-0111-10000000_TC-RESUME-UNCLAIMED resumes an active work item whose context branch has no commits when nobody holds its claim: limit 5000 ms; slowest 1294 ms (r3-base); 3.9x -> UNDER 10x
+            WI-0111-10000000_TC-IN-PROGRESS-CLAIMED keeps such a work item in progress while an agent holds its claim, and resumes it after the release: limit 5000 ms; slowest 2008 ms (r3-base); 2.5x -> UNDER 10x
+            WI-0111-10000000_TC-MISSING-BRANCH reports an active work item whose context branch does not exist for the user, naming the branch: limit 5000 ms; slowest 1627 ms (r3-base); 3.1x -> UNDER 10x
+            WI-0111-10000000_TC-PLANNED-UNCHANGED classifies planned work items as before, including one whose context branch exists without commits: limit 5000 ms; slowest 1082 ms (r3-base); 4.6x -> UNDER 10x
+            sends a rebased, completed work item back to review until a review commit lands on the rebased tip: limit 5000 ms; slowest 2652 ms (r3-base); 1.9x -> UNDER 10x
+            refuses a re-review request without files or with a malformed tip: limit 5000 ms; slowest 1500 ms (r3-base); 3.3x -> UNDER 10x
+            keeps a request whose tip left the branch until it is cleared, and routes a rebased handoff to review: limit 5000 ms; slowest 2073 ms (r3-base); 2.4x -> UNDER 10x
+            WI-0095-10000000_TC-TIER-PROMPTS passes the recorded tier to the strategy reviewer and the revising planner: limit 5000 ms; slowest 4420 ms (r3-base); 1.1x -> UNDER 10x
+            WI-0095-10000000_TC-DECLINE-INTEGRATE sends a plan whose current round the planner declined to plan-integrate, with the reason: limit 5000 ms; slowest 4490 ms (r3-base); 1.1x -> UNDER 10x
+            WI-0095-10000000_TC-DECLINE-ROUND-PROMPT tells the revising planner which round to decline: limit 5000 ms; slowest 4097 ms (r3-base); 1.2x -> UNDER 10x
+            WI-0095-10000000_TC-STRATEGY-LIMIT-FROM-FIXTURE a strategy-round limit of 1 in the fixture configuration sends the planning item to the user: limit 5000 ms; slowest 3886 ms (r3-base); 1.3x -> UNDER 10x
+            sends a decline recorded for another round to the user, and refuses one without a round or reason: limit 5000 ms; slowest 4545 ms (r3-base); 1.1x -> UNDER 10x
+            WI-0086-10000000_TC-HOLD-OPEN-REQUEST holds an integration sharing a file with a work item waiting for its re-review and names that work item: limit 60000 ms; slowest 1276 ms (r3-base); 47.0x
+            WI-0086-10000000_TC-HOLD-WHILE-CLAIMED keeps the hold while a reviewer holds the claim on the waiting work item: limit 60000 ms; slowest 1144 ms (r3-base); 52.4x
+            WI-0086-10000000_TC-HOLD-ENDS-AFTER-REREVIEW ends the hold when the re-review is committed, although the request record stays: limit 60000 ms; slowest 1648 ms (r3-base); 36.4x
+            WI-0086-10000000_TC-HOLD-MERGE-DERIVED applies the hold to a re-review found from a merge of the primary branch, without a request: limit 60000 ms; slowest 1436 ms (r3-base); 41.8x
+            WI-0086-10000000_TC-RELEASE-MERGED releases a held integration when the waiting work item is merged: limit 60000 ms; slowest 1598 ms (r3-base); 37.5x
+            WI-0086-10000000_TC-RELEASE-REWORK releases a held integration when the waiting work item is sent to rework: limit 60000 ms; slowest 2042 ms (r3-base); 29.4x
+            WI-0086-10000000_TC-RELEASE-NEEDS-USER releases a held integration when the waiting work item is flagged for the user: limit 60000 ms; slowest 2166 ms (r3-base); 27.7x
+            WI-0086-10000000_TC-NO-SHARED-FILE does not hold an integration that shares no file with the waiting work item: limit 60000 ms; slowest 1369 ms (r3-base); 43.8x
+            WI-0086-10000000_TC-ORDER-UNCHANGED keeps the existing order for completed work items sharing files without a waiting re-review: limit 60000 ms; slowest 928 ms (r3-base); 64.7x
+            WI-0086-10000000_TC-PLAN-INTEGRATE-NOT-HELD does not hold a planning integration while a re-review waits: limit 60000 ms; slowest 1669 ms (r3-base); 35.9x
+            WI-0201-10000000_TC-HOLD-AFTER-ACCEPT keeps holding a higher-priority integration sharing a file after the re-review is accepted, before and after the request is cleared: limit 60000 ms; slowest 2769 ms (r3-base); 21.7x
+            WI-0201-10000000_TC-HOLD-AFTER-HANDOFF-REREVIEW holds an integration sharing a file after a re-review that an implementer requested after a handoff is accepted: limit 60000 ms; slowest 3997 ms (r3-base); 15.0x
+            WI-0201-10000000_TC-RELEASE-MERGED releases the held integration when the re-reviewed work item is merged: limit 60000 ms; slowest 8947 ms (r3-base); 6.7x -> UNDER 10x
+            WI-0201-10000000_TC-RELEASE-REWORK releases the held integration when the re-review requests changes, and does not hold again after the reworked work item's ordinary review: limit 60000 ms; slowest 16986 ms (r3-base); 3.5x -> UNDER 10x
+            WI-0201-10000000_TC-RELEASE-HANDOFF releases the held integration when the re-reviewed work item is handed to an implementer: limit 60000 ms; slowest 11958 ms (r3-base); 5.0x -> UNDER 10x
+            WI-0201-10000000_TC-RELEASE-NEEDS-USER releases the held integration when the re-reviewed work item is flagged for the user: limit 60000 ms; slowest 2319 ms (r3-base); 25.9x
+            WI-0201-10000000_TC-FIRST-ACCEPTED-FIRST integrates the earlier-accepted of two re-reviewed work items sharing a file first, while the later one still holds its own neighbours: limit 60000 ms; slowest 2479 ms (r3-base); 24.2x
+            WI-0201-10000000_TC-EQUAL-ACCEPTANCE-LOWER-ID integrates the lower id first when two accepted re-reviews sharing a file have the same acceptance date: limit 60000 ms; slowest 2281 ms (r3-base); 26.3x
+            WI-0201-10000000_TC-UNSHARED-AND-PLANNING holds nothing without a re-review, and leaves an unrelated integration and a planning merge alone after an accepted re-review: limit 60000 ms; slowest 2354 ms (r3-base); 25.5x
+            WI-0073-10000000_TC-DISPATCH-PRIORITY-START starts the higher-priority implement and plan work items first under a cap: limit 60000 ms; slowest 716 ms (r3-base); 83.8x
+            WI-0073-10000000_TC-DISPATCH-PRIORITY-BEFORE-STAGE puts priority before the stage order, which still decides between equal priorities: limit 60000 ms; slowest 1036 ms (r3-base); 57.9x
+            WI-0073-10000000_TC-DISPATCH-BLOCKED-NOT-STARTED keeps an urgent work item with an incomplete dependency blocked and starts its dependency: limit 60000 ms; slowest 673 ms (r3-base); 89.2x
+            WI-0188-10000000_TC-INTEGRATE-WHILE-PLANS-ARRIVE starts integrations while planning merges of the same priority keep arriving, and still starts planning merges: limit 120000 ms; slowest 2645 ms (r3-base); 45.4x
+            WI-0188-10000000_TC-EQUAL-WAITING-TODAYS-ORDER keeps plan-integrate before integrate, then the lower id, when the tip author dates are equal: limit 120000 ms; slowest 1064 ms (r3-base); 112.8x
+            WI-0188-10000000_TC-PRIORITY-BEFORE-WAITING starts a newer high-priority work item of either integrator stage before an older medium one of the other: limit 120000 ms; slowest 1195 ms (r3-base); 100.4x
+            WI-0232-10000000_TC-PREVIEW-REQUESTS counts and lists the drafts in requires-approval/ of the main checkout, and only those: limit 120000 ms; slowest 374 ms (r3-base); 320.9x
+            WI-0232-10000000_TC-WATCH-SIGNATURE-REQUESTS changes the watcher's change signature when a draft is added to or removed from requests, and only then: limit 5000 ms; slowest 4 ms (r3-base); 1250.0x
+            WI-0232-10000000_TC-HOLD-INTEGRATIONS-FOR-FILER offers neither integrate nor plan-integrate while the filer holds the main-checkout lock, and offers them when the lock is free or held by another owner: limit 120000 ms; slowest 1812 ms (r3-base); 66.2x
+            WI-0091-10000000_TC-REPORT-CONTEXT-BRANCHES reports work items on the primary and context branches as before: limit 60000 ms; slowest 1950 ms (r3-base); 30.8x
+            WI-0091-10000000_TC-REPORT-REREVIEW classifies re-reviews from a request and from a merge of the primary branch as before: limit 60000 ms; slowest 1018 ms (r3-base); 58.9x
+            WI-0091-10000000_TC-REPORT-PLANNING classifies work items on planning branches as before: limit 60000 ms; slowest 1034 ms (r3-base); 58.0x
+            WI-0091-10000000_TC-REPORT-UNREADABLE classifies records that cannot be read or are not valid JSON as before: limit 60000 ms; slowest 669 ms (r3-base); 89.7x
+            WI-0091-10000000_TC-STATE-COMMITTED-READS gives the same scope-request, scope-check and overlap results, refusals and errors: limit 60000 ms; slowest 2758 ms (r3-base); 21.8x
+            WI-0091-10000000_TC-STATE-RECORDS gives the same claim, lock, status, release and unlock results and state: limit 60000 ms; slowest 1899 ms (r3-base); 31.6x
+            WI-0091-10000000_TC-FRESH-RESULTS reflects every change made between classifications in one process: limit 60000 ms; slowest 2122 ms (r3-base); 28.3x
+            WI-0096-10000000_TC-RUN-RECORD reports one record per finished dispatched run with every requested field: limit 60000 ms; slowest 348 ms (r3-base); 172.4x
+            WI-0096-10000000_TC-NOT-DISPATCHED reports no record for other agents and for other repositories: limit 60000 ms; slowest 502 ms (r3-base); 119.5x
+            WI-0096-10000000_TC-CUT-OFF reports a transcript not marked finished as unfinished with the usage of its turns: limit 60000 ms; slowest 565 ms (r3-base); 106.2x
+            WI-0096-10000000_TC-SUMS-AND-TIER sums runs per agent, stage and work item, with the tier from the event log: limit 60000 ms; slowest 918 ms (r3-base); 65.4x
+            WI-0096-10000000_TC-READ-ONLY changes no file in the orchestrator state directory or the transcripts directory: limit 60000 ms; slowest 1014 ms (r3-base); 59.2x
+            WI-0096-10000000_TC-DEFAULT-LOCATION reads the main working tree's Claude Code project directory from the main and a linked worktree: limit 60000 ms; slowest 659 ms (r3-base); 91.0x
+            WI-0096-10000000_TC-MISSING-DIR fails with an error naming a missing transcripts directory and writes nothing: limit 60000 ms; slowest 671 ms (r3-base); 89.4x
+            WI-0096-10000000_TC-NO-CONTENT prints no transcript content beyond the record values: limit 60000 ms; slowest 432 ms (r3-base); 138.9x
+            WI-0147-10000000_TC-CONSUMER-BASELINE records a consumer's steward baseline in its Git common directory and leaves the sdlc checkout unchanged: limit 60000 ms; slowest 690 ms (r3-base); 87.0x
+            WI-0147-10000000_TC-CONSUMER-BASELINE-KEPT keeps an existing consumer steward baseline when steward-baseline runs again: limit 60000 ms; slowest 1776 ms (r3-base); 33.8x
+            WI-0147-10000000_TC-CONSUMER-DISPATCH decides from the consumer's steward state whether the steward is due: limit 60000 ms; slowest 1853 ms (r3-base); 32.4x
+            WI-0147-10000000_TC-STEWARD-REVIEWED-CONSUMER records the work items a review covered in the consumer's steward state: limit 60000 ms; slowest 5884 ms (r3-base); 10.2x
+            WI-0147-10000000_TC-STEWARD-REVIEWED-REFUSED refuses steward-reviewed without a work item or with a malformed identifier, and changes nothing: limit 60000 ms; slowest 3463 ms (r3-base); 17.3x
+            WI-0147-10000000_TC-STEWARD-STATE-UNUSABLE refuses steward-reviewed without steward state, and both steward commands on a state file without a covered list, and changes nothing: limit 60000 ms; slowest 5268 ms (r3-base); 11.4x
+            WI-0147-10000000_TC-SDLC-OWN-STATE keeps the sdlc repository's own steward state in ~/.sdlc/steward/state.json, without a path: limit 60000 ms; slowest 3079 ms (r3-base); 19.5x
+            WI-0170-10000000_TC-HOME-BASELINE creates the sdlc repository's steward baseline in ~/.sdlc/steward/state.json and leaves the sdlc checkout unchanged: limit 60000 ms; slowest 8758 ms (r3-base); 6.9x -> UNDER 10x
+            WI-0170-10000000_TC-HOME-SEED carries the last committed state.json over to a missing ~/.sdlc/steward/state.json: limit 60000 ms; slowest 7429 ms (r3-base); 8.1x -> UNDER 10x
+            WI-0170-10000000_TC-HOME-DISPATCH decides from ~/.sdlc/steward/state.json, not from the checkout's state.json, whether the sdlc repository has a steward baseline and what is uncovered: limit 60000 ms; slowest 4814 ms (r3-base); 12.5x
+            WI-0170-10000000_TC-HOME-REVIEWED records a review of the sdlc repository in ~/.sdlc/steward/state.json and leaves the sdlc checkout unchanged: limit 60000 ms; slowest 2580 ms (r3-base); 23.3x
+            WI-0170-10000000_TC-HOME-REVIEWED-CONSUMER records the time of a consumer review in ~/.sdlc/steward/state.json only when that file exists: limit 60000 ms; slowest 3500 ms (r3-base); 17.1x
+            WI-0170-10000000_TC-HOME-REVIEWED-REFUSED refuses steward-reviewed for the sdlc repository without ~/.sdlc/steward/state.json, even when the checkout holds a state.json, and changes nothing: limit 60000 ms; slowest 4912 ms (r3-base); 12.2x
+            WI-0097-10000000_TC-RUN-PASS primary-gates records a passing result for the primary tip: limit 60000 ms; slowest 5790 ms (r3-base); 10.4x
+            WI-0097-10000000_TC-RUN-FAIL primary-gates records a failing gate with its exit code and output summary, and still runs the later gates: limit 60000 ms; slowest 7723 ms (r3-base); 7.8x -> UNDER 10x
+            WI-0097-10000000_TC-CLEAN-CHECKOUT runs the gates on the committed primary tip, not the main checkout, and changes nothing in the main checkout or its refs: limit 60000 ms; slowest 1173 ms (r3-base); 51.2x
+            WI-0097-10000000_TC-NO-PRIMARY primary-gates exits 1 and records nothing when the primary branch does not exist: limit 60000 ms; slowest 1635 ms (r3-base); 36.7x
+            WI-0097-10000000_TC-REUSE a second run on the same primary tip reuses the recorded result: limit 60000 ms; slowest 1347 ms (r3-base); 44.5x
+            WI-0097-10000000_TC-NEW-TIP a new primary tip runs the gates again and records the new commit: limit 60000 ms; slowest 2784 ms (r3-base); 21.6x
+            WI-0097-10000000_TC-HOLD reports a failing primary tip once and holds every integration, which stays visible: limit 60000 ms; slowest 2835 ms (r3-base); 21.2x
+            WI-0097-10000000_TC-RELEASE-PASS ends the hold when a new primary tip passes: limit 60000 ms; slowest 2860 ms (r3-base); 21.0x
+            WI-0097-10000000_TC-STALE-FAILURE a failing result for an earlier commit holds nothing: limit 60000 ms; slowest 2338 ms (r3-base); 25.7x
+            WI-0097-10000000_TC-SHOW primary-gates-show prints the recorded result against the current tip and writes nothing: limit 60000 ms; slowest 2010 ms (r3-base); 29.9x
+            WI-0097-10000000_TC-SHOW-NONE primary-gates-show with no recorded result prints a null result, and classification without a result is unchanged and runs no gate: limit 60000 ms; slowest 1558 ms (r3-base); 38.5x
+            WI-0152-10000000_TC-PREVIEW-FOREIGN blocks on foreign, current-repository global and invalid entries as work-item dispatch does: limit 120000 ms; slowest 2777 ms (r3-base); 43.2x
+            WI-0152-10000000_TC-PREVIEW-GIT-PROCESSES reads a foreign repository with a number of git processes that does not grow with the records read, and never fetches: limit 120000 ms; slowest 2084 ms (r3-base); 57.6x
+            WI-0197-10000000_TC-TREE-SCHEMAS-ACCEPTED validate accepts a record that conforms to the linked worktree's schemas but not to the main checkout's: limit 120000 ms; slowest 3974 ms (r3-base); 30.2x
+            WI-0197-10000000_TC-TREE-SCHEMAS-REFUSED validate still fails a record that violates the linked worktree's schemas, with the CLI's findings, and changes nothing: limit 120000 ms; slowest 3689 ms (r3-base); 32.5x
+            WI-0197-10000000_TC-VALIDATE-USAGE validate refuses a missing or malformed --work-item: limit 120000 ms; slowest 1784 ms (r3-base); 67.3x
+            WI-0197-10000000_TC-CONSUMER-INSTALLED-SCHEMAS validate keeps the installed CLI's schemas in a consumer repository that has a schemas/ directory of its own: limit 120000 ms; slowest 3386 ms (r3-base); 35.4x
+            WI-0197-10000000_TC-CALLER-CONFIG-KEPT validate keeps the caller's SDLC_CONFIG layer when it selects the worktree's schemas: limit 120000 ms; slowest 2377 ms (r3-base); 50.5x
+            WI-0099-10000000_TC-RELOAD-CLASSIFICATION applies a valid file change at the next classification: limit 60000 ms; slowest 1623 ms (r3-base); 37.0x
+            WI-0099-10000000_TC-RELOAD-STATE-SCRIPT prints the new gates and values from the state script after the next classification: limit 60000 ms; slowest 1465 ms (r3-base); 41.0x
+            WI-0099-10000000_TC-LAUNCH-OPTIONS-PRECEDENCE keeps launch options over the file when the file changes the same keys: limit 60000 ms; slowest 1082 ms (r3-base); 55.5x
+            WI-0099-10000000_TC-LEGACY-SESSION-KEEPS-CONFIG keeps the configuration of a session stored without a record of its options: limit 60000 ms; slowest 1195 ms (r3-base); 50.2x
+            WI-0099-10000000_TC-RUNNING-AGENT-KEEPS-VALUES keeps the values of a work item claimed before a change and gives the new ones to a later claim: limit 60000 ms; slowest 2438 ms (r3-base); 24.6x
+            WI-0099-10000000_TC-INVALID-JSON-KEEPS-LAST-VALID keeps the last valid configuration for a file that is not JSON and reports it as one attention entry: limit 60000 ms; slowest 1654 ms (r3-base); 36.3x
+            WI-0099-10000000_TC-INVALID-VALUES-THEN-VALID keeps the last valid configuration for a file that fails the checks until it is fixed: limit 60000 ms; slowest 1083 ms (r3-base); 55.4x
+            WI-0099-10000000_TC-CHANGE-EVENT logs each change of the effective configuration once with the new values: limit 60000 ms; slowest 1478 ms (r3-base); 40.6x
+            WI-0124-10000000_TC-RELEASE-ENDED release-ended releases every claim of an ended entry session: limit 60000 ms; slowest 1130 ms (r3-base); 53.1x
+            WI-0124-10000000_TC-EVENT-LOG logs each release with the work item, stage, agent and ended session: limit 60000 ms; slowest 976 ms (r3-base); 61.5x
+            WI-0124-10000000_TC-KEEP-RUNNING never releases a claim of the running session, and changes nothing when nothing has ended: limit 60000 ms; slowest 1060 ms (r3-base); 56.6x
+            WI-0124-10000000_TC-FLAG-KEPT keeps a flagged work item flagged after its ended-session claim is released: limit 60000 ms; slowest 998 ms (r3-base); 60.1x
+            WI-0124-10000000_TC-UNCLAIMED classifies a released work item like an unclaimed one, and the release starts nothing: limit 60000 ms; slowest 1060 ms (r3-base); 56.6x
+            WI-0124-10000000_TC-LOCKS-UNCHANGED leaves a lock taken by an ended session to its stale handling: limit 60000 ms; slowest 909 ms (r3-base); 66.0x
+            WI-0156-10000000_TC-DISPATCH-SCRIPT-REQUEST-BLOCKED holds a waiting request blocked and gives its planner slot to the dependency: limit 60000 ms; slowest 909 ms (r3-base); 66.0x
+            WI-0233-10000000_TC-INHERIT-CHAIN inherits priority through one and several levels and starts the low item a chain of urgent work waits on: limit 120000 ms; slowest 173 ms (r3-base); 693.6x
+            WI-0233-10000000_TC-HIGHEST-WAITER takes the highest priority among several waiters and names the waiter that set it: limit 120000 ms; slowest 175 ms (r3-base); 685.7x
+            WI-0233-10000000_TC-WEIGHTS weights waiters by their own priority: one urgent outranks three low, nit adds nothing but counts, unstated counts as medium: limit 120000 ms; slowest 624 ms (r3-base); 192.3x
+            WI-0233-10000000_TC-WAITING-SOURCES-RECORDS counts work-item.json dependsOn, request front-matter dependsOn and recorded planning waits as waiting, also for waiters that are not blocked: limit 120000 ms; slowest 494 ms (r3-base); 242.9x
+            WI-0233-10000000_TC-WAITING-SOURCES-HOLDS counts integrations held for a re-review and after an accepted re-review as waiting on the re-reviewed item: limit 120000 ms; slowest 2103 ms (r3-base); 57.1x
+            WI-0233-10000000_TC-SET-RULES ignores complete items, ends on cycles and counts a shared waiter once: limit 120000 ms; slowest 181 ms (r3-base); 663.0x
+            WI-0233-10000000_TC-REPORT-FIELDS reports priority, effectivePriority, priorityFrom, unblocks, unblocksCount and unblocksWeight on every entry, and the breakdown in counts: limit 120000 ms; slowest 920 ms (r3-base); 130.4x
+            WI-0233-10000000_TC-NO-RECORD-WRITES ordering writes nothing: no file, ref, index or orchestrator state changes and no record names the new values: limit 120000 ms; slowest 1118 ms (r3-base); 107.3x
+            WI-0233-10000000_TC-INTEGRATOR-ORDER orders integrations and planning merges by the four keys before the waited-longest rule: limit 120000 ms; slowest 1303 ms (r3-base); 92.1x
+            WI-0233-10000000_TC-CAPS-CLAIMS-STEWARD keeps caps, claims, the integrator lock and the steward's last place under the new order: limit 120000 ms; slowest 722 ms (r3-base); 166.2x
+            WI-0233-10000000_TC-WAIT-BLOCKS-UNTIL-PLANNED wait-planning holds a request blocked until the plan it waits for lands on the primary branch, then returns it to plan: limit 120000 ms; slowest 811 ms (r3-base); 148.0x
+            WI-0233-10000000_TC-WAIT-EXTENDED a later wait-planning extends the recorded wait and blocks the request again: limit 120000 ms; slowest 1354 ms (r3-base); 88.6x
+            WI-0233-10000000_TC-WAIT-PLANNING-REFUSED wait-planning refuses missing options, malformed ids and a wait on itself, and records nothing: limit 120000 ms; slowest 2047 ms (r3-base); 58.6x
+            WI-0233-10000000_TC-REQUEST-DEPENDS-BLOCKED a request whose front-matter dependsOn names a request-only item is blocked before any planner runs: limit 120000 ms; slowest 1311 ms (r3-base); 91.5x
+            tests: 127; under 10x: 28; smallest ratio 1.1x
+            under 10x: classifies each work item into the stage that needs an agent next, from committed state only; WI-0095-10000000_TC-REVIEW-ROUNDS-PINNED returns to review after rework, and asks the user after three review rounds; WI-0095-10000000_TC-REVIEW-LIMIT-FROM-FIXTURE a review-round limit of 1 in the fixture configuration sends WI-0006 to the user; unblocks a dependent work item once its dependency is complete; holds rework while the work item has an incomplete dependency; records every requested path, then lists the item for the scope-request reviewer with those paths; refuses a second request while one is open; refuses the whole request when any path fails a deterministic check, and records nothing; returns an approved request to the implementer and sends a rejected one to the user; returns an approved rework item to an implementer when the task was set back to active; WI-0111-10000000_TC-RESUME-UNCLAIMED resumes an active work item whose context branch has no commits when nobody holds its claim; WI-0111-10000000_TC-IN-PROGRESS-CLAIMED keeps such a work item in progress while an agent holds its claim, and resumes it after the release; WI-0111-10000000_TC-MISSING-BRANCH reports an active work item whose context branch does not exist for the user, naming the branch; WI-0111-10000000_TC-PLANNED-UNCHANGED classifies planned work items as before, including one whose context branch exists without commits; sends a rebased, completed work item back to review until a review commit lands on the rebased tip; refuses a re-review request without files or with a malformed tip; keeps a request whose tip left the branch until it is cleared, and routes a rebased handoff to review; WI-0095-10000000_TC-TIER-PROMPTS passes the recorded tier to the strategy reviewer and the revising planner; WI-0095-10000000_TC-DECLINE-INTEGRATE sends a plan whose current round the planner declined to plan-integrate, with the reason; WI-0095-10000000_TC-DECLINE-ROUND-PROMPT tells the revising planner which round to decline; WI-0095-10000000_TC-STRATEGY-LIMIT-FROM-FIXTURE a strategy-round limit of 1 in the fixture configuration sends the planning item to the user; sends a decline recorded for another round to the user, and refuses one without a round or reason; WI-0201-10000000_TC-RELEASE-MERGED releases the held integration when the re-reviewed work item is merged; WI-0201-10000000_TC-RELEASE-REWORK releases the held integration when the re-review requests changes, and does not hold again after the reworked work item's ordinary review; WI-0201-10000000_TC-RELEASE-HANDOFF releases the held integration when the re-reviewed work item is handed to an implementer; WI-0170-10000000_TC-HOME-BASELINE creates the sdlc repository's steward baseline in ~/.sdlc/steward/state.json and leaves the sdlc checkout unchanged; WI-0170-10000000_TC-HOME-SEED carries the last committed state.json over to a missing ~/.sdlc/steward/state.json; WI-0097-10000000_TC-RUN-FAIL primary-gates records a failing gate with its exit code and output summary, and still runs the later gates
+            == dispatch: after-change table
+            batch r3-after-dispatch: 2026-11-30T19:31:52.312Z to 2026-11-30T19:38:03.414Z; 14 workers; 39 runs, 14 qualified (every sample in the run window >= 40; lowest qualified window minimum 56.39); 265 samples 26.75 to 137.74; runs failed: 0
+            classifies each work item into the stage that needs an agent next, from committed state only: limit 120000 ms; slowest 3337 ms (r3-after); 36.0x
+            WI-0095-10000000_TC-REVIEW-ROUNDS-PINNED returns to review after rework, and asks the user after three review rounds: limit 120000 ms; slowest 3862 ms (r3-after); 31.1x
+            WI-0095-10000000_TC-REVIEW-LIMIT-FROM-FIXTURE a review-round limit of 1 in the fixture configuration sends WI-0006 to the user: limit 120000 ms; slowest 1286 ms (r3-after); 93.3x
+            unblocks a dependent work item once its dependency is complete: limit 120000 ms; slowest 2807 ms (r3-after); 42.8x
+            holds rework while the work item has an incomplete dependency: limit 120000 ms; slowest 1363 ms (r3-after); 88.0x
+            reports a held integrator lock and no planner lock: limit 120000 ms; slowest 1172 ms (r3-after); 102.4x
+            signs only what the dispatcher acts on, so changes elsewhere do not wake it: limit 120000 ms; slowest 48 ms (r3-after); 2500.0x
+            records every requested path, then lists the item for the scope-request reviewer with those paths: limit 120000 ms; slowest 2151 ms (r3-after); 55.8x
+            refuses a second request while one is open: limit 120000 ms; slowest 1618 ms (r3-after); 74.2x
+            refuses the whole request when any path fails a deterministic check, and records nothing: limit 120000 ms; slowest 2767 ms (r3-after); 43.4x
+            returns an approved request to the implementer and sends a rejected one to the user: limit 120000 ms; slowest 2446 ms (r3-after); 49.1x
+            returns an approved rework item to an implementer when the task was set back to active: limit 120000 ms; slowest 1692 ms (r3-after); 70.9x
+            WI-0111-10000000_TC-RESUME-UNCLAIMED resumes an active work item whose context branch has no commits when nobody holds its claim: limit 120000 ms; slowest 1276 ms (r3-after); 94.0x
+            WI-0111-10000000_TC-IN-PROGRESS-CLAIMED keeps such a work item in progress while an agent holds its claim, and resumes it after the release: limit 120000 ms; slowest 2075 ms (r3-after); 57.8x
+            WI-0111-10000000_TC-MISSING-BRANCH reports an active work item whose context branch does not exist for the user, naming the branch: limit 120000 ms; slowest 1366 ms (r3-after); 87.8x
+            WI-0111-10000000_TC-PLANNED-UNCHANGED classifies planned work items as before, including one whose context branch exists without commits: limit 120000 ms; slowest 1219 ms (r3-after); 98.4x
+            sends a rebased, completed work item back to review until a review commit lands on the rebased tip: limit 120000 ms; slowest 2388 ms (r3-after); 50.3x
+            refuses a re-review request without files or with a malformed tip: limit 120000 ms; slowest 1241 ms (r3-after); 96.7x
+            keeps a request whose tip left the branch until it is cleared, and routes a rebased handoff to review: limit 120000 ms; slowest 2086 ms (r3-after); 57.5x
+            WI-0095-10000000_TC-TIER-PROMPTS passes the recorded tier to the strategy reviewer and the revising planner: limit 120000 ms; slowest 1587 ms (r3-after); 75.6x
+            WI-0095-10000000_TC-DECLINE-INTEGRATE sends a plan whose current round the planner declined to plan-integrate, with the reason: limit 120000 ms; slowest 1539 ms (r3-after); 78.0x
+            WI-0095-10000000_TC-DECLINE-ROUND-PROMPT tells the revising planner which round to decline: limit 120000 ms; slowest 1125 ms (r3-after); 106.7x
+            WI-0095-10000000_TC-STRATEGY-LIMIT-FROM-FIXTURE a strategy-round limit of 1 in the fixture configuration sends the planning item to the user: limit 120000 ms; slowest 4139 ms (r3-after); 29.0x
+            sends a decline recorded for another round to the user, and refuses one without a round or reason: limit 120000 ms; slowest 7531 ms (r3-after); 15.9x
+            WI-0086-10000000_TC-HOLD-OPEN-REQUEST holds an integration sharing a file with a work item waiting for its re-review and names that work item: limit 300000 ms; slowest 10550 ms (r3-after); 28.4x
+            WI-0086-10000000_TC-HOLD-WHILE-CLAIMED keeps the hold while a reviewer holds the claim on the waiting work item: limit 300000 ms; slowest 10552 ms (r3-after); 28.4x
+            WI-0086-10000000_TC-HOLD-ENDS-AFTER-REREVIEW ends the hold when the re-review is committed, although the request record stays: limit 300000 ms; slowest 10808 ms (r3-after); 27.8x
+            WI-0086-10000000_TC-HOLD-MERGE-DERIVED applies the hold to a re-review found from a merge of the primary branch, without a request: limit 300000 ms; slowest 10429 ms (r3-after); 28.8x
+            WI-0086-10000000_TC-RELEASE-MERGED releases a held integration when the waiting work item is merged: limit 300000 ms; slowest 10635 ms (r3-after); 28.2x
+            WI-0086-10000000_TC-RELEASE-REWORK releases a held integration when the waiting work item is sent to rework: limit 300000 ms; slowest 8867 ms (r3-after); 33.8x
+            WI-0086-10000000_TC-RELEASE-NEEDS-USER releases a held integration when the waiting work item is flagged for the user: limit 300000 ms; slowest 5620 ms (r3-after); 53.4x
+            WI-0086-10000000_TC-NO-SHARED-FILE does not hold an integration that shares no file with the waiting work item: limit 300000 ms; slowest 1229 ms (r3-after); 244.1x
+            WI-0086-10000000_TC-ORDER-UNCHANGED keeps the existing order for completed work items sharing files without a waiting re-review: limit 300000 ms; slowest 1094 ms (r3-after); 274.2x
+            WI-0086-10000000_TC-PLAN-INTEGRATE-NOT-HELD does not hold a planning integration while a re-review waits: limit 300000 ms; slowest 1913 ms (r3-after); 156.8x
+            WI-0201-10000000_TC-HOLD-AFTER-ACCEPT keeps holding a higher-priority integration sharing a file after the re-review is accepted, before and after the request is cleared: limit 300000 ms; slowest 2563 ms (r3-after); 117.1x
+            WI-0201-10000000_TC-HOLD-AFTER-HANDOFF-REREVIEW holds an integration sharing a file after a re-review that an implementer requested after a handoff is accepted: limit 300000 ms; slowest 7930 ms (r3-after); 37.8x
+            WI-0201-10000000_TC-RELEASE-MERGED releases the held integration when the re-reviewed work item is merged: limit 300000 ms; slowest 7121 ms (r3-after); 42.1x
+            WI-0201-10000000_TC-RELEASE-REWORK releases the held integration when the re-review requests changes, and does not hold again after the reworked work item's ordinary review: limit 300000 ms; slowest 2712 ms (r3-after); 110.6x
+            WI-0201-10000000_TC-RELEASE-HANDOFF releases the held integration when the re-reviewed work item is handed to an implementer: limit 300000 ms; slowest 2564 ms (r3-after); 117.0x
+            WI-0201-10000000_TC-RELEASE-NEEDS-USER releases the held integration when the re-reviewed work item is flagged for the user: limit 300000 ms; slowest 2658 ms (r3-after); 112.9x
+            WI-0201-10000000_TC-FIRST-ACCEPTED-FIRST integrates the earlier-accepted of two re-reviewed work items sharing a file first, while the later one still holds its own neighbours: limit 300000 ms; slowest 2726 ms (r3-after); 110.1x
+            WI-0201-10000000_TC-EQUAL-ACCEPTANCE-LOWER-ID integrates the lower id first when two accepted re-reviews sharing a file have the same acceptance date: limit 300000 ms; slowest 2397 ms (r3-after); 125.2x
+            WI-0201-10000000_TC-UNSHARED-AND-PLANNING holds nothing without a re-review, and leaves an unrelated integration and a planning merge alone after an accepted re-review: limit 300000 ms; slowest 2573 ms (r3-after); 116.6x
+            WI-0073-10000000_TC-DISPATCH-PRIORITY-START starts the higher-priority implement and plan work items first under a cap: limit 120000 ms; slowest 501 ms (r3-after); 239.5x
+            WI-0073-10000000_TC-DISPATCH-PRIORITY-BEFORE-STAGE puts priority before the stage order, which still decides between equal priorities: limit 120000 ms; slowest 791 ms (r3-after); 151.7x
+            WI-0073-10000000_TC-DISPATCH-BLOCKED-NOT-STARTED keeps an urgent work item with an incomplete dependency blocked and starts its dependency: limit 120000 ms; slowest 681 ms (r3-after); 176.2x
+            WI-0188-10000000_TC-INTEGRATE-WHILE-PLANS-ARRIVE starts integrations while planning merges of the same priority keep arriving, and still starts planning merges: limit 120000 ms; slowest 1727 ms (r3-after); 69.5x
+            WI-0188-10000000_TC-EQUAL-WAITING-TODAYS-ORDER keeps plan-integrate before integrate, then the lower id, when the tip author dates are equal: limit 120000 ms; slowest 734 ms (r3-after); 163.5x
+            WI-0188-10000000_TC-PRIORITY-BEFORE-WAITING starts a newer high-priority work item of either integrator stage before an older medium one of the other: limit 120000 ms; slowest 829 ms (r3-after); 144.8x
+            WI-0232-10000000_TC-PREVIEW-REQUESTS counts and lists the drafts in requires-approval/ of the main checkout, and only those: limit 120000 ms; slowest 275 ms (r3-after); 436.4x
+            WI-0232-10000000_TC-WATCH-SIGNATURE-REQUESTS changes the watcher's change signature when a draft is added to or removed from requests, and only then: limit 5000 ms; slowest 4 ms (r3-after); 1250.0x
+            WI-0232-10000000_TC-HOLD-INTEGRATIONS-FOR-FILER offers neither integrate nor plan-integrate while the filer holds the main-checkout lock, and offers them when the lock is free or held by another owner: limit 120000 ms; slowest 1212 ms (r3-after); 99.0x
+            WI-0091-10000000_TC-REPORT-CONTEXT-BRANCHES reports work items on the primary and context branches as before: limit 120000 ms; slowest 1575 ms (r3-after); 76.2x
+            WI-0091-10000000_TC-REPORT-REREVIEW classifies re-reviews from a request and from a merge of the primary branch as before: limit 120000 ms; slowest 944 ms (r3-after); 127.1x
+            WI-0091-10000000_TC-REPORT-PLANNING classifies work items on planning branches as before: limit 120000 ms; slowest 4809 ms (r3-after); 25.0x
+            WI-0091-10000000_TC-REPORT-UNREADABLE classifies records that cannot be read or are not valid JSON as before: limit 120000 ms; slowest 4767 ms (r3-after); 25.2x
+            WI-0091-10000000_TC-STATE-COMMITTED-READS gives the same scope-request, scope-check and overlap results, refusals and errors: limit 120000 ms; slowest 6523 ms (r3-after); 18.4x
+            WI-0091-10000000_TC-STATE-RECORDS gives the same claim, lock, status, release and unlock results and state: limit 120000 ms; slowest 2102 ms (r3-after); 57.1x
+            WI-0091-10000000_TC-FRESH-RESULTS reflects every change made between classifications in one process: limit 120000 ms; slowest 3187 ms (r3-after); 37.7x
+            WI-0096-10000000_TC-RUN-RECORD reports one record per finished dispatched run with every requested field: limit 120000 ms; slowest 549 ms (r3-after); 218.6x
+            WI-0096-10000000_TC-NOT-DISPATCHED reports no record for other agents and for other repositories: limit 120000 ms; slowest 501 ms (r3-after); 239.5x
+            WI-0096-10000000_TC-CUT-OFF reports a transcript not marked finished as unfinished with the usage of its turns: limit 120000 ms; slowest 538 ms (r3-after); 223.0x
+            WI-0096-10000000_TC-SUMS-AND-TIER sums runs per agent, stage and work item, with the tier from the event log: limit 120000 ms; slowest 1077 ms (r3-after); 111.4x
+            WI-0096-10000000_TC-READ-ONLY changes no file in the orchestrator state directory or the transcripts directory: limit 120000 ms; slowest 1076 ms (r3-after); 111.5x
+            WI-0096-10000000_TC-DEFAULT-LOCATION reads the main working tree's Claude Code project directory from the main and a linked worktree: limit 120000 ms; slowest 749 ms (r3-after); 160.2x
+            WI-0096-10000000_TC-MISSING-DIR fails with an error naming a missing transcripts directory and writes nothing: limit 120000 ms; slowest 806 ms (r3-after); 148.9x
+            WI-0096-10000000_TC-NO-CONTENT prints no transcript content beyond the record values: limit 120000 ms; slowest 573 ms (r3-after); 209.4x
+            WI-0147-10000000_TC-CONSUMER-BASELINE records a consumer's steward baseline in its Git common directory and leaves the sdlc checkout unchanged: limit 300000 ms; slowest 728 ms (r3-after); 412.1x
+            WI-0147-10000000_TC-CONSUMER-BASELINE-KEPT keeps an existing consumer steward baseline when steward-baseline runs again: limit 300000 ms; slowest 990 ms (r3-after); 303.0x
+            WI-0147-10000000_TC-CONSUMER-DISPATCH decides from the consumer's steward state whether the steward is due: limit 300000 ms; slowest 1085 ms (r3-after); 276.5x
+            WI-0147-10000000_TC-STEWARD-REVIEWED-CONSUMER records the work items a review covered in the consumer's steward state: limit 300000 ms; slowest 561 ms (r3-after); 534.8x
+            WI-0147-10000000_TC-STEWARD-REVIEWED-REFUSED refuses steward-reviewed without a work item or with a malformed identifier, and changes nothing: limit 300000 ms; slowest 1261 ms (r3-after); 237.9x
+            WI-0147-10000000_TC-STEWARD-STATE-UNUSABLE refuses steward-reviewed without steward state, and both steward commands on a state file without a covered list, and changes nothing: limit 300000 ms; slowest 1268 ms (r3-after); 236.6x
+            WI-0147-10000000_TC-SDLC-OWN-STATE keeps the sdlc repository's own steward state in ~/.sdlc/steward/state.json, without a path: limit 300000 ms; slowest 2565 ms (r3-after); 117.0x
+            WI-0170-10000000_TC-HOME-BASELINE creates the sdlc repository's steward baseline in ~/.sdlc/steward/state.json and leaves the sdlc checkout unchanged: limit 300000 ms; slowest 2231 ms (r3-after); 134.5x
+            WI-0170-10000000_TC-HOME-SEED carries the last committed state.json over to a missing ~/.sdlc/steward/state.json: limit 300000 ms; slowest 2317 ms (r3-after); 129.5x
+            WI-0170-10000000_TC-HOME-DISPATCH decides from ~/.sdlc/steward/state.json, not from the checkout's state.json, whether the sdlc repository has a steward baseline and what is uncovered: limit 300000 ms; slowest 1653 ms (r3-after); 181.5x
+            WI-0170-10000000_TC-HOME-REVIEWED records a review of the sdlc repository in ~/.sdlc/steward/state.json and leaves the sdlc checkout unchanged: limit 300000 ms; slowest 1499 ms (r3-after); 200.1x
+            WI-0170-10000000_TC-HOME-REVIEWED-CONSUMER records the time of a consumer review in ~/.sdlc/steward/state.json only when that file exists: limit 300000 ms; slowest 1045 ms (r3-after); 287.1x
+            WI-0170-10000000_TC-HOME-REVIEWED-REFUSED refuses steward-reviewed for the sdlc repository without ~/.sdlc/steward/state.json, even when the checkout holds a state.json, and changes nothing: limit 300000 ms; slowest 623 ms (r3-after); 481.5x
+            WI-0097-10000000_TC-RUN-PASS primary-gates records a passing result for the primary tip: limit 300000 ms; slowest 1378 ms (r3-after); 217.7x
+            WI-0097-10000000_TC-RUN-FAIL primary-gates records a failing gate with its exit code and output summary, and still runs the later gates: limit 300000 ms; slowest 1261 ms (r3-after); 237.9x
+            WI-0097-10000000_TC-CLEAN-CHECKOUT runs the gates on the committed primary tip, not the main checkout, and changes nothing in the main checkout or its refs: limit 300000 ms; slowest 1236 ms (r3-after); 242.7x
+            WI-0097-10000000_TC-NO-PRIMARY primary-gates exits 1 and records nothing when the primary branch does not exist: limit 300000 ms; slowest 1406 ms (r3-after); 213.4x
+            WI-0097-10000000_TC-REUSE a second run on the same primary tip reuses the recorded result: limit 300000 ms; slowest 1251 ms (r3-after); 239.8x
+            WI-0097-10000000_TC-NEW-TIP a new primary tip runs the gates again and records the new commit: limit 300000 ms; slowest 1532 ms (r3-after); 195.8x
+            WI-0097-10000000_TC-HOLD reports a failing primary tip once and holds every integration, which stays visible: limit 300000 ms; slowest 1718 ms (r3-after); 174.6x
+            WI-0097-10000000_TC-RELEASE-PASS ends the hold when a new primary tip passes: limit 300000 ms; slowest 2005 ms (r3-after); 149.6x
+            WI-0097-10000000_TC-STALE-FAILURE a failing result for an earlier commit holds nothing: limit 300000 ms; slowest 5012 ms (r3-after); 59.9x
+            WI-0097-10000000_TC-SHOW primary-gates-show prints the recorded result against the current tip and writes nothing: limit 300000 ms; slowest 4948 ms (r3-after); 60.6x
+            WI-0097-10000000_TC-SHOW-NONE primary-gates-show with no recorded result prints a null result, and classification without a result is unchanged and runs no gate: limit 300000 ms; slowest 4483 ms (r3-after); 66.9x
+            WI-0152-10000000_TC-PREVIEW-FOREIGN blocks on foreign, current-repository global and invalid entries as work-item dispatch does: limit 120000 ms; slowest 5030 ms (r3-after); 23.9x
+            WI-0152-10000000_TC-PREVIEW-GIT-PROCESSES reads a foreign repository with a number of git processes that does not grow with the records read, and never fetches: limit 120000 ms; slowest 1422 ms (r3-after); 84.4x
+            WI-0197-10000000_TC-TREE-SCHEMAS-ACCEPTED validate accepts a record that conforms to the linked worktree's schemas but not to the main checkout's: limit 120000 ms; slowest 2874 ms (r3-after); 41.8x
+            WI-0197-10000000_TC-TREE-SCHEMAS-REFUSED validate still fails a record that violates the linked worktree's schemas, with the CLI's findings, and changes nothing: limit 120000 ms; slowest 2520 ms (r3-after); 47.6x
+            WI-0197-10000000_TC-VALIDATE-USAGE validate refuses a missing or malformed --work-item: limit 120000 ms; slowest 1074 ms (r3-after); 111.7x
+            WI-0197-10000000_TC-CONSUMER-INSTALLED-SCHEMAS validate keeps the installed CLI's schemas in a consumer repository that has a schemas/ directory of its own: limit 120000 ms; slowest 2992 ms (r3-after); 40.1x
+            WI-0197-10000000_TC-CALLER-CONFIG-KEPT validate keeps the caller's SDLC_CONFIG layer when it selects the worktree's schemas: limit 120000 ms; slowest 2424 ms (r3-after); 49.5x
+            WI-0099-10000000_TC-RELOAD-CLASSIFICATION applies a valid file change at the next classification: limit 120000 ms; slowest 1499 ms (r3-after); 80.1x
+            WI-0099-10000000_TC-RELOAD-STATE-SCRIPT prints the new gates and values from the state script after the next classification: limit 120000 ms; slowest 1170 ms (r3-after); 102.6x
+            WI-0099-10000000_TC-LAUNCH-OPTIONS-PRECEDENCE keeps launch options over the file when the file changes the same keys: limit 120000 ms; slowest 842 ms (r3-after); 142.5x
+            WI-0099-10000000_TC-LEGACY-SESSION-KEEPS-CONFIG keeps the configuration of a session stored without a record of its options: limit 120000 ms; slowest 1095 ms (r3-after); 109.6x
+            WI-0099-10000000_TC-RUNNING-AGENT-KEEPS-VALUES keeps the values of a work item claimed before a change and gives the new ones to a later claim: limit 120000 ms; slowest 2309 ms (r3-after); 52.0x
+            WI-0099-10000000_TC-INVALID-JSON-KEEPS-LAST-VALID keeps the last valid configuration for a file that is not JSON and reports it as one attention entry: limit 120000 ms; slowest 1556 ms (r3-after); 77.1x
+            WI-0099-10000000_TC-INVALID-VALUES-THEN-VALID keeps the last valid configuration for a file that fails the checks until it is fixed: limit 120000 ms; slowest 903 ms (r3-after); 132.9x
+            WI-0099-10000000_TC-CHANGE-EVENT logs each change of the effective configuration once with the new values: limit 120000 ms; slowest 1298 ms (r3-after); 92.4x
+            WI-0124-10000000_TC-RELEASE-ENDED release-ended releases every claim of an ended entry session: limit 120000 ms; slowest 826 ms (r3-after); 145.3x
+            WI-0124-10000000_TC-EVENT-LOG logs each release with the work item, stage, agent and ended session: limit 120000 ms; slowest 1028 ms (r3-after); 116.7x
+            WI-0124-10000000_TC-KEEP-RUNNING never releases a claim of the running session, and changes nothing when nothing has ended: limit 120000 ms; slowest 869 ms (r3-after); 138.1x
+            WI-0124-10000000_TC-FLAG-KEPT keeps a flagged work item flagged after its ended-session claim is released: limit 120000 ms; slowest 918 ms (r3-after); 130.7x
+            WI-0124-10000000_TC-UNCLAIMED classifies a released work item like an unclaimed one, and the release starts nothing: limit 120000 ms; slowest 1556 ms (r3-after); 77.1x
+            WI-0124-10000000_TC-LOCKS-UNCHANGED leaves a lock taken by an ended session to its stale handling: limit 120000 ms; slowest 1419 ms (r3-after); 84.6x
+            WI-0156-10000000_TC-DISPATCH-SCRIPT-REQUEST-BLOCKED holds a waiting request blocked and gives its planner slot to the dependency: limit 120000 ms; slowest 1301 ms (r3-after); 92.2x
+            WI-0233-10000000_TC-INHERIT-CHAIN inherits priority through one and several levels and starts the low item a chain of urgent work waits on: limit 120000 ms; slowest 192 ms (r3-after); 625.0x
+            WI-0233-10000000_TC-HIGHEST-WAITER takes the highest priority among several waiters and names the waiter that set it: limit 120000 ms; slowest 204 ms (r3-after); 588.2x
+            WI-0233-10000000_TC-WEIGHTS weights waiters by their own priority: one urgent outranks three low, nit adds nothing but counts, unstated counts as medium: limit 120000 ms; slowest 784 ms (r3-after); 153.1x
+            WI-0233-10000000_TC-WAITING-SOURCES-RECORDS counts work-item.json dependsOn, request front-matter dependsOn and recorded planning waits as waiting, also for waiters that are not blocked: limit 120000 ms; slowest 778 ms (r3-after); 154.2x
+            WI-0233-10000000_TC-WAITING-SOURCES-HOLDS counts integrations held for a re-review and after an accepted re-review as waiting on the re-reviewed item: limit 120000 ms; slowest 3341 ms (r3-after); 35.9x
+            WI-0233-10000000_TC-SET-RULES ignores complete items, ends on cycles and counts a shared waiter once: limit 120000 ms; slowest 288 ms (r3-after); 416.7x
+            WI-0233-10000000_TC-REPORT-FIELDS reports priority, effectivePriority, priorityFrom, unblocks, unblocksCount and unblocksWeight on every entry, and the breakdown in counts: limit 120000 ms; slowest 1280 ms (r3-after); 93.8x
+            WI-0233-10000000_TC-NO-RECORD-WRITES ordering writes nothing: no file, ref, index or orchestrator state changes and no record names the new values: limit 120000 ms; slowest 1630 ms (r3-after); 73.6x
+            WI-0233-10000000_TC-INTEGRATOR-ORDER orders integrations and planning merges by the four keys before the waited-longest rule: limit 120000 ms; slowest 4464 ms (r3-after); 26.9x
+            WI-0233-10000000_TC-CAPS-CLAIMS-STEWARD keeps caps, claims, the integrator lock and the steward's last place under the new order: limit 120000 ms; slowest 3563 ms (r3-after); 33.7x
+            WI-0233-10000000_TC-WAIT-BLOCKS-UNTIL-PLANNED wait-planning holds a request blocked until the plan it waits for lands on the primary branch, then returns it to plan: limit 120000 ms; slowest 3547 ms (r3-after); 33.8x
+            WI-0233-10000000_TC-WAIT-EXTENDED a later wait-planning extends the recorded wait and blocks the request again: limit 120000 ms; slowest 2989 ms (r3-after); 40.1x
+            WI-0233-10000000_TC-WAIT-PLANNING-REFUSED wait-planning refuses missing options, malformed ids and a wait on itself, and records nothing: limit 120000 ms; slowest 3251 ms (r3-after); 36.9x
+            WI-0233-10000000_TC-REQUEST-DEPENDS-BLOCKED a request whose front-matter dependsOn names a request-only item is blocked before any planner runs: limit 120000 ms; slowest 1255 ms (r3-after); 95.6x
+            tests: 127; under 10x: 0; smallest ratio 15.9x
+            == dispatch: after-change limits against the slowest duration over all batches (r3-base, r3-after): smallest ratio 15.9x, sdlc-claude-entry planning proportion > sends a decline recorded for another round to the user, and refuses one without a round or reason (7531 ms)
+
+            Limit-applies proof: with CLI_TEST_TIME_LIMIT_MS, DISPATCH_TEST_TIME_LIMIT_MS and DISPATCH_INTEGRATION_TEST_TIME_LIMIT_MS temporarily set to 7 ms in the final files (uncommitted; the final files were copied back and compared byte for byte), one run of each file: cli 100 tests, 98 failed (90 with 'Test timed out in 7ms'; the others are knock-on ENOENT or assertion errors from tests still running after their time-out), 2 passed (rejects invalid configured paths before selecting a repository; prints repository-dependent command help without requiring a Git repository), 0 skipped, 0 todo; dispatch 127 tests, 100 failed, all 100 with 'Test timed out in 7ms' (every test whose limit is one of the two constants, through a describe option or HOLD_TIMEOUT, PRIORITY_TIMEOUT, WI0091_TIMEOUT, USAGE_TIMEOUT, WI0147_TIMEOUT, RELOAD_TIMEOUT or WI0124_TIMEOUT), 27 passed (the 26 tests under WAITING_TIMEOUT, WI0152_TIMEOUT, WI0197_TIMEOUT and WI0233_TIMEOUT, and the WI-0232 watcher-signature test with the vitest default), 0 skipped, 0 todo. So the constants govern the tests they are set for and an exceeded limit fails visibly (implementer-r3-limit-applies-{cli,dispatch}.json).
+
+            Cleanup hooks (strategy review SR-2): measured in round 1 at a737b15 (batch rb-hooks, temporary uncommitted timing around the module afterEach of each file): slowest afterEach 675 ms over 3300 calls (cli) and 200 ms over 1584 calls (dispatch) at load up to 162, against the 10000 ms hookTimeout (at least 14.8x), so no hook limit changed. The afterEach hooks of both files are unchanged on master since then and this work item changes no hook.
+
+            Supporting batches (not the record of this merge base): round 1 at a737b15 (rb-base, rb-hooks, rb-after, rb-after2; 48 dispatch tests, implementer-tables-{cli,dispatch}.txt) and at 7ed0e60 (implementer-tables-7ed0e60-*.txt); the intermediate base 69877095 (r2-base, r2-base2, r2-base3 for cli with 7 of 39 r2-base2 runs failing with 'Test timed out in 5000ms'; r2-base-dispatch with 119 tests; r2-after and r2-after2 cli, r2-after-dispatch, implementer-r2-tables-{cli,dispatch}.txt).
+
+            WI-0104's approach as its records state it: its implementation is merged on master (merge e5dfb32a; .docs/work-items/WI-0104/steps/WI-0104-20000000-implementation.yaml, work item complete). It sets per-test or per-describe time limits in the test file, at least 10 times each test's slowest duration over at least eight runs at a one-minute load average of at least 40, and does not raise the global vitest testTimeout; tests/git-hooks.test.ts has the named constants HOOK_TEST_TIME_LIMIT_MS = 120_000 and HOOK_INTEGRATION_TEST_TIME_LIMIT_MS = 300_000 as { timeout: ... } on describe blocks and as a per-test limit, with a comment naming the work item and the sizing rule. WI-0106 uses the same approach: the same thresholds (10x, eight or more runs, load average 40), the same form (named constants as describe-level { timeout: ... } options and per-test limits in the test file, with such a comment), the same two values (120000 ms general, 300000 ms for the slowest tests), and no vitest.config.ts or global testTimeout change.
+
+            Evidence files (scratch, deleted with the worktree): .claude/.scratch/WI-0106/implementer-{r3-base,r3-after}-{cli,dispatch}-manifest.json, -summary.json and -progress.log, implementer-r3-after2-cli-*, implementer-{r3-base,r3-after}-{cli,dispatch}/run-*.json and implementer-r3-after2-cli/run-*.json, implementer-limits-r3-{base,after,after2}-*.json, implementer-r3-tables-{cli,dispatch}.txt, implementer-r3-cli-all-batches.txt, implementer-r3-limit-applies-{cli,dispatch}.json, implementer-r3-base-commit.txt, implementer-r2-old-tip.txt, implementer-r3-old-tip.txt, implementer-r2-wip.patch; scripts implementer-measure.mjs, implementer-r2-limits.mjs, implementer-r2-summarize.mjs, implementer-tables.mjs; intermediate base 69877095: implementer-r2-*; round 1: implementer-rb-*, implementer-hooks-timing.jsonl; pre-rebase: implementer-{base,hooks,after,after2}-*.
+        - id: WI-0106-20000000_EXEC-002
+          type: cli-audit
+          testCaseRefs:
+            - WI-0106-10000000#test-case/WI-0106-10000000_TC-PASSES-UNDER-LOAD
+          target: tests/cli.test.ts and tests/claude-entry-dispatch.test.ts after the final edit, rebased onto 36205248, in the WI-0106 worktree
+          command: node .claude/.scratch/WI-0106/implementer-measure.mjs r3-after-dispatch tests/claude-entry-dispatch.test.ts 14 12 and r3-after2-cli tests/cli.test.ts 12 40 (r3-after-cli tests/cli.test.ts 12 60 with the intermediate 120000 ms cli value); node .claude/.scratch/WI-0106/implementer-r2-summarize.mjs <label> .claude/.scratch/WI-0106/implementer-limits-<label>.json
+          status: passed
+          result: |-
+            The after-change batches of EXEC-001; every run exited 0, and the JSON report of every run gives:
+            r3-after2-cli: 63 runs, all exit 0 with every test passed (100/100 passed, 0 failed, 0 skipped, 0 todo); 51 qualified runs (every load sample in the run window at least 40; lowest 48.18); samples 48.18 to 72.52
+            r3-after-dispatch: 39 runs, all exit 0 with every test passed (127/127 passed, 0 failed, 0 skipped, 0 todo); 14 qualified runs (every load sample in the run window at least 40; lowest 56.39); samples 26.75 to 137.74
+            r3-after-cli: 83 runs, all exit 0 with every test passed (100/100 passed, 0 failed, 0 skipped, 0 todo); 71 qualified runs (every load sample in the run window at least 40; lowest 62.66); samples 26.75 to 137.74 (cli file with the intermediate 120000 ms value; the same tests, bodies and assertions as the final file)
+            So at least eight runs of each final file qualified (cli 51, dispatch 14; with the intermediate cli batch 122 cli runs), each reporting every test of its file passed with none failed, skipped, or todo. Reports: .claude/.scratch/WI-0106/implementer-{r3-after2-cli,r3-after-dispatch,r3-after-cli}/run-*.json and the -summary.json files (allRunsPassed and qualifiedRunsPassed true).
+        - id: WI-0106-20000000_EXEC-003
+          type: cli-audit
+          testCaseRefs:
+            - WI-0106-10000000#test-case/WI-0106-10000000_TC-NO-HIDDEN-TIMEOUT
+          target: the staged tree of the WI-0106 context branch against the merge base 36205248
+          command: bash .claude/.scratch/WI-0106/implementer-diff-checks.sh index (after staging the two test files); a diff of the sorted SDLC-TEST-CASE lines of each file at master and in the index; node .claude/.scratch/WI-0106/implementer-tables.mjs <file> ... (full test-name sets)
+          status: passed
+          result: 'Run on the staged tree before committing (mode index, merge base 362052480f1699d4ac6f7a63eee08c8742349f4d; .claude/.scratch/WI-0106/implementer-r3-diff-checks-index.txt). Changed paths: .docs/work-items/WI-0106/steps/WI-0106-10000000-test-strategy.yaml, .docs/work-items/WI-0106/steps/WI-0106-20000000-implementation.yaml, .docs/work-items/WI-0106/steps/WI-0106-30000000-review.yaml, tests/claude-entry-dispatch.test.ts, tests/cli.test.ts. Added lines of tests/cli.test.ts: the comment (5 lines), `const CLI_TEST_TIME_LIMIT_MS = 300_000;`, and the three describe lines with `{ timeout: CLI_TEST_TIME_LIMIT_MS }`. Added lines of tests/claude-entry-dispatch.test.ts: the comment (10 lines), `const DISPATCH_TEST_TIME_LIMIT_MS = 120_000;`, `const DISPATCH_INTEGRATION_TEST_TIME_LIMIT_MS = 300_000;`, the seven describe lines with `{ timeout: DISPATCH_TEST_TIME_LIMIT_MS }`, and the seven constants HOLD_TIMEOUT, PRIORITY_TIMEOUT, WI0091_TIMEOUT, USAGE_TIMEOUT, WI0147_TIMEOUT, RELOAD_TIMEOUT and WI0124_TIMEOUT set to one of the two. The removed lines are exactly the ten describe lines without the option and the seven `= 60_000;` constants; vitest.config.ts has no change. A grep of the added lines for retry, .skip, skipIf, runIf, .todo, .only, .fails, .concurrent, catch, try {, bail, passWithNoTests, testTimeout, and hookTimeout finds none. The it/it.each/test/describe call lines (cli 86, dispatch 151) are identical at the merge base and in the index apart from the added describe option, the sorted multisets of lines containing `expect` are identical (cli 474 lines, dispatch 793 lines), and the sorted SDLC-TEST-CASE lines are identical (cli 20, dispatch 113; implementer-r3-marker-check.txt). The full test names (describe > title, it.each titles expanded) reported by vitest are identical in every run report at this merge base: cli 100 names in 83 of 83 merge-base and 63 of 63 final after-change reports, dispatch 127 names in 39 of 39 and 39 of 39 (.claude/.scratch/WI-0106/implementer-r3-tables-{cli,dispatch}.txt). scripts/, src/, and vitest.config.ts are unchanged. Together with EXEC-001 (limit-applies proof: an exceeded limit fails the test visibly as "Test timed out"), nothing retries, skips, or catches a timed-out test.'
+        - id: WI-0106-20000000_EXEC-004
+          type: cli-audit
+          testCaseRefs:
+            - WI-0106-10000000#test-case/WI-0106-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0106 context branch after the final edit
+          command: git diff --name-only master...HEAD (staged tree against the merge base); STATE gate-run --work-item WI-0106 --agent sdlc-implementer --command "<gate>" for each of yarn typecheck, yarn build, yarn test (the gates STATE gates prints); STATE validate --work-item WI-0106; node ./bin/cli.js work-item validate --work-item WI-0106 --json; node ./bin/cli.js hook precommit testCase; node ./bin/cli.js work-item trace --work-item WI-0106 --json
+          status: passed
+          result: "Changed paths against the merge base 36205248: .docs/work-items/WI-0106/steps/WI-0106-10000000-test-strategy.yaml, .docs/work-items/WI-0106/steps/WI-0106-20000000-implementation.yaml, .docs/work-items/WI-0106/steps/WI-0106-30000000-review.yaml, tests/claude-entry-dispatch.test.ts, tests/cli.test.ts (the start commit that set work-item.json active is on master; implementer-r3-diff-checks-index.txt). After the final edit of the two test files and before this record text, with the load batches stopped, through STATE gate-run (.claude/.scratch/WI-0106/implementer-r3-gates-run-1.txt and implementer-r3-gate-yarn-*.txt): yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 on the first run, 45 files passed, 930 tests passed, 1 skipped (the pre-existing it.runIf WI-0056 TC-SUITE-WITHOUT-LIVE-DATA test in tests/live-work-items-guard.test.ts), 0 failed, 931 tests. After this record was written: STATE validate --work-item WI-0106, node ./bin/cli.js work-item validate --work-item WI-0106 --json, node ./bin/cli.js hook precommit testCase on the staged commit, and node ./bin/cli.js work-item trace --work-item WI-0106 --json; STATE validate exit 0 with no findings (implementer-r3-state-validate.txt); work-item validate exit 0, valid true, 0 findings, 0 pending references (implementer-r3-validate.json); hook precommit testCase exit 0 with no findings, only 133 informational lines for markers whose line numbers moved (implementer-r3-precommit-testcase.txt); work-item trace exit 0, 6 rows, 0 gaps, 0 unresolved references (implementer-r3-trace.json); task validate exit 0 for WI-0106-10000000, -20000000 and -30000000. They were run again after this text was written, with the same results."
+    limitations:
+      - Load average is host-wide and was produced by concurrent runs of these files plus whatever other agents were running; the margins are proven at the measured loads (at the merge base up to 136.7; the final dispatch file up to 137.7; the final cli file only in r3-after2-cli, up to 72.5, while the cli durations at loads up to 137.7 come from r3-after-cli with the intermediate 120000 ms value), not at every load. The slowest cli test took 5172 ms in r3-after2 (load up to 72.5) and 12625 ms in r3-after (load about 90), so a heavier load brings a test closer to its limit.
+      - The merge-base durations of the tests that timed out are censored at about 5000 ms; their true slowest durations at that load are larger. After the final edit the same tests took at most 12625 ms (intermediate cli batch) under the final limit of 300000 ms.
+      - vitest per-test durations include the hooks that run for the test, so they overstate the test body against its limit (the safe direction).
+      - The cleanup-hook timing is from round 1 at a737b15; the hooks are unchanged since, but were not timed again at this merge base.
+      - A test that times out keeps running in the background and can fail the next test with ENOENT after the module afterEach removed its directory; this is pre-existing behavior of a time-out and is not changed here (no test body or hook changes).
+      - The primary branch changes tests/claude-entry-dispatch.test.ts often. The record covers every test of both files at 36205248; if either file changes on the primary branch before integration, the record again lags the file, and a describe block added there without a limit of its own has the 5000 ms default.
+      - How many suite runs agents execute at the same time is WI-0108.
