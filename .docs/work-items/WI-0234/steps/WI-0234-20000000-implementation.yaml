@@ -63,7 +63,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -123,4 +123,72 @@ task:
       - "Add one test for WI-0234-10000000_TC-FILER-UNDO-KEEPS-INJECTED-COMMIT in the `the request filer (WI-0232)` describe block or a new describe block beside it, with exactly one `// SDLC-TEST-CASE: WI-0234-10000000_TC-FILER-UNDO-KEEPS-INJECTED-COMMIT` line directly above it and the id in its title, using the file's `fixture()`, `putDraft`, `filer`, `masterTip` and `git` helpers. Land the commit X by test-owned means only, for example a `git` executable written into the fixture's temporary directory and put first on the filer's PATH through the `extra` environment of `filer`; the filer's first `rev-parse --verify refs/heads/master` (without `--quiet`) is its read of `before`."
       - Record fail-before evidence that the new test fails against the undo at the planning commit (master ends at `before` and X is lost), and that it passes after the change.
       - Run the operational cases after the final edit and record verification.tests entries for WI-0234-10000000_TC-UNDO-REF-UPDATES (the list of master updates in `undoFiling` with condition, new value and expected old value, and the WI-0232 rollback test result) and WI-0234-10000000_TC-UNDO-SCOPE-AND-GATES (the diff checks and the four commands).
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "`undoFiling` of .claude/scripts/sdlc-request-filer.mjs now moves master from the failed filing's own commit at the tip to that commit's own parent, `git update-ref <ref> <parent of tip> <tip>`, instead of to `before`. For the rewritten commit the parent is `before`, as before; for a request commit that sits on a commit X that reached master after the filer read the tip, it is X, so X stays on master. The tip's parent is read first; when it cannot be read master is left where it is and a note says so. When the tip is none of the filing's commits master is still left alone. Header step 6 and the doc comment of `undoFiling` say so. One marked test in tests/orchestrator-request-drafts.test.ts lands X by a `git` executable of its own."
+      changes:
+        - id: WI-0234-20000000_CHANGE-001
+          type: production-code
+          summary: ".claude/scripts/sdlc-request-filer.mjs, `undoFiling` only: when `ours`, read `<tip>^` with gitOptional; no parent leaves master and sets the note `; master could not be moved back from <tip>: its parent cannot be read`; otherwise `update-ref -m 'sdlc-request-filer: undo a failed filing' refs/heads/master <parent> <tip>`, with the failed-update note naming the parent instead of `before`. The doc comment of `undoFiling` and header step 6 are reworded. `fileDraft`, its parent-is-`before` check and message, the filing pass, the locks, the outcome lines and the test seams are unchanged."
+          objectiveRefs:
+            - WI-0234-20000000_OBJ-001
+            - WI-0234-20000000_OBJ-002
+          paths:
+            - .claude/scripts/sdlc-request-filer.mjs
+        - id: WI-0234-20000000_CHANGE-002
+          type: test-code
+          summary: "tests/orchestrator-request-drafts.test.ts: a new describe block at the end of the file with one marked test, TC-FILER-UNDO-KEEPS-INJECTED-COMMIT. It writes a POSIX `git` wrapper into the fixture's temporary directory and puts it first on the filer's PATH through the `extra` environment of `filer`; on the filer's first `-C <main> rev-parse --verify refs/heads/master` it answers with the real Git and then commits an empty commit X in the main checkout, once (marker file); every other call runs the real Git. No existing test and no helper changed."
+          objectiveRefs:
+            - WI-0234-20000000_OBJ-001
+            - WI-0234-20000000_OBJ-002
+          paths:
+            - tests/orchestrator-request-drafts.test.ts
+        - id: WI-0234-20000000_CHANGE-003
+          type: documentation
+          summary: "Task records: this implementation result (task implemented); test strategy WI-0234-10000000 moved from defined to awaiting-review. No test case was added to or changed in the strategy."
+          objectiveRefs:
+            - WI-0234-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0234/steps/WI-0234-20000000-implementation.yaml
+            - .docs/work-items/WI-0234/steps/WI-0234-10000000-test-strategy.yaml
+      testImplementations:
+        - testCaseRef: WI-0234-10000000#test-case/WI-0234-10000000_TC-FILER-UNDO-KEEPS-INJECTED-COMMIT
+          path: tests/orchestrator-request-drafts.test.ts
+          selector: WI-0234-10000000_TC-FILER-UNDO-KEEPS-INJECTED-COMMIT keeps a commit that reached master after the filer read the tip, and removes only the request commit
+          traceMarker: "SDLC-TEST-CASE: WI-0234-10000000_TC-FILER-UNDO-KEEPS-INJECTED-COMMIT"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0234-20000000_OBJ-001
+        - WI-0234-20000000_OBJ-002
+        - WI-0234-20000000_OBJ-003
+      tests:
+        - id: WI-0234-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0234-10000000#test-case/WI-0234-10000000_TC-FILER-UNDO-KEEPS-INJECTED-COMMIT
+          target: tests/orchestrator-request-drafts.test.ts
+          command: yarn vitest run tests/orchestrator-request-drafts.test.ts (through STATE gate-run)
+          status: passed
+          result: "With the change all 11 tests of the file pass, including the new one. Fail-before: the same file with .claude/scripts/sdlc-request-filer.mjs restored from master (the undo at the planning commit) ran 11 tests and 1 failed, the new one, at `master ends at X: expected 'fixture' to be 'injected commit X'`: master was moved to `before` and X was dropped (.claude/.scratch/WI-0234/implementer-fail-before.txt). The 10 existing tests pass either way: none lands a commit on master during a filing."
+        - id: WI-0234-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0234-10000000#test-case/WI-0234-10000000_TC-UNDO-REF-UPDATES
+          target: undoFiling of .claude/scripts/sdlc-request-filer.mjs on the WI-0234 context branch, and WI-0232-10000000_TC-FILER-ROLLBACK
+          command: Read undoFiling after the final edit; yarn vitest run tests/orchestrator-request-drafts.test.ts and yarn test (through STATE gate-run)
+          status: passed
+          result: "undoFiling has exactly one update of master: `git update-ref -m 'sdlc-request-filer: undo a failed filing' refs/heads/master <parent> <tip>`. Condition: `ours`, that is the tip is the rewritten commit, the reported request commit, or a request commit recognized by its `WI-####: request:` subject with its parent equal to `before` (when `work-item new` failed after committing). New value: `<tip>^`, the parent of that commit, read before the update; when it cannot be read nothing is updated. Expected old value: the tip just read. For the rewritten commit the parent is `before`; for a request commit on a newer commit X it is X. When the tip is none of those no update runs. No update names `before` as its new value except through the parent of the rewritten commit and of the recognized request commit. WI-0232-10000000_TC-FILER-ROLLBACK (a filing that fails after its message rewrite, ends at the a-key filing commit) passes unchanged in both runs."
+        - id: WI-0234-20000000_EXEC-003
+          type: operational
+          testCaseRefs:
+            - WI-0234-10000000#test-case/WI-0234-10000000_TC-UNDO-SCOPE-AND-GATES
+          target: the WI-0234 context branch after the final edit
+          command: git diff --name-only master...HEAD; git diff master...HEAD -- .claude/scripts/sdlc-request-filer.mjs tests/orchestrator-request-drafts.test.ts; STATE gate-run for yarn typecheck, yarn build, yarn test; STATE validate --work-item WI-0234; sdlc hook precommit testCase
+          status: passed
+          result: "Gates through STATE gate-run after the final edit of the filer and the test: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 55 test files, 1263 tests: 1262 passed, 1 skipped, 0 failed (.claude/.scratch/WI-0234/implementer-gate-yarn-test.log). Diff scope: the filer diff is confined to header step 6, the doc comment of undoFiling and the `if (ours)` block of undoFiling; the test-file diff only appends the new describe block, no existing test or helper is touched; the committed name list is .claude/scripts/sdlc-request-filer.mjs, tests/orchestrator-request-drafts.test.ts and the two WI-0234 task records. STATE validate --work-item WI-0234 and sdlc hook precommit testCase ran after the records were written (results in the implementer's report)."
+    limitations:
+      - The test lands X at one point of the window (right after the filer's read of the tip); it does not race a real concurrent writer, and it relies on a POSIX shell for its `git` wrapper.
+      - A commit that reaches master after `work-item new` and before the message rewrite is not tested; the undo already leaves master alone when the tip is none of the filing's commits, and the rewrite's compare-and-swap fails in that case, as before.
+      - "Unchanged by design (non-goal): `fileDraft` still fails the filing when the request commit's parent is not `before`; the request is removed, not accepted on the newer parent."
