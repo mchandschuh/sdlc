@@ -1,0 +1,208 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0266",
+  "status": "planned",
+  "title": "Add sdlc work-item accept and sdlc work-item reject",
+  "priority": "medium",
+  "authoredBy": "sdlc-implementer WI-0154",
+  "fromRepository": "sdlc",
+  "type": "feature",
+  "complexity": {
+    "planning": "high",
+    "implementation": "moderate",
+    "testing": "moderate"
+  },
+  "objective": "Implement entry 4 of .docs/work-item-request-acceptance/implementation-plan.md (WI-0154): the `accept` and `reject` commands of .docs/work-item-request-acceptance/stage.md, \"The commands\". `sdlc work-item accept --work-item <ID> --reason <text> [--clause <id> ...] [--by <name>] [--json]` and `sdlc work-item reject` with the same options record the `acceptance` mapping of WI-0265 in the request's front matter with one commit on master that changes only work-item-request.md, with the subject `<ID>: request(accept): <title>` or `<ID>: request(reject): <title>` and the reason as its body. `--clause` is checked against the guidelines of WI-0263 committed on master, `guidelinesVersion` is their `version` (null without a guidelines file, when `--clause` is refused), and `--by` defaults to Git `user.name`. Both refuse a work item without a request on master, one with work-item.json there, a withdrawn request and one whose planning branch exists; a repeated identical decision commits nothing, a different decision replaces the recorded one in one commit, and a legacy `# Title` request is converted as `work-item withdraw` converts it. The commit uses the compare-and-swap and rollback of `work-item new edit`. The agent guard treats both commands as changes to repository state, and the commands come with help metadata, golden help files, characterization rows and SKILL.md text. `work-item reconsider`, the `accept` dispatch stage and the acceptor agent (entries 7, 5 and 6) are not part of this work item.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0266-accept-reject-commands",
+      "created": false,
+      "rationale": "Isolates the two decision commands, their response schema, the agent-guard change, their help and fixtures, and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nWI-0154 designed a pre-plan acceptance stage in which the acceptor agent or the repository owner records whether a\nrequest is accepted or rejected; the design is in `.docs/work-item-request-acceptance/` (entry document\n`README.md`). This request implements entry 4 of `.docs/work-item-request-acceptance/implementation-plan.md`: the\n`accept` and `reject` commands of `.docs/work-item-request-acceptance/stage.md`, section \"The commands\".\n\nThe documentation reaches master when WI-0154 merges; until then it is on branch `WI-0154-request-acceptance-plan`.\nDo not plan this work item before WI-0154 is complete. Plan it only after plan entries 1 (\"Add the repository\nguidelines file format and sdlc guidelines validate\", draft `WI-0154-acceptance-1-guidelines-format`) and 3\n(\"Record a request's acceptance decision in its front matter\", draft `WI-0154-acceptance-3-decision-record`) are\nplanned, and depend on both; their work-item identifiers are recorded in the plan.\n\n## Required behavior\n\n- `sdlc work-item accept --work-item <ID> --reason <text> [--clause <id> ...] [--by <name>] [--json]` and\n  `sdlc work-item reject` with the same options record the `acceptance` mapping in one commit on the primary branch\n  that changes only `work-item-request.md`, with the subjects `<ID>: request(accept): <title>` and\n  `<ID>: request(reject): <title>` and the reason as the commit body.\n- `--clause` is checked against the guidelines on the primary branch and `guidelinesVersion` is taken from them\n  (`null` without a guidelines file, when `--clause` is refused); `--by` defaults to Git `user.name`.\n- Both refuse, with exit status 1 and nothing changed, a work item without a request on the primary branch, one with\n  `work-item.json` there, a withdrawn request, and one whose planning branch exists. A repeated identical decision\n  reports `changed: false`; replacing a decision is one commit. A legacy `# Title` request is converted as\n  `work-item withdraw` converts it.\n- The commit uses a compare-and-swap on the tip read and rolls back as `sdlc work-item new edit` does.\n- The agent guard treats both commands as commands that change repository state.\n- Help metadata, golden help files, characterization rows and SKILL.md text.\n\n## Scope limits\n\n- `sdlc work-item reconsider` is entry 7, and the dispatch stage and the acceptor agent are entries 5 and 6; none is\n  part of this work item.\n- Keep this work item's output to a medium size: at most 6 requirements and 15 test cases, in one area (see \"What\n  medium size means here\" in `.docs/work-item-request-acceptance/implementation-plan.md`). If it cannot be kept\n  medium, create additional work items to avoid a large work item.\n",
+    "sha256": "fe208bc94a403573f9d9f92c4cdc31a768630d137bc6bd713cb321634af24ff4"
+  },
+  "dependsOn": [
+    "WI-0143",
+    "WI-0154",
+    "WI-0263",
+    "WI-0265"
+  ],
+  "scope": [
+    {
+      "name": "decision-commands",
+      "description": "Add `sdlc work-item accept` and `sdlc work-item reject` (src/cli/commands/work-item/accept.command.ts and reject.command.ts, with their help metadata) over one new core module, src/core/work-item-decision.ts. Each reads the request and .docs/repository-guidelines.md from the same master commit, records the `acceptance` mapping (`decision`, `reason`, `clauses` when --clause is given, `guidelinesVersion`, `decidedBy`, `decidedAt`) in the front matter and keeps every other byte of the request, and commits only work-item-request.md through commitFileToMaster of src/core/work-item-new-edit.ts with the subject `<ID>: request(accept): <title>` or `<ID>: request(reject): <title>` and the reason as the body. A legacy `# Title` request is converted to front matter as src/core/work-item-withdraw.ts converts it. The --json response is a new cli-work-item-decision/v1 schema, schemas/sdlc-cli-work-item-decision/v1/sdlc-cli-work-item-decision.schema.json.",
+      "reason": "Request, Required behavior, bullets 1 to 4: the two commands, their commit, the clause and version rule, `--by`, the refusals, the repeated and replaced decision, the legacy conversion, and the compare-and-swap and rollback."
+    },
+    {
+      "name": "guard-help-docs",
+      "description": "The agent guard (.claude/hooks/sdlc-agent-guard.mjs) treats `work-item accept` and `work-item reject` as commands that change repository state, as it treats `work-item withdraw`. The commands get golden help files under tests/fixtures/cli-help/, the work-item group listing gains them, each command gets a characterization contribution file under tests/support/cli-command-fixtures/, the two pinned command-module lists gain the two modules, and SKILL.md documents the commands.",
+      "reason": "Request, Required behavior, bullets 5 and 6: \"The agent guard treats both commands as commands that change repository state.\" and \"Help metadata, golden help files, characterization rows and SKILL.md text.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-later-entries",
+      "description": "Add no `work-item reconsider` command and no `--stale-decisions` (entry 7), no `accept` dispatch stage, `acceptance` orchestrator setting, sdlc-planner precondition or pre-commit refusal (entry 5), and no `sdlc-request-acceptor` agent or guard role that restricts the two commands to one role (entry 6).",
+      "reason": "Request scope limit: \"`sdlc work-item reconsider` is entry 7, and the dispatch stage and the acceptor agent are entries 5 and 6; none is part of this work item.\"",
+      "forbiddenFileWrites": [
+        "src/cli/commands/work-item/reconsider.command.ts",
+        ".claude/agents/",
+        ".claude/scripts/",
+        "src/core/work-item-dispatch.ts",
+        "scripts/git_hooks.mjs",
+        "scripts/launch.mjs",
+        ".claude/sdlc-orchestrator.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-record-or-guidelines-rule-change",
+      "description": "Do not change the request document rule or the `acceptance` mapping it accepts (WI-0265), the readers of the decision (`work-item list`, `summary`, `next`, `new edit`), or the guidelines format, its parser and `guidelines validate` (WI-0263); the commands use them as they are.",
+      "reason": "The request asks for the commands that record a decision; the record format and the guidelines format are entries 3 and 1, which are complete.",
+      "forbiddenFileWrites": [
+        "schemas/work-item-request/",
+        "src/core/work-item-request.ts",
+        "src/core/discovery.ts",
+        "src/core/work-item-summary.ts",
+        "src/core/work-item-next.ts",
+        "src/core/repository-guidelines.ts",
+        "src/cli/commands/guidelines/",
+        "schemas/repository-guidelines/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-work-item-data-in-tests",
+      "description": "Tests do not read or copy the repository's own .docs/work-items data or .docs/repository-guidelines.md, the user's HOME or configuration, or the network; they use temporary repositories.",
+      "reason": "Repository test policy (WI-0056).",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0266_REQ_001",
+        "name": "record-decision",
+        "description": "`sdlc work-item accept --work-item <ID> --reason <text> [--clause <id> ...] [--by <name>] [--json]` and `sdlc work-item reject` with the same options must record the `acceptance` mapping of the request in one commit on master that changes only `work-item-request.md`, with the subject `<ID>: request(accept): <title>` or `<ID>: request(reject): <title>` and the reason as the commit body, and must come with help metadata, golden help files, characterization rows and SKILL.md text.",
+        "reason": "Request, Required behavior, bullet 1: \"`sdlc work-item accept --work-item <ID> --reason <text> [--clause <id> ...] [--by <name>] [--json]` and `sdlc work-item reject` with the same options record the `acceptance` mapping in one commit on the primary branch that changes only `work-item-request.md`, with the subjects `<ID>: request(accept): <title>` and `<ID>: request(reject): <title>` and the reason as the commit body.\" and bullet 6: \"Help metadata, golden help files, characterization rows and SKILL.md text.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0266_REQ_001_AC_001",
+            "description": "On a front-matter request without a decision, with no .docs/repository-guidelines.md on master, `work-item accept --work-item <ID> --reason <R> --json` exits 0 and advances master by exactly one commit whose parent is the previous master tip, which changes only `.docs/work-items/<ID>/work-item-request.md`, and whose message is `<ID>: request(accept): <title>`, a blank line and R. The request on master then has an `acceptance` mapping with `decision: accepted`, `reason` R, no `clauses`, `guidelinesVersion: null`, `decidedBy` equal to the repository's Git `user.name`, and `decidedAt` an ISO 8601 UTC timestamp not earlier than the start and not later than the end of the run; removing the lines of that mapping gives back the earlier request byte for byte, and `work-item list` shows the work item `accepted`. The JSON report validates against cli-work-item-decision/v1 with `changed: true`, `commit` equal to the new master tip, `message` equal to the commit message, and `acceptance` equal to the recorded mapping. `work-item reject` does the same with `decision: rejected`, the subject `<ID>: request(reject): <title>`, and `work-item list` showing `rejected`."
+          },
+          {
+            "id": "WI-0266_REQ_001_AC_002",
+            "description": "Each command declares help metadata with --work-item and --reason required, a repeatable --clause, --by and --json, at least one example and the exit statuses 0 and 1; the golden help files tests/fixtures/cli-help/work-item-accept.txt and work-item-reject.txt, the work-item group listing tests/fixtures/cli-help/work-item.txt, and the contribution files tests/support/cli-command-fixtures/work-item-accept.json and work-item-reject.json (with success, json, missing, invalid and unknown rows) exist, and tests/cli-help.test.ts and tests/cli-command-behavior.test.ts pass."
+          },
+          {
+            "id": "WI-0266_REQ_001_AC_003",
+            "description": "SKILL.md lists `work-item accept` and `work-item reject` in the section 2 command table and describes their options, the commit, the clause and version rule, the `--by` default, the refusals, the repeated and the replaced decision, the legacy conversion, and that the agent guard treats both as changes to repository state, and it no longer says that the `acceptance` mapping is written by the commands of a later work item. Every other command behaves as before: on the context branch `git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0266/, no existing test is removed, and `yarn typecheck`, `yarn build`, `yarn test`, schema-validate of every schema and `node ./bin/cli.js work-item validate --work-item WI-0266 --json` exit 0 after the final edit."
+          }
+        ]
+      },
+      {
+        "id": "WI-0266_REQ_002",
+        "name": "clauses-version-and-by",
+        "description": "`--clause` must be checked against the guidelines committed on master, `guidelinesVersion` must be taken from them, or be `null` when master has no guidelines file, in which case `--clause` is refused, and `--by` must default to Git `user.name`.",
+        "reason": "Request, Required behavior, bullet 2: \"`--clause` is checked against the guidelines on the primary branch and `guidelinesVersion` is taken from them (`null` without a guidelines file, when `--clause` is refused); `--by` defaults to Git `user.name`.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0266_REQ_002_AC_001",
+            "description": "Run from a checkout on another branch whose committed .docs/repository-guidelines.md has `version: 5`, while the file committed on master validates and has `version: 3`, `work-item reject --work-item <ID> --reason <R> --clause BOUND-1 --clause SCOPE-2 --by <name>` records `clauses: [BOUND-1, SCOPE-2]` in that order, `guidelinesVersion: 3` and `decidedBy` <name>; without --by, `decidedBy` is the repository's Git `user.name` (WI-0266_REQ_001_AC_001)."
+          },
+          {
+            "id": "WI-0266_REQ_002_AC_002",
+            "description": "Each of these runs exits 1 with one stderr line naming the clause or the guidelines file, prints nothing on stdout, and leaves master, every branch tip, the request in the working tree, the index and `git status --porcelain` as they were: a --clause that names no clause of the guidelines on master (one that exists only in the checked-out branch's guidelines included); a --clause while master has no guidelines file; and any decision while the guidelines file on master does not validate."
+          }
+        ]
+      },
+      {
+        "id": "WI-0266_REQ_003",
+        "name": "refusals",
+        "description": "Both commands must refuse, with exit status 1 and nothing changed, a work item without a request on master, one with `work-item.json` on master, a withdrawn request, and one whose planning branch exists.",
+        "reason": "Request, Required behavior, bullet 3: \"Both refuse, with exit status 1 and nothing changed, a work item without a request on the primary branch, one with `work-item.json` there, a withdrawn request, and one whose planning branch exists.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0266_REQ_003_AC_001",
+            "description": "For each of `work-item accept` and `work-item reject`, a run for a work item with no directory on master, for a work item with `work-item.json` on master, for a request whose front matter has `status: withdrawn`, and for a request whose `<ID>-planning` branch exists exits 1 with one stderr line naming its cause and nothing on stdout, and leaves master, every branch tip, the worktree list, the request in the working tree, the index and `git status --porcelain` as they were."
+          }
+        ]
+      },
+      {
+        "id": "WI-0266_REQ_004",
+        "name": "repeat-replace-legacy",
+        "description": "A repeated identical decision must report `changed: false` without a commit, replacing a decision with another must be one commit, and a legacy `# Title` request must be converted to front matter as `work-item withdraw` converts it.",
+        "reason": "Request, Required behavior, bullet 3: \"A repeated identical decision reports `changed: false`; replacing a decision is one commit. A legacy `# Title` request is converted as `work-item withdraw` converts it.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0266_REQ_004_AC_001",
+            "description": "Running `work-item accept` (and, on another request, `work-item reject`) a second time with the same reason and the same clauses exits 0, master does not move, the request is unchanged, and the JSON report has `changed: false`, `commit: null` and `message: null`."
+          },
+          {
+            "id": "WI-0266_REQ_004_AC_002",
+            "description": "`work-item reject` with a new reason on an accepted request, and `work-item accept` with a new reason on a rejected request, each exits 0 with exactly one new master commit whose subject names the new decision; the request then holds exactly one `acceptance` mapping, the new one (with no `clauses` when the new run gives none), every byte outside that mapping is unchanged, and `work-item list` shows the new decision."
+          },
+          {
+            "id": "WI-0266_REQ_004_AC_003",
+            "description": "On a legacy `# Title` request, each command commits a front-matter request whose front matter holds, in this order, `title` with the heading's title (quoted as `work-item withdraw` quotes it), `priority: medium` and the `acceptance` mapping, followed by every byte after the heading line; the commit subject names that title, and `work-item list` shows the decision."
+          }
+        ]
+      },
+      {
+        "id": "WI-0266_REQ_005",
+        "name": "commit-safety",
+        "description": "The decision commit must be a compare-and-swap on the master tip the request was read from and must roll back as `sdlc work-item new edit` does when staging in a master checkout fails.",
+        "reason": "Request, Required behavior, bullet 4: \"The commit uses a compare-and-swap on the tip read and rolls back as `sdlc work-item new edit` does.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0266_REQ_005_AC_001",
+            "description": "For each command: when master moves to another commit after the request was read and before the decision is committed, the run exits 1 with one stderr line naming the moved branch, and master is the other commit with no decision commit on it; when the run is made in a clean master checkout while `.git/index.lock` is held, it exits 1 with one stderr line that names the index lock and says nothing was committed, and master, the request, its index entry and `git status --porcelain` are as before the run."
+          }
+        ]
+      },
+      {
+        "id": "WI-0266_REQ_006",
+        "name": "guard",
+        "description": "The agent guard must treat `work-item accept` and `work-item reject` as commands that change repository state.",
+        "reason": "Request, Required behavior, bullet 5: \"The agent guard treats both commands as commands that change repository state.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0266_REQ_006_AC_001",
+            "description": "For the read-only, dispatcher, strategy-reviewer and scope-request-reviewer roles, .claude/hooks/sdlc-agent-guard.mjs blocks (exit status 2) the Bash commands `sdlc work-item accept --work-item WI-0001 --reason r`, `node ./bin/cli.js work-item accept --work-item WI-0001 --reason r`, `sdlc work-item reject --work-item WI-0001 --reason r` and `node ./bin/cli.js work-item reject --work-item WI-0001 --reason r`, and still allows `sdlc work-item list`."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0266/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds two commands, the cli-work-item-decision/v1 response schema and their guard treatment; existing commands, records and outputs are unchanged.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
