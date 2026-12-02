@@ -4,7 +4,7 @@ taskUid: WI-0239-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0239-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the agent metrics design document
 objective: Independently review the WI-0239 design document against its requirements, non-goals, and test strategy before merge.
 references:
@@ -54,7 +54,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: reviewed
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -106,4 +106,76 @@ task:
         ref: .docs/work-items/WI-0239/steps/WI-0239-10000000-test-strategy.yaml
         purpose: Check each test case against the document and its evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: changes_requested
+    summary: "Round 1 review of branch tip 12714f56 (merge base e950dd73; master has since moved. The reviewer ran git diff -U0 e950dd73 master on the two scripts the document cites most: the hunks are amendmentRequestCheck, the Amendments lines of buildPrompt, REPEATABLE and the command table, none of which holds a fact the document states; the files the document cites otherwise, including install.mjs, the lib, run-usage, the entry and steward definitions, configuration.ts and global-reference.ts, are unchanged). The new .docs/metrics/agent-metrics-design.md (1176 lines) states the four principles and the design follows them; defines the run ID, the attempt key and where the ID appears; defines run_starts and run_ends with the outcome table, usage, tool calls, gate runs, dispatch events, prices, a reserved command_invocations table and six versioned views; evaluates PostgreSQL, SQLite, DuckDB over files, a JSONL log and Prometheus against the eight factors (40 pro and con assessments) and recommends PostgreSQL with the conditions that would change it; specifies one store per machine keyed by repositoryIdentifier, mixed sdlc versions, five switch locations compared with a recommendation, cross-repository blocking time and steward scopes; specifies the installer step with --metrics and --no-metrics and a metrics report entry; compares four ways to record runs without an end and recommends the combination; gives steward access with eight rule findings with stable IDs and the five example questions; outlines the report command with a JSON schema; says dashboards are not revision 1; ties six levers to metrics; and gives nine phases and twelve open questions as prose. It designs no run-time budget and nothing that stops an agent. The reviewer checked the Today facts against the source on the branch (the claim, release, release-ended, gate-end, logEvent, isStale, buildPrompt, steward prompt, installer, assertConfig, validateConfig, repositoryIdentifier, watch, capacity, stage and event statements by reading the cited lines; the rest, such as the exact start-entry field list, by spot check) and found no contradiction. Gates rerun by the reviewer: typecheck 0, build 0, yarn test 0 (47 files, 1091 passed, 1 skipped, 0 failed; an earlier run on the same tree, started while several other worktrees ran their own suites, failed 333 guard tests by the 5000 ms timeout and one assertion, all in tests that start the guard process and none touching .docs, so it is read as load, and the quiet rerun passed); work-item trace valid, 10 rows, 0 gaps; work-item validate valid. Only the document and WI-0239 records changed. The decision is changes_requested because of one high finding, FIND-001: the design makes claim refuse a start entry, which can stop an agent from starting, although the request and WI-0239_REQ_001_AC_001 say no part of the design stops an agent and principle 3 says metrics never block dispatch. Everything else holds."
+    actor:
+      id: sdlc-reviewer
+      role: design-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: unsatisfied
+        summary: "Principles: section Principles states all four with every sub-point of the request (scripts record facts and the dispatcher session is itself an agent whose free-text agent-finished detail is never read; outcomes derived from state transitions and commits; append-only immutable rows; reports as pure functions with an explicit --as-of that defaults to the greatest recorded_at in scope and never the clock, a total order and integer arithmetic; rules as thresholds with stable finding IDs and no model computing a metric; nothing committed; metricsEnabled off means nothing written or checked; failed writes spooled, logged and retried with idempotent inserts so each run ends with exactly one end row; multiple repositories from the start). The section What this design never does says no budget, cap or stop is designed. The one exception is the design of claim --run-id: with metrics on, claim exits non-zero and writes nothing when the relayed run ID does not match, so an entry that would start an agent with metrics off does not start it (FIND-001). The section What this design never does has to carve out that refusal, which shows the last sentence of AC_001 is met only by explanation. All other parts of CRIT-001 are met as follows.  Content items 1 to 10 against AC_002 to AC_005: run ID grammar <subject>-<stage>-r<round>-<n>-<unix-ms> with the attempt key prefix and both properties, appearing in the prompt header (Run line), claim, claim/release/release-ended events (agentRunId on gate events) and every row; runs data model with every listed field and the eight outcome values; usage per run and model with the four token kinds as sdlc-run-usage.mjs reads them; tool-call counts; gate_runs; dispatch_events with queue entry (at and caused_at), start and effective priority; model_prices with effective_from; cost, waste, flow and capacity views (plus runs and gates), versioned. Store evaluation: five stores times eight factors, a side-by-side table, PostgreSQL recommended, four conditions that change it, and the tasks CLI PostgreSQL weighed and labeled as a statement from the request. Multiple repositories, additive migrations, writer_version, older and newer store behavior, machine file ~/.sdlc/metrics/config.json separate from the per-repository switch, switch locations A to E compared with pros and cons and E recommended as consistent with principle 2, cross-repository blocking time from foreign dispatch causes, report scopes and which steward sees what with the reason and the limit of enforcement. Installer: four numbered actions, --metrics and --no-metrics, idempotence, a metrics report entry with unchanged, configured, disabled and refused with a reason, every failure caught so the other steps run and the exit stays 0, nothing written into the repository. Runs without a recorded end: approaches A to D with pros and cons, D recommended. Steward: read-only report and query, scoped, rules MET-WASTE-001 and seven more with stable ID format, requests cite finding ID and command line with --as-of, all five example questions answered with a command and view, question 4 by definition hash with counts, medians and p90 and no inference. Reporting outline with scopes, groupings, --as-of, text and JSON schema outline. Dashboards not revision 1, supported by views and report JSON and by text through the CLI. Six levers each with a named metric. Accuracy against the source (AC_006), spot checks reproduced by the reviewer: DISPATCHED_AGENTS lists seven agents without the stability improver and run records read header lines, first model, finished === meta.finished, the four token counts and no tool_use block (sdlc-run-usage.mjs lines 19-22, 47-48, 182); buildPrompt lines Repository, Primary branch, Work item, Stage, Round (preview line 1168); claim record fields, PSEUDO_WORK_ITEMS, integer at least 1, release event without round, release-ended event fields (state script lines 227, 258-262, 654-700); gate-end event fields runId, waitMs, runMs, exitCode (line 629); logEvent swallows errors (lib line 455); isStale, isSdlcRepository, stewardStateFile (lib lines 355, 474, 492); assertConfig allows exactly four properties (configuration.ts line 77); repositoryIdentifier normalization (global-reference.ts line 32); installer order, report keys and refused wrappers (install.mjs lines 491-513); steward and claude-entry text (sdlc-claude-entry.md lines 54-130); watch default 60 and floor 10 (watch line 32); capacity held (preview line 1665); steward-reviewed and stability-reviewed events (state lines 1071, 1119); scope-resolve and amend-resolve rejected set needsUser (lines 883, 931); caps sum to 36; reviewRounds 4 and strategyRounds 2; 277 work-item directories; package version 1.0.0 and engines node >=22; no .sdlc directory and no usage command in this repository; WI-0181 is complete on master. Every proposed element is marked Proposed or sits in a section that says so, and nothing proposed is described as implemented. Statements checked and found accurate also include the steward prompt (preview line 1712: Repository, Primary branch, Stage, Completed since the last review, no Work item line), the gate runId being randomUUID (state line 598), validateConfig rejecting keys not in DEFAULT_CONFIG, installConfig throwing on invalid JSON or a non-object file and writing a temporary file then rename, and the verdict accept in the strategy round file."
+        evidenceRefs:
+          - WI-0239-20000000#result/implementation
+          - EVID-001
+        findingRefs:
+          - "#finding/WI-0239-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "The document names .docs/metrics/ as the folder shared with WI-0181 and shows its layout (this document and a place for WI-0181 documentation; no README is written, as the plan decided). Room for command-invocation records: a reserved command_invocations table with the shared keys, invocation_id (WI-0181's id, so an import is idempotent) and a nullable run_id, attribution by join, and the reserved report view commands. A table of ten WI-0181 questions places each as answered, answered in part, left or not a question, citing the request sentence or criterion (WI-0181_REQ_001_AC_001, REQ_002_AC_001, REQ_003_AC_001) and the open questions of .docs/usage-statistics.md, which the reviewer read: the steward and the dispatcher, retention, the guard agent_type, the WI-0239 question and the toggle all appear there. WI-0181 is complete on master and the document says so and neither edits nor moves its document. Phases (nine) and open questions (twelve) are prose with no front matter, no work-item record content and no ID assigned to proposed work; the only work-item IDs are WI-0181 and its criterion IDs, WI-0096, WI-0239 and the synthetic WI-0000."
+        evidenceRefs:
+          - WI-0239-20000000#result/implementation
+          - EVID-001
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "Each of the seven inspection cases has a verification entry (EXEC-001 to EXEC-007, inspection) and TC-SCOPE-AND-GATES has EXEC-008, which the reviewer reproduced through STATE gate-run and STATE validate. The strategy has no executable case, so no marker or testImplementations entry is required and none was added (work-item trace: 10 rows, 0 gaps, 0 unresolved references, every criterion mapped to a defined required case with a passed execution). git diff --name-only master...HEAD lists .docs/metrics/agent-metrics-design.md and two paths under .docs/work-items/WI-0239/steps/ only; the strategy change is defined to awaiting-review and the implementation change is planned to implemented plus its result. dependsOn is empty. No work item, request or request draft was created or edited: the requires-approval directory holds no draft by this work item, and no other work-item directory is in the diff. No schema, script, agent definition, test, SKILL.md or README changed."
+        evidenceRefs:
+          - WI-0239-20000000#result/implementation
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+    findings:
+      - id: WI-0239-30000000_FIND-001
+        severity: required
+        status: open
+        message: "High. Run identity, step 2 (and the paragraph What this design never does) design claim --run-id to refuse, with a non-zero exit and nothing written, a start entry whose run ID does not match its subject, stage and round or whose attempt number is not the next one. With metrics off the same entry is claimed today and its agent starts, so with metrics on an agent that would start does not start because of metrics code; the dispatcher skips the entry (T-3) and the work waits for the next classification. That conflicts with WI-0239_REQ_001_AC_001 (no part of the design stops an agent, from request sentence: do not design budgets enforced at run time or anything that stops an agent) and with principle 3 as the document states it (a metrics failure never blocks, delays beyond a short bound, or fails a dispatcher command). The document has to carve this refusal out of its own never-does section and calls it an identity check, which is the explanation the criterion should not need. The same fix settles open question 2."
+        requestedChange: "Change the design so no metrics check can make claim refuse an entry or exit non-zero: a mismatch or an unreadable attempt counter logs a metrics event (for example metrics-claim-unchecked or metrics-run-id-mismatch) and the claim goes ahead, recording its own run ID derived from the claim (or none) so the run still has exactly one start row; then delete the exception from the section What this design never does, so it says that nothing in the design refuses a claim, and adjust open question 2 to the remaining choice of where the ID is minted. Only .docs/metrics/agent-metrics-design.md and the WI-0239 records may change."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .docs/metrics/agent-metrics-design.md
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0239-20000000#result/implementation
+        claim: "Reviewer read git diff master...HEAD in full (the 1176-line document and the two step-record changes) and checked the Today statements against the cited sources on the branch: sdlc-run-usage.mjs, sdlc-dispatch-preview.mjs, sdlc-orchestrator-state.mjs, sdlc-orchestrator-lib.mjs, sdlc-dispatch-watch.mjs, sdlc-claude-entry.md, sdlc-steward.md, scripts/install.mjs, src/core/configuration.ts, src/core/global-reference.ts, sdlc-agent-guard.mjs, package.json, .claude/sdlc-orchestrator.json, and the WI-0181 request, record and .docs/usage-statistics.md."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: test
+        ref: WI-0239-20000000#result/implementation
+        claim: "Reviewer run at 12714f56 through STATE gate-run (.claude/.scratch/WI-0239/reviewer-gate-summary.txt, reviewer-gate-yarn-typecheck.txt, reviewer-gate-yarn-build.txt, reviewer-gate-yarn-test.txt): yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 with 47 files passed and 1091 tests passed, 1 skipped, 0 failed. STATE gates prints exactly these three commands."
+        tier: integration
+        source: host
+      - id: EVID-003
+        kind: validation
+        ref: WI-0239-20000000#result/implementation
+        claim: "Before the review edit: sdlc work-item trace --work-item WI-0239 --json exit 0, valid, 10 rows, 0 gaps, 0 unresolved references (reviewer-trace2.json); STATE validate --work-item WI-0239 exit 0, valid true (reviewer-validate2.json). git diff --name-only master...HEAD lists only .docs/metrics/agent-metrics-design.md and .docs/work-items/WI-0239/steps/ paths. This build does not register work-item merge-check (Unknown arguments)."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "sdlc work-item merge-check is not registered in this build, so no merge-check result exists."
+      - "The document is checked against the source on the context branch. Master has moved since the branch was cut; the reviewer found no change there to a cited fact, but the integrator's rebase is not reviewed here."
+      - "Inspection judges completeness and agreement with the source, not whether PostgreSQL or any other design choice is the best. The document's assumptions about transcripts (finished flag, tool_use blocks, completeness at release, advisor tokens) were not checked, because no transcript was read; the document marks them as open questions 3 and 4."
+    nonClaims:
+      - This review does not approve the design for adoption, implementation, deployment, or remote publication.
+      - This review files no work item and plans none of the phases.
+    executionReceipt:
+      executionId: WI-0239-30000000_EXEC-REVIEW-1
+      status: succeeded
