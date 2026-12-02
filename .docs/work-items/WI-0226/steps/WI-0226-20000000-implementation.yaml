@@ -62,7 +62,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -105,4 +105,42 @@ task:
       - "Rebase the context branch onto current master first (never merge master into it). SKILL.md is also owned by many other planned or active work items, among them WI-0143 and WI-0150, which add front-matter keys; keep everything their edits leave."
       - "In the paragraph that begins \"The edit enforces the request document rule above\", replace the example \"a key other than `title` and `priority`\" with one that refers to the rule above instead of repeating the key list (for example \"a key the rule does not allow\"). If a key list is kept instead, it must name exactly the keys the section 3.1 rule bullet allows on the rebased tip. Keep the other examples, the refusal line, and the rest of the paragraph."
       - The test cases are inspection and operational, so no `// SDLC-TEST-CASE:` marker is added. Run the gates and record verification.tests entries for TC-NEW-EDIT-KEY-EXAMPLE (inspection) and TC-SCOPE-AND-GATES (operational).
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "SKILL.md already agrees with the request document rule on the context branch tip: WI-0265 (fb388d8f, merged before this work item started) replaced the stale example in the `work-item new edit` paragraph of section 3.1 with \"a key the rule of section 3.1 does not list\", which refers to the rule above without repeating the key list, and keeps the other examples and the refusal line. No SKILL.md line therefore changes in this work item, and no source, schema or test file changes; the branch carries only the WI-0226 records."
+      changes:
+        - id: WI-0226-20000000_CHANGE-001
+          type: documentation
+          summary: "Task records: the test strategy WI-0226-10000000 set to awaiting-review with no test case added or changed, and this implementation task set to implemented with this result. SKILL.md is unchanged because the stale example it was to correct no longer exists on master."
+          objectiveRefs:
+            - WI-0226-20000000_OBJ-001
+            - WI-0226-20000000_OBJ-002
+          paths:
+            - .docs/work-items/WI-0226/steps/WI-0226-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0226/steps/WI-0226-20000000-implementation.yaml
+      testImplementations: []
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0226-20000000_OBJ-001
+        - WI-0226-20000000_OBJ-002
+      tests:
+        - id: WI-0226-20000000_EXEC-001
+          type: inspection
+          testCaseRefs:
+            - WI-0226-10000000#test-case/WI-0226-10000000_TC-NEW-EDIT-KEY-EXAMPLE
+          command: "Read the paragraph that begins \"The edit enforces the request document rule above\" (SKILL.md line 580) and the section 3.1 rule bullet (line 417) on the context branch tip, read the allowed keys of parseRequestDocument in src/core/work-item-request.ts, and run grep -n 'key other than' SKILL.md; git log -S'not list, a malformed' --oneline -- SKILL.md."
+          status: passed
+          result: "The paragraph reads \"A request on `master` that breaks the rule (for example an unclosed front-matter block, a key the rule of section 3.1 does not list, a malformed `acceptance` mapping, a `workItemOverrides` that is not a mapping, an unknown priority, or an empty title) is refused with one line, `Invalid work-item request document on master: <path>; ...`.\" The key example refers to the rule above without listing keys, so it stays right for every key the rule bullet allows (title, priority, authoredBy, fromRepository, dependsOn, workItemOverrides, status, acceptance); the unclosed front-matter block, unknown priority and empty title examples and the refusal line are present. grep for 'key other than' finds nothing in SKILL.md. The sentence was introduced by WI-0265 (fb388d8f)."
+        - id: WI-0226-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0226-10000000#test-case/WI-0226-10000000_TC-SCOPE-AND-GATES
+          command: "In the WI-0226 worktree, each gate through sdlc-orchestrator-state.mjs gate-run --work-item WI-0226 --agent sdlc-implementer: yarn typecheck; yarn build; yarn test (outputs .claude/.scratch/WI-0226/implementer-yarn-typecheck.txt, implementer-yarn-build.txt, implementer-yarn-test.txt, not committed). Then node ./bin/cli.js work-item validate --work-item WI-0226 --json, sdlc-orchestrator-state.mjs validate --work-item WI-0226, and git diff --name-only master...HEAD."
+          status: passed
+          result: "yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (55 test files passed; 1261 tests passed, 1 skipped). Only the WI-0226 task records changed after the gate run. work-item validate exit 0 and STATE validate exit 0 after that edit. git diff --name-only master...HEAD lists only paths under .docs/work-items/WI-0226/ and no SKILL.md hunk exists, so every SKILL.md hunk (none) lies within the paragraph."
+    limitations:
+      - "The work item's SKILL.md change was already made on master by WI-0265, so this branch changes no SKILL.md line; WI-0226_REQ_001_AC_001 holds on the tip by that earlier change, and this work item adds only its records. The reviewer may complete it as satisfied or withdraw it as redundant."
+      - "Inspection compares the guide text with the rule and the code; it does not run work-item new edit, whose handling of a dependsOn front matter the WI-0156 and WI-0261 tests prove."
+      - "A fresh worktree had no node_modules; yarn install --frozen-lockfile --offline installed them before the gates (ignored by Git)."
