@@ -4,7 +4,7 @@ taskUid: WI-0227-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Refuse to abandon a context worktree that is rebasing or bisecting the context branch
 objective: In `abandonWorkItem`, take a worktree whose rebase or bisect state names the context branch as the context worktree and refuse it before any commit with exit 1, naming the worktree and the operation, and add the tests of the WI-0227 strategy to tests/work-item-abandon.test.ts.
 references:
@@ -62,7 +62,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -117,4 +117,50 @@ task:
       - "Add one test per executable case (3): WI-0227-10000000_TC-REBASE-CONFLICT-REFUSED, WI-0227-10000000_TC-APPLY-AND-BISECT-REFUSED, WI-0227-10000000_TC-OTHER-BRANCH-REBASE, each with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it and the id at the start of its title, in tests/work-item-abandon.test.ts, built on its abandonRepository, startWithWork, snapshot and abandon helpers. Do not change the existing tests or their markers."
       - Record fail-before evidence for WI-0227-10000000_TC-REBASE-CONFLICT-REFUSED and WI-0227-10000000_TC-APPLY-AND-BISECT-REFUSED against the unchanged code, and that every executable WI-0227 case passes after the change.
       - Run the gates after the final edit and record a verification.tests entry for WI-0227-10000000_TC-EXISTING-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "`abandonWorkItem` now takes a worktree that is rebasing or bisecting the context branch as the context worktree and refuses it before writing the record or committing, with a DiscoveryError (exit 1) naming the worktree path and the operation (`rebase` or `bisect`). Three marked tests were added; every gate exits 0."
+      changes:
+        - id: WI-0227-20000000_CHANGE-001
+          type: production-code
+          summary: "src/core/work-item-abandon.ts: new helper operationOnBranch(worktreePath, branch) reads, from the worktree's own Git directory (`git rev-parse --path-format=absolute --git-path <name>`), rebase-merge/head-name and rebase-apply/head-name (equal to refs/heads/<branch> means a rebase) and BISECT_START (equal to the short branch name, or to refs/heads/<branch>, means a bisect). When no worktree has the branch checked out, abandonWorkItem asks it for each existing worktree that git lists without a branch (detached) and, on the first hit, throws a DiscoveryError before the record is written: 'Cannot abandon <id>: its worktree <path> is in the middle of a rebase|bisect of <branch>; finish or cancel it with `git rebase --continue` or `git rebase --abort` | `git bisect reset` in that worktree, then abandon again.' Every other refusal, the report and the messages of a successful abandon are unchanged; the function's doc comment names the new refusal."
+          objectiveRefs: [WI-0227-20000000_OBJ-001]
+          paths: [src/core/work-item-abandon.ts]
+        - id: WI-0227-20000000_CHANGE-002
+          type: test-code
+          summary: "tests/work-item-abandon.test.ts: helpers gitResult, stopRebase (master gets its own work.txt so `git rebase [--apply] master` of the work item's context branch stops on an add/add conflict) and worktreeStanza, and three marked tests built on abandonRepository, startWithWork, snapshot and abandon: TC-REBASE-CONFLICT-REFUSED, TC-APPLY-AND-BISECT-REFUSED (a stopped --apply rebase, and a bisect of a four-commit context branch with one bad and one good mark that checks out a middle commit with a clean status), TC-OTHER-BRANCH-REBASE. No existing test, assertion or marker changed."
+          objectiveRefs: [WI-0227-20000000_OBJ-001, WI-0227-20000000_OBJ-002]
+          paths: [tests/work-item-abandon.test.ts]
+      testImplementations:
+        - testCaseRef: WI-0227-10000000#test-case/WI-0227-10000000_TC-REBASE-CONFLICT-REFUSED
+          path: tests/work-item-abandon.test.ts
+          selector: "WI-0227-10000000_TC-REBASE-CONFLICT-REFUSED refuses to abandon a work item whose context worktree stopped rebasing the context branch on a conflict, changing nothing"
+          traceMarker: "SDLC-TEST-CASE: WI-0227-10000000_TC-REBASE-CONFLICT-REFUSED"
+        - testCaseRef: WI-0227-10000000#test-case/WI-0227-10000000_TC-APPLY-AND-BISECT-REFUSED
+          path: tests/work-item-abandon.test.ts
+          selector: "WI-0227-10000000_TC-APPLY-AND-BISECT-REFUSED refuses to abandon a work item whose context worktree is in a stopped apply-backend rebase or a bisect of the context branch, changing nothing"
+          traceMarker: "SDLC-TEST-CASE: WI-0227-10000000_TC-APPLY-AND-BISECT-REFUSED"
+        - testCaseRef: WI-0227-10000000#test-case/WI-0227-10000000_TC-OTHER-BRANCH-REBASE
+          path: tests/work-item-abandon.test.ts
+          selector: "WI-0227-10000000_TC-OTHER-BRANCH-REBASE abandons a work item while another work item's worktree is stopped in a rebase of its own branch"
+          traceMarker: "SDLC-TEST-CASE: WI-0227-10000000_TC-OTHER-BRANCH-REBASE"
+    verification:
+      status: passed
+      objectiveRefs: [WI-0227-20000000_OBJ-001, WI-0227-20000000_OBJ-002]
+      tests:
+        - id: WI-0227-20000000_EXEC-001
+          type: integration
+          testCaseRefs: [WI-0227-10000000#test-case/WI-0227-10000000_TC-REBASE-CONFLICT-REFUSED, WI-0227-10000000#test-case/WI-0227-10000000_TC-APPLY-AND-BISECT-REFUSED, WI-0227-10000000#test-case/WI-0227-10000000_TC-OTHER-BRANCH-REBASE]
+          command: "npx vitest run tests/work-item-abandon.test.ts"
+          status: passed
+          result: "All 9 tests of the file pass after the change (6 existing, 3 new; scratch file implementer-after-change.txt), also within the full yarn test run. Fail-without-change proof, run before the production edit (scratch file implementer-before-change.txt): TC-REBASE-CONFLICT-REFUSED failed (abandon exited 0 and deleted the branch) and TC-APPLY-AND-BISECT-REFUSED failed at its first variant ('apply: expected +0 to be 1'); TC-OTHER-BRANCH-REBASE passed on the unchanged code, as expected, because it guards against over-blocking and today's code never blocks. Two mutations of the new code, each reverted, showed that each Git state file is needed: comparing BISECT_START only with refs/heads/<branch> failed the bisect variant ('bisect: expected +0 to be 1'), and reading only rebase-merge/head-name failed the apply variant ('apply: expected +0 to be 1')."
+        - id: WI-0227-20000000_EXEC-002
+          type: operational
+          testCaseRefs: [WI-0227-10000000#test-case/WI-0227-10000000_TC-EXISTING-AND-GATES]
+          command: "git diff --name-only master...HEAD; git diff master...HEAD -- tests/work-item-abandon.test.ts; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0227 --json"
+          status: passed
+          result: "Run through STATE gate-run after the final edit to the source and test files (scratch files implementer-gate-typecheck.txt, implementer-gate-build.txt, implementer-gate-test.txt). yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (55 test files passed, 1264 tests passed, 1 skipped, 1265 in all); work-item validate WI-0227 exit 0 (STATE validate, run after the records were written). The diff against master lists only src/core/work-item-abandon.ts, tests/work-item-abandon.test.ts and paths under .docs/work-items/WI-0227/, so no forbiddenFileWrites path; the test diff only adds lines (helpers and three tests), removing no existing test, assertion or marker."
+    limitations:
+      - "The cases run the local Git (2.53.0); other Git versions that write these state files differently are not proven. BISECT_START holds the short branch name here; the code also accepts refs/heads/<branch>."
+      - "Other in-progress operations (merge, cherry-pick, revert) and a rebase of the context branch from a worktree that has another branch checked out are not recognized, as the strategy's non-goals state."

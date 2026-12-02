@@ -168,6 +168,38 @@ async function moveMaster(repo: string, name: string): Promise<string> {
   return git(repo, ['rev-parse', 'refs/heads/master']);
 }
 
+/** Run Git in `root` and report whether it exited 0 with its stdout; a rebase that stops on a conflict exits 1. */
+async function gitResult(root: string, args: readonly string[]): Promise<{ readonly ok: boolean; readonly stdout: string }> {
+  try {
+    return { ok: true, stdout: await git(root, args) };
+  } catch (error) {
+    return { ok: false, stdout: String((error as { stdout?: unknown }).stdout ?? '') };
+  }
+}
+
+/**
+ * WI-0227: make the worktree of `workItemId` stop a rebase of its context branch on a conflict. The work item has
+ * its own `work.txt` (see startWithWork) and the merge target gets a different `work.txt`, so `git rebase [flags]
+ * master` stops with an add/add conflict. Returns the context branch tip, which a stopped rebase leaves unchanged.
+ */
+async function stopRebase(fixture: AbandonFixture, workItemId: string, flags: readonly string[] = []): Promise<string> {
+  const branchTip = await git(fixture.repo, ['rev-parse', `refs/heads/${workItemId}-fixture`]);
+  await writeFile(join(fixture.repo, 'work.txt'), `target work before ${workItemId}\n`);
+  await git(fixture.repo, ['add', '--', 'work.txt']);
+  await git(fixture.repo, ['commit', '--quiet', '-m', `target work.txt before ${workItemId}`]);
+  const rebase = await gitResult(fixture.worktreePath(workItemId), ['rebase', ...flags, 'master']);
+  expect(rebase.ok, 'the rebase must stop on a conflict').toBe(false);
+  expect(await git(fixture.worktreePath(workItemId), ['status', '--porcelain'])).toMatch(/^(?:AA|UU) work\.txt$/mu);
+  return branchTip;
+}
+
+/** The stanza of `git worktree list --porcelain` for the worktree at `path`. */
+async function worktreeStanza(repo: string, path: string): Promise<string> {
+  const stanza = (await git(repo, ['worktree', 'list', '--porcelain'])).split(/\r?\n\r?\n/u).find((entry) => entry.startsWith(`worktree ${path}\n`));
+  if (stanza === undefined) throw new Error(`No worktree ${path} is listed.`);
+  return stanza;
+}
+
 async function runCli(args: readonly string[]): Promise<{ readonly code: number; readonly stdout: string; readonly stderr: string }> {
   const stdout: string[] = [];
   const stderr: string[] = [];
@@ -387,5 +419,95 @@ describe('work-item abandon', { timeout: 120_000 }, () => {
     expect(after.refs.replace(t1, t0)).toBe(before.refs);
     expect(after.status).toBe(before.status);
     expect((await readFile(recordPath(fixture.repo, 'WI-0001'))).equals(Buffer.from(await git(fixture.repo, ['show', `${t1}:.docs/work-items/WI-0001/work-item.json`]) + '\n'))).toBe(true);
+  });
+
+  // SDLC-TEST-CASE: WI-0227-10000000_TC-REBASE-CONFLICT-REFUSED
+  it('WI-0227-10000000_TC-REBASE-CONFLICT-REFUSED refuses to abandon a work item whose context worktree stopped rebasing the context branch on a conflict, changing nothing', async () => {
+    const fixture = await abandonRepository();
+    await startWithWork(fixture, 'WI-0001');
+    const worktree = fixture.worktreePath('WI-0001');
+    const branchTip = await stopRebase(fixture, 'WI-0001');
+    expect(await worktreeStanza(fixture.repo, worktree)).toContain('\ndetached');
+    const before = await snapshot(fixture, 'WI-0001');
+
+    const result = await abandon(fixture.repo, 'WI-0001');
+
+    expect(result.code, result.stdout).toBe(1);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toContain(worktree);
+    expect(result.stderr).toContain('rebase');
+    expect(await snapshot(fixture, 'WI-0001')).toEqual(before);
+    expect(await git(fixture.repo, ['rev-parse', 'refs/heads/WI-0001-fixture'])).toBe(branchTip);
+    expect(await git(fixture.repo, ['log', '--format=%s', 'refs/heads/master'])).not.toContain(ABANDON_SUBJECT('WI-0001'));
+    expect(await committedStatus(fixture.repo, 'refs/heads/master', 'WI-0001')).toBe('active');
+  });
+
+  // SDLC-TEST-CASE: WI-0227-10000000_TC-APPLY-AND-BISECT-REFUSED
+  it('WI-0227-10000000_TC-APPLY-AND-BISECT-REFUSED refuses to abandon a work item whose context worktree is in a stopped apply-backend rebase or a bisect of the context branch, changing nothing', async () => {
+    const fixture = await abandonRepository();
+    await startWithWork(fixture, 'WI-0001');
+    await startWithWork(fixture, 'WI-0002');
+
+    // Variant apply: `git rebase --apply` keeps its state in rebase-apply, not rebase-merge.
+    const applyWorktree = fixture.worktreePath('WI-0001');
+    const applyTip = await stopRebase(fixture, 'WI-0001', ['--apply']);
+    expect(await worktreeStanza(fixture.repo, applyWorktree)).toContain('\ndetached');
+
+    // Variant bisect: enough commits that Git checks out a commit to test, leaving no uncommitted change.
+    const bisectWorktree = fixture.worktreePath('WI-0002');
+    const good = await git(bisectWorktree, ['rev-parse', 'HEAD~1']);
+    for (const name of ['second', 'third', 'fourth']) {
+      await writeFile(join(bisectWorktree, `${name}.txt`), `${name}\n`);
+      await git(bisectWorktree, ['add', '--', `${name}.txt`]);
+      await git(bisectWorktree, ['commit', '--quiet', '-m', `WI-0002 ${name}`]);
+    }
+    const bisectTip = await git(fixture.repo, ['rev-parse', 'refs/heads/WI-0002-fixture']);
+    await git(bisectWorktree, ['bisect', 'start']);
+    await git(bisectWorktree, ['bisect', 'bad', 'HEAD']);
+    await git(bisectWorktree, ['bisect', 'good', good]);
+    expect(await worktreeStanza(fixture.repo, bisectWorktree)).toContain('\ndetached');
+    expect(await git(bisectWorktree, ['status', '--porcelain', '--untracked-files=all'])).toBe('');
+
+    const variants: ReadonlyArray<readonly [string, string, string, string, string]> = [
+      ['apply', 'WI-0001', applyWorktree, applyTip, 'rebase'],
+      ['bisect', 'WI-0002', bisectWorktree, bisectTip, 'bisect'],
+    ];
+    for (const [name, workItemId, worktree, branchTip, operation] of variants) {
+      const before = await snapshot(fixture, workItemId);
+      const result = await abandon(fixture.repo, workItemId);
+      expect(result.code, name).toBe(1);
+      expect(result.stdout, name).toBe('');
+      expect(result.stderr, name).toContain(worktree);
+      expect(result.stderr, name).toContain(operation);
+      expect(await snapshot(fixture, workItemId), name).toEqual(before);
+      expect(await git(fixture.repo, ['rev-parse', `refs/heads/${workItemId}-fixture`]), name).toBe(branchTip);
+      expect(await git(fixture.repo, ['log', '--format=%s', 'refs/heads/master']), name).not.toContain(ABANDON_SUBJECT(workItemId));
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0227-10000000_TC-OTHER-BRANCH-REBASE
+  it('WI-0227-10000000_TC-OTHER-BRANCH-REBASE abandons a work item while another work item\'s worktree is stopped in a rebase of its own branch', async () => {
+    const fixture = await abandonRepository();
+    await startWithWork(fixture, 'WI-0001');
+    await startWithWork(fixture, 'WI-0002');
+    const otherWorktree = fixture.worktreePath('WI-0002');
+    const otherTip = await stopRebase(fixture, 'WI-0002');
+    const otherStanza = await worktreeStanza(fixture.repo, otherWorktree);
+    const otherStatus = await git(otherWorktree, ['status', '--porcelain', '--untracked-files=all']);
+    const otherFiles = await treeDigest(otherWorktree);
+    expect(otherStanza).toContain('\ndetached');
+
+    const result = await abandon(fixture.repo, 'WI-0001');
+
+    expect(result.code, result.stderr).toBe(0);
+    const report = JSON.parse(result.stdout) as WorkItemAbandonReport;
+    expect(report.worktreePath).toBe(fixture.worktreePath('WI-0001'));
+    expect(await git(fixture.repo, ['log', '-1', '--format=%s', 'refs/heads/master'])).toBe(ABANDON_SUBJECT('WI-0001'));
+    expect(await gitSucceeds(fixture.repo, ['show-ref', '--verify', 'refs/heads/WI-0001-fixture'])).toBe(false);
+    expect(await git(fixture.repo, ['worktree', 'list', '--porcelain'])).not.toContain(fixture.worktreePath('WI-0001'));
+    expect(await git(fixture.repo, ['rev-parse', 'refs/heads/WI-0002-fixture'])).toBe(otherTip);
+    expect(await worktreeStanza(fixture.repo, otherWorktree)).toBe(otherStanza);
+    expect(await git(otherWorktree, ['status', '--porcelain', '--untracked-files=all'])).toBe(otherStatus);
+    expect(await treeDigest(otherWorktree)).toEqual(otherFiles);
   });
 });
