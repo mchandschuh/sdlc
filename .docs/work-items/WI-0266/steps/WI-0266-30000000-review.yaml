@@ -1,0 +1,118 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0266
+taskUid: WI-0266-30000000
+orderKey: '30000000'
+parentTaskUid: WI-0266-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review sdlc work-item accept and sdlc work-item reject
+objective: Independently review the WI-0266 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+  - .docs/work-items/WI-0266/work-item.json
+  - .docs/work-items/WI-0266/steps/WI-0266-10000000-test-strategy.yaml
+  - .docs/work-items/WI-0266/steps/WI-0266-20000000-implementation.yaml
+  - .docs/work-item-request-acceptance/stage.md
+  - src/core/work-item-new-edit.ts
+  - src/core/work-item-withdraw.ts
+  - .claude/hooks/sdlc-agent-guard.mjs
+  informational:
+  - .docs/work-item-request-acceptance/implementation-plan.md
+  - src/core/work-item-request.ts
+  - src/core/repository-guidelines.ts
+  - schemas/work-item-request/v1/work-item-request.schema.json
+  - SKILL.md
+dependsOn:
+- WI-0266-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0266/steps/WI-0266-30000000-review.yaml
+  commitSubject: 'WI-0266: review(work-item): inspect sdlc work-item accept and reject'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0266
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the decision core and the two command modules, the response schema, the guard entry, the help files and fixtures, SKILL.md, the new tests, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0266-20000000
+      result:
+        ref: WI-0266-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+    - id: CRIT-001
+      statement: '`work-item accept` and `work-item reject` record the `acceptance` mapping with every key of WI-0266_REQ_001 in exactly one master commit that changes only the request, with the subjects `<ID>: request(accept): <title>` and `<ID>: request(reject): <title>` and the reason as body, keep every other byte of the request, and report in cli-work-item-decision/v1; the help metadata, golden help files, group listing, contribution files and SKILL.md text are present and match the behavior.'
+      purpose: Verify WI-0266_REQ_001.
+      required: true
+      evidenceRefs:
+      - WI-0266-20000000#result/implementation
+    - id: CRIT-002
+      statement: '`--clause` is checked against, and `guidelinesVersion` is taken from, the guidelines committed on master only; without a guidelines file the version is null and --clause is refused; `--by` defaults to Git `user.name`.'
+      purpose: Verify WI-0266_REQ_002.
+      required: true
+      evidenceRefs:
+      - WI-0266-20000000#result/implementation
+    - id: CRIT-003
+      statement: Both commands refuse the four named targets without any change; a repeated identical decision commits nothing; a different decision replaces the mapping in one commit; a legacy request is converted as `work-item withdraw` converts it; the commit uses commitFileToMaster with the master tip read, so the compare-and-swap and rollback are those of `work-item new edit`.
+      purpose: Verify WI-0266_REQ_003, WI-0266_REQ_004 and WI-0266_REQ_005.
+      required: true
+      evidenceRefs:
+      - WI-0266-20000000#result/implementation
+    - id: CRIT-004
+      statement: The agent guard treats both commands as changes to repository state and nothing else in the guard changes; no reconsider command, dispatch stage, setting, planner precondition, hook, agent or acceptor role is added; the request rule, its readers and the guidelines format are unchanged; the diff stays within ownedPaths; each executable WI-0266 case has exactly one marker; existing tests change only by the pinned list entries and the group listing; the tests use only temporary repositories; and the gates pass.
+      purpose: Verify WI-0266_REQ_006, WI-0266_REQ_001_AC_003, the non-goals, tests, and traceability.
+      required: true
+      evidenceRefs:
+      - WI-0266-20000000#result/implementation
+    evidenceRequirements:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0266-20000000#result/implementation
+      purpose: Inspect the command, schema, guard, help, fixture, documentation, and test changes.
+      required: true
+      minimumTier: inspection
+    nonGoals:
+    - id: NON-001
+      statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+    - id: CTX-001
+      kind: other
+      ref: .docs/work-items/WI-0266/steps/WI-0266-10000000-test-strategy.yaml
+      purpose: Check each test case against its implementation and evidence.
+      required: true
+  result: null
