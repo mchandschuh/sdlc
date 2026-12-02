@@ -1,5 +1,4 @@
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -53,8 +52,7 @@ async function temporaryDirectory(prefix: string): Promise<string> {
 
 function validatorExecutable(): string {
   if (process.env.SDLC_SCHEMA_VALIDATE) return process.env.SDLC_SCHEMA_VALIDATE;
-  const local = '/home/michael/.cline/skills/sdlc/node_modules/.bin/schema-validate';
-  return existsSync(local) ? local : 'schema-validate';
+  return join(process.cwd(), 'bin', 'schema-validate.js');
 }
 
 /** A validator environment without the user's schema registry or sdlc configuration. */

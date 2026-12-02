@@ -85,8 +85,7 @@ function cycleFindings(report: WorkItemValidationReport): string[] {
 
 function validatorExecutable(): string {
   if (process.env.SDLC_SCHEMA_VALIDATE) return process.env.SDLC_SCHEMA_VALIDATE;
-  const local = '/home/michael/.cline/skills/sdlc/node_modules/.bin/schema-validate';
-  return existsSync(local) ? local : 'schema-validate';
+  return join(process.cwd(), 'bin', 'schema-validate.js');
 }
 
 describe('work-item dependsOn validation', { timeout: 60_000 }, () => {
