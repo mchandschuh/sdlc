@@ -4,7 +4,7 @@ taskUid: WI-0186-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0186-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review reading other repositories' work items without lazy fetching
 objective: Independently review the WI-0186 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -50,7 +50,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -102,4 +102,94 @@ task:
         ref: .docs/work-items/WI-0186/steps/WI-0186-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch WI-0186-no-lazy-fetch at tip cf41b263 (one implementation commit on master cb966c5a). Accepted, with no high finding. gitEnvironment() in src/core/foreign-work-items.ts now sets GIT_NO_LAZY_FETCH=1 after removing the repository-locating variables, and both Git call sites (readGit for rev-parse, ls-tree and cat-file blob, and readObjects for cat-file --batch) still use it. One marked test covers a blob:none and a tree:0 partial clone with a file:// promisor remote in a temporary directory. Gates run by the reviewer through STATE gate-run: yarn typecheck 0, yarn build 0, yarn test 0 (1205 tests: 1204 passed, 0 failed, 1 opt-in skip). work-item trace exit 0 (6 rows, 0 gaps). Mutation: removing the one added line in a scratch copy makes the WI-0186 test fail at report.valid. Two lesser findings, neither pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Read in the committed source. The diff to src/core/foreign-work-items.ts adds a constant NO_LAZY_FETCH_VARIABLE = 'GIT_NO_LAZY_FETCH', one line `environment[NO_LAZY_FETCH_VARIABLE] = '1';` in gitEnvironment() after the loop that deletes REPOSITORY_LOCATING_VARIABLES, and comments. The only two process launches in the file, execFileAsync in readGit (line 81) and spawn of `git cat-file --batch` in readObjects (line 100), both pass env: gitEnvironment(), so every Git command (rev-parse, ls-tree, cat-file) gets the variable. The lookup, branch choice and result variants are untouched: the diff has no other code line."
+        evidenceRefs:
+          - WI-0186-20000000#result/implementation
+          - EVID-001
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "The test clones a temporary file:// repository with --no-checkout and --filter=blob:none, then --filter=tree:0 (uploadpack.allowFilter set on the promisor), asserts with `git cat-file -e` under GIT_NO_LAZY_FETCH=1 that the needed object (the WI-0002 work-item.json blob, or the root tree) is absent before validation, deletes GIT_NO_LAZY_FETCH from the test process (restored in finally) so the production code's own setting is what is tested, validates a v4 record whose dependsOn is a global reference to the clone, and asserts valid false, exactly one reference at $.dependsOn[0] with category target, resolved false, a reason containing the repository ID and WI-0002, and the object still absent afterwards. The registry is in memory (registryOf), the clone and promisor are in mkdtemp directories removed in teardown, so no HOME, network or .docs data is read. Fail-if-broken: the implementer's before-fix log (.claude/.scratch/WI-0186/implementer-before-fix.txt) shows the failure on the unchanged reader, and I reproduced it by deleting the one added line in a copy of the tree outside the worktree: the test failed at `expect(report.valid).toBe(false)` for the blob:none iteration."
+        evidenceRefs:
+          - WI-0186-20000000#result/implementation
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0186-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "`git diff --name-only master...HEAD` lists src/core/foreign-work-items.ts, tests/work-item-dependencies.test.ts, and the WI-0186 test-strategy and implementation records; all are inside the implementation task's ownedPaths or the work item's own records, none under a forbiddenFileWrites entry (global-reference.ts, reference-resolution.ts, work-item-dependencies.ts, src/cli/commands/ref/ are untouched). The test file diff adds 60 lines and removes none, so no existing test or assertion changes. TC-PARTIAL-CLONE-NOT-FETCHED has one testImplementations entry, one marker (tests/work-item-dependencies.test.ts:1519) directly above an `it` whose title contains the id; the selector equals the title. TC-SCOPE-AND-GATES is operational with a passed verification entry that I reproduced. No test case was added during implementation. Gates: yarn typecheck 0, yarn build 0, yarn test 0, STATE validate 0, work-item validate 0."
+        evidenceRefs:
+          - WI-0186-20000000#result/implementation
+          - EVID-001
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0186-30000000_FIND-002"
+    findings:
+      - id: WI-0186-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The test has no guard for a Git older than 2.44, where GIT_NO_LAZY_FETCH is ignored and the test would fail. The strategy and the implementation result record this as a limitation, and the strategy's non-goals exclude testing older Git versions. The suite already runs on a current Git."
+        requestedChange: "None. A version skip would hide the regression the test exists to catch on the Git versions sdlc supports; a separate request would cost more than it adds."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - tests/work-item-dependencies.test.ts
+        evidenceRefs:
+          - EVID-002
+      - id: WI-0186-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The test deletes and restores process.env.GIT_NO_LAZY_FETCH around the validation. Vitest runs the file's tests serially and each test file in its own worker, so no other test observes the temporary change, and the finally block restores it."
+        requestedChange: "None."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - tests/work-item-dependencies.test.ts
+        evidenceRefs:
+          - EVID-002
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0186-20000000#result/implementation
+        claim: "Read `git diff master...HEAD` in full and the committed gitEnvironment(), readGit and readObjects. Requirements of other work items: `sdlc work-item amendments --work-item WI-0186` reports all seven requirements and criteria in force with no amendment or conflict. The primary branch did not change src/core/foreign-work-items.ts or tests/work-item-dependencies.test.ts in a way that conflicts: the branch is one commit on the current master tip's ancestry and the diff applies as read."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: test
+        ref: .docs/work-items/WI-0186/steps/WI-0186-10000000-test-strategy.yaml
+        claim: "Fail-if-broken reproduced: in a copy of the tree at HEAD outside the worktree with the line `environment[NO_LAZY_FETCH_VARIABLE] = '1';` deleted, `vitest run tests/work-item-dependencies.test.ts -t WI-0186` failed (1 failed) at the report.valid assertion. At HEAD the test passes in the full suite."
+        tier: unit
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0186/steps/WI-0186-10000000-test-strategy.yaml
+        claim: "`sdlc work-item trace --work-item WI-0186` exit 0: 6 rows, 0 gaps, 0 unresolved references. Every acceptance criterion has a passing test case; the executable case has one implementation entry, one marker and a passed EXEC-001; the operational case has a passed EXEC-002. `work-item merge-check` is not registered in this build (`sdlc work-item --help`; the command exits 'Unknown arguments')."
+        tier: cli-audit
+        source: host
+      - id: EVID-004
+        kind: command
+        ref: .docs/work-items/WI-0186/steps/WI-0186-20000000-implementation.yaml
+        claim: "`STATE gates --work-item WI-0186` prints yarn typecheck, yarn build and yarn test; each ran through `STATE gate-run --work-item WI-0186 --agent sdlc-reviewer` and exited 0 (.claude/.scratch/WI-0186/reviewer-gate-yarn-typecheck.log, reviewer-gate-yarn-build.log, reviewer-gate-test.log). `yarn test --reporter=json` (.claude/.scratch/WI-0186/reviewer-test.json): 1205 tests, 1204 passed, 0 failed, 1 skipped (the opt-in live-data guard). `STATE validate --work-item WI-0186` exit 0 and `node ./bin/cli.js work-item validate --work-item WI-0186 --json` valid true. `hook precommit testCase` in the worktree prints 'No staged test-case marker changes' and adds no evidence; the markers are checked through work-item trace."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "`work-item merge-check` is not registered in this build; no merge-check result exists."
+      - "The test needs Git 2.44 or later (2.53.0 here); an older Git would fetch and fail the test. A network promisor remote and a credential prompt are not exercised; the promisor is a local file:// repository."
+      - "One opt-in test (WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA) is skipped by design in every normal run and predates this work item."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    executionReceipt:
+      executionId: WI-0186-30000000_EXEC-REVIEW-R1
+      status: succeeded
