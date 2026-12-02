@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { dirname, join, relative, sep } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { discoverCommands, enumerateCommandFiles } from '../src/cli/command-discovery.js';
 import { main } from '../src/cli/main.js';
@@ -46,6 +46,32 @@ const expectedCommandFiles = [
   'cli/commands/work-item/validate.command.ts',
   'cli/commands/work-item/withdraw.command.ts',
 ];
+
+/**
+ * Load every command module through the two-argument `discoverCommands` and compare the first token of its command
+ * path with the first path segment of its file below the commands directory (the directory name, or the file name
+ * without `.command.<ext>` for a top-level module). Throws one error naming each mismatched module and where it
+ * belongs; otherwise returns the number of commands compared.
+ */
+async function assertCommandLocations(entryUrl: string, schemaRegistryRoot: string): Promise<number> {
+  const files = await enumerateCommandFiles(entryUrl);
+  const commands = await discoverCommands(entryUrl, { schemaRegistryRoot });
+  expect(commands).toHaveLength(files.length);
+  const root = join(dirname(fileURLToPath(entryUrl)), 'commands');
+  const problems: string[] = [];
+  files.forEach((file, index) => {
+    const segments = relative(root, file).split(sep);
+    const first = commands[index]!.command.trim().split(/\s+/u)[0]!;
+    const topLevelName = segments[0]!.replace(/\.command\.(?:ts|js)$/u, '');
+    const expected = segments.length > 1 ? segments[0]! : topLevelName;
+    if (expected === first) return;
+    const modulePath = segments.join('/');
+    const extension = modulePath.slice(modulePath.lastIndexOf('.command.') + 1);
+    problems.push(`${modulePath}: first command token "${first}" differs from "${expected}"; move it below ${first}/ (or to ${first}.${extension})`);
+  });
+  if (problems.length > 0) throw new Error(`Command modules outside their command's location:\n${problems.join('\n')}`);
+  return files.length;
+}
 
 describe('dynamic command discovery', () => {
   // SDLC-TEST-CASE: WI-0044-10000000_TC-COMMAND-DISCOVERY
@@ -94,5 +120,33 @@ describe('dynamic command discovery', () => {
     await writeFile(join(root, 'commands', 'two.command.js'), valid);
     await expect(discoverCommands(pathToFileURL(join(root, 'entry.js')).href, { schemaRegistryRoot: root }))
       .rejects.toThrowError('Duplicate command path: alpha one');
+  });
+
+  // SDLC-TEST-CASE: WI-0164-10000000_TC-COMMAND-LOCATION-CURRENT
+  it('WI-0164-10000000_TC-COMMAND-LOCATION-CURRENT every current command module sits under its command\'s first token', async () => {
+    const entry = new URL('../src/cli/main.ts', import.meta.url).href;
+    const files = await enumerateCommandFiles(entry);
+    expect(files.length).toBeGreaterThan(0);
+    await expect(assertCommandLocations(entry, process.cwd())).resolves.toBe(files.length);
+  });
+
+  // SDLC-TEST-CASE: WI-0164-10000000_TC-COMMAND-LOCATION-MISPLACED
+  it('WI-0164-10000000_TC-COMMAND-LOCATION-MISPLACED a misplaced command module fails the check with its path and expected location', async () => {
+    const root = await mkdtemp(join(process.cwd(), '.tmp-command-location-'));
+    temporaryDirectories.push(root);
+    const source = (command: string): string => `export default () => ({ command: "${command}", describe: "Fixture", builder: (argv) => argv, handler: () => undefined });\n`;
+    await mkdir(join(root, 'commands', 'alpha'), { recursive: true });
+    await mkdir(join(root, 'commands', 'misc'), { recursive: true });
+    await writeFile(join(root, 'commands', 'alpha.command.js'), source('alpha'));
+    await writeFile(join(root, 'commands', 'alpha', 'one.command.js'), source('alpha one'));
+    await writeFile(join(root, 'commands', 'misc', 'foo.command.js'), source('work-item foo'));
+    const entry = pathToFileURL(join(root, 'entry.js')).href;
+
+    const failure = await assertCommandLocations(entry, root).then(() => undefined, (error: unknown) => error as Error);
+    expect(failure).toBeInstanceOf(Error);
+    const message = failure!.message;
+    expect(message).toContain('misc/foo.command.js');
+    expect(message).toContain('work-item/');
+    expect(message).not.toContain('alpha');
   });
 });

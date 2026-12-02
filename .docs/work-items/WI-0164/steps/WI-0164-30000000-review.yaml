@@ -4,7 +4,7 @@ taskUid: WI-0164-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0164-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the command-location test
 objective: Independently review the WI-0164 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -50,7 +50,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -96,4 +96,71 @@ task:
         ref: .docs/work-items/WI-0164/steps/WI-0164-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip dcd73ec3 (master 9ffd1431). Decision: accepted, no high finding. The branch adds the helper assertCommandLocations and two marked tests to the `dynamic command discovery` block of tests/command-discovery.test.ts. The helper loads every module through the two-argument discoverCommands, pairs each command with its file from enumerateCommandFiles (asserting equal counts), compares the first token of the command path with the first path segment of the file below commands/ (directory name, or file name without .command.<ext>), and throws one error naming each mismatched module and where it belongs. The branch changes no src/ path; the only changed existing lines of the test file are the two import lines. The reviewer reran the gates through STATE gate-run: yarn typecheck 0, yarn build 0, yarn test with JSON results 0 (1197 tests, 1196 passed, 0 failed, 1 skipped, the env-gated suite-without-live-data test; both WI-0164 tests passed), STATE validate 0, work-item validate valid with 0 findings and 0 pending, sdlc work-item trace exit 0 (5 rows, 0 gaps, 0 unresolved), sdlc hook precommit testCase exit 0. A reviewer mutant (the comparison replaced by an unconditional return, on a git-archive copy) fails WI-0164-10000000_TC-COMMAND-LOCATION-MISPLACED and passes the other four tests in the file."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "assertCommandLocations compares each command's first token with its module's top-level file or directory name for every module loaded through discoverCommands(entryUrl, { schemaRegistryRoot }), and expects the command count to equal the file count. TC-COMMAND-LOCATION-CURRENT asserts a non-zero file count and that the helper resolves to that count; it passes for all current modules. TC-COMMAND-LOCATION-MISPLACED builds alpha.command.js (`alpha`), alpha/one.command.js (`alpha one`) and misc/foo.command.js (`work-item foo`) in a temporary directory under process.cwd(), as the existing duplicate-path test does, and asserts that the failure message contains `misc/foo.command.js` and `work-item/` and does not contain `alpha`. The message is `<module path>: first command token \"work-item\" differs from \"misc\"; move it below work-item/ (or to work-item.command.js)`, so `work-item/` comes from the expected location and not from the declared command text, and the correctly placed modules are not reported. WI-0164_REQ_001_AC_001 and AC_002 are met by the code and by passing tests."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs:
+          - "#finding/WI-0164-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "Each of the two executable cases has one testImplementations entry and one marker directly above a test whose title holds its id (tests/command-discovery.test.ts:125 and :133); the trace shows 0 gaps. TC-SCOPE-AND-GATES is operational with a verification.tests entry (EXEC-002) that the reviewer reproduced. The recorded fail-without-check proof (comparison neutered, MISPLACED fails with `expected undefined to be an instance of Error`) is confirmed by the reviewer's own mutant. `git diff --name-only master...HEAD` lists only tests/command-discovery.test.ts and the WI-0164 task records; the test-file diff changes exactly two existing lines (the node:path and node:url imports, extended) and removes no test, assertion or marker; no forbiddenFileWrites path (src/cli/commands/, src/cli/command-discovery.ts, src/cli/main.ts, tests/fixtures/cli-help/, SKILL.md, README.md, .cline/README.md) changed. The tests are deterministic and isolated: the fixture lives in a temporary directory removed by the file's afterEach cleanup, and no live .docs data, HOME, network or provider is used. No other work item's requirements are touched (sdlc work-item amendments lists WI-0164's requirements as in force with no amender or conflict)."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs:
+          - "#finding/WI-0164-30000000_FIND-002"
+    findings:
+      - id: WI-0164-30000000_FIND-001
+        severity: advisory
+        status: waived
+        message: "Lesser, not pursued. TC-COMMAND-LOCATION-CURRENT cannot fail by itself without a misplaced module in the tree; it is a regression guard for the current tree, and TC-COMMAND-LOCATION-MISPLACED proves that the shared helper reports a misplaced module (it fails under the reviewer's mutant), so no vacuous pass is possible. The implementation record states this limitation."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - tests/command-discovery.test.ts
+        evidenceRefs:
+          - EVID-002
+      - id: WI-0164-30000000_FIND-002
+        severity: advisory
+        status: waived
+        message: "Lesser, not pursued. The helper pairs commands with files by index, which holds because discoverCommands without a selection loads every file in the order of enumerateCommandFiles; the helper asserts equal counts but not equal order. A change of discovery order would surface as a false mismatch message, which is visible, and the request keeps command-discovery.ts out of scope."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - tests/command-discovery.test.ts
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0164-20000000#result/implementation
+        claim: "`git diff master...HEAD` read in full at dcd73ec3: tests/command-discovery.test.ts (two extended import lines, helper assertCommandLocations, two marked tests) and the WI-0164 test-strategy and implementation task records. No src/ path changed."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: WI-0164-20000000#result/implementation
+        claim: "Through STATE gate-run --work-item WI-0164 --agent sdlc-reviewer, outputs under .claude/.scratch/WI-0164/: yarn typecheck exit 0 (reviewer-yarn-typecheck.txt); yarn build exit 0 (reviewer-yarn-build.txt); `yarn test --reporter=json` exit 0, 1197 tests, 1196 passed, 0 failed, 1 skipped (reviewer-test.json, reviewer-yarn-test.txt), with both WI-0164 tests passing. STATE validate --work-item WI-0164 exit 0; node ./bin/cli.js work-item validate --work-item WI-0164 --json valid, 0 findings, 0 pending; `sdlc work-item trace --work-item WI-0164` exit 0, 5 rows, 0 gaps, 0 unresolved references; `sdlc hook precommit testCase` exit 0. `sdlc work-item merge-check` is not registered in this build (the command is rejected as an unknown argument). Mutant on a git-archive copy under .claude/.scratch/WI-0164 (deleted afterwards): replacing `if (expected === first) return;` with `return;` fails TC-COMMAND-LOCATION-MISPLACED and passes the other four tests of the file."
+        tier: cli-audit
+        source: host
+    limitations:
+      - The tests load command modules in-process; they do not run the CLI or exercise the module selection of main() (a non-goal).
+      - The check covers the modules present in the tree the suite runs in.
+      - The reviewer is an agent working in a separate pass, not an independent human review.
+    nonClaims:
+      - This review is not an approval for deployment or remote publication.
+    executionReceipt:
+      executionId: WI-0164-30000000_EXEC-REVIEW-1
+      status: succeeded
