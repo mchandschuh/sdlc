@@ -1,7 +1,7 @@
 import { stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ConfigError, resolveConfigJson } from 'nodejs-common/dist/src/config/index.js';
+import { ConfigError, resolveConfigJson } from './configuration-files.js';
 import { DiscoveryError } from './discovery.js';
 import { resolveRepositoryRoot } from './repository-root.js';
 
