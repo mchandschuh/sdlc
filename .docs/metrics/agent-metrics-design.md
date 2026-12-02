@@ -104,7 +104,7 @@ The design follows four principles. Each states what the rest of the (proposed) 
   `event`, and `gate-run`, which the agents run), the dispatch classification, `scripts/launch.mjs`, and the installer. The dispatcher session
   is itself an agent (T-3), so its report of an outcome is not a source. The free text it logs with
   `event --type agent-finished --detail` is never read as an outcome. What it relays to a script, such as a
-  run ID, is validated by the script (section "Run identity").
+  run ID, is compared by the script, which logs a mismatch and goes ahead (section "Run identity").
 - **Run outcomes are derived, never judged.** An outcome comes from the orchestrator state transitions and
   the Git commits that follow a run (for example the verdict a strategy reviewer committed, the decision of
   the review record committed last, the merge commit an integrator made, a needs-user flag). The rules are
@@ -148,11 +148,11 @@ may write to the same store (section "Multiple repositories").
 ### What this design never does
 
 It designs no budget enforced at run time and nothing that stops an agent. The metrics, views, findings and
-levers only report. No rule gates dispatch, caps a run, ends an agent, or refuses a claim because of a cost,
-a time, an outcome or any other figure. The one refusal in the design is the identity check of `claim
---run-id` (section "Run identity"): it exists only when metrics are on, refuses only a stale or duplicated
-start entry, fails open on any other problem, and has the effect that a refused claim has today. A finding
-is read by the steward, who files a request for the user to approve, as today.
+levers only report. No rule gates dispatch, caps a run, ends an agent, or refuses a claim, whether because of
+a cost, a time, an outcome, an identifier or any other figure. Nothing in the design makes `claim` or any
+other dispatcher command refuse an entry or exit non-zero: a run ID that does not match is logged and the
+claim goes ahead (section "Run identity"). A finding is read by the steward, who files a request for the
+user to approve, as today.
 
 ## The tooling today
 
@@ -312,24 +312,35 @@ agent. **Proposed**, in this order:
    line `Run: <run ID>` after `Stage:` and `Round:`. Since the dispatcher passes the prompt exactly, the ID is
    in the transcript's first user entry, where `sdlc-run-usage.mjs` reads header lines. A `Run` header would
    be read with a shape check like the others (T-1).
-2. **`claim` validates the relayed ID.** When metrics are on and the start entry carries a run ID, `claim`
-   gets `--run-id <id>` and refuses (a non-zero exit, nothing written) only on a clear mismatch: the ID does
-   not match the grammar, its subject, stage and round do not equal `--work-item`, `--stage` and `--round`,
-   or `<n>` is not the next attempt number, which is what a stale or duplicated `start` entry looks like.
-   - **It fails open on anything else.** An unreadable counter file or any other error in the check lets the
-     claim go ahead with no run ID recorded and logs a `metrics-claim-unchecked` event; a missing run ID is a
-     gap in the metrics, never a reason to stop dispatch.
+2. **`claim` compares the relayed ID and never refuses.** When metrics are on and the start entry carries a
+   run ID, `claim` gets `--run-id <id>` and compares it with its own arguments. Nothing in this comparison
+   changes the exit status, writes less than `claim` writes today, or stops the agent from starting.
+   - **A match is used.** The ID matches the grammar, its subject, stage and round equal `--work-item`,
+     `--stage` and `--round`, and `<n>` is the next attempt number. The claim records the relayed ID as the
+     run's ID.
+   - **A mismatch is logged and the claim goes ahead.** The ID does not match the grammar, its subject,
+     stage or round differ from the claim's arguments, or `<n>` is not the next attempt number, which is what
+     a stale or duplicated `start` entry looks like. `claim` logs a `metrics-run-id-mismatch` event that names
+     the relayed ID and the reason, and continues exactly as it does without metrics. It records its own run
+     ID, built from its arguments: `<subject>`, `<stage>` and `<round>` from the claim, `<n>` as the next
+     attempt number and `<unix-ms>` from its clock. The run therefore still has exactly one start row, and
+     the relayed ID is kept in the start row as `prompt_run_id` so that the reconciliation pass (section
+     "Runs that end without a recorded end") finds the start row of a transcript whose `Run` header is that
+     ID and does not add a second one.
+   - **Any other problem also goes ahead.** An unreadable or unwritable counter file, or any other error in
+     the comparison, lets the claim go ahead with no run ID recorded and logs a `metrics-claim-unchecked`
+     event. A missing run ID is a gap in the metrics, never a reason to stop dispatch; the reconciliation pass
+     records a start row from the transcript's `Run` header when there is one.
    - **It exists only when metrics are on.** With metrics off the classification mints no ID, the dispatcher
      passes no `--run-id`, and `claim` behaves as it does today (T-4).
-   - **It is an identity check, not a rule about cost, time, outcome or quality.** Its effect is the one a
-     refused claim has today for a work item that something already holds: the dispatcher skips the entry
-     (T-3), and the next classification offers the work again with a fresh ID. Nothing is stopped that was
-     running.
+   - **No metrics code refuses a claim.** A claim is refused today only when something already holds the work
+     item (T-4), and that is the only refusal. The comparison is a record of what happened, not a rule about
+     identity, cost, time, outcome or quality.
    The attempt counter is a small file per subject, `sdlc-orchestrator/attempts/<subject>.json`, written
    only by `claim` with the existing atomic write (`writeJsonFile`), so claims for different work items never
    contend. A claim is already exclusive per work item (T-4).
-3. **The claim holds the ID.** `claims/<ID>.json` gets `runId`, `attemptKey` and the hashes of section
-   "Recorded facts". `release` and every script that looks up the claim read the ID from the claim, so
+3. **The claim holds the ID.** `claims/<ID>.json` gets `runId`, `promptRunId` (when it differs), `attemptKey`
+   and the hashes of section "Recorded facts". `release` and every script that looks up the claim read the ID from the claim, so
    they need no relayed value.
 4. **The events carry it.** The `claim`, `release` and `release-ended` events get `runId` (and `release` the
    round it lacks today), and `gate-start` and `gate-end` get the `runId` of the claim of their work item
@@ -363,8 +374,8 @@ in the stored rows or in the arithmetic of a report); every table has `repositor
 
 A run has two rows, so that every row can be immutable.
 
-- `run_starts`, written by `claim`: `run_id`, `attempt_key`, `subject`, `work_item_id` (null for the two
-  work-item-less runs), `stage`, `round`, `attempt`, `agent`, `model_requested` (the entry's `model` when it
+- `run_starts`, written by `claim`: `run_id`, `prompt_run_id` (the ID the prompt carried when it differs from
+  `run_id`, otherwise null), `attempt_key`, `subject`, `work_item_id` (null for the two work-item-less runs), `stage`, `round`, `attempt`, `agent`, `model_requested` (the entry's `model` when it
   had one, otherwise the `model` of the agent definition's front matter), `definition_hash`,
   `definition_bytes`, `config_hash`, `sdlc_version`, `sdlc_commit`, `started_at`, `stage_start_state` (the
   facts of the outcome table that the stage reads, as they were at the claim), `source` (`claim` or
@@ -948,7 +959,8 @@ that function as `sdlc usage reconcile`. The rules for the reconciliation, all d
 - A `run_starts` row (in the store or in the spool) with no `run_ends` row, whose claim no longer exists, gets
   an end row at the last transcript timestamp, or at the start time when there is none, with `crashed` or the
   transition's outcome.
-- A transcript whose `Run` header has no `run_starts` row gets a start row with `source = 'transcript'`.
+- A transcript whose `Run` header matches neither the `run_id` nor the `prompt_run_id` of any `run_starts` row
+  gets a start row with `source = 'transcript'`.
 - Nothing is rewritten: a run that already has an end row is left as it is, so running it twice changes
   nothing.
 - A run still `open` at report time is shown as `open`, with its age computed from `--as-of`, and the finding
@@ -1120,8 +1132,8 @@ record, and none has an ID. Each phase leaves the system working with metrics of
 2. **The installer step.** Add `--metrics` and `--no-metrics`, the `metrics` report entry, the guard rule that
    blocks agents from running them, and tests in temporary repositories with a fake store.
 3. **Run identity and run records.** Mint the run ID in the classification, add the `Run` header and the
-   `--run-id` check in `claim`, the attempt counter, the claim fields and the event fields; write
-   `run_starts` and `run_ends`; read the usage per model and the tool-call counts from transcripts
+   `--run-id` comparison in `claim` (which logs a mismatch and never refuses), the attempt counter, the claim
+   fields and the event fields; write `run_starts` and `run_ends`; read the usage per model and the tool-call counts from transcripts
    (extending `sdlc-run-usage.mjs`, and adding the stability improver to its agent list); implement the
    outcome table and the clearing path of `release-ended`. The dispatcher definition changes to pass
    `--run-id`.
@@ -1144,10 +1156,11 @@ These are for WI-0181 and the later work to settle.
 1. **The driver.** PostgreSQL needs a driver in the sdlc package, which has none today. Is a dependency
    acceptable, or should the first revision write through the `psql` command? The second avoids a dependency
    and makes every insert a process start.
-2. **Minting in the classification.** The classification becomes time-dependent for the `start` entries, and
-   it writes an attempt counter. Is that acceptable, or should the claim mint the ID and the dispatcher
-   definition pass it into the prompt (which breaks "the prompt exactly as given")? A middle way is to carry
-   only the attempt key in the prompt and add the timestamp at the claim.
+2. **Where the ID is minted.** The classification becomes time-dependent for the `start` entries, and it
+   writes an attempt counter, so that the prompt carries the ID exactly as given. The alternative is that the
+   claim mints the ID and the dispatcher definition passes it into the prompt, which breaks "the prompt exactly
+   as given". A middle way is to carry only the attempt key in the prompt and add the timestamp at the claim.
+   Whichever is chosen, the claim never refuses: it records its own ID when the relayed one does not match.
 3. **What the transcripts hold.** This design assumes that `meta.finished` separates a normal end from a
    crash, that assistant entries hold `tool_use` blocks with a tool name, and that a transcript is complete
    when the claim is released. None of these is read by any script today (T-1). They must be checked
