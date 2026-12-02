@@ -36,13 +36,29 @@ const USAGE_PREFIX = 'Usage: sdlc ';
 /** Facade groups at the implementation base: modules that run no operation and only report usage when run bare. */
 export const FACADE_GROUPS: readonly string[] = ['hook', 'hook precommit'];
 /** Informational groups whose bare invocation changes from printing nothing to printing group help. */
-export const INFORMATIONAL_GROUPS: readonly string[] = ['task', 'work-item', 'ref', 'repository'];
+export const INFORMATIONAL_GROUPS: readonly string[] = ['guidelines', 'task', 'work-item', 'ref', 'repository'];
 
 const WORK_ITEM_SCHEMA = 'https://schemas.handschuh.dev/sdlc/work-item/v3';
 const TASK_ENVELOPE_SCHEMA = 'https://schemas.handschuh.dev/sdlc/task-envelope/v1';
 
 /** The origin options `work-item new` requires without --file (WI-0150). */
 const REQUEST_ORIGIN = ['--authored-by', 'cli-command-fixture', '--from-repository', 'fixture-repository'] as const;
+/**
+ * A valid repository guidelines document (WI-0263), the fixture file `guidelines.md` that the `guidelines validate`
+ * rows read with --file. It is never committed as .docs/repository-guidelines.md, so the bare command finds no file
+ * on master.
+ */
+const GUIDELINES_FIXTURE = [
+  '---', 'version: 1', 'updated: 2026-01-02', 'owner: Fixture Owner', '---', '',
+  '# Fixture: guidelines', '',
+  '## Vision', '', '### Now', '', 'A fixture repository.', '', '### Direction', '', 'Staying a fixture.', '',
+  '## Scope', '', '- SCOPE-1: Commands of the fixture.', '',
+  '## Bounds', '', '- BOUND-1: Anything outside the fixture.', '',
+  '## Constraints', '', '- CONSTRAINT-1: Tests never use the network.', '',
+  '## Roadmap', '', '### Now', '', '- ROADMAP-1: Keep the fixture valid.', '', '### Next', '', '### Later', '', '### Not planned', '',
+  '## Change log', '', '- v1 (2026-01-02): First version.', '',
+].join('\n');
+
 /** The WI-0902 test-strategy record that defineReferencedTestCases() adds. */
 export const WI_0902_TEST_STRATEGY = 'WI-0902-05000000';
 /** The test case added to the WI-0902 test-strategy record for FIX-STAGED-MARKER; its id names that record. */
@@ -178,6 +194,7 @@ export async function createCliRepository(prefix = 'sdlc-wi0060-cli-'): Promise<
   await fixtureGit(fixture, ['config', 'commit.gpgsign', 'false']);
   await writeText(join(fixture.root, 'notes.txt'), 'Fixture notes.\n');
   await writeText(join(fixture.root, 'request.md'), '---\ntitle: File fixture request\npriority: high\nauthoredBy: cli-command-fixture\nfromRepository: fixture-repository\n---\n\nA request read from a file.\n');
+  await writeText(join(fixture.root, 'guidelines.md'), GUIDELINES_FIXTURE);
   await writeWorkItemFromTemplate(fixture.root, 'WI-0901', 'WI-0901-fixture');
   await writeWi0902(fixture.root);
   await writeWorkItemFromTemplate(fixture.root, 'WI-0903', 'WI-0903-fixture');
@@ -751,6 +768,14 @@ const MODULE_ROWS: Readonly<Record<string, readonly ModuleRowSpec[]>> = {
     { kind: 'invalid', args: ['--work-item', 'WI-0904', '--reason', 'First.', '--reason', 'Second.'], label: 'duplicate' },
     { kind: 'unknown', args: ['--work-item', 'WI-0904', '--bogus'] },
   ],
+  'guidelines validate': [
+    { kind: 'success', args: ['--file', 'guidelines.md'] },
+    { kind: 'json', args: ['--file', 'guidelines.md', '--json'] },
+    { kind: 'invalid', args: [], label: 'no-file-on-master' },
+    { kind: 'invalid', args: ['--file', 'missing.md', '--json'], label: 'missing-file' },
+    { kind: 'invalid', args: ['--file', 'a.md', '--file', 'b.md'], label: 'duplicate' },
+    { kind: 'unknown', args: ['--file', 'guidelines.md', '--bogus'] },
+  ],
   'work-item validate': [
     { kind: 'success', args: ['--work-item', 'WI-0902'] },
     { kind: 'json', args: ['--work-item', 'WI-0902', '--json'] },
@@ -1010,6 +1035,7 @@ export function parserConfiguration(module: SdlcCommandModule, version: string):
 // Captured literals (generated from the implementation-base source; see the WI-0060 implementation result)
 
 export const PARSER_SNAPSHOT: Readonly<Record<string, ParserConfiguration>> = {
+  "guidelines validate": {"command":"guidelines validate","keys":["file","help","json","version"],"aliases":{"help":["h"],"version":["v"]},"types":{"file":"string","help":"boolean","json":"boolean","version":"boolean"},"defaults":{"json":false},"demanded":[],"positionals":[]},
   "hook": {"command":"hook","keys":["help","version"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","version":"boolean"},"defaults":{},"demanded":[],"positionals":[]},
   "hook precommit testCase": {"command":"hook precommit testCase","keys":["help","json","version"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","version":"boolean"},"defaults":{"json":false},"demanded":[],"positionals":[]},
   "hook precommit": {"command":"hook precommit","keys":["help","version"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","version":"boolean"},"defaults":{},"demanded":[],"positionals":[]},
@@ -1041,6 +1067,24 @@ export const PARSER_SNAPSHOT: Readonly<Record<string, ParserConfiguration>> = {
 };
 
 export const CAPTURED_ROWS: Readonly<Record<string, CapturedRow>> = {
+  "success : guidelines validate --file guidelines.md": {"code":0,"stdout":["guidelines.md is valid."],"stderr":[]},
+  "json : guidelines validate --file guidelines.md --json": {"code":0,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/cli-guidelines-validate/v1\",\n  \"branch\": null,\n  \"path\": \"guidelines.md\",\n  \"valid\": true,\n  \"findings\": []\n}"],"stderr":[]},
+  "invalid #no-file-on-master : guidelines validate": {"code":1,"stdout":[".docs/repository-guidelines.md on master is not valid: 1 finding."],"stderr":["Finding: .docs/repository-guidelines.md does not exist in the committed tree of branch master."]},
+  "invalid #missing-file : guidelines validate --file missing.md --json": {"code":1,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/cli-guidelines-validate/v1\",\n  \"branch\": null,\n  \"path\": \"missing.md\",\n  \"valid\": false,\n  \"findings\": [\n    \"missing.md does not exist.\"\n  ]\n}"],"stderr":[]},
+  "invalid #duplicate : guidelines validate --file a.md --file b.md": {"code":1,"stdout":[],"stderr":["Duplicate --file option."]},
+  "unknown : guidelines validate --file guidelines.md --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
+  "help : guidelines validate --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
+  "help : guidelines validate -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
+  "help #valid-options : guidelines validate --file guidelines.md --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
+  "help : guidelines validate --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
+  "control : guidelines validate --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
+  "help : guidelines --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
+  "help : guidelines -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
+  "help : guidelines help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
+  "help : --help guidelines": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
+  "control : guidelines --bogus": {"code":2,"stdout":[],"stderr":["Unknown option: --bogus","Run \"sdlc --help\" to see available options."]},
+  "control : guidelines bogus": {"code":2,"stdout":[],"stderr":["Unknown option: bogus","Run \"sdlc --help\" to see available options."]},
+  "help #token : guidelines validate help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "bare @staged : hook": {"code":2,"stdout":[],"stderr":["<usage>"]},
   "unknown : hook --bogus": {"code":2,"stdout":[],"stderr":["Unknown option: --bogus"]},
   "bare @staged : hook precommit": {"code":2,"stdout":[],"stderr":["<usage>"]},
