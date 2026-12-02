@@ -169,6 +169,11 @@ Write `.docs/work-items/<ID>/strategy-review/round-<n>.json`, overwriting an unc
 commit from your prompt: the dispatcher treats the round as current only while it matches the planner's
 latest commit. Stage exactly that file and commit `<ID>: docs(planning): strategy review round <n>
 (<verdict>)`. Make exactly one commit.
+Before you write the commit command, run
+`node "$(cd "$HOME/.claude/agents" && pwd -P)/../scripts/sdlc-orchestrator-state.mjs" config --key commitTrailer`
+in a command of its own and read what it prints: that line is the last line of the message, and no
+Co-Authored-By line follows it. Only when it prints nothing does the Co-Authored-By line of your session
+instructions end the message.
 
 ## sdlc defects and missing features
 A bug, defect, or missing feature in the sdlc tooling (the sdlc CLI, hooks, gate handling, orchestrator
