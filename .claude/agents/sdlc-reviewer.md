@@ -135,6 +135,12 @@ Report: decision; each amendment with the checks and their result; the commit; t
    item changes the behavior it pins, needs no marker and no test case, and that test keeps its markers
    and title whether they name another work item or it has none; the changed behavior must have a passing
    test case of this work item. Any other change to a re-pinned test is a modification.
+   A change to an existing test that carries another work item's marker, beyond a re-pin or a pinned-list
+   entry (for example adding or removing an assertion), needs no marker of this work item on that test and
+   leaves its marker and title as they are; the behavior behind the change must have a passing test case of
+   this work item on a separate test that carries that case's marker. This work item's assertions go into
+   its own test, never into the test that carries the other work item's marker, and that test changes only
+   where a requirement of this work item changes the behavior it pins.
    Every other test the diff adds or modifies is marked. Each operational, manual, and inspection case
    has a `verification.tests` entry with the command or procedure, status, and result, which you
    reproduce for quality gates, running each through `STATE gate-run`. A marked test that stands in for a gate without running it is a `high`

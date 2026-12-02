@@ -1283,6 +1283,113 @@ describe('sdlc agent definitions', () => {
     expect(section, 'record section').not.toBe('');
     expect(section).toMatch(/When your review is finished, run `STATE stability-reviewed --covered <ids>`, where <ids> are the work items of the `Completed since the last review` line of your prompt, comma-separated/u);
   });
+
+  // SDLC-TEST-CASE: WI-0190-10000000_TC-IMPLEMENTER-OTHER-MARKER
+  it('WI-0190-10000000_TC-IMPLEMENTER-OTHER-MARKER has the implementer add no marker or rename to a test that carries another work item\'s marker', async () => {
+    const markers = definitionSection(await agentBody('sdlc-implementer.md'), 'Test cases and trace markers');
+    // The general rule is the first bullet; it names the case as an exception, beside pinned-list entries and re-pins.
+    const general = sectionBullets(markers)[0] ?? '';
+    expect(general, 'general rule names the case').toMatch(
+      /^Apart from a pinned-list entry and a re-pin \(next two rules\) and a change to an existing test that carries another work item's marker \([^)]*\), every test this work item adds or modifies carries exactly one\b/u,
+    );
+    // The rule is its own bullet, so a clause of the pinned-list or re-pin bullet cannot satisfy it.
+    const rule = implementerOtherMarkerRule(markers);
+    expect(rule, 'other-marker rule').not.toBe('');
+    expect(rule, 'scope: another work item\'s marker, beyond a re-pin or a pinned-list entry').toMatch(
+      /^A change to an existing test that carries another work item's marker and is more than a re-pin or a pinned-list entry \(for example adding or removing an assertion\)/u,
+    );
+    expect(rule, 'no marker and no rename').toMatch(/\bAdd no marker of this work item to that test and rename nothing\b/u);
+    expect(rule, 'keeps its marker and title').toMatch(/\bthe test keeps its marker and title\b/u);
+    expect(rule, 'separate test with this work item\'s marker').toMatch(
+      /\bProve this work item's behavior with a separate test of its own that carries the marker of one of its test cases\b/u,
+    );
+  });
+
+  // SDLC-TEST-CASE: WI-0190-10000000_TC-OTHER-MARKER-BOUNDARY
+  it('WI-0190-10000000_TC-OTHER-MARKER-BOUNDARY keeps the changing work item\'s assertions out of a test that carries another work item\'s marker', async () => {
+    const rules: Record<string, string> = {
+      implementer: implementerOtherMarkerRule(definitionSection(await agentBody('sdlc-implementer.md'), 'Test cases and trace markers')),
+      reviewer: reviewerOtherMarkerRule(definitionSection(await agentBody('sdlc-reviewer.md'), 'Trace gate')),
+      'SKILL.md': skillOtherMarkerRule(await skillSection6()),
+    };
+    // Each rule's own span, so the re-pin rule's sentences cannot satisfy it.
+    for (const [document, rule] of Object.entries(rules)) {
+      expect(rule, `${document}: other-marker rule`).not.toBe('');
+      expect(rule, `${document}: assertions go into its own test`).toMatch(
+        /\b(?:This|The changing) work item's assertions go into its own test, never into the test that carries the other work item's marker\b/u,
+      );
+      expect(rule, `${document}: that test changes only where its pinned behavior changes`).toMatch(
+        /\bthat test changes only where a requirement of (?:this|the changing) work item changes the behavior it pins\b/u,
+      );
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0190-10000000_TC-REVIEWER-OTHER-MARKER
+  it('WI-0190-10000000_TC-REVIEWER-OTHER-MARKER has the reviewer trace gate accept a test that keeps another work item\'s marker and still require other markers', async () => {
+    const gate = definitionSection(await agentBody('sdlc-reviewer.md'), 'Trace gate');
+    // The rule's own span: from its opening phrase to the kept sentence for every other test.
+    const rule = reviewerOtherMarkerRule(gate);
+    expect(rule, 'other-marker rule').not.toBe('');
+    expect(rule, 'scope: another work item\'s marker, beyond a re-pin or a pinned-list entry').toMatch(
+      /^A change to an existing test that carries another work item's marker, beyond a re-pin or a pinned-list entry\b/u,
+    );
+    expect(rule, 'no marker of this work item').toMatch(/\bneeds no marker of this work item on that test\b/u);
+    expect(rule, 'leaves its marker and title').toMatch(/\bleaves its marker and title as they are\b/u);
+    expect(rule, 'passing test case on a separate marked test').toMatch(
+      /\bthe behavior behind the change must have a passing test case of this work item on a separate test that carries that case's marker\b/u,
+    );
+    expect(gate, 'every other test is marked').toMatch(/Every other test the diff adds or modifies is marked\./u);
+  });
+
+  // SDLC-TEST-CASE: WI-0190-10000000_TC-SKILL-OTHER-MARKER
+  it('WI-0190-10000000_TC-SKILL-OTHER-MARKER has SKILL.md section 6 state the other-marker rule, its planning, and its fit with the pre-commit hook', async () => {
+    const section = await skillSection6();
+    expect(section, 'section 6').not.toBe('');
+    const rule = skillOtherMarkerRule(section);
+    expect(rule, 'other-marker rule').not.toBe('');
+    expect(rule, 'scope: another work item\'s marker, more than a re-pin').toMatch(
+      /^A change to an existing test that carries another work item's marker and is more than a re-pin \(for example adding or removing an assertion\)/u,
+    );
+    expect(rule, 'no marker and no rename').toMatch(/\bThe changing work item adds no marker to that test and renames nothing\./u);
+    expect(rule, 'keeps its marker and title').toMatch(/\bThe test keeps its marker and title as they are\./u);
+    expect(rule, 'separate test with the changing work item\'s marker').toMatch(
+      /\bThe changing work item proves its behavior with a separate test that carries the marker of one of its test cases\b/u,
+    );
+    expect(rule, 'strategy plans a test case for the behavior and none for the change').toMatch(
+      /\bThe test strategy plans a test case of the changing work item for that behavior and none for the change to the existing test\b/u,
+    );
+    expect(rule, 'implementation task owns the file').toMatch(/\bthe implementation task owns the existing test file\b/u);
+    expect(rule, 'no marker of the existing test moves').toMatch(/\bThe change adds, removes, and moves no marker of the existing test\b/u);
+    expect(rule, 'the separate test carries a new case\'s marker').toMatch(/\bthe separate test carries the marker of a new test case\b/u);
+    expect(rule, 'one marker per test case, one test case per marker').toMatch(/\beach test case keeps one marker and each marker names one test case\b/u);
+    expect(rule, 'no hook change').toMatch(/\bwithout any hook change\b/u);
+    // The cross-reference belongs to the re-pin rule's bullet on any other change, not to another bullet.
+    const repinBullet = /- Any other change to a re-pinned test is a modification: (?:(?! - ).)*/u.exec(skillRepinRule(section))?.[0] ?? '';
+    expect(repinBullet, 're-pin rule bullet on any other change').toMatch(/the test needs a marker of a test case of the changing work item\b/u);
+    expect(repinBullet, 'cross-reference to the other-marker rule').toMatch(
+      /\bA re-pinned test that carries another work item's marker follows the next rule instead and gets no marker of the changing work item\b/u,
+    );
+  });
+
+  // SDLC-TEST-CASE: WI-0190-10000000_TC-PLANNER-OTHER-MARKER
+  it('WI-0190-10000000_TC-PLANNER-OTHER-MARKER has the planner plan a separate test case and no marker for a change to a test that carries another work item\'s marker', async () => {
+    const steps = definitionSection(await agentBody('sdlc-planner.md'), '3. Plan').split('\n');
+    // The rule's own sentence in each step, so the pinned-list and re-pin sentences cannot stand in for it.
+    const strategy = /\bWhen this work item must change an existing test that carries another work item's marker\b.*?\.(?= [A-Z]|\s*$)/u.exec(
+      steps.find((line) => line.startsWith('4. ')) ?? '',
+    )?.[0] ?? '';
+    const implementation = /\bAn existing test that carries another work item's marker\b.*?\.(?= [A-Z]|\s*$)/u.exec(
+      steps.find((line) => line.startsWith('5. ')) ?? '',
+    )?.[0] ?? '';
+    expect(strategy, 'step 4: scope beyond a re-pin or a pinned-list entry').toMatch(
+      /^When this work item must change an existing test that carries another work item's marker beyond a re-pin or a pinned-list entry\b/u,
+    );
+    expect(strategy, 'step 4: a test case on a separate test').toMatch(/\bplan a test case of this work item on a separate test for that behavior\b/u);
+    expect(strategy, 'step 4: no test case for the change').toMatch(/\bno test case for the change to the existing test\b/u);
+    expect(implementation, 'step 5: scope').toMatch(/\bbeyond a re-pin or a pinned-list entry\b/u);
+    expect(implementation, 'step 5: owns the test file').toMatch(/\bthe implementation task owns that test file\b/u);
+    expect(implementation, 'step 5: no marker on that test').toMatch(/\bits steps require no marker on that test\b/u);
+  });
 });
 
 /** The sentences of a one-line step: split after a period that a capital letter or backtick follows. */
@@ -1409,6 +1516,28 @@ async function skillSection6(): Promise<string> {
 function skillRepinRule(section: string): string {
   const blocks = section.split(/\n[ \t]*\n/u).map((block) => block.trim());
   const start = blocks.findIndex((block) => block.startsWith('Re-pinning an existing test'));
+  if (start < 0) return '';
+  const end = blocks.findIndex((block, index) => index > start && !block.startsWith('- '));
+  return flat(blocks.slice(start, end < 0 ? undefined : end).join('\n\n'));
+}
+
+/** The implementer's rule for a test that carries another work item's marker: its own bullet of `Test cases and trace markers`. */
+function implementerOtherMarkerRule(section: string): string {
+  return sectionBullets(section).find((bullet) => bullet.startsWith("A change to an existing test that carries another work item's marker")) ?? '';
+}
+
+/** The reviewer's rule for a test that carries another work item's marker: the trace gate's text from its opening phrase up to the kept sentence. */
+function reviewerOtherMarkerRule(gate: string): string {
+  return /A change to an existing test that carries another work item's marker\b.*?(?=Every other test the diff adds or modifies is marked\.)/u.exec(gate)?.[0].trim() ?? '';
+}
+
+/**
+ * The rule of SKILL.md section 6 for a test that carries another work item's marker, with its whitespace collapsed by
+ * flat(): the paragraph that starts with its opening phrase and the list items that directly follow it; '' when none.
+ */
+function skillOtherMarkerRule(section: string): string {
+  const blocks = section.split(/\n[ \t]*\n/u).map((block) => block.trim());
+  const start = blocks.findIndex((block) => block.startsWith("A change to an existing test that carries another work item's marker"));
   if (start < 0) return '';
   const end = blocks.findIndex((block, index) => index > start && !block.startsWith('- '));
   return flat(blocks.slice(start, end < 0 ? undefined : end).join('\n\n'));

@@ -119,7 +119,8 @@ branch onto the primary branch. Never merge the primary branch into the branch.
 - Do not rebase only to stay current. An up-to-date branch is the integrator's job at merge time.
 
 ## Test cases and trace markers
-- Apart from a pinned-list entry and a re-pin (next two rules),
+- Apart from a pinned-list entry and a re-pin (next two rules) and a change to an existing test that carries
+  another work item's marker (the rule after them),
   every test this work item adds or modifies carries exactly one `// SDLC-TEST-CASE: <id>` marker directly
   above it, naming a test case defined in this work item's strategy, and its title contains that id. An
   `it.each` table is one test.
@@ -145,6 +146,13 @@ branch onto the primary branch. Never merge the primary branch into the branch.
   name another work item or the test has none: a test case of this work item's strategy, on a test that
   carries that case's marker, proves the changed behavior. Any other change to a re-pinned test is a
   modification under the general one-marker rule (the first rule).
+- A change to an existing test that carries another work item's marker and is more than a re-pin or a
+  pinned-list entry (for example adding or removing an assertion) needs no marker of this work item either.
+  Add no marker of this work item to that test and rename nothing: the test keeps its marker and title.
+  Prove this work item's behavior with a separate test of its own that carries the marker of one of its test
+  cases. This work item's assertions go into its own test, never into the test that carries the other work
+  item's marker, and that test changes only where a requirement of this work item changes the behavior it
+  pins (for example removing an assertion of behavior this work item removes).
 - When implementation reveals behavior the strategy does not cover (an edge case, an error path, a
   regression), add a test case to the strategy on the branch before writing its test: the next canonical
   id, a coverage entry for the acceptance criterion it proves, an entry in minimumRequiredTestCaseRefs
