@@ -62,6 +62,7 @@ const readItemState = (root: Json, workItemId: Json): Json => lib().readItemStat
 const readJsonFile = (path: Json): Json => lib().readJsonFile(path);
 const readPrimaryGates = (root: Json, branch: Json): Json => lib().readPrimaryGates(root, branch);
 const readRequestDraft = (path: Json): Json => lib().readRequestDraft(path);
+const readPauses = (root: Json): Json => lib().readPauses(root);
 const readStabilityCoverage = (root: Json): Json => lib().readStabilityCoverage(root);
 const requestDraftDirectory = (root: Json, state: Json): string | undefined => lib().requestDraftDirectory(root, state);
 const stewardCovered = (root: Json): Json => lib().stewardCovered(root);
@@ -113,6 +114,8 @@ const GLOBAL_WORK_ITEM = /^sdlc:\/\/repo\/((?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+)
 // holds no entry for it and the order only places it.
 export const START_ORDER = ['plan-integrate', 'integrate', 'review', 'strategy-review', 'scope-request-review', 'amendment-review', 'rework', 'resume', 'implement', 'plan-revise', 'accept', 'plan'];
 const INTEGRATOR_STAGES = ['plan-integrate', 'integrate'];
+/** The stages a start entry can have, which `pause` and `resume` of the state script accept besides `all` (WI-0231). */
+export const PAUSABLE_STAGES: readonly string[] = [...START_ORDER, 'steward', 'stability-improver'];
 // The work-item priorities of src/core/work-item-request.ts (REQUEST_PRIORITIES), highest first.
 const PRIORITIES = ['urgent', 'high', 'medium', 'low', 'nit'];
 const DEFAULT_PRIORITY = 'medium';
@@ -1651,6 +1654,12 @@ function classify(root: Json, options: Json) {
   };
   const integrators = (left: Json, right: Json) => INTEGRATOR_STAGES.includes(left.stage) && INTEGRATOR_STAGES.includes(right.stage);
   const effectiveRank = (item: Json) => ranking.get(item.workItemId).effectiveRank;
+  // WI-0231: the user's pauses of dispatching. A paused stage, or every stage while `all` is paused, is left out of
+  // `start` before the caps apply, so its candidates take no slot and, for `integrate`, do not hold the planning
+  // merges; `candidates` itself, which `counts` reports, keeps them. The pauses of a file that cannot be read in full
+  // are the ones that can be read.
+  const { pauses } = readPauses(root);
+  const paused = (stage: string): boolean => pauses.some((pause: Json) => pause.stage === 'all' || pause.stage === stage);
   const candidates = items
     .filter((item: Json) => START_ORDER.includes(item.stage) && ROLE_OF_STAGE[item.stage] !== undefined && !claimOf.has(item.workItemId))
     .sort((left: Json, right: Json) => effectiveRank(left) - effectiveRank(right)
@@ -1670,10 +1679,11 @@ function classify(root: Json, options: Json) {
   const locksAllow = (item: Json, role: Json) => role !== 'integrator' || !(locks.integrator[targetOf(item)] || locks.mainCheckout?.owner === REQUEST_FILER);
   // WI-0251, per merge target: while an `integrate` candidate can start, no `plan-integrate` candidate of the same
   // merge target does. Every planning merge stays a candidate, so the counts still report it.
-  const integrationCanStart = new Set(candidates
+  const startable = candidates.filter((item: Json) => !paused(item.stage));
+  const integrationCanStart = new Set(startable
     .filter((item: Json) => item.stage === 'integrate' && capAllows(item, 'integrator', runningOf(item, 'integrator')) && locksAllow(item, 'integrator'))
     .map(targetOf));
-  for (const item of candidates) {
+  for (const item of startable) {
     const role = ROLE_OF_STAGE[item.stage];
     const count = runningOf(item, role);
     const urgent = ranking.get(item.workItemId).fields.effectivePriority === 'urgent';
@@ -1692,7 +1702,7 @@ function classify(root: Json, options: Json) {
       ...ranking.get(item.workItemId).fields,
     });
   }
-  if (steward.due && !locks.steward && !claimOf.has('steward')) {
+  if (steward.due && !locks.steward && !claimOf.has('steward') && !paused('steward')) {
     start.push({
       workItemId: 'steward', stage: 'steward', agent: AGENT_OF_ROLE.steward,
       prompt: [`Repository: ${root}`, `Primary branch: ${fallbackPrimary}`, 'Stage: steward', `Completed since the last review: ${uncovered.join(', ')}`].join('\n'),
@@ -1703,7 +1713,7 @@ function classify(root: Json, options: Json) {
   // scripts/launch.mjs records the baseline.
   const coverage = readStabilityCoverage(root);
   const notReviewed = coverage ? completed.filter((id: Json) => !coverage.covered.includes(id)) : [];
-  if (coverage && notReviewed.length >= config.stabilityImproverEvery && !claimOf.has('stability-improver')) {
+  if (coverage && notReviewed.length >= config.stabilityImproverEvery && !claimOf.has('stability-improver') && !paused('stability-improver')) {
     start.push({
       workItemId: 'stability-improver', stage: 'stability-improver', agent: AGENT_OF_ROLE.stabilityImprover,
       prompt: [`Repository: ${root}`, `Primary branch: ${fallbackPrimary}`, 'Stage: stability-improver', `Completed since the last review: ${notReviewed.join(', ')}`].join('\n'),
@@ -1734,5 +1744,6 @@ function classify(root: Json, options: Json) {
     start,
     completed,
     requests,
+    pauses,
   };
 }

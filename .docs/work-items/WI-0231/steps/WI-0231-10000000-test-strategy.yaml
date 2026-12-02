@@ -51,7 +51,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: defined
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
@@ -468,6 +468,38 @@ task:
           - FIX-DISPOSABLE-SDLC
         limitations:
           - The steward entry and the `status` output are produced by a disposable copy of the sdlc scripts so that the sdlc repository's own steward state and lock are never read.
+      - id: WI-0231-10000000_TC-PAUSE-INTEGRATE-ORDER
+        title: lets a planning merge start while integrate is paused, and an integration while plan-integrate is paused
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: Positive case for WI-0231_REQ_004_AC_002. The start list gives the integrator slot to an `integrate` candidate before any `plan-integrate` candidate (WI-0251); a paused candidate is left out before the caps apply, so a paused `integrate` does not hold the planning merges."
+        procedure:
+          executionMode: executable
+          target: "`classifyRepository` of .claude/scripts/sdlc-dispatch-preview.mjs on a temporary repository with one work item in `integrate` and one in `plan-integrate`, before a pause, with `integrate` paused and with `plan-integrate` paused"
+          steps:
+            - Classify; run `pause --stage integrate` and classify; run `resume --stage integrate` and `pause --stage plan-integrate` and classify.
+        expectedOutcome: Without a pause `start` holds only the `integrate` entry. While `integrate` is paused it holds only the `plan-integrate` entry. While `plan-integrate` is paused it holds only the `integrate` entry again. Items and counts are those of the first classification each time.
+        passCriteria: "First `start` deep-equals [the `integrate` entry]. With `integrate` paused the entries are exactly [WI-0952, `plan-integrate`], with `items` and `counts` deep-equal to the first. With `plan-integrate` paused `start` deep-equals the first `start`, with `items` and `counts` deep-equal to the first. The test fails on today's scripts."
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-DISPATCH-REPOSITORY
+        limitations: []
+      - id: WI-0231-10000000_TC-PAUSE-STABILITY
+        title: accepts stability-improver as a stage and drops the stability improver's start entry while it, or all stages, are paused
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: Positive case for WI-0231_REQ_001_AC_001 (`stability-improver` is a stage a start entry can have, which the work item's parenthetical omits) and WI-0231_REQ_003_AC_001 (`start` is empty while `all` is paused, so the stability improver's entry goes too)."
+        procedure:
+          executionMode: executable
+          target: "pause and resume of the state script and `classifyRepository` of the dispatch preview on a temporary repository with completed work items and a stability-improver coverage record that makes the stability improver due"
+          steps:
+            - Classify; run `pause --stage stability-improver`, classify, and run `resume --stage stability-improver`; run `pause --stage all`, classify, and run `resume --stage all`.
+        expectedOutcome: Before the pause `start` holds an entry with stage `stability-improver`. While that stage is paused, `start` has no such entry and every other entry is as before. While `all` is paused, `start` is empty. After the resume `start` equals the first `start`.
+        passCriteria: "Before: one start entry has stage `stability-improver`. `pause --stage stability-improver` exits 0; the start entries whose stage is not `stability-improver` deep-equal those before, and none has that stage. `pause --stage all` exits 0 and `start` equals []. After `resume --stage all`, `start` deep-equals the first `start`. The test fails on today's scripts."
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-DISPATCH-REPOSITORY
+        limitations: []
       - id: WI-0231-10000000_TC-RESUME-ONE
         title: resumes one stage, logs the resume, keeps the other pause in force, and restores the start list once no pause is left
         type: integration
@@ -603,6 +635,7 @@ task:
           - WI-0231-10000000_TC-PAUSE-RECORDED
           - WI-0231-10000000_TC-PAUSE-REFUSED
           - WI-0231-10000000_TC-PAUSE-ALL
+          - WI-0231-10000000_TC-PAUSE-STABILITY
           - WI-0231-10000000_TC-RESUME-ONE
         rationale: Pauses with and without a reason and for `all` are recorded, one resume removes only its own pause, and invalid input is refused without any write.
       - id: COV-002
@@ -635,6 +668,7 @@ task:
           - WI-0231-10000000_TC-PAUSE-RECORDED
           - WI-0231-10000000_TC-PAUSED-STAGE-NOT-STARTED
           - WI-0231-10000000_TC-PAUSE-ALL
+          - WI-0231-10000000_TC-PAUSE-STABILITY
           - WI-0231-10000000_TC-RESUME-ONE
         rationale: A paused stage, or every stage and the steward under `all`, loses its start entries while every item, reason and count stays; `pauses` names each pause with the recorded time; removing the pauses restores the start list.
       - id: COV-004
@@ -651,6 +685,7 @@ task:
           - WI-0231-10000000_TC-PAUSED-FREES-SLOT
           - WI-0231-10000000_TC-PAUSE-ALL
           - WI-0231-10000000_TC-PAUSED-STAGE-NOT-STARTED
+          - WI-0231-10000000_TC-PAUSE-INTEGRATE-ORDER
         rationale: The other planning stages keep their start entries, a paused candidate frees its slot, and claims, locks and item states are untouched.
       - id: COV-005
         requirementRefs:
@@ -683,7 +718,9 @@ task:
       - WI-0231-10000000_TC-PAUSED-STAGE-NOT-STARTED
       - WI-0231-10000000_TC-PLANNING-STAGES-NOT-HELD
       - WI-0231-10000000_TC-PAUSED-FREES-SLOT
+      - WI-0231-10000000_TC-PAUSE-INTEGRATE-ORDER
       - WI-0231-10000000_TC-PAUSE-ALL
+      - WI-0231-10000000_TC-PAUSE-STABILITY
       - WI-0231-10000000_TC-RESUME-ONE
       - WI-0231-10000000_TC-PAUSE-REPOSITORY-SCOPE
       - WI-0231-10000000_TC-GUARD-PAUSE-COMMANDS

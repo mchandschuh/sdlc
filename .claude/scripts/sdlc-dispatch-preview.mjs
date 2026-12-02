@@ -499,6 +499,14 @@ function checkConflicts(objects, primary, workItemId, conflictsWith, problems) {
   return [...conflictsWith];
 }
 
+/**
+ * The stages `pause` and `resume` of sdlc-orchestrator-state.mjs accept besides `all` (WI-0231): the stages a start
+ * entry of the classification can have, from the compiled core, which holds the start order.
+ */
+export function pausableStages() {
+  return [...dispatchAgents().PAUSABLE_STAGES];
+}
+
 /** The primary branch `classifyRepository(root)` reports when no primary branch is given: master if it exists, else main. */
 export function fallbackPrimaryBranch(root) {
   return refExists(new CommittedObjects(root), 'refs/heads/master') ? 'master' : 'main';
