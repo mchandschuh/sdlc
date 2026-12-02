@@ -112,6 +112,14 @@ where two work items insert at the same line and conflict on a rebase; shared he
     declared without one. The front-matter list is the requester's hint: a listed work item the plan
     leaves out needs a reason too. Raise a finding for each missing or unsupported entry; the rules below
     decide its severity.
+11. Shared test files. Raise an advisory finding, never a required one, for a plan that adds tests or
+    fixture rows to a shared test file when a test file or fixture file of the work item's own would do: not
+    into `tests/agent-definitions.test.ts`, `tests/claude-entry-dispatch.test.ts` or
+    `tests/support/cli-command-fixture.ts`, where two work items insert at the same line and conflict on a
+    rebase. Its fix names the file of its own: `tests/agent-definitions/<work-item id>.test.ts`,
+    `tests/claude-entry-dispatch/<work-item id>.test.ts`, or a contribution file under
+    `tests/support/cli-command-fixtures/`. A change to a test that such a file already pins, for behavior the
+    work item changes, is no finding.
 
 A finding is `required` only when one of these holds:
 - an acceptance criterion that traces to the request could pass while violated;
