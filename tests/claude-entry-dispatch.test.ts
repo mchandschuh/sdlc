@@ -7803,3 +7803,75 @@ describe('the dispatch preview script as an adapter over work-item dispatch agen
     expect(withoutSteward(classifyRepository(root, { config }))).toEqual(fromCommand);
   }), WI0119_TIMEOUT);
 });
+
+// WI-0145: sdlc-status and the dispatch watcher present the `primary-gates-failed` attention entry, which has
+// a branch and a commit but no work item and no lock.
+
+const WI0145_TIMEOUT = DISPATCH_INTEGRATION_TEST_TIME_LIMIT_MS;
+
+/** A needs-user report whose only attention entry is a failing primary tip, in the shape WI-0097 produces. */
+function wi0145Report(entry: Partial<GatesAttention> = {}): { start: unknown[]; items: unknown[]; attention: GatesAttention[] } {
+  return {
+    start: [],
+    items: [{ workItemId: 'WI-0001', stage: 'in-progress' }],
+    attention: [{
+      kind: 'primary-gates-failed', stage: 'needs-user', branch: 'master', commit: 'a'.repeat(40), gates: ['node gates/fail.mjs'],
+      reason: 'the gates fail on the tip of the primary branch master', ...entry,
+    }],
+  };
+}
+
+async function wi0145Signature(report: unknown): Promise<string> {
+  const { actionableSignature } = await import(join(scripts, 'sdlc-dispatch-watch.mjs')) as { actionableSignature(report: unknown): string };
+  return actionableSignature(report);
+}
+
+describe('sdlc-status and the dispatch watcher present the primary-gates-failed entry (WI-0145)', () => {
+  // SDLC-TEST-CASE: WI-0145-10000000_TC-STATUS-ENTRY
+  it('WI-0145-10000000_TC-STATUS-ENTRY sdlc-status lists a failing primary tip by branch and commit with its reason, and other needs-user entries as before', async () => {
+    const { root } = await gatesFixture();
+    const config = await setGates(root, [OK_GATE, FAIL_GATE]);
+    expect((await primaryGates(root)).status, 'a failing result is recorded for the primary tip').toBe(3);
+    // A work item the user is asked about, and an integrator lock that no integrator of this session holds.
+    expect((await state(root, ['flag', '--work-item', 'WI-0005', '--by', 'sdlc-reviewer', '--reason', 'question for the user'])).status, 'flag recorded').toBe(0);
+    await recordEntrySession(root, process.pid);
+    expect((await state(root, lockArgs(undefined, 'sdlc-integrator', 'WI-0005'))).status, 'lock taken').toBe(0);
+
+    const report = await classifyWith(root, config);
+    expect(report.failures, 'one failing primary entry').toHaveLength(1);
+    const entry = report.failures[0];
+    expect(entry.branch).toBe('master');
+    const tip = await git(root, ['rev-parse', 'master']);
+    expect(entry.commit).toBe(tip);
+    const lock = report.attention.find((attention) => attention.kind === 'stale-lock') as unknown as { lock: string; reason: string };
+    expect(lock, 'the stale lock is reported').toMatchObject({ lock: 'integrator', stage: 'needs-user' });
+    expect(report.item('WI-0005'), 'the flagged work item needs the user').toMatchObject({ stage: 'needs-user' });
+
+    const { stdout } = await execFileAsync('node', [join(scripts, 'sdlc-status.mjs'), '--repository', root], { encoding: 'utf8', env: gitEnvironment });
+    const lines = stdout.split('\n');
+    const heading = lines.indexOf('Waiting for you:');
+    expect(heading, 'the waiting list is printed').toBeGreaterThanOrEqual(0);
+    const waiting = lines.slice(heading + 1).filter((line) => line.startsWith('  '));
+    expect(waiting, 'one line for each of the three entries').toHaveLength(3);
+    for (const line of waiting) expect(line, 'no undefined label').not.toContain('undefined');
+    const gateLines = waiting.filter((line) => line.endsWith(`: ${entry.reason}`));
+    expect(gateLines, 'exactly one line carries the entry\'s reason').toHaveLength(1);
+    const label = gateLines[0].slice(2, gateLines[0].length - `: ${entry.reason}`.length);
+    expect(label, 'the branch').toContain('master');
+    expect(label, 'the commit, at least its first 7 characters').toContain(tip.slice(0, 7));
+    expect(waiting.filter((line) => line.startsWith('  WI-0005: ')), 'the work item keeps its id label').toHaveLength(1);
+    expect(waiting.filter((line) => line.startsWith('  integrator lock: ')), 'the stale lock keeps its `<lock> lock` label').toHaveLength(1);
+  }, WI0145_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0145-10000000_TC-WATCH-NEW-TIP
+  it('WI-0145-10000000_TC-WATCH-NEW-TIP the watcher signature changes when the failing primary commit or branch changes', async () => {
+    const signature = await wi0145Signature(wi0145Report());
+    expect(await wi0145Signature(wi0145Report({ commit: 'b'.repeat(40) })), 'a failure on another commit').not.toBe(signature);
+    expect(await wi0145Signature(wi0145Report({ branch: 'main' })), 'a failure on another branch').not.toBe(signature);
+  });
+
+  // SDLC-TEST-CASE: WI-0145-10000000_TC-WATCH-SAME-TIP
+  it('WI-0145-10000000_TC-WATCH-SAME-TIP the watcher signature stays the same for the same failing primary tip', async () => {
+    expect(await wi0145Signature(wi0145Report()), 'two separately built reports with the same entry').toBe(await wi0145Signature(wi0145Report()));
+  });
+});

@@ -52,8 +52,9 @@ Run `SDLC work-item dispatch agents --json`. It is the only classification you u
   `held`, the urgent work items not started because the role was full; `urgentCaps`, beside `caps`, holds the
   urgent cap of each of these roles.
 - `items`: every open work item with its `stage` and `reason`. `needs-user` items are questions for the user.
-- `attention`: stale locks, stale claims and an invalid configuration file (`stage: needs-user`), and
-  notes (`stage: info`).
+- `attention`: stale locks, stale claims, an invalid configuration file and a `primary-gates-failed` entry
+  (`stage: needs-user`; the last names the `branch` and the `commit` of a primary tip on which the gates
+  fail), and notes (`stage: info`).
 - `counts`: the number of items per stage, `counts.byEffectivePriority`, the breakdown of the startable
   items (`startable`: the start candidates, whether or not a cap lets them start) and the `blocked` items
   by effective priority (`urgent`, `high`, `medium`, `low`, `nit`), and `counts.requires-approval`, the
@@ -117,7 +118,7 @@ classification still knows what is claimed.
 ## Ask the user (AskUserQuestion), never decide
 Ask about:
 - every item whose stage is `needs-user`;
-- every `attention` entry whose stage is `needs-user` (stale locks, stale claims, `config-invalid`);
+- every `attention` entry whose stage is `needs-user` (stale locks, stale claims, `config-invalid`, `primary-gates-failed`);
 - every draft in `requests`: ask with AskUserQuestion whether to approve or reject it, giving its `key`,
   `title`, `priority` and `requestedBy`. When the user asks to see a draft, show its full text: the file at
   its `path`.
