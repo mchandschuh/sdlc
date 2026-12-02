@@ -76,6 +76,9 @@ export const DEFAULT_CONFIG = {
   gates: ['yarn typecheck', 'yarn build', 'yarn test'],
   gateConcurrency: 2,
   commitTrailer: '',
+  // The request acceptance stage (WI-0267): 'on' classifies a request without a decision `accept` (or `blocked`
+  // while the repository guidelines are missing or invalid); 'off' classifies it as before.
+  acceptance: 'off',
 };
 
 export function git(directory, args) {
@@ -187,6 +190,7 @@ export function validateConfig(config) {
   if (config.staleLock !== 'needs-user') errors.push('staleLock supports only "needs-user"');
   if (!Array.isArray(config.gates) || config.gates.some((gate) => typeof gate !== 'string' || gate.length === 0)) errors.push('gates must be an array of command strings');
   if (typeof config.commitTrailer !== 'string') errors.push('commitTrailer must be a string');
+  if (config.acceptance !== 'on' && config.acceptance !== 'off') errors.push('acceptance must be "on" or "off"');
   return errors;
 }
 

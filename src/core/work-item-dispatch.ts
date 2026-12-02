@@ -6,14 +6,15 @@ import YAML from 'yaml';
 import { ForeignWorkItemReader, type ForeignWorkItem, type RepositoryRegistry } from './foreign-work-items.js';
 import { repositoryIdentifier } from './global-reference.js';
 import { classifyDependency } from './work-item-dependencies.js';
+import { parseRepositoryGuidelines } from './repository-guidelines.js';
 import { parseRequestDocument, WITHDRAWN_STATUS } from './work-item-request.js';
 
 const execFileAsync = promisify(execFile);
 
 export const WORK_ITEM_DISPATCH_SCHEMA = 'https://schemas.handschuh.dev/sdlc/cli-work-item-dispatch/v1' as const;
 
-/** The stages a work item can be in, in the order the request lists them. */
-export const DISPATCH_STAGES = ['plan', 'implement', 'review', 'rework', 'integrate', 'needs-user', 'blocked', 'in-progress', 'other'] as const;
+/** The stages a work item can be in, `accept` (WI-0267) first and then in the order the request lists them. */
+export const DISPATCH_STAGES = ['accept', 'plan', 'implement', 'review', 'rework', 'integrate', 'needs-user', 'blocked', 'in-progress', 'other'] as const;
 export type DispatchStage = typeof DISPATCH_STAGES[number];
 
 /** A work item whose third review round still requests changes needs the user. */
@@ -47,6 +48,8 @@ export interface WorkItemDispatchReport {
 }
 
 const WORK_ITEMS = '.docs/work-items';
+/** The guidelines file the acceptance stage checks, committed on the primary branch (WI-0154). */
+const GUIDELINES_PATH = '.docs/repository-guidelines.md';
 const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
 const CONCURRENCY = 8;
 
@@ -345,8 +348,56 @@ async function unplannedRequestDependencies(root: string, ref: string, requestPa
   return unplanned;
 }
 
+/** The acceptance setting of this classification and the guidelines check, which runs at most once and only when a request needs it. */
+interface AcceptanceContext {
+  readonly setting: 'on' | 'off';
+  /** `valid`, `missing` (no committed file on the primary branch) or `invalid` (a committed file that does not validate). */
+  readonly guidelines: () => Promise<'valid' | 'missing' | 'invalid'>;
+}
+
+function acceptanceContext(root: string, primary: string, setting: 'on' | 'off'): AcceptanceContext {
+  let checked: Promise<'valid' | 'missing' | 'invalid'> | undefined;
+  return {
+    setting,
+    guidelines: () => {
+      checked ??= git(root, ['show', `${branchRef(primary)}:${GUIDELINES_PATH}`]).then((source) => {
+        if (source === undefined) return 'missing';
+        return parseRepositoryGuidelines(source).findings.length === 0 ? 'valid' : 'invalid';
+      });
+      return checked;
+    },
+  };
+}
+
+/**
+ * Whether the `<ID>-planning` branch has a commit beyond the primary branch that changes a path under the work
+ * item's directory: planning has begun, so the request counts as accepted whatever its record says (WI-0267).
+ */
+async function planningHasBegun(root: string, primary: string, workItemId: string): Promise<boolean> {
+  const branch = branchRef(`${workItemId}-planning`);
+  if (!await refExists(root, branch)) return false;
+  return lines(await git(root, ['log', '--format=%H', `${branchRef(primary)}..${branch}`, '--', `${WORK_ITEMS}/${workItemId}/`])).length > 0;
+}
+
+/**
+ * The acceptance setting recorded in the effective orchestrator configuration of the repository at `root`, which
+ * launch.mjs writes to `<git common directory>/sdlc-orchestrator/config.json` (WI-0267): `on` only when that file is a
+ * JSON object whose `acceptance` is `"on"`. A missing or unreadable file, a file that is not a JSON object, and every
+ * other value are `off`; nothing here fails.
+ */
+export async function recordedAcceptance(root: string): Promise<'on' | 'off'> {
+  const common = (await git(root, ['rev-parse', '--git-common-dir']))?.trim();
+  if (!common) return 'off';
+  try {
+    const recorded = objectValue(JSON.parse(await readFile(join(resolve(root, common), 'sdlc-orchestrator', 'config.json'), 'utf8')) as unknown);
+    return recorded?.acceptance === 'on' ? 'on' : 'off';
+  } catch {
+    return 'off';
+  }
+}
+
 /** Classify one work-item directory of the primary branch, given its record there; undefined when it is complete or holds no record. */
-async function classifyWorkItem(root: string, fallbackPrimary: string, workItemId: string, record: unknown, context: DependencyContext | undefined): Promise<DispatchItem | undefined> {
+async function classifyWorkItem(root: string, fallbackPrimary: string, workItemId: string, record: unknown, context: DependencyContext | undefined, acceptance: AcceptanceContext): Promise<DispatchItem | undefined> {
   const base = `${WORK_ITEMS}/${workItemId}`;
   const fallbackRef = branchRef(fallbackPrimary);
   if (record === undefined) {
@@ -356,6 +407,23 @@ async function classifyWorkItem(root: string, fallbackPrimary: string, workItemI
       const request = await git(root, ['show', `${fallbackRef}:${base}/work-item-request.md`]);
       if (request !== undefined && parseRequestDocument(request)?.status === WITHDRAWN_STATUS) {
         return dispatchItem({ workItemId, stage: 'other', reason: 'work item is withdrawn (request only)' });
+      }
+      const parsed = request === undefined ? undefined : parseRequestDocument(request);
+      // A rejected request is never planned (stage.md, "Rejected"), whatever the setting says.
+      if (parsed?.acceptance?.decision === 'rejected') {
+        return dispatchItem({ workItemId, stage: 'other', reason: 'work item is rejected (request only)' });
+      }
+      // With the setting on, a request without a decision is checked before any dependency wait; a planning branch with
+      // planning commits counts as accepted. An accepted request, and every request with the setting off, goes on as before.
+      if (acceptance.setting === 'on' && parsed?.acceptance === undefined && !await planningHasBegun(root, fallbackPrimary, workItemId)) {
+        const guidelines = await acceptance.guidelines();
+        if (guidelines === 'missing') {
+          return dispatchItem({ workItemId, stage: 'blocked', reason: `${GUIDELINES_PATH} is missing on the primary branch (${fallbackPrimary}), so the request cannot be checked` });
+        }
+        if (guidelines === 'invalid') {
+          return dispatchItem({ workItemId, stage: 'blocked', reason: `${GUIDELINES_PATH} on the primary branch (${fallbackPrimary}) does not validate, so the request cannot be checked` });
+        }
+        return dispatchItem({ workItemId, stage: 'accept', reason: 'request awaits an acceptance decision (request only)' });
       }
       // A request waits until every work item it declares has a work-item.json on the primary branch, whatever its status.
       const unplanned = await unplannedRequestDependencies(root, fallbackRef, `${base}/work-item-request.md`);
@@ -436,6 +504,12 @@ export interface ClassifyWorkItemsOptions {
    * items dependsOn entries name. Without it nothing is registered, so every such repository is unavailable.
    */
   readonly repositories?: RepositoryRegistry;
+  /**
+   * The acceptance setting of the orchestrator configuration (WI-0267), `off` when not given. With `on`, a request
+   * without a decision is `accept`, or `blocked` while the committed guidelines of the primary branch are missing or
+   * invalid, unless its planning branch has planning commits.
+   */
+  readonly acceptance?: 'on' | 'off';
 }
 
 /**
@@ -445,8 +519,10 @@ export interface ClassifyWorkItemsOptions {
  * context branch, never from a working tree or the index. The stage rules are those of `classify` and
  * `classifyBranch` of src/core/work-item-dispatch-agents.ts (the classification `sdlc work-item dispatch agents`
  * reports, and the interim script's before it became an adapter) with empty orchestrator state, except
- * that every request-only item is `plan` (or `other` when its request is withdrawn, or, as in that module, `blocked`
- * while a work item its request declares in its front-matter `dependsOn` has no work-item.json on the primary branch),
+ * that every request-only item is `plan` (or `other` when its request is withdrawn or records the decision `rejected`, or, as in
+ * that module, `blocked` while a work item its request declares in its front-matter `dependsOn` has no work-item.json on the
+ * primary branch; with the acceptance setting `on`, a request without a decision is `accept`, or `blocked` while the committed
+ * guidelines of the primary branch are missing or invalid, unless its planning branch has planning commits),
  * a complete branch is `integrate` without a re-review check, the review limit is fixed at three rounds, and an
  * in-progress item stays `in-progress`. A dependency on another repository's work item is read from the primary branch
  * of the checkout the registry names for that repository, never fetched; the records of one repository are read with
@@ -457,8 +533,9 @@ export async function classifyWorkItems(root: string, options: ClassifyWorkItems
   const workItemIds = (await listNames(root, branchRef(primaryBranch), WORK_ITEMS)).filter((name) => WORK_ITEM_ID.test(name)).sort();
   const records = await mapWithLimit(workItemIds, CONCURRENCY, (workItemId) => readJson(root, branchRef(primaryBranch), `${WORK_ITEMS}/${workItemId}/work-item.json`));
   const context = await dependencyContext(root, records, options.repositories);
+  const acceptance = acceptanceContext(root, primaryBranch, options.acceptance ?? 'off');
   const classified = await mapWithLimit(workItemIds.map((workItemId, index) => [workItemId, records[index]] as const), CONCURRENCY,
-    ([workItemId, record]) => classifyWorkItem(root, primaryBranch, workItemId, record, context));
+    ([workItemId, record]) => classifyWorkItem(root, primaryBranch, workItemId, record, context, acceptance));
   const common = (await git(root, ['rev-parse', '--git-common-dir']))?.trim();
   const commonDirectory = common ? resolve(root, common) : undefined;
   return {
