@@ -210,7 +210,13 @@ so that you plan against the plans that have landed since. Do all further work i
    part of the plan: put its file in ownedPaths and say how its assertion changes. No non-goal's
    forbiddenFileWrites covers a path in ownedPaths: a path the task must write is never forbidden. In the commit's
    Decisions section, name the
-   other non-complete work items whose ownedPaths overlap these. Its objectives cite test cases as
+   other non-complete work items whose ownedPaths overlap these. When one of them moves, replaces or
+   removes code this task changes, the task's steps say what the implementer does if that work item has
+   landed first: rebase onto the primary branch, request the paths where the code then lives with
+   `STATE scope-request`, and request the wording of each criterion and test case that names the old place
+   with `STATE amend-request`. The steps never tell the implementer to stop or to flag the work item for
+   that case: both requests are decided without the user, and a flag is for a requirement that cannot be
+   met. Its objectives cite test cases as
    `<ID>-10000000#test-case/<id>`. Its steps require one `// SDLC-TEST-CASE: <id>` marker per test.
    An entry added to or removed from a pinned list gets no marker: the work item owns that test file for
    the entry, not for a test case.
