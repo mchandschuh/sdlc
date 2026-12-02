@@ -760,6 +760,64 @@ describe('work-item new edit', { timeout: NEW_EDIT_TEST_TIME_LIMIT_MS }, () => {
       expect(await masterRequest(repositoryRoot)).toBe('# Old title\n\nBody line\n');
     }
   });
+
+  // SDLC-TEST-CASE: WI-0174-10000000_TC-EDIT-KEEPS-OVERRIDES
+  it('WI-0174-10000000_TC-EDIT-KEEPS-OVERRIDES keeps a hand-formatted workItemOverrides byte for byte', async () => {
+    const repositoryRoot = await createFrontMatterFixture();
+    const flow = '---\ntitle: Flow overrides\npriority: medium\nworkItemOverrides: { type: feature, context: { mergeTarget: { branch: master } } } # set at intake\n---\n\nFlow body\n';
+    const block = '---\ntitle: Block overrides\npriority: high\nworkItemOverrides:\n    versionSuggestion:\n        impact: minor\n    dependsOn:\n        - WI-0001\n---\n\nBlock body\n';
+    const requests: Readonly<Record<string, string>> = { 'WI-0030': flow, 'WI-0031': block, 'WI-0032': flow, 'WI-0033': block };
+    for (const [workItemId, content] of Object.entries(requests)) await writeRequest(repositoryRoot, workItemId, content);
+    await git(repositoryRoot, ['add', '--', '.']);
+    await git(repositoryRoot, ['commit', '--quiet', '-m', 'override fixture']);
+    const overrideLines = (document: string): string[] => {
+      const lines = document.split('\n');
+      const start = lines.findIndex((line) => line.startsWith('workItemOverrides:'));
+      return lines.slice(start, lines.indexOf('---', start));
+    };
+
+    for (const [workItemId, original] of [['WI-0030', flow], ['WI-0031', block]] as const) {
+      const title = `New ${workItemId} title`;
+      const result = await edit(repositoryRoot, ['--work-item', workItemId, '--title', title]);
+      expect(result.code, result.stderr.join('\n')).toBe(0);
+      const edited = await masterRequest(repositoryRoot, workItemId);
+      expect(YAML.parse(edited.slice(4, edited.indexOf('\n---\n', 3) + 1)).title, workItemId).toBe(title);
+      expect(overrideLines(edited), workItemId).toEqual(overrideLines(original));
+      expect(overrideLines(edited).length, workItemId).toBeGreaterThan(0);
+      expect(edited, workItemId).toBe(original.replace(/^title: .*$/mu, `title: ${title}`));
+    }
+
+    for (const [workItemId, original] of [['WI-0032', flow], ['WI-0033', block]] as const) {
+      const result = await edit(repositoryRoot, ['--work-item', workItemId, '--request', 'Replaced body']);
+      expect(result.code, result.stderr.join('\n')).toBe(0);
+      const head = original.slice(0, original.indexOf('\n---\n') + 5);
+      expect(await masterRequest(repositoryRoot, workItemId), workItemId).toBe(`${head}\nReplaced body`);
+    }
+
+    const before = await repositoryState(repositoryRoot);
+    const refused = await edit(repositoryRoot, ['--work-item', 'WI-0030', '--title', 'Other title', '--override', '/type="x"']);
+    expect(expectOneLine(refused)).toBe('Unknown option: --override');
+    expect(await repositoryState(repositoryRoot)).toEqual(before);
+  });
+
+  // SDLC-TEST-CASE: WI-0174-10000000_TC-EDIT-BLOCK-SCALAR-TITLE
+  it('WI-0174-10000000_TC-EDIT-BLOCK-SCALAR-TITLE retitles a request whose title is a block scalar', async () => {
+    const repositoryRoot = await createFrontMatterFixture();
+    const requests: Readonly<Record<string, readonly [original: string, blockTitle: string]>> = {
+      'WI-0040': ['---\ntitle: >-\n  Folded title\npriority: medium\n---\n\nFolded body\n', 'title: >-\n  Folded title\n'],
+      'WI-0041': ['---\ntitle: |-\n  Literal title\npriority: high\nworkItemOverrides:\n    type: feature\n---\n\nLiteral body\n', 'title: |-\n  Literal title\n'],
+      'WI-0042': ['---\npriority: low # set at intake\ntitle: >-\n  Last folded title\n---\n\nLast body\n', 'title: >-\n  Last folded title\n'],
+    };
+    for (const [workItemId, [content]] of Object.entries(requests)) await writeRequest(repositoryRoot, workItemId, content);
+    await git(repositoryRoot, ['add', '--', '.']);
+    await git(repositoryRoot, ['commit', '--quiet', '-m', 'block-scalar title fixture']);
+
+    for (const [workItemId, [original, blockTitle]] of Object.entries(requests)) {
+      const result = await edit(repositoryRoot, ['--work-item', workItemId, '--title', 'New: title #1']);
+      expect(result.code, `${workItemId}: ${result.stderr.join('\n')}`).toBe(0);
+      expect(await masterRequest(repositoryRoot, workItemId), workItemId).toBe(original.replace(blockTitle, 'title: "New: title #1"\n'));
+    }
+  });
 });
 
 /** The parsed front matter of a request document and the text after its closing `---` line. */

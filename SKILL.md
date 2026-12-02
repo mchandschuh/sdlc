@@ -360,6 +360,7 @@ node ./bin/cli.js work-item new \
   [--request "<inline request text | path to request file>"] \
   [--priority urgent|high|medium|low|nit] \
   [--depends-on <work-item-id> ...] \
+  [--override '<json-pointer>=<json>' ...] \
   --json
 
 node ./bin/cli.js work-item new --file <path to work-item-request.md> --json
@@ -384,8 +385,8 @@ front matter as `authoredBy` and `fromRepository`; the commit subject and the
 report do not change.
 
 `--file <file-path>` takes a complete request document instead of `--title`,
-`--authored-by`, `--from-repository`, `--request`, `--priority`, and
-`--depends-on`, and cannot be combined with any of them. The file must be an
+`--authored-by`, `--from-repository`, `--request`, `--priority`,
+`--depends-on`, and `--override`, and cannot be combined with any of them. The file must be an
 existing regular file that is a front-matter document meeting the rule below in
 full and stating its origin: it must hold `authoredBy` and `fromRepository`,
 because the file is committed unchanged. A legacy `# Title` document, a document
@@ -414,7 +415,7 @@ The request, in Markdown.
 
 - The first line is `---`; a YAML mapping with the required keys `title` and
   `priority`, the optional keys `authoredBy`, `fromRepository`, `dependsOn`,
-  `status` and `acceptance`, and no other key follows, and a closing `---` line ends it. The
+  `workItemOverrides`, `status` and `acceptance`, and no other key follows, and a closing `---` line ends it. The
   Markdown body below the closing line is the request.
 - `title` is a non-empty, single-line string. Quote it in YAML when it contains
   `: ` or ` #`; `work-item new` quotes it as needed and keeps it on one line.
@@ -447,9 +448,38 @@ The request, in Markdown.
   of `plan` (section 5); once each has one, whatever its status, the request is
   planned in its normal priority order. Dependencies are never read from the
   request's prose.
+- `workItemOverrides`, when present, is a mapping that mirrors `work-item.json`:
+  values the `work-item.json` that planning writes must contain, each where it
+  stands in `work-item.json`, for example
+  `workItemOverrides: { context: { mergeTarget: { branch: master } } }`. A value
+  that is not a mapping (a string, a sequence, null) breaks the rule.
+  `work-item new` writes it, after `dependsOn`, from the repeatable
+  `--override <json-pointer>=<json>` option. The pointer has the syntax of
+  `work-item data --path`, and the value is always JSON, so a string is a quoted
+  JSON string (`--override '/context/mergeTarget/branch="master"'`) and `"1"` and
+  `1` stay distinct. Every override is checked before anything is written, and a
+  refusal is one line naming `--override` and the pointer: a value without `=`,
+  a pointer `work-item data --path` rejects, a value that is not JSON, two
+  pointers that are equal or of which one lies below the other, an override that
+  sets the work-item ID, `status`, `request` or a member below it,
+  `context.branch.created`, `title`, or `priority` (also through an object value
+  at an ancestor such as `/context`), a member the work-item/v4 schema does not
+  define at its place, and a value that schema rejects there. `--depends-on`
+  together with an override of `/dependsOn` is refused with one line naming
+  both. Overrides of a `--file` document are checked the same way, and its
+  front-matter `dependsOn` with an override of `/dependsOn` is refused. What
+  intake cannot check (required members of the whole record, the branch policy,
+  dependency resolution) surfaces when `work-item validate` checks the record
+  the planner writes; an override can carry `/context/mergeTarget/branch`, but
+  the branch policy still accepts only `main` or `master`. The planner writes
+  every override into `work-item.json` (objects merge, arrays and scalars
+  replace), and an override wins over its judgment (section 3.3 for the check).
 - The schema `schemas/work-item-request/v1/work-item-request.schema.json`
   (`https://schemas.handschuh.dev/sdlc/work-item-request/v1`) documents the front
-  matter. The CLI checks the same rule in code: `work-item list` reports a
+  matter without `workItemOverrides`, and
+  `schemas/work-item-request/v2/work-item-request.schema.json`
+  (`https://schemas.handschuh.dev/sdlc/work-item-request/v2`) documents it with
+  every v1 property and the optional `workItemOverrides`. The CLI checks the same rule in code: `work-item list` reports a
   document that breaks it as `Invalid work-item request document: <path>` and
   exits 1, and `work-item summary` fails with that message.
 - `status` is optional, and its only allowed value is `withdrawn`: the work
@@ -516,14 +546,15 @@ with its digest. It edits both request document formats:
 
 - In a front-matter document, `--title` replaces the `title` value, quoted as
   `work-item new` quotes it, and keeps every other byte: the `priority` value, a `status:
-  withdrawn` line, an `acceptance` mapping, the key order, and every byte from the closing `---` line on. `--request` keeps the front matter
+  withdrawn` line, an `acceptance` mapping, a hand-formatted `workItemOverrides`, the key order, and every byte from the closing `---` line on. `--request` keeps the front matter
   byte for byte and replaces everything below the closing `---` line with a
   blank line and the new content.
 - In a legacy document, `--title` replaces the first line with `# <title>` and
   keeps every byte after it; `--request` keeps the title line and replaces
   everything below it with a blank line and the new content.
 - Both options together change the title and replace the body in one commit.
-  The edit has no `--priority` option.
+  The edit has no `--priority` option and no `--override` option: it does not
+  add, change or remove overrides.
 - `--add-dependency <work-item-id>` and `--remove-dependency <work-item-id>`
   are repeatable and edit the front-matter `dependsOn` of a front-matter
   request; every byte outside the `dependsOn` block is kept (the other keys,
@@ -548,10 +579,10 @@ with its digest. It edits both request document formats:
 The edit enforces the request document rule above, with the check `work-item
 list` and `work-item summary` use. A request on `master` that breaks the rule
 (for example an unclosed front-matter block, a key the rule of section 3.1 does
-not list, a malformed `acceptance` mapping, an unknown priority, or an empty title) is refused with one line,
+not list, a malformed `acceptance` mapping, a `workItemOverrides` that is not a mapping, an unknown priority, or an empty title) is refused with one line,
 `Invalid work-item request document on master: <path>; ...`. The document the
 edit would write is checked against the same rule, and against the intended
-title, priority, and body, before anything is written; a result that fails,
+title, priority, overrides, and body, before anything is written; a result that fails,
 such as a `--title` containing a Unicode line separator on a legacy `# Title`
 request, is refused with one line saying that nothing was written or
 committed. An empty or multi-line `--title` is refused as in `work-item new`.
@@ -637,6 +668,17 @@ exits 1 with a single stderr line and no report, in plain and `--json` modes
   work item before running work-item validate.`;
 - a directory with other files but no `work-item.json`: `Work item record not
   found: <work-item.json path>`.
+
+When the work item's `work-item-request.md`, read from the same tree as its
+`work-item.json`, has a front-matter `workItemOverrides`, `work-item validate`
+reports one `Override policy:` finding on the work-item object for every value
+the overrides set that `work-item.json` does not contain, naming the pointer, the
+overridden value, and the value `work-item.json` has; each finding makes the work
+item invalid. Following objects member by member, `work-item.json` contains an
+override when every array and scalar the override sets is equal at the same
+place, so other members beside an overridden one are allowed. A request without
+the member, a legacy `# Title` request, and a request that breaks the request
+document rule add no finding, and `--task` validation does not check overrides.
 
 It never reports a work item without `work-item.json` as valid.
 

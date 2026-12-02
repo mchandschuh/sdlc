@@ -3,16 +3,18 @@ import { registerDocumentedOptions, renderUsage } from '../../help.js';
 import { DiscoveryError } from '../../../core/discovery.js';
 import { resolveCommandContext } from '../../../core/operative-root.js';
 import { createWorkItemNew, createWorkItemNewFromFile, dependsOnValues, priorityValue, type WorkItemNewReport } from '../../../core/work-item-new.js';
+import { overridesFromOptions } from '../../../core/work-item-overrides.js';
 import { REQUEST_PRIORITIES } from '../../../core/work-item-request.js';
 
 export const HELP: CommandHelp = {
   kind: 'command',
   path: 'work-item new',
   summary: 'Create and commit a work-item request on master.',
-  synopsis: '(--title <title> --authored-by <author> --from-repository <repository> | --file <file-path>) [--request <request | file path>] [--priority <priority>] [--depends-on <work-item-id>]... [--repository-root <path>] [--json]',
+  synopsis: '(--title <title> --authored-by <author> --from-repository <repository> | --file <file-path>) [--request <request | file path>] [--priority <priority>] [--depends-on <work-item-id>]... [--override <pointer>=<json>]... [--repository-root <path>] [--json]',
   description: [
-    'Allocates the next WI-#### identifier from the work-item directories on master, writes .docs/work-items/<id>/work-item-request.md as a front-matter document with the title, the priority, the author (authoredBy), the repository the request comes from (fromRepository), and the --depends-on work items as dependsOn when any are given, and the request as its body, and commits only that file to master.',
-    'With --file, the file must be a complete front-matter request document that holds a title, a priority, authoredBy, and fromRepository, and optionally a dependsOn; it is committed unchanged as the request, and its title names the commit. --file cannot be combined with --title, --authored-by, --from-repository, --request, --priority, or --depends-on.',
+    'Allocates the next WI-#### identifier from the work-item directories on master, writes .docs/work-items/<id>/work-item-request.md as a front-matter document with the title, the priority, the author (authoredBy), the repository the request comes from (fromRepository), and the --depends-on work items as dependsOn and the --override values as workItemOverrides when any are given, and the request as its body, and commits only that file to master.',
+    'An --override forces a value of the work-item.json that planning writes: workItemOverrides mirrors work-item.json, the planner writes every override (objects merge, arrays and scalars replace), and work-item validate reports an overridden value work-item.json does not contain. The work-item ID, status, request, context.branch.created, title and priority cannot be overridden, a value the work-item/v4 schema rejects at its place is refused, and --depends-on cannot be combined with an override of /dependsOn.',
+    'With --file, the file must be a complete front-matter request document that holds a title, a priority, authoredBy, and fromRepository, and optionally a dependsOn and a workItemOverrides, whose overrides are checked as --override values are; it is committed unchanged as the request, and its title names the commit. --file cannot be combined with --title, --authored-by, --from-repository, --request, --priority, --depends-on, or --override.',
   ],
   options: [
     // Not global: `work-item new edit` is nested under this command and must not inherit the conditionally required title.
@@ -25,6 +27,15 @@ export const HELP: CommandHelp = {
     { name: 'priority', type: 'string', placeholder: 'priority', description: `Request priority, one of ${REQUEST_PRIORITIES.join(', ')}; medium when omitted.`, global: false },
     // Not global either: the nested edit has no dependencies and must reject `--depends-on` as unknown.
     { name: 'depends-on', type: 'string', placeholder: 'work-item-id', repeatable: true, description: 'A work item the request depends on, written to the front-matter dependsOn in the given order; a bare work-item identifier such as WI-0001, each given once.', global: false },
+    // Not global either: the nested edit does not edit overrides and must reject `--override` as unknown.
+    {
+      name: 'override',
+      type: 'string',
+      placeholder: 'pointer>=<json',
+      repeatable: true,
+      description: 'A value the work-item.json planning writes must contain, written to the front-matter workItemOverrides. The pointer has the syntax of work-item data --path, and the value is JSON, so a string value is written as a quoted JSON string, such as --override \'/context/mergeTarget/branch="master"\'. Each pointer is given once and none lies below another.',
+      global: false,
+    },
     // Not global either: `--file` belongs to `work-item new` only.
     { name: 'file', type: 'string', placeholder: 'file-path', description: 'A front-matter work-item-request.md document to commit unchanged as the request.', global: false },
     { name: 'repository-root', type: 'string', placeholder: 'path', description: 'Use an explicit repository root instead of the current directory.' },
@@ -34,13 +45,14 @@ export const HELP: CommandHelp = {
     "sdlc work-item new --title 'Add a summary command' --authored-by sdlc-steward --from-repository sdlc",
     "sdlc work-item new --title 'Add a command' --authored-by sdlc-steward --from-repository sdlc --request bug.md --json",
     "sdlc work-item new --title 'Plan after it' --authored-by sdlc-steward --from-repository sdlc --depends-on WI-0001",
+    "sdlc work-item new --title 'Pin it' --authored-by sdlc-steward --from-repository sdlc --override '/objective=\"Pin\"'",
     'sdlc work-item new --file work-item-request.md --json',
   ],
   exitStatuses: [
     { code: 0, description: 'The request was created and committed.' },
     {
       code: 1,
-      description: '--title, --authored-by, or --from-repository is missing or empty without --file, or --authored-by or --from-repository spans more than one line, --priority is not a known priority, a --depends-on value is not a work-item identifier or is given twice, a --depends-on value or an entry of the dependsOn of a --file document names a work item that has neither work-item-request.md nor work-item.json on master, --file is empty, is not a regular file, is not a front-matter request document that states its origin, or is combined with --title, --authored-by, --from-repository, --request, --priority, or --depends-on, an option was given twice, the request cannot be created or committed, or an option or argument is not recognized.',
+      description: '--title, --authored-by, or --from-repository is missing or empty without --file, or --authored-by or --from-repository spans more than one line, --priority is not a known priority, a --depends-on value is not a work-item identifier or is given twice, a --depends-on value or an entry of the dependsOn of a --file document names a work item that has neither work-item-request.md nor work-item.json on master, an --override is malformed or sets a member that cannot be overridden or a value the work-item/v4 schema rejects, --depends-on or a dependsOn is combined with an override of /dependsOn, --file is empty, is not a regular file, is not a front-matter request document that states its origin, or is combined with --title, --authored-by, --from-repository, --request, --priority, --depends-on, or --override, an option was given twice, the request cannot be created or committed, or an option or argument is not recognized.',
     },
   ],
 };
@@ -64,9 +76,11 @@ export default function createWorkItemNewCommand(_context: SdlcCommandContext): 
       }
       const dependsOnOption = argv.dependsOn;
       const dependsOn = dependsOnOption === undefined ? [] : (Array.isArray(dependsOnOption) ? dependsOnOption : [dependsOnOption]).map(String);
+      const overrideOption = argv.override;
+      const overrideValues = overrideOption === undefined ? [] : (Array.isArray(overrideOption) ? overrideOption : [overrideOption]).map(String);
       if (argv.file !== undefined) {
-        // The file supplies the title, the origin, the priority, the dependencies, and the body; a second source for any of them is refused.
-        const combined = (['title', ...ORIGIN_OPTIONS, 'request', 'priority', 'dependsOn'] as const).filter((name) => argv[name] !== undefined)
+        // The file supplies the title, the origin, the priority, the dependencies, the overrides, and the body; a second source for any of them is refused.
+        const combined = (['title', ...ORIGIN_OPTIONS, 'request', 'priority', 'dependsOn', 'override'] as const).filter((name) => argv[name] !== undefined)
           .map((name) => (name === 'dependsOn' ? '--depends-on' : `--${name}`));
         if (combined.length > 0) throw new DiscoveryError(`--file cannot be combined with ${combined.join(', ')}.`);
         const context = await resolveCommandContext(typeof argv.repositoryRoot === 'string' ? argv.repositoryRoot : undefined);
@@ -79,8 +93,9 @@ export default function createWorkItemNewCommand(_context: SdlcCommandContext): 
       const origin = { authoredBy: String(argv['authored-by']), fromRepository: String(argv['from-repository']) };
       const priority = priorityValue(argv.priority === undefined ? undefined : String(argv.priority));
       const dependencies = dependsOnValues(dependsOn);
+      const overrides = overridesFromOptions(overrideValues);
       const context = await resolveCommandContext(typeof argv.repositoryRoot === 'string' ? argv.repositoryRoot : undefined);
-      const report = await createWorkItemNew(context.repositoryRoot, argv.title, origin, typeof argv.request === 'string' ? argv.request : undefined, priority, dependencies);
+      const report = await createWorkItemNew(context.repositoryRoot, argv.title, origin, typeof argv.request === 'string' ? argv.request : undefined, priority, dependencies, overrides);
       return print(report, argv.json === true);
     },
   };
