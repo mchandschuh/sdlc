@@ -4,7 +4,7 @@ taskUid: WI-0274-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Merge a train of non-conflicting integrate work items under the integrator lock
 objective: Add .claude/scripts/sdlc-merge-train.mjs, which selects the conflict-free `integrate` work items whose integrator preconditions hold, in dispatch priority order, and rebases, gates, merges and cleans up each under the integrator lock, with the main-checkout lock around each merge, ejecting a failing item to the integrator agent and restarting the train when the primary branch moves in anything but other work items' records; make the dispatch classification leave the train's items to it while it runs and judge the train's lock by its process; describe the train in the dispatcher and integrator definitions and SKILL.md; and add the tests of the WI-0274 strategy.
 references:
@@ -78,7 +78,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -217,4 +217,156 @@ task:
       - "Definitions and guide: in the `## Start` section of .claude/agents/sdlc-claude-entry.md, before the step that runs the first cycle, add a step that starts a third Monitor on `node SCRIPTS/sdlc-merge-train.mjs`, says what it does in one or two sentences, and says to report each `merged` and `ejected` line; in its `## Dispatch cycle` step 4, add that an integrator that reports that the merge train holds the integrator lock has not stopped on a failed precondition. In the opening of .claude/agents/sdlc-integrator.md, name the merge train (`sdlc-merge-train.mjs`) beside the request filer as a process that changes the primary branch, under the integrator lock, and say that the integrator handles every `integrate` work item the train does not take; change nothing in its `## Stage `integrate`` section. In SKILL.md, add the merge train to the sentence that lists who changes branch history (section 7), and add to the dispatch start-list paragraph of section 5 that while the merge train runs, the start list gives the integrator only the `integrate` items the train left."
       - "Add one test per executable case (12) in the new file tests/orchestrator-merge-train.test.ts, in the manner of tests/orchestrator-request-drafts.test.ts: the train and state scripts run as child processes of this worktree's scripts on temporary repositories with their own configuration, a temporary HOME and Git's global and system configuration ignored, and `classifyRepository` imported from the dispatch script; the definitions test reads the files of this worktree. Each test has exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it and the id at the start of its title: WI-0274-10000000_TC-SELECT, WI-0274-10000000_TC-PRECONDITIONS, WI-0274-10000000_TC-LOCKS-HELD, WI-0274-10000000_TC-NO-TRAIN-WHILE-HELD, WI-0274-10000000_TC-MERGE-STEPS, WI-0274-10000000_TC-EJECT-ON-FAILURE, WI-0274-10000000_TC-EJECT-ON-REBASE-CONFLICT, WI-0274-10000000_TC-LANDED-RECORDS, WI-0274-10000000_TC-PRIMARY-MOVED, WI-0274-10000000_TC-DISPATCH-PRECEDENCE, WI-0274-10000000_TC-TRAIN-LOCK-STALE and WI-0274-10000000_TC-DEFINITIONS. Stop every train process a test starts, also when it fails."
       - "No existing test is expected to change: the classification changes only while a live train record exists, the definition and guide changes add text, and no existing test pins the integrator opening, the dispatcher Start steps or the SKILL.md sentences exactly. Run the whole suite before changing any existing assertion, and name every such change in the result with the WI-0274 rule that requires it. Record fail-before evidence for WI-0274-10000000_TC-DISPATCH-PRECEDENCE and WI-0274-10000000_TC-TRAIN-LOCK-STALE against the unchanged classification, run the gates after the final edit, and record a verification.tests entry for WI-0274-10000000_TC-SCOPE-AND-GATES."
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "The merge train: .claude/scripts/sdlc-merge-train.mjs (a pass per interval, --once for one pass) takes the `integrate` work items of the classification whose integrator preconditions hold, ranks them as the start list ranks them, takes the ones that `git merge-tree --write-tree` finds clean against the primary tip and every item taken before, and under the integrator lock rebases, gates (every configured gate through gate-run, then validate and the test-case check), merges with `--no-ff` under the main-checkout lock, and cleans up each, without a suite run on the primary branch; a failing item is ejected with its branch restored, and the primary branch moving in another file ends the train and forms a new one in the same pass. It writes merge-train.json each pass; the classification starts the integrator agent only for the items that record leaves while its process lives, and judges the train's integrator lock by its process. The dispatcher and integrator definitions and SKILL.md describe it."
+      changes:
+        - id: WI-0274-20000000_CHANGE-001
+          type: production-code
+          summary: ".claude/scripts/sdlc-orchestrator-lib.mjs: exports MERGE_TRAIN_OWNER (`sdlc-merge-train`) and mergeTrainRecordPath(root) (`<git-common-dir>/sdlc-orchestrator/merge-train.json`), and lists the record in the runtime-state comment."
+          objectiveRefs:
+            - WI-0274-20000000_OBJ-001
+            - WI-0274-20000000_OBJ-005
+          paths:
+            - .claude/scripts/sdlc-orchestrator-lib.mjs
+        - id: WI-0274-20000000_CHANGE-002
+          type: production-code
+          summary: ".claude/scripts/sdlc-merge-train.mjs (new, in the form of sdlc-request-filer.mjs): selection (classifyRepository, then per `integrate` item the claim, the recorded ejection at the current tip, the merge-as-is decision and integrationPreconditionProblems, then rankIntegrationCandidates and git merge-tree against the primary tip and each item taken), the integrator lock as owner `sdlc-merge-train` for the whole train (released in a finally block and on SIGINT, SIGTERM and SIGHUP, which also put the item in flight back), and per item: a clean worktree, the rebase (aborted on a conflict), every gate through `gate-run` of the state script, `validate`, `hook precommit testCase`, the main-checkout lock with the integrator's wait (10 looks, 20 seconds apart) and the main checkout's branch and cleanliness, the test seam, the landed-records check (WI-0128) with a restart of the train when another file moved, `git merge --no-ff` with the subject, `Shared files:`, `Landed records:` and `commitTrailer` paragraphs, the check that the merge tree equals the gated tree apart from the landed paths, the sdlc-repository rebuild, the integrator's cleanup, `clear --key rereview`, and the outcome lines. An ejection is recorded as mergeTrainEjection {tip, reason, at} in the item's state and logged, and records no re-review request. The record { pid, primaryBranch, primaryTip, left, at } is written at the end of every pass that classified, before the lock is released, and a pass that fails after it classified writes it with the failure as every item's reason (before it selected, the record is removed). At most five trains per pass."
+          objectiveRefs:
+            - WI-0274-20000000_OBJ-001
+            - WI-0274-20000000_OBJ-002
+            - WI-0274-20000000_OBJ-003
+            - WI-0274-20000000_OBJ-004
+          paths:
+            - .claude/scripts/sdlc-merge-train.mjs
+        - id: WI-0274-20000000_CHANGE-003
+          type: production-code
+          summary: ".claude/scripts/sdlc-dispatch-preview.mjs: the start-list comparison moved out of `classify` unchanged into compareStartCandidates, used by `classify` and exported through rankIntegrationCandidates(root, items); integrationPreconditionProblems(root, id, options) exports the integrator's stage-`integrate` preconditions as sentences, from the same committed-object readers (tasksAt, reviewState, openFindings, incompleteDependencies); while liveMergeTrain finds a record whose process is alive, an `integrate` candidate of the primary branch gets no start entry unless the record's primaryTip is the current tip and `left` lists it at its current branch tip, and still counts as an integration that can start, so no plan-integrate entry starts; an integrator lock whose owner is `sdlc-merge-train` is reported stale when isStale says so or its process is not alive, and not for lack of a claim. Without a live record nothing changes."
+          objectiveRefs:
+            - WI-0274-20000000_OBJ-001
+            - WI-0274-20000000_OBJ-005
+          paths:
+            - .claude/scripts/sdlc-dispatch-preview.mjs
+        - id: WI-0274-20000000_CHANGE-004
+          type: documentation
+          summary: ".claude/agents/sdlc-claude-entry.md: a Start step starts the third Monitor on `node SCRIPTS/sdlc-merge-train.mjs` and says to report each `merged` and `ejected` line (the cron step and the first-cycle step are renumbered; the existing filer-Monitor and first-cycle texts are unchanged); Dispatch cycle step 4 adds that an integrator that reports that the merge train holds the integrator lock has not stopped on a failed precondition. .claude/agents/sdlc-integrator.md: the opening names the merge train (`sdlc-merge-train.mjs`) beside the request filer and says the integrator handles every `integrate` work item the train does not take, and the Exclusive lock section says to report a lock held by `sdlc-merge-train` as such; the `## Stage `integrate`` section is unchanged. SKILL.md: the section 5 start-list paragraph describes the train and says that while it runs the start list gives the integrator only the items it left, and the section 7 sentence that lists who changes branch history names the merge train."
+          objectiveRefs:
+            - WI-0274-20000000_OBJ-006
+          paths:
+            - .claude/agents/sdlc-claude-entry.md
+            - .claude/agents/sdlc-integrator.md
+            - SKILL.md
+        - id: WI-0274-20000000_CHANGE-005
+          type: test-code
+          summary: "tests/orchestrator-merge-train.test.ts (new): twelve marked tests, one per executable case of the strategy, on temporary repositories whose work items are renamed copies of the stored WI-0082 fixture (records that validate), with the train and the state script run as child processes, classifyRepository imported, and the definitions and SKILL.md read from this worktree. No existing test file was changed."
+          objectiveRefs:
+            - WI-0274-20000000_OBJ-001
+            - WI-0274-20000000_OBJ-002
+            - WI-0274-20000000_OBJ-003
+            - WI-0274-20000000_OBJ-004
+            - WI-0274-20000000_OBJ-005
+            - WI-0274-20000000_OBJ-006
+          paths:
+            - tests/orchestrator-merge-train.test.ts
+        - id: WI-0274-20000000_CHANGE-006
+          type: documentation
+          summary: "Task records: this implementation result (task implemented, processingStatus processing_completed); test strategy WI-0274-10000000 moved from defined to awaiting-review; no test case was added to or changed in the strategy."
+          objectiveRefs:
+            - WI-0274-20000000_OBJ-007
+          paths:
+            - .docs/work-items/WI-0274/steps/WI-0274-20000000-implementation.yaml
+            - .docs/work-items/WI-0274/steps/WI-0274-10000000-test-strategy.yaml
+      testImplementations:
+        - testCaseRef: WI-0274-10000000#test-case/WI-0274-10000000_TC-SELECT
+          path: tests/orchestrator-merge-train.test.ts
+          selector: "WI-0274-10000000_TC-SELECT merges exactly the integrate items that merge without a conflict, in the dispatch ranking, whatever their ownedPaths, and records the others as left"
+          traceMarker: "SDLC-TEST-CASE: WI-0274-10000000_TC-SELECT"
+        - testCaseRef: WI-0274-10000000#test-case/WI-0274-10000000_TC-PRECONDITIONS
+          path: tests/orchestrator-merge-train.test.ts
+          selector: "WI-0274-10000000_TC-PRECONDITIONS leaves integrate items whose integrator preconditions do not hold or that have a merge-as-is decision, and merges a ready item in the same pass"
+          traceMarker: "SDLC-TEST-CASE: WI-0274-10000000_TC-PRECONDITIONS"
+        - testCaseRef: WI-0274-10000000#test-case/WI-0274-10000000_TC-LOCKS-HELD
+          path: tests/orchestrator-merge-train.test.ts
+          selector: "WI-0274-10000000_TC-LOCKS-HELD holds the integrator lock for the train and the main-checkout lock at each merge, and frees both when it ends"
+          traceMarker: "SDLC-TEST-CASE: WI-0274-10000000_TC-LOCKS-HELD"
+        - testCaseRef: WI-0274-10000000#test-case/WI-0274-10000000_TC-NO-TRAIN-WHILE-HELD
+          path: tests/orchestrator-merge-train.test.ts
+          selector: "WI-0274-10000000_TC-NO-TRAIN-WHILE-HELD starts no train while the integrator lock is held by another owner or an integrator agent holds a claim"
+          traceMarker: "SDLC-TEST-CASE: WI-0274-10000000_TC-NO-TRAIN-WHILE-HELD"
+        - testCaseRef: WI-0274-10000000#test-case/WI-0274-10000000_TC-MERGE-STEPS
+          path: tests/orchestrator-merge-train.test.ts
+          selector: "WI-0274-10000000_TC-MERGE-STEPS rebases each train item onto the current tip, gates it there, merges it with --no-ff and the integrator's message rules, runs no suite on the primary branch, and cleans up"
+          traceMarker: "SDLC-TEST-CASE: WI-0274-10000000_TC-MERGE-STEPS"
+        - testCaseRef: WI-0274-10000000#test-case/WI-0274-10000000_TC-EJECT-ON-FAILURE
+          path: tests/orchestrator-merge-train.test.ts
+          selector: "WI-0274-10000000_TC-EJECT-ON-FAILURE ejects the item at its old tip when a gate or validate fails, and merges the others"
+          traceMarker: "SDLC-TEST-CASE: WI-0274-10000000_TC-EJECT-ON-FAILURE"
+        - testCaseRef: WI-0274-10000000#test-case/WI-0274-10000000_TC-EJECT-ON-REBASE-CONFLICT
+          path: tests/orchestrator-merge-train.test.ts
+          selector: "WI-0274-10000000_TC-EJECT-ON-REBASE-CONFLICT aborts a rebase that stops on a conflict and ejects the item without a re-review request, leaving it to the integrator"
+          traceMarker: "SDLC-TEST-CASE: WI-0274-10000000_TC-EJECT-ON-REBASE-CONFLICT"
+        - testCaseRef: WI-0274-10000000#test-case/WI-0274-10000000_TC-LANDED-RECORDS
+          path: tests/orchestrator-merge-train.test.ts
+          selector: "WI-0274-10000000_TC-LANDED-RECORDS merges over a records-only commit of another work item that lands between gating and merging, without a second rebase or gate run, and names it in Landed records"
+          traceMarker: "SDLC-TEST-CASE: WI-0274-10000000_TC-LANDED-RECORDS"
+        - testCaseRef: WI-0274-10000000#test-case/WI-0274-10000000_TC-PRIMARY-MOVED
+          path: tests/orchestrator-merge-train.test.ts
+          selector: "WI-0274-10000000_TC-PRIMARY-MOVED ends the train without ejecting the item when a commit changing another file lands between gating and merging, and a new train merges it on the new tip"
+          traceMarker: "SDLC-TEST-CASE: WI-0274-10000000_TC-PRIMARY-MOVED"
+        - testCaseRef: WI-0274-10000000#test-case/WI-0274-10000000_TC-DISPATCH-PRECEDENCE
+          path: tests/orchestrator-merge-train.test.ts
+          selector: "WI-0274-10000000_TC-DISPATCH-PRECEDENCE starts the integrator only for the items the train left at the current tips while the train runs, and as before without a live train"
+          traceMarker: "SDLC-TEST-CASE: WI-0274-10000000_TC-DISPATCH-PRECEDENCE"
+        - testCaseRef: WI-0274-10000000#test-case/WI-0274-10000000_TC-TRAIN-LOCK-STALE
+          path: tests/orchestrator-merge-train.test.ts
+          selector: "WI-0274-10000000_TC-TRAIN-LOCK-STALE does not report an integrator lock held by the train stale while its process lives, and reports it stale once the process is gone"
+          traceMarker: "SDLC-TEST-CASE: WI-0274-10000000_TC-TRAIN-LOCK-STALE"
+        - testCaseRef: WI-0274-10000000#test-case/WI-0274-10000000_TC-DEFINITIONS
+          path: tests/orchestrator-merge-train.test.ts
+          selector: "WI-0274-10000000_TC-DEFINITIONS has the dispatcher start and report the merge train, and the integrator and SKILL.md name it"
+          traceMarker: "SDLC-TEST-CASE: WI-0274-10000000_TC-DEFINITIONS"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0274-20000000_OBJ-001
+        - WI-0274-20000000_OBJ-002
+        - WI-0274-20000000_OBJ-003
+        - WI-0274-20000000_OBJ-004
+        - WI-0274-20000000_OBJ-005
+        - WI-0274-20000000_OBJ-006
+        - WI-0274-20000000_OBJ-007
+      tests:
+        - id: WI-0274-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0274-10000000#test-case/WI-0274-10000000_TC-SELECT
+            - WI-0274-10000000#test-case/WI-0274-10000000_TC-PRECONDITIONS
+            - WI-0274-10000000#test-case/WI-0274-10000000_TC-LOCKS-HELD
+            - WI-0274-10000000#test-case/WI-0274-10000000_TC-NO-TRAIN-WHILE-HELD
+            - WI-0274-10000000#test-case/WI-0274-10000000_TC-MERGE-STEPS
+            - WI-0274-10000000#test-case/WI-0274-10000000_TC-EJECT-ON-FAILURE
+            - WI-0274-10000000#test-case/WI-0274-10000000_TC-EJECT-ON-REBASE-CONFLICT
+            - WI-0274-10000000#test-case/WI-0274-10000000_TC-LANDED-RECORDS
+            - WI-0274-10000000#test-case/WI-0274-10000000_TC-PRIMARY-MOVED
+            - WI-0274-10000000#test-case/WI-0274-10000000_TC-DISPATCH-PRECEDENCE
+            - WI-0274-10000000#test-case/WI-0274-10000000_TC-TRAIN-LOCK-STALE
+            - WI-0274-10000000#test-case/WI-0274-10000000_TC-DEFINITIONS
+          target: tests/orchestrator-merge-train.test.ts
+          command: yarn vitest run tests/orchestrator-merge-train.test.ts
+          status: passed
+          result: "All 12 executable cases pass with the change (11 on the first run of the file; TC-DEFINITIONS after the definition and guide edits). Fail-without-change: TC-DISPATCH-PRECEDENCE and TC-TRAIN-LOCK-STALE were run with the train script and the exports kept but the start-list restriction and the train-lock stale rule of sdlc-dispatch-preview.mjs removed (the classification unchanged): both fail (.claude/.scratch/WI-0274/implementer-fail-before-classification.txt): the first starts the integrator for K in state 2, after K moved from the tip the train recorded, and the second reports the train's lock stale while its process lives. The ten other cases need the new script or the new text, which do not exist without the change: the train script does not exist (every run exits 1 and nothing is merged) and the definitions and SKILL.md lack the statements. Sensitivity checks run on TC-SELECT: ranking the candidates by work-item id instead of the start-list order, and dropping the check against the items already taken, each make it fail. No case passes with or without the change."
+        - id: WI-0274-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0274-10000000#test-case/WI-0274-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0274-merge-train worktree after the final edit
+          command: git diff --name-only master...HEAD; git diff master...HEAD -- tests/ .claude/agents/sdlc-integrator.md; yarn typecheck, yarn build, yarn test (each through STATE gate-run); node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0274; sdlc hook precommit testCase
+          status: passed
+          result: "Run after the final edit of the scripts, the definitions, SKILL.md and the tests, and after the branch was rebased onto master (cb966c5a, which holds WI-0127, WI-0190, WI-0228, WI-0267 and WI-0273); the rebase stopped on one conflict, the Exclusive lock sentence of the integrator definition that WI-0127 also changed, resolved by keeping both texts, and WI-0127's new releaseLock caller argument was applied to the train and to the unlock call of TC-NO-TRAIN-WHILE-HELD (the task records were written afterwards; STATE validate and the hook ran after them, on the staged tree). Diff scope: the nine paths of the commit (git diff --cached --name-only) are the seven owned production, documentation and test files and the two WI-0274 task records, each in the task's ownedPaths or under .docs/work-items/WI-0274/; no existing test file is among them, so no existing test was removed, changed or re-pinned, and the `## Stage `integrate`` section of .claude/agents/sdlc-integrator.md is unchanged (its diff touches the opening and the Exclusive lock section only). src/, schemas/, the guard, the state script, the hooks and the orchestrator configuration are untouched. Gates, each through STATE gate-run: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (55 test files passed, 1220 tests passed, 1 skipped; .claude/.scratch/WI-0274/implementer-gate2-yarn-test.txt); node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0274 exit 0 (valid: true, no finding; .claude/.scratch/WI-0274/implementer-validate.json); node bin/cli.js hook precommit testCase exit 0 with no finding (12 markers added, one per executable case)."
+    limitations:
+      - "Added decisions, outside what the strategy tests: a worktree that is not clean leaves its item (reason in the record) instead of ejecting it; a main checkout that is not on the primary branch or has staged or modified tracked files, or a main-checkout lock that stays held after the integrator's waits, ends the train without ejecting the item; at most five trains form in one pass; the `integrate` precondition `no high finding` is read as no open `blocker` or `required` finding in the latest review (the severities the review schema has, and the ones the dispatch classification treats as blocking) and a latest review that requests changes; the integrator lock is not taken, and the pass ends, while any integrator or plan-integrate claim exists, whatever its merge target. None of these has its own test."
+      - "The rebuild of the main checkout after a merge in the sdlc repository (`yarn build`), the main-checkout lock wait of the integrator (10 looks, 20 seconds apart), the signal handlers, the flag set when the merge commit differs from the gated tip, and the failure record of a pass that fails after it classified are implemented and not exercised by a test: a temporary repository is never the sdlc repository (the strategy's non-goal), and the others have no strategy case."
+      - "The `gate-run` turns of the train count against gateConcurrency like every gate run, so a train waits for a turn when other worktrees run gates."
+      - "Only single passes (--once) and one running process (TC-DISPATCH-PRECEDENCE) are tested; the Monitor loop with the dispatcher, the integrator agent starting beside a live train, and a train against the real orchestrator session are not."
+      - "The merge-check step of the integrator's Gate (`sdlc work-item merge-check`, when the build registers it) is not run: this build does not register it."

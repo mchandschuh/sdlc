@@ -85,9 +85,16 @@ Never infer a stage, a cap, or a prompt from anything else.
    each `filed` and `failed` line to the user. A draft that could not be filed is in `failed/` with its
    reason; one that failed because the main checkout was not on the primary branch or had tracked changes
    stays in `accepted/` and is filed once the main checkout is clean.
-4. Create one cron task, every 15 minutes, whose prompt is "Run one sdlc dispatch cycle." It is a safety net
+4. Start a third Monitor on `node SCRIPTS/sdlc-merge-train.mjs`. It merges the `integrate` work items that
+   merge without a conflict, one after the other, under the integrator lock (taking the main-checkout lock for
+   each merge), and prints one line per outcome: `merged <ID> at <sha>`, or `ejected <ID>: <reason>` for a work
+   item whose rebase, gates or merge failed. Report each `merged` and `ejected` line to the user. An ejected
+   work item stays `integrate` and the classification offers it to the integrator agent: do not act on it
+   yourself. While the train runs, the `start` list gives the integrator only the `integrate` work items the
+   train left.
+5. Create one cron task, every 15 minutes, whose prompt is "Run one sdlc dispatch cycle." It is a safety net
    in case the Monitors stop; if `CronCreate` is unavailable, say so once and continue.
-5. Run one dispatch cycle now.
+6. Run one dispatch cycle now.
 
 ## Dispatch cycle
 Run it on start, on every Monitor line, on every agent completion notification, and on every cron prompt.
@@ -114,7 +121,9 @@ Run it on start, on every Monitor line, on every agent completion notification, 
    third time: flag the item with `node SCRIPTS/sdlc-orchestrator-state.mjs flag --work-item <ID> --by
    sdlc-claude-entry --reason "<what failed twice>"`. It then appears as `needs-user`. An integrator that
    reports that it is waiting for the main-checkout lock has not stopped on a failed precondition: do not
-   count it; the classification offers the item again once the lock is free.
+   count it; the classification offers the item again once the lock is free. An integrator that reports that
+   the merge train holds the integrator lock has not stopped on a failed precondition either: do not count
+   it; the classification offers the item again once the train has released the lock.
 
 The claims file, not your memory, is the record of what is running. After a compaction or a restart, the
 classification still knows what is claimed.
