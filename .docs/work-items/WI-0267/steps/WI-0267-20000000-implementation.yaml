@@ -91,7 +91,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: active
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -211,7 +211,7 @@ task:
     - Run TC-PREVIEW-STAGE-ON and TC-HOOK-REFUSES-REJECTED before the source change and record that they fail (fail-without-change evidence); then run them after it.
     - Run the gates after the final edit and record a verification.tests entry for TC-SCOPE-AND-GATES (diff scope, yarn typecheck, yarn build, yarn test, schema-validate of the changed schema, and work-item validate for WI-0267), and the inspection of TC-SKILL-GUIDANCE.
   result:
-    status: partially-implemented
+    status: implemented
     implementation:
       summary: Adds the orchestrator configuration key `acceptance` (off by default), the dispatch stage `accept` and the rejected `other` stage to
         `sdlc work-item dispatch` and the dispatch preview, `accept` directly before `plan` in the preview start order without a start entry, the
@@ -301,6 +301,15 @@ task:
         - tests/claude-entry-dispatch/WI-0267.test.ts
         - tests/agent-definitions/WI-0267.test.ts
         - tests/git-hooks/WI-0267.test.ts
+      - id: WI-0267-20000000_CHANGE-009
+        type: test-code
+        summary: 'Re-pin of the expected value of WI-0099-10000000_TC-LEGACY-SESSION-KEEPS-CONFIG in tests/claude-entry-dispatch.test.ts (approved scope
+          request): the printed stored configuration now also holds the new default key `acceptance: "off"`, as it holds the default `urgentCaps` and
+          `stabilityImproverEvery`. Only the expected object changed; the marker and the title are unchanged. The behavior is proven by TC-CONFIG-SETTING.'
+        objectiveRefs:
+        - WI-0267-20000000_OBJ-001
+        paths:
+        - tests/claude-entry-dispatch.test.ts
       testImplementations:
       - testCaseRef: WI-0267-10000000#test-case/WI-0267-10000000_TC-CONFIG-SETTING
         path: tests/claude-entry-dispatch/WI-0267.test.ts
@@ -348,7 +357,7 @@ task:
         selector: WI-0267-10000000_TC-HOOK-ADDS-UNREJECTED lets a valid work-item.json be added for an accepted or undecided request
         traceMarker: '// SDLC-TEST-CASE: WI-0267-10000000_TC-HOOK-ADDS-UNREJECTED'
     verification:
-      status: partial
+      status: passed
       objectiveRefs:
       - WI-0267-20000000_OBJ-001
       - WI-0267-20000000_OBJ-002
@@ -382,19 +391,34 @@ task:
           rule refuses every other value (its positive half is TC-CONFIG-SETTING). TC-HOOK-ADDS-UNREJECTED passes either way: before the change nothing
           refuses a work-item.json; it guards that the new refusal leaves accepted and undecided requests alone (its negative half is TC-HOOK-REFUSES-REJECTED).'
       - id: WI-0267-20000000_EXEC-002
-        type: cli-audit
+        type: inspection
+        testCaseRefs:
+        - WI-0267-10000000#test-case/WI-0267-10000000_TC-SKILL-GUIDANCE
+        command: Read the SKILL.md diff against WI-0267_REQ_006_AC_001 (section 2 dispatch row, the classification table and text of section 5, the `acceptance`
+          bullet under "Orchestrator configuration", and the pre-commit list of section 7).
+        status: passed
+        result: 'SKILL.md names the `acceptance` key with its values `"on"` and `"off"` and default `"off"`; its section 5 table gives each row (rejected
+          `other`, accepted as before, no decision with the setting on and valid guidelines `accept` and without them `blocked`, setting off as before,
+          planning commits counting as accepted); `accept` stands directly before `plan` in the start order and no agent is started for it yet; the sentence
+          that dispatch keeps the stage of a decided request itself is gone; the planner refusal and the pre-commit refusal are described. The text matches
+          the implementation.'
+      - id: WI-0267-20000000_EXEC-003
+        type: operational
         testCaseRefs:
         - WI-0267-10000000#test-case/WI-0267-10000000_TC-SCOPE-AND-GATES
-        command: yarn typecheck; yarn build; yarn test (each through STATE gate-run)
-        status: failed
-        result: 'yarn typecheck and yarn build exit 0. yarn test exits 1: 1 failed, 1213 passed, 1 skipped (output in .claude/.scratch/WI-0267/implementer-gate-yarn-test-1.txt).
-          The failing test is WI-0099-10000000_TC-LEGACY-SESSION-KEEPS-CONFIG in tests/claude-entry-dispatch.test.ts, which pins the printed configuration
-          of a stored configuration as `{ ...stored, urgentCaps, stabilityImproverEvery: 5 }`; the new default key `acceptance: "off"` is now part
-          of that configuration. Its path is outside the task ownedPaths, so a scope request names it; the re-pin changes only the expected value.'
+        command: yarn typecheck; yarn build; yarn test (each through STATE gate-run); HOME="$PWD/.schema-validate-home" env -u SDLC_CONFIG schema-validate
+          --root schemas schemas/sdlc-cli-work-item-dispatch/v1/sdlc-cli-work-item-dispatch.schema.json; node ./bin/cli.js work-item validate --work-item
+          WI-0267 --json; git diff --name-only master...HEAD
+        status: passed
+        result: 'After the final source edit (the re-pin), each gate through STATE gate-run in the worktree: yarn typecheck exit 0; yarn build exit 0; yarn
+          test exit 0 (57 files; 1219 passed, 1 skipped, 0 failed; outputs in .claude/.scratch/WI-0267/implementer-final-yarn-*.txt). schema-validate
+          of the changed schema exit 0 (PASS). work-item validate, STATE validate and sdlc hook precommit testCase run after the record edit, before the
+          commit (exit 0, no findings). Every changed path is inside the task ownedPaths (tests/claude-entry-dispatch.test.ts by the approved scope request)
+          or under .docs/work-items/WI-0267/, and none is in a non-goal forbiddenFileWrites. Existing test changes are named re-pins only: the expected
+          value of WI-0099-10000000_TC-LEGACY-SESSION-KEEPS-CONFIG (one line) and tests/fixtures/cli-help/work-item-dispatch.txt (golden help).'
     limitations:
     - The planner precondition is proven by the text of the definition, not by a planner following it.
     - The preview decides guideline validity by running `sdlc guidelines validate` from the sdlc checkout, so it needs the built CLI (yarn build);
       a run that fails for any reason, including an unbuilt checkout, is reported as `does not validate`.
     - An undecided request whose request document breaks the request rule is treated as undecided by both classifiers.
     - 'TC-SKILL-GUIDANCE is an inspection case: it proves the text, not that readers follow it.'
-    - The re-pin of WI-0099-10000000_TC-LEGACY-SESSION-KEEPS-CONFIG waits for the scope request; the work is otherwise complete.
