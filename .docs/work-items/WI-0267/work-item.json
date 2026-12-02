@@ -1,0 +1,261 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0267",
+  "status": "planned",
+  "title": "Add the accept dispatch stage and the acceptance setting",
+  "priority": "medium",
+  "authoredBy": "sdlc-implementer WI-0154",
+  "fromRepository": "sdlc",
+  "type": "feature",
+  "complexity": {
+    "planning": "high",
+    "implementation": "moderate",
+    "testing": "moderate"
+  },
+  "objective": "Implement entry 5 of .docs/work-item-request-acceptance/implementation-plan.md (WI-0154), as .docs/work-item-request-acceptance/stage.md describes it in \"Turning the stage on and off\", \"How dispatch orders the stage\" and \"Rejected\": the orchestrator configuration key `acceptance` (`\"off\"` by default, or `\"on\"`), accepted in the sdlc file and the repository file and shown by `launch.mjs --print-config`; the dispatch stage `accept` in `sdlc work-item dispatch` (src/core/work-item-dispatch.ts) and in the dispatch preview, where a rejected request is `other`, an accepted request is classified as today, a request without a decision is `accept` when the setting is on and the repository guidelines on the primary branch validate, `blocked` with a reason when they are missing or do not validate, and classified as today when the setting is off, and a request whose planning branch has planning commits counts as accepted; `accept` placed directly before `plan` in the start order; the sdlc-planner precondition refusing a rejected request and, with the setting on, a request without a decision; the pre-commit hook refusing a commit that adds work-item.json to a work item whose request is rejected; and SKILL.md text. Starting an agent for `accept` (entry 6) and recording decisions (entry 4) are not part of this work item.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0267-accept-dispatch-stage",
+      "created": false,
+      "rationale": "Isolates the acceptance setting, the accept stage of both dispatch classifiers, the planner precondition, the pre-commit refusal, and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nWI-0154 designed a pre-plan acceptance stage between filing a request and planning it; the design is in\n`.docs/work-item-request-acceptance/` (entry document `README.md`). Today the dispatch classification gives every\nrequest-only work item the stage `plan`. This request implements entry 5 of\n`.docs/work-item-request-acceptance/implementation-plan.md`, as described in\n`.docs/work-item-request-acceptance/stage.md`, sections \"Turning the stage on and off\", \"How dispatch orders the\nstage\" and \"Rejected\".\n\nThe documentation reaches master when WI-0154 merges; until then it is on branch `WI-0154-request-acceptance-plan`.\nDo not plan this work item before WI-0154 is complete. Plan it only after plan entry 3 (\"Record a request's\nacceptance decision in its front matter\", draft `WI-0154-acceptance-3-decision-record`; its work-item identifier is\nrecorded in the plan) is planned, and depend on it.\n\n## Required behavior\n\n- The orchestrator configuration key `acceptance`, `\"off\"` by default or `\"on\"`, accepted in both configuration\n  files and shown by `launch.mjs --print-config`.\n- The stage `accept` in `src/core/work-item-dispatch.ts` and `.claude/scripts/sdlc-dispatch-preview.mjs`, classified\n  as the table in `stage.md` says: a rejected request is `other`; an accepted one is classified as today; one without\n  a decision is `accept` when the setting is on and valid guidelines are on the primary branch, `blocked` with a\n  reason when they are missing or invalid, and as today when the setting is off; a planning branch with planning\n  commits counts as accepted. `accept` comes before `plan` in the start order.\n- The sdlc-planner precondition refuses a rejected request and, with the setting on, a request without a decision.\n- The pre-commit hook refuses a commit that adds `work-item.json` to a work item whose request is rejected.\n- SKILL.md documents the stage and the setting.\n\n## Scope limits\n\n- Starting an agent for `accept` is entry 6; recording decisions is entry 4. Neither is part of this work item.\n- Keep this work item's output to a medium size: at most 6 requirements and 15 test cases, in one area (see \"What\n  medium size means here\" in `.docs/work-item-request-acceptance/implementation-plan.md`). If it cannot be kept\n  medium, create additional work items to avoid a large work item.\n",
+    "sha256": "8d05585ce3282c4cd0938f943457cadff01aecc52b378bdc6abe01a3913f4152"
+  },
+  "dependsOn": [
+    "WI-0154",
+    "WI-0263",
+    "WI-0265"
+  ],
+  "scope": [
+    {
+      "name": "acceptance-setting",
+      "description": "Add the key `acceptance` to the orchestrator configuration of .claude/scripts/sdlc-orchestrator-lib.mjs: `\"off\"` in DEFAULT_CONFIG, and a validation rule that accepts only `\"on\"` and `\"off\"`. The rule applies to every layer (the sdlc file, the repository file, the launch options), so both files accept it and `launch.mjs --print-config` shows it, and a problem names the file that introduced it and the key.",
+      "reason": "Request, Required behavior, first bullet: \"The orchestrator configuration key `acceptance`, `\"off\"` by default or `\"on\"`, accepted in both configuration files and shown by `launch.mjs --print-config`.\""
+    },
+    {
+      "name": "accept-stage",
+      "description": "Classify request-only work items in `classifyWorkItems` of src/core/work-item-dispatch.ts and in `classifyRepository` of .claude/scripts/sdlc-dispatch-preview.mjs by the table of stage.md, \"How dispatch orders the stage\", with the new stage `accept`; check the guidelines with the rule of `sdlc guidelines validate` (src/core/repository-guidelines.ts) on the committed `.docs/repository-guidelines.md` of the primary branch; add `accept` to the stages of the cli-work-item-dispatch/v1 schema and of the `work-item dispatch` help, which takes the setting from the effective orchestrator configuration recorded in the Git common directory; and put `accept` directly before `plan` in the preview's start order without starting an agent for it.",
+      "reason": "Request, Required behavior, second bullet, and the scope limit \"Starting an agent for `accept` is entry 6\"."
+    },
+    {
+      "name": "planner-precondition",
+      "description": "Extend the precondition of .claude/agents/sdlc-planner.md: a request that records the decision `rejected` is not planned, and, when `STATE config --key acceptance` prints `on`, a request without a decision is not planned unless its planning branch already has planning commits.",
+      "reason": "Request, Required behavior, third bullet; the planning-branch exception keeps the precondition in step with \"a planning branch with planning commits counts as accepted\" of the second bullet."
+    },
+    {
+      "name": "precommit-refusal",
+      "description": "In the pre-commit handler of scripts/git_hooks.mjs, refuse a commit that adds `.docs/work-items/<ID>/work-item.json` while the request of that work item in the index, or committed on the primary branch, records the decision `rejected`, with a finding and its remediation under the hook output contract.",
+      "reason": "Request, Required behavior, fourth bullet, and stage.md \"Rejected\": \"the pre-commit hook refuses a commit that adds `work-item.json` to a directory whose request on the primary branch, or in the index, is rejected\"."
+    },
+    {
+      "name": "skill-text",
+      "description": "Document the `acceptance` setting, the `accept` stage and its classification, its place in the start order, the planner refusal and the pre-commit refusal in SKILL.md.",
+      "reason": "Request, Required behavior, fifth bullet: \"SKILL.md documents the stage and the setting.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-acceptor-agent",
+      "description": "Start no agent for `accept`: add no role, cap (`caps.requestAcceptor`), urgent cap, agent name or prompt for the stage, no `sdlc-request-acceptor` agent definition, and no change to the dispatcher definition, the agent guard or the installer's agent list.",
+      "reason": "Request scope limit: \"Starting an agent for `accept` is entry 6\"; entry 6 is WI-0268.",
+      "forbiddenFileWrites": [
+        ".claude/agents/sdlc-claude-entry.md",
+        ".claude/agents/sdlc-request-acceptor.md",
+        ".claude/hooks/",
+        "scripts/install.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-decision-recording",
+      "description": "Add no command or option that records, replaces or removes a decision (`work-item accept`, `work-item reject`, `work-item reconsider`), and do not change the request document rule, its schema or its parser.",
+      "reason": "Request scope limit: \"recording decisions is entry 4\"; the decision record itself is WI-0265, which is complete.",
+      "forbiddenFileWrites": [
+        "src/cli/commands/work-item/accept.command.ts",
+        "src/cli/commands/work-item/reject.command.ts",
+        "src/cli/commands/work-item/reconsider.command.ts",
+        "src/core/work-item-request.ts",
+        "schemas/work-item-request/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-launch-option-or-status-change",
+      "description": "Add no launch.mjs command-line option for the setting, and do not change the stage lists of sdlc-status or the dispatch watcher.",
+      "reason": "The request asks for the key in the two configuration files and in `--print-config`, which shows every configuration key already; counting stages in sdlc-status is WI-0229.",
+      "forbiddenFileWrites": [
+        "scripts/launch.mjs",
+        ".claude/scripts/sdlc-status.mjs",
+        ".claude/scripts/sdlc-dispatch-watch.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-work-item-data-in-tests",
+      "description": "Tests do not read or copy the repository's own .docs/work-items data, the user's HOME or configuration, or the network; they use temporary repositories.",
+      "reason": "Repository test policy (WI-0056).",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0267_REQ_001",
+        "name": "acceptance-setting",
+        "description": "The orchestrator configuration must have the key `acceptance`, `\"off\"` by default or `\"on\"`, accepted in the sdlc file and in the repository file `.claude/sdlc-orchestrator.json`, and shown by `launch.mjs --print-config`.",
+        "reason": "Request, Required behavior, first bullet: \"The orchestrator configuration key `acceptance`, `\"off\"` by default or `\"on\"`, accepted in both configuration files and shown by `launch.mjs --print-config`.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0267_REQ_001_AC_001",
+            "description": "Without a file that sets it, `launch.mjs --print-config` prints `config.acceptance` as `\"off\"`; with the repository file setting `\"on\"` it prints `\"on\"` and every other key as without the setting. In the configuration resolution of .claude/scripts/sdlc-orchestrator-lib.mjs, `\"on\"` set only in the sdlc file gives the effective value `\"on\"`, and a repository file `\"off\"` over an sdlc file `\"on\"` gives `\"off\"`."
+          },
+          {
+            "id": "WI-0267_REQ_001_AC_002",
+            "description": "A value other than `\"on\"` and `\"off\"` (for example `\"yes\"`, `true` or `\"ON\"`) in the repository file makes `launch.mjs --print-config` exit 1 with nothing on stdout and a message that names that file and the key `acceptance`; the same value in the sdlc file makes the resolution report a problem that names the sdlc file and `acceptance`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0267_REQ_002",
+        "name": "accept-stage-classification",
+        "description": "`sdlc work-item dispatch` (`classifyWorkItems` of src/core/work-item-dispatch.ts) and `classifyRepository` of .claude/scripts/sdlc-dispatch-preview.mjs must classify a request-only work item by the table of stage.md, \"How dispatch orders the stage\": a rejected request is `other`; an accepted request is classified as today; a request without a decision is `accept` when the setting is on and valid repository guidelines are on the primary branch, `blocked` with a reason when they are missing or invalid, and classified as today when the setting is off; and a request whose planning branch has planning commits counts as accepted.",
+        "reason": "Request, Required behavior, second bullet: \"The stage `accept` in `src/core/work-item-dispatch.ts` and `.claude/scripts/sdlc-dispatch-preview.mjs`, classified as the table in `stage.md` says: a rejected request is `other`; an accepted one is classified as today; one without a decision is `accept` when the setting is on and valid guidelines are on the primary branch, `blocked` with a reason when they are missing or invalid, and as today when the setting is off; a planning branch with planning commits counts as accepted.\"",
+        "amends": [
+          {
+            "ref": "WI-0070_REQ_001_AC_001",
+            "kind": "amends",
+            "reason": "The stages `sdlc work-item dispatch` reports gain `accept`, for a request without a decision while the acceptance setting is on."
+          },
+          {
+            "ref": "WI-0070_REQ_002_AC_001",
+            "kind": "amends",
+            "reason": "A request-only work item is no longer always `plan`: a rejected request is `other`, and with the acceptance setting on a request without a decision is `accept`, or `blocked` without valid repository guidelines."
+          },
+          {
+            "ref": "WI-0156_REQ_004",
+            "kind": "amends",
+            "reason": "The wait on front-matter `dependsOn` applies to an accepted request and, with the acceptance setting off, to a request without a decision; with the setting on a request without a decision is `accept` (or `blocked` on the guidelines) whatever it declares, because stage.md checks a request before any dependency wait, and a rejected request is `other`."
+          },
+          {
+            "ref": "WI-0233_REQ_005",
+            "kind": "amends",
+            "reason": "In the dispatch preview, the `waits for planning of <IDs>` hold applies to an accepted request and, with the acceptance setting off, to a request without a decision; with the setting on a request without a decision is `accept` (or `blocked` on the guidelines), and a rejected request is `other`."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0267_REQ_002_AC_001",
+            "description": "In both classifiers, with the setting on and with it off, a request-only work item whose request records `acceptance` with `decision: rejected` has stage `other` and a reason that names `rejected`, whatever its front-matter `dependsOn`; the preview starts no agent for it, and a withdrawn request stays `other`."
+          },
+          {
+            "id": "WI-0267_REQ_002_AC_002",
+            "description": "With the setting on and a committed `.docs/repository-guidelines.md` on the primary branch that `sdlc guidelines validate` accepts, in both classifiers a request without a decision has stage `accept`, also when its front-matter `dependsOn` names a work item without a work-item.json; an accepted request has stage `plan`, or `blocked` with the reason of today while a work item its front-matter `dependsOn` names has no work-item.json."
+          },
+          {
+            "id": "WI-0267_REQ_002_AC_003",
+            "description": "With the setting on and no `.docs/repository-guidelines.md` on the primary branch, in both classifiers a request without a decision has stage `blocked` with a reason that names `.docs/repository-guidelines.md` and says that it is missing; with a committed file that does not validate, the reason names the file and says that it does not validate; an accepted request is classified as in AC_002; the preview starts no agent for either blocked request."
+          },
+          {
+            "id": "WI-0267_REQ_002_AC_004",
+            "description": "With the setting off, a request without a decision and an accepted request are classified as today in both classifiers: `plan`, or `blocked` with the reasons of today on their front-matter `dependsOn` (and, in the preview, on a recorded planning wait); the preview starts a planner for a `plan` item as before; every other classification is unchanged."
+          },
+          {
+            "id": "WI-0267_REQ_002_AC_005",
+            "description": "With the setting on, a request without a decision whose `<ID>-planning` branch has a commit beyond the primary branch that changes a path under `.docs/work-items/<ID>/` is classified as today, also when the guidelines are missing: the preview gives the planning stage it gives today (for example `strategy-review`), and `sdlc work-item dispatch` gives `plan`. A planning branch without such a commit does not count, and the request is `accept`."
+          },
+          {
+            "id": "WI-0267_REQ_002_AC_006",
+            "description": "`sdlc work-item dispatch` takes the setting from the effective orchestrator configuration recorded in the repository's Git common directory (`sdlc-orchestrator/config.json`, which launch.mjs writes) and treats it as off when that file is missing, is not a JSON object, or its `acceptance` is not `\"on\"`; the cli-work-item-dispatch/v1 schema lists `accept` among the stages and accepts a report with an `accept` item; and `sdlc work-item dispatch --help` names `accept` among the stages."
+          }
+        ]
+      },
+      {
+        "id": "WI-0267_REQ_003",
+        "name": "accept-start-order",
+        "description": "`accept` must come before `plan` in the start order of the dispatch preview, and no agent may be started for an `accept` item by this work item.",
+        "reason": "Request, Required behavior, second bullet: \"`accept` comes before `plan` in the start order.\"; Scope limits: \"Starting an agent for `accept` is entry 6\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0267_REQ_003_AC_001",
+            "description": "The start order of .claude/scripts/sdlc-dispatch-preview.mjs (`START_ORDER`) lists `accept` directly before `plan` and keeps the order of every other stage; a classification with an `accept` item and a `plan` item of the same priority has no start entry for the `accept` item and a planner start entry for the `plan` item."
+          }
+        ]
+      },
+      {
+        "id": "WI-0267_REQ_004",
+        "name": "planner-precondition",
+        "description": "The precondition of .claude/agents/sdlc-planner.md must refuse a rejected request and, with the acceptance setting on, a request without a decision.",
+        "reason": "Request, Required behavior, third bullet: \"The sdlc-planner precondition refuses a rejected request and, with the setting on, a request without a decision.\" The exception for a planning branch with planning commits follows \"a planning branch with planning commits counts as accepted\" of the second bullet.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0267_REQ_004_AC_001",
+            "description": "The precondition paragraph of `## Your prompt` in .claude/agents/sdlc-planner.md states that a request whose front matter records `acceptance` with `decision: rejected` is not `written` and is reported instead of planned; that, when `STATE config --key acceptance` prints `on`, a request whose front matter records no `acceptance` decision is reported instead of planned unless its planning branch already has planning commits; and it keeps the `status: withdrawn` clause and `report that and stop`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0267_REQ_005",
+        "name": "precommit-refuses-rejected",
+        "description": "The pre-commit hook must refuse a commit that adds `work-item.json` to a work item whose request, in the index or on the primary branch, records the decision `rejected`.",
+        "reason": "Request, Required behavior, fourth bullet: \"The pre-commit hook refuses a commit that adds `work-item.json` to a work item whose request is rejected.\" stage.md, \"Rejected\", which the request cites: \"a directory whose request on the primary branch, or in the index, is rejected, so no planning branch can land one either\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0267_REQ_005_AC_001",
+            "description": "A commit that adds `.docs/work-items/<ID>/work-item.json` is refused, with HEAD and the index unchanged, and its output gives a finding that names the work item and its request path, says that the request is rejected, and is followed by `Remediation:`, when the staged `work-item-request.md` records `decision: rejected`, and also when the staged request records no decision but the request committed on the primary branch records `decision: rejected` (a planning branch cut before the rejection)."
+          },
+          {
+            "id": "WI-0267_REQ_005_AC_002",
+            "description": "A commit that adds a valid `work-item.json` to a work item whose request records `decision: accepted`, or no decision, in the index and on the primary branch, is not refused by this check and is committed."
+          }
+        ]
+      },
+      {
+        "id": "WI-0267_REQ_006",
+        "name": "skill-documentation",
+        "description": "SKILL.md must document the `accept` stage and the `acceptance` setting.",
+        "reason": "Request, Required behavior, fifth bullet: \"SKILL.md documents the stage and the setting.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0267_REQ_006_AC_001",
+            "description": "SKILL.md describes the `acceptance` key, its two values and its default under \"Orchestrator configuration\"; in section 5, the `accept` stage and its classification (rejected `other`, accepted as before, without a decision `accept` with the setting on and valid guidelines, `blocked` without them, as before with the setting off, a planning branch with planning commits counting as accepted), its place before `plan` in the start order, and that no agent is started for it yet, replacing the sentence that dispatch keeps the stage of a decided request itself; the planner refusal; and, in section 7, the pre-commit refusal of an added work-item.json for a rejected request."
+          },
+          {
+            "id": "WI-0267_REQ_006_AC_002",
+            "description": "On the context branch `git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0267/; no existing test is removed, and an existing test changes only by a re-pin named in the implementation result; and `yarn typecheck`, `yarn build`, `yarn test`, schema-validate of the changed schema and `node ./bin/cli.js work-item validate --work-item WI-0267 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0267/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds an orchestrator configuration key (off by default), the dispatch stage `accept` to both classifiers and the cli-work-item-dispatch/v1 stage enum, a pre-commit refusal, and a planner precondition; a rejected request becomes `other` in dispatch. With the setting off, requests without a decision are classified as before.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}

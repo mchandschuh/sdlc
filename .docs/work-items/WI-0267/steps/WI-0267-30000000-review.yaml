@@ -1,0 +1,118 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0267
+taskUid: WI-0267-30000000
+orderKey: '30000000'
+parentTaskUid: WI-0267-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the accept dispatch stage and the acceptance setting
+objective: Independently review the WI-0267 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+  - .docs/work-items/WI-0267/work-item.json
+  - .docs/work-items/WI-0267/steps/WI-0267-10000000-test-strategy.yaml
+  - .docs/work-items/WI-0267/steps/WI-0267-20000000-implementation.yaml
+  - .claude/scripts/sdlc-orchestrator-lib.mjs
+  - src/core/work-item-dispatch.ts
+  - .claude/scripts/sdlc-dispatch-preview.mjs
+  - .claude/agents/sdlc-planner.md
+  - scripts/git_hooks.mjs
+  informational:
+  - .docs/work-item-request-acceptance/stage.md
+  - src/cli/commands/work-item/dispatch.command.ts
+  - schemas/sdlc-cli-work-item-dispatch/v1/sdlc-cli-work-item-dispatch.schema.json
+  - SKILL.md
+dependsOn:
+- WI-0267-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0267/steps/WI-0267-30000000-review.yaml
+  commitSubject: 'WI-0267: review(dispatch): inspect the accept stage and the acceptance setting'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0267
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the `acceptance` configuration rule, the classification of request-only work items in both classifiers, the dispatch schema and help, the start order, the planner precondition, the pre-commit refusal, SKILL.md, the new tests, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0267-20000000
+      result:
+        ref: WI-0267-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+    - id: CRIT-001
+      statement: '`acceptance` defaults to `"off"`, `"on"` is accepted in the sdlc file and the repository file and shown by `launch.mjs --print-config`, and every other value is refused naming the file and the key.'
+      purpose: Verify WI-0267_REQ_001.
+      required: true
+      evidenceRefs:
+      - WI-0267-20000000#result/implementation
+    - id: CRIT-002
+      statement: Both classifiers follow the table of stage.md for rejected, accepted and undecided requests, with the setting on and off, with valid, missing and invalid guidelines (read from the primary branch only), and with planning commits counting as accepted; `sdlc work-item dispatch` reads the setting from the recorded configuration and never fails on it; the schema and help name `accept`; `accept` is directly before `plan` in the start order and starts no agent.
+      purpose: Verify WI-0267_REQ_002 and WI-0267_REQ_003.
+      required: true
+      evidenceRefs:
+      - WI-0267-20000000#result/implementation
+    - id: CRIT-003
+      statement: The planner precondition refuses a rejected request and, with the setting on, an undecided request without planning commits; the pre-commit hook refuses an added work-item.json for a request rejected in the index or on the primary branch, under the hook output contract, and allows it otherwise.
+      purpose: Verify WI-0267_REQ_004 and WI-0267_REQ_005.
+      required: true
+      evidenceRefs:
+      - WI-0267-20000000#result/implementation
+    - id: CRIT-004
+      statement: SKILL.md documents the setting, the stage and the refusals; no agent, cap or decision command is added and the request rule is unchanged; the diff stays within ownedPaths; each executable WI-0267 case has exactly one marker; existing tests change only by named re-pins; the tests use only temporary repositories; and the gates pass.
+      purpose: Verify WI-0267_REQ_006, the non-goals, tests, and traceability.
+      required: true
+      evidenceRefs:
+      - WI-0267-20000000#result/implementation
+    evidenceRequirements:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0267-20000000#result/implementation
+      purpose: Inspect the configuration, classifier, schema, agent definition, hook, documentation, and test changes.
+      required: true
+      minimumTier: inspection
+    nonGoals:
+    - id: NON-001
+      statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+    - id: CTX-001
+      kind: other
+      ref: .docs/work-items/WI-0267/steps/WI-0267-10000000-test-strategy.yaml
+      purpose: Check each test case against its implementation and evidence.
+      required: true
+  result: null
