@@ -53,7 +53,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -99,4 +99,95 @@ task:
         ref: .docs/work-items/WI-0225/steps/WI-0225-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: >-
+      Round 1 review of branch WI-0225-withdrawn-list-descriptions at tip 11daab9e (one commit on master 88890838; master has since moved
+      to 5e4ffbed, not rebased). The work meets every requirement and acceptance criterion. The `work-item list` help description and the
+      /$defs/WorkItem/properties/status/description of the list v1 and next v3 response schemas now say that a request-only entry has the
+      status written, or withdrawn when its front matter has status: withdrawn; the golden help file holds the wrapped help the command
+      prints. The branch diff lists only the five owned files plus WI-0225 records, each schema diff is the one description line, the
+      list.command.ts diff is the one help description line, and no existing assertion changed. Gates through STATE gate-run: yarn typecheck
+      0, yarn build 0, yarn test 0 (1264 tests, 1263 passed, 1 skipped, 0 failed), schema-validate over every schema 0; work-item validate 0,
+      STATE validate 0; work-item trace: 4 rows, 0 gaps, 0 unresolved references. No high finding; one lesser finding, not pursued.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: '#criterion/CRIT-001'
+      status: satisfied
+      summary: >-
+        Read the diff of list.command.ts, the golden help file and both schemas. The help clause reads `a request-only entry has the status
+        written, or withdrawn when its front matter has status: withdrawn`, the golden file is the same text re-wrapped (the golden-help and
+        characterization tests pass unchanged in the full run, so the file equals the printed help), and both schema descriptions keep the
+        words `The work-item lifecycle status` and add the same clause. TC-LIST-HELP-WITHDRAWN asserts exit 0, the new clause, and the
+        absence of the old clause ending at `written.`; TC-SCHEMA-STATUS-WITHDRAWN reads both schema files in one loop, so a change to only
+        one fails it. Both fail on master, whose help and descriptions name no withdrawn status (also recorded in
+        .claude/.scratch/WI-0225/implementer-fail-without-change.txt by the implementer).
+      evidenceRefs:
+      - WI-0225-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      findingRefs:
+      - '#finding/WI-0225-30000000_FIND-001'
+    - criterionRef: '#criterion/CRIT-002'
+      status: satisfied
+      summary: >-
+        git diff --name-only master...HEAD lists list.command.ts, work-item-list.txt, the two schemas, tests/work-item-list-filter.test.ts and
+        the WI-0225 test-strategy and implementation records, all inside ownedPaths; no forbiddenFileWrites path (src/core/, next.command.ts,
+        next v1/v2/v4, list v2, WI-0143 records) changed. Each schema diff is one line and changes only the description string: no keyword,
+        enum, required property, example or $id. The tests are appended as a new describe block with two markers, each directly above a test
+        whose title holds its id and each with one testImplementations entry at the recorded path; the operational case
+        TC-DESCRIPTION-ONLY-AND-GATES has a verification entry (EXEC-002) that I reproduced. WI-0042 JSON-CONTRACT, WI-0143 LIST-WITHDRAWN,
+        WI-0152 NEXT-RESPONSE-SCHEMA-V3, WI-0060 GOLDEN-HELP and COMMAND-CHARACTERIZATION pass with unchanged assertions. The new tests use a
+        temporary fixture repository and package schema files, no live .docs data, HOME or network.
+      evidenceRefs:
+      - WI-0225-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      findingRefs: []
+    findings:
+    - id: WI-0225-30000000_FIND-001
+      severity: informational
+      status: waived
+      message: >-
+        Priority lesser; not pursued. The help and the two status descriptions now name written and withdrawn only, while master also lists
+        request-only entries as accepted or rejected once a request records an acceptance decision (WI-0265). The wording is exactly what the
+        request asks for, the implementer recorded the gap as a limitation, and the descriptions were already incomplete in that respect
+        before this work item; a one-line follow-up can name all four statuses if the user wants it.
+      requestedChange: None.
+      criterionRefs:
+      - '#criterion/CRIT-001'
+      affectedRefs:
+      - src/cli/commands/work-item/list.command.ts
+      evidenceRefs:
+      - EVID-001
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0225-20000000#result/implementation
+      claim: >-
+        Read work-item.json, the three task records, the implementation result and the full git diff master...HEAD (help string, golden
+        file, both schemas, the new test block). The reviewer ran no mutant of the source; fail-without-change rests on the recorded run and
+        on reasoning that master's help and descriptions contain no `withdrawn`.
+      tier: inspection
+      source: repository
+    - id: EVID-002
+      kind: command
+      ref: .claude/.scratch/WI-0225/reviewer-test.json
+      claim: >-
+        Through STATE gate-run --agent sdlc-reviewer: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (1264 tests, 1263 passed, 1
+        skipped; both WI-0225 tests and the five existing contract and golden tests passed), schema-validate over every schema exit 0;
+        work-item validate and STATE validate exit 0; sdlc work-item trace --work-item WI-0225: 4 rows, 0 gaps, 0 unresolved references.
+      tier: cli-audit
+      source: host
+    limitations:
+    - This build does not register work-item merge-check, so no merge-check result exists.
+    - The branch was not rebased onto the current master tip (5e4ffbed); the integrator handles that.
+    nonClaims:
+    - This review does not approve deployment, remote publication, or production readiness.
+    executionReceipt:
+      executionId: WI-0225-30000000_EXEC-REVIEW-R1
+      status: succeeded
