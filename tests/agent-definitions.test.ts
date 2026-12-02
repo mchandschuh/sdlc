@@ -20,6 +20,7 @@ const EXPECTED_AGENTS = [
   'sdlc-implementer',
   'sdlc-integrator',
   'sdlc-planner',
+  'sdlc-request-acceptor',
   'sdlc-reviewer',
   'sdlc-scope-request-reviewer',
   'sdlc-stability-improver',
@@ -1430,7 +1431,7 @@ function plannerDependencyStep(body: string): string {
  * tool), and those that put the complete request text in their report instead (the advisor, which has no Write tool).
  */
 const FILING_ROLES = new Set(['planner', 'implementer', 'reviewer', 'integrator', 'steward', 'dispatcher', 'strategy-reviewer', 'scope-request-reviewer', 'stability-improver']);
-const READ_ONLY_ROLES = new Set(['read-only']);
+const READ_ONLY_ROLES = new Set(['read-only', 'request-acceptor']);
 const HELP_CALL_ROLES = ['read-only', 'dispatcher', 'strategy-reviewer', 'planner', 'implementer', 'reviewer', 'scope-request-reviewer', 'integrator', 'steward'];
 const GUARDED_PATHS = ['work-item new', 'work-item new edit', 'work-item start', 'ref migrate-task-local-up', 'ref migrate-work-item-up'];
 /** What the definitions name as the sdlc tooling. */
