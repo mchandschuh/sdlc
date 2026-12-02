@@ -1127,7 +1127,9 @@ branch operation.
 
 Agents keep their temporary files in the worktree they work in, under
 `.claude/.scratch/<id>/`: scripts, captured output, measurements, request
-drafts. The repository ignores `.claude/.scratch/`: commit it to `.gitignore`, and
+drafts. The repository ignores `.claude/.scratch/`: commit it to `.gitignore` (the
+installer, `scripts/install.mjs`, commits the rule to the `.gitignore` of the
+repository it runs in, section 7), and
 `scripts/launch.mjs` also adds it to the shared `info/exclude`, which covers
 worktrees whose branch predates the `.gitignore` rule. The files are never staged, and `git worktree remove` deletes them with the
 worktree. Agents sharing a worktree can read each other's scratch files, named
@@ -1925,6 +1927,28 @@ the entry scripts:
 The pin binds to a `package.json` version, which does not change with every
 merge, and `bin/cli.js --version` shows that the built CLI runs and reports that
 version, not which sources it was built from.
+
+Every installer run also makes sure the repository it runs in ignores
+`.claude/.scratch/`, where the agents keep their temporary files (section 4), and
+reports the outcome in the `gitignore` entry of its JSON report. The step reads
+the `.gitignore` committed at HEAD, not the working tree:
+
+- When that file has no `.claude/.scratch/` line, the checkout is on `main` or
+  `master`, and `.gitignore` has no uncommitted changes (`git status` lists no
+  entry for it: not staged, modified, untracked or ignored), the installer appends the line, creating
+  `.gitignore` when the repository has none, and commits only `.gitignore`,
+  through the repository's own hooks. Every other staged, unstaged and untracked
+  path stays as it was.
+- When the line is already committed at HEAD, the step writes and commits
+  nothing, on any branch. This is the case in the sdlc repository itself.
+- Otherwise the step refuses and leaves HEAD, every branch, the index and the
+  working tree as they were, when the checkout is on another branch or detached,
+  the branch has no commit yet, `.gitignore` has uncommitted changes, or the
+  commit fails (for example because a hook rejects it). The installer still
+  exits 0.
+
+`gitignore.status` is one of `committed`, with `commit`, `present`, or `refused`,
+with a `reason`; the entry also gives the `path` of the `.gitignore`.
 
 Hook behavior is centralized in `scripts/git_hooks.mjs`. The installer derives
 its complete hook list from `ALL_GIT_HOOKS`, preserves unmanaged hook content, and
