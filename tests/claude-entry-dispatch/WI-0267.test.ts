@@ -1,5 +1,5 @@
 /**
- * Tests of WI-0267: the orchestrator configuration key `acceptance`, and the stage `accept` of the dispatch preview and
+ * Tests of WI-0267: the orchestrator configuration key `acceptance`, and the stage `accept` of the dispatch classification (src/core/work-item-dispatch-agents.ts, through the preview adapter) and
  * of `sdlc work-item dispatch`. Every test builds temporary Git repositories (FIX-STAGE-REPO) or a temporary launch
  * repository (FIX-LAUNCH-REPO); none reads this repository's own `.docs` data, and HOME points at an empty temporary
  * directory, so no user configuration is read. The shared helpers come from tests/support/claude-entry-dispatch.ts.
@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { main } from '../../src/cli/main.js';
+import { START_ORDER } from '../../src/core/work-item-dispatch-agents.js';
 import { validateAgainstSchema } from '../../src/core/work-item-validation.js';
 import {
   cleanupTemporaryDirectories, commitAll, git, ITEMS, pinRoundLimits, preview, ROUND_LIMITS, scripts, state, trackTemporaryDirectory, write,
@@ -272,7 +273,6 @@ describe('the accept stage of the dispatch preview (WI-0267)', () => {
     expect(stageOf(byId, DEP).stage, 'the dependency is itself undecided').toBe('accept');
     expect(start.map((entry) => [entry.workItemId, entry.agent, entry.stage]), 'one planner, for the accepted request').toEqual([[A, 'sdlc-planner', 'plan']]);
 
-    const { START_ORDER } = await preview() as unknown as { START_ORDER: readonly string[] };
     expect(START_ORDER[START_ORDER.indexOf('accept') + 1], 'accept directly before plan').toBe('plan');
     expect(START_ORDER.filter((stage) => stage !== 'accept'), 'every other stage keeps its place').toEqual(
       ['plan-integrate', 'integrate', 'review', 'strategy-review', 'scope-request-review', 'amendment-review', 'rework', 'resume', 'implement', 'plan-revise', 'plan'],
