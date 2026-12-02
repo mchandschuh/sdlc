@@ -162,7 +162,12 @@ so that you plan against the plans that have landed since. Do all further work i
    request's front matter, or `medium` when the request states no priority (a `# Title` document). Write
    `authoredBy` and `fromRepository` in work-item.json from the `authoredBy` and `fromRepository` of the
    request's front matter, copied exactly; omit each one the request does not state (an older request, or
-   a `# Title` document), and never invent a value. Write `complexity` in work-item.json with three
+   a `# Title` document), and never invent a value. Write
+   every value the request's front-matter `workItemOverrides` sets into work-item.json at the same place:
+   objects merge member by member, while arrays and scalars replace the value there. An override wins over
+   your own judgment, including the other sentences of this step: you may record a disagreement in the
+   Decisions section of your commit, but you do not deviate from the override, and `work-item validate`
+   reports every overridden value that work-item.json does not contain. Write `complexity` in work-item.json with three
    ratings, each `routine`, `moderate` or `high`: `planning` is the tier you classified in section 1,
    `implementation` rates the change the implementation task makes, and `testing` rates the tests the
    test strategy defines. Respect scope limits stated in the request

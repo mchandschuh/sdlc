@@ -7,9 +7,10 @@ import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import YAML from 'yaml';
 import { main } from '../src/cli/main.js';
-import { validateAgainstSchema } from '../src/core/work-item-validation.js';
+import { validateAgainstSchema, validateWorkItem } from '../src/core/work-item-validation.js';
 import { CommittedButNotStagedError } from '../src/git/git.js';
 import { Git } from '../src/git/index.js';
+import { storedWorkItemFixtures } from './support/work-item-fixture-repository.js';
 
 const execFileAsync = promisify(execFile);
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -1093,5 +1094,265 @@ describe('work-item-request schema acceptance mapping (WI-0265)', { timeout: 60_
     }
     for (const definition of definitions) expect(definition).toEqual(definitions[0]);
     expect(definitions[0]).toBeDefined();
+  });
+});
+
+const REQUEST_V2_SCHEMA_PATH = 'work-item-request/v2/work-item-request.schema.json';
+
+/** Collapse runs of whitespace, so assertions on help text do not depend on line wrapping. */
+function flat(text: string): string {
+  return text.replace(/\s+/gu, ' ');
+}
+
+/** FIX-NEW-REPOSITORY: the master tip, the checkout status, and the work-item directories of the checkout. */
+async function overrideFixtureState(repositoryRoot: string): Promise<Record<string, unknown>> {
+  return {
+    master: await git(repositoryRoot, ['rev-parse', 'master']),
+    status: await gitOutput(repositoryRoot, ['status', '--porcelain']),
+    directories: (await readdir(join(repositoryRoot, '.docs', 'work-items'))).sort(),
+  };
+}
+
+/**
+ * Run `work-item new --title <title>` with each option list, and require one refusal line per run that contains
+ * every expected text, with master, the checkout status and the work-item directories unchanged.
+ */
+async function expectOverrideRefusals(
+  repositoryRoot: string,
+  runs: ReadonlyArray<readonly [readonly string[], readonly string[]]>,
+): Promise<void> {
+  const before = await overrideFixtureState(repositoryRoot);
+  const output: string[] = [];
+  const errors: string[] = [];
+  vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+  vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => errors.push(values.join(' ')));
+  for (const [options, expected] of runs) {
+    const name = options.join(' ');
+    output.length = 0;
+    errors.length = 0;
+    await expect(main(['work-item', 'new', '--title', 'Refused override', ...ORIGIN, ...options, '--repository-root', repositoryRoot]), name).resolves.toBe(1);
+    expect(output, name).toEqual([]);
+    expect(errors, name).toHaveLength(1);
+    expect(errors[0], name).not.toContain('\n');
+    for (const text of expected) expect(errors[0], `${name}: names ${text}`).toContain(text);
+    expect(await overrideFixtureState(repositoryRoot), name).toEqual(before);
+  }
+  vi.restoreAllMocks();
+}
+
+/** Run `work-item new` with captured output and return the committed front matter and body of the created request. */
+async function createdRequest(repositoryRoot: string, options: readonly string[]): Promise<{ frontMatter: Record<string, unknown>; rest: string }> {
+  const output: string[] = [];
+  const errors: string[] = [];
+  const log = vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+  const error = vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => errors.push(values.join(' ')));
+  try {
+    await expect(main(['work-item', 'new', ...ORIGIN, ...options, '--repository-root', repositoryRoot, '--json']), errors.join('\n')).resolves.toBe(0);
+  } finally {
+    log.mockRestore();
+    error.mockRestore();
+  }
+  const report = JSON.parse(output.join('\n')) as { requestPath: string };
+  const document = splitFrontMatter(await gitOutput(repositoryRoot, ['show', `master:${report.requestPath}`]));
+  return { frontMatter: document.frontMatter as Record<string, unknown>, rest: document.rest };
+}
+
+describe('work-item new --override (WI-0174)', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0174-10000000_TC-NEW-OVERRIDES
+  it('WI-0174-10000000_TC-NEW-OVERRIDES writes typed overrides into workItemOverrides', async () => {
+    const repositoryRoot = await createWorkItemFixture(['WI-0001']);
+    const options = ['--title', 'Milestone request', '--request', 'The request body.\n'];
+
+    const overridden = await createdRequest(repositoryRoot, [
+      ...options,
+      '--override', '/context/mergeTarget/branch="master"',
+      '--override', '/versionSuggestion={"impact":"minor"}',
+      '--override', '/dependsOn=["WI-0001"]',
+      '--override', '/objective="1"',
+    ]);
+    const overrides = overridden.frontMatter.workItemOverrides as Record<string, unknown>;
+    expect(overrides).toEqual({ context: { mergeTarget: { branch: 'master' } }, versionSuggestion: { impact: 'minor' }, dependsOn: ['WI-0001'], objective: '1' });
+    expect(typeof overrides.objective).toBe('string');
+    expect(await validateAgainstSchema(REQUEST_V2_SCHEMA_PATH, overridden.frontMatter)).toEqual([]);
+
+    const plain = await createdRequest(repositoryRoot, options);
+    expect(Object.hasOwn(plain.frontMatter, 'workItemOverrides')).toBe(false);
+    const { workItemOverrides: _overrides, ...others } = overridden.frontMatter;
+    expect(others).toEqual(plain.frontMatter);
+    expect(plain.frontMatter).toEqual({ title: 'Milestone request', priority: 'medium', authoredBy: 'work-item-new-tests', fromRepository: 'fixture-repository' });
+    expect(overridden.rest).toBe(plain.rest);
+  });
+
+  // SDLC-TEST-CASE: WI-0174-10000000_TC-NEW-OVERRIDE-HELP
+  it('WI-0174-10000000_TC-NEW-OVERRIDE-HELP documents --override and its JSON value in work-item new --help only', async () => {
+    const output: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+
+    await expect(main(['work-item', 'new', '--help'])).resolves.toBe(0);
+    const help = output.join('\n');
+    const usage = flat(help.split('\n\n')[0] ?? '');
+    expect(usage).toContain('[--override <pointer>=<json>]...');
+    const lines = help.split('\n');
+    const start = lines.findIndex((line) => /^\s+--override <pointer>=<json>\s+\S/u.test(line));
+    expect(start, help).toBeGreaterThanOrEqual(0);
+    const end = lines.findIndex((line, index) => index > start && /^\s+-/u.test(line));
+    const option = flat(lines.slice(start, end).join(' '));
+    expect(option).toContain('Repeatable.');
+    expect(option).toMatch(/\bthe value is JSON\b/u);
+    expect(option).toMatch(/\ba string value is written as a quoted JSON string\b/u);
+    expect(flat(help)).toContain(`--override '/context/mergeTarget/branch="master"'`);
+
+    output.length = 0;
+    await expect(main(['work-item', 'new', 'edit', '--help'])).resolves.toBe(0);
+    expect(output.join('\n')).not.toContain('--override');
+  });
+
+  // SDLC-TEST-CASE: WI-0174-10000000_TC-NEW-OVERRIDE-SYNTAX
+  it('WI-0174-10000000_TC-NEW-OVERRIDE-SYNTAX refuses malformed overrides without mutation', async () => {
+    const repositoryRoot = await createWorkItemFixture(['WI-0001']);
+    await expectOverrideRefusals(repositoryRoot, [
+      [['--override', '/type'], ['--override', '/type']],
+      [['--override', 'context/mergeTarget/branch="master"'], ['--override', 'context/mergeTarget/branch']],
+      [['--override', '/context/mergeTarget/branch=master'], ['--override', '/context/mergeTarget/branch']],
+      [['--override', '/type="a"', '--override', '/type="b"'], ['--override', '/type']],
+      [
+        ['--override', '/context={"mergeTarget":{"branch":"master"}}', '--override', '/context/mergeTarget/branch="master"'],
+        ['--override', '/context ', '/context/mergeTarget/branch'],
+      ],
+    ]);
+  });
+
+  // SDLC-TEST-CASE: WI-0174-10000000_TC-REQUEST-SCHEMA-V2
+  it('WI-0174-10000000_TC-REQUEST-SCHEMA-V2 adds workItemOverrides to every v1 property in the work-item-request/v2 schema', async () => {
+    const v1 = JSON.parse(await readFile(join(packageRoot, 'schemas', REQUEST_SCHEMA_PATH), 'utf8')) as Record<string, any>;
+    const v2 = JSON.parse(await readFile(join(packageRoot, 'schemas', REQUEST_V2_SCHEMA_PATH), 'utf8')) as Record<string, any>;
+    expect(v1.$id).toBe('https://schemas.handschuh.dev/sdlc/work-item-request/v1');
+    expect(v2.$id).toBe('https://schemas.handschuh.dev/sdlc/work-item-request/v2');
+    expect(v2.type).toBe('object');
+    expect(v2.additionalProperties).toBe(false);
+    expect(v2.required).toEqual(v1.required);
+    expect(Object.keys(v2.properties).sort()).toEqual([...Object.keys(v1.properties), 'workItemOverrides'].sort());
+    for (const [name, definition] of Object.entries(v1.properties)) expect(v2.properties[name], name).toEqual(definition);
+    expect(v2.properties.workItemOverrides.type).toBe('object');
+    expect(v1.properties.workItemOverrides).toBeUndefined();
+    for (const example of v2.examples ?? []) expect(await validateAgainstSchema(REQUEST_V2_SCHEMA_PATH, example), JSON.stringify(example)).toEqual([]);
+
+    const document = { title: 'Request', priority: 'medium', workItemOverrides: { context: { mergeTarget: { branch: 'master' } } } };
+    expect(await validateAgainstSchema(REQUEST_V2_SCHEMA_PATH, document)).toEqual([]);
+    expect((await validateAgainstSchema(REQUEST_SCHEMA_PATH, document)).length).toBeGreaterThan(0);
+    expect((await validateAgainstSchema(REQUEST_V2_SCHEMA_PATH, { ...document, workItemOverrides: 'x' })).length).toBeGreaterThan(0);
+  });
+
+  // SDLC-TEST-CASE: WI-0174-10000000_TC-NEW-OVERRIDE-REFUSED
+  it('WI-0174-10000000_TC-NEW-OVERRIDE-REFUSED refuses overrides of identity and lifecycle members', async () => {
+    const repositoryRoot = await createWorkItemFixture(['WI-0001']);
+    await expectOverrideRefusals(repositoryRoot, [
+      [['--override', '/workItemId="WI-9999"'], ['/workItemId']],
+      [['--override', '/status="complete"'], ['/status']],
+      [['--override', '/request={"source":"x"}'], ['/request']],
+      [['--override', '/request/text="x"'], ['/request/text']],
+      [['--override', '/request/sha256="x"'], ['/request/sha256']],
+      [['--override', '/context/branch/created=true'], ['/context/branch/created']],
+      [['--override', '/title="x"'], ['/title']],
+      [['--override', '/priority="high"'], ['/priority']],
+      [['--override', '/context={"branch":{"created":false}}'], ['/context/branch/created']],
+    ]);
+  });
+
+  // SDLC-TEST-CASE: WI-0174-10000000_TC-NEW-OVERRIDE-SCHEMA
+  it('WI-0174-10000000_TC-NEW-OVERRIDE-SCHEMA refuses overrides the work-item schema rejects at their place', async () => {
+    const repositoryRoot = await createWorkItemFixture(['WI-0001']);
+    await expectOverrideRefusals(repositoryRoot, [
+      [['--override', '/nonsense=1'], ['/nonsense']],
+      [['--override', '/context/mergeTarget/remote="origin"'], ['/context/mergeTarget/remote']],
+      [['--override', '/versionSuggestion/impact="huge"'], ['/versionSuggestion/impact']],
+      [['--override', '/dependsOn="WI-0001"'], ['/dependsOn']],
+    ]);
+  });
+
+  // SDLC-TEST-CASE: WI-0174-10000000_TC-UNCHECKABLE-OVERRIDE
+  it('WI-0174-10000000_TC-UNCHECKABLE-OVERRIDE writes a schema-valid merge target and leaves the branch policy to validation', async () => {
+    const repositoryRoot = await createWorkItemFixture(['WI-0001']);
+    const output: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    await expect(main([
+      'work-item', 'new', '--title', 'Milestone work', ...ORIGIN, '--override', '/context/mergeTarget/branch="milestone-1"', '--repository-root', repositoryRoot, '--json',
+    ])).resolves.toBe(0);
+    const report = JSON.parse(output.join('\n')) as { workItemId: string; requestPath: string };
+    const { frontMatter } = splitFrontMatter(await gitOutput(repositoryRoot, ['show', `master:${report.requestPath}`]));
+    expect((frontMatter as Record<string, any>).workItemOverrides).toEqual({ context: { mergeTarget: { branch: 'milestone-1' } } });
+
+    // The planner writes the override into a work-item.json that the work-item/v4 schema accepts.
+    const record = JSON.parse(await readFile(join(storedWorkItemFixtures, 'WI-0055', 'work-item.json'), 'utf8')) as Record<string, any>;
+    delete record.baseline;
+    delete record.dependsOn;
+    record.schema = 'https://schemas.handschuh.dev/sdlc/work-item/v4';
+    record.workItemId = report.workItemId;
+    record.status = 'planned';
+    record.title = 'Milestone work';
+    record.repository = { root: repositoryRoot, authority: 'local' };
+    record.context = { mergeTarget: { branch: 'milestone-1' }, branch: { name: `${report.workItemId}-milestone-work`, created: false, rationale: 'Fixture context branch.' } };
+    record.stepsPath = `.docs/work-items/${report.workItemId}/steps/`;
+    const directory = join(repositoryRoot, '.docs', 'work-items', report.workItemId);
+    await mkdir(join(directory, 'steps'), { recursive: true });
+    await writeFile(join(directory, 'work-item.json'), `${JSON.stringify(record, null, 2)}\n`);
+    expect(await validateAgainstSchema('work-item/v4/work-item.schema.json', record, packageRoot)).toEqual([]);
+    expect(await readFile(join(directory, 'work-item-request.md'), 'utf8')).toContain('milestone-1');
+
+    const validation = await validateWorkItem(repositoryRoot, report.workItemId, undefined, packageRoot);
+    const object = validation.objects.find((candidate) => candidate.objectType === 'work-item')!;
+    expect(object.findings).toContain('Branch policy: mergeTarget.branch must be exactly main or master; received milestone-1.');
+    expect(object.findings.filter((finding) => finding.startsWith('Override policy:'))).toEqual([]);
+    expect(validation.valid).toBe(false);
+  });
+
+  // SDLC-TEST-CASE: WI-0174-10000000_TC-DEPENDS-ON-CONFLICT
+  it('WI-0174-10000000_TC-DEPENDS-ON-CONFLICT refuses --depends-on with an override of /dependsOn', async () => {
+    const repositoryRoot = await createWorkItemFixture(['WI-0001']);
+    await expectOverrideRefusals(repositoryRoot, [
+      [['--depends-on', 'WI-0001', '--override', '/dependsOn=["WI-0002"]'], ['--depends-on', '/dependsOn']],
+      [['--depends-on', 'WI-0001', '--override', '/dependsOn=[]'], ['--depends-on', '/dependsOn']],
+    ]);
+
+    const created = await createdRequest(repositoryRoot, ['--title', 'Typed dependency', '--depends-on', 'WI-0001', '--override', '/type="x"']);
+    expect(created.frontMatter).toEqual({ title: 'Typed dependency', priority: 'medium', authoredBy: 'work-item-new-tests', fromRepository: 'fixture-repository', dependsOn: ['WI-0001'], workItemOverrides: { type: 'x' } });
+  });
+
+  // SDLC-TEST-CASE: WI-0174-10000000_TC-FILE-OVERRIDES
+  it('WI-0174-10000000_TC-FILE-OVERRIDES applies the override refusals to a --file request and refuses --file with --override', async () => {
+    const { repositoryRoot, requests } = await createFileFixture();
+    const conforming = await writeRequestFile(requests, 'conforming.md', CONFORMING_REQUEST);
+    const documents: ReadonlyArray<readonly [string, string, readonly string[]]> = [
+      ['lifecycle.md', '---\ntitle: Status override\npriority: medium\nauthoredBy: a\nfromRepository: r\nworkItemOverrides:\n  status: complete\n---\n\nBody.\n', ['/status']],
+      ['created.md', '---\ntitle: Created override\npriority: medium\nauthoredBy: a\nfromRepository: r\nworkItemOverrides:\n  context:\n    branch:\n      created: true\n---\n\nBody.\n', ['/context/branch/created']],
+      ['impact.md', '---\ntitle: Impact override\npriority: medium\nauthoredBy: a\nfromRepository: r\nworkItemOverrides:\n  versionSuggestion:\n    impact: huge\n---\n\nBody.\n', ['/versionSuggestion/impact']],
+      ['undefined.md', '---\ntitle: Undefined override\npriority: medium\nauthoredBy: a\nfromRepository: r\nworkItemOverrides:\n  nonsense: 1\n---\n\nBody.\n', ['/nonsense']],
+      ['depends.md', '---\ntitle: Depends override\npriority: medium\nauthoredBy: a\nfromRepository: r\ndependsOn:\n  - WI-0001\nworkItemOverrides:\n  dependsOn: [WI-0003]\n---\n\nBody.\n', ['dependsOn', '/dependsOn']],
+    ];
+    const before = await fileFixtureState(repositoryRoot);
+    const output: string[] = [];
+    const errors: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => errors.push(values.join(' ')));
+    const runs: Array<readonly [readonly string[], readonly string[]]> = [[['--file', conforming, '--override', '/type="x"'], ['--file', '--override']]];
+    for (const [name, content, expected] of documents) runs.push([['--file', await writeRequestFile(requests, name, content)], [name, ...expected]]);
+
+    for (const [options, expected] of runs) {
+      const name = options.join(' ');
+      output.length = 0;
+      errors.length = 0;
+      await expect(main(['work-item', 'new', ...options, '--repository-root', repositoryRoot]), name).resolves.toBe(1);
+      expect(output, name).toEqual([]);
+      expect(errors, name).toHaveLength(1);
+      expect(errors[0], name).not.toContain('\n');
+      for (const text of expected) expect(errors[0], `${name}: names ${text}`).toContain(text);
+      expect(await fileFixtureState(repositoryRoot), name).toEqual(before);
+    }
+
+    const accepted = '---\ntitle: Accepted override\npriority: low\nauthoredBy: a\nfromRepository: r\nworkItemOverrides:\n  type: feature\n  context:\n    mergeTarget:\n      branch: master\n---\n\nBody.\n';
+    output.length = 0;
+    await expect(main(['work-item', 'new', '--file', await writeRequestFile(requests, 'accepted.md', accepted), '--repository-root', repositoryRoot, '--json'])).resolves.toBe(0);
+    const report = JSON.parse(output.join('\n')) as { requestPath: string };
+    expect(await gitOutput(repositoryRoot, ['show', `master:${report.requestPath}`])).toBe(accepted);
   });
 });

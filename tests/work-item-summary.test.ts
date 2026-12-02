@@ -585,6 +585,54 @@ describe('work-item list and summary front-matter requests', { timeout: 60_000 }
       expect(report.findings.some((finding) => finding.startsWith('Invalid work-item request document: ') && finding.endsWith(`/${requestPath('WI-0001')}`)), `${status}\n${report.findings.join('\n')}`).toBe(true);
     }
   });
+
+  // SDLC-TEST-CASE: WI-0174-10000000_TC-REQUEST-RULE-OVERRIDES
+  it('WI-0174-10000000_TC-REQUEST-RULE-OVERRIDES reads the title and request of a front matter with workItemOverrides', async () => {
+    const root = await createRepository();
+    const title = 'Milestone request';
+    const body = 'The request below the front matter.\n\nSecond paragraph.';
+    const frontMatter = `---\ntitle: ${title}\npriority: high\nworkItemOverrides:\n  context:\n    mergeTarget:\n      branch: master\n  dependsOn:\n    - WI-0002\n  objective: "1"\n---\n`;
+    await writeFixture(root, requestPath('WI-0001'), `${frontMatter}\n${body}\n`);
+
+    const list = await run(['work-item', 'list', '--work-item', 'WI-0001', '--json'], root);
+    expect(list.code, list.stderr).toBe(0);
+    expect(listReport(list).findings).toEqual([]);
+    expect(listReport(list).items).toEqual([{ workItemId: 'WI-0001', status: 'written', title, path: requestPath('WI-0001') }]);
+
+    const json = await summary(root, 'WI-0001', true);
+    expect(json.code, json.stderr).toBe(0);
+    expect(json.stderr).toBe('');
+    const parsed = JSON.parse(json.stdout.join('\n')) as { title: string; request: string };
+    expect(parsed.title).toBe(title);
+    expect(parsed.request).toBe(body);
+    expect(parsed.request).not.toContain('workItemOverrides');
+  });
+
+  // SDLC-TEST-CASE: WI-0174-10000000_TC-REQUEST-RULE-MALFORMED
+  it('WI-0174-10000000_TC-REQUEST-RULE-MALFORMED rejects a workItemOverrides that is not a mapping in list and summary', async () => {
+    const documents: ReadonlyArray<readonly [string, string]> = [
+      ['string', '---\ntitle: String overrides\npriority: high\nworkItemOverrides: text\n---\n\nBody.\n'],
+      ['sequence', '---\ntitle: Sequence overrides\npriority: high\nworkItemOverrides:\n  - type\n  - feature\n---\n\nBody.\n'],
+      ['null', '---\ntitle: Null overrides\npriority: high\nworkItemOverrides: null\n---\n\nBody.\n'],
+    ];
+    for (const [label, content] of documents) {
+      const root = await createRepository();
+      await writeFixture(root, requestPath('WI-0001'), content);
+
+      const list = await run(['work-item', 'list', '--json'], root);
+      expect(list.code, label).toBe(1);
+      const report = listReport(list);
+      expect(report.items.map((item) => item.workItemId), label).not.toContain('WI-0001');
+      expect(report.findings.some((finding) => finding.startsWith('Invalid work-item request document: ') && finding.endsWith(`/${requestPath('WI-0001')}`)), `${label}\n${report.findings.join('\n')}`).toBe(true);
+
+      for (const json of [false, true]) {
+        const result = await summary(root, 'WI-0001', json);
+        expect(result.code, label).toBe(1);
+        expect(result.stdout, label).toEqual([]);
+        expect(result.stderr, label).toBe('Invalid work-item request document: .docs/work-items/WI-0001/work-item-request.md');
+      }
+    }
+  });
 });
 
 interface TaskFixture {
