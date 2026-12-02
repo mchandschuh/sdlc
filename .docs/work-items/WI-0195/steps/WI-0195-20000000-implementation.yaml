@@ -4,7 +4,7 @@ taskUid: WI-0195-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Trim the front-matter title in the work-item new --file subject
 objective: "Make `sdlc work-item new --file` report and record the `<id>: request: <title>` subject with the front-matter title trimmed of leading and trailing whitespace, while committing the file unchanged, with the marked test of the test strategy."
 references:
@@ -63,7 +63,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -111,4 +111,61 @@ task:
       - "In src/core/work-item-new.ts, use the front-matter title with leading and trailing whitespace removed for the `<id>: request: <title>` subject and the reported `message` of a `--file` run, and keep writing the file's bytes as read."
       - "Mark the test with exactly one `// SDLC-TEST-CASE: WI-0195-10000000_TC-FILE-TITLE-TRIMMED` line directly above it, with the id in the test title."
       - Run the gates and the diff checks of TC-SCOPE-AND-GATES, and record a verification.tests entry for it.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: '`createWorkItemNewFromFile` in src/core/work-item-new.ts now passes `title.trim()` to commitNewRequest, so the `<id>: request: <title>` subject and the reported `message` of `work-item new --file` use the front-matter title without leading and trailing whitespace, as the `--title` path does, and the reported `message` equals the recorded `%s` subject. The file is still read once as bytes and committed as read; requestFile, parseRequestDocument, the schemas, the `--title` path and `work-item new edit` are unchanged. One marked test in the `work-item new --file` describe block of tests/work-item-new.test.ts proves it.'
+      changes:
+      - id: WI-0195-20000000_CHANGE-001
+        type: production-code
+        summary: 'src/core/work-item-new.ts: createWorkItemNewFromFile calls commitNewRequest(repositoryRoot, title.trim(), bytes) instead of passing the title unchanged, with a one-line comment; the doc comment names the trimmed title. No other line changed.'
+        objectiveRefs:
+        - WI-0195-20000000_OBJ-001
+        paths:
+        - src/core/work-item-new.ts
+      - id: WI-0195-20000000_CHANGE-002
+        type: test-code
+        summary: 'tests/work-item-new.test.ts: one added test, carrying exactly one SDLC-TEST-CASE marker, in the `work-item new --file` describe block directly after the WI-0183 TC-FILE-CREATE test. It commits a front-matter file titled `"  spaced: title  "` through main() in the block''s FIX-NEW-FILE-REPO fixture, and asserts that the reported `message` is exactly `<id>: request: spaced: title`, that `git show --no-patch --format=%s <commit>` prints the same string, and that `git show master:<requestPath>` equals the file byte for byte. No existing line changed.'
+        objectiveRefs:
+        - WI-0195-20000000_OBJ-001
+        - WI-0195-20000000_OBJ-002
+        paths:
+        - tests/work-item-new.test.ts
+      - id: WI-0195-20000000_CHANGE-003
+        type: documentation
+        summary: 'Records: test strategy WI-0195-10000000 task.status defined to awaiting-review; this task planned to implemented with processingStatus processing_completed and this result. work-item.json was already active from the start commit and is unchanged.'
+        objectiveRefs:
+        - WI-0195-20000000_OBJ-002
+        paths:
+        - .docs/work-items/WI-0195/steps/WI-0195-10000000-test-strategy.yaml
+        - .docs/work-items/WI-0195/steps/WI-0195-20000000-implementation.yaml
+      testImplementations:
+      - testCaseRef: WI-0195-10000000#test-case/WI-0195-10000000_TC-FILE-TITLE-TRIMMED
+        path: tests/work-item-new.test.ts
+        selector: WI-0195-10000000_TC-FILE-TITLE-TRIMMED reports and records the trimmed front-matter title and commits the file unchanged
+        traceMarker: 'SDLC-TEST-CASE: WI-0195-10000000_TC-FILE-TITLE-TRIMMED'
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0195-20000000_OBJ-001
+      - WI-0195-20000000_OBJ-002
+      tests:
+      - id: WI-0195-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0195-10000000#test-case/WI-0195-10000000_TC-FILE-TITLE-TRIMMED
+        target: tests/work-item-new.test.ts in the WI-0195 worktree
+        command: yarn vitest run tests/work-item-new.test.ts -t TC-FILE-TITLE-TRIMMED
+        status: passed
+        result: 'Fail-without-change proof: with the test added and src/ unchanged, the command exited 1 with 1 failed, 37 skipped (.claude/.scratch/WI-0195/implementer-fail-run.txt): `expected ''WI-0004: request:   spaced: title  '' to be ''WI-0004: request: spaced: title''`, the unchanged code reporting the untrimmed title. With the change, the full suite below passes, including this test.'
+      - id: WI-0195-20000000_EXEC-002
+        type: operational
+        testCaseRefs:
+        - WI-0195-10000000#test-case/WI-0195-10000000_TC-SCOPE-AND-GATES
+        target: the WI-0195 context branch worktree after the final edit
+        command: yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0195 --json; git diff master...HEAD -- tests/work-item-new.test.ts; git diff --name-only master...HEAD
+        status: passed
+        result: 'After the final edit, each through STATE gate-run (outputs in .claude/.scratch/WI-0195/implementer-gate-*.txt): yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (54 files, 1216 passed, 1 skipped, the pre-existing conditional skip). work-item validate --work-item WI-0195 --json, task validate and the testCase precommit hook were run on the staged tree before the commit and exited 0 with no findings. Test-file diff: tests/work-item-new.test.ts 16 lines added, 0 removed, all in the one WI-0195 test; no existing assertion changed. The branch diff lists only src/core/work-item-new.ts, tests/work-item-new.test.ts and the two WI-0195 task records, all owned paths or WI-0195 records.'
+    limitations:
+    - 'Only a title with leading and trailing ASCII spaces is tested, as the strategy''s non-goals require; String.prototype.trim also removes other whitespace, as the `--title` path does.'
+    - Local checks do not establish remote publication, deployment, or production readiness.
