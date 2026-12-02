@@ -5603,6 +5603,45 @@ describe('sdlc-claude-entry dispatch waits for the work items a request declares
   }, PRIORITY_TIMEOUT);
 });
 
+/** The `acceptance` mapping of a front-matter request for WI-0265, with the given decision. */
+function acceptanceYaml(decision: string): string {
+  return `acceptance:\n  decision: ${decision}\n  reason: The request is ${decision}.\n  guidelinesVersion: 3\n  decidedBy: sdlc-request-acceptor\n  decidedAt: 2026-12-01T18:00:00Z\n`;
+}
+
+/**
+ * FIX-DISPATCH-REPO for WI-0265, the repository tests/work-item-dispatch.test.ts builds: a rejected request R
+ * (WI-0001), a request W without a decision (WI-0002), an accepted request A (WI-0003) whose `dependsOn` is [R, W],
+ * and a request M (WI-0004) with a malformed `acceptance` mapping whose `dependsOn` is [W].
+ */
+async function rejectedDependencyFixture(): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), 'sdlc-dispatch-preview-rejected-'));
+  temporaryDirectories.push(root);
+  await git(root, ['init', '--quiet', '--initial-branch=master']);
+  await pinRoundLimits(root);
+  await write(root, `${ITEMS}/WI-0001/work-item-request.md`, `---\ntitle: Rejected request\npriority: medium\n${acceptanceYaml('rejected')}---\n\nBody.\n`);
+  await write(root, `${ITEMS}/WI-0002/work-item-request.md`, '---\ntitle: Written request\npriority: medium\n---\n\nBody.\n');
+  await write(root, `${ITEMS}/WI-0003/work-item-request.md`, `---\ntitle: Accepted dependant\npriority: high\ndependsOn:\n  - WI-0001\n  - WI-0002\n${acceptanceYaml('accepted')}---\n\nBody.\n`);
+  await write(root, `${ITEMS}/WI-0004/work-item-request.md`, `---\ntitle: Malformed decision\npriority: medium\ndependsOn:\n  - WI-0002\n${acceptanceYaml('deferred')}---\n\nBody.\n`);
+  await commitAll(root, 'rejected dependency fixture');
+  return root;
+}
+
+describe('sdlc-claude-entry dispatch marks a rejected request a request waits for (WI-0265)', () => {
+  // SDLC-TEST-CASE: WI-0265-10000000_TC-PREVIEW-REJECTED-DEPENDENCY
+  it('WI-0265-10000000_TC-PREVIEW-REJECTED-DEPENDENCY reads the dependsOn of a decided request and marks only the rejected request it waits for', async () => {
+    const result = await dispatchWithCaps(await rejectedDependencyFixture(), { planner: 5 });
+    const items = result.items as ReadonlyArray<{ readonly workItemId: string; readonly stage: string; readonly reason?: string; readonly dependsOn?: readonly string[] }>;
+    const dependant = items.find((entry) => entry.workItemId === 'WI-0003');
+    expect(dependant?.stage).toBe('blocked');
+    expect(dependant?.dependsOn).toEqual(['WI-0001', 'WI-0002']);
+    expect(dependant?.reason).toBe('waits for planning of WI-0001 (rejected), WI-0002');
+    expect(result.start.some((entry) => entry.workItemId === 'WI-0003')).toBe(false);
+    const malformed = items.find((entry) => entry.workItemId === 'WI-0004');
+    expect(malformed?.stage).toBe('plan');
+    expect(malformed?.dependsOn).toBeUndefined();
+  }, PRIORITY_TIMEOUT);
+});
+
 // WI-0233: waiting sets, effective priority and priority-weighted unblocking order the start list of every role;
 // a planning wait (`wait-planning`) or a request's front-matter dependsOn holds a request until the plans it waits
 // for land on the primary branch.

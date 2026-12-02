@@ -329,13 +329,18 @@ async function incompleteDependencies(root: string, primary: string, record: unk
 /**
  * The work items a committed request declares in its front-matter `dependsOn` (WI-0156) that have no committed
  * work-item.json at `ref`, in declaration order. A request that breaks the request document rule declares nothing.
+ * `text` is each one as the blocking reason names it: its identifier, followed by ` (rejected)` when its own
+ * request at `ref` records the decision `rejected` (WI-0265).
  */
-async function unplannedRequestDependencies(root: string, ref: string, requestPath: string): Promise<string[]> {
+async function unplannedRequestDependencies(root: string, ref: string, requestPath: string): Promise<Array<{ readonly id: string; readonly text: string }>> {
   const source = await git(root, ['show', `${ref}:${requestPath}`]);
   const declared = source === undefined ? [] : parseRequestDocument(source)?.dependsOn ?? [];
-  const unplanned: string[] = [];
+  const unplanned: Array<{ readonly id: string; readonly text: string }> = [];
   for (const dependency of declared) {
-    if (await readJson(root, ref, `${WORK_ITEMS}/${dependency}/work-item.json`) === undefined) unplanned.push(dependency);
+    if (await readJson(root, ref, `${WORK_ITEMS}/${dependency}/work-item.json`) !== undefined) continue;
+    const request = await git(root, ['show', `${ref}:${WORK_ITEMS}/${dependency}/work-item-request.md`]);
+    const rejected = request !== undefined && parseRequestDocument(request)?.acceptance?.decision === 'rejected';
+    unplanned.push({ id: dependency, text: rejected ? `${dependency} (rejected)` : dependency });
   }
   return unplanned;
 }
@@ -355,7 +360,7 @@ async function classifyWorkItem(root: string, fallbackPrimary: string, workItemI
       // A request waits until every work item it declares has a work-item.json on the primary branch, whatever its status.
       const unplanned = await unplannedRequestDependencies(root, fallbackRef, `${base}/work-item-request.md`);
       if (unplanned.length > 0) {
-        return dispatchItem({ workItemId, stage: 'blocked', dependsOn: unplanned, reason: `request waits on dependencies without a work-item.json: ${unplanned.join(', ')}` });
+        return dispatchItem({ workItemId, stage: 'blocked', dependsOn: unplanned.map(({ id }) => id), reason: `request waits on dependencies without a work-item.json: ${unplanned.map(({ text }) => text).join(', ')}` });
       }
       return dispatchItem({ workItemId, stage: 'plan', reason: 'work item is written (request only)' });
     }

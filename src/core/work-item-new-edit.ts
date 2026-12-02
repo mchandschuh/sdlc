@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
-import { promisify } from 'node:util';
+import { isDeepStrictEqual, promisify } from 'node:util';
 import YAML from 'yaml';
 import { CommittedButNotStagedError } from '../git/git.js';
 import { Git } from '../git/index.js';
@@ -55,7 +55,7 @@ const LINE_BREAK_END = /\r?\n$/u;
 
 function invalidRequestDocument(requestPath: string): DiscoveryError {
   return new DiscoveryError(
-    `Invalid work-item request document on ${TARGET_BRANCH}: ${requestPath}; only a front-matter document with exactly a single-line title, a priority, optionally single-line authoredBy and fromRepository values, a dependsOn sequence of distinct work-item identifiers and a \`status: withdrawn\`, and no other key, or a legacy "# <title>" heading document, can be edited.`,
+    `Invalid work-item request document on ${TARGET_BRANCH}: ${requestPath}; only a front-matter document with exactly a single-line title, a priority, optionally single-line authoredBy and fromRepository values, a dependsOn sequence of distinct work-item identifiers, a \`status: withdrawn\`, an \`acceptance\` decision mapping, and no other key, or a legacy "# <title>" heading document, can be edited.`,
   );
 }
 
@@ -76,18 +76,24 @@ export function readRequestDocument(current: Buffer, requestPath: string): { rea
   return { document, head, body: current.subarray(headBytes.length) };
 }
 
-/** Replace the `title` value of a front-matter block, keeping the other keys, the key order, and comments. */
+/**
+ * Replace the `title` value of a front-matter block, and nothing else: every other byte is kept, so the other keys,
+ * the key order, the comments, and the bytes of an `acceptance` mapping (its quoting, line continuations, and
+ * sequence style) are not re-serialized.
+ */
 function frontMatterWithTitle(frontMatter: string, title: string): string {
-  const yaml = YAML.parseDocument(frontMatter, { uniqueKeys: true });
-  // A new node is stringified, and quoted where YAML needs it, as formatRequestDocument writes it.
-  yaml.set('title', yaml.createNode(title));
-  return yaml.toString({ lineWidth: 0 });
+  const node = YAML.parseDocument(frontMatter, { uniqueKeys: true }).get('title', true) as { range?: [number, number, number] } | undefined;
+  const range = node?.range;
+  if (range === undefined) throw new DiscoveryError('Cannot find the title in the front matter; nothing was written or committed.');
+  // The new value is stringified, and quoted where YAML needs it, as formatRequestDocument writes it.
+  const value = new YAML.Document(title).toString({ lineWidth: 0 }).replace(/\n$/u, '');
+  return `${frontMatter.slice(0, range[0])}${value}${frontMatter.slice(range[1])}`;
 }
 
 /**
  * Build the edited request from master's bytes. In a front-matter document `--title` replaces
  * the `title` value and keeps the `priority`, the origin keys, the key order, and every byte from the closing
- * `---` line on (a `status: withdrawn` line included); in a legacy heading document it replaces the heading line with
+ * `---` line on (a `status: withdrawn` line and an `acceptance` mapping included); in a legacy heading document it replaces the heading line with
  * `# <title>` and keeps every byte from its line break on. `--request` keeps the head (or the retitled head) and
  * replaces everything below it with a blank line and the content. The result is checked against
  * the request document rule and against the intended title, priority, origin, status, and body before it is used.
@@ -119,9 +125,10 @@ function editedRequest(current: Buffer, requestPath: string, title: string | und
     || result.authoredBy !== document.authoredBy
     || result.fromRepository !== document.fromRepository
     || result.status !== document.status
+    || !isDeepStrictEqual(result.acceptance, document.acceptance)
     || result.body !== expectedBody
   ) {
-    throw new DiscoveryError(`The edited ${requestPath} would not keep the requested title, the priority, the origin, and the body, so nothing was written or committed.`);
+    throw new DiscoveryError(`The edited ${requestPath} would not keep the requested title, the priority, the origin, the acceptance mapping, and the body, so nothing was written or committed.`);
   }
   return { bytes, title: expectedTitle };
 }
