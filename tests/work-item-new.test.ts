@@ -1370,6 +1370,55 @@ describe('work-item new --override (WI-0174)', { timeout: 60_000 }, () => {
     await expect(main(['work-item', 'new', '--file', await writeRequestFile(requests, 'accepted.md', accepted), '--repository-root', repositoryRoot, '--json'])).resolves.toBe(0);
     const report = JSON.parse(output.join('\n')) as { requestPath: string };
     expect(await gitOutput(repositoryRoot, ['show', `master:${report.requestPath}`])).toBe(accepted);
+
+describe('work-item new allocates identifiers of any digit count (WI-0162)', { timeout: 60_000 }, () => {
+  interface NewReport { schema: string; workItemId: string; requestPath: string; commit: string; message: string }
+
+  async function createReport(repositoryRoot: string, title: string): Promise<NewReport> {
+    const output: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    await expect(main(['work-item', 'new', '--title', title, ...ORIGIN, '--repository-root', repositoryRoot, '--json'])).resolves.toBe(0);
+    vi.restoreAllMocks();
+    return JSON.parse(output.join('\n')) as NewReport;
+  }
+
+  // SDLC-TEST-CASE: WI-0162-10000000_TC-ALLOC-GROWTH
+  it('WI-0162-10000000_TC-ALLOC-GROWTH allocates WI-10000 after WI-9999 and WI-10001 after WI-10000, with reports valid against cli-work-item-new/v1', async () => {
+    const title = 'Past four digits';
+    const first = await createWorkItemFixture(['WI-0001', 'WI-9999']);
+    const report = await createReport(first, title);
+    expect(report.workItemId).toBe('WI-10000');
+    expect(report.requestPath).toBe('.docs/work-items/WI-10000/work-item-request.md');
+    expect(report.message).toBe(`WI-10000: request: ${title}`);
+    expect(await git(first, ['show', '--format=%s', '--no-patch', report.commit])).toBe(report.message);
+    expect(await git(first, ['rev-parse', 'master'])).toBe(report.commit);
+    expect(await git(first, ['diff-tree', '--no-commit-id', '--name-only', '-r', report.commit])).toBe(report.requestPath);
+    expect(await git(first, ['show', `master:${report.requestPath}`])).toContain(`title: ${title}`);
+    expect(await validateAgainstSchema(RESPONSE_SCHEMA_PATH, report)).toEqual([]);
+
+    const second = await createWorkItemFixture(['WI-9999', 'WI-10000']);
+    const next = await createReport(second, title);
+    expect(next.workItemId).toBe('WI-10001');
+    expect(next.requestPath).toBe('.docs/work-items/WI-10001/work-item-request.md');
+    expect(await validateAgainstSchema(RESPONSE_SCHEMA_PATH, next)).toEqual([]);
+
+    for (const workItemId of ['WI-12', 'WI-00012']) {
+      const copy = { ...report, workItemId, requestPath: `.docs/work-items/${workItemId}/work-item-request.md`, message: `${workItemId}: request: ${title}` };
+      expect(await validateAgainstSchema(RESPONSE_SCHEMA_PATH, copy), workItemId).toEqual([]);
+    }
+    expect((await validateAgainstSchema(RESPONSE_SCHEMA_PATH, { ...report, workItemId: 'WI-12a' })).length).toBeGreaterThan(0);
+    expect((await validateAgainstSchema(RESPONSE_SCHEMA_PATH, { ...report, requestPath: '.docs/work-items/WI-/work-item-request.md' })).length).toBeGreaterThan(0);
+  });
+
+  // SDLC-TEST-CASE: WI-0162-10000000_TC-ALLOC-ANY-WIDTH
+  it('WI-0162-10000000_TC-ALLOC-ANY-WIDTH keeps four-digit padding at WI-1000 and counts directories of any digit count by value', async () => {
+    const padded = await createReport(await createWorkItemFixture(['WI-0001', 'WI-0999']), 'Four digits');
+    expect(padded.workItemId).toBe('WI-1000');
+    expect(padded.requestPath).toBe('.docs/work-items/WI-1000/work-item-request.md');
+
+    const mixed = await createReport(await createWorkItemFixture(['WI-0003', 'WI-12', 'WI-00007']), 'Mixed widths');
+    expect(mixed.workItemId).toBe('WI-0013');
+    expect(mixed.requestPath).toBe('.docs/work-items/WI-0013/work-item-request.md');
   });
 });
 

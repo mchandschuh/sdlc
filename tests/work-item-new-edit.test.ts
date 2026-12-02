@@ -288,7 +288,6 @@ describe('work-item new edit', { timeout: NEW_EDIT_TEST_TIME_LIMIT_MS }, () => {
     const before = await repositoryState(repositoryRoot);
     for (const workItem of [
       ['--work-item', 'wi-0001'],
-      ['--work-item', 'WI-1'],
       ['--work-item', '../WI-0001'],
       ['--work-item', 'WI-0001/x'],
       ['--work-item', 'WI-0001', '--work-item', 'WI-0003'],
@@ -1316,5 +1315,61 @@ describe('work-item new edit refuses --request content that begins with front ma
     const result = await edit(repositoryRoot, ['--work-item', 'WI-0010', '--request', DASH_LINES_CONTENT]);
     expect(result.code).toBe(0);
     expect(await masterRequest(repositoryRoot, 'WI-0010')).toBe(`---\ntitle: Old title\npriority: high\n---\n\n${DASH_LINES_CONTENT}`);
+  });
+});
+
+describe('work-item new edit accepts identifiers of any digit count (WI-0162)', { timeout: NEW_EDIT_TEST_TIME_LIMIT_MS }, () => {
+  interface WidthReport { schema: string; workItemId: string; requestPath: string; changed: boolean; fields: string[]; commit: string; message: string }
+
+  /** FIX-EDIT-WIDTH-REPO: master holds request-only WI-12, WI-0012, WI-00012 and WI-10000. */
+  async function createWidthFixture(): Promise<string> {
+    const repositoryRoot = await temporaryDirectory('sdlc-work-item-new-edit-width-');
+    await Git.createRepository({ path: repositoryRoot, initialBranch: 'master' });
+    await git(repositoryRoot, ['config', 'user.email', 'work-item-new-edit-tests@example.invalid']);
+    await git(repositoryRoot, ['config', 'user.name', 'work-item new edit tests']);
+    await git(repositoryRoot, ['config', 'commit.gpgsign', 'false']);
+    await writeFile(join(repositoryRoot, 'README.md'), 'fixture\n');
+    for (const workItemId of ['WI-12', 'WI-0012', 'WI-00012', 'WI-10000']) {
+      await writeRequest(repositoryRoot, workItemId, `---\ntitle: Old ${workItemId}\npriority: low\n---\n\nBody of ${workItemId}\n`);
+    }
+    await git(repositoryRoot, ['add', '--', '.']);
+    await git(repositoryRoot, ['commit', '--quiet', '-m', 'fixture']);
+    return repositoryRoot;
+  }
+
+  // SDLC-TEST-CASE: WI-0162-10000000_TC-EDIT-ANY-WIDTH
+  it('WI-0162-10000000_TC-EDIT-ANY-WIDTH edits request-only WI-12, WI-00012 and WI-10000 as written, with reports valid against cli-work-item-new-edit/v1', async () => {
+    const repositoryRoot = await createWidthFixture();
+    const untouched = await masterRequest(repositoryRoot, 'WI-0012');
+    let sample: WidthReport | undefined;
+    for (const workItemId of ['WI-12', 'WI-00012', 'WI-10000']) {
+      const result = await edit(repositoryRoot, ['--work-item', workItemId, '--title', `New ${workItemId}`, '--json']);
+      expect(result.code, result.stderr.join('\n')).toBe(0);
+      const report = JSON.parse(result.stdout.join('\n')) as WidthReport;
+      const requestPath = `.docs/work-items/${workItemId}/work-item-request.md`;
+      expect(report.workItemId).toBe(workItemId);
+      expect(report.requestPath).toBe(requestPath);
+      expect(report.changed).toBe(true);
+      expect(report.message).toBe(`${workItemId}: request(edit): New ${workItemId}`);
+      expect((await git(repositoryRoot, ['show', '--format=%s', '--no-patch', report.commit])).trim()).toBe(report.message);
+      expect((await git(repositoryRoot, ['diff-tree', '--no-commit-id', '--name-only', '-r', report.commit])).trim()).toBe(requestPath);
+      expect(await masterRequest(repositoryRoot, workItemId)).toContain(`title: New ${workItemId}\n`);
+      expect(await validateAgainstSchema(EDIT_SCHEMA, report), workItemId).toEqual([]);
+      sample ??= report;
+      expect(await masterRequest(repositoryRoot, 'WI-0012')).toBe(untouched);
+    }
+    expect((await validateAgainstSchema(EDIT_SCHEMA, { ...sample, workItemId: 'WI-12a' })).length).toBeGreaterThan(0);
+    expect((await validateAgainstSchema(EDIT_SCHEMA, { ...sample, requestPath: '.docs/work-items/WI-/work-item-request.md' })).length).toBeGreaterThan(0);
+  });
+
+  // SDLC-TEST-CASE: WI-0162-10000000_TC-EDIT-MALFORMED-ID
+  it('WI-0162-10000000_TC-EDIT-MALFORMED-ID rejects malformed --work-item values without changing the repository', async () => {
+    const repositoryRoot = await createWidthFixture();
+    const before = await repositoryState(repositoryRoot);
+    for (const value of ['WI-', 'WI-12a', 'wi-0012', '../WI-12', 'WI-12/x']) {
+      const line = expectOneLine(await edit(repositoryRoot, ['--work-item', value, '--title', 'T']));
+      expect(line, value).toContain('--work-item');
+      expect(await repositoryState(repositoryRoot), value).toEqual(before);
+    }
   });
 });

@@ -11,7 +11,7 @@ import { parseRequestDocument, type RequestDocument } from './work-item-request.
 
 const TARGET_BRANCH = 'master';
 const MASTER_REF = `refs/heads/${TARGET_BRANCH}`;
-const WORK_ITEM_ID = /^WI-[0-9]{4}$/u;
+const WORK_ITEM_ID = /^WI-[0-9]+$/u;
 const execFileAsync = promisify(execFile);
 
 export const WORK_ITEM_NEW_EDIT_SCHEMA = 'https://schemas.handschuh.dev/sdlc/cli-work-item-new-edit/v1';
