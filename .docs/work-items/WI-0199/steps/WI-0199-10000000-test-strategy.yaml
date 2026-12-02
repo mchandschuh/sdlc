@@ -46,7 +46,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: defined
+  status: awaiting-review
   taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
@@ -177,6 +177,23 @@ task:
           - FIX-GUARD-WORKTREE
         limitations:
           - The guard classifies the command text; no shell runs the commands, so the test proves the guard's decision, not what a shell would write.
+      - id: WI-0199-10000000_TC-QUOTED-BRANCH-TARGETS-BLOCKED
+        title: blocks a move of master whose target is a word that was quoted in its leading < or >
+        type: unit
+        requirementLevel: required
+        purpose: "Added during implementation: Negative case for WI-0199_REQ_001: the guard's branch-move classification (optionsAndOperands, used for `git reset`, `git branch -f` and `git update-ref`) recognised redirection words in a Git call's arguments with the same check as the shared-configuration rule, so a quoted `>x` target was dropped as a redirection and the move of master was allowed; the planning claim that isConfigWrite is the only place that recognises them was wrong about the code (probe .claude/.scratch/WI-0199/implementer-probe-branch.txt)."
+        procedure:
+          executionMode: executable
+          target: "the guard's decision for the integrator role holding the integrator lock and a Bash hook input whose `cwd` is the main checkout of a repository built by the primaryFixture helper, checked through the runGuard helper of the `sdlc agent guard` describe block in tests/agent-definitions.test.ts"
+          steps:
+            - "Decide `git reset --hard \">x\"`, `git reset --hard '<'x`, `git branch -f master \\>x` and `git update-ref refs/heads/master \">x\"`, each given to the guard as that exact command text."
+        expectedOutcome: The four moves are blocked with the reason of a replacement of master.
+        passCriteria: "Each of the four commands has status 2 and a reason that passes expectReplacementReason (it contains `master` and `never amended or replaced`). The test fails on the guard before this change, which allows all four."
+        evidenceTier: unit
+        fixtureRefs:
+          - FIX-GUARD-WORKTREE
+        limitations:
+          - The guard classifies the command text; no shell runs the commands.
       - id: WI-0199-10000000_TC-SCOPE-AND-GATES
         title: Keep every existing guard test's commands and expected values, change only owned paths, and pass the gates
         type: operational
@@ -235,8 +252,20 @@ task:
         testCaseRefs:
           - WI-0199-10000000_TC-SCOPE-AND-GATES
         rationale: The existing guard tests, the WI-0126 tests among them, keep their commands and expected values and pass, and the diff stays within the owned paths.
+      - id: COV-003
+        requirementRefs:
+          - REQ-001
+          - REQ-001-AC-002
+        invariantRefs:
+          - WI-0199-10000000_INV-001
+        objectiveRefs:
+          - WI-0199-10000000_OBJ-001
+        testCaseRefs:
+          - WI-0199-10000000_TC-QUOTED-BRANCH-TARGETS-BLOCKED
+        rationale: "Added during implementation: the branch-move classification of the guard shares the redirection-word recognition, so a quoted `>` or `<` target is an ordinary argument there too."
     minimumRequiredTestCaseRefs:
       - WI-0199-10000000_TC-QUOTED-WORDS-NOT-REDIRECTIONS
+      - WI-0199-10000000_TC-QUOTED-BRANCH-TARGETS-BLOCKED
       - WI-0199-10000000_TC-SCOPE-AND-GATES
     recommendedTestCaseRefs: []
     evidenceLimitations:
