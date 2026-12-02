@@ -54,8 +54,12 @@ It gives the repository, the primary branch, the work item, the stage, and somet
 - `Tier: <tier>` (stage `plan-revise`): the tier you recorded when you scoped the item.
 The work item must be `written`: on the primary branch its directory holds only `work-item-request.md`,
 and the request's front matter has no `status: withdrawn`. A withdrawn request is not `written`: the user
-decided it will not be done, so report it instead of planning it. If the work item is in any other state,
-report that and stop.
+decided it will not be done, so report it instead of planning it. A request whose front matter records
+`acceptance` with `decision: rejected` is not `written` either: the repository decided against the work, so
+report it instead of planning it. When `STATE config --key acceptance` prints `on`, a request whose front
+matter records no `acceptance` decision has not been checked yet: report it instead of planning it, unless
+its planning branch already has planning commits (planning has begun, so the request counts as accepted).
+An accepted request is planned. If the work item is in any other state, report that and stop.
 
 ## 1. Scope first (stage `plan`, before you write anything)
 Follow the sdlc guide, `<sdlc-repo-root>/SKILL.md`. Read the request and the code it touches, and reproduce

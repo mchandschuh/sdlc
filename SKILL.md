@@ -145,7 +145,7 @@ The current command registry exposes these families:
 | `work-item update-dependents` | Rebuild the reverse dependency map `.docs/work-item-dependents.json` from the `dependsOn` of every `work-item.json` and write it without committing (section 5). |
 | `work-item update-priority` | Set the priority of one work item in its `work-item-request.md` and `work-item.json` on `master` and on its existing context branch together, bringing the checkouts of both branches in line (section 3.4). |
 | `work-item next` | Select, among the non-complete work items whose `dependsOn` work items are all `complete`, the one with the highest priority (`urgent`, `high`, `medium`, `low`, `nit`; `medium` when none is stated), discovery order breaking ties; skip an item while any work item in its `dependsOn` is not `complete`, whatever its priority, and report the blocking dependencies in that order. A dependency on another repository's work item must be `complete` on that repository's primary branch, read through the `repositories` registry. A request-only work item waits while a work item its request's front-matter `dependsOn` declares has no `work-item.json`. `abandoned`, `withdrawn` and `rejected` work items are passed over as `complete` ones are and are not reported as skipped; a rejected request never satisfies `dependsOn`. |
-| `work-item dispatch` | Read-only: classify every open work item into the stage that needs an agent next (`plan`, `implement`, `review`, `rework`, `integrate`, `needs-user`, `blocked`, `in-progress` or `other`), from committed work-item and task records on the primary branch and on each work item's context branch, never from a working tree or the index, and write nothing. It prints one line per open work item: its ID, its stage, its review round when it has one, and the reason; without an open work item it prints `No open work items.`. `--json` emits the `sdlc-cli-work-item-dispatch/v1` response, which also reports the planner and integrator locks. |
+| `work-item dispatch` | Read-only: classify every open work item into the stage that needs an agent next (`accept`, `plan`, `implement`, `review`, `rework`, `integrate`, `needs-user`, `blocked`, `in-progress` or `other`), from committed work-item and task records on the primary branch and on each work item's context branch, never from a working tree or the index, and write nothing. It prints one line per open work item: its ID, its stage, its review round when it has one, and the reason; without an open work item it prints `No open work items.`. `--json` emits the `sdlc-cli-work-item-dispatch/v1` response, which also reports the planner and integrator locks. |
 | `work-item summary` | Print, read-only and wrapped to 120 characters per line, `<id>: <title>`, `Status: <status>` (`written` for a request-only work item, followed by the lines of its `acceptance` decision when it records one: `Decision:`, `Reason:`, `Clauses:` when present, `Guidelines version:`, `Decided by:`, `Decided at:`), `Objective: <objective>` from `work-item.json`, a table of the task records under its `stepsPath` with each task's type, `task.status`, and title in `task list` order (or `Tasks: none`), and the request; taken from `work-item.json` when it exists, otherwise from `work-item-request.md`. A record without `status`, `objective`, or `stepsPath`, or an unreadable task record, fails the command. `--json` emits the same information as `cli-work-item-summary/v2`, with the unwrapped request and, for a request that records a decision, its optional `acceptance` mapping. |
 | `work-item amendments` | Read-only: for each requirement and acceptance criterion of one work item (`--work-item <ID> [--json]`), print its `amendmentHistory`, the requirements of other work items whose `amends` names it (with that work item's status, the kind and the reason), the requirements and criteria whose `amendmentHistory` names it in `conflictRefs`, and whether it is in force or which requirement of a complete work item the code and tests follow instead, then the `amends` links the work item's own requirements declare. Every agent that reads requirements runs it (section 6, "Amending requirements"). A missing or request-only work item exits 1. `--json` emits `cli-work-item-amendments/v1`. |
 | `work-item data` | Read-only: print the value at an exact `--path` of one work item's `work-item.json`. |
@@ -1437,12 +1437,43 @@ nothing is written when the wait ends. In the reason of either classifier a wait
 request whose request records the decision `rejected` is written `<ID> (rejected)`
 and every other one `<ID>`, so `request waits on dependencies without a
 work-item.json: WI-0001 (rejected), WI-0002` names the rejected request; a rejected
-request never satisfies `dependsOn`, and dispatch keeps the stage of a decided
-request itself as it is. They never build a file path from an entry they have not parsed, read
+request never satisfies `dependsOn`. They never build a file path from an entry they have not parsed, read
 the registry and compute repository IDs only when some entry is not a bare ID, and
 read each other repository's records with a fixed number of Git processes,
 whatever the number of records. Nothing is fetched: `work-item next` and dispatch
 read only the local checkouts the registry names, with local Git commands.
+
+Both classifiers also classify a request-only work item by its acceptance decision
+and the orchestrator setting `acceptance` (section 7, "Orchestrator
+configuration"; `.docs/work-item-request-acceptance/stage.md`), checked in this
+order, the first rule that applies deciding:
+
+| The request on the primary branch | Stage |
+| --- | --- |
+| `status: withdrawn` | `other` |
+| `acceptance.decision: rejected`, with the setting on or off | `other`, with a reason that names `rejected`; whatever its `dependsOn`, and no planner is started for it |
+| `acceptance.decision: accepted` | as before: `plan`, or `blocked` on its front-matter `dependsOn` (and, in the preview, a recorded planning wait), or the planning stages once a planning branch exists |
+| No decision, setting `off` (the default) | as before |
+| No decision, setting `on`, and its `<ID>-planning` branch has a commit beyond the primary branch that changes a path under `.docs/work-items/<ID>/` | as before: planning has begun, so the request counts as accepted, also when the guidelines are missing |
+| No decision, setting `on`, valid guidelines | `accept`, also while a work item its front-matter `dependsOn` declares has no `work-item.json`: the request is checked before any dependency wait |
+| No decision, setting `on`, no valid guidelines | `blocked`, with a reason that names `.docs/repository-guidelines.md` and says that it is `missing` or that it `does not validate` |
+
+The guidelines are the committed `.docs/repository-guidelines.md` of the primary
+branch, never a working-tree copy, and valid by the rule of `sdlc guidelines
+validate` (section 3.6): `work-item dispatch` applies it in code, and the preview
+runs `sdlc guidelines validate` once per classification when a request needs it.
+`sdlc work-item dispatch` takes the setting from the effective orchestrator
+configuration that `launch.mjs` records in `<git-common-dir>/sdlc-orchestrator/config.json`,
+and treats it as `off` when that file is missing, is not a JSON object, or does
+not hold `"on"`; the preview takes it from the configuration it loads. `accept`
+stands directly before `plan` in the preview's start order, so a request is
+decided before a planner could be started for it, but no agent is started for it
+yet: the preview has no role or agent for `accept`, lists no start entry for it,
+and does not count it as startable. A rejected request is also refused by the
+sdlc-planner precondition (a request that records `decision: rejected`, and,
+while `STATE config --key acceptance` prints `on`, a request that records no
+decision unless its planning branch already has planning commits, is reported
+instead of planned) and by the pre-commit hook (section 7).
 
 References must use a form accepted by the local reference schemas and resolve to
 the intended current target. Prefer explicit task-local paths rooted at
@@ -1921,6 +1952,16 @@ The important active handlers are:
     request-only work item is not validated and skips the branch check, without
     a notice. An unstaged or untracked `work-item.json` draft does not change
     the classification.
+  - A commit that adds `.docs/work-items/<id>/work-item.json` (a staged
+    addition, or the destination of a rename or copy) is refused, before any
+    validation, while that work item's request in the index, or committed on the
+    primary branch (`master`, otherwise `main`), records `acceptance` with
+    `decision: rejected`: a rejected request is never planned, and the primary
+    branch's copy stops a planning branch cut before the rejection. The finding
+    names the work item and its request path, says that the request is rejected,
+    and carries its remediation. A request that is accepted or has no decision
+    does not trigger it, and the hook reads the decision with a reduced
+    front-matter check, as it reads the title.
   - A directory with any other indexed file (for example `steps/`) and no
     `work-item.json` is not request-only: it is validated, and `work-item
     validate` blocks it (section 3.3). A modified or deleted task record in such a
@@ -2138,6 +2179,13 @@ of `launch.mjs`.
 - `launch.mjs --print-config` prints one JSON object: `files`, the absolute
   paths of the configuration files read, in precedence order (a missing file
   is not listed), and `config`, the effective configuration.
+- `acceptance` is `"off"` by default and `"on"` in either file; any other value
+  (`true`, `"yes"`, `"ON"`) is a rejected value that names the file and the key.
+  With `"on"`, a request without an acceptance decision is classified `accept`
+  (or `blocked` while the repository guidelines are missing or invalid) instead
+  of `plan`; with `"off"` it is planned as before. A rejected request is never
+  planned whatever the setting says (section 5). There is no `launch.mjs`
+  option for it, and no agent is started for `accept` yet.
 - The effective configuration is recorded in
   `<git-common-dir>/sdlc-orchestrator/config.json`, and both files and the
   options in `session.json` next to it. An edit to either file applies at the

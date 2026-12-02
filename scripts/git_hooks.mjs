@@ -53,6 +53,11 @@ const WORK_ITEM_RECORD_PATH = /^\.docs\/work-items\/[A-Z]{1,10}-[0-9]+\/work-ite
 const REQUEST_DOCUMENT_TITLE = /^#\s+(.+?)\s*$/u;
 const FRONT_MATTER_DELIMITER = '---';
 const FRONT_MATTER_TITLE = /^title:[ \t]*\S/u;
+// WI-0267: the decision of a request's front-matter `acceptance` mapping (WI-0265, parseRequestDocument in
+// src/core/work-item-request.ts), reduced to "records `decision: rejected`": an indented `decision` line under a top-level
+// `acceptance:` key. Keep the two in step; the CLI checks the full rule, and this hook imports no package.
+const ACCEPTANCE_KEY = /^acceptance:[ \t]*(?:#.*)?$/u;
+const REJECTED_DECISION = /^[ \t]+decision:[ \t]*(?:"rejected"|'rejected'|rejected)[ \t]*(?:#.*)?$/u;
 const SEMVER_TAG = /^\d+\.\d+\.\d+$/u;
 // The `schema` of an sdlc configuration layer (SDLC_CONFIG_SCHEMA in src/core/configuration.ts).
 const SDLC_CONFIG_SCHEMA = 'https://schemas.handschuh.dev/sdlc/config/v1';
@@ -225,6 +230,7 @@ export function preCommit() {
     return 1;
   }
   const planningWorkItem = PLANNING_BRANCH.exec(current ?? '')?.[1];
+  if (!rejectedRequestsFree(root, entries)) return 1;
   const requestOnly = classifyRequestOnlyWorkItems(root, workItems);
   if (requestOnly === null) return 1;
   const taskProcessing = new Map();
@@ -325,6 +331,57 @@ export function preCommit() {
   printLines([...findings, ...closingLines]);
   if (treeSchemas) printNotice('tree-schemas', resolve(import.meta.dirname, '..', 'schemas'));
   return status;
+}
+
+/** The text of a git object (`:path` is the index, `<ref>:path` a commit), or undefined when there is none. */
+function objectText(root, name) {
+  const result = spawnSync('git', ['-C', root, 'show', name], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  return result.status === 0 ? result.stdout : undefined;
+}
+
+/** WI-0267: whether a request document records the decision `rejected` in its front-matter `acceptance` mapping. */
+function requestRecordsRejection(source) {
+  if (typeof source !== 'string') return false;
+  const lines = source.split(/\r?\n/u);
+  if (lines[0] !== FRONT_MATTER_DELIMITER) return false;
+  const closing = lines.indexOf(FRONT_MATTER_DELIMITER, 1);
+  if (closing < 0) return false;
+  const block = lines.slice(1, closing);
+  const start = block.findIndex((line) => ACCEPTANCE_KEY.test(line));
+  if (start < 0) return false;
+  for (const line of block.slice(start + 1)) {
+    if (/^\S/u.test(line)) break;
+    if (REJECTED_DECISION.test(line)) return true;
+  }
+  return false;
+}
+
+/**
+ * WI-0267: a rejected request is never planned (.docs/work-item-request-acceptance/stage.md, "Rejected"). Refuses a
+ * commit that adds `.docs/work-items/<ID>/work-item.json` (a staged addition, or the destination of a rename or copy)
+ * while the work item's request in the index, or committed on the primary branch (master, else main), records the
+ * decision `rejected`; the primary branch's copy catches a planning branch cut before the rejection. Prints one finding
+ * per work item and returns false when the commit is blocked.
+ */
+function rejectedRequestsFree(root, entries) {
+  const added = [...new Set(entries
+    .filter((entry) => /^[ARC]/u.test(entry.status) && WORK_ITEM_RECORD_PATH.test(entry.path))
+    .map((entry) => WORK_ITEM_PATH.exec(entry.path)[1]))];
+  if (added.length === 0) return true;
+  const primary = ['master', 'main'].find((branch) => spawnSync('git', ['-C', root, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`], { stdio: 'ignore' }).status === 0);
+  const findings = [];
+  for (const workItemId of added) {
+    const requestPath = `.docs/work-items/${workItemId}/work-item-request.md`;
+    const where = requestRecordsRejection(objectText(root, `:${requestPath}`)) ? 'in the index'
+      : primary !== undefined && requestRecordsRejection(objectText(root, `${primary}:${requestPath}`)) ? `on ${primary}` : undefined;
+    if (where === undefined) continue;
+    findings.push(finding(
+      `${workItemId} has a rejected request: ${requestPath} records the decision rejected ${where}, so no work-item.json may be added for it. Commit blocked.`,
+      `do not plan a rejected request: unstage the record with git restore --staged -- .docs/work-items/${workItemId}/work-item.json, or, if the owner changes the request's decision on the primary branch, bring this branch up to date and commit again.`,
+    ));
+  }
+  printLines(findings);
+  return findings.length === 0;
 }
 
 /**
