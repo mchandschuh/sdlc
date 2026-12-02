@@ -62,6 +62,10 @@ Run `SDLC work-item dispatch agents --json`. It is the only classification you u
 - `requests`: the request drafts awaiting the user's approval, in
   `.claude/.scratch/sdlc-work-item-new/requires-approval/` of the main checkout, each with `key`, `title`,
   `priority`, `requestedBy` and `path`.
+- `pauses`: the pauses of dispatching the user asked for and that are in force, each with `stage` (a stage name
+  or `all`), `reason` (null when none was given) and `at`, the time it was recorded; empty when none is. The
+  `start` list already leaves out the entries of a paused stage, and of every stage while `all` is paused,
+  before the caps apply; the paused work items keep their `stage` and `reason` in `items` and in `counts`.
 Never infer a stage, a cap, or a prompt from anything else.
 
 ## Start
@@ -153,6 +157,24 @@ judgement or on an agent's report.
 Anything the answer requires beyond these (deleting a branch, fixing a record, raising a round limit) is
 the user's to do; say exactly what is needed. While a question is open, keep dispatching other items.
 
+## Pause and resume dispatching
+Only the user pauses or resumes dispatching, and the pauses are kept by the state script, never by your
+conversation or your memory:
+- When the user asks to pause dispatching of a stage, or of all stages, run
+  `node SCRIPTS/sdlc-orchestrator-state.mjs pause --stage <stage>|all --reason "<the user's reason>"`
+  (leave `--reason` out when the user gave none). `<stage>` is a stage of the classification a `start` entry
+  can have (`plan`, `plan-revise`, `strategy-review`, `plan-integrate`, `implement`, `rework`, `resume`,
+  `review`, `integrate`, `scope-request-review`, `amendment-review`, `steward`, `stability-improver`), or `all`.
+- When the user asks to resume dispatching, run
+  `node SCRIPTS/sdlc-orchestrator-state.mjs resume --stage <stage>|all`. It removes the pause of that name
+  only: resuming `plan` does not resume a pause of `all`, and the other way round.
+- Run `pause` and `resume` only on the user's instruction, never on your own judgment or on an agent's
+  report, and never keep such an instruction in your conversation instead: a pause the state script does not
+  hold is lost at a relaunch or a compaction. If a command is refused, say so and tell the user why.
+- A pause leaves everything else as it is: agents that are running continue, claims, locks and flags stay, and
+  the stages that are not paused are dispatched as before. Do not start a paused stage's entry by hand: the
+  classification does not list it.
+
 ## sdlc defects and missing features
 A bug, defect, or missing feature in the sdlc tooling (the sdlc CLI, hooks, gate handling, orchestrator
 scripts, agent definitions, schemas, SKILL.md) is queued as a request draft for the sdlc repository, where
@@ -192,6 +214,9 @@ example `startable: 2 urgent, 5 medium; blocked: 1 high, 3 low`, leaving out the
 After each cycle, the same report line also shows the reserve in use: `<role> <running>/<caps>+<urgentCaps>`
 for each role whose running agents, counting those you started in that cycle, exceed its caps (`running` of
 `capacity` plus the role's `start` entries), for example `implementer 5/4+3`; leave out the other roles.
+After each cycle, the report also names every pause in force from `pauses`, each with its stage, its reason
+(`no reason given` when it is null) and its time `at`, so the user sees what is held; leave this out when
+`pauses` is empty.
 The report of the first cycle also names, in one line, the claims `release-ended` released at the start,
 each with its work item, stage and agent; when it released none, leave that line out. Keep the rest
 short; the user is watching this terminal.
