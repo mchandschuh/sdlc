@@ -2,8 +2,8 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.handschuh.dev/sdlc/work-item-request/v2",
   "title": "SDLC Work-Item Request Front Matter v2",
-  "description": "The YAML front matter of a work-item-request.md request document. The document starts with a line `---`, then this YAML mapping, then a closing line `---`; the Markdown body below the closing line is the request. `sdlc work-item new` writes the front matter with the title and a priority (`medium` unless `--priority` names another), the `--depends-on` work items as `dependsOn` when any are given, and the `--override` values as `workItemOverrides` when any are given, followed by a blank line and the request. v2 is v1 with the optional `workItemOverrides`; every v1 property is unchanged. A legacy request document whose first line is a level-one heading `# Title` has no front matter, states no priority, and stays valid.",
-  "$comment": "The sdlc CLI checks this rule in code (src/core/work-item-request.ts) when `work-item list`, `work-item summary`, `work-item new edit` and `work-item validate` read a request document; this schema documents the same rule. The pre-commit hook checks only that a request-only document opens with a level-one heading or with a closed front-matter block that has a `title` key.",
+  "description": "The YAML front matter of a work-item-request.md request document. The document starts with a line `---`, then this YAML mapping, then a closing line `---`; the Markdown body below the closing line is the request. `sdlc work-item new` writes the front matter with the title, a priority (`medium` unless `--priority` names another), the request origin given by `--authored-by` and `--from-repository` as `authoredBy` and `fromRepository`, the `--depends-on` work items as `dependsOn` and the `--override` values as `workItemOverrides` when any are given, followed by a blank line and the request. `authoredBy` and `fromRepository` are optional here so that requests written before they existed stay valid. A request that has been checked against the repository's request-acceptance guidelines may also hold an `acceptance` mapping, the record of that decision (WI-0265); a request without it is `written`. v2 is v1 with the optional `workItemOverrides`; every v1 property is unchanged. A legacy request document whose first line is a level-one heading `# Title` has no front matter, states no priority, and stays valid.",
+  "$comment": "The sdlc CLI checks this rule in code (src/core/work-item-request.ts) when `work-item list`, `work-item summary`, `work-item new edit` and `work-item validate` read a request document; this schema documents the same rule, including the optional `acceptance` mapping. The pre-commit hook checks only that a request-only document opens with a level-one heading or with a closed front-matter block that has a `title` key.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -36,6 +36,26 @@
         "medium",
         "high",
         "nit"
+      ]
+    },
+    "authoredBy": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$",
+      "description": "Who wrote the request: a non-empty, single-line string, for example the name of the agent that filed it. `sdlc work-item new` writes the trimmed `--authored-by` value. The planner copies it into the `authoredBy` of work-item.json. Quote it in YAML when it contains `: ` or ` #`.",
+      "examples": [
+        "sdlc-steward",
+        "sdlc-reviewer"
+      ]
+    },
+    "fromRepository": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$",
+      "description": "The repository the request comes from: a non-empty, single-line string, for example the directory name of that repository. `sdlc work-item new` writes the trimmed `--from-repository` value; it is not checked against any registry. The planner copies it into the `fromRepository` of work-item.json. Quote it in YAML when it contains `: ` or ` #`.",
+      "examples": [
+        "sdlc",
+        "other-repository"
       ]
     },
     "dependsOn": {
@@ -74,9 +94,132 @@
           "type": "feature"
         }
       ]
+    },
+    "status": {
+      "type": "string",
+      "const": "withdrawn",
+      "description": "Optional. `withdrawn` states that the work item will not be done; `sdlc work-item withdraw` sets it, and it is the only allowed value. Without this key the work item is `written`, which is never a stored value.",
+      "examples": [
+        "withdrawn"
+      ]
+    },
+    "acceptance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "decision",
+        "reason",
+        "guidelinesVersion",
+        "decidedBy",
+        "decidedAt"
+      ],
+      "description": "Optional. The decision record of the request: whether it is inside (`accepted`) or outside (`rejected`) the repository's request-acceptance guidelines. Nothing else in the request changes when a decision is recorded. A request without this mapping has not been checked and is `written`. It is independent of `status: withdrawn`: a withdrawn request is never checked, and withdrawing a decided request keeps its decision as history. `sdlc work-item list` shows a decided request-only work item as `accepted` or `rejected`, `sdlc work-item next` passes over a rejected request, and a rejected request never satisfies a `dependsOn`.",
+      "properties": {
+        "decision": {
+          "type": "string",
+          "enum": [
+            "accepted",
+            "rejected"
+          ],
+          "description": "`accepted` or `rejected`.",
+          "examples": [
+            "accepted",
+            "rejected"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "Non-empty text with a non-whitespace character: why the request is inside or outside the guidelines. It may span lines.",
+          "examples": [
+            "The request is a local read-only report command, inside SCOPE-1."
+          ]
+        },
+        "clauses": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$"
+          },
+          "minItems": 1,
+          "uniqueItems": true,
+          "description": "Optional. The clause identifiers the decision rests on, in the order given, each one present in the guidelines of `guidelinesVersion`. Absent when the owner decides a request that no clause covers.",
+          "examples": [
+            [
+              "BOUND-2"
+            ],
+            [
+              "SCOPE-1",
+              "ROADMAP-2"
+            ]
+          ]
+        },
+        "guidelinesVersion": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The `version` (an integer of at least 1) of the guidelines on the primary branch when the decision was made, or null when the repository had no guidelines file.",
+          "examples": [
+            4,
+            null
+          ]
+        },
+        "decidedBy": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$",
+          "description": "Who decided: `sdlc-request-acceptor`, or the owner's name. A non-empty, single-line string.",
+          "examples": [
+            "sdlc-request-acceptor"
+          ]
+        },
+        "decidedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$",
+          "description": "When the decision was made, as an ISO 8601 UTC timestamp, `YYYY-MM-DDTHH:MM:SS[.fraction]Z`.",
+          "examples": [
+            "2026-12-01T18:00:00Z"
+          ]
+        }
+      },
+      "examples": [
+        {
+          "decision": "accepted",
+          "reason": "A local read-only report command is inside SCOPE-1.",
+          "clauses": [
+            "SCOPE-1"
+          ],
+          "guidelinesVersion": 4,
+          "decidedBy": "sdlc-request-acceptor",
+          "decidedAt": "2026-12-01T18:00:00Z"
+        },
+        {
+          "decision": "rejected",
+          "reason": "A hosted dashboard is a hosted service, which BOUND-2 excludes.",
+          "clauses": [
+            "BOUND-2"
+          ],
+          "guidelinesVersion": 4,
+          "decidedBy": "sdlc-request-acceptor",
+          "decidedAt": "2026-12-01T18:00:00Z"
+        }
+      ]
     }
   },
   "examples": [
+    {
+      "title": "Add required --authored-by and --from-repository to work-item-request.md",
+      "priority": "medium",
+      "authoredBy": "sdlc-steward",
+      "fromRepository": "sdlc"
+    },
     {
       "title": "Add priority to work-item.json/work-item-request.md",
       "priority": "medium"
@@ -104,6 +247,20 @@
         "versionSuggestion": {
           "impact": "minor"
         }
+      }
+    },
+    {
+      "title": "Add a hosted web dashboard for work items",
+      "priority": "medium",
+      "acceptance": {
+        "decision": "rejected",
+        "reason": "A hosted dashboard is a hosted service, which BOUND-2 excludes.",
+        "clauses": [
+          "BOUND-2"
+        ],
+        "guidelinesVersion": 4,
+        "decidedBy": "sdlc-request-acceptor",
+        "decidedAt": "2026-12-01T18:00:00Z"
       }
     }
   ]
