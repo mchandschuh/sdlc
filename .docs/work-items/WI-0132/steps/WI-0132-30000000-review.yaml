@@ -4,7 +4,7 @@ taskUid: WI-0132-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0132-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the hook wrapper documentation
 objective: Independently review the WI-0132 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -52,7 +52,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -104,4 +104,63 @@ task:
         ref: .docs/work-items/WI-0132/steps/WI-0132-10000000-test-strategy.yaml
         purpose: Check each test case against its evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 653c3233 (WI-0132-hook-wrapper-docs; merge base b618a8f4; master has since moved to 6e41eb6f, which is not a re-review and no rebase was done). The decision is accepted: no high finding. The branch changes one hunk of .cline/README.md (the Git hook installation section, starting at line 108) and the WI-0132 task records; git diff --name-only master...HEAD lists .cline/README.md and the two WI-0132 step files only. The uniform-wrapper sentence and the clause 'adding a documented hook only requires updating scripts/git_hooks.mjs' are replaced by the two managed-block forms, the registration statement and the upgrade statement. I compared each statement with managedBlock and NO_OP_BLOCK_BODY in scripts/install.mjs and with DISPATCHING_GIT_HOOKS in scripts/git_hooks.mjs (['pre-commit','post-merge','pre-push']): the dispatching bullet matches the block (node dispatcher dispatch name with the arguments, status=$?, exit with a non-zero status), the no-op bullet matches (reads stdin to the end, no Node process), and withManagedBlock/removeManaged replace an earlier block, which supports the upgrade statement. grep of .cline/README.md for dispatcher and wrapper finds four lines (the dispatching bullet, the earlier-installer sentence, the closing remark that pre-commit, post-merge and pre-push remain dispatcher handlers); none says every installed hook calls the dispatcher, and no 'uniform' or 'thin wrapper' remains. Gates through STATE gate-run at 653c3233: yarn typecheck 0, yarn build 0, yarn test 0 (48 files, 1105 passed, 1 skipped, 0 failed), work-item validate --json 0; STATE gates prints those three commands. work-item trace WI-0132: 3 rows, 0 gaps, 0 unresolved references; the two inspection cases and the operational case each have a passed verification.tests entry, and no marker or testImplementations entry is required. work-item merge-check is not registered in this build. No source, test, schema or script path changed, so the non-goals and forbiddenFileWrites are respected."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "The section describes the dispatching block for the three hooks in DISPATCHING_GIT_HOOKS and the no-op block for every other hook in ALL_GIT_HOOKS (reads stdin, starts no Node process); the uniform-wrapper sentence is gone and no remaining sentence claims every hook calls the dispatcher; each statement agrees with scripts/install.mjs and scripts/git_hooks.mjs."
+        evidenceRefs:
+          - EVID-001
+          - EVID-003
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "The paragraph after the two bullets says a handler that starts doing work for a hook outside DISPATCHING_GIT_HOOKS never runs until the hook is added and the hooks are re-installed with node ./scripts/install.mjs --hooks, and that re-running it also upgrades hooks written by an earlier installer."
+        evidenceRefs:
+          - EVID-001
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "The only .cline/README.md hunk lies inside the Git hook installation section; the other changed paths are WI-0132 records; the three cases have passed verification entries and the gates I ran pass."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+    findings: []
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0132-20000000#result/implementation
+        claim: "git diff master...HEAD read in full: one .cline/README.md hunk plus the strategy status and implementation record; compared with scripts/install.mjs (managedBlock, NO_OP_BLOCK_BODY, withManagedBlock) and scripts/git_hooks.mjs (DISPATCHING_GIT_HOOKS)."
+        tier: static
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: .claude/.scratch/WI-0132/reviewer-yarn-test.txt
+        claim: "Through STATE gate-run at 653c3233: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (48 files, 1105 passed, 1 skipped, 0 failed), work-item validate --json exit 0 (reviewer-validate.txt)."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: node ./bin/cli.js work-item trace --work-item WI-0132
+        claim: "3 rows, 0 gaps, 0 unresolved references; each case has one passed execution."
+        tier: cli-audit
+        source: agent
+    limitations:
+      - "The change is documentation and has no executable test, so there is no fail-without-change proof; the cases are inspections that I repeated by reading the text against the source."
+      - "Inspection does not prove contributors follow the guidance, and no test ties handlers that do work to DISPATCHING_GIT_HOOKS (a non-goal)."
+      - "master moved after the branch point; I did not rebase or check the merge, which is the integrator's step."
+      - work-item merge-check is not registered in this build, so no merge-check result exists.
+    nonClaims:
+      - This review does not approve deployment, remote publication, or production readiness.
+    executionReceipt:
+      executionId: WI-0132-30000000_EXEC-REVIEW-R1
+      status: succeeded
