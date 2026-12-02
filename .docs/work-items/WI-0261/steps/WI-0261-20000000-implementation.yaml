@@ -175,8 +175,8 @@ task:
   result:
     status: implemented
     implementation:
-      summary: 'The edit command accepts the repeatable, non-global `--add-dependency` and `--remove-dependency`: they edit the front-matter dependsOn of a request-only work item''s request on master through
-        the YAML document (other keys, values, comments, and key order kept), under the `--depends-on` value and master-existence rule of the intake command, combine with each other and with --title and --request
+      summary: 'The edit command accepts the repeatable, non-global `--add-dependency` and `--remove-dependency`: they edit the front-matter dependsOn of a request-only work item''s request on master by splicing
+        its lines (every byte outside the dependsOn block kept, an acceptance mapping included), under the `--depends-on` value and master-existence rule of the intake command, combine with each other and with --title and --request
         in one commit, commit nothing for an unchanged result, and are refused with one line before any write for a malformed, repeated, self, or missing value, a value in both options, no edit option, or a
         legacy `# Title` request. The report lists `dependsOn` in `fields`, which cli-work-item-new-edit/v1 accepts in place. Help, golden files, and SKILL.md describe the options. Nine marked tests; re-pins
         of the usage, option keys, and missing-option message.'
@@ -187,8 +187,9 @@ task:
           is exported and takes the ref it reads (default refs/heads/master). src/core/work-item-new-edit.ts: editWorkItemRequest takes addDependencies and removeDependencies, requires one of the four edit
           options (one line naming all four), checks each list (bare identifier, given once; --add-dependency not the edited work item), refuses a work item given to both lists, refuses either list on a legacy
           `# Title` request with one line naming the request path, and checks each added work item on the master commit the request was read from. editedRequest builds the new head through frontMatterWithEdit
-          (replaces frontMatterWithTitle): the title is set as before, an existing dependsOn sequence is changed in place (declared entries kept, removed ones deleted, new ones appended in the given order),
-          a missing one is created after the other keys, an emptied one is deleted. A head whose title and dependsOn do not change keeps its bytes, so a no-op edit commits nothing. The edited document is checked
+          (round 2, FIND-003): the title is spliced as before and the dependsOn by text splicing at the node ranges of the YAML parse, with no re-serialization, so every byte outside the dependsOn block is kept (the
+          acceptance mapping, a two-space trailing comment): a block sequence loses the lines of removed entries and gains one line per added entry after its last entry, in the given order, with the indent of its last
+          entry; a flow sequence is rewritten in place as `[A, B]`; a missing key is created at the end of the front matter as a block sequence; a key whose entries are all removed is deleted with its lines and its own comment. A head whose title and dependsOn do not change keeps its bytes, so a no-op edit commits nothing. The edited document is checked
           against the intended dependsOn as well as the title, priority, origin, status, and body. `dependsOn` is a WorkItemNewEditField and is listed in `fields` after `title` and `request` when either option
           is given.'
         objectiveRefs:
@@ -307,7 +308,7 @@ task:
           failed and 30 passed. Failing: TC-ADD-DEPENDENCY, TC-ADD-DEPENDENCY-REFUSED, TC-REMOVE-DEPENDENCY, TC-REMOVE-DEPENDENCY-REFUSED, TC-COMBINED-EDIT, TC-DEPENDENCY-NO-OP, TC-DEPENDENCY-EDIT-REFUSED,
           TC-HELP-DEPENDENCY-OPTIONS (the options are unknown, so the edit exits 1 or the usage is missing). Passing either way: TC-EDIT-KEEPS-DEPENDSON, a regression guard that proves the existing --title
           and --request edits keep a declared dependsOn byte for byte, which the old code also does. After the production change (.claude/.scratch/WI-0261/implementer-after-change.txt, run before the response
-          schema was widened) the four tests that validate a report against the schema still failed on `fields`; after the schema change all 38 pass, in the full suite below.'
+          schema was widened) the four tests that validate a report against the schema still failed on `fields`; after the schema change all 38 pass, in the full suite below. Round 2 (FIND-003): the tests TC-ADD-DEPENDENCY, TC-REMOVE-DEPENDENCY, and TC-COMBINED-EDIT gained decided requests (double-quoted multi-line acceptance reason, block clauses, `priority: medium  # keep me`), a flow sequence, and a block sequence with an entry comment, asserting the exact bytes and that `work-item list` still shows `rejected`; with the previous src/core/work-item-new-edit.ts restored, 3 of the 39 tests failed (these three; .claude/.scratch/WI-0261/implementer-r2-before-change.txt) and with the splicing code all 39 pass.'
       - id: WI-0261-20000000_EXEC-002
         type: operational
         testCaseRefs:
@@ -317,7 +318,7 @@ task:
           node ./bin/cli.js work-item validate --work-item WI-0261 --json (each gate through STATE gate-run --work-item WI-0261 --agent sdlc-implementer)
         status: passed
         result: 'After the final edit of the source, tests, schema, and SKILL.md (logs: .claude/.scratch/WI-0261/implementer-gate-final-yarn-typecheck.txt, -yarn-build.txt, -yarn-test.txt): yarn typecheck exit
-          0; yarn build exit 0; yarn test exit 0 (46 files, 1080 passed, 1 skipped); schema-validate of the changed response schema exit 0 (PASS). The diff of the branch touches only the task''s ownedPaths
+          0; yarn build exit 0; yarn test exit 0 (round 2, after the final edit, on the rebased tip: 50 files, 1139 passed, 1 skipped; logs .claude/.scratch/WI-0261/implementer-r2-gate-yarn-typecheck.txt, -yarn-build.txt, -yarn-test.txt); schema-validate of the changed response schema exit 0 (PASS). The diff of the branch touches only the task''s ownedPaths
           and .docs/work-items/WI-0261/ and none of the non-goals'' forbiddenFileWrites. No test was removed; the existing tests changed only in the re-pins named in CHANGE-005. `work-item validate --work-item
           WI-0261` and `sdlc hook precommit testCase` after the final record edit are stated in the commit body.'
       - id: WI-0261-20000000_EXEC-003
@@ -331,8 +332,7 @@ task:
           is required, that added values follow the --depends-on rule including existence on master (one line names every missing identifier), what each option does (append in the given order and create the
           key last; remove and drop the key when empty), that a value given to both options and a legacy `# Title` request are refused, and that `fields` lists `dependsOn` whenever either option is given.
     limitations:
-    - The edit goes through the YAML document, as the title edit does, so a front matter that ends with a comment after its last key gains a blank line before that comment when dependsOn is created, and a flow
-      sequence that is changed is rewritten as `[ A, B ]`; both stay valid request documents, and an unchanged result keeps every byte. Neither case is in the strategy.
+    - 'Round 2 (FIND-003): the dependsOn edit splices text instead of re-serializing the YAML, so bytes outside the dependsOn block are kept. Inside the block, a comment on a removed entry line goes with the line, a changed flow sequence is rewritten as `[A, B]` (comments inside it are lost), and a comment line before the key or between entries stays where it is. A created key is appended after the last existing line of the front matter.'
     - --add-dependency checks the work items on the master commit the request was read from, so a work item added to master after that read is not seen; the compare-and-swap commit fails if master moved.
     - Tests run on temporary repositories and no agent; the reading of an edited dependsOn by `work-item next` and dispatch is not re-proven (those readers are unchanged), except that `work-item list` reports
       no finding for the edited request.

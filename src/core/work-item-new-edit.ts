@@ -106,33 +106,93 @@ interface FrontMatterEdit {
   readonly remove: readonly string[];
 }
 
+/** One text change: delete `[start, end)` or, when `insert` is given, put it at `start`. */
+interface TextChange {
+  readonly start: number;
+  readonly end: number;
+  readonly insert?: string;
+}
+
+/** The start of the line that holds `offset`. */
+function lineStart(text: string, offset: number): number {
+  return text.lastIndexOf('\n', offset - 1) + 1;
+}
+
+/** The end of the line that holds `offset`, with its line break. */
+function lineEnd(text: string, offset: number): number {
+  const index = text.indexOf('\n', offset);
+  return index === -1 ? text.length : index + 1;
+}
+
+/** Apply the changes from the end of the text to its start; at one offset a deletion goes before an insertion. */
+function applyChanges(text: string, changes: readonly TextChange[]): string {
+  const ordered = [...changes].sort((left, right) => right.start - left.start || (left.insert === undefined ? -1 : 1) - (right.insert === undefined ? -1 : 1));
+  return ordered.reduce((current, change) => `${current.slice(0, change.start)}${change.insert ?? ''}${current.slice(change.end)}`, text);
+}
+
 /**
- * Apply an edit to the YAML of a front-matter block, keeping the other keys, the key order, and comments. The title is
- * replaced in place; a dependsOn change re-serializes the YAML. An existing `dependsOn` sequence is changed
- * in place, so its style and comments stay; a missing one is created after the other keys; an empty one is removed.
+ * Change the `dependsOn` of a front-matter block by splicing text, and nothing else: every byte outside the `dependsOn`
+ * block is kept (the other keys, their order and comments, an `acceptance` mapping's quoting and line continuations).
+ * A block sequence loses the lines of the removed entries and gains one line per added entry after its last entry; a
+ * flow sequence is rewritten in place as `[A, B]`; a missing key is created last, as a block sequence; a key whose
+ * entries are all removed is dropped with its lines and its own comment.
+ */
+function frontMatterWithDependencies(frontMatter: string, add: readonly string[], remove: readonly string[]): string {
+  const document = YAML.parseDocument(frontMatter, { uniqueKeys: true });
+  const pair = YAML.isMap(document.contents)
+    ? document.contents.items.find((item) => YAML.isScalar(item.key) && item.key.value === 'dependsOn')
+    : undefined;
+  const sequence = pair?.value;
+  const entryOf = (item: unknown): string => String(YAML.isScalar(item) ? item.value : item);
+  if (pair === undefined || !YAML.isSeq(sequence) || sequence.range == null || !YAML.isNode(pair.key) || pair.key.range == null) {
+    if (add.length === 0) return frontMatter;
+    const eol = frontMatter.includes('\r\n') ? '\r\n' : '\n';
+    const lines = add.map((entry) => `  - ${entry}${eol}`).join('');
+    return `${frontMatter}${frontMatter === '' || frontMatter.endsWith('\n') ? '' : eol}dependsOn:${eol}${lines}`;
+  }
+  const declared = sequence.items.map(entryOf);
+  const kept = declared.filter((entry) => !remove.includes(entry));
+  const appended = add.filter((entry) => !declared.includes(entry));
+  const keyStart = lineStart(frontMatter, pair.key.range[0]);
+  if (kept.length + appended.length === 0) {
+    const last = sequence.flow === true ? sequence.range[1] : (sequence.items.at(-1) as { range: [number, number, number] }).range[1];
+    return applyChanges(frontMatter, [{ start: keyStart, end: lineEnd(frontMatter, Math.max(last - 1, keyStart)) }]);
+  }
+  if (sequence.flow === true) {
+    return applyChanges(frontMatter, [{ start: sequence.range[0], end: sequence.range[1], insert: `[${[...kept, ...appended].join(', ')}]` }]);
+  }
+  const changes: TextChange[] = [];
+  let insertAt = -1;
+  let prefix = '  - ';
+  sequence.items.forEach((item, index) => {
+    const range = (item as { range: [number, number, number] }).range;
+    const start = lineStart(frontMatter, range[0]);
+    const end = lineEnd(frontMatter, Math.max(range[1] - 1, start));
+    if (remove.includes(declared[index]!)) {
+      changes.push({ start, end });
+      if (insertAt === -1 && kept.length === 0) insertAt = start;
+    } else {
+      insertAt = end;
+      prefix = /^[ \t]*-[ \t]+/u.exec(frontMatter.slice(start, range[0] + 1))?.[0] ?? prefix;
+    }
+  });
+  const eol = frontMatter.includes('\r\n') ? '\r\n' : '\n';
+  const lines = appended.map((entry) => `${prefix}${entry}${eol}`).join('');
+  if (lines !== '') {
+    const glue = insertAt > 0 && insertAt === frontMatter.length && !frontMatter.endsWith('\n') ? eol : '';
+    changes.push({ start: insertAt, end: insertAt, insert: `${glue}${lines}` });
+  }
+  return applyChanges(frontMatter, changes);
+}
+
+/**
+ * Apply an edit to the YAML text of a front-matter block. Both the title and the dependsOn are spliced into the
+ * text, so every other byte is kept.
  */
 function frontMatterWithEdit(frontMatter: string, edit: FrontMatterEdit): string {
-  // The title is replaced in place first, so the other bytes (an acceptance mapping included) are not re-serialized by it.
   const titled = edit.title !== undefined ? frontMatterWithTitle(frontMatter, edit.title) : frontMatter;
   if (edit.add.length === 0 && edit.remove.length === 0) return titled;
-  const yaml = YAML.parseDocument(titled, { uniqueKeys: true });
-  const sequence = yaml.get('dependsOn', true);
-  const entry = (item: unknown): unknown => (YAML.isScalar(item) ? item.value : item);
-  if (YAML.isSeq(sequence)) {
-    let removed = false;
-    for (let index = sequence.items.length - 1; index >= 0; index -= 1) {
-      if (edit.remove.includes(String(entry(sequence.items[index])))) {
-        sequence.delete(index);
-        removed = true;
-      }
-    }
-    const declared = sequence.items.map((item) => String(entry(item)));
-    for (const added of edit.add) if (!declared.includes(added)) sequence.add(yaml.createNode(added));
-    if (sequence.items.length === 0 && removed) yaml.delete('dependsOn');
-  } else if (edit.add.length > 0) {
-    yaml.set('dependsOn', yaml.createNode([...edit.add]));
-  }
-  return yaml.toString({ lineWidth: 0 });
+  return frontMatterWithDependencies(titled, edit.add, edit.remove);
 }
 
 /**
@@ -140,7 +200,7 @@ function frontMatterWithEdit(frontMatter: string, edit: FrontMatterEdit): string
  * the `title` value and keeps the `priority`, the origin keys, the key order, and every byte from the closing
  * `---` line on (a `status: withdrawn` line and an `acceptance` mapping included); in a legacy heading document it replaces the heading line with
  * `# <title>` and keeps every byte from its line break on. `--add-dependency` and `--remove-dependency` change the
- * front-matter `dependsOn` (WI-0261) and keep every other key, its value, comments, and the key order. `--request` keeps
+ * front-matter `dependsOn` (WI-0261) by splicing its lines, and keep every other byte of the front matter. `--request` keeps
  * the head (or the edited head) and replaces everything below it with a blank line and the content. The result is
  * checked against the request document rule and against the intended title, priority, origin, dependsOn, status, and
  * body before it is used. A head whose title and dependsOn do not change keeps its bytes, so repeating an edit commits nothing.

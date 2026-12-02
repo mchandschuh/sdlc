@@ -912,17 +912,34 @@ describe('work-item new edit of the request dependencies (WI-0261)', () => {
   const BLOCK_THREE = '---\ntitle: Block three\npriority: high\ndependsOn:\n  - WI-0001\n  - WI-0002\n  - WI-0099\n---\n\nThree body\n';
   const FLOW_ONE = '---\ntitle: Flow one\npriority: high\ndependsOn: [WI-0001]\n---\n\nFlow body\n';
   const PLAIN = '---\ntitle: Plain\npriority: low\n---\n\nPlain body\n';
+  const DECISION_LINES = [
+    'acceptance:',
+    '  decision: rejected',
+    '  reason: "A hosted dashboard is a hosted service, which BOUND-2 excludes. A',
+    '    local read-only report command would be inside SCOPE-1."',
+    '  clauses:',
+    '    - BOUND-2',
+    '    - SCOPE-1',
+    '  guidelinesVersion: 4',
+    '  decidedBy: sdlc-request-acceptor',
+    '  decidedAt: 2026-12-01T18:00:00Z',
+  ].join('\n');
+  const DECIDED_HEAD = '---\ntitle: Decided\npriority: medium  # keep me\nauthoredBy: sdlc-steward\nfromRepository: fixture-repository\n';
+  /** A decided request (double-quoted multi-line reason, block clauses, a two-space comment) without a dependsOn. */
+  const DECIDED = `${DECIDED_HEAD}${DECISION_LINES}\n---\n\nDecided body\n`;
+  /** The same request with a block dependsOn between the origin and the acceptance mapping, one entry with a comment. */
+  const DECIDED_BLOCK = `${DECIDED_HEAD}dependsOn:\n  - WI-0001\n  - WI-0002  # why\n  - WI-0099\n${DECISION_LINES}\n---\n\nDecided body\n`;
   const REQUEST_WI_0030 = '.docs/work-items/WI-0030/work-item-request.md';
 
   /**
    * FIX-DEPENDENCY-REPO: FIX-EDIT-REPO (request-only WI-0001 and WI-0004, qualified WI-0002) plus the front-matter
    * requests WI-0030 (comment, priority before title, quoted title, origin), WI-0031 (block `[WI-0001]`), WI-0032
    * (block `[WI-0001, WI-0002, WI-0099]`, WI-0099 having no directory on master), WI-0033 (flow `[WI-0001]`), and
-   * WI-0034 (no dependsOn).
+   * WI-0034 (no dependsOn), and the decided requests WI-0035 (no dependsOn) and WI-0036 (block `[WI-0001, WI-0002, WI-0099]`).
    */
   async function createDependencyFixture(): Promise<string> {
     const repositoryRoot = await createEditFixture();
-    for (const [workItemId, content] of Object.entries({ 'WI-0030': COMMENTED, 'WI-0031': BLOCK_ONE, 'WI-0032': BLOCK_THREE, 'WI-0033': FLOW_ONE, 'WI-0034': PLAIN })) {
+    for (const [workItemId, content] of Object.entries({ 'WI-0030': COMMENTED, 'WI-0031': BLOCK_ONE, 'WI-0032': BLOCK_THREE, 'WI-0033': FLOW_ONE, 'WI-0034': PLAIN, 'WI-0035': DECIDED, 'WI-0036': DECIDED_BLOCK })) {
       await writeRequest(repositoryRoot, workItemId, content);
     }
     await git(repositoryRoot, ['add', '--', '.']);
@@ -943,6 +960,12 @@ describe('work-item new edit of the request dependencies (WI-0261)', () => {
   /** The master request with its `dependsOn` block removed. */
   function withoutDependsOn(document: string): string {
     return document.replace(/^dependsOn:(?:\n {2}- \S+)+\n|^dependsOn: \[[^\]]*\]\n/mu, '');
+  }
+
+  async function listedStatus(repositoryRoot: string, workItemId: string): Promise<string | undefined> {
+    const result = await run(['work-item', 'list', '--json'], repositoryRoot);
+    const report = JSON.parse(result.stdout.join('\n')) as { items: Array<{ workItemId: string; status: string }> };
+    return report.items.find((item) => item.workItemId === workItemId)?.status;
   }
 
   /** Run one refused invocation and expect one stderr line and no change anywhere. */
@@ -985,6 +1008,19 @@ describe('work-item new edit of the request dependencies (WI-0261)', () => {
     expect(existing.fields).toEqual(['dependsOn']);
     expect(await declared(repositoryRoot, 'WI-0031')).toEqual(['WI-0001', 'WI-0002']);
     expect(withoutDependsOn(await masterRequest(repositoryRoot, 'WI-0031'))).toBe(withoutDependsOn(BLOCK_ONE));
+
+    // A decided request keeps every byte outside the dependsOn block: the two-space comment and the multi-line reason.
+    const decided = reportOf(await edit(repositoryRoot, ['--work-item', 'WI-0035', '--add-dependency', 'WI-0001', '--add-dependency', 'WI-0004', '--json']));
+    expect(decided.fields).toEqual(['dependsOn']);
+    expect(await masterRequest(repositoryRoot, 'WI-0035')).toBe(`${DECIDED_HEAD}${DECISION_LINES}\ndependsOn:\n  - WI-0001\n  - WI-0004\n---\n\nDecided body\n`);
+    expect(await listedStatus(repositoryRoot, 'WI-0035')).toBe('rejected');
+    reportOf(await edit(repositoryRoot, ['--work-item', 'WI-0036', '--add-dependency', 'WI-0002', '--add-dependency', 'WI-0004', '--json']));
+    expect(await masterRequest(repositoryRoot, 'WI-0036')).toBe(DECIDED_BLOCK.replace('  - WI-0099\n', '  - WI-0099\n  - WI-0004\n'));
+    expect(await listedStatus(repositoryRoot, 'WI-0036')).toBe('rejected');
+
+    // A flow sequence is rewritten in place and nothing else changes.
+    reportOf(await edit(repositoryRoot, ['--work-item', 'WI-0033', '--add-dependency', 'WI-0002', '--json']));
+    expect(await masterRequest(repositoryRoot, 'WI-0033')).toBe(FLOW_ONE.replace('[WI-0001]', '[WI-0001, WI-0002]'));
   });
 
   // SDLC-TEST-CASE: WI-0261-10000000_TC-ADD-DEPENDENCY-REFUSED
@@ -1034,6 +1070,14 @@ describe('work-item new edit of the request dependencies (WI-0261)', () => {
     expect(removedRest.changed).toBe(true);
     expect(removedRest.fields).toEqual(['dependsOn']);
     expect(await masterRequest(repositoryRoot, 'WI-0032')).toBe('---\ntitle: Block three\npriority: high\n---\n\nThree body\n');
+
+    // A decided request keeps every byte outside the removed lines; the key goes with its lines and the comment on an entry.
+    reportOf(await edit(repositoryRoot, ['--work-item', 'WI-0036', '--remove-dependency', 'WI-0002', '--json']));
+    expect(await masterRequest(repositoryRoot, 'WI-0036')).toBe(DECIDED_BLOCK.replace('  - WI-0002  # why\n', ''));
+    expect(await listedStatus(repositoryRoot, 'WI-0036')).toBe('rejected');
+    reportOf(await edit(repositoryRoot, ['--work-item', 'WI-0036', '--remove-dependency', 'WI-0001', '--remove-dependency', 'WI-0099', '--json']));
+    expect(await masterRequest(repositoryRoot, 'WI-0036')).toBe(DECIDED);
+    expect(await listedStatus(repositoryRoot, 'WI-0036')).toBe('rejected');
   });
 
   // SDLC-TEST-CASE: WI-0261-10000000_TC-REMOVE-DEPENDENCY-REFUSED
@@ -1060,6 +1104,15 @@ describe('work-item new edit of the request dependencies (WI-0261)', () => {
     expect(report.message).toBe('WI-0031: request(edit): New title');
     expect((await git(repositoryRoot, ['rev-list', '--count', `${parent}..master`])).trim()).toBe('1');
     expect(await masterRequest(repositoryRoot, 'WI-0031')).toBe('---\ntitle: New title\npriority: high\ndependsOn:\n  - WI-0004\n---\n\nNew body');
+
+    const decided = reportOf(await edit(repositoryRoot, [
+      '--work-item', 'WI-0036', '--title', 'Newer: title', '--request', 'Newer body', '--add-dependency', 'WI-0004', '--remove-dependency', 'WI-0001', '--json',
+    ]));
+    expect(decided.fields).toEqual(['title', 'request', 'dependsOn']);
+    expect(await masterRequest(repositoryRoot, 'WI-0036')).toBe(
+      DECIDED_BLOCK.replace('title: Decided', 'title: "Newer: title"').replace('  - WI-0001\n', '').replace('  - WI-0099\n', '  - WI-0099\n  - WI-0004\n').replace('Decided body\n', '\nNewer body').replace('---\n\n\nNewer', '---\n\nNewer'),
+    );
+    expect(await listedStatus(repositoryRoot, 'WI-0036')).toBe('rejected');
   });
 
   // SDLC-TEST-CASE: WI-0261-10000000_TC-DEPENDENCY-NO-OP
