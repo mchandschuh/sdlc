@@ -209,7 +209,10 @@
 //            the changes included, exit 1). A missing option, a commit that does not resolve, a primary branch that does not
 //            exist, a rebased tip without a merge base, or a diff that Git cannot make, is one line on standard error and exit 1,
 //            never `identical`. Writes nothing, not even an event. The text of the changes is all it judges.
-//   flag     --work-item <ID> --by <agent> --reason <text>   Send the item to needs-user.
+//   flag     --work-item <ID|steward|stability-improver> --by <agent> --reason <text>
+//            Send the item to needs-user. The pseudo work items `steward` and `stability-improver` accept it and
+//            `clear` as `claim` and `release` do (WI-0175): the classification starts no steward or stability
+//            improver while its flag is held, and lists a `flagged-agent` attention entry in its place.
 //   hold     --work-item <ID> [--reason <text>]
 //            Mark a work item the user handles by hand (WI-0178): the dispatch classification lists it
 //            `blocked` ("held for manual handling", followed by ": <reason>" when one was given), whatever
@@ -255,7 +258,7 @@
 //            and every file whose conflict was resolved. A rebase that finished without stopping on a
 //            conflict is merged without one. Sends the item back to review until a review commit exists on
 //            top of <sha>.
-//   clear    --work-item <ID> --key <planning|handoff|scope|rereview|needs-user|hold|all>
+//   clear    --work-item <ID|steward|stability-improver> --key <planning|handoff|scope|rereview|needs-user|hold|all>
 //            --key rereview keeps the tip of the request it removes as clearedReReview, never an open request:
 //            the dispatch classification reads it to hold integrations until the re-reviewed item lands.
 //            Once the work item is merged (its work-item.json committed on the primary branch is complete)
@@ -2070,7 +2073,7 @@ const commands = {
   },
 
   flag(root, options) {
-    const id = workItem(options);
+    const id = workItem(options, true);
     const needsUser = { by: required(options, 'by'), reason: required(options, 'reason'), at: new Date().toISOString() };
     updateItemState(root, id, (current) => ({ ...current, needsUser }));
     logEvent(root, { type: 'flag', workItemId: id, ...needsUser });
@@ -2133,7 +2136,7 @@ const commands = {
   },
 
   clear(root, options) {
-    const id = workItem(options);
+    const id = workItem(options, true);
     const key = required(options, 'key');
     const keys = { planning: ['planning'], handoff: ['handoff'], scope: ['scopeRequest'], rereview: ['reReview'], 'needs-user': ['needsUser'], hold: ['hold'], all: null };
     if (!(key in keys)) throw new UsageError(`--key must be one of ${Object.keys(keys).join(', ')}`);

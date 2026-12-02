@@ -3781,3 +3781,31 @@ describe('WI-0202 the integrator lands an accepted plan with one command', () =>
     expect(stage, 'the dependents step runs after the validation and before the cleanup, in the command').toMatch(/4\. `sdlc work-item validate[^]*? 5\. Record dependents[^]*?`sdlc work-item update-dependents`[^]*?`<ID>: chore\(work-item\): record dependents`[^]*? 6\. The cleanup/u);
   });
 });
+
+describe('sdlc-claude-entry flagged non-item agents (WI-0175)', () => {
+  // SDLC-TEST-CASE: WI-0175-10000000_TC-DISPATCHER-RULE-4
+  it('WI-0175-10000000_TC-DISPATCHER-RULE-4 tells the dispatcher to flag a non-item agent with the start entry\'s workItemId and to ask about and clear its flag', async () => {
+    const body = await agentBody('sdlc-claude-entry.md');
+    const cycle = markdownSection(body, '## Dispatch cycle');
+    const rule = /\b4\. If an agent stops on a failed precondition.*?(?= The claims file,)/u.exec(cycle)?.[0] ?? '';
+    expect(rule, 'rule 4 of the dispatch cycle').not.toBe('');
+    expect(rule, 'flags with the start entry\'s workItemId').toContain('flag --work-item <workItemId>');
+    expect(rule, 'no longer flags with <ID>').not.toContain('flag --work-item <ID>');
+    expect(rule, 'rule 4 keeps its trigger').toContain('twice for the same work item and stage');
+    expect(rule, 'rule 4 keeps its stop').toContain('do not start it a third time');
+    expect(rule, 'rule 4 keeps its author').toContain('--by sdlc-claude-entry');
+
+    const classification = sectionBullets(definitionSection(body, 'The classification (your only source of truth)')).map(flat);
+    const attention = classification.find((bullet) => bullet.startsWith('`attention`:')) ?? '';
+    expect(attention, 'the attention description names flagged agents').toMatch(/\bflagged agents?\b/u);
+    expect(attention, 'it names the agents').toMatch(/\bsteward\b[^.]*\bstability improver\b/u);
+
+    const ask = sectionBullets(definitionSection(body, 'Ask the user (AskUserQuestion), never decide')).map(flat);
+    const listed = ask.find((bullet) => bullet.startsWith('every `attention` entry whose stage is `needs-user`')) ?? '';
+    expect(listed, 'the needs-user attention entries name flagged agents').toMatch(/\bflagged agents?\b/u);
+    const clear = ask.find((bullet) => bullet.includes('--key needs-user')) ?? '';
+    expect(clear, 'the clear line').toContain('`clear --work-item <ID> --key needs-user`');
+    expect(clear, 'the clear line covers a flagged agent').toMatch(/\bflagged agents?\b/u);
+    expect(clear, 'the clear line names both pseudo work items').toMatch(/`steward`[^.]*`stability-improver`/u);
+  });
+});

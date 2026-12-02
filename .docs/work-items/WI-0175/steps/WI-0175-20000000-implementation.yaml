@@ -72,7 +72,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -157,4 +157,96 @@ task:
       - "Add one test per executable case: WI-0175-10000000_TC-STEWARD-FLAG-STOP, WI-0175-10000000_TC-STABILITY-FLAG-STOP and WI-0175-10000000_TC-FLAG-REFUSED in a new describe block of tests/claude-entry-dispatch.test.ts, built on its WI-0147 and WI-0170 steward helpers and the cadence helpers WI-0110 adds; WI-0175-10000000_TC-DISPATCHER-RULE-4 in tests/agent-definitions.test.ts, built on `loadAgents`, `markdownSection` and `flat`. Each has exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it and the id in its title. Leave every existing test and its assertions unchanged."
       - Record fail-before evidence that the executable cases fail against the unchanged scripts and definition, and pass after the change.
       - Run the gates after the final edit and record a verification.tests entry for WI-0175-10000000_TC-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "`flag` and `clear` of the orchestrator state script accept the pseudo work items `steward` and `stability-improver`, as `claim` and `release` do, and refuse every other name before any write. `classifyRepository` reads the needs-user flag of each pseudo work item from its orchestrator state: while one is held it adds no start entry for that agent, whether or not the agent is due, and lists one `flagged-agent` attention entry (`stage: needs-user`, `workItemId` the pseudo work item, `reason` `flagged by <by>: <reason>`). After `clear --key needs-user` the agent starts as before when it is due. Rule 4 of the dispatcher definition flags with the start entry's `workItemId`, and its attention, ask and clear wording names flagged agents. When either agent is due, the due rules, the `steward` report and the flag and clear behavior for work items are unchanged."
+      changes:
+        - id: WI-0175-20000000_CHANGE-001
+          type: production-code
+          summary: ".claude/scripts/sdlc-orchestrator-state.mjs: `flag` and `clear` call workItem(options, true), the check `claim` and `release` use, so `steward` and `stability-improver` pass and any other non-identifier still exits 1 with `is not a work-item identifier` before updateItemState; the usage comment of both commands names the pseudo work items. No other command changed."
+          objectiveRefs:
+            - WI-0175-20000000_OBJ-001
+          paths:
+            - .claude/scripts/sdlc-orchestrator-state.mjs
+        - id: WI-0175-20000000_CHANGE-002
+          type: production-code
+          summary: ".claude/scripts/sdlc-dispatch-preview.mjs: before the steward block, classifyRepository reads readItemState(root, <pseudo work item>).needsUser for `steward` and `stability-improver`; a held flag adds one attention entry { kind: 'flagged-agent', stage: 'needs-user', workItemId, reason: `flagged by ${by ?? 'an agent'}: ${reason ?? 'no reason recorded'}` } (the fallbacks the work-item flag uses) and keeps the agent out of the start list: the two start conditions gain a `!flaggedAgents.has(...)` term. The due computations, the `steward` report and the coverage reads are unchanged."
+          objectiveRefs:
+            - WI-0175-20000000_OBJ-002
+          paths:
+            - .claude/scripts/sdlc-dispatch-preview.mjs
+        - id: WI-0175-20000000_CHANGE-003
+          type: documentation
+          summary: ".claude/agents/sdlc-claude-entry.md: the flag command of rule 4 passes `--work-item <workItemId>` instead of `--work-item <ID>`, the rest of rule 4 unchanged; the `attention` line of \"The classification\" names flagged agents (`kind: flagged-agent`); the needs-user attention item of \"Ask the user\" lists flagged agents; the `clear ... --key needs-user` line covers a flagged item or flagged agent and names `steward` and `stability-improver` as the `--work-item` value for an agent."
+          objectiveRefs:
+            - WI-0175-20000000_OBJ-003
+          paths:
+            - .claude/agents/sdlc-claude-entry.md
+        - id: WI-0175-20000000_CHANGE-004
+          type: test-code
+          summary: "tests/claude-entry-dispatch.test.ts: a new describe block `sdlc-claude-entry flagged non-item agents (WI-0175)` with TC-STEWARD-FLAG-STOP (a disposable sdlc checkout and a consumer repository, so the live steward lock decides nothing), TC-STABILITY-FLAG-STOP (the WI-0110 cadence fixture) and TC-FLAG-REFUSED (item-state directory compared byte for byte around four refused names). tests/agent-definitions.test.ts: a new describe block with TC-DISPATCHER-RULE-4, a text pin of rule 4 and of the attention, ask and clear wording. Both only add; no existing test or assertion changed."
+          objectiveRefs:
+            - WI-0175-20000000_OBJ-001
+            - WI-0175-20000000_OBJ-002
+            - WI-0175-20000000_OBJ-003
+          paths:
+            - tests/claude-entry-dispatch.test.ts
+            - tests/agent-definitions.test.ts
+      testImplementations:
+        - testCaseRef: WI-0175-10000000#test-case/WI-0175-10000000_TC-STEWARD-FLAG-STOP
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0175-10000000_TC-STEWARD-FLAG-STOP stops the steward while it is flagged and starts it again after clear
+          traceMarker: "SDLC-TEST-CASE: WI-0175-10000000_TC-STEWARD-FLAG-STOP"
+        - testCaseRef: WI-0175-10000000#test-case/WI-0175-10000000_TC-STABILITY-FLAG-STOP
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0175-10000000_TC-STABILITY-FLAG-STOP stops the stability improver while it is flagged, due or not, and starts it again after clear
+          traceMarker: "SDLC-TEST-CASE: WI-0175-10000000_TC-STABILITY-FLAG-STOP"
+        - testCaseRef: WI-0175-10000000#test-case/WI-0175-10000000_TC-FLAG-REFUSED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0175-10000000_TC-FLAG-REFUSED refuses flag and clear for a name that is neither a work-item identifier nor a pseudo work item, and writes no state
+          traceMarker: "SDLC-TEST-CASE: WI-0175-10000000_TC-FLAG-REFUSED"
+        - testCaseRef: WI-0175-10000000#test-case/WI-0175-10000000_TC-DISPATCHER-RULE-4
+          path: tests/agent-definitions.test.ts
+          selector: WI-0175-10000000_TC-DISPATCHER-RULE-4 tells the dispatcher to flag a non-item agent with the start entry's workItemId and to ask about and clear its flag
+          traceMarker: "SDLC-TEST-CASE: WI-0175-10000000_TC-DISPATCHER-RULE-4"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0175-20000000_OBJ-001
+        - WI-0175-20000000_OBJ-002
+        - WI-0175-20000000_OBJ-003
+        - WI-0175-20000000_OBJ-004
+      tests:
+        - id: WI-0175-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0175-10000000#test-case/WI-0175-10000000_TC-STEWARD-FLAG-STOP
+            - WI-0175-10000000#test-case/WI-0175-10000000_TC-STABILITY-FLAG-STOP
+            - WI-0175-10000000#test-case/WI-0175-10000000_TC-FLAG-REFUSED
+            - WI-0175-10000000#test-case/WI-0175-10000000_TC-DISPATCHER-RULE-4
+          command: "Fail-without-change: yarn vitest run tests/claude-entry-dispatch.test.ts tests/agent-definitions.test.ts -t WI-0175, with the four new tests in place and .claude/scripts and .claude/agents restored to master (patch kept in .claude/.scratch/WI-0175/implementer-production.patch, re-applied afterwards)."
+          status: passed
+          result: "Exit 1, 4 failed, 350 skipped (.claude/.scratch/WI-0175/implementer-fail-before-final.txt, scratch, not committed). TC-STEWARD-FLAG-STOP, TC-STABILITY-FLAG-STOP and TC-FLAG-REFUSED fail at the first flag of a pseudo work item or, for TC-FLAG-REFUSED, at the closing steward flag (exit 1, `is not a work-item identifier`); its refusals of other names pass on master, as the strategy states. TC-DISPATCHER-RULE-4 fails at the `flag --work-item <workItemId>` assertion. No test passes both ways except those refusals."
+        - id: WI-0175-20000000_EXEC-002
+          type: integration
+          testCaseRefs:
+            - WI-0175-10000000#test-case/WI-0175-10000000_TC-STEWARD-FLAG-STOP
+            - WI-0175-10000000#test-case/WI-0175-10000000_TC-STABILITY-FLAG-STOP
+            - WI-0175-10000000#test-case/WI-0175-10000000_TC-FLAG-REFUSED
+            - WI-0175-10000000#test-case/WI-0175-10000000_TC-DISPATCHER-RULE-4
+          command: yarn vitest run tests/claude-entry-dispatch.test.ts tests/agent-definitions.test.ts -t WI-0175, with the production change in place.
+          status: passed
+          result: "Exit 0, 4 passed, 350 skipped."
+        - id: WI-0175-20000000_EXEC-003
+          type: operational
+          testCaseRefs:
+            - WI-0175-10000000#test-case/WI-0175-10000000_TC-SCOPE-AND-GATES
+          command: "git diff --name-only master...HEAD; then, after the final edit, each through STATE gate-run: yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0175 --json; STATE validate --work-item WI-0175; sdlc hook precommit testCase."
+          status: passed
+          result: "After the final edit of the scripts, the definition and the tests, each through STATE gate-run: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (54 test files, 1204 passed, 1 skipped, 1205 tests; output in .claude/.scratch/WI-0175/implementer-gate-yarn-test.txt). Only .docs records changed after those runs. Then node ./bin/cli.js work-item validate --work-item WI-0175 --json exit 0, STATE validate --work-item WI-0175 exit 0 and sdlc hook precommit testCase with no findings (see the commit). git diff --name-only master...HEAD lists only the implementation task's ownedPaths, the test-strategy record and .docs/work-items/WI-0175/ records; the diffs of the two test files only add lines, and the script diffs touch only the usage comments, the two command name checks and the two start conditions and one block in classifyRepository: no default, due computation or coverage-record command."
+    limitations:
+      - "The new tests are added to tests/claude-entry-dispatch.test.ts and tests/agent-definitions.test.ts, the files the implementation task owns, not to per-work-item files under tests/claude-entry-dispatch/ and tests/agent-definitions/ that the current process names; a new file would have needed a scope request, and the plan and the strategy name the existing files."
+      - "The dispatch watch and status scripts, which are non-goals, were not changed; they show every needs-user attention entry by its workItemId, so a flagged agent appears under `steward` or `stability-improver`. The status script's title for a `stability-improver` claim (WI-0110 FIND-004) is not aligned."
+      - "A text pin proves what the dispatcher definition tells the dispatcher, not what a dispatcher session does. Nothing started a dispatcher session or an agent."
+      - "WI-0119 (dispatch agents command) and WI-0178 touch the same classification; whichever of WI-0119 and this work item lands later carries the `flagged-agent` attention kind through the closed attention schema."
