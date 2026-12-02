@@ -140,6 +140,7 @@ The current command registry exposes these families:
 | `work-item new` | Create and commit a titled request artifact on `master`. |
 | `work-item new edit` | Rewrite the title, the body, or both of a request-only work item's request on `master`, in either request document format. |
 | `work-item withdraw` | Withdraw a request-only work item, or a `planned` one whose context branch does not exist, that will not be done: one commit on `master` sets its status to `withdrawn` (section 3.5). |
+| `work-item update-dependents` | Rebuild the reverse dependency map `.docs/work-item-dependents.json` from the `dependsOn` of every `work-item.json` and write it without committing (section 5). |
 | `work-item update-priority` | Set the priority of one work item in its `work-item-request.md` and `work-item.json` on `master` and on its existing context branch together, bringing the checkouts of both branches in line (section 3.4). |
 | `work-item next` | Select, among the non-complete work items whose `dependsOn` work items are all `complete`, the one with the highest priority (`urgent`, `high`, `medium`, `low`, `nit`; `medium` when none is stated), discovery order breaking ties; skip an item while any work item in its `dependsOn` is not `complete`, whatever its priority, and report the blocking dependencies in that order. A dependency on another repository's work item must be `complete` on that repository's primary branch, read through the `repositories` registry. A request-only work item waits while a work item its request's front-matter `dependsOn` declares has no `work-item.json`. `abandoned`, `withdrawn` and `rejected` work items are passed over as `complete` ones are and are not reported as skipped; a rejected request never satisfies `dependsOn`. |
 | `work-item summary` | Print, read-only and wrapped to 120 characters per line, `<id>: <title>`, `Status: <status>` (`written` for a request-only work item, followed by the lines of its `acceptance` decision when it records one: `Decision:`, `Reason:`, `Clauses:` when present, `Guidelines version:`, `Decided by:`, `Decided at:`), `Objective: <objective>` from `work-item.json`, a table of the task records under its `stepsPath` with each task's type, `task.status`, and title in `task list` order (or `Tasks: none`), and the request; taken from `work-item.json` when it exists, otherwise from `work-item-request.md`. A record without `status`, `objective`, or `stepsPath`, or an unreadable task record, fails the command. `--json` emits the same information as `cli-work-item-summary/v2`, with the unwrapped request and, for a request that records a decision, its optional `acceptance` mapping. |
@@ -1023,6 +1024,41 @@ other repositories, whatever the registry holds. It reports a global reference
 to another repository as belonging to that repository, and every reference
 field other than a work item's `dependsOn` resolves only in the current
 repository.
+
+The repository keeps a reverse dependency map in
+`.docs/work-item-dependents.json`, a document of the schema
+`schemas/work-item-dependents/v1/work-item-dependents.schema.json`
+(`https://schemas.handschuh.dev/sdlc/work-item-dependents/v1`). Its
+`dependents` object lists, under each work item, the work items whose
+`dependsOn` names it, as a bare ID or as a global reference to this repository;
+a `dependsOn` entry that names another repository's work item, or that is not a
+valid entry, is not recorded, and nothing is recorded in another repository.
+Keys and lists are in work-item ID order, each list holds each dependent once,
+and a work item without dependents has no key, so with no declared dependency
+`dependents` is `{}`. With the `dependsOn` of each record and this map, the
+dependency graph can be walked in both directions:
+
+```bash
+node ./bin/cli.js work-item update-dependents
+```
+
+- The command rebuilds the whole map from every
+  `.docs/work-items/<id>/work-item.json` in the checkout it runs in, so an
+  added dependency adds the dependent under its dependency and a removed one
+  disappears from the map, with its key when it was the last dependent.
+- It writes the file only when its content changes, commits nothing, changes no
+  other file, and prints one line that names the map and says whether its
+  content changed.
+- A `work-item.json` that cannot be read or is not valid JSON stops it with exit
+  status 1 and one line naming that file; nothing is written, so the map stays
+  as it was, or absent.
+- Validation does not read or check the map, and the agent guard treats the
+  command as a change to repository state.
+- A planner writes `dependsOn` on the planning branch, so the integrator keeps
+  the map: in stage `plan-integrate`, after merging a planning branch and a
+  valid `work-item validate`, it runs `work-item update-dependents` in the main
+  checkout and, when the map changed, commits only that file on the primary
+  branch with the subject `<ID>: chore(work-item): record dependents`.
 
 `work-item next` passes over `withdrawn` and `rejected` work items (a request
 whose `acceptance` decision is `rejected`, section 3.1) as it passes over
