@@ -655,6 +655,48 @@ describe('work-item new edit', { timeout: NEW_EDIT_TEST_TIME_LIMIT_MS }, () => {
     expect(line).toContain(`git reset -- ${REQUEST_WI_0001}`);
   });
 
+  // SDLC-TEST-CASE: WI-0192-10000000_TC-MOVED-MASTER-KEEPS-EDIT
+  it('WI-0192-10000000_TC-MOVED-MASTER-KEEPS-EDIT leaves the edited request in the master checkout when master moved before the rollback', async () => {
+    const repositoryRoot = await createEditFixture();
+    const lock = join(repositoryRoot, '.git', 'index.lock');
+    const requestPath = join(repositoryRoot, REQUEST_WI_0001);
+    const preEditBlob = (await git(repositoryRoot, ['rev-parse', `master:${REQUEST_WI_0001}`])).trim();
+    const commitToBranch = Git.prototype.commitToBranch;
+    let newer = '';
+    vi.spyOn(Git.prototype, 'commitToBranch').mockImplementation(async function (this: Git, options) {
+      try {
+        return await commitToBranch.call(this, options);
+      } catch (error) {
+        // The held lock made the staging fail. Release it before the rollback runs, so the rollback's own index
+        // writes are not blocked and the index assertion below is not masked by the lock.
+        await rm(lock, { force: true });
+        const edited = await masterSha(repositoryRoot);
+        newer = (await git(repositoryRoot, ['commit-tree', `${edited}^{tree}`, '-p', edited, '-m', 'concurrent'])).trim();
+        await git(repositoryRoot, ['update-ref', 'refs/heads/master', newer, edited]);
+        throw error;
+      }
+    });
+
+    await writeFile(lock, '');
+    let result: RunResult;
+    try {
+      result = await edit(repositoryRoot, ['--work-item', 'WI-0001', '--title', 'New title']);
+    } finally {
+      await rm(lock, { force: true });
+    }
+
+    expect(result.code).toBe(1);
+    expect(newer).not.toBe('');
+    expect(await masterSha(repositoryRoot)).toBe(newer);
+    const editCommit = (await git(repositoryRoot, ['rev-parse', `${newer}^`])).trim();
+    const editedBytes = await git(repositoryRoot, ['show', `${editCommit}:${REQUEST_WI_0001}`]);
+    expect(editedBytes).toMatch(/^# New title\n/u);
+    expect(await pathBytes(requestPath)).toBe(editedBytes);
+    const entry = (await git(repositoryRoot, ['ls-files', '-s', '--', REQUEST_WI_0001])).trim().split(/\s+/u);
+    expect(entry[1]).toMatch(/^[0-9a-f]{40,64}$/u);
+    expect(entry[1]).not.toBe(preEditBlob);
+  });
+
   // SDLC-TEST-CASE: WI-0051-10000000_TC-MASTER-MOVED-BEFORE-COMMIT
   it('WI-0051-10000000_TC-MASTER-MOVED-BEFORE-COMMIT fails without committing when master moves after the request was read', async () => {
     const repositoryRoot = await createEditFixture();
