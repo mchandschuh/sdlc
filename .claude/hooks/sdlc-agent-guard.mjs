@@ -8,8 +8,8 @@
 // An agent's frontmatter hooks also fire for tool calls made by the subagents it starts (observed with
 // an agent running as the main thread via `claude --agent`). The hook input names the calling agent in
 // `agent_type`, so role rules apply only when it matches `--agent`; calls from other agents get only the
-// rules that hold for every agent (no push, tag, stash, hook bypass, or write to the shared repository's
-// Git configuration).
+// rules that hold for every agent (no push, tag, stash, hook bypass, write to the shared repository's
+// Git configuration, or amending, replacing or deleting a commit on its primary branch).
 //
 // Git commands are parsed, not pattern-matched: the command line is split into simple commands, and the
 // rules look at each Git call's subcommand and arguments. A commit message that mentions "push" or a path
@@ -33,6 +33,8 @@ export const SCRATCH = join('.claude', '.scratch');
 export const ROLES = ['read-only', 'dispatcher', 'strategy-reviewer', 'planner', 'implementer', 'reviewer', 'scope-request-reviewer', 'integrator', 'steward', 'stability-improver'];
 
 const PRIMARY_BRANCHES = new Set(['master', 'main']);
+// `git commit --amend`, also abbreviated as Git accepts it.
+const AMEND = /^--am(?:e(?:nd?)?)?$/u;
 const SDLC_ROOT = resolve(import.meta.dirname, '..', '..');
 const STEWARD_PATHS = ['.claude/agents', '.claude/hooks', '.claude/scripts', '.docs/process-reviews'];
 const WORK_ITEMS = '.docs/work-items';
@@ -412,6 +414,139 @@ function checkSharedConfig(calls, cwd) {
   return undefined;
 }
 
+/** Every argument before `--`, without the redirection words simpleCommands keeps (`2>/dev/null`, `> out`). */
+function optionsAndOperands(args) {
+  const result = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === '--') break;
+    if (REDIRECTION.test(arg)) {
+      if (REDIRECTION_OPERATOR.test(arg)) index += 1;
+      continue;
+    }
+    result.push(arg);
+  }
+  return result;
+}
+
+/** Git in the repository a call changes: from its directory, with its `--git-dir` or `GIT_DIR` when the guard can evaluate it. */
+function gitOfCall(call, args) {
+  const options = call.gitDir !== undefined && !unresolvable(call.gitDir) ? ['--git-dir', resolveDirectory(call.gitDir, call.configDirectory)] : [];
+  return git(existingDirectory(call.configDirectory), [...options, ...args]);
+}
+
+/**
+ * Whether moving `branch` of the call's repository to `target` keeps its current tip: the tip is an ancestor
+ * of the target. A branch that does not exist has no tip to lose. A target the guard cannot resolve to a
+ * commit before the command runs does not: a shell expansion, or a word the command splitter cut short at
+ * `{` (`@{1}` and `@{u}` arrive as `@`, which Git would read as HEAD; `X^{/text}` arrives as `X^`).
+ */
+function keepsTip(call, branch, target) {
+  const tip = gitOfCall(call, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]);
+  if (tip === undefined || tip === '') return true;
+  if (unresolvable(target) || target.endsWith('@') || target.endsWith('^')) return false;
+  const commit = gitOfCall(call, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${target}^{commit}`]);
+  if (commit === undefined || commit === '') return false;
+  return gitOfCall(call, ['merge-base', '--is-ancestor', tip, commit]) === '';
+}
+
+/**
+ * What a Git call would do to a branch, parsed from its arguments without running Git: { amend: true } for
+ * `commit --amend`; { ref, dereference, remove, target } for `update-ref`; { branch, remove, target } for
+ * `branch -f` and `branch -D`; { reset: true, target } for `reset` without paths. Undefined for anything else.
+ */
+function branchMove(call) {
+  const args = optionsAndOperands(call.args);
+  const operands = (valued) => {
+    const result = [];
+    for (let index = 0; index < args.length; index += 1) {
+      if (valued.includes(args[index])) index += 1;
+      else if (!args[index].startsWith('-')) result.push(args[index]);
+    }
+    return result;
+  };
+  if (call.subcommand === 'commit') return args.some((arg) => AMEND.test(arg)) ? { amend: true } : undefined;
+  if (call.subcommand === 'update-ref') {
+    if (args.includes('--stdin')) return undefined;
+    const [ref, target] = operands(['-m']);
+    if (ref === undefined) return undefined;
+    return { ref, dereference: !args.includes('--no-deref'), remove: args.includes('-d'), target };
+  }
+  if (call.subcommand === 'branch') {
+    const flags = args.filter((arg) => arg.startsWith('-'));
+    if (flags.some((flag) => ['-r', '--remotes', '-a', '--all'].includes(flag))) return undefined;
+    const short = flags.filter((flag) => /^-[a-zA-Z]+$/u.test(flag)).join('');
+    const force = short.includes('f') || flags.includes('--force');
+    const remove = short.includes('D') || ((short.includes('d') || flags.includes('--delete')) && force);
+    if (!remove && (!force || /[mMcC]/u.test(short))) return undefined;
+    const [branch, target] = operands(['-u', '--set-upstream-to', '--contains', '--no-contains', '--merged', '--no-merged', '--points-at', '--sort', '--format']);
+    if (remove) {
+      const primary = operands([]).find((name) => PRIMARY_BRANCHES.has(name));
+      return primary === undefined ? undefined : { branch: primary, remove: true };
+    }
+    return PRIMARY_BRANCHES.has(branch) ? { branch, remove: false, target: target ?? 'HEAD' } : undefined;
+  }
+  if (call.subcommand === 'reset') {
+    // Arguments after `--`, more than one operand, and the patch and pathspec-file forms name paths: HEAD stays.
+    const separator = call.args.indexOf('--');
+    if (separator >= 0 && separator < call.args.length - 1) return undefined;
+    if (args.some((arg) => arg === '-p' || arg === '--patch' || arg.startsWith('--pathspec-from-file'))) return undefined;
+    const targets = operands([]);
+    return targets.length > 1 ? undefined : { reset: true, target: targets[0] ?? 'HEAD' };
+  }
+  return undefined;
+}
+
+/** The primary branch checked out in the call's repository, or undefined. */
+function checkedOutPrimary(call) {
+  const branch = gitOfCall(call, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
+  return PRIMARY_BRANCHES.has(branch) ? branch : undefined;
+}
+
+/** The primary branch a parsed move would leave without the commit it points to, or undefined. */
+function replacedPrimaryBranch(call, move) {
+  if (move.amend) return checkedOutPrimary(call);
+  if (move.reset) {
+    const branch = checkedOutPrimary(call);
+    return branch === undefined || keepsTip(call, branch, move.target) ? undefined : branch;
+  }
+  let branch = move.branch;
+  if (move.ref !== undefined) {
+    if (move.ref.startsWith('refs/heads/') && PRIMARY_BRANCHES.has(move.ref.slice('refs/heads/'.length))) branch = move.ref.slice('refs/heads/'.length);
+    else if (move.ref === 'HEAD' && move.dereference) branch = checkedOutPrimary(call);
+    if (branch === undefined) return undefined;
+    if (!move.remove && move.target === undefined) return undefined;
+  }
+  return move.remove || !keepsTip(call, branch, move.target) ? branch : undefined;
+}
+
+/**
+ * Commits on a primary branch of the shared repository (the repository of the hook's working directory,
+ * identified by its Git common directory) are never amended or replaced, whatever the role: other branches
+ * are rebased onto them, and the sdlc CLI commits to the branch at any time. Block `git commit --amend` on a
+ * checked-out primary branch; `git update-ref`, `git branch -f` and `git reset` that move a primary branch to
+ * a commit that does not have its current tip among its ancestors; and `git update-ref -d` and
+ * `git branch -D` of a primary branch. The repository a call changes is resolved as for configuration
+ * writes, so a repository with its own Git common directory, such as one an agent created for itself, is
+ * not checked.
+ */
+function checkPrimaryReplacement(calls, cwd) {
+  let shared;
+  for (const call of calls) {
+    if (call.tool !== 'git') continue;
+    const move = branchMove(call);
+    if (move === undefined) continue;
+    shared ??= commonDirectory(cwd) ?? null;
+    if (shared === null) return undefined;
+    if (commonDirectory(call.configDirectory, call.gitDir) !== shared) continue;
+    const branch = replacedPrimaryBranch(call, move);
+    if (branch !== undefined) {
+      return `a commit on ${branch} is never amended or replaced, and ${branch} is never deleted: other branches are rebased onto its commits and sdlc commits to it at any time. ${branch} only moves forward (the integrator's git merge --no-ff under the integrator lock); amend, reset or update-ref only your own branch`;
+    }
+  }
+  return undefined;
+}
+
 function isReadOnlyViolation(call) {
   if (call.tool === 'sdlc') return sdlcAction(call) !== undefined;
   if (MUTATING_SUBCOMMANDS.has(call.subcommand)) return true;
@@ -423,7 +558,7 @@ function isReadOnlyViolation(call) {
 
 function checkBash(role, command, cwd) {
   const calls = toolCalls(command, cwd);
-  const universal = checkUniversal(calls);
+  const universal = checkUniversal(calls) ?? checkPrimaryReplacement(calls, cwd);
   if (universal) return universal;
   if (role !== 'dispatcher' && runsMergeAsIs(command)) {
     return 'only the dispatcher runs merge-as-is, and only to carry out an answer the user gave; no agent records a user decision on its own judgment';
@@ -561,7 +696,7 @@ export function decide(role, input, agent) {
   if (agent !== undefined && caller !== undefined && caller !== agent) {
     if (input?.tool_name !== 'Bash' || typeof toolInput.command !== 'string') return undefined;
     const calls = toolCalls(toolInput.command, cwd);
-    return checkUniversal(calls) ?? checkSharedConfig(calls, cwd);
+    return checkUniversal(calls) ?? checkPrimaryReplacement(calls, cwd) ?? checkSharedConfig(calls, cwd);
   }
   if (input?.tool_name === 'Bash') return typeof toolInput.command === 'string' ? checkBash(role, toolInput.command, cwd) : undefined;
   if (input?.tool_name === 'Write' || input?.tool_name === 'Edit' || input?.tool_name === 'NotebookEdit') {

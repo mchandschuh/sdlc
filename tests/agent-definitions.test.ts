@@ -2022,7 +2022,218 @@ describe('sdlc agent guard', () => {
       expectStatus(command, await runGuard(role, { tool_name: 'Bash', tool_input: { command }, cwd: main }), 2);
     }
   });
+
+  // SDLC-TEST-CASE: WI-0133-10000000_TC-AMEND-BLOCKED
+  it('WI-0133-10000000_TC-AMEND-BLOCKED blocks git commit --amend on master for an integrator that holds the integrator lock', async () => {
+    const { main, worktree } = await primaryFixture({ lock: true });
+    const cases: Array<[string, string]> = [
+      ['git commit --amend -m fixed', main],
+      ['git commit --amend --no-edit', main],
+      [`cd ${main} && git commit --amend -m fixed`, worktree],
+      [`git -C ${main} commit --amend -m fixed`, worktree],
+    ];
+    for (const [command, cwd] of cases) {
+      const result = await runGuard('integrator', { tool_name: 'Bash', tool_input: { command }, cwd });
+      expect(result.status, `${command} in ${cwd}`).toBe(2);
+      expectReplacementReason(result.stderr, `${command} in ${cwd}`);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0133-10000000_TC-BRANCH-MOVES-BLOCKED
+  it('WI-0133-10000000_TC-BRANCH-MOVES-BLOCKED blocks moving master off its tip with update-ref, branch -f and reset, and deleting it', async () => {
+    const { main, worktree, tip, beside } = await primaryFixture({ lock: true });
+    const cases: Array<[string, string]> = [
+      [`git update-ref refs/heads/master ${beside} ${tip}`, main],
+      [`git update-ref HEAD ${beside}`, main],
+      ['git reset --hard HEAD~1', main],
+      [`git reset --soft ${beside}`, main],
+      [`git update-ref refs/heads/master ${beside}`, worktree],
+      [`git branch -f master ${beside}`, worktree],
+      ['git update-ref -d refs/heads/master', worktree],
+      ['git branch -D master', worktree],
+      // Targets the guard cannot resolve to a commit before the command runs.
+      [`NEW=$(git commit-tree HEAD^{tree} -p HEAD~1 -m fixed) && git update-ref refs/heads/master "$NEW" ${tip}`, main],
+      ['git reset --hard "$OLD"', main],
+      ['git reset --hard HEAD@{1}', main],
+    ];
+    for (const [command, cwd] of cases) {
+      const result = await runGuard('integrator', { tool_name: 'Bash', tool_input: { command }, cwd });
+      expect(result.status, `${command} in ${cwd}`).toBe(2);
+      expectReplacementReason(result.stderr, `${command} in ${cwd}`);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0133-10000000_TC-EVERY-ROLE-BLOCKED
+  it('WI-0133-10000000_TC-EVERY-ROLE-BLOCKED blocks an amend and a replacing update-ref on master for every guard role, also for another agent\'s call', async () => {
+    const { main, tip, beside } = await primaryFixture({ lock: true });
+    const { ROLES, decide } = await import(guardPath) as GuardModule & { readonly ROLES: readonly string[] };
+    expect(ROLES.length, 'the guard exports its roles').toBeGreaterThan(0);
+    const commands = ['git commit --amend -m fixed', `git update-ref refs/heads/master ${beside} ${tip}`];
+    for (const role of ROLES) {
+      for (const command of commands) {
+        const result = await runGuard(role, { tool_name: 'Bash', tool_input: { command }, cwd: main });
+        expect(result.status, `${role}: ${command}`).toBe(2);
+        expect(result.stderr, `${role}: ${command}`).toContain('never amended or replaced');
+        // The hook names another calling agent than its --agent: only the rules for every agent apply.
+        const input = { tool_name: 'Bash', tool_input: { command }, cwd: main, agent_type: 'sdlc-integrator', agent_id: 'a1' };
+        expect(decide(role, input, 'sdlc-claude-entry'), `${role}, another agent's call: ${command}`).toContain('never amended or replaced');
+      }
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0133-10000000_TC-FORWARD-MOVES-ALLOWED
+  it('WI-0133-10000000_TC-FORWARD-MOVES-ALLOWED keeps the integrator\'s merge under the lock, forward moves of master, and the sdlc CLI calls allowed', async () => {
+    const { main, worktree, tip, child } = await primaryFixture({ lock: false });
+    const bash = (role: string, command: string, cwd = main) => runGuard(role, { tool_name: 'Bash', tool_input: { command }, cwd });
+    const withoutLock = await bash('integrator', 'git merge --no-ff WI-0001-feature');
+    expect(withoutLock.status, 'merge without the integrator lock').toBe(2);
+    expect(withoutLock.stderr, 'merge without the integrator lock').toContain('take the integrator lock');
+    await mkdir(join(main, '.git', 'sdlc-integrator.lock'));
+    const decisions: Record<string, number> = {};
+    for (const command of [
+      'git merge --no-ff WI-0001-feature',
+      `git update-ref refs/heads/master ${child} ${tip}`,
+      'git reset --hard',
+      'git reset -- README.md',
+      `git reset --hard ${child}`,
+    ]) {
+      decisions[`integrator: ${command}`] = (await bash('integrator', command)).status;
+    }
+    decisions[`integrator in the worktree: git branch -f master ${child}`] = (await bash('integrator', `git branch -f master ${child}`, worktree)).status;
+    decisions['implementer: sdlc work-item start --work-item WI-0001 --json'] = (await bash('implementer', 'sdlc work-item start --work-item WI-0001 --json')).status;
+    expect(decisions, 'every call is allowed (status 0)').toEqual(Object.fromEntries(Object.keys(decisions).map((key) => [key, 0])));
+    expect(Object.keys(decisions)).toHaveLength(7);
+    // WI-0232 blocks `sdlc work-item new` for every role (no agent files requests); this rule leaves that decision as it was.
+    const filing = await bash('integrator', 'sdlc work-item new --title x --request y.md');
+    expect(filing.status, 'sdlc work-item new keeps the decision of WI-0232').toBe(2);
+    expect(filing.stderr, 'sdlc work-item new keeps the reason of WI-0232').toContain('no agent files work-item requests');
+    expect(filing.stderr, 'sdlc work-item new is not blocked by this rule').not.toContain('never amended or replaced');
+  });
+
+  // SDLC-TEST-CASE: WI-0133-10000000_TC-CONTEXT-BRANCH-AMEND-ALLOWED
+  it('WI-0133-10000000_TC-CONTEXT-BRANCH-AMEND-ALLOWED keeps amending and resetting on context and planning branches allowed', async () => {
+    const { main, worktree } = await primaryFixture({ lock: false });
+    await writeFile(join(worktree, 'feature.txt'), 'feature\n');
+    await git(worktree, ['add', '--', 'feature.txt']);
+    await git(worktree, ['commit', '--quiet', '-m', 'feature']);
+    const planning = join(main, '..', 'planning');
+    await git(main, ['worktree', 'add', '--quiet', '-b', 'WI-0002-planning', planning]);
+    const decisions: Record<string, number> = {};
+    const decideIn = async (role: string, command: string, cwd: string, label: string) => {
+      decisions[`${role} ${label}: ${command}`] = (await runGuard(role, { tool_name: 'Bash', tool_input: { command }, cwd })).status;
+    };
+    await decideIn('implementer', 'git commit --amend -m x', worktree, 'in its worktree');
+    await decideIn('implementer', 'git reset --hard HEAD~1', worktree, 'in its worktree');
+    await decideIn('implementer', `git -C ${worktree} commit --amend -m x`, main, 'from the main checkout');
+    await decideIn('planner', 'git commit --amend -m x', planning, 'in its planning worktree');
+    await decideIn('planner', 'git reset --soft "$(git merge-base HEAD master)"', planning, 'in its planning worktree');
+    expect(Object.keys(decisions)).toHaveLength(5);
+    expect(decisions, 'every call is allowed (status 0)').toEqual(Object.fromEntries(Object.keys(decisions).map((key) => [key, 0])));
+  });
+
+  // SDLC-TEST-CASE: WI-0133-10000000_TC-SELF-MADE-ALLOWED
+  it('WI-0133-10000000_TC-SELF-MADE-ALLOWED keeps amending and resetting master in a repository an agent created for itself allowed', async () => {
+    const { worktree } = await primaryFixture({ lock: false });
+    const scratchRepository = join(worktree, '.claude', '.scratch', 'WI-0001', 'repro');
+    await ownRepository(scratchRepository);
+    const temporary = await mkdtemp(join(tmpdir(), 'sdlc-agent-guard-own-'));
+    temporaryDirectories.push(temporary);
+    await ownRepository(temporary);
+    for (const command of [
+      `git -C ${scratchRepository} commit --amend -m x`,
+      `cd ${temporary} && git commit --amend -m x`,
+      `cd ${temporary} && git reset --hard HEAD~1`,
+    ]) {
+      expect((await runGuard('implementer', { tool_name: 'Bash', tool_input: { command }, cwd: worktree })).status, command).toBe(0);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0133-10000000_TC-RESOLVED-AS-WI-0126
+  it('WI-0133-10000000_TC-RESOLVED-AS-WI-0126 resolves the changed repository from --git-dir and GIT_DIR, as WI-0126 does', async () => {
+    const { main, worktree, beside } = await primaryFixture({ lock: true });
+    const own = join(worktree, '.claude', '.scratch', 'WI-0001', 'own');
+    await ownRepository(own);
+    for (const command of [
+      `git --git-dir=${join(main, '.git')} commit --amend -m fixed`,
+      `cd ${own} && GIT_DIR=${join(main, '.git')} git update-ref refs/heads/master ${beside}`,
+    ]) {
+      const result = await runGuard('integrator', { tool_name: 'Bash', tool_input: { command }, cwd: worktree });
+      expect(result.status, command).toBe(2);
+      expectReplacementReason(result.stderr, command);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0133-10000000_TC-BLOCK-LOGGED
+  it('WI-0133-10000000_TC-BLOCK-LOGGED names the block of an amend on master on stderr and writes it to the event log', async () => {
+    const { main } = await primaryFixture({ lock: true });
+    const log = join(main, '.git', 'sdlc-orchestrator', 'events.jsonl');
+    const lines = async () => (existsSync(log) ? (await readFile(log, 'utf8')).split('\n').filter(Boolean) : []);
+    const before = await lines();
+    const input = { session_id: 'wi-0133-test', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'git commit --amend -m fixed' }, cwd: main };
+    const run = await new Promise<{ status: number; stderr: string }>((resolveRun) => {
+      const child = execFile(process.execPath, [guardPath, 'integrator'], (error, _stdout, stderr) => resolveRun({ status: error ? Number((error as { code?: number }).code) : 0, stderr }));
+      child.stdin?.end(JSON.stringify(input));
+    });
+    expect(run.status, 'exit status').toBe(2);
+    expectReplacementReason(run.stderr, 'stderr');
+    const after = await lines();
+    expect(after.length, 'one more event').toBe(before.length + 1);
+    const event = JSON.parse(after[after.length - 1]) as Record<string, unknown>;
+    expect({ type: event.type, role: event.role, tool: event.tool }).toEqual({ type: 'guard-block', role: 'integrator', tool: 'Bash' });
+    expect(typeof event.reason, 'event reason').toBe('string');
+    expectReplacementReason(String(event.reason), 'event reason');
+    expect(run.stderr, 'stderr names the logged reason').toContain(String(event.reason));
+  });
+
+  // SDLC-TEST-CASE: WI-0133-10000000_TC-CUT-SHORT-TARGETS-BLOCKED
+  it('WI-0133-10000000_TC-CUT-SHORT-TARGETS-BLOCKED blocks a target the command splitter cut short at a brace, and reads redirections as no target', async () => {
+    const { main, worktree } = await primaryFixture({ lock: true });
+    const cases: Array<[string, string]> = [
+      ['git reset --hard @{1}', main],
+      ['git reset --hard @{u}', main],
+      ['git update-ref refs/heads/master @{1}', main],
+      ['git reset --hard HEAD~1 2>/dev/null', main],
+      ['git branch -f master @{u}', worktree],
+    ];
+    for (const [command, cwd] of cases) {
+      const result = await runGuard('integrator', { tool_name: 'Bash', tool_input: { command }, cwd });
+      expect(result.status, `${command} in ${cwd}`).toBe(2);
+      expectReplacementReason(result.stderr, `${command} in ${cwd}`);
+    }
+    expect((await runGuard('integrator', { tool_name: 'Bash', tool_input: { command: 'git reset --hard 2>/dev/null' }, cwd: main })).status, 'git reset --hard 2>/dev/null').toBe(0);
+  });
 });
+
+/**
+ * fixtureRepository with a second commit on master, and two commits made with `git commit-tree` in the main
+ * checkout: `beside`, with the tip's tree and the tip's parent as its parent (as an amend makes it), and
+ * `child`, whose parent is the tip. With `lock`, the integrator lock is held in the Git common directory.
+ */
+async function primaryFixture(options: { readonly lock: boolean }): Promise<{ readonly main: string; readonly worktree: string; readonly tip: string; readonly beside: string; readonly child: string }> {
+  const { main, worktree } = await fixtureRepository();
+  await writeFile(join(main, 'README.md'), 'second\n');
+  await git(main, ['commit', '--quiet', '-am', 'second']);
+  const tip = await git(main, ['rev-parse', 'HEAD']);
+  const beside = await git(main, ['commit-tree', 'HEAD^{tree}', '-p', 'HEAD~1', '-m', 'fixed']);
+  const child = await git(main, ['commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'next']);
+  if (options.lock) await mkdir(join(main, '.git', 'sdlc-integrator.lock'));
+  return { main, worktree, tip, beside, child };
+}
+
+/** A repository with its own Git directory at `directory`, on its own branch master with two commits. */
+async function ownRepository(directory: string): Promise<void> {
+  await mkdir(directory, { recursive: true });
+  await execFileAsync('git', ['init', '--quiet', '--initial-branch=master', directory]);
+  await git(directory, ['config', 'user.name', 'agent guard tests']);
+  await git(directory, ['config', 'user.email', 'agent-guard-tests@example.invalid']);
+  for (const message of ['one', 'two']) await git(directory, ['commit', '--quiet', '--allow-empty', '-m', message]);
+}
+
+/** Asserts the reason the guard gives for a command that would amend or replace a commit on master. */
+function expectReplacementReason(reason: string, label: string): void {
+  expect(reason, label).toContain('master');
+  expect(reason, label).toContain('never amended or replaced');
+}
 
 const SHARED_CONFIG_URL = 'https://example.invalid/fixture.git';
 
