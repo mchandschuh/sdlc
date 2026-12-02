@@ -29,9 +29,12 @@
 //      confirmed on master, the draft is deleted.
 //      Crash window: `work-item new` moves master to C itself, so a crash between that and the update-ref
 //      leaves C on master without its Request-Draft line, and the next pass files the draft again.
-//   6. A filing that fails at any step is undone: master is moved back to its tip from before that filing
-//      (compare-and-swap), the request is removed from the main checkout's index and working tree, and the
-//      draft is moved to failed/ with the reason. The pass goes on with the next draft.
+//   6. A filing that fails at any step is undone: when the master tip is one of that filing's own commits,
+//      master is moved back to that commit's own parent (compare-and-swap), which is the tip from before the
+//      filing unless a commit that is not the filer's reached master in between, and then it is that commit;
+//      a commit the filer did not create is never moved past. The request is removed from the main checkout's
+//      index and working tree, and the draft is moved to failed/ with the reason. The pass goes on with the
+//      next draft.
 //   7. The main-checkout lock is released on every path out of the pass.
 // Each outcome is one line: `filed <key> as <WI> at <sha>`, `failed <key>: <reason>`, or `waiting for lock`.
 // Running as a Monitor, it prints a line only when it differs from the lines of the previous pass, so the
@@ -145,8 +148,9 @@ function removeRequest(main, requestPath) {
 }
 
 /**
- * Undo a failed filing: put master back to `before` when it holds one of this filing's commits, and remove the
- * request from the main checkout. Returns a note for the reason when master could not be put back.
+ * Undo a failed filing: when master holds one of this filing's commits, move it back to that commit's own parent
+ * (compare-and-swap on the tip), so a commit the filer did not create is never dropped, and remove the request
+ * from the main checkout. Returns a note for the reason when master could not be put back.
  */
 function undoFiling(main, before, filing) {
   const tip = gitOptional(main, ['rev-parse', '--verify', '--quiet', PRIMARY_REF]);
@@ -163,10 +167,15 @@ function undoFiling(main, before, filing) {
     }
   }
   if (ours) {
-    try {
-      git(main, ['update-ref', '-m', 'sdlc-request-filer: undo a failed filing', PRIMARY_REF, before, tip]);
-    } catch (error) {
-      note = `; master could not be moved back from ${tip} to ${before}: ${error.message}`;
+    const parent = gitOptional(main, ['rev-parse', '--verify', '--quiet', `${tip}^`]);
+    if (parent === undefined) {
+      note = `; master could not be moved back from ${tip}: its parent cannot be read`;
+    } else {
+      try {
+        git(main, ['update-ref', '-m', 'sdlc-request-filer: undo a failed filing', PRIMARY_REF, parent, tip]);
+      } catch (error) {
+        note = `; master could not be moved back from ${tip} to ${parent}: ${error.message}`;
+      }
     }
   } else if (tip !== before) {
     note = `; master moved to ${tip} and was left there`;

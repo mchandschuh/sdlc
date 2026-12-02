@@ -490,3 +490,58 @@ describe('the request filer records the request origin (WI-0150)', () => {
     expect(existsSync(mainCheckoutLock(fx)), 'no lock left').toBe(false);
   }, TEST_TIMEOUT_MS);
 });
+
+// WI-0234: the undo of a failed filing removes only the filer's own commit. The test lands a commit on master
+// between the filer's read of the master tip and the creation of the request commit, by a `git` executable of
+// its own that the filer finds first on its PATH.
+
+describe('the request filer undo keeps commits it did not create (WI-0234)', () => {
+  // SDLC-TEST-CASE: WI-0234-10000000_TC-FILER-UNDO-KEEPS-INJECTED-COMMIT
+  it('WI-0234-10000000_TC-FILER-UNDO-KEEPS-INJECTED-COMMIT keeps a commit that reached master after the filer read the tip, and removes only the request commit', async () => {
+    const fx = await fixture();
+    const content = draft('x-key', 'Request behind another commit', 'medium');
+    await putDraft(fx, 'accepted', 'x-key.md', content);
+    const before = await masterTip(fx);
+
+    // A `git` that, after answering the filer's first `rev-parse --verify refs/heads/master` of the main checkout, commits X there.
+    const wrapperDirectory = join(fx.base, 'wrapper');
+    const injected = join(fx.base, 'injected');
+    await mkdir(wrapperDirectory, { recursive: true });
+    await writeFile(join(wrapperDirectory, 'git'), [
+      '#!/bin/sh',
+      `PATH="\${PATH#${wrapperDirectory}:}"`,
+      `if [ "$#" -eq 5 ] && [ "$1" = "-C" ] && [ "$2" = "${fx.main}" ] && [ "$3 $4 $5" = "rev-parse --verify refs/heads/master" ] && [ ! -e "${injected}" ]; then`,
+      `  : > "${injected}"`,
+      '  git "$@" || exit $?',
+      `  git -C "${fx.main}" commit --quiet --allow-empty -m "injected commit X" > /dev/null || exit 1`,
+      '  exit 0',
+      'fi',
+      'exec git "$@"',
+      '',
+    ].join('\n'), { mode: 0o755 });
+
+    const pass = await filer(fx, { PATH: `${wrapperDirectory}:${fx.environment.PATH ?? process.env.PATH ?? ''}` });
+    expect(pass.status, pass.stderr).toBe(0);
+    expect(existsSync(injected), 'the commit X was landed during the filing').toBe(true);
+    const x = await masterTip(fx);
+    expect(await git(fx, ['log', '-1', '--format=%s', x]), 'master ends at X').toBe('injected commit X');
+    expect(await git(fx, ['rev-parse', `${x}^`]), 'X is on the tip the filer read').toBe(before);
+
+    const lines = outputLines(pass);
+    expect(lines, 'one outcome line').toHaveLength(1);
+    const match = /^failed x-key: the request commit ([0-9a-f]{40}) is not on ([0-9a-f]{40})$/u.exec(lines[0]);
+    expect(match, `the failure line is exactly the request-commit-not-on-before one: ${lines[0]}`).not.toBeNull();
+    const [, requestCommit, readTip] = match as RegExpExecArray;
+    expect(readTip, 'the read tip').toBe(before);
+    expect(await git(fx, ['rev-parse', `${requestCommit}^`]), 'the request commit sits on X').toBe(x);
+    await expect(git(fx, ['merge-base', '--is-ancestor', requestCommit, 'refs/heads/master']), 'the request commit is not on master').rejects.toThrow();
+    expect(await git(fx, ['log', '--format=%H', 'refs/heads/master', '--', '.docs']), 'no commit on master adds the request').toBe('');
+    expect(await git(fx, ['ls-files', '--', '.docs']), 'the request is not in the index').toBe('');
+    expect(existsSync(join(fx.main, '.docs', 'work-items', 'WI-0001')), 'the request is not in the working tree').toBe(false);
+    expect(await git(fx, ['status', '--porcelain', '--untracked-files=no']), 'no tracked changes').toBe('');
+    expect(await readFile(draftPath(fx, 'failed', 'x-key.md'), 'utf8'), 'the draft is in failed/').toBe(content);
+    expect((await readFile(draftPath(fx, 'failed', 'x-key.reason'), 'utf8')).trim(), 'the reason').not.toBe('');
+    expect(await markdownFiles(join(fx.main, DRAFTS, 'accepted')), 'accepted/ is empty').toEqual([]);
+    expect(existsSync(mainCheckoutLock(fx)), 'the lock is free after the pass').toBe(false);
+  }, TEST_TIMEOUT_MS);
+});
