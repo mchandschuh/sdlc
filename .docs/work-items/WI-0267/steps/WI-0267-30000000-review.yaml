@@ -118,7 +118,7 @@ task:
   result:
     status: complete
     decision: accepted
-    summary: "Round 1 review of branch WI-0267-accept-dispatch-stage at tip 24fdab07. No high finding; decision accepted. The `acceptance` configuration key, the `accept` stage and the rejected `other` stage in `sdlc work-item dispatch` and the preview, the start-order place without a start entry, the planner precondition, the pre-commit refusal of an added work-item.json for a rejected request, and the SKILL.md text each meet their requirement in the code. I re-ran typecheck, build and the full suite through STATE gate-run (all exit 0; 1220 tests, 1219 passed, 0 failed, 1 opt-in skip; all eleven WI-0267 tests passed) and `work-item trace` (0 gaps). Six mutations of the code in a copy of the tree outside the worktree: five were caught by the expected test, and ignoring renames and copies in the hook went uncaught (FIND-002, lesser). Two lesser findings; one is drafted, one not pursued. merge-check is not registered in this build."
+    summary: "Round 1 review, re-review after the rebase of branch WI-0267-accept-dispatch-stage onto master, branch tip 8f11d95b. The rebase stopped on a conflict, and master had changed .claude/scripts/sdlc-dispatch-preview.mjs, src/core/work-item-dispatch-agents.ts and src/core/work-item-dispatch.ts (WI-0119 moved the dispatch classification out of the preview script into src/core/work-item-dispatch-agents.ts and left the preview a thin adapter; it also ported the preview rules into the dispatch core). The branch now keeps the preview script as master has it, applies the accept stage in src/core/work-item-dispatch-agents.ts (scope request approved, commit a9e79549) and keeps both comments in src/core/work-item-dispatch.ts; WI-0119 asks nothing that the merged content contradicts (its REQ_006 limits only its own work item). No high finding; decision accepted. The `acceptance` configuration key, the `accept` stage and the rejected `other` stage in `sdlc work-item dispatch` and the dispatch agents module the preview adapts, the start-order place without a start entry, the planner precondition, the pre-commit refusal of an added work-item.json for a rejected request, and the SKILL.md text each meet their requirement in the code. I re-ran typecheck, build and the full suite on the rebased tip through STATE gate-run (all exit 0; 1288 tests, 1287 passed, 0 failed, 1 opt-in skip; all eleven WI-0267 tests passed) and `work-item trace` (59 rows, 0 gaps). Mutations of the code in a copy of the tree outside the worktree: five were caught by the expected test; ignoring renames and copies in the hook (round 1) and dropping the role filter of the start candidates in the dispatch agents module (re-review) went uncaught. Three lesser findings; one is drafted, two are not pursued. merge-check is not registered in this build."
     actor:
       id: sdlc-reviewer
       role: code-reviewer
@@ -143,6 +143,7 @@ task:
       - EVID-004
       findingRefs:
       - "#finding/WI-0267-30000000_FIND-001"
+      - "#finding/WI-0267-30000000_FIND-003"
     - criterionRef: "#criterion/CRIT-003"
       status: satisfied
       summary: "The planner precondition states both refusals, the planning-branch exception, the withdrawn clause and `report that and stop` (TC-PLANNER-PRECONDITION passed); `STATE config --key acceptance` prints `off` in this tree, so the command the text names exists. The pre-commit hook refuses an added work-item.json (status A, R or C) when the request in the index, or on master/main, records `decision: rejected`, before any validation, with one finding naming the work item and the request path, saying it is rejected, with `Remediation:`; HEAD and the index are unchanged. Removing the primary-branch lookup in a copy fails TC-HOOK-REFUSES-REJECTED. An accepted or undecided request commits (TC-HOOK-ADDS-UNREJECTED). Two lesser observations (FIND-002) about the reduced front-matter reader."
@@ -188,6 +189,17 @@ task:
       evidenceRefs:
       - EVID-001
       - EVID-004
+    - id: WI-0267-30000000_FIND-003
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued (re-review). (a) In src/core/work-item-dispatch-agents.ts the start candidates now require a role (`ROLE_OF_STAGE[item.stage] !== undefined`), so an `accept` item is not counted in `counts.byEffectivePriority.startable`; removing that condition in a copy outside the worktree passes all eight preview tests, because without it an `accept` item still gets no start entry (the cap of an undefined role is NaN and the item is skipped), and no test asserts the startable count of an `accept` item. The required behavior (no start entry) holds either way. (b) The JSDoc line `A written work item (request only on the primary branch): where is its planning?` now sits above planningHasBegun instead of classifyPlanning. Both are depth and comment nits with no effect on behavior, in code entry 6 (WI-0268) replaces when it adds the start entry; a draft would add little."
+      requestedChange: None in this round.
+      criterionRefs:
+      - "#criterion/CRIT-002"
+      affectedRefs:
+      - src/core/work-item-dispatch-agents.ts
+      evidenceRefs:
+      - EVID-005
     evidence:
     - id: EVID-001
       kind: diff
@@ -213,6 +225,12 @@ task:
       claim: "Mutation in a copy of the tree at /tmp/claude-1000/-home-michael-src-github-sdlc/1f7e369a-ce3e-4fd2-8373-158190c68e14/scratchpad/mut (outside the worktree), running the three WI-0267 test files after each: no acceptance value rule (TC-CONFIG-REFUSED failed), hook without primary-branch lookup (TC-HOOK-REFUSES-REJECTED failed), hook ignoring R and C statuses (all passed), planningHasBegun always false (TC-PREVIEW-PLANNING-BRANCH failed), `accept` after `plan` in START_ORDER (TC-PREVIEW-STAGE-ON failed), rejected not `other` in the preview (three preview cases failed). The baseline copy passed 11 of 11."
       tier: unit
       source: host
+    - id: EVID-005
+      kind: command
+      ref: src/core/work-item-dispatch-agents.ts
+      claim: "Re-review of tip 8f11d95b. Each through STATE gate-run in the worktree: `yarn typecheck` exit 0, `yarn build` exit 0, `yarn test --reporter=json` exit 0 (.claude/.scratch/WI-0267/reviewer-rr-test.json): 1288 tests, 1287 passed, 0 failed, 1 skipped; all eleven WI-0267 tests passed. `sdlc work-item trace --work-item WI-0267` (.claude/.scratch/WI-0267/reviewer-rr-trace.txt): 59 rows, 0 gaps, 0 unresolved references. `STATE validate --work-item WI-0267` and `work-item validate --work-item WI-0267 --json` exit 0; schema-validate of cli-work-item-dispatch/v1 PASS. Mutations in a built copy outside the worktree (the session scratchpad directory `mut`), running tests/claude-entry-dispatch/WI-0267.test.ts: baseline 8 of 8; planningHasBegun always false failed TC-PREVIEW-PLANNING-BRANCH; rejected not `other` failed three cases; dropping the role filter of the start candidates passed (FIND-003). `git diff master...HEAD --name-only` lists only ownedPaths (including the two added by scope requests) and WI-0267 records."
+      tier: cli-audit
+      source: host
     limitations:
     - "The tests run the CLI and the preview in temporary repositories; they do not prove how a live orchestrator session dispatches a request, and no agent is started for `accept` yet (WI-0268)."
     - "`sdlc work-item merge-check` is not registered in this build (Unknown arguments), so it was not run."
@@ -220,5 +238,5 @@ task:
     nonClaims:
     - This review is not an approval to deploy or publish; integration into master is the integrator's step.
     executionReceipt:
-      executionId: WI-0267-30000000_EXEC-REVIEW-R1
+      executionId: WI-0267-30000000_EXEC-REVIEW-R1-REREVIEW
       status: succeeded
