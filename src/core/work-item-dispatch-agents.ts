@@ -119,8 +119,8 @@ const GLOBAL_WORK_ITEM = /^sdlc:\/\/repo\/((?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+)
 // request's front-matter `dependsOn` or its recorded planning wait names it, and when a re-review hold keeps it
 // `blocked` for the other. The values are computed for each classification and never written into a record.
 // `accept` (WI-0267) stands directly before `plan`: a request without a decision is decided before a planner could be
-// started for it. It has no role and no agent yet (the request acceptor is a later work item), so the start list
-// holds no entry for it and the order only places it.
+// started for it. Its role is `requestAcceptor` and its agent `sdlc-request-acceptor` (WI-0268), with the cap
+// `caps.requestAcceptor`, so the start list holds an entry for it within that cap.
 export const START_ORDER = ['plan-integrate', 'integrate', 'review', 'strategy-review', 'scope-request-review', 'amendment-review', 'rework', 'resume', 'implement', 'plan-revise', 'accept', 'plan'];
 const INTEGRATOR_STAGES = ['plan-integrate', 'integrate'];
 /** The stages a start entry can have, which `pause` and `resume` of the state script accept besides `all` (WI-0231). */
@@ -131,12 +131,12 @@ const DEFAULT_PRIORITY = 'medium';
 const ROLE_OF_STAGE: Record<string, string> = {
   plan: 'planner', 'plan-revise': 'planner', 'strategy-review': 'strategyReviewer',
   implement: 'implementer', rework: 'implementer', resume: 'implementer',
-  review: 'reviewer', 'scope-request-review': 'scopeRequestReviewer', 'amendment-review': 'reviewer', integrate: 'integrator', 'plan-integrate': 'integrator',
+  review: 'reviewer', 'scope-request-review': 'scopeRequestReviewer', accept: 'requestAcceptor', 'amendment-review': 'reviewer', integrate: 'integrator', 'plan-integrate': 'integrator',
   steward: 'steward', 'stability-improver': 'stabilityImprover',
 };
 const AGENT_OF_ROLE: Record<string, string> = {
   planner: 'sdlc-planner', strategyReviewer: 'sdlc-strategy-reviewer', implementer: 'sdlc-implementer',
-  reviewer: 'sdlc-reviewer', scopeRequestReviewer: 'sdlc-scope-request-reviewer', integrator: 'sdlc-integrator',
+  reviewer: 'sdlc-reviewer', scopeRequestReviewer: 'sdlc-scope-request-reviewer', requestAcceptor: 'sdlc-request-acceptor', integrator: 'sdlc-integrator',
   steward: 'sdlc-steward', stabilityImprover: 'sdlc-stability-improver',
 };
 

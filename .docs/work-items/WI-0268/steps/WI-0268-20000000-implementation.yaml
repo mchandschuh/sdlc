@@ -91,7 +91,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: active
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -196,14 +196,12 @@ task:
       - Run TC-GUARD-ALLOWS and TC-PREVIEW-STARTS-ACCEPTOR before the source change and record that they fail (fail-without-change evidence); then run them after it.
       - Run the gates after the final edit and record a verification.tests entry for TC-SCOPE-AND-GATES (diff scope, yarn typecheck, yarn build, yarn test, and work-item validate for WI-0268), and the inspection of TC-SKILL-GUIDANCE.
   result:
-    status: partially-implemented
+    status: implemented
     implementation:
-      summary: 'Everything of this work item that lies inside the task''s ownedPaths: the agent definition, the guard role and
-        the refusal to every other role, the cap, the dispatcher definition, SKILL.md and eleven marked tests with the pinned-list
-        entries and re-pins. The role and agent that start the agent for stage `accept` live in src/core/work-item-dispatch-agents.ts
-        (WI-0119 moved the start list out of the preview), and the closed response schema of `sdlc work-item dispatch agents`
-        must list the new cap and start entry; both paths are outside ownedPaths and under the non-goal that forbids writing src/
-        and schemas/, so they are the subject of a scope request. Until it is approved the start tests fail on this commit.'
+      summary: 'The agent definition, the guard role and the refusal of the two decision commands to every other role, the cap
+        `caps.requestAcceptor` (default 1), the role and agent that start the agent for stage `accept` (in src/core/work-item-dispatch-agents.ts,
+        where WI-0119 moved the start list, and the closed response schema of `sdlc work-item dispatch agents`, both granted by the
+        approved scope request), the dispatcher definition, SKILL.md, and eleven marked tests with the pinned-list entries and re-pins.'
       changes:
       - id: WI-0268-20000000_CHANGE-001
         type: documentation
@@ -284,6 +282,18 @@ task:
         - tests/agent-definitions.test.ts
         - tests/claude-entry-dispatch.test.ts
         - tests/claude-entry-dispatch/WI-0267.test.ts
+      - id: WI-0268-20000000_CHANGE-008
+        type: production-code
+        summary: 'Granted by the approved scope request: src/core/work-item-dispatch-agents.ts gains `accept: requestAcceptor` in ROLE_OF_STAGE,
+          `requestAcceptor: sdlc-request-acceptor` in AGENT_OF_ROLE and the updated comment on `accept`; the closed schema
+          schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json lists `requestAcceptor` in the
+          required caps and their properties, in the example and default caps, and `accept` and `sdlc-request-acceptor` in the start-entry
+          enums. No classification, command, setting or reader changes.'
+        objectiveRefs:
+        - WI-0268-20000000_OBJ-003
+        paths:
+        - src/core/work-item-dispatch-agents.ts
+        - schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json
       testImplementations:
       - testCaseRef: WI-0268-10000000#test-case/WI-0268-10000000_TC-DEFINITION-WIRED
         path: tests/agent-definitions/WI-0268.test.ts
@@ -341,7 +351,7 @@ task:
           starts with the acceptance setting off
         traceMarker: '// SDLC-TEST-CASE: WI-0268-10000000_TC-PREVIEW-CAP-HELD'
     verification:
-      status: partial
+      status: passed
       objectiveRefs:
       - WI-0268-20000000_OBJ-001
       - WI-0268-20000000_OBJ-002
@@ -366,14 +376,12 @@ task:
         command: npx vitest run tests/agent-definitions/WI-0268.test.ts tests/claude-entry-dispatch/WI-0268.test.ts (and as part
           of yarn test, through STATE gate-run)
         status: passed
-        result: 'All eleven tests pass with the pending change to src/core/work-item-dispatch-agents.ts and the dispatch-agents
-          schema applied from .claude/.scratch/WI-0268/implementer-scope-src-schema.patch; they do not pass on this commit alone
-          (see limitations). Fail-without-change proof (.claude/.scratch/WI-0268/implementer-fail-without-change.txt): with the
-          guard, the library, the dispatcher definition and src at their pre-change state and the new definition removed, ten
-          of the eleven tests fail (the four definition tests, the three guard tests, TC-DISPATCHER-DEFINITION, TC-CONFIG-CAP
-          and TC-PREVIEW-STARTS-ACCEPTOR); TC-PREVIEW-CAP-HELD passes either way in its first two parts because without the mapping
-          no acceptor starts at all, and its added control (a cap of 2 leaves room beside the accept claim, so U2 starts) fails
-          without the change.'
+        result: 'All eleven tests pass after the final edit (part of the full run of EXEC-003). Fail-without-change proof
+          (.claude/.scratch/WI-0268/implementer-fail-without-change.txt): with the guard, the library, the dispatcher definition and
+          src at their pre-change state and the new definition removed, ten of the eleven tests fail (the four definition tests,
+          the three guard tests, TC-DISPATCHER-DEFINITION, TC-CONFIG-CAP and TC-PREVIEW-STARTS-ACCEPTOR); TC-PREVIEW-CAP-HELD
+          passes either way in its first two parts because without the mapping no acceptor starts at all, and its added control
+          (a cap of 2 leaves room beside the accept claim, so U2 starts) fails without the change.'
       - id: WI-0268-20000000_EXEC-002
         type: inspection
         testCaseRefs:
@@ -385,15 +393,21 @@ task:
           starts sdlc-request-acceptor under caps.requestAcceptor (default 1), no longer says that no agent is started for it,
           and describes the check in its order, the decision with `sdlc work-item accept` or `reject --by sdlc-request-acceptor`
           under the main-checkout lock, the flag when undecided and that no other agent role may run the two commands.
+      - id: WI-0268-20000000_EXEC-003
+        type: operational
+        testCaseRefs:
+        - WI-0268-10000000#test-case/WI-0268-10000000_TC-SCOPE-AND-GATES
+        command: 'git diff --name-only master...HEAD; then, after the final edit, through STATE gate-run: yarn typecheck; yarn build;
+          yarn test; and node ./bin/cli.js work-item validate --work-item WI-0268 --json'
+        status: passed
+        result: 'The diff lists only ownedPaths (including the two paths of the approved scope request) and paths under .docs/work-items/WI-0268/.
+          Existing test files change only by pinned-list entries and re-pins: tests/agent-definitions.test.ts (entries `sdlc-request-acceptor`
+          in EXPECTED_AGENTS and `request-acceptor` in READ_ONLY_ROLES), tests/claude-entry-dispatch.test.ts (re-pins: `requestAcceptor: 1`
+          in the caps of WI0091_EXPECTED and the BASE_CONFIG fixture constant), tests/claude-entry-dispatch/WI-0267.test.ts (re-pin: the
+          expected start list of TC-PREVIEW-STAGE-ON holds the sdlc-request-acceptor entry for the accept item). No test is removed.
+          Exit codes after the final edit: yarn typecheck 0; yarn build 0; yarn test 0 (63 files passed, 1304 tests passed, 1 skipped;
+          .claude/.scratch/WI-0268/implementer-final-yarn-test.txt); work-item validate WI-0268 exit 0 (valid: true).'
     limitations:
-    - 'Pending scope request: src/core/work-item-dispatch-agents.ts (accept: requestAcceptor in ROLE_OF_STAGE, requestAcceptor:
-      sdlc-request-acceptor in AGENT_OF_ROLE, and the comment that says accept has no agent) and schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json
-      (caps.requestAcceptor required and described, `accept` and `sdlc-request-acceptor` in the start entry enums). The change
-      is saved as .claude/.scratch/WI-0268/implementer-scope-src-schema.patch in this worktree for the resume instance to reapply
-      (git apply) after approval. With it applied, yarn typecheck, yarn build and yarn test all exit 0 (63 files, 1304 passed,
-      1 skipped); without it, TC-PREVIEW-STARTS-ACCEPTOR, the re-pinned WI-0267 PREVIEW-STAGE-ON and the three WI-0119 schema
-      tests fail.'
-    - 'TC-SCOPE-AND-GATES is not yet recorded: the gates are run after the final edit, once the scope request is resolved.'
     - The definition tests prove the text of the instructions, not that the agent follows them; the preview tests prove the start
       list, not that a live dispatcher starts the agent.
     - The Item.stage enum of the closed dispatch-agents schema does not list `accept` (a gap of WI-0267, not changed here); no
