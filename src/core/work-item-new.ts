@@ -373,13 +373,14 @@ export async function createWorkItemNew(
 
 /**
  * Create a request from a `--file` document: the file is checked before anything is written, then committed
- * unchanged as the next work item's request, with its front-matter title in the subject.
+ * unchanged as the next work item's request, with its trimmed front-matter title in the subject (WI-0195).
  */
 export async function createWorkItemNewFromFile(repositoryRoot: string, path: string): Promise<WorkItemNewReport> {
   const { title, bytes, dependsOn, workItemOverrides } = await requestFile(path);
   await assertOverridesAccepted(workItemOverrides, dependsOn, `The workItemOverrides of ${path}:`, `The dependsOn of ${path}`);
   await assertDependenciesExist(repositoryRoot, dependsOn, `The dependsOn of ${path}`);
-  return commitNewRequest(repositoryRoot, title, bytes);
+  // The subject title is trimmed as a --title value is; the bytes stay as read.
+  return commitNewRequest(repositoryRoot, title.trim(), bytes);
 }
 
 /** Allocate the next identifier, write the request document, and commit only it to master. */
