@@ -1,0 +1,177 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0278",
+  "status": "planned",
+  "title": "[installer] Resolve runtime dependencies from the package: schema-validate and nodejs-common",
+  "type": "maintenance",
+  "priority": "urgent",
+  "authoredBy": "claude-code",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "moderate",
+    "testing": "moderate"
+  },
+  "objective": "Make sdlc runnable, buildable and testable from a clone with no sibling directories and from a copy in another directory: vendor the schema validator (the `schema-validate` library and CLI) and the configuration-resolution code taken from `nodejs-common` into the sdlc build, resolve the default validator relative to the package root instead of a hard-coded path or PATH, declare every runtime dependency (yaml, yargs, simple-git, and ajv for the vendored validator) in package.json, and record the choice and its reason in the README.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0278-package-dependencies",
+      "created": false,
+      "rationale": "Isolates the vendored code, the dependency changes and the new tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\nsdlc cannot run or be bundled away from the checkout and its sibling directories.\n- `src/core/work-item-validation.ts` hard-codes `.../.cline/skills/sdlc/node_modules/.bin/schema-validate` and otherwise falls back to a `schema-validate` on PATH that belongs to another checkout. Resolve the validator from the sdlc package's own dependencies (vendored or a declared dependency), relative to the package root.\n- `package.json` depends on `file:../nodejs-common`, a sibling directory, so a clone of sdlc alone cannot be installed, built or bundled; `scripts/launch.mjs` and `.claude/scripts/sdlc-dispatch-preview.mjs` also resolve `yaml` from the checkout. Make the common code and the runtime dependencies (yaml, yargs, simple-git) part of a relocatable closure: vendor the needed common code into the build, or use a registry/git dependency with lockfile integrity. Record the choice and its reason in the README.\nAcceptance: a clean clone of sdlc with no sibling directories installs, builds and passes `yarn test`; work-item validation passes with PATH lacking `schema-validate` and with the package copied to another directory.\nNon-goals: the bundle format and installation (next items).\nDepends on: none. Unblocks: the bundle item.\n\nSeries constraints (installer series, stage 0 of the versioned-install effort):\n- Non-negotiable goal: after `scripts/install.mjs` has installed sdlc for a repository, nothing at runtime (CLI, git hooks, agents, launch, orchestrator, schema validation) may reference or require the sdlc source checkout. The installed copy lives under `~/.sdlc/<semVer>-<hash12>/` (several versions coexist).\n- Tests never touch the real `~/.sdlc` or `~/.claude`: use `SDLC_HOME` (or a temp HOME) pointing at a temporary directory; no network in tests.\n- Every new persisted or emitted shape gets a versioned JSON Schema under `schemas/`.\n- SKILL.md section 7 and README describe the behavior as implemented, updated in the same work item, with no `/home/<user>` paths.\n- The installer, shim and hooks never modify the sdlc repository itself.\n- Hot shared files (agent definitions, SKILL.md, tests/agent-definitions.test.ts): keep changes minimal and add new tests in new files to limit rebase conflicts.\n",
+    "sha256": "40affa9287d0854a15215ce8eed18e33404dec4e797a80b6b1e2847bfc34edc9"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "vendor-schema-validate",
+      "description": "Copy the source (library and CLI, without tests) of the `schema-validate` package into src/vendor/schema-validate/, compiled by `yarn build` into dist/vendor/schema-validate/; add a launcher bin/schema-validate.js that runs the vendored CLI; make the default of `validatorExecutable()` in src/core/work-item-validation.ts that launcher, found relative to the package root (the `SDLC_SCHEMA_VALIDATE` override stays), with the in-process route of `validateDocumentInProcess` using the vendored classes for it; and declare `ajv` in `dependencies`.",
+      "reason": "Request, first bullet: resolve the validator from the package, \"vendored or a declared dependency\", relative to the package root."
+    },
+    {
+      "name": "vendor-configuration-resolution",
+      "description": "Move the configuration-resolution code that src/core/configuration.ts imports from the sibling `nodejs-common` package (`ConfigError` and `resolveConfigJson` with the helpers they call) into src/, delete src/types/nodejs-common.d.ts, and remove the dependency from package.json and yarn.lock.",
+      "reason": "Request, second bullet: \"vendor the needed common code into the build\" so that `file:../nodejs-common` is gone."
+    },
+    {
+      "name": "runtime-closure",
+      "description": "Check that every package the runtime files import is a built-in or a declared dependency. scripts/launch.mjs and .claude/scripts/sdlc-dispatch-preview.mjs import `yaml`, which resolves through the package's own node_modules, so no change to them is planned; a change the check shows to be needed goes through a scope request.",
+      "reason": "Request, second bullet: the runtime dependencies \"(yaml, yargs, simple-git)\" part of a relocatable closure."
+    },
+    {
+      "name": "tests-and-readme",
+      "description": "Add tests/runtime-dependencies.test.ts; re-pin the four tests that select the validator executable (they name the hard-coded path or a PATH `schema-validate`); describe the choice and its reason in README.md; and record a clean-clone run and the gates in the implementation result.",
+      "reason": "Request, \"Acceptance\" and second bullet (\"Record the choice and its reason in the README\")."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "bundle-and-install",
+      "description": "Do not define the bundle format, build a bundle, or change installation: no change to scripts/install.mjs, the Git hooks, the repository entry script, agent definitions or SKILL.md.",
+      "reason": "Request, \"Non-goals\": \"the bundle format and installation (next items)\".",
+      "forbiddenFileWrites": [
+        "scripts/install.mjs",
+        "scripts/git_hooks.mjs",
+        "scripts/repository-entry.mjs",
+        "SKILL.md",
+        ".claude/agents/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "sibling-repositories-and-publishing",
+      "description": "Do not modify the `nodejs-common` or `json-schema-authoring` checkouts or any remote, publish nothing, push nothing, create no tag and do not change the package.json `version`.",
+      "reason": "Request: sdlc must not depend on sibling directories; the vendored code is a copy taken from them, not a change to them.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "schema-gate-invocation",
+      "description": "Do not change the documented schema gate invocation (`schema-validate --root schemas ...` in SKILL.md section 8 and README.md) or the behavior of the validator beyond where it is found.",
+      "reason": "Request scope: the dependency resolution changes, not the validation; tests/schema-gate.test.ts pins that SKILL.md and README.md document the same single command.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0278_REQ_001",
+        "name": "validator-from-package",
+        "description": "Work-item, task and schema-document validation must run the schema validator from code that ships inside the sdlc package and is located relative to the package root: no hard-coded path to another checkout, and no lookup of a `schema-validate` executable on PATH when `SDLC_SCHEMA_VALIDATE` is unset.",
+        "reason": "Request, first bullet: \"`src/core/work-item-validation.ts` hard-codes `.../.cline/skills/sdlc/node_modules/.bin/schema-validate` and otherwise falls back to a `schema-validate` on PATH that belongs to another checkout. Resolve the validator from the sdlc package's own dependencies (vendored or a declared dependency), relative to the package root.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0278_REQ_001_AC_001",
+            "description": "With `SDLC_SCHEMA_VALIDATE` unset and a PATH on which a `schema-validate` executable exists only as a decoy that records every call, `validateWorkItem` of a conforming work item in a temporary repository returns no schema findings, a work item that violates its schema is reported with the `FAIL` finding naming the violated keyword, and the decoy is never called."
+          },
+          {
+            "id": "WI-0278_REQ_001_AC_002",
+            "description": "No file under src/ names a path inside a home directory or a `.cline` skills directory, so the default validator is the one the package carries."
+          }
+        ]
+      },
+      {
+        "id": "WI-0278_REQ_002",
+        "name": "no-sibling-path-dependency",
+        "description": "package.json and yarn.lock must declare no dependency on a sibling directory: the `file:../nodejs-common` dependency is removed and the common code sdlc uses (the configuration resolution `src/core/configuration.ts` imports) is vendored into the build, so a clone of sdlc alone can be installed, built and bundled.",
+        "reason": "Request, second bullet: \"`package.json` depends on `file:../nodejs-common`, a sibling directory, so a clone of sdlc alone cannot be installed, built or bundled ... Make the common code and the runtime dependencies ... part of a relocatable closure: vendor the needed common code into the build, or use a registry/git dependency with lockfile integrity.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0278_REQ_002_AC_001",
+            "description": "package.json declares no `nodejs-common` dependency and no dependency with a `file:` or `link:` specifier or a file-system path in any of its four dependency fields; yarn.lock has no entry for that package or with such a specifier; no file under src/ imports the package; src/types/nodejs-common.d.ts no longer exists; and the code `src/core/configuration.ts` calls is defined under src/."
+          }
+        ]
+      },
+      {
+        "id": "WI-0278_REQ_003",
+        "name": "runtime-dependency-closure",
+        "description": "Every package that the runtime code of sdlc imports (src/, bin/, scripts/, .claude/scripts and .claude/hooks) must be a Node.js built-in or a package declared in `dependencies` of package.json, including `yaml`, `yargs` and `simple-git` and the `ajv` package the vendored validator needs, so that it resolves from the package's own node_modules and nowhere else.",
+        "reason": "Request, second bullet: \"`scripts/launch.mjs` and `.claude/scripts/sdlc-dispatch-preview.mjs` also resolve `yaml` from the checkout. Make the common code and the runtime dependencies (yaml, yargs, simple-git) part of a relocatable closure\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0278_REQ_003_AC_001",
+            "description": "Each bare module specifier imported or required by a runtime file is a Node.js built-in or names a package listed in `dependencies` (not only `devDependencies`) of package.json, `dependencies` lists `yaml`, `yargs`, `simple-git` and `ajv`, and a runtime file that imports a package not listed there is reported by the check."
+          }
+        ]
+      },
+      {
+        "id": "WI-0278_REQ_004",
+        "name": "readme-records-choice",
+        "description": "The README must record the choice made for each of the two dependencies (vendoring the validator and the common code, or another way) and the reason.",
+        "reason": "Request, second bullet: \"Record the choice and its reason in the README.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0278_REQ_004_AC_001",
+            "description": "README.md has a section that names where the schema validator and the configuration-resolution code now live in the package, says they were vendored rather than declared as dependencies, and gives the reasons (neither sibling repository commits its build, since `dist/` is gitignored in both, and the registry names `schema-validate` and `nodejs-common` belong to unrelated public packages, so a registry dependency by name would install the wrong code) and how the vendored copy is updated; it sits under its own level-two heading, outside `## Schema validation`, and contains no `/home/` path."
+          }
+        ]
+      },
+      {
+        "id": "WI-0278_REQ_005",
+        "name": "clean-clone-and-relocated-package",
+        "description": "A clean clone of sdlc with no sibling directories must install, build and pass `yarn test`, and work-item validation must pass with PATH lacking `schema-validate` and with the package copied to another directory.",
+        "reason": "Request, \"Acceptance\": \"a clean clone of sdlc with no sibling directories installs, builds and passes `yarn test`; work-item validation passes with PATH lacking `schema-validate` and with the package copied to another directory.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0278_REQ_005_AC_001",
+            "description": "A fresh clone of the context branch tip in a new directory whose parent holds no `nodejs-common` or `json-schema-authoring` checkout, with PATH lacking `schema-validate`, runs `yarn install --frozen-lockfile`, `yarn build` and `yarn test`, all exiting 0."
+          },
+          {
+            "id": "WI-0278_REQ_005_AC_002",
+            "description": "A built copy of the package in another directory, run with PATH lacking `schema-validate`, `SDLC_SCHEMA_VALIDATE` unset and its `node_modules` resolving only inside the copy, validates a conforming work item with `bin/cli.js work-item validate` (exit 0), reports a work item that violates its schema (exit 1 with the schema finding), and loads `.claude/scripts/sdlc-dispatch-preview.mjs`, which imports `yaml`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0278_REQ_006",
+        "name": "behavior-unchanged",
+        "description": "Existing behavior must otherwise stay unchanged: validation findings keep their text, `resolveSdlcConfig` reads the same files and accepts and refuses the same values with the same messages, the documented schema gate invocation stays as it is, and the bundle format and installation are not changed.",
+        "reason": "Request, \"Non-goals\": \"the bundle format and installation (next items)\"; the vendored code replaces the dependencies without changing what they do.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0278_REQ_006_AC_001",
+            "description": "`resolveSdlcConfig` reads config.json from the application `.config` directory, `<home>/.sdlc` and `SDLC_CONFIG`, layers them in that order with objects merged and reports the last layer as source, returns no configuration when none exists, and refuses the inputs it refused before with the same messages; typecheck, build, the complete test suite and `work-item validate` pass after the final edit; and `scripts/install.mjs`, `scripts/git_hooks.mjs`, `scripts/repository-entry.mjs` and SKILL.md are unchanged."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0278/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Dependencies are vendored and the default validator is found relative to the package; no command, option, output, schema, hook or configuration behavior changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
