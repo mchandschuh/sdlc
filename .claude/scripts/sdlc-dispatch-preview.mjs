@@ -547,6 +547,20 @@ export function integrationPreconditionProblems(root, workItemId, options = {}) 
   return dispatchAgents().integrationPreconditionProblems(root, workItemId, options);
 }
 
+/**
+ * What the branch refresher (sdlc-branch-refresher.mjs, WI-0275) takes from one classification: `report`, the report
+ * `classifyRepository` returns; `order`, the work items of stage `integrate` that no claim holds, in the order the start
+ * list ranks its `integrate` candidates, whatever the caps and locks that limit the start list; and `precedence`, the
+ * work items among them whose accepted re-review (WI-0201) gives them precedence over other integrations. The rules
+ * are the code of src/core/work-item-dispatch-agents.ts; this adapter only delegates, as `classifyRepository` does.
+ */
+export function classifyForRefresh(root, options = {}) {
+  return withCommonDirectoryMemo(() => {
+    if (!options.config) reloadConfig(root);
+    return dispatchAgents().classifyRepositoryForRefresh(root, { primary: options.primary, config: options.config });
+  });
+}
+
 function option(argv, name) {
   const index = argv.indexOf(`--${name}`);
   return index >= 0 ? argv[index + 1] : undefined;

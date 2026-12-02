@@ -52,10 +52,12 @@ function git(directory: Json, args: Json): string | undefined {
 
 
 // The orchestrator library's state readers, as the script imported them.
+const branchLocks = (root: Json): Json => lib().branchLocks(root);
 const effectiveUrgentCaps = (config: Json): Json => lib().effectiveUrgentCaps(config);
 const entryOwner = (root: Json): Json => lib().entryOwner(root);
 const integratorLocks = (root: Json): Json => lib().integratorLocks(root);
 const isAlive = (pid: Json): boolean => lib().isAlive(pid);
+const isBranchLockStale = (owner: Json, entry: Json): boolean => lib().isBranchLockStale(owner, entry);
 const isStale = (record: Json, entry: Json): boolean => lib().isStale(record, entry);
 const listClaims = (root: Json): Json[] => lib().listClaims(root);
 const listRequestDrafts = (directory: Json): Json[] => lib().listRequestDrafts(directory);
@@ -102,7 +104,8 @@ const GLOBAL_WORK_ITEM = /^sdlc:\/\/repo\/((?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+)
 // 3. unblocks count, higher first, so a work item that unblocks only nit work still ranks above one that
 //    unblocks nothing;
 // 4. the stage order below, which finishes what is closest to done first so worktrees and caps are freed
-//    early. The two integrator stages, `plan-integrate` and `integrate`, share the first place;
+//    early. The two integrator stages, `plan-integrate` and `integrate`, share the first place; `rebase`
+//    (WI-0275), the resolution of a conflict the branch refresher met in an `integrate` work item, follows them;
 // 5. only between two work items of these integrator stages that are equal in the four keys above, the one
 //    that has waited longest starts first: it waits since the author date of the commit at the tip of the
 //    branch the integrator lands (the planning branch for `plan-integrate`, the context branch for
@@ -132,7 +135,7 @@ const GLOBAL_WORK_ITEM = /^sdlc:\/\/repo\/((?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+)
 // `score` (WI-0294) stands directly after `plan`: with the orchestrator setting `scoring` on, an unscored request that
 // would be `plan` is `score`, and sdlc-work-item-scorer runs under the planner caps before the planner. The two
 // stages never compete for a work item, so their relative order matters only for the cap they share.
-export const START_ORDER = ['plan-integrate', 'integrate', 'review', 'strategy-review', 'scope-request-review', 'amendment-review', 'rework', 'resume', 'implement', 'plan-revise', 'accept', 'plan', 'score'];
+export const START_ORDER = ['plan-integrate', 'integrate', 'rebase', 'review', 'strategy-review', 'scope-request-review', 'amendment-review', 'rework', 'resume', 'implement', 'plan-revise', 'accept', 'plan', 'score'];
 const INTEGRATOR_STAGES = ['plan-integrate', 'integrate'];
 /** The stages a start entry can have, which `pause` and `resume` of the state script accept besides `all` (WI-0231). */
 export const PAUSABLE_STAGES: readonly string[] = [...START_ORDER, 'steward', 'stability-improver'];
@@ -143,12 +146,12 @@ const DEFAULT_PRIORITY = 'medium';
 const ROLE_OF_STAGE: Record<string, string> = {
   plan: 'planner', score: 'planner', 'plan-revise': 'planner', 'strategy-review': 'strategyReviewer',
   implement: 'implementer', rework: 'implementer', resume: 'implementer',
-  review: 'reviewer', 'scope-request-review': 'scopeRequestReviewer', accept: 'requestAcceptor', 'amendment-review': 'reviewer', integrate: 'integrator', 'plan-integrate': 'integrator',
+  review: 'reviewer', 'scope-request-review': 'scopeRequestReviewer', accept: 'requestAcceptor', 'amendment-review': 'reviewer', integrate: 'integrator', 'plan-integrate': 'integrator', rebase: 'rebaser',
   steward: 'steward', 'stability-improver': 'stabilityImprover',
 };
 const AGENT_OF_ROLE: Record<string, string> = {
   planner: 'sdlc-planner', strategyReviewer: 'sdlc-strategy-reviewer', implementer: 'sdlc-implementer',
-  reviewer: 'sdlc-reviewer', scopeRequestReviewer: 'sdlc-scope-request-reviewer', requestAcceptor: 'sdlc-request-acceptor', integrator: 'sdlc-integrator',
+  reviewer: 'sdlc-reviewer', scopeRequestReviewer: 'sdlc-scope-request-reviewer', requestAcceptor: 'sdlc-request-acceptor', integrator: 'sdlc-integrator', rebaser: 'sdlc-rebaser',
   steward: 'sdlc-steward', stabilityImprover: 'sdlc-stability-improver',
 };
 // The agents a stage starts instead of the agent of its role (WI-0294): the scorer runs in a planner slot.
@@ -1167,7 +1170,7 @@ function userDecisionLine(decision: Json) {
     + `accepted as open: ${list(decision.acceptedFindings)}; reason: ${reason}`;
 }
 
-function buildPrompt(root: Json, primary: Json, item: Json) {
+function buildPrompt(root: Json, primary: Json, item: Json, state: Json = {}) {
   const prompt = [`Repository: ${root}`, `Primary branch: ${primary}`, `Work item: ${item.workItemId}`, `Stage: ${item.stage}`];
   if (item.round !== undefined) prompt.push(`Round: ${item.round}`);
   if (item.reReview) prompt.push(`Re-review: the primary branch also changed ${item.sharedFiles.join(', ')}`);
@@ -1190,6 +1193,11 @@ function buildPrompt(root: Json, primary: Json, item: Json) {
   }
   if ((item.stage === 'plan-revise' || item.stage === 'rework') && !item.record) prompt.push(`Reason: ${item.reason}`);
   if (item.stage === 'integrate' && item.userDecision) prompt.push(userDecisionLine(item.userDecision));
+  // The rebaser (WI-0275) works on the branch the refresher could not rebase, in the files its rebase stopped on.
+  if (item.stage === 'rebase') {
+    const files = Array.isArray(state.refresh?.files) ? state.refresh.files : [];
+    prompt.push(`Branch: ${item.branch}`, `Conflicting files:\n${files.map((file: Json) => `- ${file}`).join('\n')}`);
+  }
   return prompt.join('\n');
 }
 
@@ -1288,6 +1296,33 @@ function holdIntegrationsAfterAcceptedReReview(root: Json, fallbackPrimary: Json
     const reason = `waits for ${waitsFor.join(', ')}, whose re-review was accepted, to be integrated first: landing it now would outdate that re-review, because both branches change the same files`;
     item.reason = item.stage === 'blocked' ? `${item.reason}; it also ${reason}` : reason;
     item.stage = 'blocked';
+  }
+}
+
+/**
+ * The branch refresher's two effects on an `integrate` work item (WI-0275), applied after every hold, so a work item
+ * that is `blocked` stays `blocked`. While its branch lock is held the refresher is rebasing or testing the branch,
+ * and the work item is `in-progress`, naming the holder: no integrator is started for a branch that is being changed.
+ * When its `refresh` record says the rebase of the branch onto the primary branch stopped on a conflict, and the
+ * branch still has the tip that rebase started from, the work item is `rebase`: the sdlc-rebaser resolves the conflict.
+ * Once the branch has another tip the record no longer applies, and the existing rules take the work item on.
+ */
+function refreshBranches(objects: Json, items: Json, states: Json, heldBranchLocks: Json) {
+  for (const item of items) {
+    if (item.stage !== 'integrate' || typeof item.branch !== 'string') continue;
+    const holder = heldBranchLocks[item.workItemId];
+    if (holder !== undefined) {
+      item.stage = 'in-progress';
+      item.reason = `its branch is being refreshed: the branch lock is held by ${holder.owner ?? 'an unknown holder'}`;
+      continue;
+    }
+    const refresh = states.get(item.workItemId)?.refresh;
+    if (refresh?.outcome !== 'conflict' || typeof refresh.from !== 'string') continue;
+    const tip = objects.run(['rev-parse', '--verify', '--quiet', `refs/heads/${item.branch}^{commit}`])?.trim();
+    if (tip !== refresh.from) continue;
+    const files = Array.isArray(refresh.files) ? refresh.files : [];
+    item.stage = 'rebase';
+    item.reason = `the branch refresher's rebase onto ${refresh.onto ?? 'the primary branch'} stopped on a conflict${files.length > 0 ? ` in ${files.join(', ')}` : ''}; the branch is left as it was`;
   }
 }
 
@@ -1543,6 +1578,19 @@ export function classifyRepositoryAgents(root: string, options: AgentsClassifica
 }
 
 /**
+ * What the branch refresher (sdlc-branch-refresher.mjs, WI-0275) takes from one classification: `report`, the report
+ * `classifyRepositoryAgents` returns; `order`, the work items of stage `integrate` that no claim holds, in the order the
+ * start list ranks its `integrate` candidates (effective priority, unblocks weight, unblocks count, waiting time,
+ * work-item id), whatever the caps and locks that limit the start list; and `precedence`, the work items among them
+ * whose accepted re-review (WI-0201) gives them precedence over other integrations. The report has no field for either.
+ */
+export function classifyRepositoryForRefresh(root: string, options: AgentsClassificationOptions = {}): { report: Json; order: string[]; precedence: Set<string> } {
+  const collected: Json = {};
+  const report = withCommonDirectoryMemo(() => classify(root, options, collected));
+  return { report, order: collected.order, precedence: collected.precedence };
+}
+
+/**
  * One line per start entry (`start`, work item, stage, agent, and the round when it has one) and one line for
  * each item and each attention entry whose stage is `needs-user` (`needs-user`, the work item or lock or file, and
  * the reason).
@@ -1580,7 +1628,7 @@ function openEscalation(escalation: Json): Json {
   };
 }
 
-function classify(root: Json, options: Json) {
+function classify(root: Json, options: Json, collected?: Json) {
   const { config, invalid } = options.config ? { config: options.config } : currentConfiguration(root);
   const objects = new CommittedObjects(root);
   prefetchSafely(objects, () => (options.primary === undefined
@@ -1789,6 +1837,8 @@ function classify(root: Json, options: Json) {
   holdIntegrationsAfterAcceptedReReview(root, fallbackPrimary, integrating, accepted, waits);
   holdIntegrationsWhilePrimaryFails(root, fallbackPrimary, items, attention);
   holdForOpenQuestions(objects, fallbackPrimary, items);
+  const heldBranchLocks = branchLocks(root);
+  refreshBranches(objects, items, states, heldBranchLocks);
 
   // Waiting sets and effective priorities, once every hold has set the stages; reported, never written.
   const ranking = waitingSets(items, waits, priorityRanks);
@@ -1831,6 +1881,14 @@ function classify(root: Json, options: Json) {
   }
   if (locks.steward && locks.steward.repository === root && isStale(locks.steward, entry)) {
     staleLock('steward', locks.steward, 'the steward lock was taken by an entry session of this repository that is gone');
+  }
+  // A branch lock (WI-0275) whose holder is gone: the refresher's process is dead, or its entry session has ended.
+  for (const [workItemId, owner] of Object.entries<Json>(heldBranchLocks)) {
+    if (!isBranchLockStale(owner, entry)) continue;
+    attention.push({
+      kind: 'stale-lock', stage: 'needs-user', lock: 'branch', workItemId, owner,
+      reason: `the branch lock of ${workItemId} is held by ${owner.owner ?? 'an unknown holder'}, whose process or entry session is gone`,
+    });
   }
   for (const claim of claims) {
     if (claim.stale && !items.some((item: Json) => item.workItemId === claim.workItemId)) {
@@ -1879,6 +1937,10 @@ function classify(root: Json, options: Json) {
   const candidates = items
     .filter((item: Json) => START_ORDER.includes(item.stage) && ROLE_OF_STAGE[item.stage] !== undefined && !claimOf.has(item.workItemId))
     .sort(compareStartCandidates(effectiveRank, waited));
+  if (collected !== undefined) {
+    collected.order = candidates.filter((item: Json) => item.stage === 'integrate').map((item: Json) => item.workItemId);
+    collected.precedence = new Set(accepted.keys());
+  }
   // The cap of a role: the integrator's is per merge target.
   const capOf = (role: Json) => (role === 'integrator' ? config.caps.integratorPerTarget : config.caps[role]);
   // The merge target of an integrator candidate: its work item's merge target, the primary branch for a planning merge.
@@ -1920,7 +1982,7 @@ function classify(root: Json, options: Json) {
     start.push({
       workItemId: item.workItemId, stage: item.stage, agent: AGENT_OF_STAGE[item.stage] ?? AGENT_OF_ROLE[role], ...(item.round !== undefined ? { round: item.round } : {}),
       ...(item.model ? { model: item.model } : {}), capacity: count < capOf(role) ? 'regular' : 'reserve',
-      prompt: buildPrompt(root, item.primaryBranch ?? fallbackPrimary, item),
+      prompt: buildPrompt(root, item.primaryBranch ?? fallbackPrimary, item, states.get(item.workItemId)),
       ...ranking.get(item.workItemId).fields,
     });
   }
