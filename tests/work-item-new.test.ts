@@ -1370,6 +1370,8 @@ describe('work-item new --override (WI-0174)', { timeout: 60_000 }, () => {
     await expect(main(['work-item', 'new', '--file', await writeRequestFile(requests, 'accepted.md', accepted), '--repository-root', repositoryRoot, '--json'])).resolves.toBe(0);
     const report = JSON.parse(output.join('\n')) as { requestPath: string };
     expect(await gitOutput(repositoryRoot, ['show', `master:${report.requestPath}`])).toBe(accepted);
+  });
+});
 
 describe('work-item new allocates identifiers of any digit count (WI-0162)', { timeout: 60_000 }, () => {
   interface NewReport { schema: string; workItemId: string; requestPath: string; commit: string; message: string }
