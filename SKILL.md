@@ -253,7 +253,9 @@ and every `Usage: sdlc ...` block that a command prints on an error path, in one
 fixed layout of at most 120 columns. yargs only parses and dispatches.
 
 A new command also needs a golden help file under `tests/fixtures/cli-help/` and
-characterization rows in `tests/support/cli-command-fixture.ts`. Without them the
+characterization rows, captured literals and parser entry in a contribution file of its own under
+`tests/support/cli-command-fixtures/`, not in `tests/support/cli-command-fixture.ts`, which a command edits
+only for a new fixture-repository kind its rows need. Without them the
 coverage guard in `tests/cli-help.test.ts` fails, and
 `tests/cli-command-behavior.test.ts` checks the rows. A work item that changes a
 command's output, options, or help updates the characterization literals and
@@ -585,6 +587,16 @@ file `tests/agent-definitions/<work-item id>.test.ts`, not into
 and conflict on a rebase; shared helpers come from
 `tests/support/agent-definitions.ts`, and a helper only that work item uses
 stays in its own file.
+Each work item adds its own test file, and an existing shared test file changes
+only when the work item changes behavior that file already pins. A test about
+the dispatch preview, the state script or the dispatch classification goes in
+`tests/claude-entry-dispatch/<work-item id>.test.ts`, not in
+`tests/claude-entry-dispatch.test.ts`, with its shared helpers in
+`tests/support/claude-entry-dispatch.ts`. A command's characterization rows,
+captured literals and parser entry go in a contribution file of its own under
+`tests/support/cli-command-fixtures/`, not in
+`tests/support/cli-command-fixture.ts`, which a command edits only for a new
+fixture-repository kind its rows need.
 
 The strategy reviewer marks a finding `required` only for a real defect: a
 criterion from the request that could pass while violated, a plan that is

@@ -91,12 +91,19 @@ findings about that detail and cost rounds.
   request. Going over a budget needs a reason per extra requirement or case in the Decisions section.
 - **Follow an established pattern.** Before writing, find the most recently completed work item that
   changed the same kind of code, and the existing test file and helpers that test that code. Name both in
-  the Decisions section and plan to extend them. Plan a new test file or fixture only when none fits,
+  the Decisions section and plan to follow them. Plan a new test file or fixture only when none fits,
   and say why.
   A test about an agent definition or the agent guard goes in the work item's own file
   `tests/agent-definitions/<work-item id>.test.ts`, not into `tests/agent-definitions.test.ts`, where two
   work items insert at the same line and conflict on a rebase. Shared helpers come from
   `tests/support/agent-definitions.ts`; a helper only that work item uses stays in its own file.
+  Every work item adds its own test file, and an existing shared test file changes only when the work item
+  changes behavior that file already pins. A test about the dispatch preview, the state script or the
+  dispatch classification goes in `tests/claude-entry-dispatch/<work-item id>.test.ts`, not in
+  `tests/claude-entry-dispatch.test.ts`, with the helpers it shares in `tests/support/claude-entry-dispatch.ts`.
+  A command's characterization rows, captured literals and parser entry go in a contribution file of its
+  own under `tests/support/cli-command-fixtures/`, not in `tests/support/cli-command-fixture.ts`, which a
+  command edits only for a new fixture-repository kind its rows need.
 - **Say what is asserted, not how to build it.** A test case names the input, the observable result
   (output, exit status, files, records) and the pass criteria. It does not script fixture construction
   step by step or describe how a library behaves internally; the implementer chooses that. Never state a
@@ -184,9 +191,11 @@ so that you plan against the plans that have landed since. Do all further work i
    estimate used to limit overlap between concurrent work items: list individual files, and use a
    directory only for new files whose names are not yet known. Include every test that pins what the
    change touches: a work item that adds or removes a CLI command also owns
-   `tests/command-discovery.test.ts`, `tests/agent-definitions.test.ts`,
-   `tests/support/cli-command-fixture.ts` and the golden help files under `tests/fixtures/cli-help/` (the
-   command group's listing file and the command's own file). Find these tests by searching
+   `tests/command-discovery.test.ts`, `tests/agent-definitions.test.ts` and the golden help files under
+   `tests/fixtures/cli-help/` (the command group's listing file and the command's own file), and a
+   contribution file of its own under `tests/support/cli-command-fixtures/` for its rows, captured literals
+   and parser entry, not `tests/support/cli-command-fixture.ts`, which it owns only for a new
+   fixture-repository kind its rows need. Find these tests by searching
    the test directory for the function, list, command name or message the change touches; the files named
    here are examples, not the full set. An existing test that asserts the behavior the plan changes is
    part of the plan: put its file in ownedPaths and say how its assertion changes. No non-goal's
