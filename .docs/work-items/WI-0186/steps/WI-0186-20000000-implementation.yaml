@@ -62,7 +62,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -116,4 +116,62 @@ task:
       - "Add one test for WI-0186-10000000_TC-PARTIAL-CLONE-NOT-FETCHED in a new describe block of tests/work-item-dependencies.test.ts, built on its repository and registry helpers, with exactly one `// SDLC-TEST-CASE: WI-0186-10000000_TC-PARTIAL-CLONE-NOT-FETCHED` line directly above it and the id in its title. Leave every existing test and its assertions unchanged."
       - Record fail-before evidence that the test fails against the WI-0151 reader (the object is fetched and the reference resolves) and passes after the change.
       - Run the gates after the final edit and record a verification.tests entry for WI-0186-10000000_TC-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: 'The environment `gitEnvironment()` of src/core/foreign-work-items.ts builds for every Git command the foreign work-item reader runs (`rev-parse`, `ls-tree`, `cat-file blob` through `readGit`, and `cat-file --batch` through `readObjects`) now sets `GIT_NO_LAZY_FETCH` to `1` after removing the repository-locating variables. A registered checkout that is a partial clone and lacks the tree or the `work-item.json` blob a read needs therefore no longer fetches it from its promisor remote: the read fails like any unreadable one and `work-item validate` reports the entry as an unresolved `target` reference naming the repository ID and the work-item ID. One marked test in a new describe block of tests/work-item-dependencies.test.ts.'
+      changes:
+        - id: WI-0186-20000000_CHANGE-001
+          type: production-code
+          summary: 'src/core/foreign-work-items.ts: new module constant `NO_LAZY_FETCH_VARIABLE` (`GIT_NO_LAZY_FETCH`) with a comment, one added line `environment[NO_LAZY_FETCH_VARIABLE] = ''1'';` in `gitEnvironment()`, and updated comments of `gitEnvironment()` and `readGit`. Both Git call sites already used `gitEnvironment()`, so no call changed; the lookup, the branch choice, the result variants and their details are unchanged.'
+          objectiveRefs:
+            - WI-0186-20000000_OBJ-001
+            - WI-0186-20000000_OBJ-002
+          paths:
+            - src/core/foreign-work-items.ts
+        - id: WI-0186-20000000_CHANGE-002
+          type: test-code
+          summary: 'tests/work-item-dependencies.test.ts: two helpers (`hasObjectWithoutFetching`, which asks `git cat-file -e` with GIT_NO_LAZY_FETCH=1, and `gitStdout`) and a new describe block `work-item dependsOn entries of a registered partial clone (WI-0186)` with one marked test, appended after the WI-0171 block. For each of the filters `blob:none` and `tree:0` it makes a `--no-checkout` partial clone of a temporary repository (uploadpack.allowFilter set, served as a `file://` URL, a temporary directory), checks the needed object (the WI-0002 `work-item.json` blob, or the root tree) is absent, validates a v4 record whose `dependsOn` names the clone by its repository ID with GIT_NO_LAZY_FETCH removed from the test process (restored afterwards), and asserts the report is invalid with one `target` reference at `$.dependsOn[0]`, `resolved: false`, whose reason contains the repository ID and `WI-0002`, and that the object is still absent. No existing test, title, marker or assertion changed.'
+          objectiveRefs:
+            - WI-0186-20000000_OBJ-001
+            - WI-0186-20000000_OBJ-002
+          paths:
+            - tests/work-item-dependencies.test.ts
+        - id: WI-0186-20000000_CHANGE-003
+          type: documentation
+          summary: 'Task records: this implementation result; test strategy WI-0186-10000000 moved from `defined` to `awaiting-review`. No test case was added to or changed in the strategy. work-item.json was already `active` from the start commit.'
+          objectiveRefs:
+            - WI-0186-20000000_OBJ-001
+          paths:
+            - .docs/work-items/WI-0186/steps/WI-0186-20000000-implementation.yaml
+            - .docs/work-items/WI-0186/steps/WI-0186-10000000-test-strategy.yaml
+      testImplementations:
+        - testCaseRef: WI-0186-10000000#test-case/WI-0186-10000000_TC-PARTIAL-CLONE-NOT-FETCHED
+          path: tests/work-item-dependencies.test.ts
+          selector: WI-0186-10000000_TC-PARTIAL-CLONE-NOT-FETCHED reports a dependency on a work item a registered partial clone lacks locally as unresolved and does not fetch the object
+          traceMarker: 'SDLC-TEST-CASE: WI-0186-10000000_TC-PARTIAL-CLONE-NOT-FETCHED'
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0186-20000000_OBJ-001
+        - WI-0186-20000000_OBJ-002
+      tests:
+        - id: WI-0186-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0186-10000000#test-case/WI-0186-10000000_TC-PARTIAL-CLONE-NOT-FETCHED
+          target: tests/work-item-dependencies.test.ts, test WI-0186-10000000_TC-PARTIAL-CLONE-NOT-FETCHED
+          command: yarn vitest run tests/work-item-dependencies.test.ts -t WI-0186 (through sdlc-orchestrator-state.mjs gate-run)
+          status: passed
+          result: 'With the change: 1 test, 1 passed. Fail-without-change: with the test added and src/core/foreign-work-items.ts as on master the test failed (.claude/.scratch/WI-0186/implementer-before-fix.txt): the `blob:none` iteration passed the precondition (blob absent) and then `expected true to be false` on `report.valid`, because validation fetched the blob from the promisor remote and resolved the reference. A second run restricted to the `tree:0` filter also failed on the unchanged reader, so both iterations fail without the change; the test passes neither way.'
+        - id: WI-0186-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0186-10000000#test-case/WI-0186-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0186-no-lazy-fetch worktree after the final edit of code and tests
+          command: git diff --name-only master...HEAD; git diff master...HEAD -- src/core/foreign-work-items.ts tests/work-item-dependencies.test.ts; yarn typecheck; yarn build; yarn test (each through sdlc-orchestrator-state.mjs gate-run); node ./bin/cli.js work-item validate --work-item WI-0186 --json; sdlc hook precommit testCase
+          status: passed
+          result: 'Diff scope: src/core/foreign-work-items.ts, tests/work-item-dependencies.test.ts and files under .docs/work-items/WI-0186/. Source diff: the added constant, the added `environment[...] = ''1''` line and two comments; `gitEnvironment()` still removes REPOSITORY_LOCATING_VARIABLES and both Git call sites (`readGit`, `readObjects`) still use it. Test file diff: additions only. yarn typecheck exit 0 (.claude/.scratch/WI-0186/implementer-gate-yarn-typecheck.log); yarn build exit 0 (.claude/.scratch/WI-0186/implementer-gate-yarn-build.log); yarn test exit 0, 54 test files passed, 1205 tests: 1204 passed, 1 skipped (the pre-existing opt-in live-data guard), 0 failed (.claude/.scratch/WI-0186/implementer-gate-yarn-test.log), including all WI-0151 foreign-repository tests on full clones. work-item validate, sdlc-orchestrator-state.mjs validate and `sdlc hook precommit testCase` are run after this record is written, before the commit; their outcome is in the commit body.'
+    limitations:
+      - 'GIT_NO_LAZY_FETCH needs Git 2.44 or later (2.53.0 here); an older Git ignores it and would fetch, which the test would then fail on.'
+      - 'The two partial-clone filters are exercised against a file:// promisor remote only; no network remote and no real hook were involved.'

@@ -36,6 +36,13 @@ const REPOSITORY_LOCATING_VARIABLES = [
   'GIT_WORK_TREE',
 ] as const;
 
+/**
+ * The registered checkout may be a partial clone whose promisor remote is a network remote, and a Git command that
+ * needs an object it lacks would fetch it. Reading another repository must never touch a remote, so every command run
+ * here sets this variable (Git 2.44 and later): the missing object then fails the command like any unreadable one.
+ */
+const NO_LAZY_FETCH_VARIABLE = 'GIT_NO_LAZY_FETCH';
+
 /** Why another repository cannot be read. */
 export type ForeignRepositoryUnavailableReason = 'not-registered' | 'checkout-missing' | 'no-primary-branch';
 
@@ -60,13 +67,15 @@ type CheckoutLookup =
   | { readonly status: 'available'; readonly checkout: ForeignCheckout }
   | { readonly status: 'unavailable'; readonly reason: ForeignRepositoryUnavailableReason; readonly detail: string };
 
+/** The environment of every Git command run here: the repository-locating variables removed and lazy fetching disabled. */
 function gitEnvironment(): NodeJS.ProcessEnv {
   const environment: NodeJS.ProcessEnv = { ...process.env };
   for (const name of REPOSITORY_LOCATING_VARIABLES) delete environment[name];
+  environment[NO_LAZY_FETCH_VARIABLE] = '1';
   return environment;
 }
 
-/** Run one local, read-only Git command in `root`; undefined when Git fails. Never a network command. */
+/** Run one local, read-only Git command in `root`; undefined when Git fails. Never a network command, and never a lazy fetch. */
 async function readGit(root: string, args: readonly string[]): Promise<string | undefined> {
   try {
     const result = await execFileAsync('git', ['-C', root, ...args], { encoding: 'utf8', env: gitEnvironment(), maxBuffer: 16 * 1024 * 1024 });

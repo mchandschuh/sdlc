@@ -1613,3 +1613,63 @@ describe('work-item overrides validation (WI-0174)', { timeout: 60_000 }, () => 
     expect(await validateAgainstSchema('sdlc-work-item-validation/v2/sdlc-work-item-validation.schema.json', cliReport, packageRoot)).toEqual([]);
   });
 });
+
+/** Whether `objectId` is in the object store of `root`, asked with lazy fetching disabled so the question fetches nothing. */
+async function hasObjectWithoutFetching(root: string, objectId: string): Promise<boolean> {
+  try {
+    await execFileAsync('git', ['-C', root, 'cat-file', '-e', objectId], { encoding: 'utf8', env: { ...process.env, GIT_NO_LAZY_FETCH: '1' } });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function gitStdout(root: string, args: readonly string[]): Promise<string> {
+  return (await execFileAsync('git', ['-C', root, ...args], { encoding: 'utf8' })).stdout.trim();
+}
+
+describe('work-item dependsOn entries of a registered partial clone (WI-0186)', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0186-10000000_TC-PARTIAL-CLONE-NOT-FETCHED
+  it('WI-0186-10000000_TC-PARTIAL-CLONE-NOT-FETCHED reports a dependency on a work item a registered partial clone lacks locally as unresolved and does not fetch the object', async () => {
+    const needed = [
+      ['blob:none', 'master:.docs/work-items/WI-0002/work-item.json'],
+      ['tree:0', 'master^{tree}'],
+    ] as const;
+    for (const [filter, objectName] of needed) {
+      const { root } = await v4Repository();
+      const promisor = await foreignRepository();
+      await git(promisor.root, ['config', 'uploadpack.allowFilter', 'true']);
+      await git(promisor.root, ['config', 'uploadpack.allowAnySHA1InWant', 'true']);
+      const objectId = await gitStdout(promisor.root, ['rev-parse', objectName]);
+      const cloneParent = await mkdtemp(join(tmpdir(), 'sdlc-work-item-dependencies-partial-'));
+      temporaryDirectories.push(cloneParent);
+      const partial = join(cloneParent, 'partial-clone');
+      await execFileAsync('git', ['clone', '--quiet', '--no-checkout', `--filter=${filter}`, `file://${promisor.root}`, partial], { encoding: 'utf8' });
+      const partialId = await repositoryIdentifier(partial);
+      const entry = globalWorkItemReference(partialId, 'WI-0002');
+      await setDependsOn(root, 'WI-0001', [entry]);
+
+      // A full clone could not pass: the object a read needs is absent before validation.
+      expect(await hasObjectWithoutFetching(partial, objectId), `${filter}: object present before validation`).toBe(false);
+
+      const savedNoLazyFetch = process.env.GIT_NO_LAZY_FETCH;
+      delete process.env.GIT_NO_LAZY_FETCH;
+      let report: WorkItemValidationReport;
+      try {
+        report = await validateWithRegistry(root, registryOf(partial));
+      } finally {
+        if (savedNoLazyFetch === undefined) delete process.env.GIT_NO_LAZY_FETCH;
+        else process.env.GIT_NO_LAZY_FETCH = savedNoLazyFetch;
+      }
+
+      const label = `${filter}\n${report.findings.join('\n')}`;
+      expect(report.valid, label).toBe(false);
+      const references = dependencyReferences(report);
+      expect(references, label).toHaveLength(1);
+      expect(references[0], label).toEqual(expect.objectContaining({ path: '$.dependsOn[0]', value: entry, category: 'target', resolved: false }));
+      expect(references[0]!.reason, label).toContain(partialId);
+      expect(references[0]!.reason, label).toContain('WI-0002');
+      expect(await hasObjectWithoutFetching(partial, objectId), `${filter}: object fetched by validation`).toBe(false);
+    }
+  });
+});
