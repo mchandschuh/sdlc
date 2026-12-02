@@ -1431,6 +1431,8 @@ function plannerDependencyStep(body: string): string {
  */
 const FILING_ROLES = new Set(['planner', 'implementer', 'reviewer', 'integrator', 'steward', 'dispatcher', 'strategy-reviewer', 'scope-request-reviewer', 'stability-improver']);
 const READ_ONLY_ROLES = new Set(['read-only']);
+const HELP_CALL_ROLES = ['read-only', 'dispatcher', 'strategy-reviewer', 'planner', 'implementer', 'reviewer', 'scope-request-reviewer', 'integrator', 'steward'];
+const GUARDED_PATHS = ['work-item new', 'work-item new edit', 'work-item start', 'ref migrate-task-local-up', 'ref migrate-work-item-up'];
 /** What the definitions name as the sdlc tooling. */
 const SDLC_TOOLING = ['the sdlc CLI', 'hooks', 'gate handling', 'orchestrator scripts', 'agent definitions', 'schemas', 'SKILL.md'];
 /** The sdlc root, resolved through the ~/.claude/agents symlink before `..` is applied. */
@@ -1644,6 +1646,91 @@ describe('sdlc agent guard', () => {
       for (const role of [...READ_ONLY_ROLES, ...FILING_ROLES]) expected.push(`${role} in ${directory}: new 2, list 0`);
     }
     expect(decisions).toEqual(expected);
+  });
+
+  // SDLC-TEST-CASE: WI-0157-10000000_TC-HELP-ALLOWED-EVERY-ROLE
+  it('WI-0157-10000000_TC-HELP-ALLOWED-EVERY-ROLE allows the help-only call of every guarded sdlc action for every role, help option and launcher', async () => {
+    const { main } = await fixtureRepository();
+    const launchers = ['sdlc', 'node ./bin/cli.js', `node ${join(repositoryRoot, 'bin', 'cli.js')}`];
+    const decisions: string[] = [];
+    const expected: string[] = [];
+    for (const role of HELP_CALL_ROLES) {
+      for (const path of GUARDED_PATHS) {
+        for (const option of ['--help', '-h']) {
+          for (const launcher of launchers) {
+            const command = `${launcher} ${path} ${option}`;
+            decisions.push(`${role} ${command}: ${(await runGuard(role, { tool_name: 'Bash', tool_input: { command }, cwd: main })).status}`);
+            expected.push(`${role} ${command}: 0`);
+          }
+        }
+      }
+    }
+    expect(decisions).toEqual(expected);
+  });
+
+  // SDLC-TEST-CASE: WI-0157-10000000_TC-OBSERVED-HELP-CALLS
+  it('WI-0157-10000000_TC-OBSERVED-HELP-CALLS allows the strategy reviewer\'s blocked help calls from the request\'s table', async () => {
+    const { main } = await fixtureRepository();
+    const cli = join(repositoryRoot, 'bin', 'cli.js');
+    const commands = [
+      'sdlc work-item new --help',
+      'node ./bin/cli.js work-item new --help',
+      `sed -n 1,20p README.md && node ${cli} work-item new --help`,
+      'node ./bin/cli.js work-item validate --work-item WI-0001 --json && node ./bin/cli.js task validate --task WI-0001-10000000 --json && node ./bin/cli.js work-item new edit --help',
+    ];
+    const decisions: string[] = [];
+    for (const command of commands) {
+      const result = await runGuard('strategy-reviewer', { tool_name: 'Bash', tool_input: { command }, cwd: main });
+      decisions.push(`${command}: ${result.status} ${result.stderr}`);
+    }
+    expect(decisions).toEqual(commands.map((command) => `${command}: 0 `));
+  });
+
+  // SDLC-TEST-CASE: WI-0157-10000000_TC-HELP-NOT-READ-BLOCKED
+  it('WI-0157-10000000_TC-HELP-NOT-READ-BLOCKED keeps blocking a help option the CLI does not read, and every other form of a guarded call', async () => {
+    const { main } = await fixtureRepository();
+    const forms = ['-- --help', '--help false', '-h false', '--help=false', '--json --help'];
+    const cases: { readonly role: string; readonly path: string }[] = [];
+    for (const role of ['read-only', 'dispatcher', 'strategy-reviewer', 'scope-request-reviewer']) {
+      for (const path of GUARDED_PATHS) cases.push({ role, path });
+    }
+    for (const role of ['planner', 'steward']) cases.push({ role, path: 'work-item start' });
+    for (const { role, path } of cases) {
+      const decide = (command: string) => runGuard(role, { tool_name: 'Bash', tool_input: { command }, cwd: main });
+      const alone = await decide(`sdlc ${path}`);
+      expect(alone.status, `${role}: sdlc ${path}`).toBe(2);
+      expect(alone.stderr, `${role}: sdlc ${path} reason`).not.toBe('');
+      for (const form of forms) {
+        const result = await decide(`sdlc ${path} ${form}`);
+        expect({ status: result.status, reason: result.stderr }, `${role}: sdlc ${path} ${form}`).toEqual({ status: 2, reason: alone.stderr });
+      }
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0157-10000000_TC-RUNNING-CALL-BLOCKED
+  it('WI-0157-10000000_TC-RUNNING-CALL-BLOCKED keeps blocking a call that runs a guarded action when the same Bash call also prints its help', async () => {
+    const { main } = await fixtureRepository();
+    const decide = (role: string, command: string) => runGuard(role, { tool_name: 'Bash', tool_input: { command }, cwd: main });
+    const cases: { readonly roles: readonly string[]; readonly joined: string; readonly running: string }[] = [
+      {
+        roles: ['read-only', 'dispatcher', 'strategy-reviewer', 'scope-request-reviewer'],
+        joined: 'sdlc work-item new --help && sdlc work-item new --title t',
+        running: 'sdlc work-item new --title t',
+      },
+      {
+        roles: ['planner', 'steward'],
+        joined: 'sdlc work-item start --help; sdlc work-item start --work-item WI-0001',
+        running: 'sdlc work-item start --work-item WI-0001',
+      },
+    ];
+    for (const { roles, joined, running } of cases) {
+      for (const role of roles) {
+        const alone = await decide(role, running);
+        const result = await decide(role, joined);
+        expect(alone.status, `${role}: ${running}`).toBe(2);
+        expect({ status: result.status, reason: result.stderr }, `${role}: ${joined}`).toEqual({ status: 2, reason: alone.stderr });
+      }
+    }
   });
 
   // SDLC-TEST-CASE: WI-0232-10000000_TC-GUARD-DRAFT-WRITES
