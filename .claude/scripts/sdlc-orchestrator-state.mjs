@@ -20,6 +20,10 @@
 //            the signal number when a signal ended it); gate-run adds no output of its own, never retries,
 //            and logs a `gate-start` event before it waits and a `gate-end` event when the command ends.
 //            A turn is held only while its gate-run process is alive, so a killed run frees it.
+//            SIGINT, SIGTERM and SIGHUP that gate-run receives while the command runs are delivered to every
+//            process of the command (the shell and all its descendants, found with `ps` when the signal
+//            arrives), not only to the shell: dash does not exec the last command of `sh -c`, so the gate
+//            is a grandchild of gate-run. The command stays in gate-run's process group.
 //   status                                Print the entry session, claims, locks and per-item state.
 //
 //   claim   --work-item <ID|steward|stability-improver> --stage <stage> --agent <name> [--round <n>]
@@ -364,6 +368,32 @@ const GATE_TURN_POLL_MS = 100;
 const GATE_TURN_FILE = /^([1-9][0-9]*)-[0-9a-f-]+$/u;
 const FORWARDED_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 
+/**
+ * The ids of the processes below `root` (its children, their children, and so on), from one `ps` listing.
+ * Empty when `ps` cannot list them. Taken while `root` is alive: once it has ended, its children belong to init.
+ */
+function descendantsOf(root) {
+  if (!Number.isInteger(root)) return [];
+  const listing = spawnSync('ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf8' });
+  if (listing.status !== 0 || typeof listing.stdout !== 'string') return [];
+  const childrenOf = new Map();
+  for (const line of listing.stdout.split('\n')) {
+    const [pid, parent] = line.trim().split(/\s+/u).map(Number);
+    if (!Number.isInteger(pid) || !Number.isInteger(parent)) continue;
+    childrenOf.set(parent, [...(childrenOf.get(parent) ?? []), pid]);
+  }
+  const found = [];
+  const queue = [root];
+  while (queue.length > 0) {
+    for (const pid of childrenOf.get(queue.shift()) ?? []) {
+      if (found.includes(pid)) continue;
+      found.push(pid);
+      queue.push(pid);
+    }
+  }
+  return found;
+}
+
 /** Alive and not a zombie: a killed process that its parent has not reaped yet holds no turn. */
 function holdsTurn(pid) {
   if (!isAlive(pid)) return false;
@@ -626,11 +656,21 @@ const commands = {
     const startedAt = Date.now();
     logEvent(root, { type: 'gate-start', ...run });
 
-    // A signal to gate-run goes to its command while it runs; before that, the run ends without starting it.
+    // A signal to gate-run goes to every process of its command while it runs, and to no process outside the
+    // command; before that, the run ends without starting it.
     let child;
     const onSignal = (signal) => {
       if (child) {
+        const below = descendantsOf(child.pid);
+        // The shell first, so that it starts no further command; then everything it started.
         child.kill(signal);
+        for (const pid of below) {
+          try {
+            process.kill(pid, signal);
+          } catch {
+            // already gone
+          }
+        }
         return;
       }
       rmSync(join(directory, own), { force: true });
