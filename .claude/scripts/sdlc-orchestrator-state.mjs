@@ -94,6 +94,8 @@
 //   clear    --work-item <ID> --key <planning|handoff|scope|rereview|needs-user|hold|all>
 //            --key rereview keeps the tip of the request it removes as clearedReReview, never an open request:
 //            the dispatch classification reads it to hold integrations until the re-reviewed item lands.
+//            Once the work item is merged (its work-item.json committed on the primary branch is complete)
+//            it keeps no tip and removes one kept earlier, so the state file goes when nothing else is recorded.
 //
 //   scope-request --work-item <ID> --task <taskUid> --path <p> [--path <p> ...] --reason <text> --by <agent>
 //                 [--primary <branch>]
@@ -410,6 +412,20 @@ const SUMMARY_CHARACTERS = 8000;
 function summarize(output) {
   const tail = output.replace(/\s+$/u, '').split('\n').slice(-SUMMARY_LINES).join('\n');
   return tail.length > SUMMARY_CHARACTERS ? tail.slice(-SUMMARY_CHARACTERS) : tail;
+}
+
+/**
+ * Whether the work-item.json of `workItemId` committed on `branch` has status `complete`, read from the branch as the
+ * dispatch classification reads it, never from the working tree or HEAD. False when it cannot be read.
+ */
+function mergedOnPrimary(root, workItemId, branch) {
+  const text = git(root, ['show', `refs/heads/${branch}:.docs/work-items/${workItemId}/work-item.json`]);
+  if (text === undefined) return false;
+  try {
+    return JSON.parse(text)?.status === 'complete';
+  } catch {
+    return false;
+  }
 }
 
 function primaryTip(root, branch) {
@@ -1177,11 +1193,14 @@ const commands = {
     const key = required(options, 'key');
     const keys = { planning: ['planning'], handoff: ['handoff'], scope: ['scopeRequest'], rereview: ['reReview'], 'needs-user': ['needsUser'], hold: ['hold'], all: null };
     if (!(key in keys)) throw new UsageError(`--key must be one of ${Object.keys(keys).join(', ')}`);
+    // A merged work item has no integration left to hold, so its kept tip goes (WI-0213); read from the primary branch.
+    const merged = key === 'rereview' && mergedOnPrimary(root, id, fallbackPrimaryBranch(root));
     const state = updateItemState(root, id, (current) => {
       if (keys[key] === null) return {};
       const next = { ...current };
+      if (merged) delete next.clearedReReview;
       // An accepted re-review keeps holding integrations after the reviewer clears its request (WI-0201).
-      if (key === 'rereview' && typeof current.reReview?.tip === 'string') {
+      else if (key === 'rereview' && typeof current.reReview?.tip === 'string') {
         next.clearedReReview = { tip: current.reReview.tip, by: current.reReview.by, clearedAt: new Date().toISOString() };
       }
       for (const name of keys[key]) delete next[name];
