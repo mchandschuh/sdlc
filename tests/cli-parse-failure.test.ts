@@ -13,6 +13,10 @@ import { storedWorkItemFixtures } from './support/work-item-fixture-repository.j
 const execFileAsync = promisify(execFile);
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const temporaryDirectories: string[] = [];
+// WI-0209: time limit of the mutating commands, sized from the slowest duration of its listed test in full-suite runs that other
+// full-suite runs overlap (at least 10 times that duration), the approach WI-0104 and WI-0106 use. The tests start many
+// git and node processes, and a shared CPU stretches them several times over their unloaded duration.
+const MUTATING_TEST_TIME_LIMIT_MS = 120_000;
 /** A planned work-item v3 record that `work-item start` can start; below WI-0099 so `work-item new` still allocates WI-0100. */
 const STARTABLE_WORK_ITEM = 'WI-0098';
 
@@ -234,7 +238,7 @@ const MUTATING_EXTRA_POSITIONAL: ReadonlyArray<readonly string[]> = [
   ['ref', 'migrate-work-item-up', '--work-item', 'WI-0099', 'extra'],
 ];
 
-describe('mutating commands', () => {
+describe('mutating commands', { timeout: MUTATING_TEST_TIME_LIMIT_MS }, () => {
   // SDLC-TEST-CASE: WI-0058-10000000_TC-NEW-REPORTED-REPRO
   it('WI-0058-10000000_TC-NEW-REPORTED-REPRO rejects work-item new --title x --bogus without committing', async () => {
     const root = await mutationRepository();

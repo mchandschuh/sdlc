@@ -21,6 +21,10 @@ const DATA_RESPONSE_SCHEMA = 'sdlc-cli-data/v1/sdlc-cli-data.schema.json';
 const DATA_SCHEMA_ID = 'https://schemas.handschuh.dev/sdlc/cli-data/v1';
 
 const temporaryDirectories: string[] = [];
+// WI-0209: time limit of the work-item and task data commands, sized from the slowest duration of its listed test in full-suite runs that other
+// full-suite runs overlap (at least 10 times that duration), the approach WI-0104 and WI-0106 use. The tests start many
+// git and node processes, and a shared CPU stretches them several times over their unloaded duration.
+const DATA_COMMAND_TEST_TIME_LIMIT_MS = 120_000;
 const savedEnvironment: Record<string, string | undefined> = {};
 let gitEnvironment: NodeJS.ProcessEnv = {};
 
@@ -254,7 +258,7 @@ async function repositorySnapshot(root: string): Promise<Record<string, string>>
   return snapshot;
 }
 
-describe('work-item and task data commands', () => {
+describe('work-item and task data commands', { timeout: DATA_COMMAND_TEST_TIME_LIMIT_MS }, () => {
   // SDLC-TEST-CASE: WI-0045-10000000_TC-WORK-ITEM-SUCCESS
   it('WI-0045-10000000_TC-WORK-ITEM-SUCCESS selects nested work-item data by exact path', async () => {
     const root = await fixtureRepository();
