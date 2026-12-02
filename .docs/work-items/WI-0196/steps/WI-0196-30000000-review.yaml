@@ -4,7 +4,7 @@ taskUid: WI-0196-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0196-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the agent guard's command-substitution splitting fix
 objective: Independently review the WI-0196 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -50,7 +50,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -96,4 +96,74 @@ task:
         ref: .docs/work-items/WI-0196/steps/WI-0196-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 1b39b2cf (one feature commit on master 7a393fb5). The decision is accepted: no high finding. simpleCommands keeps an unquoted `$(...)` (to its matching parenthesis, counting parentheses outside quotes and escapes) or backquoted command inside the word it occurs in, appends the raw text to the word, and emits the substitution's own simple commands, split recursively, right after the containing simple command, so `git -C $(pwd) push origin master` is one Git call with the subcommand `push` and its `-C` value stays unresolvable for the shared-configuration rule as the quoted form is. Only the backquote left the list of characters that end a simple command; `;|&(){}` and newline are unchanged, and toolCalls, runsMergeAsIs, the rules, reasons, roles and block logging are not in the diff. The three new tests are marked, appended at the end of the `sdlc agent guard` describe block, and the test diff removes no line. The reviewer ran every gate through STATE gate-run (yarn typecheck 0, yarn build 0, yarn test 0: 1031 tests, 1030 passed, 1 skipped, the three WI-0196 tests passed), work-item validate through STATE validate 0, work-item trace 0 (6 rows, 0 gaps), a differential probe of master's guard against the branch's over 28 command lines and every role, and one mutation, caught. Two lesser findings, not pursued. `work-item merge-check` is not registered in this build. Re-review (same round 1) of the rebased branch at tip b72f0969 (two feature and review commits and one fix commit on master 280a8c52; the rebase stopped on a conflict, resolved by the fix commit that restores the closing of the guard describe block). The primary branch and this work item both changed .claude/hooks/sdlc-agent-guard.mjs and tests/agent-definitions.test.ts. Master's changes there come from WI-0133 (the guard blocks amending, replacing and deleting commits on the primary branch: checkPrimaryReplacement, branchMove, keepsTip), WI-0262 (one integrator lock per merge target), WI-0110 (the stability-improver role), WI-0143, WI-0135 and WI-0171 (more sdlc actions in sdlcAction), WI-0259, WI-0214, WI-0276 and earlier items; none of them changes simpleCommands, and WI-0196 changes only simpleCommands and the new substitutionEnd. The merged guard holds both: the branch's splitter hunk sits beside master's additions unchanged, and the tests are three new marked tests appended in the sdlc agent guard describe block with no removed line (the diff of tests/ has 52 added lines and none removed). A probe (.claude/.scratch/WI-0196/reviewer-rr-probe.mjs, master's guard against the branch's, 9 command lines with an unquoted substitution in a -C value or a branch target, for four roles) shows only blocks the branch adds: master's WI-0133 rule never saw `git -C $(pwd) branch -D master` or `git update-ref refs/heads/master` with a backquoted target because the splitter cut the call, and now sees them; no line goes from block to allow, and the raw word keeps its `$` so unresolvable() still treats it as unevaluable. Both items are served; no competing demand found. The full trace gate and the criteria were run again on the rebased tip: yarn typecheck 0, yarn build 0, yarn test 0 with JSON results (1174 tests: 1173 passed, 0 failed, 1 skipped; the three WI-0196 tests passed), `STATE validate` valid, `work-item trace` 6 rows, 0 gaps, 0 unresolved; the mutation that drops the queued substitution commands is still caught by TC-SUBSTITUTION-ANALYSED. Decision stays accepted; no high finding."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "The diff of .claude/hooks/sdlc-agent-guard.mjs adds substitutionEnd and changes one branch of simpleCommands: an unquoted backquote or `$(` appends the raw substitution to the current word, marks it started, queues simpleCommands(body) in `substituted`, and continues after the closing character; endCommand emits the queued commands after the containing simple command, so a `cd` inside a substitution does not move the containing Git call's directory. The backquote is removed from the separator list; `;|&(){}` and newline still end a simple command. Nested substitutions are analysed through the recursion. Nothing evaluates a substitution's output. The differential probe (reviewer-probe.mjs, master's guard from git show against the branch's guard, 28 command lines, every role) shows two differences, both blocks where master allowed: `git -C $(pwd) -c user.name=x push origin master` and a backquoted command with an apostrophe before a push; no line goes from block to allow. Mutation M1 (the queued substitution commands not emitted) leaves `echo $(git push origin $(git branch --show-current))` allowed, which TC-SUBSTITUTION-ANALYSED asserts blocked (EVID-003). The implementer's documented block-to-allow cases (words after an unquoted substitution are now arguments of the containing command, as in the shell and in the double-quoted form) are correct for `echo` and are recorded in its limitations; see FIND-002."
+        evidenceRefs: [EVID-001, EVID-002, EVID-003]
+        findingRefs: ["#finding/WI-0196-30000000_FIND-002"]
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "`work-item trace` 0: 6 rows, 0 gaps, 0 unresolved. The three executable cases (TC-UNQUOTED-PUSH-BLOCKED, TC-UNQUOTED-SHARED-CONFIG, TC-SUBSTITUTION-ANALYSED) each have one testImplementations entry and one marker, directly above an `it(` whose title carries the id and equals the recorded selector, and each passed in the reviewer's JSON run. TC-SCOPE-AND-GATES (operational) has verification entry EXEC-002, reproduced by the gate runs. The fail-without-change record shows two of the three failing on master's guard, and the third passes on both by design as a regression guard; the mutation above shows it can fail. `git diff master...HEAD -- tests/` removes no line. Changed paths: the guard, the test file, the two WI-0196 task records and the review record; no forbidden path. The strategy record's status edit is FIND-001. All gates pass and the tests build repositories in the system temporary directory through fixtureRepository, reading no live .docs, HOME or network."
+        evidenceRefs: [EVID-001, EVID-002, EVID-003]
+        findingRefs: ["#finding/WI-0196-30000000_FIND-001"]
+    findings:
+      - id: WI-0196-30000000_FIND-001
+        severity: advisory
+        status: open
+        message: "Priority lesser. The implementation changed `task.status` of the test strategy record from `defined` to `awaiting-review`, a path that is not in the implementation task's ownedPaths (the strategy task owns it). It is the usual hand-over status edit, the record is inside the work item's own records, and the reviewer sets it to `complete` in this commit. Not pursued: no behavior depends on it."
+        requestedChange: "None; not pursued."
+        criterionRefs: ["#criterion/CRIT-002"]
+        affectedRefs: [.docs/work-items/WI-0196/steps/WI-0196-10000000-test-strategy.yaml]
+        evidenceRefs: [EVID-001]
+      - id: WI-0196-30000000_FIND-002
+        severity: advisory
+        status: open
+        message: "Priority lesser. The splitter still treats `<(...)` and `>(...)` process substitutions, `${...}` (WI-0198) and a `$(` with unbalanced parentheses inside it (a `case` pattern) as before, and a substitution inside double quotes is still analysed only by toolCalls' regex pass, so a nested substitution inside double quotes is missed. All are recorded in the implementation's limitations, none is named by the request or the work item's scope, and the guard is a best-effort backstop. Not pursued: WI-0198 already covers the brace case, and the double-quote case needs a separate request if the user wants it."
+        requestedChange: "None; not pursued."
+        criterionRefs: ["#criterion/CRIT-001"]
+        affectedRefs: [.claude/hooks/sdlc-agent-guard.mjs]
+        evidenceRefs: [EVID-001, EVID-003]
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0196-20000000#result/implementation
+        claim: "The reviewer read `git diff master...HEAD` (1b39b2cf, 4 files): substitutionEnd, the changed simpleCommands, the three tests and their helpers (fixtureRepository, runGuard, expectSharedConfigReason), toolCalls and runsMergeAsIs, which are unchanged, and the strategy and implementation records. `git diff --name-only master...HEAD` lists the guard, the test file and the two task records only; the test diff has 52 added and no removed lines."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: test
+        ref: .claude/.scratch/WI-0196/reviewer-test.json
+        claim: "`STATE gates --work-item WI-0196` prints yarn typecheck, yarn build, yarn test; each run through `STATE gate-run`: yarn typecheck 0 and yarn build 0 (.claude/.scratch/WI-0196/reviewer-gate-yarn-typecheck.txt, reviewer-gate-yarn-build.txt), `yarn test --reporter=json` 0: 1031 tests, 1030 passed, 0 failed, 1 skipped, the three WI-0196 tests passed (reviewer-test.json). `STATE validate --work-item WI-0196` 0, valid. `work-item trace --work-item WI-0196 --json` 0, valid, 6 rows, 0 gaps (reviewer-trace.json). `work-item merge-check` is not registered."
+        tier: unit
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: .claude/.scratch/WI-0196/reviewer-probe.mjs
+        claim: "Differential probe: reviewer-probe.mjs decides 28 command lines for every role with master's guard (git show master, m/master-guard.mjs) and the branch's guard; the two differences are blocks the branch adds, none is an allow the branch adds. Mutation: a copy of the guard without the queued substitution commands (m/mut-guard.mjs, run by m/mut.mjs, outside the tracked tree) allows `echo $(git push origin $(git branch --show-current))`, which TC-SUBSTITUTION-ANALYSED asserts blocked; the unmutated guard blocks it."
+        tier: unit
+        source: agent
+      - id: EVID-004
+        kind: test
+        ref: .claude/.scratch/WI-0196/reviewer-rr-test.json
+        claim: "Re-review on tip b72f0969, through STATE gate-run --agent sdlc-reviewer: yarn typecheck 0, yarn build 0, `yarn test --reporter=json` exit 0 with 1174 tests (1173 passed, 0 failed, 1 skipped), the three WI-0196 tests passed. `STATE validate --work-item WI-0196` valid, `work-item trace --work-item WI-0196 --json` 6 rows, 0 gaps, 0 unresolved (reviewer-rr-trace.json). Differential probe reviewer-rr-probe.mjs of master's guard against the branch's shows only added blocks. `work-item merge-check` is not registered in this build."
+        tier: unit
+        source: host
+    limitations:
+      - "The first part of this review covered tip 1b39b2cf on master 7a393fb5; the re-review above covers the rebased tip b72f0969 on master 280a8c52. Work items that change the guard or its test file and are not yet on master (for example WI-0102 and WI-0198) were not merged with this branch."
+      - "`work-item merge-check` is not registered in this build, so no merge-check result exists."
+      - "The guard parses command lines without running a shell; the probe and the tests decide fixture hook inputs, and no live agent session was run."
+      - "This review does not establish deployment, remote publication, or production readiness."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    executionReceipt:
+      executionId: WI-0196-30000000_EXEC-REVIEW-R1
+      status: succeeded
