@@ -2028,6 +2028,18 @@ the `.gitignore` committed at HEAD, not the working tree:
 `gitignore.status` is one of `committed`, with `commit`, `present`, or `refused`,
 with a `reason`; the entry also gives the `path` of the `.gitignore`.
 
+`node scripts/build-bundle.mjs --out <directory> [--final-path <absolute path>]` builds the bundle, a relocatable,
+content-addressed copy of everything sdlc needs at runtime, from the tracked files of the checkout's HEAD commit,
+without writing into the checkout; nothing installs or reads it yet. The bundle holds `bin`, `dist` (a production
+compile), `scripts`, `schemas`, `SKILL.md`, a `package.json` without `devDependencies`, `.claude/agents`,
+`.claude/hooks`, `.claude/scripts`, `config/defaults.json`, a production `node_modules` from `yarn install
+--frozen-lockfile --production`, and the manifest `bundle.json` (schema `sdlc-bundle/v1`), written last. Its id is
+`<semVer>-<hash12>`: the package version and the first 12 hex characters of a content hash that no directory, clock or
+host enters. In the bundle's copies of the agent definitions, hooks and scripts, the build replaces the
+`{{SDLC_HOME}}` placeholder with the final path (the `--final-path` value, by default the output directory) and the
+derivation of the sdlc root from `~/.claude/agents` with that path's `.claude/agents`; the source files are unchanged.
+README.md describes the build in full.
+
 Hook behavior is centralized in `scripts/git_hooks.mjs`. The installer derives
 its complete hook list from `ALL_GIT_HOOKS`, preserves unmanaged hook content, and
 is idempotent. Do not edit individual installed hook files to implement policy.

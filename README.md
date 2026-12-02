@@ -139,3 +139,62 @@ commit the copy was taken at and the one change made to `cli/main.ts`; the heade
 `src/core/configuration-files.ts` names the commit of the configuration code. To refresh a copy, replace the files with
 those of the new source commit, reapply the listed differences, record the new commit in the same two places, and run
 `yarn typecheck`, `yarn build` and `yarn test`.
+
+## Bundle build
+
+`scripts/build-bundle.mjs` builds the bundle: a relocatable, content-addressed copy of everything sdlc needs at runtime.
+It is a build step only: nothing installs the bundle, links it into a home directory or reads its files yet, and the
+script changes no file of the checkout it belongs to.
+
+```bash
+node scripts/build-bundle.mjs --out <directory> [--final-path <absolute path>]
+```
+
+- `--out <directory>` is required. The build creates the directory, or uses an existing empty one, and refuses a
+  directory that is not empty or lies inside the checkout.
+- `--final-path <absolute path>` is the path the bundle will have where it is used. It defaults to the output directory
+  with its symbolic links resolved. It replaces the placeholder `{{SDLC_HOME}}` and stands in the rewritten derivation of
+  the sdlc root (see below), so it, or the output directory when it is the default, may not contain a quote, a backtick,
+  a `$`, a backslash or a line break.
+
+The build reads the tracked files of the `HEAD` commit of the checkout (an uncommitted edit and an untracked file are not
+in the bundle) into a temporary directory outside the checkout, runs `yarn install --frozen-lockfile` there, compiles
+with `yarn build --sourceMap false` (so no source map names the excluded `src` or a directory), and then runs
+`yarn install --frozen-lockfile --production` in a second temporary directory that holds only the commit's
+`package.json` and `yarn.lock`. A failing step makes the build exit 1 with a message on standard error and leaves no
+`bundle.json` in the output directory; `yarn` is found on `PATH`.
+
+The bundle holds exactly `bin`, `dist`, `scripts`, `schemas`, `SKILL.md`, `package.json`, `.claude`, `config`,
+`node_modules` and `bundle.json`. Its `.claude` holds `agents`, `hooks` and `scripts` only, so `src`, `tests`, `.docs`,
+`.git`, worktrees, `.claude/settings*.json` and the dev repository's own `.claude/sdlc-orchestrator.json` are left out.
+Its `package.json` is the commit's without `devDependencies`, written as two-space JSON with a final line feed, and its
+`node_modules` is the production install. `config/defaults.json` is a neutral orchestrator configuration (an empty
+`commitTrailer` and no `gates`); nothing reads it yet.
+
+In the bundle's text files of `.claude/agents`, `.claude/hooks`, `.claude/scripts` and `scripts`, the build replaces
+the placeholder `{{SDLC_HOME}}` with the final path. In the agent definitions it also replaces the text
+`$(cd "$HOME/.claude/agents" && pwd -P)` with `<final path>/.claude/agents`, so the guard, state-script, CLI and
+`SDLC_REPO` expressions of the agents resolve to the bundle and no agent derives the sdlc root from `~/.claude/agents`.
+Nothing reads the placeholder at runtime yet, and the source files keep it.
+
+The content hash is the sha256 over one line for each file of the bundle except `node_modules` and `bundle.json`,
+sorted bytewise by path: `<path> NUL <mode> NUL <sha256 of the file's bytes>` ended by a line feed, where the mode is
+`755` when the file has an execute bit and `644` otherwise, followed by the line `yarn.lock NUL 644 NUL <sha256 of the
+commit's yarn.lock>`. The bytes are those the build produced before replacing any text, so the trimmed `package.json`
+and the compiled `dist` files are hashed as written and the final path does not enter the hash. `node_modules` is
+represented by the lockfile digest and not hashed byte by byte, so the hash reproduces across operating systems. No
+clock, host name or absolute path enters it: two builds of one commit in different directories give the same hash. The
+bundle id is `<semVer>-<hash12>`: the `package.json` version, a hyphen and the first 12 hex characters of the hash.
+
+`bundle.json` is written last and has the closed schema `sdlc-bundle/v1`
+(`schemas/sdlc-bundle/v1/sdlc-bundle.schema.json`): `schema`, `id`, `version`, `hash`, `lockfileSha256`, `node` (the
+`engines.node` range), `platform` (`<process.platform>-<process.arch>` of the build, because `node_modules` may hold
+platform-specific packages), `sourceCommit` (the full hash of the `HEAD` commit), `builtAt` (an ISO 8601 UTC time, not
+part of the hash) and `files`, with one entry for each file except `node_modules` and `bundle.json`: its `path`, `mode`,
+`sha256` (the digest the hash uses) and `installedSha256` (the digest of the file as it is in the bundle, which differs
+from `sha256` only for a file in which the build replaced text).
+
+A bundle can be moved or its source checkout renamed or deleted: its `bin/cli.js`, `scripts/git_hooks.mjs` and
+`scripts/launch.mjs` run from the bundle's own files. `tests/build-bundle.test.ts` proves this on a fixture repository
+with a fake `yarn`; the real `yarn` build, which needs the network or a yarn cache, is recorded in the work item's
+implementation result.
