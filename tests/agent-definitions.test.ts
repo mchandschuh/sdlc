@@ -2290,6 +2290,7 @@ describe('sdlc agent guard', () => {
     expect(result.status, command).toBe(2);
     expectSharedConfigReason(result.stderr, command);
   });
+});
 
 /**
  * fixtureRepository with a second commit on master, and two commits made with `git commit-tree` in the main
