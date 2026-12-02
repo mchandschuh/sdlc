@@ -95,6 +95,9 @@ another agent's files, and cite a file by its path when it is evidence in your r
    (how each check above was met, including any overlap you accepted; name each forbidden path with its
    non-goal and its forbiddenFileWrites entry, as the grant the reviewer of the work item reads). Leave the
    implementer's uncommitted changes, if any, untouched and unstaged.
+   Before you write the commit command, run `STATE config --key commitTrailer` in a command of its own and
+   read what it prints: that line is the last line of the message, and no Co-Authored-By line follows it.
+   Only when it prints nothing does the Co-Authored-By line of your session instructions end the message.
 4. `STATE scope-resolve --work-item <ID> --decision approved --by sdlc-scope-request-reviewer --reason
    "<one line>"`. The item then goes back to an implementer (stage `resume`).
 
