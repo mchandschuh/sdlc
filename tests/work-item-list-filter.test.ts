@@ -872,3 +872,61 @@ describe('WI-0135 work-item list --status abandoned', { timeout: 120_000 }, () =
     }
   });
 });
+
+/** The `acceptance` mapping of a front-matter request for WI-0265, with the given decision. */
+function decisionRequest(title: string, decision: 'accepted' | 'rejected', extra = ''): string {
+  return `---\ntitle: ${title}\npriority: medium\n${extra}acceptance:\n  decision: ${decision}\n  reason: The request is ${decision}.\n  guidelinesVersion: null\n  decidedBy: sdlc-request-acceptor\n  decidedAt: 2026-12-01T18:00:00Z\n---\n\nRequest body.\n`;
+}
+
+/**
+ * FIX-LIST-REPO for WI-0265: an accepted request (WI-0001), a rejected request (WI-0002), a request without
+ * `acceptance` (WI-0003), a withdrawn request with a rejected mapping (WI-0004), an accepted work-item.json
+ * (WI-0005), and a planned work-item.json (WI-0006).
+ */
+const DECISION_FIXTURE_FILES: Readonly<Record<string, string>> = {
+  '.docs/work-items/WI-0001/work-item-request.md': decisionRequest('Accepted request WI-0001', 'accepted'),
+  '.docs/work-items/WI-0002/work-item-request.md': decisionRequest('Rejected request WI-0002', 'rejected'),
+  '.docs/work-items/WI-0003/work-item-request.md': priorityRequest('Written request WI-0003', 'medium', 'Request body.'),
+  '.docs/work-items/WI-0004/work-item-request.md': decisionRequest('Withdrawn request WI-0004', 'rejected', 'status: withdrawn\n'),
+  '.docs/work-items/WI-0005/work-item.json': record('WI-0005', 'accepted'),
+  '.docs/work-items/WI-0006/work-item.json': record('WI-0006', 'planned'),
+};
+
+describe('WI-0265 work-item list request decisions', { timeout: 120_000 }, () => {
+  let root: string;
+
+  beforeAll(async () => {
+    root = await createWorkItemFixtureRepository({ prefix: 'sdlc-work-item-list-decisions-', files: DECISION_FIXTURE_FILES });
+    await execFileAsync('git', ['-C', root, 'commit', '--quiet', '-m', 'fixture']);
+  }, 120_000);
+
+  afterAll(async () => {
+    await removeFixtureRepository(root);
+  }, 120_000);
+
+  // SDLC-TEST-CASE: WI-0265-10000000_TC-LIST-DECISIONS
+  it('WI-0265-10000000_TC-LIST-DECISIONS shows accepted and rejected for request-only work items and filters them with --status', async () => {
+    const all = await run(root, ['--json']);
+    expect(all.code).toBe(0);
+    expect(report(all).findings).toEqual([]);
+    expect(report(all).items.map((item) => [item.workItemId, item.status])).toEqual([
+      ['WI-0001', 'accepted'],
+      ['WI-0002', 'rejected'],
+      ['WI-0003', 'written'],
+      ['WI-0004', 'withdrawn'],
+      ['WI-0005', 'accepted'],
+      ['WI-0006', 'planned'],
+    ]);
+
+    expect(await ids(root, ['--status', 'rejected'])).toEqual(['WI-0002']);
+    expect(await ids(root, ['--status', 'accepted'])).toEqual(['WI-0001', 'WI-0005']);
+
+    const plain = await run(root, ['--status', 'rejected']);
+    expect(plain.code).toBe(0);
+    expect(plain.stderr).toEqual([]);
+    expect(plain.stdout).toEqual([
+      'Work items:',
+      `  WI-0002  ${'rejected'.padEnd(12)} ${'medium'.padEnd(6)} Rejected request WI-0002`,
+    ]);
+  });
+});

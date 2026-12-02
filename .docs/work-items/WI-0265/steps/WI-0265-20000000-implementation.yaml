@@ -93,7 +93,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -217,4 +217,172 @@ task:
     - 'Add one test per executable case of WI-0265-10000000, each in a new `describe` block of the file that already tests the reader, built on that file''s existing helpers: TC-REQUEST-SCHEMA in tests/work-item-new.test.ts, TC-REQUEST-RULE-REFUSED and TC-SUMMARY-DECISION in tests/work-item-summary.test.ts, TC-LIST-DECISIONS in tests/work-item-list-filter.test.ts, TC-EDIT-KEEPS-ACCEPTANCE in tests/work-item-new-edit.test.ts, TC-NEXT-PASSES-OVER-REJECTED in tests/work-item-next.test.ts, TC-DISPATCH-REJECTED-DEPENDENCY in tests/work-item-dispatch.test.ts, and TC-PREVIEW-REJECTED-DEPENDENCY in tests/claude-entry-dispatch.test.ts. Precede each with exactly one `// SDLC-TEST-CASE: <canonical id>` line naming its WI-0265-10000000_TC-* id, and put that id in the test title. Change no existing test or marker.'
     - Run TC-EDIT-KEEPS-ACCEPTANCE and TC-LIST-DECISIONS before the source change and record that they fail (fail-without-change evidence); then run them after it.
     - Run the gates after the final edit and record a verification.tests entry for TC-SCOPE-AND-GATES (diff scope, yarn typecheck, yarn build, yarn test, schema-validate of the changed schemas, and work-item validate for WI-0265), and the inspection of TC-SKILL-GUIDANCE.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: Adds the optional `acceptance` front-matter mapping to the request document rule (work-item-request/v1 schema, parseRequestDocument, and the
+        preview's copy of the rule), shows `accepted` and `rejected` in `work-item list` and `--status`, shows the decision in `work-item summary` (plain lines
+        and the optional `acceptance` property of cli-work-item-summary/v2), keeps the mapping byte for byte in `work-item new edit`, makes `work-item next`
+        pass over a rejected request, and marks a rejected request `(rejected)` in the blocking reason of both dispatch classifiers; SKILL.md documents it.
+      changes:
+      - id: WI-0265-20000000_CHANGE-001
+        type: schema
+        summary: 'work-item-request/v1 gains the optional closed `acceptance` object (required decision, reason, guidelinesVersion, decidedBy, decidedAt;
+          clauses with minItems 1 and uniqueItems; guidelinesVersion integer >= 1 or null; decidedAt UTC timestamp pattern); cli-work-item-summary/v2 gains
+          an optional closed `acceptance` property. schemas/work-item-request/v2 does not exist on master, so it was not created.'
+        objectiveRefs:
+        - WI-0265-20000000_OBJ-001
+        - WI-0265-20000000_OBJ-003
+        paths:
+        - schemas/work-item-request/v1/work-item-request.schema.json
+        - schemas/sdlc-cli-work-item-summary/v2/sdlc-cli-work-item-summary.schema.json
+      - id: WI-0265-20000000_CHANGE-002
+        type: production-code
+        summary: parseRequestDocument accepts and reports the `acceptance` mapping (RequestAcceptance, ACCEPTANCE_DECISIONS) under the value rules above; a
+          malformed mapping breaks the request document rule. Discovery reports the decision as the status of a request-only item (`withdrawn` first);
+          `rejected` joins WORK_ITEM_LIST_STATUSES; summary prints the decision lines after the `written` status line and adds `acceptance` to the JSON report;
+          `new edit` keeps every byte of the mapping and checks it unchanged.
+        objectiveRefs:
+        - WI-0265-20000000_OBJ-001
+        - WI-0265-20000000_OBJ-002
+        - WI-0265-20000000_OBJ-003
+        - WI-0265-20000000_OBJ-004
+        paths:
+        - src/core/work-item-request.ts
+        - src/core/discovery.ts
+        - src/core/work-item-list-filter.ts
+        - src/core/work-item-summary.ts
+        - src/core/work-item-new-edit.ts
+      - id: WI-0265-20000000_CHANGE-003
+        type: production-code
+        summary: '`rejected` joins CLOSED_STATUSES of work-item next (passed over, never satisfies dependsOn, reported as blocker status `rejected`);
+          work-item dispatch and the preview mark a waited-for rejected request `<ID> (rejected)` in the reason; the preview copy of the request rule accepts
+          the `acceptance` key with the same value rules.'
+        objectiveRefs:
+        - WI-0265-20000000_OBJ-001
+        - WI-0265-20000000_OBJ-005
+        - WI-0265-20000000_OBJ-006
+        paths:
+        - src/core/work-item-next.ts
+        - src/core/work-item-dispatch.ts
+        - .claude/scripts/sdlc-dispatch-preview.mjs
+      - id: WI-0265-20000000_CHANGE-004
+        type: documentation
+        summary: 'SKILL.md: the `work-item list`, `work-item summary` and `work-item next` rows of the section 2 table, the `acceptance` bullet and the
+          `new edit` text of section 3.1, the `work-item next` text and the dispatch reason text of section 5.'
+        objectiveRefs:
+        - WI-0265-20000000_OBJ-001
+        paths:
+        - SKILL.md
+      - id: WI-0265-20000000_CHANGE-005
+        type: test-code
+        summary: Eight marked tests, one per executable case, each in a new describe block of the existing test file for the reader; no existing test or
+          assertion changed (409 added lines, none removed).
+        objectiveRefs:
+        - WI-0265-20000000_OBJ-001
+        - WI-0265-20000000_OBJ-002
+        - WI-0265-20000000_OBJ-003
+        - WI-0265-20000000_OBJ-004
+        - WI-0265-20000000_OBJ-005
+        - WI-0265-20000000_OBJ-006
+        paths:
+        - tests/work-item-new.test.ts
+        - tests/work-item-summary.test.ts
+        - tests/work-item-list-filter.test.ts
+        - tests/work-item-new-edit.test.ts
+        - tests/work-item-next.test.ts
+        - tests/work-item-dispatch.test.ts
+        - tests/claude-entry-dispatch.test.ts
+      testImplementations:
+      - testCaseRef: WI-0265-10000000#test-case/WI-0265-10000000_TC-REQUEST-SCHEMA
+        path: tests/work-item-new.test.ts
+        selector: 'WI-0265-10000000_TC-REQUEST-SCHEMA accepts a valid acceptance mapping and rejects a malformed one in every request schema version'
+        traceMarker: '// SDLC-TEST-CASE: WI-0265-10000000_TC-REQUEST-SCHEMA'
+      - testCaseRef: WI-0265-10000000#test-case/WI-0265-10000000_TC-REQUEST-RULE-REFUSED
+        path: tests/work-item-summary.test.ts
+        selector: 'WI-0265-10000000_TC-REQUEST-RULE-REFUSED fails summary and list with the invalid-document finding for each malformed acceptance mapping'
+        traceMarker: '// SDLC-TEST-CASE: WI-0265-10000000_TC-REQUEST-RULE-REFUSED'
+      - testCaseRef: WI-0265-10000000#test-case/WI-0265-10000000_TC-LIST-DECISIONS
+        path: tests/work-item-list-filter.test.ts
+        selector: 'WI-0265-10000000_TC-LIST-DECISIONS shows accepted and rejected for request-only work items and filters them with --status'
+        traceMarker: '// SDLC-TEST-CASE: WI-0265-10000000_TC-LIST-DECISIONS'
+      - testCaseRef: WI-0265-10000000#test-case/WI-0265-10000000_TC-SUMMARY-DECISION
+        path: tests/work-item-summary.test.ts
+        selector: 'WI-0265-10000000_TC-SUMMARY-DECISION shows the decision of a request in plain and JSON output and validates the report'
+        traceMarker: '// SDLC-TEST-CASE: WI-0265-10000000_TC-SUMMARY-DECISION'
+      - testCaseRef: WI-0265-10000000#test-case/WI-0265-10000000_TC-EDIT-KEEPS-ACCEPTANCE
+        path: tests/work-item-new-edit.test.ts
+        selector: 'WI-0265-10000000_TC-EDIT-KEEPS-ACCEPTANCE keeps every line of the acceptance mapping when work-item new edit edits the title, the body, or both'
+        traceMarker: '// SDLC-TEST-CASE: WI-0265-10000000_TC-EDIT-KEEPS-ACCEPTANCE'
+      - testCaseRef: WI-0265-10000000#test-case/WI-0265-10000000_TC-NEXT-PASSES-OVER-REJECTED
+        path: tests/work-item-next.test.ts
+        selector: 'WI-0265-10000000_TC-NEXT-PASSES-OVER-REJECTED passes over a rejected request and keeps its dependant blocked'
+        traceMarker: '// SDLC-TEST-CASE: WI-0265-10000000_TC-NEXT-PASSES-OVER-REJECTED'
+      - testCaseRef: WI-0265-10000000#test-case/WI-0265-10000000_TC-DISPATCH-REJECTED-DEPENDENCY
+        path: tests/work-item-dispatch.test.ts
+        selector: 'WI-0265-10000000_TC-DISPATCH-REJECTED-DEPENDENCY keeps a request blocked on a rejected request and marks only that request rejected'
+        traceMarker: '// SDLC-TEST-CASE: WI-0265-10000000_TC-DISPATCH-REJECTED-DEPENDENCY'
+      - testCaseRef: WI-0265-10000000#test-case/WI-0265-10000000_TC-PREVIEW-REJECTED-DEPENDENCY
+        path: tests/claude-entry-dispatch.test.ts
+        selector: 'WI-0265-10000000_TC-PREVIEW-REJECTED-DEPENDENCY reads the dependsOn of a decided request and marks only the rejected request it waits for'
+        traceMarker: '// SDLC-TEST-CASE: WI-0265-10000000_TC-PREVIEW-REJECTED-DEPENDENCY'
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0265-20000000_OBJ-001
+      - WI-0265-20000000_OBJ-002
+      - WI-0265-20000000_OBJ-003
+      - WI-0265-20000000_OBJ-004
+      - WI-0265-20000000_OBJ-005
+      - WI-0265-20000000_OBJ-006
+      tests:
+      - id: WI-0265-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0265-10000000#test-case/WI-0265-10000000_TC-REQUEST-SCHEMA
+        - WI-0265-10000000#test-case/WI-0265-10000000_TC-REQUEST-RULE-REFUSED
+        - WI-0265-10000000#test-case/WI-0265-10000000_TC-LIST-DECISIONS
+        - WI-0265-10000000#test-case/WI-0265-10000000_TC-SUMMARY-DECISION
+        - WI-0265-10000000#test-case/WI-0265-10000000_TC-EDIT-KEEPS-ACCEPTANCE
+        - WI-0265-10000000#test-case/WI-0265-10000000_TC-NEXT-PASSES-OVER-REJECTED
+        - WI-0265-10000000#test-case/WI-0265-10000000_TC-DISPATCH-REJECTED-DEPENDENCY
+        - WI-0265-10000000#test-case/WI-0265-10000000_TC-PREVIEW-REJECTED-DEPENDENCY
+        command: yarn test (all eight WI-0265 tests are part of the full suite, run through STATE gate-run)
+        status: passed
+        result: 'All eight WI-0265 tests pass in the full suite after the final edit (exit 0; 48 files, 1111 passed, 1 skipped, 0 failed; output in
+          .claude/.scratch/WI-0265/implementer-test.txt). Fail-without-change proof: with the production diff (src, schemas, preview script) reverse-applied
+          and the build redone, `npx vitest run <the seven test files> -t WI-0265` failed 7 tests and passed 1 (output in
+          .claude/.scratch/WI-0265/implementer-fail-without-change.txt; production diff in implementer-production.patch): TC-REQUEST-SCHEMA (closed schema
+          rejects `acceptance`), TC-LIST-DECISIONS, TC-SUMMARY-DECISION, TC-EDIT-KEEPS-ACCEPTANCE, TC-NEXT-PASSES-OVER-REJECTED, TC-DISPATCH-REJECTED-DEPENDENCY
+          and TC-PREVIEW-REJECTED-DEPENDENCY failed. TC-REQUEST-RULE-REFUSED passes either way: it asserts the invalid-document finding for malformed
+          mappings, and before the change every `acceptance` mapping is an unknown key and already breaks the rule; it guards that the new rule keeps
+          refusing each malformed mapping (its positive half, a valid mapping accepted, is proven by TC-SUMMARY-DECISION and TC-LIST-DECISIONS).'
+      - id: WI-0265-20000000_EXEC-002
+        type: inspection
+        testCaseRefs:
+        - WI-0265-10000000#test-case/WI-0265-10000000_TC-SKILL-GUIDANCE
+        command: Read the SKILL.md diff against WI-0265_REQ_001_AC_004 (section 2 rows of list, summary and next; section 3.1 `acceptance` bullet and the
+          new edit text; section 5 next and dispatch text).
+        status: passed
+        result: 'SKILL.md describes the `acceptance` mapping, its keys and value rules, that a request without it is `written`; the `accepted` and `rejected`
+          statuses of `work-item list` and `--status`; the decision lines and `acceptance` property of `work-item summary`; that `work-item new edit` keeps
+          the mapping; that `work-item next` passes over a rejected request and a rejected request never satisfies `dependsOn`; and the `<ID> (rejected)` reason
+          of both dispatch classifiers.'
+      - id: WI-0265-20000000_EXEC-003
+        type: operational
+        testCaseRefs:
+        - WI-0265-10000000#test-case/WI-0265-10000000_TC-SCOPE-AND-GATES
+        command: yarn typecheck; yarn build; yarn test; HOME="$PWD/.schema-validate-home" env -u SDLC_CONFIG schema-validate --root schemas
+          schemas/work-item-request/v1/work-item-request.schema.json schemas/sdlc-cli-work-item-summary/v2/sdlc-cli-work-item-summary.schema.json; node ./bin/cli.js
+          work-item validate --work-item WI-0265 --json; git diff --name-only master...HEAD
+        status: passed
+        result: 'After the final source edit, each of the three gates through STATE gate-run in the worktree: yarn typecheck exit 0; yarn build exit 0;
+          yarn test exit 0 (48 files; 1111 passed, 1 skipped, 0 failed). schema-validate of the two changed schemas exit 0 (both PASS). work-item validate
+          and STATE validate exit 0, and sdlc hook precommit testCase has no findings (run after the record edit, before the commit). `git diff -U0 -- tests`
+          shows no removed line, so no existing test was changed or removed. Every changed path is in the task ownedPaths or under .docs/work-items/WI-0265/.
+          Outputs in .claude/.scratch/WI-0265/implementer-*.'
+    limitations:
+    - schemas/work-item-request/v2 does not exist on master (WI-0174 has not landed), so the `acceptance` definition was added to v1 only; WI-0174 or the work
+      item that lands second must carry the same definition into v2.
+    - 'No test case was added to the strategy.'
+    - The work that previous instances left uncommitted in the worktree was read, reviewed against the task steps, and kept; it is committed here as one commit.

@@ -790,3 +790,41 @@ describe('work-item dispatch with an abandoned work item (WI-0135)', () => {
     expect(stages(report)).toEqual({ ...BASE_STAGES, 'WI-0016': { stage: 'other' } });
   }, TIMEOUT);
 });
+
+/** The `acceptance` mapping of a front-matter request for WI-0265, with the given decision (a string of YAML lines). */
+function acceptanceYaml(decision: string): string {
+  return `acceptance:\n  decision: ${decision}\n  reason: The request is ${decision}.\n  guidelinesVersion: 3\n  decidedBy: sdlc-request-acceptor\n  decidedAt: 2026-12-01T18:00:00Z\n`;
+}
+
+/**
+ * FIX-DISPATCH-REPO for WI-0265: master holds a rejected request R (WI-0001), a request W without a decision
+ * (WI-0002), an accepted request A (WI-0003) whose `dependsOn` is [R, W], and a request M (WI-0004) with a
+ * malformed `acceptance` mapping whose `dependsOn` is [W]. The preview test of tests/claude-entry-dispatch.test.ts
+ * builds the same repository.
+ */
+async function rejectedDependencyFixture(): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), 'sdlc-work-item-dispatch-rejected-'));
+  temporaryDirectories.push(root);
+  await git(root, ['init', '--quiet', '--initial-branch=master']);
+  await write(root, `${ITEMS}/WI-0001/work-item-request.md`, `---\ntitle: Rejected request\npriority: medium\n${acceptanceYaml('rejected')}---\n\nBody.\n`);
+  await write(root, `${ITEMS}/WI-0002/work-item-request.md`, '---\ntitle: Written request\npriority: medium\n---\n\nBody.\n');
+  await write(root, `${ITEMS}/WI-0003/work-item-request.md`, `---\ntitle: Accepted dependant\npriority: high\ndependsOn:\n  - WI-0001\n  - WI-0002\n${acceptanceYaml('accepted')}---\n\nBody.\n`);
+  await write(root, `${ITEMS}/WI-0004/work-item-request.md`, `---\ntitle: Malformed decision\npriority: medium\ndependsOn:\n  - WI-0002\n${acceptanceYaml('deferred')}---\n\nBody.\n`);
+  await git(root, ['add', '-A']);
+  await git(root, ['commit', '--quiet', '-m', 'rejected dependency fixture']);
+  return root;
+}
+
+describe('work-item dispatch of a request that waits on a rejected request (WI-0265)', () => {
+  // SDLC-TEST-CASE: WI-0265-10000000_TC-DISPATCH-REJECTED-DEPENDENCY
+  it('WI-0265-10000000_TC-DISPATCH-REJECTED-DEPENDENCY keeps a request blocked on a rejected request and marks only that request rejected', async () => {
+    const report = await dispatch(await rejectedDependencyFixture());
+    const blocked = item(report, 'WI-0003');
+    expect(blocked?.stage).toBe('blocked');
+    expect(blocked?.dependsOn).toEqual(['WI-0001', 'WI-0002']);
+    expect(blocked?.reason).toBe('request waits on dependencies without a work-item.json: WI-0001 (rejected), WI-0002');
+    expect(item(report, 'WI-0004')?.stage).toBe('plan');
+    expect(item(report, 'WI-0004')?.dependsOn).toBeUndefined();
+    expect(item(report, 'WI-0002')?.stage).toBe('plan');
+  }, TIMEOUT);
+});

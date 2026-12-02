@@ -983,3 +983,39 @@ describe('work-item next passes over abandoned work items (WI-0135)', { timeout:
     expect(response.findings).toEqual([]);
   });
 });
+
+describe('work-item next passes over rejected requests (WI-0265)', { timeout: 120_000 }, () => {
+  /** A front-matter request with a priority, the given decision, and optionally a `dependsOn`. */
+  function decidedRequest(workItemId: string, priority: string, decision: 'accepted' | 'rejected', dependsOn: readonly string[] = []): string {
+    const depends = dependsOn.length === 0 ? '' : `dependsOn:\n${dependsOn.map((id) => `  - ${id}\n`).join('')}`;
+    return `---\ntitle: Request ${workItemId}\npriority: ${priority}\n${depends}acceptance:\n  decision: ${decision}\n  reason: The request is ${decision}.\n  guidelinesVersion: 2\n  decidedBy: sdlc-request-acceptor\n  decidedAt: 2026-12-01T18:00:00Z\n---\n\nFixture request body.\n`;
+  }
+
+  // SDLC-TEST-CASE: WI-0265-10000000_TC-NEXT-PASSES-OVER-REJECTED
+  it('WI-0265-10000000_TC-NEXT-PASSES-OVER-REJECTED passes over a rejected request and keeps its dependant blocked', async () => {
+    const root = await createNextRepository({});
+    const requests: Readonly<Record<string, string>> = {
+      'WI-0001': decidedRequest('WI-0001', 'urgent', 'rejected'),
+      'WI-0002': decidedRequest('WI-0002', 'high', 'accepted', ['WI-0001']),
+      'WI-0003': decidedRequest('WI-0003', 'medium', 'accepted'),
+    };
+    for (const [workItemId, content] of Object.entries(requests)) {
+      await mkdir(join(root, '.docs', 'work-items', workItemId), { recursive: true });
+      await writeFile(join(root, '.docs', 'work-items', workItemId, 'work-item-request.md'), content);
+    }
+    await git(root, ['add', '--', '.']);
+    await git(root, ['commit', '--quiet', '-m', 'decided requests']);
+
+    const { code, response } = await nextJson(root);
+    const request = (workItemId: string, status: string): Summary => ({ ...requestSummary(workItemId), status });
+    expect(code).toBe(0);
+    expect(response).toEqual({
+      schema: NEXT_SCHEMA_V3,
+      selection: 'selected',
+      workItem: request('WI-0003', 'accepted'),
+      skipped: [{ ...request('WI-0002', 'accepted'), blockedBy: [blocker('WI-0001', 'rejected')] }],
+      findings: [],
+    });
+    expect(JSON.stringify(response.skipped.map((entry) => entry.workItemId))).not.toContain('WI-0001');
+  });
+});

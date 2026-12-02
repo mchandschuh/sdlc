@@ -1045,3 +1045,53 @@ describe('work-item new request origin', { timeout: 60_000 }, () => {
     }
   });
 });
+
+describe('work-item-request schema acceptance mapping (WI-0265)', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0265-10000000_TC-REQUEST-SCHEMA
+  it('WI-0265-10000000_TC-REQUEST-SCHEMA accepts a valid acceptance mapping and rejects a malformed one in every request schema version', async () => {
+    const versions = (await readdir(join(packageRoot, 'schemas', 'work-item-request'))).filter((name) => /^v[0-9]+$/u.test(name)).sort();
+    expect(versions).toContain('v1');
+    const base = { title: 'Decided request', priority: 'medium' };
+    const full = {
+      decision: 'accepted',
+      reason: 'The request is a local read-only report command, inside SCOPE-1.',
+      clauses: ['SCOPE-1', 'ROADMAP-2'],
+      guidelinesVersion: 4,
+      decidedBy: 'sdlc-request-acceptor',
+      decidedAt: '2026-12-01T18:00:00Z',
+    };
+    const { clauses: _clauses, ...withoutClauses } = full;
+    const valid: readonly Record<string, unknown>[] = [
+      { ...base, acceptance: full },
+      { ...base, acceptance: { ...withoutClauses, decision: 'rejected', guidelinesVersion: null } },
+      { ...base, acceptance: { ...full, decidedAt: '2026-12-01T18:00:00.250Z' } },
+      base,
+    ];
+    const without = (key: string): Record<string, unknown> => Object.fromEntries(Object.entries(full).filter(([name]) => name !== key));
+    const invalid: readonly Record<string, unknown>[] = [
+      { ...base, acceptance: { ...full, decision: 'deferred' } },
+      { ...base, acceptance: without('reason') },
+      { ...base, acceptance: { ...full, reason: '' } },
+      { ...base, acceptance: without('guidelinesVersion') },
+      { ...base, acceptance: without('decidedBy') },
+      { ...base, acceptance: without('decidedAt') },
+      { ...base, acceptance: { ...full, owner: 'someone' } },
+      { ...base, acceptance: { ...full, guidelinesVersion: 0 } },
+      { ...base, acceptance: { ...full, guidelinesVersion: '4' } },
+      { ...base, acceptance: { ...full, decidedAt: 'yesterday' } },
+      { ...base, acceptance: { ...full, clauses: [] } },
+      { ...base, acceptance: { ...full, clauses: ['BOUND-2', 'BOUND-2'] } },
+      { ...base, acceptance: 'accepted' },
+    ];
+    const definitions: unknown[] = [];
+    for (const version of versions) {
+      const path = `work-item-request/${version}/work-item-request.schema.json`;
+      for (const document of valid) expect(await validateAgainstSchema(path, document), `${version} ${JSON.stringify(document)}`).toEqual([]);
+      for (const document of invalid) expect((await validateAgainstSchema(path, document)).length, `${version} ${JSON.stringify(document)}`).toBeGreaterThan(0);
+      const schema = JSON.parse(await readFile(join(packageRoot, 'schemas', path), 'utf8')) as { properties: Record<string, unknown> };
+      definitions.push(schema.properties.acceptance);
+    }
+    for (const definition of definitions) expect(definition).toEqual(definitions[0]);
+    expect(definitions[0]).toBeDefined();
+  });
+});
