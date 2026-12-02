@@ -276,7 +276,7 @@ export function filingPass(root, now = Date.now()) {
     }
     return lines;
   } finally {
-    releaseLock(root, 'main-checkout');
+    releaseLock(root, 'main-checkout', { owner: FILER_OWNER });
   }
 }
 

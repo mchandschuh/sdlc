@@ -128,8 +128,8 @@ recommendation; your conversation is long, so do not consult it for anything els
 
 Carry out the user's answer with the state script, and only with it:
 - stale claim: `release --work-item <ID>`;
-- stale lock: `unlock --name <main-checkout|steward>`, or for an integrator lock `unlock --name integrator --target <target>`
-  with the `target` of its attention entry;
+- stale lock: `unlock --name <integrator|main-checkout|steward> --owner sdlc-claude-entry --override "<the user's answer>"`, and for an integrator lock
+  `unlock --name integrator --target <target> --owner sdlc-claude-entry --override "<the user's answer>"`, with the `target` of its attention entry;
 - a flagged item the user resolved: `clear --work-item <ID> --key needs-user`;
 - a `primary-gates-failed` question the user answers by running the gates again on the same primary tip:
   `primary-gates-rerun --primary <branch>`, which replaces the recorded result;
