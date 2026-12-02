@@ -1059,11 +1059,19 @@ wait of a request-only work item, and through the re-review holds on
 integrations. Its effective priority is the highest priority among it and its
 unblocks, and its unblocks weight sums their own priorities (`nit` 0, `low` 1,
 `medium` 2, `high` 3, `urgent` 4); both rank higher first, and so does the
-count. The one integrator serves the two integrator stages, `plan-integrate`
-and `integrate`, and an `integrate` candidate always starts before a
+count. One integrator per merge target serves the two integrator stages of
+that target, `plan-integrate` and `integrate`: the merge target of an
+`integrate` candidate is its work item's `context.mergeTarget.branch`, and that
+of a `plan-integrate` candidate is the primary branch. The start list starts at
+most one integrator for each merge target, so integrators of different merge
+targets run together, each under its own integrator lock (`lock --name
+integrator --target <branch>` of the state script; without `--target` the
+primary branch's lock, the `sdlc-integrator.lock` of the Git common directory).
+Within a merge target an `integrate` candidate always starts before a
 `plan-integrate` candidate, whatever their effective priority, unblocks weight,
 unblocks count and waiting time: a `plan-integrate` candidate starts only when
-no `integrate` candidate can. Within each of the two stages the existing keys
+no `integrate` candidate of the primary branch can, and an `integrate`
+candidate of another merge target does not hold it. Within each of the two stages the existing keys
 decide: effective priority, unblocks weight and unblocks count, then, between
 two work items equal in these, the one that has waited longest starts first,
 the one whose branch the integrator lands (the planning branch or the context

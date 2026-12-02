@@ -45,7 +45,8 @@ replaces it until this definition names one. Its report has:
   `reserve` when it takes one of the slots the role's urgent cap keeps for work whose effective priority is
   `urgent`. The start list gives the integrator slot to an `integrate` entry before any `plan-integrate`
   entry, whatever their priorities, unblocking and waiting times, and lists a `plan-integrate` entry only
-  when no integration can start.
+  when no integration can start. It starts at most one integrator per merge target and applies that rule
+  within each merge target: an integration of another merge target does not hold a `plan-integrate` entry.
 - `capacity`: for each role except the integrator, `running` (its running agents when the classification ran,
   before the `start` entries), `caps`, `urgentCaps` (the agents allowed on top of `caps` for urgent work), and
   `held`, the urgent work items not started because the role was full; `urgentCaps`, beside `caps`, holds the
@@ -127,7 +128,8 @@ recommendation; your conversation is long, so do not consult it for anything els
 
 Carry out the user's answer with the state script, and only with it:
 - stale claim: `release --work-item <ID>`;
-- stale lock: `unlock --name <integrator|main-checkout|steward>`;
+- stale lock: `unlock --name <main-checkout|steward>`, or for an integrator lock `unlock --name integrator --target <target>`
+  with the `target` of its attention entry;
 - a flagged item the user resolved: `clear --work-item <ID> --key needs-user`;
 - a `primary-gates-failed` question the user answers by running the gates again on the same primary tip:
   `primary-gates-rerun --primary <branch>`, which replaces the recorded result;
