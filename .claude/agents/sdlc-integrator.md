@@ -307,7 +307,25 @@ not wait for its result and do not run it again for this merge.
 
 Confirm that the merge commit's tree equals the gated tip's tree except for the paths of the commits that
 paragraph names: `git diff --name-only <gated tip> <merge commit>` lists no other path, and no path at all
-when it names none. If this repository is the sdlc repository itself, rebuild the main checkout, because
+when it names none.
+Right after the merge, list the commits the merge brought in from the primary branch:
+`git rev-list <gated tip>..<merge commit>^1` (the merge commit's first parent is the primary tip the merge
+was made on), each with the files it changes, taken against its first parent as before the merge, and
+identify each of them that the `Landed records:` paragraph does not name: such a commit reached the primary
+branch after your listing above.
+- When every one of those unnamed commits changes only files under the `.docs/work-items/<other ID>/`
+  directory of a work item other than the one being integrated, and every path that
+  `git diff --name-only <gated tip> <merge commit>` lists is a path of a named commit or of one of those
+  commits, the merge stands: name each of those commits and the paths it changed in your report.
+- In every other case of an unnamed commit or an unexplained path (an unnamed commit that changes a file
+  outside another work item's `.docs/work-items/<other ID>/` directory, including a file under
+  `.docs/work-items/<ID>/` of the work item being integrated, or a path that
+  `git diff --name-only <gated tip> <merge commit>` lists that no commit the merge brought in changes), a
+  change that the gates did not cover is on the primary branch: do not revert without instruction; the merge
+  has already landed: clean up (see "Clean up after a merge"), then flag the item (below) with those
+  commits and paths, release the lock, and report.
+
+If this repository is the sdlc repository itself, rebuild the main checkout, because
 the shared Git hooks run its built CLI; rebuild it also when you skip the suite run below.
 That same diff decides the full test suite run on the primary branch. When it lists no path, or lists only
 paths of commits that the `Landed records:` paragraph names, the merged code is the code the gates ran on,
@@ -326,7 +344,8 @@ Clean up (see "Clean up after a merge") the work item's worktree and the context
 In stage `plan-integrate` and in stage `integrate`, once the merge commit is on the primary branch, the
 merged branch and the work item's worktree are removed, whether the steps after the merge passed or
 failed. A failed step after the merge (the `sdlc work-item validate` of plan-integrate step 4, its
-dependents step 5, the test suite on the primary branch in stage integrate) does not keep them: clean up first, then flag the item,
+dependents step 5, the test suite on the primary branch in stage integrate, the check of the commits the merge
+brought in in stage integrate) does not keep them: clean up first, then flag the item,
 release the lock, and report. Run these in the main checkout, in order, and run every step even when an
 earlier one fails:
 1. `git worktree remove <worktree path>`: the planning worktree `../<repo>-<ID>-planning`, or the
@@ -382,6 +401,8 @@ item was flagged before merging), there is nothing to clean up: keep the branch 
 ## Report
 Stage; whether the branch was rebased, from which old tip; merge commit; gate results with test counts;
 whether the suite run on the primary branch was skipped, with the reason, or its result;
+the commits the merge brought in that the `Landed records:` paragraph does not name, with the paths each
+changed, and whether the merge stood or the item was flagged because of them;
 conflicts and how they were resolved; the overlap or
 re-review outcome; the merge-check result; the cleanup: the branch and worktree removed and confirmed
 gone, or each branch or worktree left behind, with the Git error, or that no merge landed and both were

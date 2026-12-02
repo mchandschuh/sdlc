@@ -506,6 +506,63 @@ describe('sdlc agent definitions', () => {
     expect(rule, 'rebases and runs every gate').toMatch(/rebase onto the new primary tip, and run every gate again/u);
   });
 
+  // SDLC-TEST-CASE: WI-0204-10000000_TC-LATE-COMMITS-DETECTED
+  it('WI-0204-10000000_TC-LATE-COMMITS-DETECTED has the integrator list the commits the merge brought in and find those the merge message does not name', async () => {
+    const merge = markdownSection(await integratorBody(), '### Merge');
+    const instruction = merge.indexOf('Run `git merge --no-ff <branch>`');
+    const listing = merge.indexOf('`git rev-list <gated tip>..<merge commit>^1`');
+    const rebuild = merge.indexOf('rebuild the main checkout');
+    const suite = merge.indexOf('Run the full test suite on the primary branch');
+    expect(instruction, 'the merge instruction').toBeGreaterThan(-1);
+    expect(rebuild, 'the rebuild instruction').toBeGreaterThan(-1);
+    expect(suite, 'the suite run on the primary branch').toBeGreaterThan(-1);
+    expect(listing, 'the listing after the merge').toBeGreaterThan(instruction);
+    expect(listing, 'before the rebuild').toBeLessThan(rebuild);
+    expect(listing, 'before the suite run').toBeLessThan(suite);
+    const rule = merge.slice(listing, rebuild);
+    expect(rule, 'each listed commit with the files it changes').toMatch(/each with the files it changes, taken against its first parent/u);
+    expect(rule, 'identifies the commits the merge message does not name').toMatch(/identify each of them that the `Landed records:` paragraph does not name/u);
+  });
+
+  // SDLC-TEST-CASE: WI-0204-10000000_TC-LATE-RECORDS-STAND
+  it('WI-0204-10000000_TC-LATE-RECORDS-STAND has the merge stand and the report name unnamed commits that change only other work items\' records', async () => {
+    const body = await integratorBody();
+    const integrate = markdownSection(body, '## Stage `integrate`');
+    const afterMerge = integrate.slice(integrate.indexOf('Run `git merge --no-ff <branch>`'));
+    // The condition and its consequence are one sentence, so a sentence elsewhere cannot satisfy it.
+    const rule = /When every one of those unnamed commits changes only files under the `\.docs\/work-items\/<other ID>\/` directory of a work item other than the one being integrated, and every path that `git diff --name-only <gated tip> <merge commit>` lists is a path of a named commit or of one of those commits, (?:(?!\. ).)*\./u.exec(afterMerge)?.[0] ?? '';
+    expect(rule, 'the records-only rule after the merge instruction').not.toBe('');
+    expect(rule, 'the merge stands').toMatch(/the merge stands\b/u);
+    expect(rule, 'the commits and their paths go into the report').toMatch(/name each of those commits and the paths it changed in your report/u);
+    expect(markdownSection(body, '## Report'), 'the report asks for those commits').toMatch(
+      /the commits the merge brought in that the `Landed records:` paragraph does not name, with the paths each changed/u,
+    );
+  });
+
+  // SDLC-TEST-CASE: WI-0204-10000000_TC-OTHER-LATE-CHANGE-FLAGGED
+  it('WI-0204-10000000_TC-OTHER-LATE-CHANGE-FLAGGED has the integrator clean up and flag the item when an unnamed commit changes anything else or a path is unexplained', async () => {
+    const body = await integratorBody();
+    const integrate = markdownSection(body, '## Stage `integrate`');
+    const afterMerge = integrate.slice(integrate.indexOf('Run `git merge --no-ff <branch>`'));
+    const stands = afterMerge.indexOf('the merge stands');
+    const start = afterMerge.indexOf('In every other case of an unnamed commit or an unexplained path');
+    expect(stands, 'the rule that lets the merge stand').toBeGreaterThan(-1);
+    expect(start, 'the rule for every other case').toBeGreaterThan(stands);
+    const end = afterMerge.indexOf('If this repository is the sdlc repository itself', start);
+    const rule = afterMerge.slice(start, end === -1 ? undefined : end);
+    expect(rule, 'a file outside another work item\'s records').toContain('changes a file outside another work item\'s `.docs/work-items/<other ID>/` directory');
+    expect(rule, 'a file of the integrated work item counts').toContain('including a file under `.docs/work-items/<ID>/` of the work item being integrated');
+    expect(rule, 'a path that no commit explains').toContain('that no commit the merge brought in changes');
+    expect(rule, 'no revert, the merge has landed').toContain('do not revert without instruction; the merge has already landed');
+    expect(rule, 'clean up, flag, release the lock and report').toMatch(
+      /clean up \(see "Clean up after a merge"\), then flag the item \(below\) with those commits and paths, release the lock, and report\./u,
+    );
+    expect(rule, 'the merge commit is never rewritten').not.toMatch(/git commit --amend|git revert|git reset/u);
+    expect(markdownSection(body, '### Merge'), 'a commit on the primary branch is never amended or replaced').toContain(
+      'A commit that is on the primary branch is never amended or replaced',
+    );
+  });
+
   // SDLC-TEST-CASE: WI-0276-10000000_TC-SKIP-WHEN-TREE-CONFIRMED
   it('WI-0276-10000000_TC-SKIP-WHEN-TREE-CONFIRMED has the integrator skip the suite run on the primary branch when the merge tree equals the gated tree or differs only in the named landed records', async () => {
     const merge = markdownSection(await integratorBody(), '### Merge');
