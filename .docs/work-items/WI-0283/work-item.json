@@ -1,0 +1,327 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0283",
+  "status": "planned",
+  "title": "[installer] Configuration layering v2 with shipped defaults and per-repository overrides",
+  "type": "feature",
+  "priority": "high",
+  "authoredBy": "claude-code",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "high"
+  },
+  "objective": "Replace the two configuration resolutions, `resolveConfigJson` of the CLI and the merge of the orchestrator library, with one function and one closed schema, sdlc-config/v2, that layer, lowest first, the shipped neutral `config/defaults.json` of the sdlc root, `<sdlc home>/config.json`, the per-user per-repository file `<sdlc home>/repositories/<slug>-<id8>/config.json`, the committed team policy file `.sdlc/config.json` of the primary branch (machine-scope keys rejected), the `SDLC_CONFIG` layer and the launch options; stop reading `.claude/sdlc-orchestrator.json` (the sdlc repository commits its policy in `.sdlc/config.json` instead, and a launch refuses a repository that still holds the old file while no gates are set); add `sdlc config show [--origin] [--json]` and make `launch.mjs --print-config` report which layer supplied each value; and record no layer path in `session.json`.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0283-configuration-layering",
+      "created": false,
+      "rationale": "Isolates the resolution function, the three schemas, the `config show` command, the launcher, library and session changes, the configuration files of this repository and the tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\nOne config schema and one merge function replace `resolveConfigJson` (common code) and the orchestrator-lib merge.\n- Layers, lowest to highest: bundle `config/defaults.json`; `~/.sdlc/config.json`; `~/.sdlc/repositories/<slug>-<id8>/config.json` (per-user per-repository, never committed); committed `.sdlc/config.json` (team policy keys only; machine-scope keys are rejected); `SDLC_*` environment; flags. (Precedence of committed policy over the per-user file is a recorded decision to confirm in planning.)\n- The orchestrator's \"sdlc file\" layer stops being the dev repository's own `.claude/sdlc-orchestrator.json` (yarn gates, personal trailer); the shipped defaults are neutral and a repository supplies gates and caps through the per-repository files. `launch.mjs --print-config` and `sdlc config show --origin` print which layer supplied each value; `session.json` stops recording absolute layer paths.\nAcceptance: a repository using npm gates configured only in `~/.sdlc/repositories/...` launches with those gates; a machine-scope key in the committed file is rejected; origins are reported.\nNon-goals: moving per-clone runtime state out of `.git/sdlc-orchestrator`.\nDepends on: install item, binding item. Unblocks: dev-only roles, installer rewrite.\n\nSeries constraints (installer series, stage 0 of the versioned-install effort):\n- Non-negotiable goal: after `scripts/install.mjs` has installed sdlc for a repository, nothing at runtime (CLI, git hooks, agents, launch, orchestrator, schema validation) may reference or require the sdlc source checkout. The installed copy lives under `~/.sdlc/<semVer>-<hash12>/` (several versions coexist).\n- Tests never touch the real `~/.sdlc` or `~/.claude`: use `SDLC_HOME` (or a temp HOME) pointing at a temporary directory; no network in tests.\n- Every new persisted or emitted shape gets a versioned JSON Schema under `schemas/`.\n- SKILL.md section 7 and README describe the behavior as implemented, updated in the same work item, with no `/home/<user>` paths.\n- The installer, shim and hooks never modify the sdlc repository itself.\n- Hot shared files (agent definitions, SKILL.md, tests/agent-definitions.test.ts): keep changes minimal and add new tests in new files to limit rebase conflicts.\n",
+    "sha256": "ddd7f91e405c5ea1ebdc82228fa2027ee72a17bd8ecfe79d00e6470afa322fed"
+  },
+  "dependsOn": [
+    "WI-0279",
+    "WI-0280",
+    "WI-0281"
+  ],
+  "scope": [
+    {
+      "name": "one-schema-and-neutral-defaults",
+      "description": "Add the closed schema sdlc-config/v2 for every configuration key of the CLI and the orchestrator, marking the team policy keys, and make config/defaults.json of the sdlc root hold a neutral value for every orchestrator key.",
+      "reason": "Request: \"One config schema and one merge function replace `resolveConfigJson` (common code) and the orchestrator-lib merge.\" and \"the shipped defaults are neutral\"; series constraint: \"Every new persisted or emitted shape gets a versioned JSON Schema under `schemas/`.\""
+    },
+    {
+      "name": "one-resolution-function-and-layers",
+      "description": "One function resolves and merges the six layers in the requested order for the CLI and the orchestrator scripts, replacing `resolveConfigJson` and the library merge; the per-user per-repository file is found through the repository identity of WI-0281 in the sdlc home of WI-0280; the committed file is read from the primary branch and holds policy keys only.",
+      "reason": "Request: \"Layers, lowest to highest: bundle `config/defaults.json`; `~/.sdlc/config.json`; `~/.sdlc/repositories/<slug>-<id8>/config.json` (per-user per-repository, never committed); committed `.sdlc/config.json` (team policy keys only; machine-scope keys are rejected); `SDLC_*` environment; flags.\""
+    },
+    {
+      "name": "sdlc-file-layer-replaced",
+      "description": "Stop reading `.claude/sdlc-orchestrator.json` of the sdlc root and of the target repository; remove the sdlc repository's file and commit its team policy in `.sdlc/config.json`; refuse a launch for a repository that still holds the old file while its resolved gates are empty.",
+      "reason": "Request: \"The orchestrator's \\\"sdlc file\\\" layer stops being the dev repository's own `.claude/sdlc-orchestrator.json` (yarn gates, personal trailer); the shipped defaults are neutral and a repository supplies gates and caps through the per-repository files.\""
+    },
+    {
+      "name": "origins",
+      "description": "Add the read-only command `sdlc config show [--origin] [--json]` with the closed response schema sdlc-cli-config-show/v1, and make `launch.mjs --print-config` print that document with the layer that supplied each value.",
+      "reason": "Request: \"`launch.mjs --print-config` and `sdlc config show --origin` print which layer supplied each value\"; \"Acceptance: ... origins are reported.\""
+    },
+    {
+      "name": "session-record",
+      "description": "Record only the launch options in `<git-common-dir>/sdlc-orchestrator/session.json`, with the closed schema sdlc-orchestrator-session/v1, and recompute a session's configuration from the repository's layers.",
+      "reason": "Request: \"`session.json` stops recording absolute layer paths.\""
+    },
+    {
+      "name": "tests-and-documentation",
+      "description": "Add the marked tests in new files, adapt the existing tests that pin the replaced layers, and describe the layers, the precedence, the policy keys, `config show` and the session record in SKILL.md section 7, its command table, README.md and the launch.mjs usage comment.",
+      "reason": "Request series constraints: \"SKILL.md section 7 and README describe the behavior as implemented, updated in the same work item, with no `/home/<user>` paths.\" and \"add new tests in new files to limit rebase conflicts\"; \"Tests never touch the real `~/.sdlc` or `~/.claude`\"."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "runtime-state-location",
+      "description": "Do not move per-clone runtime state out of `<git-common-dir>/sdlc-orchestrator`: config.json, session.json, claims, item state, events and locks stay where they are.",
+      "reason": "Request: \"Non-goals: moving per-clone runtime state out of `.git/sdlc-orchestrator`.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "hooks-installer-binding-and-migration",
+      "description": "Do not change the Git hooks or the hook dispatcher (which keeps writing its config/v1 `SDLC_CONFIG` layer), the installer, the entry scripts, the bundle build or install, or the binding, identity and registry modules of WI-0281; do not migrate the `.claude/sdlc-orchestrator.json` of other repositories (the installer series' migration item does) and add no per-key `SDLC_*` variables.",
+      "reason": "WI-0285, WI-0287 and WI-0290 own the hooks, the installer rewrite and the migration; WI-0279, WI-0280 and WI-0281 own the build, the install and the identity this item uses as they are.",
+      "forbiddenFileWrites": [
+        "scripts/git_hooks.mjs",
+        "scripts/install.mjs",
+        "scripts/repository-entry.mjs",
+        "scripts/build-bundle.mjs",
+        "src/core/bundle-install.ts",
+        "src/core/repository-binding.ts",
+        "src/core/repository-identity.ts",
+        "src/core/repository-registry.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "agents-and-guard",
+      "description": "Do not change the agent definitions or the agent guard; the steward and stability-improver sentences that name `.claude/sdlc-orchestrator.json` are left to WI-0286, which reworks those roles.",
+      "reason": "Series constraint: \"Hot shared files (agent definitions, SKILL.md, tests/agent-definitions.test.ts): keep changes minimal\".",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/hooks/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "dependencies-and-release",
+      "description": "Do not change package.json or yarn.lock, add a dependency, change the package version, create a tag, publish or push.",
+      "reason": "The change uses the code and dependencies the repository already has.",
+      "forbiddenFileWrites": [
+        "package.json",
+        "yarn.lock"
+      ],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0283_REQ_001",
+        "name": "one-schema-and-neutral-defaults",
+        "description": "One closed, versioned configuration schema, sdlc-config/v2, describes every key the CLI and the orchestrator accept in any layer and states once which keys are team policy keys (`gates`, `reviewRounds`, `strategyRounds`, `stewardEvery`, `stabilityImproverEvery`, `staleLock` and `acceptance`); every other key is machine-scope. The shipped defaults, `config/defaults.json` of the sdlc root (the bundle or checkout the running sdlc belongs to), hold a neutral value for every orchestrator key.",
+        "reason": "Request: \"One config schema and one merge function replace `resolveConfigJson` (common code) and the orchestrator-lib merge.\", \"committed `.sdlc/config.json` (team policy keys only; machine-scope keys are rejected)\" and \"the shipped defaults are neutral\"; series constraint: \"Every new persisted or emitted shape gets a versioned JSON Schema under `schemas/`.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0283_REQ_001_AC_001",
+            "description": "schemas/sdlc-config/v2/sdlc-config.schema.json (`$id` https://schemas.handschuh.dev/sdlc/config/v2) is closed at every level; it accepts a document that sets `schemaRegistryRoot`, `repositoryRoot`, `repositories` and every key of the orchestrator configuration, without `schema` and with `schema` the config/v2 or the config/v1 identifier, and rejects an unknown key at any level and a value the configuration rules reject (for example `caps.implementer` 0 or `acceptance` \"yes\"); its definition of the committed file accepts a document of team policy keys (`gates`, `reviewRounds`, `strategyRounds`, `stewardEvery`, `stabilityImproverEvery`, `staleLock` and `acceptance`) and rejects one that also holds a machine-scope key (for example `commitTrailer`, `caps` or `schemaRegistryRoot`)."
+          },
+          {
+            "id": "WI-0283_REQ_001_AC_002",
+            "description": "config/defaults.json validates against sdlc-config/v2, sets every key of the orchestrator configuration, with `gates` an empty list and `commitTrailer` an empty string, and holds no file path; for a repository with no other layer and no launch option, `launch.mjs --print-config` and `sdlc config show --json` report exactly its values, each with the origin `defaults`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0283_REQ_002",
+        "name": "one-resolution-function-and-layer-order",
+        "description": "One function resolves the configuration for the CLI and for the orchestrator scripts alike, replacing `resolveConfigJson` and the orchestrator library's merge. It merges these layers, lowest first: `config/defaults.json` of the sdlc root; `<sdlc home>/config.json`; `<sdlc home>/repositories/<slug>-<id8>/config.json`; `.sdlc/config.json` committed on the repository's primary branch; the `config.json` of the directory `SDLC_CONFIG` names; and the launch options. Objects merge member by member; arrays and other values replace the value of the layers below. `<sdlc home>` is `SDLC_HOME` when it is set and not empty, otherwise `~/.sdlc`.",
+        "reason": "Request: \"One config schema and one merge function replace `resolveConfigJson` (common code) and the orchestrator-lib merge.\" and \"Layers, lowest to highest: bundle `config/defaults.json`; `~/.sdlc/config.json`; `~/.sdlc/repositories/<slug>-<id8>/config.json` (per-user per-repository, never committed); committed `.sdlc/config.json` (team policy keys only; machine-scope keys are rejected); `SDLC_*` environment; flags.\"",
+        "amends": [
+          {
+            "ref": "WI-0149_REQ_001",
+            "kind": "supersedes",
+            "reason": "The layers are config/defaults.json, <sdlc home>/config.json, the per-user repository file, the committed .sdlc/config.json, the SDLC_CONFIG layer and the launch options; the sdlc file and the repository file .claude/sdlc-orchestrator.json are no longer layers."
+          },
+          {
+            "ref": "WI-0278_REQ_006",
+            "kind": "amends",
+            "reason": "resolveSdlcConfig no longer reads the application .config directory and <home>/.sdlc through resolveConfigJson: it resolves the six layers of the one function, so it reads config/defaults.json, the sdlc home, the per-user repository file and SDLC_CONFIG, and accepts the keys of sdlc-config/v2; its other messages are kept."
+          },
+          {
+            "ref": "WI-0215_REQ_003",
+            "kind": "amends",
+            "reason": "The files the configuration reads and the values it accepts change as WI-0283_REQ_002 states; the work item that lands second keeps its own change on top of the other."
+          },
+          {
+            "ref": "WI-0279_REQ_001_AC_002",
+            "kind": "amends",
+            "reason": "config/defaults.json is the lowest layer of the one resolution function and sets every orchestrator key; the library's resolveConfig no longer layers it as an sdlc file over built-in defaults."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0283_REQ_002_AC_001",
+            "description": "For a repository in which every layer from `<sdlc home>/config.json` to the launch options sets one key that no higher layer sets and one key that the layer directly below it also sets, with a member of `caps` set in two layers beside a member set only in the lower one, and `gates` set in two layers, `launch.mjs --print-config` reports each key with the value of the highest layer that sets it, keeps the `caps` member that only the lower layer sets, and reports exactly the higher layer's `gates`; `sdlc config show --json` run in that repository reports the same configuration except the launch options' values."
+          },
+          {
+            "id": "WI-0283_REQ_002_AC_002",
+            "description": "`resolveConfigJson` and `mergeJsonObjects` no longer exist, and the orchestrator library neither layers configuration files (`configLayers`, `loadFileConfig`, the file layering of `resolveConfig`) nor merges with a merge of its own; the CLI's command context, scripts/launch.mjs, `recordSession`, `loadConfig` (its overlay of a stored or claimed configuration included) and `reloadConfig` of the library, and `currentConfiguration` of src/core/work-item-dispatch-agents.ts resolve and merge through the one function's module."
+          },
+          {
+            "id": "WI-0283_REQ_002_AC_003",
+            "description": "The CLI reads the keys it uses through the same layers: a `schemaRegistryRoot` naming a directory without `schemas/`, set only in the per-user repository file, or only in an `SDLC_CONFIG` layer whose `schema` is the config/v1 identifier as the pre-commit hook writes it, makes `sdlc work-item list` exit 1 with the message naming that directory, and the command exits 0 without it."
+          }
+        ]
+      },
+      {
+        "id": "WI-0283_REQ_003",
+        "name": "committed-policy-file",
+        "description": "The committed layer is `.sdlc/config.json` as committed on the repository's primary branch (`master`, otherwise `main`), the same for every checkout and linked worktree of the repository. It holds team policy keys only: a machine-scope key in it is rejected. As the request lists the layers, it takes precedence over the per-user repository file. Because it cannot hold a key that other CLI commands use, only `sdlc config show` among the CLI commands reads it, so a broken team file never stops the commands the Git hooks run.",
+        "reason": "Request: \"committed `.sdlc/config.json` (team policy keys only; machine-scope keys are rejected)\", \"(Precedence of committed policy over the per-user file is a recorded decision to confirm in planning.)\" and \"Acceptance: ... a machine-scope key in the committed file is rejected\".",
+        "amends": [
+          {
+            "ref": "WI-0149_REQ_002",
+            "kind": "supersedes",
+            "reason": "The repository's own configuration is the committed .sdlc/config.json, which accepts team policy keys only and rejects a machine-scope key naming the file and the key; .claude/sdlc-orchestrator.json is no longer read."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0283_REQ_003_AC_001",
+            "description": "A `.sdlc/config.json` committed on the primary branch that sets a machine-scope key (for example `commitTrailer`, `caps` or `schemaRegistryRoot`) makes `launch.mjs --print-config`, `launch.mjs --dry-run` and `sdlc config show` exit 1 with a message on standard error that names `.sdlc/config.json` and the key, and print nothing on standard output; the same key in the per-user repository file is accepted, and a committed file of policy keys only is accepted."
+          },
+          {
+            "id": "WI-0283_REQ_003_AC_002",
+            "description": "A policy key that both the per-user repository file and the committed `.sdlc/config.json` set takes the committed value, in the main checkout and in a linked worktree on another branch alike; a `.sdlc/config.json` that exists only in the working tree, or is committed only on a branch other than the primary branch, changes no value."
+          },
+          {
+            "id": "WI-0283_REQ_003_AC_003",
+            "description": "A committed `.sdlc/config.json` that is not valid JSON or sets a machine-scope key does not fail the CLI commands that use no orchestrator key: `sdlc work-item list` and `sdlc work-item validate --work-item <id>` (which the pre-commit hook runs) exit 0 in that repository as they do without the file."
+          }
+        ]
+      },
+      {
+        "id": "WI-0283_REQ_004",
+        "name": "per-user-repository-file",
+        "description": "A user keeps per-repository configuration, never committed, in `<sdlc home>/repositories/<slug>-<id8>/config.json`, where `<slug>` is the display slug and `<id8>` the first 8 characters of the id that the repository identity of WI-0281 gives; through it a repository supplies its gates and caps, for a launched session and for the state script alike.",
+        "reason": "Request: \"`~/.sdlc/repositories/<slug>-<id8>/config.json` (per-user per-repository, never committed)\", \"a repository supplies gates and caps through the per-repository files\" and \"Acceptance: a repository using npm gates configured only in `~/.sdlc/repositories/...` launches with those gates\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0283_REQ_004_AC_001",
+            "description": "For a repository without `.sdlc/config.json` whose gates (for example `npm run typecheck` and `npm test`) are set only in `<sdlc home>/repositories/<slug>-<id8>/config.json`, `launch.mjs --dry-run` exits 0 with exactly those gates in its configuration, with `<sdlc home>` the `SDLC_HOME` directory when that is set and `<HOME>/.sdlc` when it is not; a launch with a stub `claude` records them in `<git-common-dir>/sdlc-orchestrator/config.json`, and `sdlc-orchestrator-state.mjs gates` then prints them; `sdlc config show` run in a linked worktree of the repository reports them. The same file under another `<id8>` or another `<slug>`, or under `<HOME>/.sdlc` while `SDLC_HOME` names another directory, sets no gate."
+          }
+        ]
+      },
+      {
+        "id": "WI-0283_REQ_005",
+        "name": "sdlc-file-layer-replaced",
+        "description": "Neither the sdlc root's `.claude/sdlc-orchestrator.json` nor a target repository's `.claude/sdlc-orchestrator.json` is a configuration layer. The sdlc repository keeps no `.claude/sdlc-orchestrator.json` and commits its team policy (its gates and round limits) in `.sdlc/config.json`; its personal and machine values (trailer, caps, models) belong in the per-user files. `launch.mjs` refuses to start a session for a repository whose main checkout still holds `.claude/sdlc-orchestrator.json` while the resolved `gates` are empty, naming the files that replace it; with gates set in the new layers the old file may stay for teammates bound to an older sdlc.",
+        "reason": "Request: \"The orchestrator's \\\"sdlc file\\\" layer stops being the dev repository's own `.claude/sdlc-orchestrator.json` (yarn gates, personal trailer); the shipped defaults are neutral and a repository supplies gates and caps through the per-repository files.\" The refusal keeps a repository whose gates lived in the old file from running a session with the empty default gates, under which every gate run passes vacuously.",
+        "amends": [
+          {
+            "ref": "WI-0149_REQ_006",
+            "kind": "supersedes",
+            "reason": "Without other layers the configuration is config/defaults.json; the sdlc repository's configuration comes from its committed .sdlc/config.json and the user's per-user files, and .claude/sdlc-orchestrator.json is not read."
+          },
+          {
+            "ref": "WI-0262_REQ_005",
+            "kind": "amends",
+            "reason": "caps.integratorPerTarget is 1 in config/defaults.json; .claude/sdlc-orchestrator.json no longer exists in the sdlc repository."
+          },
+          {
+            "ref": "WI-0267_REQ_001",
+            "kind": "amends",
+            "reason": "acceptance is \"off\" in config/defaults.json and is accepted in every layer, the committed .sdlc/config.json included, instead of the sdlc file and the repository file .claude/sdlc-orchestrator.json."
+          },
+          {
+            "ref": "WI-0268_REQ_004_AC_001",
+            "kind": "amends",
+            "reason": "caps.requestAcceptor has its default in config/defaults.json and a repository sets it in the per-user repository file (caps are machine-scope), not in .claude/sdlc-orchestrator.json."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0283_REQ_005_AC_001",
+            "description": "For an sdlc root whose `.claude/sdlc-orchestrator.json` sets values beside `config/defaults.json`, and a repository whose working tree and primary branch hold `.claude/sdlc-orchestrator.json`, no value of either file is in the resolved configuration and neither file is among the reported layers; while the resolved `gates` are empty, `launch.mjs --dry-run` for that repository exits 1 with an error that names its `.claude/sdlc-orchestrator.json`, `.sdlc/config.json` and the per-user repository file, and it exits 0 once gates are set in `.sdlc/config.json` or in the per-user repository file, and once the old file is removed."
+          },
+          {
+            "id": "WI-0283_REQ_005_AC_002",
+            "description": "This repository holds no `.claude/sdlc-orchestrator.json` and holds `.sdlc/config.json`, which sets `gates` to `yarn typecheck`, `yarn build` and `yarn test` and validates against the committed-file definition of sdlc-config/v2."
+          }
+        ]
+      },
+      {
+        "id": "WI-0283_REQ_006",
+        "name": "origins",
+        "description": "`launch.mjs --print-config` and the new read-only command `sdlc config show [--origin] [--json]` print the effective configuration and which layer supplied each value; their JSON is the closed versioned schema cli-config-show/v1.",
+        "reason": "Request: \"`launch.mjs --print-config` and `sdlc config show --origin` print which layer supplied each value\" and \"Acceptance: ... origins are reported.\"",
+        "amends": [
+          {
+            "ref": "WI-0149_REQ_003",
+            "kind": "supersedes",
+            "reason": "--print-config prints the cli-config-show/v1 document: the layers with their locations, the effective configuration and the layer of each value, instead of `files` and `config`."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0283_REQ_006_AC_001",
+            "description": "`sdlc config show` exits 0 and prints one line per value with its JSON Pointer and its JSON value, and with `--origin` also the layer that supplied it (`defaults`, `user`, `user-repository`, `repository` or `environment`); `--json` prints a cli-config-show/v1 response with `schema`, `layers` (each layer in precedence order with its name, its location and whether it is present), `config` and, with `--origin`, `origins` (the layer of each value by JSON Pointer), which validates against the closed schema schemas/sdlc-cli-config-show/v1/sdlc-cli-config-show.schema.json; the command writes no file, and an unknown option exits 1 with a message naming it."
+          },
+          {
+            "id": "WI-0283_REQ_006_AC_002",
+            "description": "`launch.mjs --print-config` prints one cli-config-show/v1 document with `origins`, which validates against that schema and gives each value set by a launch option the origin `flags` and every other value the layer that supplied it."
+          }
+        ]
+      },
+      {
+        "id": "WI-0283_REQ_007",
+        "name": "session-without-layer-paths",
+        "description": "`<git-common-dir>/sdlc-orchestrator/session.json` records the launch options and no path of a configuration layer, in the versioned shape sdlc-orchestrator-session/v1; the dispatch classification recomputes the session's configuration from the repository's layers and those options, so an edit to a layer file applies at the next classification and the options keep their precedence.",
+        "reason": "Request: \"`session.json` stops recording absolute layer paths.\"; series constraint: \"Every new persisted or emitted shape gets a versioned JSON Schema under `schemas/`.\"",
+        "amends": [
+          {
+            "ref": "WI-0149_REQ_005",
+            "kind": "amends",
+            "reason": "The recorded session holds the launch options only; the layered result is recomputed from the six layers of the repository, not from recorded sdlc and repository file paths."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0283_REQ_007_AC_001",
+            "description": "After a launch with a stub `claude` and a launch option, session.json validates against schemas/sdlc-orchestrator-session/v1/sdlc-orchestrator-session.schema.json and contains no absolute path; after the per-user repository file changes a key the option sets and one it does not, the next classification reports the option's value and the file's new value, and `sdlc-orchestrator-state.mjs config` prints them; after that file becomes invalid, the classification keeps the last valid configuration and reports one `config-invalid` attention entry that names the file. A session.json recorded before this change, with a `configFile`, keeps the stored configuration unchanged through classifications, and nothing is rewritten, until the next launch."
+          }
+        ]
+      },
+      {
+        "id": "WI-0283_REQ_008",
+        "name": "documentation-and-scope",
+        "description": "SKILL.md section 7, its command table in section 2, README.md and the usage comment of scripts/launch.mjs describe the layers, the precedence, the team policy keys, `sdlc config show --origin`, `--print-config` and the session record as implemented, with no `/home/<user>` path; the change stays inside the implementation task's owned paths and the gates pass.",
+        "reason": "Request series constraints: \"SKILL.md section 7 and README describe the behavior as implemented, updated in the same work item, with no `/home/<user>` paths.\" and \"The installer, shim and hooks never modify the sdlc repository itself.\"; request non-goal: \"moving per-clone runtime state out of `.git/sdlc-orchestrator`.\"",
+        "amends": [
+          {
+            "ref": "WI-0149_REQ_004",
+            "kind": "supersedes",
+            "reason": "SKILL.md and the launch.mjs usage comment name the six layers, the committed .sdlc/config.json and the per-user files instead of the sdlc file and the repository file .claude/sdlc-orchestrator.json."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0283_REQ_008_AC_001",
+            "description": "SKILL.md section 7 (its orchestrator configuration passage) and README.md (a level-two section) name the six layers in order with their paths, `SDLC_HOME`, the precedence of the committed file over the per-user repository file, the team policy keys and the rejection of machine-scope keys in the committed file, that `.claude/sdlc-orchestrator.json` is no longer read and a launch refuses a repository holding it while no gates are set, `sdlc config show --origin`, `--print-config` and what session.json records; SKILL.md section 2 has a command-table row for `config show`; the usage comment of scripts/launch.mjs states the same layers; the added text contains no `/home/` path."
+          },
+          {
+            "id": "WI-0283_REQ_008_AC_002",
+            "description": "The diff of the context branch against master changes only the owned paths of the implementation task and none of scripts/git_hooks.mjs, scripts/install.mjs, scripts/repository-entry.mjs, scripts/build-bundle.mjs, src/core/bundle-install.ts, src/core/repository-binding.ts, src/core/repository-identity.ts, src/core/repository-registry.ts, .claude/agents, .claude/hooks, package.json and yarn.lock; the orchestrator state stays under `<git-common-dir>/sdlc-orchestrator`; typecheck, build, the complete test suite, the schema gate and `work-item validate` pass after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0283/steps/",
+  "versionSuggestion": {
+    "impact": "major",
+    "rationale": "A repository's `.claude/sdlc-orchestrator.json` is no longer read and makes launch refuse, the shipped default gates are empty, `launch.mjs --print-config` prints a new document, and the configuration files accept a new schema; repositories must move their gates to `.sdlc/config.json` or the per-user file.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
