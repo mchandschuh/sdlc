@@ -4,7 +4,7 @@ taskUid: WI-0133-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0133-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the agent guard's primary-branch replacement rule
 objective: Independently review the WI-0133 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -50,7 +50,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -96,4 +96,144 @@ task:
         ref: .docs/work-items/WI-0133/steps/WI-0133-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: |-
+      Re-review (round 1) of the rebased branch tip 9e29c2db (master 40ca2725). Decision: accepted, no high finding. The earlier acceptance below was for tip 6fc76927 on base 45b9246b.
+      Re-review: the rebase onto master stopped on a conflict in .claude/hooks/sdlc-agent-guard.mjs and tests/agent-definitions.test.ts, the two files master and this work item both changed. Master changed them for WI-0131 (merge-as-is rule), WI-0110 (stability-improver role and its rules), WI-0135 and WI-0143 (the `abandon` and `withdraw` sdlc actions of the read-only rule), and, in the test file, a long series of other work items that append tests to the same describe block. None demands anything of amending or replacing commits on a primary branch, so there is no competing demand. Merged content: the guard keeps master's additions (ROLES with `stability-improver`, runsMergeAsIs, hasMergeAsIsDecision, the stability-improver rules, the integrator's merge-as-is write exception) and this work item's rule (AMEND, checkPrimaryReplacement and its helpers, and the two call sites). The WI-0133 delta against master has exactly the same added and removed lines as the delta against the old base (sorted line comparison, reviewer2-old-delta.txt and reviewer2-new-delta.txt identical), so the resolution lost and added nothing. The rule runs before the merge-as-is and role rules, so it also applies to the new `stability-improver` role, which TC-EVERY-ROLE-BLOCKED covers through the exported ROLES.
+      Re-review gates on 9e29c2db, through STATE gate-run: yarn typecheck 0, yarn build 0, yarn test 0 (1144 tests: 1143 passed, 0 failed, 1 pre-existing conditional skip of WI-0056; all nine WI-0133 tests passed), work-item validate 0, STATE validate 0. work-item trace: 30 rows, 0 gaps, 0 unresolved. `git diff --name-only master...HEAD`: the guard, the test file and WI-0133 records only. No existing line of the test file is removed. merge-check is not registered in this build. The four lesser findings of the first review stand unchanged.
+      Round 1 review of branch tip 6fc76927 (implementation commit 6fc76927, base 45b9246b, the WI-0133 start commit). Decision: accepted, no high finding.
+      master (36205248) is 14 commits ahead of the base. None of them touches .claude/hooks/sdlc-agent-guard.mjs or tests/agent-definitions.test.ts (`git diff --name-only 45b9246b master`), so no re-review of shared files is needed for this round.
+      The guard gains checkPrimaryReplacement, run right after checkUniversal on both decision paths (checkBash before every role rule, and decide's other-agent branch before checkSharedConfig). It blocks `git commit --amend` (and its abbreviations) on a checked-out primary branch, `update-ref`, `branch -f` and `reset` to a target that does not contain the tip or cannot be resolved, and `update-ref -d` and `branch -D` of a primary branch, in the repository that has the hook directory's Git common directory, resolved with WI-0126's commonDirectory and the call's configDirectory and gitDir.
+      Gates on the tip, all run through STATE gate-run: yarn typecheck 0, yarn build 0, full suite 0 (936 tests: 935 passed, 1 pre-existing conditional skip of WI-0056; all nine WI-0133 tests passed). work-item trace: 30 rows, 0 gaps, 0 unresolved. work-item validate and STATE validate pass. merge-check is not registered in this build.
+      Four lesser findings. FIND-001: the `sdlc work-item new` clause of WI-0133_REQ_004_AC_002 is superseded by WI-0232, which landed after this plan and blocks that call for every role; the rule leaves the decision unchanged, which is what REQ_004 requires. FIND-002 (drafted for approval): `git reset <path>` without `--` on master is now blocked. FIND-003 (not pursued): an expansion-valued `cd`/`-C` is decided in the hook's directory, so from the main checkout `cd "$WT" && git reset --hard HEAD~1` is now blocked. FIND-004 (not pursued): the mutation runs do not cover TC-CONTEXT-BRANCH-AMEND-ALLOWED.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: |-
+          Met in the code, with one acceptance-criterion clause superseded by another work item (FIND-001).
+          - Every role: checkBash computes `checkUniversal(calls) ?? checkPrimaryReplacement(calls, cwd)` before its role loop, and decide's other-agent branch returns `checkUniversal(calls) ?? checkPrimaryReplacement(calls, cwd) ?? checkSharedConfig(calls, cwd)`. TC-EVERY-ROLE-BLOCKED decides both forms for every role in the exported ROLES, through the guard process and through `decide` with a different calling agent.
+          - Shared repository: the rule compares `commonDirectory(call.configDirectory, call.gitDir)` with `commonDirectory(cwd)`, the same resolution checkSharedConfig (WI-0126) uses, and reads the branch, tip and target with gitOfCall, which runs Git from the call's directory with its evaluable `--git-dir`/`GIT_DIR`. TC-RESOLVED-AS-WI-0126 and TC-SELF-MADE-ALLOWED pin both directions.
+          - Amend: branchMove matches `--amend`, `--am`, `--ame`, `--amen` among the commit arguments; replacedPrimaryBranch then needs a primary branch checked out in the call's repository (`symbolic-ref HEAD`).
+          - Moves: `update-ref` of `refs/heads/<primary>` or of a dereferenced HEAD on a primary branch, `branch -f <primary> [<start>]` and `reset [<mode>] [<commit>]` without paths are blocked unless `merge-base --is-ancestor <tip> <target>` holds. A target with `$` or a backquote, one ending in `@` or `^` (cut short by the splitter at `{`), or one `rev-parse --verify <target>^{commit}` does not resolve is blocked. `update-ref -d` and `branch -D` (or `-d` with force) of a primary branch are blocked.
+          - Allowed: the integrator's `git merge --no-ff` (not parsed by the rule; the integrator-lock rule is unchanged), forward `update-ref`, `reset --hard <child>`, `branch -f master <child>`, `reset --hard`, `reset -- <path>`, the implementer's `sdlc work-item start`, amends and resets on context and planning branches, and every command in a repository with its own common directory.
+          - The block goes through the guard's existing block path; TC-BLOCK-LOGGED reads exactly one new guard-block event in the fixture's event log.
+          - No other rule changed: the diff only adds the constant AMEND, the new functions, the two call sites and the header comment. The reviewer's probe of 26 commands against master's guard and the branch's guard differs only on commands the rule targets, plus the two over-blocks of FIND-002 and FIND-003 (EVID-004).
+          The `sdlc work-item new` clause of WI-0133_REQ_004_AC_002 (the guard allows it for the integrator) is superseded by WI-0232, not met: WI-0232 merged (676eb2e5) after this plan (f6124867) and blocks that call for every role. The test pins that this rule leaves WI-0232's decision and reason in place, which is what REQ_004 requires ("the commands of the sdlc CLI ... are not affected"); the probe shows the same decision on master's guard and the branch's.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0133-30000000_FIND-001"
+          - "#finding/WI-0133-30000000_FIND-002"
+          - "#finding/WI-0133-30000000_FIND-003"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: |-
+          Met.
+          - Trace: `sdlc work-item trace --work-item WI-0133` reports 30 rows, 0 gaps, 0 unresolved references. Each of the nine executable test cases has exactly one testImplementations entry and exactly one `SDLC-TEST-CASE` marker directly above an `it` whose title contains the id, at the recorded path and selector (lines 1407, 1423, 1447, 1465, 1494, 1515, 1532, 1547, 1569 of tests/agent-definitions.test.ts). TC-SCOPE-AND-GATES is operational and has verification entry EXEC-002, which the reviewer reproduced.
+          - Fail-without-change: .claude/.scratch/WI-0133/implementer-fail-without-change.txt shows TC-AMEND-BLOCKED, TC-BRANCH-MOVES-BLOCKED, TC-EVERY-ROLE-BLOCKED, TC-RESOLVED-AS-WI-0126 and TC-BLOCK-LOGGED failing against master's guard (5 failed, 3 passed), as the strategy says. implementer-cut-short-fail-before.txt shows TC-CUT-SHORT-TARGETS-BLOCKED failing on the first implementation. implementer-mutations.txt shows five single-defect mutations each failing one test: TC-RESOLVED-AS-WI-0126, TC-BRANCH-MOVES-BLOCKED, TC-EVERY-ROLE-BLOCKED, TC-FORWARD-MOVES-ALLOWED, TC-SELF-MADE-ALLOWED. TC-CONTEXT-BRANCH-AMEND-ALLOWED has no recorded mutation; by reasoning it fails for a rule that takes the branch from the hook's directory (it decides `git -C <worktree> commit --amend` from the main checkout) or that blocks every amend in the shared repository (FIND-004).
+          - Added test case TC-CUT-SHORT-TARGETS-BLOCKED is justified (a probe of the first implementation allowed `git reset --hard @{1}`; implementer-probe-at-before.txt), inside REQ_002_AC_002, and covered by COV-006.
+          - Existing tests: the test-file diff only appends nine tests at the end of the `sdlc agent guard` describe block and three helpers after it; no existing line changed.
+          - Scope: `git diff --name-only master...HEAD` lists .claude/hooks/sdlc-agent-guard.mjs, tests/agent-definitions.test.ts and the two WI-0133 task records, all inside the implementation and strategy ownedPaths and outside every forbiddenFileWrites entry.
+          - Tests are isolated: every repository is made under the system temporary directory (fixtureRepository, mkdtemp) and removed by the file's cleanup; the event log read is the fixture's; no HOME, network or live .docs data is used.
+          - Gates: yarn typecheck 0, yarn build 0, yarn test 0, work-item validate 0, STATE validate 0, all run by the reviewer.
+        evidenceRefs:
+          - EVID-002
+          - EVID-003
+          - EVID-005
+        findingRefs:
+          - "#finding/WI-0133-30000000_FIND-004"
+    findings:
+      - id: WI-0133-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. WI-0133_REQ_004_AC_002 and TC-FORWARD-MOVES-ALLOWED say the guard allows the integrator `sdlc work-item new --title x --request y.md`. WI-0232, merged on master (676eb2e5) after WI-0133's planning merge (f6124867) and before its start (45b9246b), blocks that call for every role, and its test WI-0232-10000000_TC-GUARD-REQUEST-COMMANDS pins it. No change inside WI-0133's ownedPaths can meet the clause without changing WI-0232's rule, which WI-0133's guard-only non-goal and REQ_008 forbid. The test asserts instead that the decision keeps WI-0232's status 2 and reason and does not carry `never amended or replaced`, which is what REQ_004 requires of this rule (the CLI's commands are not affected by it). The implementer recorded the conflict in its limitations. The decision that this is lesser is the reviewer's."
+        requestedChange: None in this work item; the stale clause stays in the planning record as history.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - tests/agent-definitions.test.ts
+        evidenceRefs:
+          - EVID-004
+      - id: WI-0133-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; drafted for approval as requires-approval/WI-0133-sdlc-reviewer-reset-path-overblock.md (priority low) in the sdlc main checkout. `git reset README.md` (one operand, no `--`) on a checked-out master of the shared repository is blocked with the replacement reason, because an operand that does not resolve to a commit counts as an unresolvable target; Git would read it as a pathspec and leave HEAD in place. master's guard allows it. This follows the plan's REQ_002 rule for unresolvable targets and is disclosed in the implementation limitations; `git reset -- <path>` stays allowed and is the form the agent definitions and SKILL.md use."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/hooks/sdlc-agent-guard.mjs
+        evidenceRefs:
+          - EVID-004
+      - id: WI-0133-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. A `cd` or `-C` value with a shell expansion leaves configDirectory unchanged, as WI-0126 resolves it and REQ_006 requires. The implementer disclosed the fail-open direction (`cd \"$MAIN\" && git commit --amend` from a worktree is decided on the worktree's branch). The reviewer's probe also shows the fail-closed direction, which is new: from the main checkout on master, the implementer's `cd \"$WT\" && git reset --hard HEAD~1` is decided on master and blocked, where master's guard allows it. The value of a change is low: agents name directories by literal path because shell variables do not survive between Bash calls, orchestrated integrators work with the main checkout as the hook directory, and changing the resolution belongs to WI-0126's rule, a non-goal here."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/hooks/sdlc-agent-guard.mjs
+        evidenceRefs:
+          - EVID-004
+      - id: WI-0133-30000000_FIND-004
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The five recorded mutation runs (implementer-mutations.txt) predate the ninth test and none targets TC-CONTEXT-BRANCH-AMEND-ALLOWED. By reading the test, it decides `git -C <worktree> commit --amend -m x` from the main checkout and amends and resets in the worktrees, so a rule keyed on the hook directory's branch, or one that blocks every amend or reset in the shared repository, fails it. TC-CUT-SHORT-TARGETS-BLOCKED has its own fail-before run (implementer-cut-short-fail-before.txt)."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - tests/agent-definitions.test.ts
+        evidenceRefs:
+          - EVID-003
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0133-20000000#result/implementation
+        tier: inspection
+        source: agent
+        claim: "The reviewer read work-item.json, the three task records and the full `git diff master...HEAD` at 6fc76927: the new guard functions and call sites, the existing helpers they use (git, existingDirectory, resolveDirectory, unresolvable, commonDirectory, toolCalls, simpleCommands), the nine tests and three helpers, and the integrator and planner definitions for their reset and amend instructions."
+      - id: EVID-002
+        kind: test
+        ref: tests/agent-definitions.test.ts
+        tier: unit
+        source: host
+        claim: "Full suite through STATE gate-run (`yarn test --reporter=json --outputFile=.claude/.scratch/WI-0133/reviewer-suite-run-1.json`): exit 0, 936 tests, 935 passed, 0 failed, 1 skipped (WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, the pre-existing conditional skip). All nine WI-0133 tests passed. yarn typecheck and yarn build through STATE gate-run: exit 0 (reviewer-typecheck.txt, reviewer-build.txt)."
+      - id: EVID-003
+        kind: test
+        ref: WI-0133-20000000#result/verification
+        tier: unit
+        source: agent
+        claim: "The implementer's logs were read: implementer-fail-without-change.txt (5 of 8 WI-0133 tests fail on master's guard: AMEND, BRANCH-MOVES, EVERY-ROLE, RESOLVED-AS-WI-0126, BLOCK-LOGGED), implementer-cut-short-fail-before.txt (TC-CUT-SHORT-TARGETS-BLOCKED fails on the first implementation), and implementer-mutations.txt (five mutations, each failing one test)."
+      - id: EVID-004
+        kind: command
+        ref: .claude/hooks/sdlc-agent-guard.mjs
+        tier: unit
+        source: agent
+        claim: "Reviewer probe .claude/.scratch/WI-0133/reviewer-probe.mjs decides 26 commands with the exported `decide` in a temporary fixture (main checkout on master with two commits, a linked worktree, beside and child commits, the integrator lock), once against the branch's guard and once against master's guard (reviewer-probe-output.txt, reviewer-probe-output-master.txt). Differences: newly blocked `git reset --hard ORIG_HEAD`, `git -c ... commit --amend`, `git commit --am`, `git update-ref -m msg refs/heads/master <beside>`, `git branch -d -f master`, `git branch --delete --force master`, `bash -c \"git reset --hard HEAD~1\"` (all intended), and `git reset README.md` (FIND-002) and the implementer's `cd \"$WT\" && git reset --hard HEAD~1` from the main checkout (FIND-003). Unchanged: `git reset --merge`, `reset --keep <child>`, `reset -- README.md`, `commit -m \"mentions --amend\"`, `update-ref --no-deref HEAD <beside>`, `branch -d master`, `branch -f WI-0001-feature HEAD~1`, worktree resets, `sdlc work-item new` (blocked by WI-0232 on both) and `sdlc work-item start` (allowed on both)."
+      - id: EVID-005
+        kind: command
+        ref: .docs/work-items/WI-0133/work-item.json
+        tier: cli-audit
+        source: host
+        claim: "`sdlc work-item trace --work-item WI-0133`: 30 rows, 0 gaps, 0 unresolved references (reviewer-trace.txt). `node ./bin/cli.js work-item validate --work-item WI-0133 --json`: valid, 0 findings (reviewer-validate.json). `STATE validate --work-item WI-0133`: exit 0, no findings (reviewer-state-validate.txt). `git diff --name-only master...HEAD`: the guard, the test file and two WI-0133 task records. `git diff --name-only 45b9246b master` touches neither the guard nor the test file."
+    limitations:
+      - "Re-review of the rebased tip 9e29c2db: the mutation and fail-without-change evidence is the implementer's from before the rebase. The reviewer showed the WI-0133 change is textually identical across the rebase and reran the whole suite on the rebased tip, but did not rerun the new tests against master's guard or mutate the rebased guard."
+      - "Review of tip 6fc76927 on base 45b9246b. master is 14 commits ahead without touching the guard or its test file; a later change to master that touches them needs a re-review."
+      - "`work-item merge-check` is not registered in this build, so there is no merge-check result."
+      - "Fail-without-change rests on the implementer's captured run and the reviewer's probe comparison with master's guard; the reviewer did not rerun the new tests against master's guard."
+      - "The tests and probe prove the guard's decisions for the fixture hook inputs named. The guard parses command lines without running a shell, so they do not prove that no command line can remove a commit from a primary branch (for example forms the request leaves out, such as `git checkout -B`, `git update-ref --stdin`, or `git fetch . +x:master`)."
+    nonClaims:
+      - This review is not an approval to deploy or publish; integration into master is the integrator's step.
+    executionReceipt:
+      executionId: WI-0133-30000000_EXEC-REVIEW-R1
+      status: succeeded
