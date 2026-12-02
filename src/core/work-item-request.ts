@@ -273,11 +273,3 @@ export function formatRequestDocument(
   const frontMatter = YAML.stringify(keys, { lineWidth: 0 });
   return `${FRONT_MATTER_DELIMITER}\n${frontMatter}${FRONT_MATTER_DELIMITER}\n\n${body}`;
 }
-
-/**
- * The YAML text `formatRequestDocument` writes for a title value on its `title:` line: the scalar alone, quoted where
- * YAML needs it.
- */
-export function formatRequestTitle(title: string): string {
-  return YAML.stringify({ title }, { lineWidth: 0 }).replace(/^title: /u, '').replace(/\n$/u, '');
-}

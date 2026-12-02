@@ -1130,7 +1130,7 @@ async function expectOverrideRefusals(
     const name = options.join(' ');
     output.length = 0;
     errors.length = 0;
-    await expect(main(['work-item', 'new', '--title', 'Refused override', ...options, '--repository-root', repositoryRoot]), name).resolves.toBe(1);
+    await expect(main(['work-item', 'new', '--title', 'Refused override', ...ORIGIN, ...options, '--repository-root', repositoryRoot]), name).resolves.toBe(1);
     expect(output, name).toEqual([]);
     expect(errors, name).toHaveLength(1);
     expect(errors[0], name).not.toContain('\n');
@@ -1147,7 +1147,7 @@ async function createdRequest(repositoryRoot: string, options: readonly string[]
   const log = vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
   const error = vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => errors.push(values.join(' ')));
   try {
-    await expect(main(['work-item', 'new', ...options, '--repository-root', repositoryRoot, '--json']), errors.join('\n')).resolves.toBe(0);
+    await expect(main(['work-item', 'new', ...ORIGIN, ...options, '--repository-root', repositoryRoot, '--json']), errors.join('\n')).resolves.toBe(0);
   } finally {
     log.mockRestore();
     error.mockRestore();
@@ -1179,7 +1179,7 @@ describe('work-item new --override (WI-0174)', { timeout: 60_000 }, () => {
     expect(Object.hasOwn(plain.frontMatter, 'workItemOverrides')).toBe(false);
     const { workItemOverrides: _overrides, ...others } = overridden.frontMatter;
     expect(others).toEqual(plain.frontMatter);
-    expect(plain.frontMatter).toEqual({ title: 'Milestone request', priority: 'medium' });
+    expect(plain.frontMatter).toEqual({ title: 'Milestone request', priority: 'medium', authoredBy: 'work-item-new-tests', fromRepository: 'fixture-repository' });
     expect(overridden.rest).toBe(plain.rest);
   });
 
@@ -1200,7 +1200,7 @@ describe('work-item new --override (WI-0174)', { timeout: 60_000 }, () => {
     expect(option).toContain('Repeatable.');
     expect(option).toMatch(/\bthe value is JSON\b/u);
     expect(option).toMatch(/\ba string value is written as a quoted JSON string\b/u);
-    expect(help).toContain(`--override '/context/mergeTarget/branch="master"'`);
+    expect(flat(help)).toContain(`--override '/context/mergeTarget/branch="master"'`);
 
     output.length = 0;
     await expect(main(['work-item', 'new', 'edit', '--help'])).resolves.toBe(0);
@@ -1276,7 +1276,7 @@ describe('work-item new --override (WI-0174)', { timeout: 60_000 }, () => {
     const output: string[] = [];
     vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
     await expect(main([
-      'work-item', 'new', '--title', 'Milestone work', '--override', '/context/mergeTarget/branch="milestone-1"', '--repository-root', repositoryRoot, '--json',
+      'work-item', 'new', '--title', 'Milestone work', ...ORIGIN, '--override', '/context/mergeTarget/branch="milestone-1"', '--repository-root', repositoryRoot, '--json',
     ])).resolves.toBe(0);
     const report = JSON.parse(output.join('\n')) as { workItemId: string; requestPath: string };
     const { frontMatter } = splitFrontMatter(await gitOutput(repositoryRoot, ['show', `master:${report.requestPath}`]));
@@ -1315,7 +1315,7 @@ describe('work-item new --override (WI-0174)', { timeout: 60_000 }, () => {
     ]);
 
     const created = await createdRequest(repositoryRoot, ['--title', 'Typed dependency', '--depends-on', 'WI-0001', '--override', '/type="x"']);
-    expect(created.frontMatter).toEqual({ title: 'Typed dependency', priority: 'medium', dependsOn: ['WI-0001'], workItemOverrides: { type: 'x' } });
+    expect(created.frontMatter).toEqual({ title: 'Typed dependency', priority: 'medium', authoredBy: 'work-item-new-tests', fromRepository: 'fixture-repository', dependsOn: ['WI-0001'], workItemOverrides: { type: 'x' } });
   });
 
   // SDLC-TEST-CASE: WI-0174-10000000_TC-FILE-OVERRIDES
@@ -1323,11 +1323,11 @@ describe('work-item new --override (WI-0174)', { timeout: 60_000 }, () => {
     const { repositoryRoot, requests } = await createFileFixture();
     const conforming = await writeRequestFile(requests, 'conforming.md', CONFORMING_REQUEST);
     const documents: ReadonlyArray<readonly [string, string, readonly string[]]> = [
-      ['lifecycle.md', '---\ntitle: Status override\npriority: medium\nworkItemOverrides:\n  status: complete\n---\n\nBody.\n', ['/status']],
-      ['created.md', '---\ntitle: Created override\npriority: medium\nworkItemOverrides:\n  context:\n    branch:\n      created: true\n---\n\nBody.\n', ['/context/branch/created']],
-      ['impact.md', '---\ntitle: Impact override\npriority: medium\nworkItemOverrides:\n  versionSuggestion:\n    impact: huge\n---\n\nBody.\n', ['/versionSuggestion/impact']],
-      ['undefined.md', '---\ntitle: Undefined override\npriority: medium\nworkItemOverrides:\n  nonsense: 1\n---\n\nBody.\n', ['/nonsense']],
-      ['depends.md', '---\ntitle: Depends override\npriority: medium\ndependsOn:\n  - WI-0001\nworkItemOverrides:\n  dependsOn: [WI-0003]\n---\n\nBody.\n', ['dependsOn', '/dependsOn']],
+      ['lifecycle.md', '---\ntitle: Status override\npriority: medium\nauthoredBy: a\nfromRepository: r\nworkItemOverrides:\n  status: complete\n---\n\nBody.\n', ['/status']],
+      ['created.md', '---\ntitle: Created override\npriority: medium\nauthoredBy: a\nfromRepository: r\nworkItemOverrides:\n  context:\n    branch:\n      created: true\n---\n\nBody.\n', ['/context/branch/created']],
+      ['impact.md', '---\ntitle: Impact override\npriority: medium\nauthoredBy: a\nfromRepository: r\nworkItemOverrides:\n  versionSuggestion:\n    impact: huge\n---\n\nBody.\n', ['/versionSuggestion/impact']],
+      ['undefined.md', '---\ntitle: Undefined override\npriority: medium\nauthoredBy: a\nfromRepository: r\nworkItemOverrides:\n  nonsense: 1\n---\n\nBody.\n', ['/nonsense']],
+      ['depends.md', '---\ntitle: Depends override\npriority: medium\nauthoredBy: a\nfromRepository: r\ndependsOn:\n  - WI-0001\nworkItemOverrides:\n  dependsOn: [WI-0003]\n---\n\nBody.\n', ['dependsOn', '/dependsOn']],
     ];
     const before = await fileFixtureState(repositoryRoot);
     const output: string[] = [];
@@ -1349,7 +1349,7 @@ describe('work-item new --override (WI-0174)', { timeout: 60_000 }, () => {
       expect(await fileFixtureState(repositoryRoot), name).toEqual(before);
     }
 
-    const accepted = '---\ntitle: Accepted override\npriority: low\nworkItemOverrides:\n  type: feature\n  context:\n    mergeTarget:\n      branch: master\n---\n\nBody.\n';
+    const accepted = '---\ntitle: Accepted override\npriority: low\nauthoredBy: a\nfromRepository: r\nworkItemOverrides:\n  type: feature\n  context:\n    mergeTarget:\n      branch: master\n---\n\nBody.\n';
     output.length = 0;
     await expect(main(['work-item', 'new', '--file', await writeRequestFile(requests, 'accepted.md', accepted), '--repository-root', repositoryRoot, '--json'])).resolves.toBe(0);
     const report = JSON.parse(output.join('\n')) as { requestPath: string };
