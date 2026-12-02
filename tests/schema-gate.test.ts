@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -139,10 +139,24 @@ interface Run {
   readonly output: string;
 }
 
+/**
+ * A temporary directory holding a `schema-validate` launcher of the package's own bin/schema-validate.js, which the
+ * shell runs find first on PATH, so the gate runs the validator the package carries instead of one installed elsewhere.
+ */
+async function validatorLauncherDirectory(): Promise<string> {
+  const directory = await temporaryDirectory('sdlc-wi-0071-launcher-');
+  const launcher = join(directory, 'schema-validate');
+  await writeFile(launcher, `#!/bin/sh\nexec "${process.execPath}" "${join(repositoryRoot, 'bin', 'schema-validate.js')}" "$@"\n`);
+  await chmod(launcher, 0o755);
+  return directory;
+}
+
 /** Run a shell command line through bash in the fixture root with the fixture HOME. */
 async function runShell(command: string, root: string, home: string): Promise<Run> {
+  const environment = isolatedEnvironment(home);
+  environment.PATH = `${await validatorLauncherDirectory()}${delimiter}${environment.PATH ?? ''}`;
   try {
-    const { stdout, stderr } = await execFileAsync('bash', ['-c', command], { cwd: root, env: isolatedEnvironment(home), encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+    const { stdout, stderr } = await execFileAsync('bash', ['-c', command], { cwd: root, env: environment, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
     return { exitCode: 0, output: `${stdout}${stderr}` };
   } catch (error) {
     const failure = error as { code?: number; stdout?: string; stderr?: string };

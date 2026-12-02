@@ -108,3 +108,34 @@ directory and would make every schema `$id` a duplicate in a linked worktree.
 Schema validation establishes static contract evidence only. It does not prove
 runtime execution, provider availability, process completeness, persistence,
 deployment, or production readiness.
+
+## Runtime dependencies
+
+sdlc installs, builds and runs from a clone of this repository alone, and from a copy of the built package in another
+directory: nothing it needs at runtime is found in a sibling directory, on `PATH`, or in another checkout. Two pieces
+of code that used to come from outside the package are vendored into it, and every package the runtime files import is
+declared in `dependencies` of `package.json` (`yaml`, `yargs`, `simple-git` and `ajv`), so it resolves from the
+package's own `node_modules`.
+
+- **The schema validator** lives in `src/vendor/schema-validate/`, a copy of the library and CLI of the
+  `schema-validate` package of the json-schema-authoring repository (without its tests). `yarn build` compiles it into
+  `dist/vendor/schema-validate/`, and `bin/schema-validate.js` runs its CLI. `src/core/work-item-validation.ts` uses that
+  launcher, found relative to the package root, for work-item, task and schema-document validation, and loads the
+  vendored classes in process. It looks for no `schema-validate` on `PATH`; only the `SDLC_SCHEMA_VALIDATE` environment
+  variable selects another executable. Its dependency `ajv` is declared in `dependencies`.
+- **The configuration resolution** lives in `src/core/configuration-files.ts`: `ConfigError` and `resolveConfigJson`,
+  with the helpers they call, taken from the `nodejs-common` repository. `src/core/configuration.ts` imports them, and
+  `package.json` and `yarn.lock` no longer name that package.
+
+Both were vendored instead of declared as dependencies for two reasons. Neither sibling repository commits its build
+(`dist/` is gitignored in both), so a Git dependency on either one installs source that has not been compiled. And the
+registry names `schema-validate` and `nodejs-common` belong to unrelated public packages, so a registry dependency by
+name would install the wrong code. Vendoring leaves sdlc one self-contained repository, which `yarn install
+--frozen-lockfile`, `yarn build` and `yarn test` handle without a sibling directory, and which a bundle can later
+package.
+
+The vendored copies are updated by hand. `src/vendor/schema-validate/VENDORED.md` names the source repository, the
+commit the copy was taken at and the one change made to `cli/main.ts`; the header comment of
+`src/core/configuration-files.ts` names the commit of the configuration code. To refresh a copy, replace the files with
+those of the new source commit, reapply the listed differences, record the new commit in the same two places, and run
+`yarn typecheck`, `yarn build` and `yarn test`.
