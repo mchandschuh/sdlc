@@ -33,6 +33,7 @@ const expectedCommandFiles = [
   'cli/commands/work-item/abandon.command.ts',
   'cli/commands/work-item/amendments.command.ts',
   'cli/commands/work-item/data.command.ts',
+  'cli/commands/work-item/dispatch-agents.command.ts',
   'cli/commands/work-item/dispatch.command.ts',
   'cli/commands/work-item/list.command.ts',
   'cli/commands/work-item/new-edit.command.ts',

@@ -4,7 +4,7 @@ taskUid: WI-0119-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0119-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the dispatch-agents command and the dispatcher switch
 objective: Independently review the WI-0119 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -57,7 +57,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -115,4 +115,105 @@ task:
         ref: .docs/work-items/WI-0119/steps/WI-0119-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Re-review (round 1, same round) of branch WI-0119-dispatch-agents-command at tip 64dd3ebc, after the rebase onto master that conflicted in .claude/scripts/sdlc-dispatch-preview.mjs and the tests of tests/claude-entry-dispatch.test.ts and tests/work-item-dispatch.test.ts, and the port of the rules master added (6bffa38a); no high finding, decision accepted again. See EVID-004. Original round 1 review of tip 31ddea6c follows: Round 1 review of branch WI-0119-dispatch-agents-command at tip 31ddea6c. No high finding. The new command `sdlc work-item dispatch agents` is a faithful port of the interim script's classification: the reviewer ran the script as it was at the merge base (d13ad871, copied to scratch with an absolute library import) and the new core module on the same repository state and effective configuration for the sdlc repository (103 work items), this worktree (103), json-schema-authoring (1), llm (24) and divorce (6), and the reports are identical apart from `schema` in all five (.claude/.scratch/WI-0119/reviewer-diff.mjs). The live `--json` reports of three repositories validate against the new closed schema, and the command left the main checkout's status clean. The adapter is synchronous and holds no rule, the dispatcher definition runs `SDLC work-item dispatch agents --json`, the guard allows it, and every marked test passed in the full suite run by the reviewer. Branch currency is the one thing the integrator must act on: master has moved past the base and changed the script (WI-0173, WI-0214), so a rebase conflicts, and those rules must be ported into src/core/work-item-dispatch-agents.ts before the item merges (FIND-002)."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Parity: the differential run described in the summary shows equal reports for five repositories, 103 work items for the sdlc repository itself, covering the orchestrator-state stages, claims, locks, attention and counts of live state; the tests of tests/claude-entry-dispatch.test.ts (178, which carry the rules of WI-0073, WI-0097, WI-0099, WI-0110 and WI-0111) pass through the adapter against the new module. Configured limits: TC-CONFIGURED-ROUND-LIMITS asserts needs-user at reviewRounds 2 and rework round 3 at 3, needs-user at strategyRounds 1 and plan-revise round 2 at 2, and `work-item dispatch` still rework round 3 for the first case; it would fail if the limits were fixed, because the stored configuration is the only thing the assertions change. Read-only: the command module calls classifyRepositoryAgents, which reads the configuration through the library without its store and its event; TC-AGENTS-READ-ONLY hashes every file under the fixture's .git and the status before and after, with a session whose configuration file differs from the stored one, so a reload that stores or logs would fail it. The schema (schemas/sdlc-cli-work-item-dispatch-agents/v1) has additionalProperties false on every object (checked by walking the document), requires the 16 report keys, has descriptions and an example, and TC-AGENTS-SCHEMA-CLOSED rejects an unknown property at three levels, a stage outside the enum, a start entry without a prompt, no start list, no items and another schema id. `src/cli/commands/work-item/dispatch.command.ts` and schemas/sdlc-cli-work-item-dispatch/ are not in the diff; the six lines of src/core/work-item-dispatch.ts are a doc comment."
+        evidenceRefs:
+          - WI-0119-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+        findingRefs:
+          - "#finding/WI-0119-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "`classifyRepository` and `reviewLimitState` of .claude/scripts/sdlc-dispatch-preview.mjs are synchronous delegations to the compiled module of the same checkout (createRequire of dist/core/work-item-dispatch-agents.js); the only logic left in them is the one write the old classification made, `reloadConfig` when the caller passes no configuration, before the delegation. The module keeps CommittedObjects, tasksAt, planningOverlap, scopeRequestCheck, fallbackPrimaryBranch and the command-line tail; the diff against the merge base removes the classification only. The header says it is an adapter over the command and gives the three reasons it and tests/claude-entry-dispatch.test.ts stay, and the stale sentence is gone; the implementation result's limitations carry the same reasons. The state script, the watcher and the status script import the same exports and are unchanged."
+        evidenceRefs:
+          - WI-0119-20000000#result/implementation
+          - EVID-001
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "In .claude/agents/sdlc-claude-entry.md `SDLC` is defined as the CLI of the same sdlc checkout and `## The classification` begins 'Run `SDLC work-item dispatch agents --json`. It is the only classification you use.' The definition names sdlc-dispatch-preview.mjs nowhere and no longer says that no CLI command replaces it. TC-ENTRY-RUNS-COMMAND runs the real guard as `dispatcher --agent sdlc-claude-entry` on the command with `SDLC` expanded and expects exit 0, and expects exit 2 for the same call with `start --work-item`; the WI-0070 test of the same section is re-pinned on one expected line with its marker and title kept."
+        evidenceRefs:
+          - WI-0119-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "Existing tests change only by re-pins: one schema value in WI0091_EXPECTED, one regular expression in the WI-0070 definition test, and one entry in each of the two pinned command-file lists; no marker or title of an existing test changes. The one helper change (disposableSdlc copies package.json and dist/ into the disposable checkout) is required by the adapter and recorded. Each of the eight new tests carries exactly one WI-0119 marker directly above a test whose title contains the id; the trace gate shows 14 rows, 0 gaps, 0 unresolved references, and the eight executable cases passed in the reviewer's own full-suite run (1063 passed, 1 skipped, 0 failed; .claude/.scratch/WI-0119/reviewer-suite.json). The rework test commits only a rework record after a review that requested changes and expects review round 2; the rule that counts rework tasks as implementations is the core module's `implementations` list, so removing it leaves the stage `rework`, and the assertion fails. Every changed path is in the implementation task's ownedPaths or in the four paths of approval commit 9fa67066, apart from the strategy record's status move to awaiting-review that the implementer definition prescribes. Gates run through STATE gate-run: yarn typecheck 0, yarn build 0, yarn test 0; STATE validate valid; the schema gate on every schema exits 0 (the `uri` format warnings are old); `hook precommit testCase` exit 0."
+        evidenceRefs:
+          - WI-0119-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0119-30000000_FIND-001"
+    findings:
+      - id: WI-0119-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The six tests added to tests/work-item-dispatch.test.ts run the command with the real HOME, which the command reads for the steward state (~/.sdlc/steward/state.json) and the user configuration; the adapter test of tests/claude-entry-dispatch.test.ts isolates HOME. No assertion depends on the steward: the start list is filtered to work-item ids, and the reviewer ran the file with an empty HOME and it passed (21 tests)."
+        requestedChange: "None in this work item. A later change to these tests could give them an empty HOME as the adapter test does; the risk is a steward entry or an extra attention entry in a test's report, which the assertions already tolerate, so no request is filed."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - tests/work-item-dispatch.test.ts
+        evidenceRefs:
+          - EVID-002
+      - id: WI-0119-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Not a defect of this work item; a merge precondition the implementation result already records. The port is of the script as it was when implementation started (merge base d13ad871). Master has since changed .claude/scripts/sdlc-dispatch-preview.mjs (WI-0173 e39d1dc0, the inbox blocker hold; WI-0214 bdd94e1f, plan-amendment requests), .claude/agents/sdlc-claude-entry.md, sdlc-implementer.md, sdlc-reviewer.md, sdlc-orchestrator-state.mjs and the guard, and the tests of tests/claude-entry-dispatch.test.ts and tests/agent-definitions.test.ts. A rebase conflicts in the script and the dispatcher definition, and resolving it by taking this branch's adapter silently drops the WI-0173 and WI-0214 classification rules from the dispatcher."
+        requestedChange: "At integration, the conflict requires a re-review. The rules of WI-0173 and WI-0214 must be ported into src/core/work-item-dispatch-agents.ts, so that the tests those work items added to tests/claude-entry-dispatch.test.ts, which run through the adapter, pass, and the schema must carry any property they add; then yarn build in the main checkout."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/scripts/sdlc-dispatch-preview.mjs
+          - src/core/work-item-dispatch-agents.ts
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0119-20000000#result/implementation
+        claim: "Read `git diff master...HEAD` for the command, the schema, the adapter, the dispatcher definition, the tests and the fixtures. Differential run: the script at the merge base (extracted with git show, library import made absolute, in .claude/.scratch/WI-0119/reviewer-old-preview.mjs) and `classifyRepositoryAgents` of dist/ were run by .claude/.scratch/WI-0119/reviewer-diff.mjs with the same `config` on the sdlc repository (103 items), this worktree (103), json-schema-authoring, llm and divorce: `equal true` for all five after dropping `schema`. Schema walk: no object with properties lacks additionalProperties false."
+        tier: cli-audit
+        source: host
+      - id: EVID-002
+        kind: command
+        ref: .docs/work-items/WI-0119/steps/WI-0119-20000000-implementation.yaml
+        claim: "On 31ddea6c with a clean worktree, through `STATE gate-run --work-item WI-0119 --agent sdlc-reviewer`: yarn typecheck exit 0, yarn build exit 0, `yarn test --reporter=json` exit 0 (.claude/.scratch/WI-0119/reviewer-suite.json: 1064 tests, 1063 passed, 0 failed, 1 skipped; the eight WI-0119 tests passed). `STATE validate --work-item WI-0119` valid. `hook precommit testCase` exit 0. schema-validate over every schema exits 0. Live `--json` reports of the sdlc repository, llm and divorce validate against the new schema (.claude/.scratch/WI-0119/reviewer-live.json, reviewer-live2.json). tests/work-item-dispatch.test.ts with an empty HOME: 21 passed."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0119/steps/WI-0119-10000000-test-strategy.yaml
+        claim: "`sdlc work-item trace --work-item WI-0119`: 14 rows, 0 gaps, 0 unresolved references. Each of the eight executable cases has one testImplementations entry and one marker in HEAD. TC-DISPATCH-TESTS-THROUGH-COMMAND (inspection) and TC-SCOPE-AND-GATES (operational) have no marker and a passed execution, and the reviewer reproduced both: tests/claude-entry-dispatch.test.ts is in the full-suite run, and the diff and gates are as recorded. No test case was added during implementation. `work-item merge-check` is not registered in this build."
+        tier: cli-audit
+        source: host
+      - id: EVID-004
+        kind: command
+        ref: .docs/work-items/WI-0119/steps/WI-0119-20000000-implementation.yaml
+        claim: "Re-review of tip 64dd3ebc (merge base 89ac1f14, equal to master but for records of other work items; master tip 4eb02eac). Why the three files changed on master: the script by WI-0173 (inbox blocker hold), WI-0178 (hold for manual handling), WI-0214 and WI-0259 (amendment requests), WI-0262 (one integrator per merge target), WI-0265 (acceptance decision of a request), and the tests of the two test files by those work items and WI-0106, WI-0127 and WI-0209 (limits and lock holders). Competing demands: master's rules must stay in the dispatcher output while this work item moves the classification out of the script. Resolution as merged: the rules live in src/core/work-item-dispatch-agents.ts, the schema carries their properties (amendment, held items, caps.integratorPerTarget, integrator locks by merge target, stale-lock target), the adapter keeps amendmentRequestCheck, planningOverlap and scopeRequestCheck, which the state script imports, and the tests of master pass through the adapter unchanged (diff of tests/claude-entry-dispatch.test.ts: one re-pinned schema value, the disposableSdlc helper copying package.json and dist/, one appended describe block; tests/work-item-dispatch.test.ts: 306 lines added, 0 removed). Differential run of the script at master tip (.claude/.scratch/WI-0119/reviewer-master-preview.mjs, imports made absolute) against classifyRepositoryAgents of dist/ with the same config, .claude/.scratch/WI-0119/reviewer2-diff.mjs: equal true, after dropping schema, for sdlc (77 items), this worktree (77), json-schema-authoring (1), llm (24), sdlc-backup (61) and lean-cli (0); a first run of the worktree differed only by a claim recorded between the two calls (live state), and a rerun was equal. Gates through STATE gate-run on 64dd3ebc: yarn typecheck 0, yarn build 0, yarn test --reporter=json 0 (.claude/.scratch/WI-0119/reviewer2-suite.json: 1225 tests, 1224 passed, 0 failed, 1 skipped); STATE validate valid; `sdlc work-item trace`: 15 rows, 0 gaps, 0 unresolved references, every executable case has one entry and one marker. TC-AGENTS-CURRENT-RULES-SCHEMA was added during implementation for the rules of WI-0178, WI-0214 and WI-0262 (justified by the port, in scope, covered by COV-001 and the minimum required list; asserts amendment-review, the held item, per-target integrator locks and stale-lock targets, so it fails if the schema or module lacks them). Every changed path is in the implementation task's ownedPaths, apart from the strategy record (addition permitted by the implementer definition), the review record and work-item.json."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "`work-item merge-check` is not registered in this build; no merge-check result exists."
+      - "The differential run covers the committed state of five repositories and the live orchestrator state at the time of the run, with the configuration passed in; it does not exercise every rule (the tests of tests/claude-entry-dispatch.test.ts do, through the adapter) and does not exercise the adapter's configuration reload on a running session."
+      - "The first round gates ran on 31ddea6c, behind master (FIND-002); the re-review ran them on 64dd3ebc, which includes the rules of WI-0173, WI-0178, WI-0214, WI-0259, WI-0262 and WI-0265 (EVID-004). The differential run covers committed and live state of six repositories, not every rule; the rules of those work items are proven by their tests through the adapter."
+      - "The adapter loads dist/, so every checkout that runs the orchestrator scripts needs `yarn build` after the merge."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    executionReceipt:
+      executionId: WI-0119-30000000_EXEC-REVIEW-R1-REREVIEW
+      status: succeeded
