@@ -29,7 +29,7 @@ export const HELP: CommandHelp = {
     { code: 0, description: 'The request was edited and committed, or it already had this content and nothing was committed.' },
     {
       code: 1,
-      description: '--work-item is missing or malformed, none of --title, --request, --add-dependency, and --remove-dependency is given, --title is empty, a dependency value is not a work-item identifier or is given twice, a work item is given to both dependency options or an added one is the edited work item or has neither work-item-request.md nor work-item.json on master, a dependency option is given for a legacy "# Title" request, an option was given twice, the work item has no request or is qualified on master, the request or the edit result is not a valid request document, the edit cannot be committed, or an option or argument is not recognized.',
+      description: '--work-item is missing or malformed, none of --title, --request, --add-dependency, and --remove-dependency is given, --title is empty, a dependency value is not a work-item identifier or is given twice, a work item is given to both dependency options or an added one is the edited work item or has neither work-item-request.md nor work-item.json on master, a dependency option is given for a legacy "# Title" request, the --request content begins with a front-matter block (a --- line, a YAML mapping, and a closing --- line), so the body must be passed alone, an option was given twice, the work item has no request or is qualified on master, the request or the edit result is not a valid request document, the edit cannot be committed, or an option or argument is not recognized.',
     },
   ],
 };

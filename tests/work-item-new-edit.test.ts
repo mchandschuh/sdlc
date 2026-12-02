@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -1281,5 +1281,40 @@ describe('work-item new edit of the request dependencies (WI-0261)', () => {
     const rebodied = reportOf(await edit(repositoryRoot, ['--work-item', 'WI-0032', '--request', 'New body', '--json']));
     expect(rebodied.fields).toEqual(['request']);
     expect(await masterRequest(repositoryRoot, 'WI-0032')).toBe('---\ntitle: New title\npriority: high\ndependsOn:\n  - WI-0001\n  - WI-0002\n  - WI-0099\n---\n\nNew body');
+  });
+});
+
+const FRONT_MATTER_REFUSAL = '--request content begins with a front-matter block (a --- line, a YAML mapping, and a closing --- line); pass the request body alone, without the front matter.';
+const DASH_LINES_CONTENT = 'First paragraph.\n\n---\n\nSecond paragraph.\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n';
+
+describe('work-item new edit refuses --request content that begins with front matter (WI-0224)', { timeout: NEW_EDIT_TEST_TIME_LIMIT_MS }, () => {
+  // SDLC-TEST-CASE: WI-0224-10000000_TC-EDIT-FRONT-MATTER-REFUSED
+  it('WI-0224-10000000_TC-EDIT-FRONT-MATTER-REFUSED work-item new edit refuses --request content that begins with a front-matter block', async () => {
+    const repositoryRoot = await createFrontMatterFixture();
+    const { file } = await createRequestFiles();
+    const complete = '---\ntitle: Old title\npriority: medium\n---\n\n# Details\n\nBody.\n';
+    const completeFile = join(dirname(file), 'complete.md');
+    const unknownKeyFile = join(dirname(file), 'owner.md');
+    await writeFile(completeFile, complete);
+    await writeFile(unknownKeyFile, '---\nowner: someone\n---\n\nBody.\n');
+
+    for (const options of [['--request', completeFile], [`--request=${complete}`], ['--request', unknownKeyFile]]) {
+      const before = await repositoryState(repositoryRoot);
+      const request = await masterRequest(repositoryRoot, 'WI-0010');
+      const result = await edit(repositoryRoot, ['--work-item', 'WI-0010', ...options]);
+      expect(result.stdout).toEqual([]);
+      expect(expectOneLine(result)).toBe(FRONT_MATTER_REFUSAL);
+      expect(await repositoryState(repositoryRoot)).toEqual(before);
+      expect(await masterRequest(repositoryRoot, 'WI-0010')).toBe(request);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0224-10000000_TC-EDIT-DASH-LINES-ACCEPTED
+  it('WI-0224-10000000_TC-EDIT-DASH-LINES-ACCEPTED work-item new edit accepts --request content with --- lines after its first line unchanged', async () => {
+    const repositoryRoot = await createFrontMatterFixture();
+
+    const result = await edit(repositoryRoot, ['--work-item', 'WI-0010', '--request', DASH_LINES_CONTENT]);
+    expect(result.code).toBe(0);
+    expect(await masterRequest(repositoryRoot, 'WI-0010')).toBe(`---\ntitle: Old title\npriority: high\n---\n\n${DASH_LINES_CONTENT}`);
   });
 });
