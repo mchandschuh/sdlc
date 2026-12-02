@@ -2447,6 +2447,125 @@ describe('sdlc agent guard', () => {
     expect(result.status, command).toBe(2);
     expectSharedConfigReason(result.stderr, command);
   });
+
+  // SDLC-TEST-CASE: WI-0198-10000000_TC-EXPANSION-STAYS-IN-WORD
+  it('WI-0198-10000000_TC-EXPANSION-STAYS-IN-WORD keeps an unquoted ${...} expansion in its word and the simple command continues after it', async () => {
+    const { simpleCommands } = await import(guardPath) as { simpleCommands(command: string): string[][] };
+    const expansion = [['git', '-C', '${HOME}/x', 'push', 'origin', 'master']];
+    expect(simpleCommands('git -C ${HOME}/x push origin master'), 'expansion at the start of a word').toEqual(expansion);
+    expect(simpleCommands('git -C "${HOME}/x" push origin master'), 'quoted expansion').toEqual(expansion);
+    expect(simpleCommands('git -C /a/${NAME}/b push origin master'), 'expansion in the middle of a word').toEqual([['git', '-C', '/a/${NAME}/b', 'push', 'origin', 'master']]);
+  });
+
+  // SDLC-TEST-CASE: WI-0198-10000000_TC-NESTED-EXPANSION-MATCHED
+  it('WI-0198-10000000_TC-NESTED-EXPANSION-MATCHED does not end an unquoted ${...} at a nested, quoted or escaped brace, and splits an unterminated ${ as before', async () => {
+    const { simpleCommands } = await import(guardPath) as { simpleCommands(command: string): string[][] };
+    const split = (value: string) => simpleCommands(`git -C ${value} push origin master`);
+    expect(split('${A:-"${B}"}/x'), 'nested expansion inside double quotes').toEqual([['git', '-C', '${A:-"${B}"}/x', 'push', 'origin', 'master']]);
+    expect(split('${A:-${B}}/x'), 'nested expansion').toEqual([['git', '-C', '${A:-${B}}/x', 'push', 'origin', 'master']]);
+    expect(split('${A:-"}"}/x'), 'quoted brace').toEqual([['git', '-C', '${A:-"}"}/x', 'push', 'origin', 'master']]);
+    expect(simpleCommands('git -C ${A push origin master'), 'unterminated expansion').toEqual([['git', '-C', '$'], ['A', 'push', 'origin', 'master']]);
+  });
+
+  // SDLC-TEST-CASE: WI-0198-10000000_TC-PUSH-THROUGH-EXPANSION-BLOCKED
+  it('WI-0198-10000000_TC-PUSH-THROUGH-EXPANSION-BLOCKED blocks a push whose -C value contains an unquoted ${...} for every role, and still allows a read-only call', async () => {
+    const { ROLES } = await import(guardPath) as { ROLES: readonly string[] };
+    const { main } = await fixtureRepository();
+    const decide = (role: string, command: string) => runGuard(role, { tool_name: 'Bash', tool_input: { command }, cwd: main });
+    expect(ROLES.length, 'the guard exports its roles').toBeGreaterThan(0);
+    for (const role of ROLES) {
+      const reference = await decide(role, 'git -C "$HOME/x" push origin master');
+      expect(reference.status, `${role}: "$HOME/x"`).toBe(2);
+      expect(reference.stderr, `${role}: the reason names pushing`).toMatch(/push/iu);
+      for (const command of ['git -C ${HOME}/x push origin master', 'git -C "${HOME}/x" push origin master', 'git -C $HOME/x push origin master']) {
+        const result = await decide(role, command);
+        expect(result.status, `${role}: ${command}`).toBe(2);
+        expect(result.stderr, `${role}: ${command} reason`).toBe(reference.stderr);
+      }
+      expect((await decide(role, 'git -C ${HOME}/x status --short')).status, `${role}: read-only call`).toBe(0);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0198-10000000_TC-COMMAND-GROUP-SEPARATES
+  it('WI-0198-10000000_TC-COMMAND-GROUP-SEPARATES still ends a simple command at the braces of a command group', async () => {
+    const { simpleCommands } = await import(guardPath) as { simpleCommands(command: string): string[][] };
+    expect(simpleCommands('{ git push; }'), 'one command in a group').toEqual([['git', 'push']]);
+    expect(simpleCommands('{ git status; git push origin master; }'), 'two commands in a group').toEqual([['git', 'status'], ['git', 'push', 'origin', 'master']]);
+    const { main } = await fixtureRepository();
+    const planning = join(main, '..', 'planning');
+    await git(main, ['worktree', 'add', '--quiet', '-b', 'WI-0002-planning', planning]);
+    const decide = (command: string) => runGuard('planner', { tool_name: 'Bash', tool_input: { command }, cwd: planning });
+    const plain = await decide(`cd ${main} && git commit -m x`);
+    expect(plain.status, 'commit in the main checkout').toBe(2);
+    const grouped = await decide(`{ cd ${main} && git commit -m x; }`);
+    expect(grouped.status, 'grouped commit in the main checkout').toBe(2);
+    expect(grouped.stderr, 'the same reason').toBe(plain.stderr);
+  });
+
+  // SDLC-TEST-CASE: WI-0198-10000000_TC-SUBSTITUTION-IN-EXPANSION-SPLITS
+  it('WI-0198-10000000_TC-SUBSTITUTION-IN-EXPANSION-SPLITS keeps a command substitution inside an unquoted ${...} visible to the guard rules', async () => {
+    const { simpleCommands, ROLES } = await import(guardPath) as { simpleCommands(command: string): string[][]; ROLES: readonly string[] };
+    const push = ['git', 'push', 'origin', 'master'];
+    expect(simpleCommands('echo ${x:-$(git push origin master)}'), 'substitution').toContainEqual(push);
+    expect(simpleCommands('echo ${x:-`git push origin master`}'), 'backquotes').toContainEqual(push);
+    expect(simpleCommands('echo ${x:-${y:-$(git push origin master)}}'), 'nested expansion and substitution').toContainEqual(push);
+    expect(simpleCommands('echo ${ git push origin master; }'), 'command block').toContainEqual(push);
+    expect(simpleCommands('echo ${x:-<(git push origin master)}'), 'process substitution').toContainEqual(push);
+    expect(simpleCommands('git -C ${HOME}/x push origin master'), 'an expansion without a substitution is still kept').toEqual([['git', '-C', '${HOME}/x', 'push', 'origin', 'master']]);
+    const { main } = await fixtureRepository();
+    const decide = (role: string, command: string) => runGuard(role, { tool_name: 'Bash', tool_input: { command }, cwd: main });
+    const script = join(repositoryRoot, '.claude', 'scripts', 'sdlc-orchestrator-state.mjs');
+    const mergeAsIs = `node ${script} merge-as-is --work-item WI-0001 --reason "the user decided"`;
+    for (const role of ROLES) {
+      const nestedPush = 'git push origin master $(date)';
+      const reference = await decide(role, `echo $(${nestedPush})`);
+      expect(reference.status, `${role}: push in a substitution`).toBe(2);
+      for (const command of [`echo \${x:-$(${nestedPush})}`, `echo \${x:-\`git push origin master\`}`, 'echo ${ git push origin master; }', 'echo ${x:-<(git push origin master)}']) {
+        const result = await decide(role, command);
+        expect(result.status, `${role}: ${command}`).toBe(2);
+        expect(result.stderr, `${role}: ${command} reason`).toBe(reference.stderr);
+      }
+      for (const command of [`echo \${x:-$(${mergeAsIs})}`, `echo \${x:-\`${mergeAsIs}\`}`]) {
+        expect((await decide(role, command)).status, `${role}: ${command}`).toBe(role === 'dispatcher' ? 0 : 2);
+      }
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0198-10000000_TC-CALL-AFTER-EXPANSION-VISIBLE
+  it('WI-0198-10000000_TC-CALL-AFTER-EXPANSION-VISIBLE keeps a call that follows an unquoted ${...}, or sits in its default word, visible to the guard rules', async () => {
+    const { simpleCommands, ROLES } = await import(guardPath) as { simpleCommands(command: string): string[][]; ROLES: readonly string[] };
+    expect(simpleCommands('${x} sh -c "git push origin master"'), 'after a leading expansion word').toEqual([['$'], ['x'], ['sh', '-c', 'git push origin master']]);
+    expect(simpleCommands('env ${x} sh -c "git push origin master"'), 'after a wrapper').toEqual([['env', '$'], ['x'], ['sh', '-c', 'git push origin master']]);
+    expect(simpleCommands('${x:- git push origin master}'), 'default word that starts with whitespace').toContainEqual(['x:-', 'git', 'push', 'origin', 'master']);
+    expect(simpleCommands('git -C ${x} sh -c "git push origin master"'), 'after the expansion of a Git call').toContainEqual(['sh', '-c', 'git push origin master']);
+    expect(simpleCommands('git -C ${HOME}/x push origin master'), 'the Git call that continues after the expansion is kept').toEqual([['git', '-C', '${HOME}/x', 'push', 'origin', 'master']]);
+    const { main } = await fixtureRepository();
+    const decide = (role: string, command: string) => runGuard(role, { tool_name: 'Bash', tool_input: { command }, cwd: main });
+    const script = join(repositoryRoot, '.claude', 'scripts', 'sdlc-orchestrator-state.mjs');
+    const mergeAsIs = `node ${script} merge-as-is --work-item WI-0001 --reason "the user decided"`;
+    const cases: Array<[string, string]> = [
+      ['sh -c "git push origin master"', '${x} sh -c "git push origin master"'],
+      ['sh -c "git push origin master"', 'env ${x} sh -c "git push origin master"'],
+      ['sh -c "git push origin master"', 'sudo -u root ${x} sh -c "git push origin master"'],
+      ['sh -c "git push origin master"', 'git -C ${x} sh -c "git push origin master"'],
+      ['sdlc work-item new --title t', '${x} sdlc work-item new --title t'],
+      ['sdlc work-item new --title t', 'sudo ${x} sdlc work-item new --title t'],
+      ['git push origin master', '${x:- git push origin master}'],
+      ['git push origin master', 'eval ${x:- git push origin master}'],
+      ['git push origin master', 'echo ${x:+ git push origin master}'],
+      [`bash -c "${mergeAsIs}"`, `\${x} bash -c "${mergeAsIs}"`],
+      [mergeAsIs, `\${x:=  ${mergeAsIs} }`],
+    ];
+    for (const role of ROLES) {
+      for (const [plain, hidden] of cases) {
+        const reference = await decide(role, plain);
+        const result = await decide(role, hidden);
+        expect(result.status, `${role}: ${hidden}`).toBe(reference.status);
+        expect(result.stderr, `${role}: ${hidden} reason`).toBe(reference.stderr);
+        if (!plain.includes('merge-as-is') || role !== 'dispatcher') expect(reference.status, `${role}: ${plain}`).toBe(2);
+      }
+    }
+  });
 });
 
 /**

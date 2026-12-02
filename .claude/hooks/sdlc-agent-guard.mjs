@@ -182,18 +182,92 @@ function substitutionEnd(command, start) {
 }
 
 /**
+ * The index of the `}` that closes the parameter expansion whose `${` begins at `start`, as the shell matches
+ * it: a nested `${...}` (also inside double quotes), a quoted section, and a backslash-escaped character do
+ * not close it. -1 when the command line ends first.
+ */
+function expansionEnd(command, start) {
+  let quote = null;
+  for (let index = start + 2; index < command.length; index += 1) {
+    const character = command[index];
+    if (quote === '\'') {
+      if (character === '\'') quote = null;
+    } else if (character === '\\') {
+      index += 1;
+    } else if (character === '$' && command[index + 1] === '{') {
+      const end = expansionEnd(command, index);
+      if (end === -1) return -1;
+      index = end;
+    } else if (quote === '"') {
+      if (character === '"') quote = null;
+    } else if (character === '\'' || character === '"') {
+      quote = character;
+    } else if (character === '}') {
+      return index;
+    }
+  }
+  return -1;
+}
+
+/**
+ * The index of the `}` that closes the unquoted `${...}` expansion beginning at `start` when the splitter may
+ * keep it in its word, otherwise -1: the expansion is not terminated, or it holds a character that ends a simple
+ * command (`;`, `|`, `&`, a parenthesis, a backquote or a newline) or separates words (whitespace), as a
+ * command substitution, a `${ command; }` block, a process substitution or a default word that holds a command
+ * does. Such an expansion is split as before, so the guard's rules keep seeing the commands inside it.
+ */
+function keptExpansionEnd(command, start) {
+  const end = expansionEnd(command, start);
+  if (end === -1 || /[;|&()`\s]/u.test(command.slice(start, end + 1))) return -1;
+  return end;
+}
+
+/** The index of the first word of a simple command that is not an assignment or a wrapper such as `env`. */
+function commandHead(words) {
+  let first = 0;
+  while (first < words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/u.test(words[first]) || WRAPPERS.has(words[first]))) first += 1;
+  return first;
+}
+
+/** True when a word names the `git` executable. */
+function isGit(word) {
+  return word === 'git' || word.endsWith('/git');
+}
+
+/**
+ * True when the rules would derive a tool call, a `cd`, a shell or `eval` string, or a merge-as-is call from the
+ * words of a simple command that the splitter, before it kept `${...}` expansions, ended at the `}` of one.
+ */
+function hidesCall(words) {
+  const head = words[commandHead(words)];
+  if (head !== undefined && (SHELLS.has(basename(head)) || head === 'eval' || head === 'cd' || basename(head) === 'sdlc')) return true;
+  return words.some((word) => isGit(word) || /(?:^|\/)bin\/cli\.js$/u.test(word) || word.endsWith(STATE_SCRIPT));
+}
+
+/**
  * Split a shell command line into simple commands, each a list of unquoted words. An unquoted command
  * substitution, `$(...)` or a backquoted command, stays part of the word it occurs in, as written, so the
  * simple command continues after it; the substitution's own simple commands follow the simple command that
- * contains it, so every command inside it, nested substitutions included, is analysed too.
+ * contains it, so every command inside it, nested substitutions included, is analysed too. An unquoted `${...}`
+ * parameter expansion stays, as its source text, in the word it is part of when the simple command so far is
+ * a Git call (`git -C ${HOME}/x push`), the expansion holds no command boundary and no whitespace, and the
+ * text after its `}`, which ended a simple command before, starts no command a rule derives a call from.
+ * Every other unquoted `{` and `}`, and every other expansion, ends a simple command as it always did, so no
+ * call a rule saw before is hidden.
  */
 export function simpleCommands(command) {
+  return scan(command, true, false);
+}
+
+/** `simpleCommands`; `keep` false splits at every `{` and `}`, `firstOnly` ends the scan at the first command end. */
+function scan(command, keep, firstOnly) {
   const result = [];
   let words = [];
   let word = '';
   let started = false;
   let quote = null;
   let substituted = [];
+  let stop = false;
   const endWord = () => {
     if (started) words.push(word);
     word = '';
@@ -205,9 +279,19 @@ export function simpleCommands(command) {
     words = [];
     result.push(...substituted);
     substituted = [];
+    if (firstOnly) stop = true;
   };
-  for (let index = 0; index < command.length; index += 1) {
+  const keepsExpansion = (index) => {
+    const end = keep && command[index + 1] === '{' ? keptExpansionEnd(command, index) : -1;
+    if (end === -1) return -1;
+    const first = commandHead(words);
+    if (!words.slice(first).some(isGit)) return -1;
+    const [tail = []] = scan(command.slice(end + 1), false, true);
+    return hidesCall(tail) ? -1 : end;
+  };
+  for (let index = 0; index < command.length && !stop; index += 1) {
     const character = command[index];
+    let end;
     if (quote) {
       if (character === quote) quote = null;
       else if (character === '\\' && quote === '"' && index + 1 < command.length) word += command[++index];
@@ -224,6 +308,10 @@ export function simpleCommands(command) {
       word += command.slice(index, end + 1);
       started = true;
       index = end;
+    } else if (character === '$' && (end = keepsExpansion(index)) !== -1) {
+      word += command.slice(index, end + 1);
+      started = true;
+      index = end;
     } else if (character === '\n' || ';|&(){}'.includes(character)) {
       endCommand();
     } else if (/\s/u.test(character)) {
@@ -233,7 +321,7 @@ export function simpleCommands(command) {
       started = true;
     }
   }
-  endCommand();
+  if (!stop) endCommand();
   return result;
 }
 
