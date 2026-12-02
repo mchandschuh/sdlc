@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import YAML from 'yaml';
 import { CommittedButNotStagedError } from '../git/git.js';
 import { Git } from '../git/index.js';
 import { DiscoveryError } from './discovery.js';
@@ -90,13 +91,40 @@ export function dependsOnValues(values: readonly string[], option = '--depends-o
   return identifiers;
 }
 
+const FRONT_MATTER_FENCE = '---';
+const FRONT_MATTER_REQUEST_REFUSAL = '--request content begins with a front-matter block (a --- line, a YAML mapping, and a closing --- line); pass the request body alone, without the front matter.';
+
 /**
- * Resolve a `--request` value: the bytes of a regular file it names, otherwise the inline
- * content itself. An empty or whitespace-only value is rejected.
+ * Whether `content` begins with a front-matter block: a first line `---`, a later `---` line, and between them lines
+ * that parse as a YAML mapping. Which keys the mapping holds is not checked. A `---` line after the first line of
+ * the content, a block that is not closed, and a block that is not a mapping are not front matter.
+ */
+function beginsWithFrontMatter(content: string): boolean {
+  const lines = content.split(/\r?\n/u);
+  if (lines[0] !== FRONT_MATTER_FENCE) return false;
+  const closing = lines.indexOf(FRONT_MATTER_FENCE, 1);
+  if (closing < 0) return false;
+  const document = YAML.parseDocument(lines.slice(1, closing).join('\n'));
+  if (document.errors.length > 0) return false;
+  const value: unknown = document.toJS();
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * Resolve a `--request` value: the bytes of a regular file it names, otherwise the inline content itself. An empty
+ * or whitespace-only value is rejected, and so is content that begins with a front-matter block (WI-0224): the
+ * commands write the request body below the front matter of the request, so a complete request document would be
+ * written as a second front-matter block into the body.
  */
 export async function requestContent(value: string | undefined): Promise<string> {
   if (value === undefined) return '';
   if (value.trim().length === 0) throw new DiscoveryError('--request requires a non-empty request when supplied.');
+  const content = await resolvedRequestContent(value);
+  if (beginsWithFrontMatter(content)) throw new DiscoveryError(FRONT_MATTER_REQUEST_REFUSAL);
+  return content;
+}
+
+async function resolvedRequestContent(value: string): Promise<string> {
   try {
     const metadata = await lstat(value);
     if (!metadata.isFile()) throw new DiscoveryError(`Request path is not a file: ${value}`);
