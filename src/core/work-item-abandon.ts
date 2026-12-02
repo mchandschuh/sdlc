@@ -84,6 +84,30 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/**
+ * The operation of `git rebase` or `git bisect` that a worktree is in the middle of on `branch`, or null.
+ * Git lists such a worktree as detached, so its branch cannot be read from `git worktree list`: a rebase
+ * records the branch it rewrites as `refs/heads/<branch>` in `rebase-merge/head-name` or `rebase-apply/head-name`,
+ * and a bisect records the branch it started on as its short name in `BISECT_START`, all in the worktree's own
+ * Git directory.
+ */
+async function operationOnBranch(worktreePath: string, branch: string): Promise<'rebase' | 'bisect' | null> {
+  const read = async (name: string): Promise<string | null> => {
+    const path = await gitOptional(worktreePath, ['rev-parse', '--path-format=absolute', '--git-path', name]);
+    if (path === null || !existsSync(path)) return null;
+    try {
+      return (await readFile(path, 'utf8')).trim();
+    } catch {
+      return null;
+    }
+  };
+  for (const name of ['rebase-merge/head-name', 'rebase-apply/head-name']) {
+    if (await read(name) === `refs/heads/${branch}`) return 'rebase';
+  }
+  const bisectStart = await read('BISECT_START');
+  return bisectStart === branch || bisectStart === `refs/heads/${branch}` ? 'bisect' : null;
+}
+
 async function listWorktrees(root: string): Promise<Worktree[]> {
   const worktrees: Worktree[] = [];
   let path: string | null = null;
@@ -107,7 +131,8 @@ async function listWorktrees(root: string): Promise<Worktree[]> {
  * Abandon a started work item without switching the invoking checkout: read the record from the
  * merge-target tip, require status `active` there and a checkout on the merge target whose record has
  * no uncommitted change, and require the worktree that has the context branch checked out to have no
- * modified tracked file and no untracked file that Git does not ignore. Then commit `status: abandoned`
+ * modified tracked file and no untracked file that Git does not ignore, and not to be in the middle of a rebase
+ * or bisect of the context branch (such a worktree is listed as detached). Then commit `status: abandoned`
  * to the merge target as a compare-and-swap against the tip read here, with a body naming the context
  * branch and its tip, remove that worktree, and delete the context branch. A refusal or a failed commit
  * changes nothing; a failure after the commit leaves the commit in place and names it and what is left.
@@ -153,7 +178,17 @@ export async function abandonWorkItem(repositoryRoot: string, workItemId: string
 
   const branchRef = `refs/heads/${branch}`;
   const branchTip = await gitOptional(repositoryRoot, ['rev-parse', '--verify', '--quiet', `${branchRef}^{commit}`]) || null;
-  const worktree = (await listWorktrees(repositoryRoot)).find((candidate) => candidate.branch === branchRef);
+  const worktrees = await listWorktrees(repositoryRoot);
+  const worktree = worktrees.find((candidate) => candidate.branch === branchRef);
+  if (worktree === undefined) {
+    // A worktree that is rebasing or bisecting the context branch is listed as detached but still has it checked out.
+    for (const candidate of worktrees.filter((entry) => entry.branch === null && existsSync(entry.path))) {
+      const operation = await operationOnBranch(candidate.path, branch);
+      if (operation === null) continue;
+      const finish = operation === 'rebase' ? '`git rebase --continue` or `git rebase --abort`' : '`git bisect reset`';
+      throw new DiscoveryError(`Cannot abandon ${workItemId}: its worktree ${candidate.path} is in the middle of a ${operation} of ${branch}; finish or cancel it with ${finish} in that worktree, then abandon again.`);
+    }
+  }
   if (worktree !== undefined && existsSync(worktree.path)) {
     // Ignored files, such as agent scratch files, are not work; `git status` leaves them out.
     const changes = (await execFileAsync('git', ['-C', worktree.path, 'status', '--porcelain', '--untracked-files=all'], { encoding: 'utf8' })).stdout;
