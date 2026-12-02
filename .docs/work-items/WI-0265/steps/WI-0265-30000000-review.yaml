@@ -60,7 +60,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -118,4 +118,104 @@ task:
       ref: .docs/work-items/WI-0265/steps/WI-0265-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch WI-0265-request-acceptance-record at tip 3e5529a9 (one implementation commit on master b618a8f4). No high finding; decision accepted. The work-item-request/v1 schema, parseRequestDocument (declaredAcceptance) and the preview's copy (validAcceptance, requestFrontMatter) accept exactly the six-key mapping with optional clauses and refuse every malformed variant; a probe of the parser on 16 variants (missing or blank reason, guidelinesVersion 0, 1.5 and null, empty, duplicate and empty-string clauses, UTC timestamp with fraction and with offset, multi-line and empty decidedBy, extra key, null mapping) gave the expected accept or refuse for each (.claude/.scratch/WI-0265/reviewer-probe.mts). Discovery reports the decision as the status after `withdrawn`; `rejected` joins WORK_ITEM_LIST_STATUSES; summary adds the decision lines after `Status: written` and the optional closed `acceptance` property of cli-work-item-summary/v2; `new edit` now replaces only the title's byte range, so the mapping is kept byte for byte, and checks the parsed mapping unchanged; `work-item next` adds `rejected` to CLOSED_STATUSES; work-item dispatch and the preview name a rejected waited-for request `<ID> (rejected)`. SKILL.md documents each. Every changed path is in the implementation task's ownedPaths or under .docs/work-items/WI-0265/ (schemas/work-item-request/v2 does not exist on master, so it was not created, as the plan allows), no forbiddenFileWrites entry changed, and the diff removes no test line. The reviewer re-ran typecheck 0, build 0, the full suite through STATE gate-run 0 (1112 tests: 1111 passed, 0 failed, 1 opt-in skip; all eight WI-0265 tests passed), schema-validate of the two changed schemas 0, `work-item validate` and `STATE validate` 0, `work-item trace` 0, and `sdlc hook precommit testCase` without findings. merge-check is not registered in this build. Two lesser findings, neither pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: "#criterion/CRIT-001"
+      status: satisfied
+      summary: "Read in the code. The v1 schema `acceptance` object is closed, requires decision, reason, guidelinesVersion, decidedBy and decidedAt, makes clauses optional (minItems 1, uniqueItems, single-line items), types guidelinesVersion as integer >= 1 or null, and constrains decidedAt to the UTC pattern; parseRequestDocument applies the same rules and a malformed mapping makes the whole document undefined, so summary and list report the invalid-document finding. The preview's requestFrontMatter applies the same rules and a request that breaks them declares no dependsOn, as the parser does. A request without the key takes the old path (`...decided` is empty) and stays `written`. SKILL.md section 3.1 lists the key, its value rules, and the readers' treatment."
+      evidenceRefs:
+      - WI-0265-20000000#result/implementation
+      - EVID-001
+      - EVID-004
+      findingRefs:
+      - "#finding/WI-0265-30000000_FIND-001"
+      - "#finding/WI-0265-30000000_FIND-002"
+    - criterionRef: "#criterion/CRIT-002"
+      status: satisfied
+      summary: "discovery.ts gives `document.status ?? document.acceptance?.decision ?? 'written'`, so a withdrawn request stays `withdrawn`; the list filter accepts `rejected` and already accepted `accepted`; TC-LIST-DECISIONS pins the unfiltered order and both filters. Summary keeps `status: 'written'` and prints the six lines in the required order, `none` for a null version and no Clauses line without clauses; the v2 schema property is closed with the five required keys, and TC-SUMMARY-DECISION validates both reports and rejects two altered ones. frontMatterWithTitle replaces only the title node's range, so the quoting, line continuation and sequence style of the mapping are untouched, and editedRequest compares the parsed mapping with isDeepStrictEqual; TC-EDIT-KEEPS-ACCEPTANCE checks title, body and combined edits line by line."
+      evidenceRefs:
+      - WI-0265-20000000#result/implementation
+      - EVID-001
+      - EVID-003
+      findingRefs: []
+    - criterionRef: "#criterion/CRIT-003"
+      status: satisfied
+      summary: "`rejected` is in CLOSED_STATUSES of work-item-next.ts, which the facts loop and the walk filter use, so a rejected request is neither selected nor listed in `skipped`, and a request that declares it in `dependsOn` is blocked with a blocker whose status is `rejected` (the discovered status). unplannedRequestDependencies in work-item-dispatch.ts and `named` in the preview read the waited-for request at the primary ref and add ` (rejected)` only for the decision `rejected`; `dependsOn` still lists bare identifiers. The tests pin the exact reasons for [R, W] and show a malformed mapping declares nothing."
+      evidenceRefs:
+      - WI-0265-20000000#result/implementation
+      - EVID-001
+      - EVID-003
+      findingRefs: []
+    - criterionRef: "#criterion/CRIT-004"
+      status: satisfied
+      summary: "No command, stage, setting, hook, guard, agent or planner change is in the diff; a rejected request's own classification is unchanged (classifyWorkItem still returns `plan` for it); the list help, golden help files and the list and next response schemas are unchanged. `git diff master...HEAD --name-only` lists only ownedPaths and WI-0265 records. No test line is removed (git diff of tests has no '-' lines). Eight executable cases have one implementation entry and one marker each, directly above the titled test (`work-item trace` exit 0); the inspection and operational cases have verification entries I reproduced. Tests use temporary repositories and the package schemas. All gates pass."
+      evidenceRefs:
+      - WI-0265-20000000#result/implementation
+      - EVID-002
+      - EVID-003
+      findingRefs: []
+    findings:
+    - id: WI-0265-30000000_FIND-001
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. TC-REQUEST-RULE-REFUSED, the case that runs the parser through summary and list, tries seven malformed mappings and omits several that the criterion lists (no reason, guidelinesVersion 0, empty or duplicate clauses). The schema case TC-REQUEST-SCHEMA covers all of them against the schema, and a reviewer probe of parseRequestDocument shows each one refused, so no behavior is wrong; a regression in one parser branch would not be caught by a test. The value of a draft is low: the parser rule is a short function with the schema case as its twin, and the omission is a test-depth nit."
+      requestedChange: None in this round.
+      criterionRefs:
+      - "#criterion/CRIT-001"
+      affectedRefs:
+      - tests/work-item-summary.test.ts
+      - src/core/work-item-request.ts
+      evidenceRefs:
+      - EVID-004
+    - id: WI-0265-30000000_FIND-002
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued, recorded as a limitation. schemas/work-item-request/v2 does not exist on master, so the `acceptance` definition is in v1 only, as the plan allows when WI-0174 has not landed. WI-0174 (or the work item that lands second) must carry the same definition into v2; the work item states this in its limitations, and WI-0174's own plan is where it is enforced."
+      requestedChange: None in this round.
+      criterionRefs:
+      - "#criterion/CRIT-001"
+      affectedRefs:
+      - schemas/work-item-request/v1/work-item-request.schema.json
+      evidenceRefs:
+      - EVID-001
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0265-20000000#result/implementation
+      claim: "Read `git diff master...HEAD` for src, schemas, .claude/scripts and SKILL.md in full (saved in .claude/.scratch/WI-0265/reviewer-prod.diff) and the changed tests. The schema, parser and preview copy agree on the value rules; the title edit changes only the title range; CLOSED_STATUSES, the dispatch reason and the preview reason carry the decision. `work-item amendments` shows every WI-0265 requirement in force and no other work item amends them."
+      tier: inspection
+      source: repository
+    - id: EVID-002
+      kind: command
+      ref: .docs/work-items/WI-0265/steps/WI-0265-10000000-test-strategy.yaml
+      claim: "Each through STATE gate-run in the worktree: `yarn typecheck` exit 0 (.claude/.scratch/WI-0265/reviewer-yarn-typecheck.txt), `yarn build` exit 0 (reviewer-yarn-build.txt), `yarn test --reporter=json` exit 0 (reviewer-test.json): 1112 tests, 1111 passed, 0 failed, 1 skipped. schema-validate of work-item-request/v1 and cli-work-item-summary/v2 with HOME at a missing directory and SDLC_CONFIG unset: both PASS, exit 0. `work-item validate --work-item WI-0265 --json` exit 0 (reviewer-wiv.txt), and `STATE validate --work-item WI-0265` exit 0. `STATE gates` prints yarn typecheck, yarn build and yarn test."
+      tier: cli-audit
+      source: host
+    - id: EVID-003
+      kind: test
+      ref: .docs/work-items/WI-0265/steps/WI-0265-10000000-test-strategy.yaml
+      claim: "`sdlc work-item trace --work-item WI-0265` exit 0 (.claude/.scratch/WI-0265/reviewer-trace.txt): every acceptance criterion has a passing case; each of the eight executable cases has one implementation entry and one marker; the inspection and operational cases have passed executions. All eight WI-0265 tests are `passed` in reviewer-test.json. The implementer's fail-without-change run (implementer-fail-without-change.txt) shows seven of the eight failing on unchanged production code; the eighth, TC-REQUEST-RULE-REFUSED, asserts that malformed mappings are refused, which was also true before the change because an unknown key already broke the rule, and it fails if any listed malformed mapping is accepted. `sdlc hook precommit testCase` reports no findings. `sdlc work-item merge-check` is not registered in this build (exit with `Unknown arguments`)."
+      tier: cli-audit
+      source: host
+    - id: EVID-004
+      kind: command
+      ref: src/core/work-item-request.ts
+      claim: "A probe run with `npx tsx` (.claude/.scratch/WI-0265/reviewer-probe.mts) of parseRequestDocument on 16 mappings gave: valid, null guidelinesVersion, valid clauses, and a fractional UTC timestamp accepted; missing reason, blank reason, guidelinesVersion 0 and 1.5, empty, duplicate and empty-string clauses, a timestamp with an offset, a multi-line or empty decidedBy, an extra key and a null mapping refused; an unquoted timestamp is read as a string."
+      tier: unit
+      source: host
+    limitations:
+    - "I did not mutate production code in a copy of the tree; mutation strength rests on the implementer's recorded fail-without-change run, reasoning about each assertion, and the parser probe."
+    - "The tests run the CLI and classifiers in temporary repositories; they do not prove how a live orchestrator session dispatches decided requests, which is entry 5 (WI-0267)."
+    - "The v2 request schema is absent on master; its `acceptance` definition is a later work item's duty (FIND-002)."
+    nonClaims:
+    - This review is not an approval to deploy or publish; integration into master is the integrator's step.
+    executionReceipt:
+      executionId: WI-0265-30000000_EXEC-REVIEW-R1
+      status: succeeded
