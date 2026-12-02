@@ -56,7 +56,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -114,4 +114,89 @@ task:
         ref: .docs/work-items/WI-0175/steps/WI-0175-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip c5bd1c6f (merge base 5d56f707; master has since moved to 6b2b1b8b, and its changes to SKILL.md, the work-item next command and the CLI help tests do not overlap any file this branch changes). The branch changes the state script (flag and clear call workItem(options, true), the check claim and release use, so exactly `steward` and `stability-improver` pass besides work-item identifiers; every other name still fails before updateItemState), classify() of the dispatch preview (it reads readItemState(root, pseudo).needsUser for both pseudo work items, adds one `flagged-agent` needs-user attention entry with reason `flagged by <by>: <reason>` and adds a `!flaggedAgents.has(...)` term to the two start conditions; due computations, the steward report and coverage reads are untouched), rule 4 and the attention, ask and clear wording of the dispatcher definition, and adds four tests. Gates run through STATE gate-run: yarn typecheck 0, yarn build 0, yarn test 0 (54 files, 1204 passed, 1 skipped, 0 failed; log .claude/.scratch/WI-0175/reviewer-yarn-test.txt); STATE validate 0; `work-item trace` 13 rows, 0 gaps, 0 unresolved references (trace output .claude/.scratch/WI-0175/reviewer-trace.txt). `sdlc work-item amendments --work-item WI-0175` shows every requirement and criterion in force with no amendment or conflict. No high finding. Two lesser findings, not pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "WI-0175_REQ_001 met by the code: only the `flag` and `clear` handlers changed to workItem(options, true); PSEUDO_WORK_ITEMS is ['steward', 'stability-improver'], the list claim and release use, and no other command was widened (the other workItem(options, true) calls are the pre-existing claim, release, gates and config ones). TC-FLAG-REFUSED compares the item-state directory byte for byte around four refused names (`reviewer`, `Steward`, `stability-improver-2`, `WI-0001-x`) for both commands and then shows the steward flag succeeds, so the refusal comes from the name check. TC-STEWARD-FLAG-STOP and TC-STABILITY-FLAG-STOP flag and clear through the real script."
+        evidenceRefs:
+          - WI-0175-20000000#result/implementation
+          - EVID-001
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "WI-0175_REQ_002 and REQ_003 met. While flagged, the steward test asserts no start entry both when it is not due and when `steward.due` is true, exactly one `flagged-agent` entry with the expected kind, stage, workItemId and reason, and that other agents (WI-0004, WI-0020) still start, so the absence is not vacuous. After clear it asserts no flagged-agent entry, the start entry with stage steward, agent sdlc-steward and the `Completed since the last review:` line, and that the `steward` report equals the flagged one. The stability test does the same below and at the threshold. The steward test runs the scripts from a disposable sdlc checkout against a temporary consumer repository, so the live steward lock decides nothing. Mutation by reasoning: removing either `!flaggedAgents.has(...)` term fails the flagged, due assertion; removing the attention push fails the flagged-agent assertions; both tests also fail on master at the first flag (exit 1, not a work-item identifier), per the recorded fail-before run."
+        evidenceRefs:
+          - WI-0175-20000000#result/implementation
+          - EVID-001
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "WI-0175_REQ_004 met. `git diff` of sdlc-claude-entry.md changes the rule 4 flag command from `--work-item <ID>` to `--work-item <workItemId>` and nothing else in rule 4; the attention description, the needs-user attention list of \"Ask the user\" and the `clear ... --key needs-user` line name flagged agents and both pseudo work items. TC-DISPATCHER-RULE-4 pins rule 4's trigger, stop and author text, the new value, and the three wordings; it is a text pin, which the strategy states as a limitation."
+        evidenceRefs:
+          - WI-0175-20000000#result/implementation
+          - EVID-001
+        findingRefs:
+          - "#finding/WI-0175-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "WI-0175_REQ_005 and the non-goals met. `git diff --name-only master...HEAD` lists the two scripts, the definition, the two test files and two WI-0175 task records, all in the implementation task's ownedPaths or under .docs/work-items/WI-0175/; no forbidden path (src/, schemas/, hooks, watch and status scripts, SKILL.md, .claude/sdlc-orchestrator.json, scripts/launch.mjs) changed. The script diffs touch no default, due computation or coverage-record command. The test diffs have 0 removed lines, so no existing test or assertion changed, and the work-item flag and clear tests still pass. New tests use temporary repositories and disposable checkouts and write no live orchestrator state or HOME. Each of the four executable cases has exactly one marker directly above its test, an entry in testImplementations and a title containing its id; TC-SCOPE-AND-GATES is operational with a passed verification.tests entry, which I reproduced through STATE gate-run (typecheck, build, test) and validate."
+        evidenceRefs:
+          - WI-0175-20000000#result/verification
+          - EVID-002
+        findingRefs:
+          - "#finding/WI-0175-30000000_FIND-002"
+    findings:
+      - id: WI-0175-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Lesser. The two pseudo work item names are written twice, in PSEUDO_WORK_ITEMS of the state script and in the loop of classify() in the dispatch preview, so a third non-item agent would need both lists changed. The dispatch preview does not import the state script's list, the work item's scope names the two agents, and the duplication is two literals. Not pursued: a shared constant is a refactor of two scripts beyond this work item and no defect results today."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - .claude/scripts/sdlc-orchestrator-state.mjs
+          - .claude/scripts/sdlc-dispatch-preview.mjs
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0175-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Lesser. The new tests are added to tests/claude-entry-dispatch.test.ts and tests/agent-definitions.test.ts, although SKILL.md section 3.3 asks for per-work-item files under tests/claude-entry-dispatch/ and tests/agent-definitions/ to avoid rebase conflicts. The plan, the strategy and the task's ownedPaths name the shared files, the implementer recorded this as a limitation, and the additions are appended at the end of each file. Not pursued: a move needs a scope request and a new file for four tests; a rebase conflict, if any, is resolved by the integrator."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - tests/claude-entry-dispatch.test.ts
+          - tests/agent-definitions.test.ts
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0175-20000000#result/implementation
+        claim: "Read `git diff master...HEAD` of the two scripts, the dispatcher definition and both test files in full, readItemState and updateItemState in sdlc-orchestrator-lib.mjs, and workItem() and PSEUDO_WORK_ITEMS in the state script."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: WI-0175-20000000#result/verification
+        claim: "Through STATE gate-run: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (54 test files, 1204 passed, 1 skipped, 0 failed; logs .claude/.scratch/WI-0175/reviewer-yarn-typecheck.txt, reviewer-yarn-build.txt, reviewer-yarn-test.txt). `STATE validate --work-item WI-0175` exit 0. `sdlc work-item trace --work-item WI-0175`: 13 rows, 0 gaps, 0 unresolved references. `STATE gates --work-item WI-0175` prints yarn typecheck, yarn build and yarn test."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "`sdlc work-item merge-check` is not registered on this build (unknown arguments), so no merge-check result exists."
+      - "The rule 4 test is a text pin; it proves what the dispatcher definition says, not what a dispatcher session does. No dispatcher session or agent was started."
+      - "I did not mutate a temporary copy of the scripts; the mutation checks are by reasoning from the assertions plus the recorded fail-before run."
+      - "The branch is behind master (master 6b2b1b8b); the gates ran on the branch tip, not on a rebased tip."
+      - "The reviewer is an agent working in a separate pass, not an independent human review."
+    nonClaims:
+      - This review does not approve deployment, remote publication, or production readiness.
+    executionReceipt:
+      executionId: WI-0175-30000000_EXEC-REVIEW-1
+      status: succeeded
