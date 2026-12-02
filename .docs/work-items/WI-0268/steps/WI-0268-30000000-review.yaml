@@ -54,7 +54,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -112,4 +112,109 @@ task:
         ref: .docs/work-items/WI-0268/steps/WI-0268-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch WI-0268-request-acceptor-agent, tip d1002e9e. No high finding; decision accepted. The agent definition, the request-acceptor guard role, the refusal of the two decision commands to every other role, the cap `caps.requestAcceptor` (default 1), the role and agent mapping that starts the agent for stage `accept`, the dispatcher definition and SKILL.md each meet their requirement in the code, not only in a test. I re-ran typecheck, build and the full suite through STATE gate-run (all exit 0; 1305 tests, 1304 passed, 0 failed, 1 opt-in skip; all eleven WI-0268 tests passed) and `work-item trace` (41 rows, 0 gaps, 0 unresolved references). Two guard mutations in a copy of the tree outside the worktree were each caught by the expected test. The two paths outside the original ownedPaths (src/core/work-item-dispatch-agents.ts and the closed dispatch-agents schema) overlap forbiddenFileWrites entries of the non-goal no-commands-stage-or-reader and were granted by the approved scope request (commit 54d49374), which names both; the changes add only role/agent map entries, a comment, cap and enum entries. One lesser finding, drafted for the sdlc repository. merge-check is not registered in this build."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: "#criterion/CRIT-001"
+      status: satisfied
+      summary: "Read in .claude/agents/sdlc-request-acceptor.md. Frontmatter: name sdlc-request-acceptor, tools Read, Grep, Glob, Bash, disallowedTools Write, Edit, NotebookEdit, Agent, one PreToolUse hook running the guard as `request-acceptor --agent sdlc-request-acceptor`. The body reads the request with `sdlc work-item summary --work-item <ID>` and the guidelines with `sdlc guidelines show --all --json`, states the four rules in the order of stage.md (bound or Not planned: rejected; constraint: rejected; scope: accepted; otherwise undecided), the whole-request rule and that it never edits a request, records a decision with `STATE lock --name main-checkout --owner sdlc-request-acceptor --work-item <ID>`, then `sdlc work-item accept|reject ... --clause ... --by sdlc-request-acceptor`, then `STATE unlock` on every path including after a failed command, and for an undecided request runs neither command and runs `STATE flag ... --by sdlc-request-acceptor --reason` once. The state script's lock/unlock/flag take the options the text uses (checked in sdlc-orchestrator-state.mjs). The preconditions stop on missing or invalid guidelines, which dispatch classifies `blocked` anyway. TC-DEFINITION-WIRED, -CHECK, -RECORD and -UNDECIDED passed; each test also checks its own negative (a reordered, missing or mutated statement is reported)."
+      evidenceRefs:
+      - WI-0268-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs: []
+    - criterionRef: "#criterion/CRIT-002"
+      status: satisfied
+      summary: "Read in .claude/hooks/sdlc-agent-guard.mjs. `request-acceptor` is in ROLES. For that role a state-script call is allowed only for `flag`, and for `lock` and `unlock` with exactly one `--name` equal to main-checkout; every other state command (claim, release, clear, planning) is refused. An sdlc call is allowed only when its action is `work-item accept` or `work-item reject` (isReadOnlyViolation covers the other state-changing sdlc commands and every mutating Git subcommand, worktree, branch and notes change); every Write, Edit and NotebookEdit is refused except the new request draft every role may Write (checkWrite runs the draft check first). For every other role the two commands are refused with a reason, `work-item list` is not. Note the unlock `--override` form is not restricted for this role, as for every other role; not pursued. Mutations in a copy outside the worktree: lock name check dropped (TC-GUARD-BLOCKS failed) and the other-role refusal disabled (TC-GUARD-OTHER-ROLES failed). Existing roles' decisions are unchanged (the whole suite passes)."
+      evidenceRefs:
+      - WI-0268-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-004
+      findingRefs:
+      - "#finding/WI-0268-30000000_FIND-002"
+    - criterionRef: "#criterion/CRIT-003"
+      status: satisfied
+      summary: "DEFAULT_CONFIG.caps gains requestAcceptor: 1 and validateConfig then treats it as every cap (TC-CONFIG-CAP: default 1, a repository file's 2, and 0 refused with exit 1 naming the file and caps.requestAcceptor, every other key equal); no urgent cap, no launch.mjs, status, watcher or run-usage change. The dispatch preview is a thin adapter over src/core/work-item-dispatch-agents.ts, where ROLE_OF_STAGE gains accept: requestAcceptor and AGENT_OF_ROLE gains requestAcceptor: sdlc-request-acceptor, so the start list holds one entry per accept item within the cap, counting running claims (TC-PREVIEW-STARTS-ACCEPTOR: one under the default cap, both under 2, prompt of four lines, planner entry unchanged; TC-PREVIEW-CAP-HELD: a running accept claim fills the default cap, a cap of 2 leaves room, acceptance off starts none). The closed response schema gains requestAcceptor in the caps and the accept/sdlc-request-acceptor start enum entries. sdlc-claude-entry.md lists the agent in Agent(...) and names the request acceptor in its description (TC-DISPATCHER-DEFINITION). The item stage enum of that schema still lacks accept (a WI-0267 gap, FIND-001)."
+      evidenceRefs:
+      - WI-0268-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs:
+      - "#finding/WI-0268-30000000_FIND-001"
+    - criterionRef: "#criterion/CRIT-004"
+      status: satisfied
+      summary: "SKILL.md section 7 names the scope-request reviewer and the request acceptor in the installer's agent list; the accept stage text of section 5 replaces `no agent is started for it yet` with the start of sdlc-request-acceptor under caps.requestAcceptor (default 1), describes the check in its order, the decision under the main-checkout lock with `--by sdlc-request-acceptor`, the flag when undecided and that no other role may run the two commands; the configuration bullet points to it (TC-SKILL-GUIDANCE inspected). `git diff master...HEAD --name-only` lists the implementation task's ownedPaths (including the two granted paths) and WI-0268 records only; no forbiddenFileWrites path of the non-goals changed other than the two granted ones. Existing tests change only by the pinned-list entries (EXPECTED_AGENTS, READ_ONLY_ROLES) and three re-pins (requestAcceptor: 1 in the caps of WI0091_EXPECTED and of BASE_CONFIG, and the expected start list of WI-0267 TC-PREVIEW-STAGE-ON), none with a marker or rename; no test is removed. `work-item trace`: 41 rows, 0 gaps; each of the eleven executable cases has one testImplementations entry and one marker directly above a test whose title contains the id; the inspection and operational cases have execution entries. The new tests use temporary repositories and a temporary HOME. The gates pass. The re-pin of WI-0267's test follows WI-0268_REQ_004's declared `amends` of WI-0267_REQ_003_AC_001."
+      evidenceRefs:
+      - WI-0268-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs: []
+    findings:
+    - id: WI-0268-30000000_FIND-001
+      severity: informational
+      status: open
+      message: "Priority lesser; drafted for the sdlc repository (requires-approval/WI-0268-sdlc-reviewer-dispatch-agents-schema-item-stage-accept.md). The `items[].stage` enum of schemas/sdlc-cli-work-item-dispatch-agents/v1 still lacks `accept` (WI-0267 added the stage, WI-0268 added it only to the start-entry enum), so a response that holds an accept item does not validate against its closed schema; no test validates one. The implementation result notes the gap. It predates this work item and nothing validates responses at run time, so it is not high."
+      requestedChange: None in this round.
+      criterionRefs:
+      - "#criterion/CRIT-003"
+      affectedRefs:
+      - schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json
+      evidenceRefs:
+      - EVID-001
+    - id: WI-0268-30000000_FIND-002
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. (a) The request-acceptor guard role allows `STATE unlock --name main-checkout --override <reason>`, which could release another agent's lock; every other role is equally unrestricted, the definition tells the agent to release only its own lock, and the guard is a stated best-effort backstop. (b) `.claude/scripts/sdlc-run-usage.mjs` DISPATCHED_AGENTS and the AGENTS list of scripts/launch.mjs do not name the new agent, so its usage is not reported and the launcher does not check its definition exists; both files are forbidden by the non-goal no-urgent-cap-or-launch-option. Low value and low risk; a draft would add little."
+      requestedChange: None in this round.
+      criterionRefs:
+      - "#criterion/CRIT-002"
+      affectedRefs:
+      - .claude/hooks/sdlc-agent-guard.mjs
+      - .claude/scripts/sdlc-run-usage.mjs
+      - scripts/launch.mjs
+      evidenceRefs:
+      - EVID-001
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0268-20000000#result/implementation
+      claim: "Read `git diff master...HEAD` in full: the new definition, the guard, the library default, the dispatch agents module and schema, the dispatcher definition, SKILL.md, the two new test files and the pinned-list entries and re-pins. `work-item amendments --work-item WI-0268` shows every WI-0268 requirement in force and the two `amends` links of REQ_004 and REQ_005 (WI-0267_REQ_003_AC_001 and WI-0267_REQ_006_AC_001, WI-0267 complete); the approved scope request (commit 54d49374) names the two forbidden paths it grants."
+      tier: inspection
+      source: repository
+    - id: EVID-002
+      kind: command
+      ref: .docs/work-items/WI-0268/steps/WI-0268-10000000-test-strategy.yaml
+      claim: "Each through STATE gate-run in the worktree: `yarn typecheck` exit 0, `yarn build` exit 0, `yarn test --reporter=json --outputFile=.claude/.scratch/WI-0268/reviewer-test-results.json` exit 0: 1305 tests, 1304 passed, 0 failed, 1 skipped. `STATE validate --work-item WI-0268` exit 0 (valid). `STATE gates` prints yarn typecheck, yarn build and yarn test."
+      tier: cli-audit
+      source: host
+    - id: EVID-003
+      kind: test
+      ref: .docs/work-items/WI-0268/steps/WI-0268-10000000-test-strategy.yaml
+      claim: "`sdlc work-item trace --work-item WI-0268`: 41 rows, 0 gaps, 0 unresolved references. All eleven WI-0268 tests are `passed` in reviewer-test-results.json, each directly under its marker. The implementer's fail-without-change record (.claude/.scratch/WI-0268/implementer-fail-without-change.txt) shows ten of eleven failing without the change, and the eleventh's added control failing."
+      tier: cli-audit
+      source: host
+    - id: EVID-004
+      kind: command
+      ref: .claude/hooks/sdlc-agent-guard.mjs
+      claim: "Mutations in a copy of the tree (git archive of HEAD with the worktree's node_modules linked) at /tmp/claude-1000/-home-michael-src-github-sdlc/1f7e369a-ce3e-4fd2-8373-158190c68e14/scratchpad/mut268, outside the worktree, running tests/agent-definitions/WI-0268.test.ts: baseline 8 of 8; dropping the `main-checkout` name check failed TC-GUARD-BLOCKS; disabling the other-role refusal of accept and reject failed TC-GUARD-OTHER-ROLES."
+      tier: unit
+      source: host
+    limitations:
+    - "The definition tests prove the text of the instructions, not that a live agent follows them or judges a request correctly; the preview tests prove the start list, not that a live dispatcher starts the agent."
+    - "`sdlc work-item merge-check` is not registered in this build (Unknown arguments), so it was not run."
+    - "Mutation testing was done on two guard sites only; the cap, role mapping and definition tests rest on the implementer's fail-without-change record and on reading the code."
+    nonClaims:
+    - This review is not an approval to deploy or publish; integration into master is the integrator's step.
+    executionReceipt:
+      executionId: WI-0268-30000000_EXEC-REVIEW-R1
+      status: succeeded
