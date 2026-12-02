@@ -3315,3 +3315,73 @@ describe('sdlc-claude-entry asks about the primary-gates-failed entry (WI-0145)'
     expect(attention[0], 'the classification description names the entry').toContain('`primary-gates-failed`');
   });
 });
+
+describe('sdlc-claude-entry lists the hold commands among the answers it carries out (WI-0254)', () => {
+  /** The `- ` entries of the carry-out list of the "Ask the user" section, each whole, and the section itself. */
+  async function askSection(): Promise<{ section: string; answers: string[] }> {
+    const section = definitionSection(await agentBody('sdlc-claude-entry.md'), 'Ask the user (AskUserQuestion), never decide');
+    const start = section.indexOf("Carry out the user's answer with the state script, and only with it:");
+    const end = section.indexOf('Anything the answer requires beyond these', start);
+    expect(start, 'the answer list').toBeGreaterThanOrEqual(0);
+    expect(end, 'the sentence that ends the answer list').toBeGreaterThan(start);
+    return { section, answers: section.slice(start, end).split('\n').filter((line) => line.startsWith('- ')) };
+  }
+
+  // SDLC-TEST-CASE: WI-0254-10000000_TC-CARRY-OUT-HOLD
+  it('WI-0254-10000000_TC-CARRY-OUT-HOLD lists hold for a work item taken over by hand and clear --key hold for one handed back', async () => {
+    const { answers } = await askSection();
+    const hold = answers.filter((line) => line.includes('`hold --work-item <ID> [--reason <text>]`'));
+    expect(hold, 'one entry for the work item the user takes over').toHaveLength(1);
+    expect(hold[0], 'its situation').toMatch(/takes over by hand/u);
+    expect(hold[0], 'not the hand-back command').not.toContain('--key hold');
+    const back = answers.filter((line) => line.includes('`clear --work-item <ID> --key hold`'));
+    expect(back, 'one entry for the work item the user hands back').toHaveLength(1);
+    expect(back[0], 'its situation').toMatch(/hands back/u);
+    expect(back[0], 'not the take-over command').not.toContain('`hold --work-item');
+    expect(hold[0], 'the two situations are different entries').not.toBe(back[0]);
+  });
+
+  // SDLC-TEST-CASE: WI-0254-10000000_TC-HELD-REPORTED
+  it('WI-0254-10000000_TC-HELD-REPORTED has the report name a work item held for manual handling as held by the user', async () => {
+    const report = markdownSection(await agentBody('sdlc-claude-entry.md'), '## Report');
+    expect(report, 'the report section').not.toBe('');
+    const sentence = report.split(/(?<=\.) /u).find((text) => text.includes('held for manual handling')) ?? '';
+    expect(sentence, 'a sentence names the reason').not.toBe('');
+    expect(sentence, 'it begins the reason').toMatch(/reason beginning `held for manual handling`/u);
+    expect(sentence, 'it is reported as held by the user').toMatch(/is reported as held by the user/u);
+  });
+
+  // SDLC-TEST-CASE: WI-0254-10000000_TC-HELD-NOT-ASKED
+  it('WI-0254-10000000_TC-HELD-NOT-ASKED has the dispatcher not ask the user about a work item held for manual handling', async () => {
+    const { section } = await askSection();
+    const sentence = section.split(/(?<=\.) /u).find((text) => text.includes('held for manual handling')) ?? '';
+    expect(sentence, 'a sentence names the reason').not.toBe('');
+    expect(sentence, 'it is held by the user').toMatch(/is held by the user/u);
+    expect(sentence, 'it is not asked about').toMatch(/do not ask the user about it/u);
+    const bullets = sectionBullets(section).map(flat);
+    const ask = bullets.slice(0, bullets.findIndex((bullet) => bullet.startsWith('an agent report')) + 1);
+    expect(ask.length, 'the "Ask about:" bullets').toBeGreaterThan(0);
+    expect(ask[0], 'needs-user items are still asked about').toBe('every item whose stage is `needs-user`;');
+    for (const bullet of ask) {
+      expect(bullet, 'no held work item in the questions').not.toMatch(/held for manual handling|\bhold\b/u);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0254-10000000_TC-CARRY-OUT-KEPT
+  it('WI-0254-10000000_TC-CARRY-OUT-KEPT keeps the commands already in the carry-out list', async () => {
+    const { answers } = await askSection();
+    const list = answers.join('\n');
+    for (const entry of [
+      '`release --work-item <ID>`',
+      '`unlock --name <integrator|main-checkout|steward>',
+      '`clear --work-item <ID> --key needs-user`',
+      '`clear --work-item <ID> --key planning`',
+      '`request approve <key>`',
+      '`request reject <key> --reason <the user\'s reason>`',
+      '`merge-as-is',
+    ]) {
+      expect(list, entry).toContain(entry);
+    }
+    expect(answers.filter((line) => line.startsWith('- `config-invalid`:')), 'the config-invalid entry').toHaveLength(1);
+  });
+});
