@@ -1,0 +1,224 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0279",
+  "status": "planned",
+  "title": "[installer] Bundle manifest, content hash and production build",
+  "type": "feature",
+  "priority": "urgent",
+  "authoredBy": "claude-code",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "moderate",
+    "testing": "high"
+  },
+  "objective": "Add scripts/build-bundle.mjs, which builds a relocatable, content-addressed bundle of everything sdlc needs at runtime from the tracked files of a source commit: bin, a production compile in dist, scripts, schemas, SKILL.md, a trimmed package.json, the agent definitions, hooks and scripts under .claude, a neutral config/defaults.json and a production node_modules from a frozen-lockfile install; replace the root derivation of the agent definitions with the bundle's final absolute path; compute a content hash and the bundle id `<semVer>-<first 12 hex of the hash>` that do not depend on any directory, clock or host; and write the manifest bundle.json, whose shape is a new versioned schema sdlc-bundle/v1.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0279-bundle-build",
+      "created": false,
+      "rationale": "Isolates the bundle build script, the manifest schema, the shipped default configuration and the new tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\nIntroduce the bundle: a relocatable, content-addressed copy of everything sdlc needs at runtime.\n- File set: bin, dist, scripts, schemas, SKILL.md, a trimmed package.json (no devDependencies), `.claude/agents`, `.claude/hooks`, `.claude/scripts`, shipped neutral default configuration (`config/defaults.json`: no personal commit trailer, no repo-specific gates), and production `node_modules` from a frozen-lockfile install (including the vendored common code and schema validator). Excluded: src, tests, .docs, .git, worktrees, `.claude/settings*.json`, and the dev repository's own `.claude/sdlc-orchestrator.json`.\n- Agent definitions, hooks and scripts in the bundle carry a `{{SDLC_HOME}}` placeholder that the build replaces with the bundle's final absolute path, so no agent or hook derives the sdlc root from `~/.claude/agents`.\n- Content hash: sha256 over the sorted lines `path NUL mode NUL sha256(bytes)` of sdlc-owned files plus the lockfile digest (not byte-level node_modules, so the hash reproduces across operating systems). No clock, hostname or absolute path enters the hash. Bundle id is `<semVer>-<first 12 hex of hash>`.\n- Manifest `bundle.json` (id, version, hash, files with sha256, node range, platform, source commit, builtAt) with schema `sdlc-bundle/v1`. Add `scripts/build-bundle.mjs`.\nAcceptance: two builds of the same commit in different directories give the same hash; a scan of the bundle finds no absolute path into the build checkout; with the source checkout renamed away, the bundle's `bin/cli.js --version`, `work-item list` on a fixture repository, `git_hooks.mjs dispatch pre-commit` and `launch.mjs --dry-run` all work.\nNon-goals: installing into the home directory, the shim, the binding file.\nDepends on: the dependency-resolution item. Unblocks: install, agents.\n\nSeries constraints (installer series, stage 0 of the versioned-install effort):\n- Non-negotiable goal: after `scripts/install.mjs` has installed sdlc for a repository, nothing at runtime (CLI, git hooks, agents, launch, orchestrator, schema validation) may reference or require the sdlc source checkout. The installed copy lives under `~/.sdlc/<semVer>-<hash12>/` (several versions coexist).\n- Tests never touch the real `~/.sdlc` or `~/.claude`: use `SDLC_HOME` (or a temp HOME) pointing at a temporary directory; no network in tests.\n- Every new persisted or emitted shape gets a versioned JSON Schema under `schemas/`.\n- SKILL.md section 7 and README describe the behavior as implemented, updated in the same work item, with no `/home/<user>` paths.\n- The installer, shim and hooks never modify the sdlc repository itself.\n- Hot shared files (agent definitions, SKILL.md, tests/agent-definitions.test.ts): keep changes minimal and add new tests in new files to limit rebase conflicts.\n",
+    "sha256": "b87de3ec68621ec10fef32e4b81266be7236e7d7ce9eb1df0a1d7b84da1175fd"
+  },
+  "dependsOn": [
+    "WI-0278"
+  ],
+  "scope": [
+    {
+      "name": "build-script",
+      "description": "Add scripts/build-bundle.mjs: it takes the output directory (`--out`) and optionally the final absolute path of the bundle (`--final-path`, default the output directory), reads the tracked files of the HEAD commit of the sdlc checkout it belongs to, compiles dist, runs the production install against that commit's yarn.lock with a frozen lockfile, copies the file set, writes the bundle in the output directory and writes bundle.json last. It never writes into the source checkout.",
+      "reason": "Request: \"Add `scripts/build-bundle.mjs`\" and \"File set: ... production `node_modules` from a frozen-lockfile install\"."
+    },
+    {
+      "name": "placeholder",
+      "description": "In the bundle's copies of the agent definitions, hooks and scripts, replace the `{{SDLC_HOME}}` placeholder with the final path, and turn the existing derivation of the sdlc root from `~/.claude/agents` in the agent definitions into a path inside the final path. The source files are not changed.",
+      "reason": "Request: \"Agent definitions, hooks and scripts in the bundle carry a `{{SDLC_HOME}}` placeholder that the build replaces with the bundle's final absolute path, so no agent or hook derives the sdlc root from `~/.claude/agents`.\""
+    },
+    {
+      "name": "hash-and-manifest",
+      "description": "Compute the content hash and the bundle id, write bundle.json, and add the schema sdlc-bundle/v1 at schemas/sdlc-bundle/v1/sdlc-bundle.schema.json.",
+      "reason": "Request: \"Content hash: ...\" and \"Manifest `bundle.json` ... with schema `sdlc-bundle/v1`.\""
+    },
+    {
+      "name": "default-configuration",
+      "description": "Add the tracked file config/defaults.json, a neutral orchestrator configuration without the personal commit trailer and without repository-specific gates, and ship it in the bundle. Nothing reads it in this work item.",
+      "reason": "Request, file set: \"shipped neutral default configuration (`config/defaults.json`: no personal commit trailer, no repo-specific gates)\"."
+    },
+    {
+      "name": "tests-and-documentation",
+      "description": "Add tests/build-bundle.test.ts and tests/support/build-bundle.ts; describe the bundle build in README.md and in SKILL.md section 7; record a real build from a clean clone and the gates in the implementation result.",
+      "reason": "Request, \"Acceptance\", and the series constraint: \"SKILL.md section 7 and README describe the behavior as implemented, updated in the same work item, with no `/home/<user>` paths\", with new tests in new files."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "installation-shim-and-binding",
+      "description": "Do not install into the home directory, write a shim or a binding file, or change how sdlc is installed or launched: scripts/install.mjs, scripts/launch.mjs, scripts/git_hooks.mjs and scripts/repository-entry.mjs stay as they are, and nothing reads config/defaults.json or the {{SDLC_HOME}} placeholder at runtime yet.",
+      "reason": "Request, \"Non-goals\": \"installing into the home directory, the shim, the binding file\".",
+      "forbiddenFileWrites": [
+        "scripts/install.mjs",
+        "scripts/launch.mjs",
+        "scripts/git_hooks.mjs",
+        "scripts/repository-entry.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "source-agents-hooks-and-orchestrator",
+      "description": "Do not change the source agent definitions, the agent guard, the orchestrator scripts or the dev repository's own orchestrator configuration: the bundle's copies are transformed by the build, and the later items of the installer series replace the derivation in the source.",
+      "reason": "The request has the build replace the placeholder in the bundle, and keeps the dev repository's `.claude/sdlc-orchestrator.json` out of it; the series keeps hot shared files minimal.",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/hooks/",
+        ".claude/scripts/",
+        ".claude/sdlc-orchestrator.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "dependencies-and-source",
+      "description": "Do not change package.json, yarn.lock or src/, and do not change the package.json `version`, create a tag, publish or push: the runtime closure and the vendored code belong to WI-0278.",
+      "reason": "Request: \"Depends on: the dependency-resolution item\"; this item builds on its result and does not redo it.",
+      "forbiddenFileWrites": [
+        "package.json",
+        "yarn.lock",
+        "src/"
+      ],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0279_REQ_001",
+        "name": "bundle-file-set",
+        "description": "`scripts/build-bundle.mjs` writes a bundle holding bin, dist (a production compile of the source commit), scripts, schemas, SKILL.md, a trimmed package.json without devDependencies, .claude/agents, .claude/hooks, .claude/scripts, config/defaults.json, a production node_modules installed with a frozen lockfile, and bundle.json; the bundle holds none of src, tests, .docs, .git, worktrees, `.claude/settings*.json` and the dev repository's `.claude/sdlc-orchestrator.json`.",
+        "reason": "Request: \"File set: bin, dist, scripts, schemas, SKILL.md, a trimmed package.json (no devDependencies), `.claude/agents`, `.claude/hooks`, `.claude/scripts`, shipped neutral default configuration ... and production `node_modules` from a frozen-lockfile install ... Excluded: src, tests, .docs, .git, worktrees, `.claude/settings*.json`, and the dev repository's own `.claude/sdlc-orchestrator.json`.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0279_REQ_001_AC_001",
+            "description": "A build of a fixture source repository that also holds src, tests, .docs, a .git directory, .claude/worktrees, .claude/settings.json, .claude/settings.local.json and .claude/sdlc-orchestrator.json produces a bundle whose top-level entries are exactly bin, dist, scripts, schemas, SKILL.md, package.json, .claude, config, node_modules and bundle.json, whose .claude directory holds exactly agents, hooks and scripts, and which holds none of the excluded paths anywhere; its package.json has no `devDependencies` and keeps the source's `name`, `version`, `type`, `engines` and `dependencies`."
+          },
+          {
+            "id": "WI-0279_REQ_001_AC_002",
+            "description": "config/defaults.json is a tracked file of the repository that the bundle contains; it is a JSON object with an empty `commitTrailer` and an empty `gates` list, and the orchestrator configuration rules (`resolveConfig` of .claude/scripts/sdlc-orchestrator-lib.mjs) accept it as a configuration file with no problem."
+          },
+          {
+            "id": "WI-0279_REQ_001_AC_003",
+            "description": "Every `yarn install` the build runs uses `--frozen-lockfile` in a directory outside the source checkout that holds the package.json and a yarn.lock byte-identical to the commit's, and the bundle's node_modules comes from the install with production dependencies only: a package that only a non-production install adds is not in the bundle; a failing install or a missing `--out` makes the build exit 1 with a message on standard error and leaves no bundle.json in the output directory; the source checkout's tracked and untracked files are identical after every build."
+          },
+          {
+            "id": "WI-0279_REQ_001_AC_004",
+            "description": "The bundle holds the tracked files of the source's HEAD commit: an uncommitted edit of a tracked file and an untracked file of the source are not in the bundle."
+          }
+        ]
+      },
+      {
+        "id": "WI-0279_REQ_002",
+        "name": "placeholder-replaced",
+        "description": "The bundle's agent definitions, hooks and scripts carry no `{{SDLC_HOME}}` placeholder and derive the sdlc root nowhere from `~/.claude/agents`: the build replaces the placeholder with the bundle's final absolute path and replaces the derivation `$(cd \"$HOME/.claude/agents\" && pwd -P)` of the agent definitions with the directory .claude/agents of the bundle at that path.",
+        "reason": "Request: \"Agent definitions, hooks and scripts in the bundle carry a `{{SDLC_HOME}}` placeholder that the build replaces with the bundle's final absolute path, so no agent or hook derives the sdlc root from `~/.claude/agents`.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0279_REQ_002_AC_001",
+            "description": "No file under .claude/agents, .claude/hooks, .claude/scripts or scripts of the bundle contains `{{SDLC_HOME}}`, and none under .claude/agents, .claude/hooks or .claude/scripts contains `$HOME/.claude/agents`, although the fixture source holds the derivation in its agent definitions and `{{SDLC_HOME}}` in a script."
+          },
+          {
+            "id": "WI-0279_REQ_002_AC_002",
+            "description": "With the default final path (the output directory) and HOME set to an empty directory, the `SDLC_REPO=\"...\"` line and the hook and script command expressions of each agent definition that has them, run in a shell, resolve to the bundle's directory and to files that exist in it (the agent guard, the state script and the CLI)."
+          },
+          {
+            "id": "WI-0279_REQ_002_AC_003",
+            "description": "With `--final-path <absolute path>` differing from the output directory, the final path replaces every placeholder and stands in the rewritten expressions, the output directory's own path appears in none of those files, and the source's agent definitions, hooks and scripts are byte-identical after the build."
+          }
+        ]
+      },
+      {
+        "id": "WI-0279_REQ_003",
+        "name": "content-hash-and-id",
+        "description": "The content hash is the sha256 over the lines `path NUL mode NUL sha256(bytes)` of the sdlc-owned files, sorted by path, plus the digest of the lockfile; no clock, hostname or absolute path enters it, and node_modules is not hashed byte by byte. The bundle id is `<semVer>-<first 12 hex of the hash>`.",
+        "reason": "Request: \"Content hash: sha256 over the sorted lines `path NUL mode NUL sha256(bytes)` of sdlc-owned files plus the lockfile digest (not byte-level node_modules, so the hash reproduces across operating systems). No clock, hostname or absolute path enters the hash. Bundle id is `<semVer>-<first 12 hex of hash>`.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0279_REQ_003_AC_001",
+            "description": "For every file of the bundle except node_modules and bundle.json, in bytewise order of the path, one line `<path> NUL <mode> NUL <sha256>` terminated by LF, where mode is `755` when the file has an execute bit and `644` otherwise and the sha256 is that of the file's bytes as the build produced them before replacing any text in them (the trimmed package.json and the compiled dist files included), followed by the last line `yarn.lock NUL 644 NUL <sha256 of the commit's yarn.lock>`; the sha256 of those bytes, recomputed independently from the source repository's files, equals the `hash` of bundle.json, and `id` is the package.json `version` followed by `-` and the first 12 hex characters of the hash."
+          },
+          {
+            "id": "WI-0279_REQ_003_AC_002",
+            "description": "The hash changes when one byte of a script, of an agent definition or of a schema changes, when a file's execute bit changes, and when yarn.lock changes; it does not change with the output directory, the final path, the time of the build or the hostname."
+          }
+        ]
+      },
+      {
+        "id": "WI-0279_REQ_004",
+        "name": "manifest-and-schema",
+        "description": "The bundle holds the manifest bundle.json, written last, with `schema`, `id`, `version`, `hash`, the digest of the lockfile, `files` with the sha256 of each, the Node.js range, the platform, the source commit and the build time; its shape is the closed schema `sdlc-bundle/v1` at schemas/sdlc-bundle/v1/sdlc-bundle.schema.json.",
+        "reason": "Request: \"Manifest `bundle.json` (id, version, hash, files with sha256, node range, platform, source commit, builtAt) with schema `sdlc-bundle/v1`.\" and the series constraint \"Every new persisted or emitted shape gets a versioned JSON Schema under `schemas/`.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0279_REQ_004_AC_001",
+            "description": "bundle.json has `schema` `https://schemas.handschuh.dev/sdlc/bundle/v1`, `id`, `version` (the package.json version), `hash`, `lockfileSha256` (the digest the hash includes), `node` (the `engines.node` range of package.json), `platform` (`<process.platform>-<process.arch>` of the build), `sourceCommit` (the full hash of the source's HEAD commit), `builtAt` (an ISO 8601 UTC time), and `files`, one entry for every file of the bundle except node_modules and bundle.json, with `path`, `mode`, `sha256` (the digest the hash uses) and `installedSha256` (the digest of the file's bytes in the bundle, equal to `sha256` unless the build rewrote text in the file), each matching the bundle's actual files."
+          },
+          {
+            "id": "WI-0279_REQ_004_AC_002",
+            "description": "bundle.json validates against the schema at schemas/sdlc-bundle/v1/sdlc-bundle.schema.json, which is a closed object schema that requires every property above and rejects a manifest with a property missing, an unknown property, an `id` that is not `<semVer>-<12 hex>`, a `hash` that is not 64 lowercase hex characters, a `sourceCommit` that is not 40 hex characters, or a `builtAt` that is not an ISO 8601 UTC time."
+          }
+        ]
+      },
+      {
+        "id": "WI-0279_REQ_005",
+        "name": "reproducible-and-relocatable",
+        "description": "Two builds of the same commit in different directories give the same hash; a scan of the bundle finds no absolute path into the build checkout; and with the source checkout renamed away, the bundle's `bin/cli.js --version`, `work-item list` on a fixture repository, `git_hooks.mjs dispatch pre-commit` and `launch.mjs --dry-run` all work.",
+        "reason": "Request, \"Acceptance\": \"two builds of the same commit in different directories give the same hash; a scan of the bundle finds no absolute path into the build checkout; with the source checkout renamed away, the bundle's `bin/cli.js --version`, `work-item list` on a fixture repository, `git_hooks.mjs dispatch pre-commit` and `launch.mjs --dry-run` all work.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0279_REQ_005_AC_001",
+            "description": "Two builds of the same commit from two copies of the source repository at different paths, into different output directories, give the same `hash` and `id` in bundle.json."
+          },
+          {
+            "id": "WI-0279_REQ_005_AC_002",
+            "description": "No file of a bundle, node_modules included, contains the absolute path of the checkout it was built from, as given or with its symbolic links resolved."
+          },
+          {
+            "id": "WI-0279_REQ_005_AC_003",
+            "description": "After the checkout a bundle was built from is renamed away and with a temporary HOME, the bundle's `bin/cli.js --version` prints the package version, `bin/cli.js work-item list` on a fixture repository lists its work item, `scripts/git_hooks.mjs dispatch pre-commit` in a fixture repository exits 0 with a conforming work item staged and exits 1 with the schema finding with a work item that violates its schema staged, and `scripts/launch.mjs --dry-run` in a fixture repository that meets its checks exits 0; each runs the bundle's own files and loads no file of the renamed checkout."
+          }
+        ]
+      },
+      {
+        "id": "WI-0279_REQ_006",
+        "name": "documentation-and-unchanged-sources",
+        "description": "README.md and SKILL.md section 7 describe the bundle build as implemented, with no `/home/<user>` path, and the change touches no installation, hook, agent, orchestrator or dependency file of the repository.",
+        "reason": "Request series constraints: \"SKILL.md section 7 and README describe the behavior as implemented, updated in the same work item, with no `/home/<user>` paths\"; \"The installer, shim and hooks never modify the sdlc repository itself\"; \"Hot shared files (agent definitions, SKILL.md, tests/agent-definitions.test.ts): keep changes minimal\"; \"Non-goals: installing into the home directory, the shim, the binding file.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0279_REQ_006_AC_001",
+            "description": "README.md has a level-two section and SKILL.md section 7 has a paragraph that name scripts/build-bundle.mjs, its `--out` and `--final-path` options, the file set, bundle.json, the `<semVer>-<hash12>` id and the `{{SDLC_HOME}}` placeholder; neither document contains a `/home/` path in the added text."
+          },
+          {
+            "id": "WI-0279_REQ_006_AC_002",
+            "description": "The diff of the context branch against master changes only the owned paths of the implementation task: it touches none of scripts/install.mjs, scripts/launch.mjs, scripts/git_hooks.mjs, scripts/repository-entry.mjs, .claude/agents, .claude/hooks, .claude/scripts, .claude/sdlc-orchestrator.json, package.json, yarn.lock and src/, and typecheck, build, the complete test suite, the schema gate and `work-item validate` pass after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0279/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "A new script, scripts/build-bundle.mjs, a new schema, sdlc-bundle/v1, and a new shipped configuration file are added; no existing command, option, output, hook or configuration behavior changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
