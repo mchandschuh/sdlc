@@ -930,3 +930,49 @@ describe('WI-0265 work-item list request decisions', { timeout: 120_000 }, () =>
     ]);
   });
 });
+
+/**
+ * WI-0225: the help and response-schema descriptions name `withdrawn` beside `written` for request-only entries.
+ * FIX-LIST-HELP: the help of `work-item list`, run in the existing fixture repository.
+ * FIX-RESPONSE-SCHEMAS: the list v1 and next v3 response schema files, read from the package root.
+ */
+const NEXT_RESPONSE_SCHEMA = 'sdlc-cli-work-item-next/v3/sdlc-cli-work-item-next.schema.json';
+
+/** Collapse whitespace, so a help or description is read regardless of where it wraps lines. */
+function flatten(text: string): string {
+  return text.replace(/\s+/gu, ' ').trim();
+}
+
+describe('WI-0225 work-item list help and response schemas name the withdrawn status', { timeout: 120_000 }, () => {
+  let root: string;
+
+  beforeAll(async () => {
+    root = await createWorkItemFixtureRepository({ prefix: 'sdlc-work-item-list-withdrawn-help-', files: WITHDRAWN_FIXTURE_FILES });
+    await execFileAsync('git', ['-C', root, 'commit', '--quiet', '-m', 'fixture']);
+  }, 120_000);
+
+  afterAll(async () => {
+    await removeFixtureRepository(root);
+  }, 120_000);
+
+  // SDLC-TEST-CASE: WI-0225-10000000_TC-LIST-HELP-WITHDRAWN
+  it('WI-0225-10000000_TC-LIST-HELP-WITHDRAWN names written and withdrawn for request-only entries in the work-item list help', async () => {
+    const result = await run(root, ['--help']);
+    expect(result.code).toBe(0);
+    const help = flatten(result.stdout.join('\n'));
+    expect(help).toContain('a request-only entry has the status written, or withdrawn when its front matter has status: withdrawn');
+    expect(help).not.toContain('a request-only entry has the status written.');
+  });
+
+  // SDLC-TEST-CASE: WI-0225-10000000_TC-SCHEMA-STATUS-WITHDRAWN
+  it('WI-0225-10000000_TC-SCHEMA-STATUS-WITHDRAWN names written and withdrawn in the status descriptions of the list v1 and next v3 response schemas', async () => {
+    for (const schemaPath of [LIST_RESPONSE_SCHEMA, NEXT_RESPONSE_SCHEMA]) {
+      const schema = JSON.parse(await readFile(join(repositoryRoot, 'schemas', schemaPath), 'utf8')) as {
+        $defs: { WorkItem: { properties: { status: { description: string } } } };
+      };
+      const description = flatten(schema.$defs.WorkItem.properties.status.description);
+      expect(description, schemaPath).toContain('The work-item lifecycle status');
+      expect(description, schemaPath).toContain('a request-only entry has the status written, or withdrawn when its front matter has status: withdrawn');
+    }
+  });
+});
