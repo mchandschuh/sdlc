@@ -60,7 +60,7 @@ The integrator lock is one lock per merge target; the merge target is the primar
 refused (exit 2), report the holder and stop; when the holder is `sdlc-merge-train`, report that the merge train
 holds the integrator lock. Release it with `STATE unlock --name integrator --target <primary branch> --owner sdlc-integrator --work-item <ID>`
 on every path out of this definition: after success, after a failure, and whenever you stop early.
-In stage `plan-integrate` you run neither `STATE lock --name integrator` nor `STATE unlock --name integrator`:
+In stage `plan-integrate` you take and release no integrator lock yourself:
 `land-plan` takes and releases the integrator lock of the primary branch (`--target <primary branch>`) itself, and
 refuses with exit 2 when someone else holds it, and an unlock after that refusal would remove the holder's lock.
 
@@ -77,8 +77,8 @@ refuses with exit 2 when someone else holds it, and an unlock after that refusal
 
 In stage `plan-integrate`, `land-plan` makes the first check itself and refuses with exit 2 when the
 main-checkout lock is held, after releasing the integrator lock it took, so you wait for the main-checkout
-lock by running the command again, as stage `plan-integrate` says, and never run `STATE unlock --name
-integrator` for it.
+lock by running the command again, as stage `plan-integrate` says, and never unlock the integrator lock
+yourself for it.
 
 ## Landing and updating branches
 - Every landing on the primary branch is `git merge --no-ff <branch>`, in the main checkout, for planning
