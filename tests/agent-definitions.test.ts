@@ -428,6 +428,56 @@ describe('sdlc agent definitions', () => {
     expect(rule, 'rebases and runs every gate').toMatch(/rebase onto the new primary tip, and run every gate again/u);
   });
 
+  // SDLC-TEST-CASE: WI-0276-10000000_TC-SKIP-WHEN-TREE-CONFIRMED
+  it('WI-0276-10000000_TC-SKIP-WHEN-TREE-CONFIRMED has the integrator skip the suite run on the primary branch when the merge tree equals the gated tree or differs only in the named landed records', async () => {
+    const merge = markdownSection(await integratorBody(), '### Merge');
+    const confirmation = merge.indexOf("Confirm that the merge commit's tree equals the gated tip's tree");
+    expect(confirmation, 'the tree confirmation sentence').toBeGreaterThan(-1);
+    const after = merge.slice(confirmation);
+    expect(after, 'the condition is the diff of the confirmation').toMatch(/That same diff decides the full test suite run on the primary branch\./u);
+    // The condition and its consequence are one sentence, so a skip elsewhere cannot satisfy it.
+    const rule = /When it lists no path, or lists only paths of commits that the `Landed records:` paragraph names, (?:(?!\. ).)*\./u.exec(after)?.[0] ?? '';
+    expect(rule, 'the skip condition names both cases').not.toBe('');
+    expect(rule, 'skips the suite run').toMatch(/\bskip the suite run\b/u);
+  });
+
+  // SDLC-TEST-CASE: WI-0276-10000000_TC-RUN-WHEN-OTHER-PATH
+  it('WI-0276-10000000_TC-RUN-WHEN-OTHER-PATH has the integrator run the suite on the primary branch through gate-run when the confirmation lists any other path', async () => {
+    const merge = markdownSection(await integratorBody(), '### Merge');
+    const rule = /When it lists any other path, (?:(?!\. ).)*: Run the full test suite on the primary branch, through `STATE gate-run` in the main checkout\./u.exec(merge);
+    expect(rule, 'the rule for any other listed path runs the full suite through gate-run in the main checkout').not.toBeNull();
+    const failure = /If the run fails, (?:(?!\. ).)*\./u.exec(merge);
+    expect(failure?.[0], 'no revert without instruction').toMatch(/do not revert without instruction; the merge has already landed/u);
+    expect(failure?.[0], 'clean up, flag, release the lock and report').toMatch(
+      /clean up \(see "Clean up after a merge"\), then flag the item \(below\) with the failures, release the lock, and report\./u,
+    );
+    expect(failure?.index ?? -1, 'the failure path follows the run rule').toBeGreaterThan(rule?.index ?? Number.MAX_SAFE_INTEGER);
+  });
+
+  // SDLC-TEST-CASE: WI-0276-10000000_TC-SKIP-REPORTED
+  it('WI-0276-10000000_TC-SKIP-REPORTED has the integrator record a skipped suite run and its reason in the report', async () => {
+    const body = await integratorBody();
+    expect(markdownSection(body, '### Merge'), 'records the skip and why in the report').toMatch(
+      /record in your report that you skipped it and why: the merge tree equals the gated tip's tree, or it differs only in the paths of the named landed records, naming those commits/u,
+    );
+    expect(markdownSection(body, '## Report'), 'the report asks whether the run was skipped, with the reason, or its result').toMatch(
+      /whether the suite run on the primary branch was skipped, with the reason, or its result/u,
+    );
+  });
+
+  // SDLC-TEST-CASE: WI-0276-10000000_TC-REBUILD-STAYS
+  it('WI-0276-10000000_TC-REBUILD-STAYS has the integrator rebuild the main checkout also when the suite run is skipped', async () => {
+    const merge = markdownSection(await integratorBody(), '### Merge');
+    const rebuild = /If this repository is the sdlc repository itself, rebuild the main checkout, because the shared Git hooks run its built CLI; rebuild it also when you skip the suite run below\./u.exec(merge);
+    expect(rebuild, 'the rebuild instruction, applying also when the run is skipped').not.toBeNull();
+    const skip = merge.indexOf('skip the suite run');
+    const run = merge.indexOf('Run the full test suite on the primary branch');
+    expect(skip, 'the skip rule').toBeGreaterThan(-1);
+    expect(run, 'the run rule').toBeGreaterThan(-1);
+    expect(rebuild?.index ?? Number.MAX_SAFE_INTEGER, 'rebuild before the skip rule').toBeLessThan(skip);
+    expect(rebuild?.index ?? Number.MAX_SAFE_INTEGER, 'rebuild before the run rule').toBeLessThan(run);
+  });
+
   // SDLC-TEST-CASE: WI-0122-10000000_TC-CLEAN-REBASE-MERGES
   it('WI-0122-10000000_TC-CLEAN-REBASE-MERGES has the integrator merge after a clean rebase and passing gates without a re-review, also with shared files', async () => {
     const body = await integratorBody();

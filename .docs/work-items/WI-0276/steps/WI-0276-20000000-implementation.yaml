@@ -4,7 +4,7 @@ taskUid: WI-0276-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Skip the second full-suite run when the merged tree equals the gated tree
 objective: Change the Merge subsection of stage `integrate` of the integrator definition so that the full test suite run on the primary branch is skipped when the tree confirmation lists no path or only paths of the named landed records, runs as before otherwise, is recorded with its reason in the report when skipped, and leaves the rebuild of the main checkout in place; add the tests of the WI-0276 strategy.
 references:
@@ -63,7 +63,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -135,4 +135,84 @@ task:
       - "Add one test per executable case in the `sdlc agent definitions` describe block of tests/agent-definitions.test.ts, after the WI-0128 tests and built on `integratorBody`, `markdownSection` and `flat`, each with exactly one `// SDLC-TEST-CASE: <canonical id>` line before it and the id in its title: WI-0276-10000000_TC-SKIP-WHEN-TREE-CONFIRMED, WI-0276-10000000_TC-RUN-WHEN-OTHER-PATH, WI-0276-10000000_TC-SKIP-REPORTED and WI-0276-10000000_TC-REBUILD-STAYS. Leave every existing test and its assertions unchanged."
       - Record fail-before evidence that the four executable cases fail against the unchanged definition and pass after the change.
       - Run the gates after the final edit and record a verification.tests entry for WI-0276-10000000_TC-SCOPE-AND-GATES (diff scope; the test-file diff against master removes no test and changes no existing assertion; yarn typecheck, yarn build, yarn test, and work-item validate for WI-0276 exit 0).
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "The Merge subsection of stage `integrate` in .claude/agents/sdlc-integrator.md now makes the full test suite run on the primary branch conditional on the tree confirmation. After the unchanged confirmation sentence, the rebuild sentence says the main checkout is rebuilt also when the suite run is skipped; then `That same diff decides the full test suite run on the primary branch.` When `git diff --name-only <gated tip> <merge commit>` lists no path, or only paths of commits that the `Landed records:` paragraph names, the integrator skips the suite run and records in its report that it skipped it and why (the merge tree equals the gated tip's tree, or it differs only in the paths of the named landed records, naming those commits); when it lists any other path, the integrator runs the full test suite on the primary branch through `STATE gate-run` in the main checkout, with the failure path (no revert without instruction, clean up, flag the item, release the lock, report) unchanged in wording. The `## Report` section gains the entry for whether the suite run on the primary branch was skipped, with the reason, or its result. Four marked tests in the `sdlc agent definitions` describe block pin the rule."
+      changes:
+        - id: WI-0276-20000000_CHANGE-001
+          type: documentation
+          summary: ".claude/agents/sdlc-integrator.md: the Merge subsection's last paragraph and the `## Report` section only. WI-0128's tree confirmation sentence is unchanged. The rebuild sentence keeps its wording and gains `rebuild it also when you skip the suite run below`; the unconditional `Run the full test suite on the primary branch, through `STATE gate-run` in the main checkout.` becomes two rules decided by the diff of the confirmation (skip and record with its reason; run as before) followed by the unchanged failure path (`If it fails` became `If the run fails`, since the sentence no longer follows the run directly). The run rule keeps `Run the full test suite on the primary branch, through `STATE gate-run`` before its first full stop, which the WI-0108 test pins and this task does not re-pin. The Gate section, stage `plan-integrate`, Clean up and every other section are unchanged."
+          objectiveRefs:
+            - WI-0276-20000000_OBJ-001
+            - WI-0276-20000000_OBJ-002
+            - WI-0276-20000000_OBJ-003
+            - WI-0276-20000000_OBJ-004
+          paths:
+            - .claude/agents/sdlc-integrator.md
+        - id: WI-0276-20000000_CHANGE-002
+          type: test-code
+          summary: "tests/agent-definitions.test.ts: four marked tests added after the WI-0128 integrator tests (after TC-OTHER-CHANGE-REBASES) in the `sdlc agent definitions` describe block, built on integratorBody, markdownSection and flat; 50 lines added, none removed. TC-SKIP-WHEN-TREE-CONFIRMED: after the tree confirmation sentence, one sentence has the condition naming both no path and only the named landed records' paths and the consequence `skip the suite run`, and the sentence before it ties the decision to that diff. TC-RUN-WHEN-OTHER-PATH: the rule for any other listed path is followed by `Run the full test suite on the primary branch, through `STATE gate-run` in the main checkout.`, and the failure sentence keeps no revert without instruction, clean up, flag, release the lock and report, after the run rule. TC-SKIP-REPORTED: the Merge subsection tells the integrator to record that it skipped the run and why, naming both equal trees and the named landed records' commits, and the `## Report` section asks for whether the run was skipped, with the reason, or its result. TC-REBUILD-STAYS: the rebuild sentence says it also applies when the run is skipped and sits before both the skip and the run rule."
+          objectiveRefs:
+            - WI-0276-20000000_OBJ-001
+            - WI-0276-20000000_OBJ-002
+            - WI-0276-20000000_OBJ-003
+            - WI-0276-20000000_OBJ-004
+          paths:
+            - tests/agent-definitions.test.ts
+        - id: WI-0276-20000000_CHANGE-003
+          type: documentation
+          summary: "Lifecycle records: the test strategy WI-0276-10000000 moves from defined to awaiting-review, and this task from planned to implemented with this result. The work item was already set to active by the `sdlc work-item start` commit."
+          objectiveRefs:
+            - WI-0276-20000000_OBJ-005
+          paths:
+            - .docs/work-items/WI-0276/steps/WI-0276-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0276/steps/WI-0276-20000000-implementation.yaml
+      testImplementations:
+        - testCaseRef: WI-0276-10000000#test-case/WI-0276-10000000_TC-SKIP-WHEN-TREE-CONFIRMED
+          path: tests/agent-definitions.test.ts
+          selector: WI-0276-10000000_TC-SKIP-WHEN-TREE-CONFIRMED has the integrator skip the suite run on the primary branch when the merge tree equals the gated tree or differs only in the named landed records
+          traceMarker: "SDLC-TEST-CASE: WI-0276-10000000_TC-SKIP-WHEN-TREE-CONFIRMED"
+        - testCaseRef: WI-0276-10000000#test-case/WI-0276-10000000_TC-RUN-WHEN-OTHER-PATH
+          path: tests/agent-definitions.test.ts
+          selector: WI-0276-10000000_TC-RUN-WHEN-OTHER-PATH has the integrator run the suite on the primary branch through gate-run when the confirmation lists any other path
+          traceMarker: "SDLC-TEST-CASE: WI-0276-10000000_TC-RUN-WHEN-OTHER-PATH"
+        - testCaseRef: WI-0276-10000000#test-case/WI-0276-10000000_TC-SKIP-REPORTED
+          path: tests/agent-definitions.test.ts
+          selector: WI-0276-10000000_TC-SKIP-REPORTED has the integrator record a skipped suite run and its reason in the report
+          traceMarker: "SDLC-TEST-CASE: WI-0276-10000000_TC-SKIP-REPORTED"
+        - testCaseRef: WI-0276-10000000#test-case/WI-0276-10000000_TC-REBUILD-STAYS
+          path: tests/agent-definitions.test.ts
+          selector: WI-0276-10000000_TC-REBUILD-STAYS has the integrator rebuild the main checkout also when the suite run is skipped
+          traceMarker: "SDLC-TEST-CASE: WI-0276-10000000_TC-REBUILD-STAYS"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0276-20000000_OBJ-001
+        - WI-0276-20000000_OBJ-002
+        - WI-0276-20000000_OBJ-003
+        - WI-0276-20000000_OBJ-004
+        - WI-0276-20000000_OBJ-005
+      tests:
+        - id: WI-0276-20000000_EXEC-001
+          type: unit
+          testCaseRefs:
+            - WI-0276-10000000#test-case/WI-0276-10000000_TC-SKIP-WHEN-TREE-CONFIRMED
+            - WI-0276-10000000#test-case/WI-0276-10000000_TC-RUN-WHEN-OTHER-PATH
+            - WI-0276-10000000#test-case/WI-0276-10000000_TC-SKIP-REPORTED
+            - WI-0276-10000000#test-case/WI-0276-10000000_TC-REBUILD-STAYS
+          target: tests/agent-definitions.test.ts in the WI-0276 worktree
+          command: yarn vitest run tests/agent-definitions.test.ts
+          status: passed
+          result: "After the change: 1 file, 129 tests passed, including the 4 new WI-0276 tests. Fail-without-change proof: with the final tests and the definition restored to the branch base, `yarn vitest run tests/agent-definitions.test.ts -t WI-0276` exited 1 with all four new tests failed (4 failed, 125 skipped); output in .claude/.scratch/WI-0276/implementer-fail-before.txt. No new test passes either way. Mutation run (seven single-change mutants of the final definition, each restored afterwards; .claude/.scratch/WI-0276/implementer-mutants-out.txt): dropping the landed-records-only half of the skip condition fails TC-SKIP-WHEN-TREE-CONFIRMED; dropping `STATE gate-run` from the run rule, dropping the rule for any other path, and dropping `and report` from the failure path each fail TC-RUN-WHEN-OTHER-PATH; dropping the rebuild-when-skipped clause fails TC-REBUILD-STAYS; dropping the Report entry and dropping `and why` from the skip record each fail TC-SKIP-REPORTED."
+        - id: WI-0276-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0276-10000000#test-case/WI-0276-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0276 context branch worktree after the final edit
+          command: "git diff --name-only master...HEAD; git diff --numstat master...HEAD -- tests/agent-definitions.test.ts; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0276 --json; node ./bin/cli.js hook precommit testCase"
+          status: passed
+          result: "The diff against master lists only .claude/agents/sdlc-integrator.md, tests/agent-definitions.test.ts and paths under .docs/work-items/WI-0276/. The test-file diff adds 50 lines and deletes 0, so no test is removed and no existing assertion changed; the Gate section and WI-0128's Landed records rule and tree confirmation sentence are untouched. After the final edit to the definition and tests, through STATE gate-run: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (48 files; 1108 tests: 1107 passed, 1 skipped, a pre-existing conditional skip in unchanged tests). After the final record edit: work-item validate WI-0276 exit 0, and hook precommit testCase exit 0 with no findings."
+    limitations:
+      - The tests prove what the integrator definition says, not that an integrator run follows it; no integrator run was made.
+      - "Whether the primary branch moved in a file other than the landed records after the gates is decided by the same diff as the tree confirmation, so no extra check was added. The skip rule rests on the premise that the gated tip's tree passed the suite; it does not cover a failure that only appears when merged code interacts with the landed records."
