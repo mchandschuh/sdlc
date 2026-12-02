@@ -7260,12 +7260,19 @@ describe('sdlc-claude-entry work items held by open blocking inbox questions (WI
 
   interface QuestionOrigin { readonly agent: string; readonly stage: string; readonly workItemId: string }
 
-  /** One inbox entry as the design defines it: `open` unless an answer is given, blocking the work items in `blocks`. */
-  function question(id: string, blocks: readonly string[], origin: QuestionOrigin, answered = false): Record<string, string> {
+  type QuestionState = 'open' | 'answered' | 'resolved' | 'withdrawn';
+
+  /**
+   * One inbox entry as the design defines it: `open` unless a state is given (`true` is `answered`, WI-0173; WI-0252
+   * adds `resolved` and `withdrawn`), blocking the work items in `blocks`, none when `blocks` is empty.
+   */
+  function question(id: string, blocks: readonly string[], origin: QuestionOrigin, given: boolean | QuestionState = false): Record<string, string> {
+    const state: QuestionState = given === true ? 'answered' : given === false ? 'open' : given;
+    const answered = state === 'answered' || state === 'resolved';
     const entry = {
       schema: 'https://schemas.handschuh.dev/sdlc/human-question/v1',
       questionId: id,
-      state: answered ? 'answered' : 'open',
+      state,
       title: `${origin.workItemId}: which way should the work go on?`,
       text: 'The work can go on in two ways; the evidence is in the branch.',
       options: [
@@ -7278,8 +7285,8 @@ describe('sdlc-claude-entry work items held by open blocking inbox questions (WI
       answer: answered
         ? { optionId: 'A', text: 'Go on as recommended.', action: { kind: 'continue' }, by: 'user', via: 'cli', answeredAt: '2026-11-30T01:00:00Z' }
         : null,
-      resolution: null,
-      withdrawal: null,
+      resolution: state === 'resolved' ? { by: 'sdlc-claude-entry', at: '2026-11-30T02:00:00Z', outcome: 'Went on as recommended.' } : null,
+      withdrawal: state === 'withdrawn' ? { by: 'sdlc-claude-entry', at: '2026-11-30T02:00:00Z', reason: 'The question no longer applies.' } : null,
     };
     return { [`${QUESTIONS}/${id}.json`]: `${JSON.stringify(entry, null, 2)}\n` };
   }
@@ -7373,6 +7380,126 @@ describe('sdlc-claude-entry work items held by open blocking inbox questions (WI
     expect(answered.stageOf(B), 'B is still held').toBe('blocked');
     expect(reasonOf(answered, B), 'B still names its question').toContain('HQ-0002');
     expect(answered.startOf(B), 'B is still not started').toBeUndefined();
+  }, WI0173_TIMEOUT);
+
+  // WI-0252: the question comes first in the order of rules, so it holds a work item that would otherwise be
+  // `needs-user` or `in-progress`, and names itself in the reason of one that is already `blocked`.
+  // FIX-INBOX-DISPATCH-REPOSITORIES: F is WI-0002, flagged for the user; N is WI-0011, `active` with no context branch
+  // (`needs-user` without a flag); S is WI-0012, a startable planned item that no question names and from which the
+  // questions come; P is WI-0013, `active` with a context branch that has no commits and a claim, so `in-progress`; D is
+  // WI-0003, planned and blocked on WI-0002, which is not complete; O is WI-0008, the fixture's legacy status,
+  // classified `other`.
+  const F = 'WI-0002';
+  const N = 'WI-0011';
+  const S = 'WI-0012';
+  const P = 'WI-0013';
+  const D = 'WI-0003';
+  const O = 'WI-0008';
+  const FROM_S: QuestionOrigin = { agent: 'sdlc-implementer', stage: 'implement', workItemId: S };
+
+  type ClassifiedItem = Dispatched['items'][number] & { readonly reason?: string; readonly claimedBy?: string; readonly dependsOn?: readonly string[] };
+
+  /** The classification's item of `id`, whole. */
+  function itemOf(result: Dispatched, id: string): ClassifiedItem | undefined {
+    return result.items.find((entry) => entry.workItemId === id) as ClassifiedItem | undefined;
+  }
+
+  /** The reason the classification gives an item an open question of `origin` holds. */
+  function waitingFor(id: string, origin: QuestionOrigin): string {
+    return `waiting for the answer to ${id}: ${origin.workItemId}: which way should the work go on?`;
+  }
+
+  /** The fixture repository with N, S and P committed on the primary branch, and P's context branch created at its tip. */
+  async function heldStagesRepository(): Promise<string> {
+    const root = await fixture();
+    await commitOnPrimary(root, {
+      [`${ITEMS}/${N}/work-item.json`]: workItem(N, 'active'),
+      [`${ITEMS}/${S}/work-item.json`]: workItem(S, 'planned', { dependsOn: [] }),
+      [`${ITEMS}/${P}/work-item.json`]: workItem(P, 'active'),
+    }, `${N} active without a branch, ${S} planned and ${P} active`);
+    await git(root, ['branch', `${P}-branch`, 'master']);
+    return root;
+  }
+
+  // SDLC-TEST-CASE: WI-0252-10000000_TC-NEEDS-USER-HELD
+  it('WI-0252-10000000_TC-NEEDS-USER-HELD holds a flagged work item and an unflagged needs-user work item on an open blocking question, with only the question in their reasons', async () => {
+    const root = await heldStagesRepository();
+    expect((await state(root, ['flag', '--work-item', F, '--by', 'sdlc-reviewer', '--reason', 'question for the user'])).status, 'flag recorded').toBe(0);
+    const before = await dispatchWithCaps(root, CAPS);
+    for (const id of [F, N]) expect(before.stageOf(id), `${id} needs the user without the question`).toBe('needs-user');
+    expect(reasonOf(before, F), 'F is flagged').toContain('question for the user');
+    expect(reasonOf(before, N), 'N has no context branch').toContain('does not exist');
+    expect(before.startOf(S), 'S starts without the question').toMatchObject({ workItemId: S, stage: 'implement' });
+
+    await commitOnPrimary(root, question('HQ-0001', [F, N], FROM_S), 'HQ-0001: question');
+    const after = await dispatchWithCaps(root, CAPS);
+    for (const id of [F, N]) {
+      expect(after.stageOf(id), `${id} is held`).toBe('blocked');
+      expect(reasonOf(after, id), `${id} names only the question`).toBe(waitingFor('HQ-0001', FROM_S));
+      expect(after.startOf(id), `${id} is not started`).toBeUndefined();
+    }
+    expect(itemOf(after, S), 'S is classified as before').toEqual(itemOf(before, S));
+    expect(after.startOf(S), 'S starts as before').toEqual(before.startOf(S));
+    expect(others(after, [F, N]), 'every other work item is classified and started as before').toEqual(others(before, [F, N]));
+  }, WI0173_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0252-10000000_TC-CLAIMED-AND-BLOCKED-HELD
+  it('WI-0252-10000000_TC-CLAIMED-AND-BLOCKED-HELD holds a claimed in-progress work item on an open blocking question without touching its claim, and adds the question to the reason of a blocked one', async () => {
+    const root = await heldStagesRepository();
+    await claimAs(root, [P]);
+    const claim = await readFile(claimFile(root, P), 'utf8');
+    const before = await dispatchWithCaps(root, CAPS);
+    expect(before.stageOf(P), 'P is in progress without the question').toBe('in-progress');
+    expect(before.stageOf(D), 'D is blocked on its dependency').toBe('blocked');
+    expect(itemOf(before, P)?.claimedBy, 'P is claimed').toBe('sdlc-implementer');
+    expect(itemOf(before, D)?.dependsOn, 'D waits on WI-0002').toEqual(['WI-0002']);
+
+    await commitOnPrimary(root, question('HQ-0001', [P, D], FROM_S), 'HQ-0001: question');
+    const after = await dispatchWithCaps(root, CAPS);
+    expect(after.stageOf(P), 'P is held').toBe('blocked');
+    expect(reasonOf(after, P), 'P names only the question').toBe(waitingFor('HQ-0001', FROM_S));
+    expect(itemOf(after, P)?.claimedBy, 'P keeps its claimant').toBe(itemOf(before, P)?.claimedBy);
+    expect(await readFile(claimFile(root, P), 'utf8'), 'the claim record is unchanged').toBe(claim);
+    expect(after.stageOf(D), 'D stays blocked').toBe('blocked');
+    expect(itemOf(after, D)?.dependsOn, 'D keeps its dependsOn').toEqual(itemOf(before, D)?.dependsOn);
+    expect(reasonOf(after, D), 'D names its dependency, then the question').toBe(`${reasonOf(before, D)}; ${waitingFor('HQ-0001', FROM_S)}`);
+    for (const id of [P, D]) expect(after.startOf(id), `${id} is not started`).toBeUndefined();
+    expect(others(after, [P, D]), 'every other work item is classified and started as before').toEqual(others(before, [P, D]));
+  }, WI0173_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0252-10000000_TC-OTHER-QUESTIONS-HOLD-NOTHING
+  it('WI-0252-10000000_TC-OTHER-QUESTIONS-HOLD-NOTHING lets answered, resolved, withdrawn and non-blocking questions hold no needs-user, in-progress or blocked work item, and never holds an other work item', async () => {
+    const heldStages = [N, P, D];
+    const snapshot = (result: Dispatched, ids: readonly string[]) => ({
+      items: ids.map((id) => itemOf(result, id)),
+      start: ids.map((id) => result.startOf(id)),
+    });
+
+    const first = await heldStagesRepository();
+    await claimAs(first, [P]);
+    const unasked = await dispatchWithCaps(first, CAPS);
+    expect(heldStages.map((id) => unasked.stageOf(id)), 'needs-user, in-progress and blocked without the inbox').toEqual(['needs-user', 'in-progress', 'blocked']);
+    expect(unasked.stageOf(O), 'O is other').toBe('other');
+    await commitOnPrimary(first, {
+      ...question('HQ-0001', heldStages, FROM_S, 'answered'),
+      ...question('HQ-0002', heldStages, FROM_S, 'resolved'),
+      ...question('HQ-0003', heldStages, FROM_S, 'withdrawn'),
+      ...question('HQ-0004', [], { agent: 'sdlc-implementer', stage: 'implement', workItemId: N }),
+    }, 'HQ-0001 to HQ-0004: answered, resolved, withdrawn and non-blocking questions');
+    const asked = await dispatchWithCaps(first, CAPS);
+    expect(snapshot(asked, [...heldStages, O]), 'the four work items and their start entries are as before').toEqual(snapshot(unasked, [...heldStages, O]));
+    expect(others(asked, []), 'every work item is classified and started as before').toEqual(others(unasked, []));
+
+    const second = await heldStagesRepository();
+    await claimAs(second, [P]);
+    const quiet = await dispatchWithCaps(second, CAPS);
+    expect(quiet.stageOf(O), 'O is other').toBe('other');
+    await commitOnPrimary(second, question('HQ-0001', [O], FROM_S), 'HQ-0001: question that names the other work item');
+    const named = await dispatchWithCaps(second, CAPS);
+    expect(itemOf(named, O), 'O keeps stage other and its reason').toEqual(itemOf(quiet, O));
+    expect(named.stageOf(O)).toBe('other');
+    expect(snapshot(named, heldStages), 'work items the question does not name are as before').toEqual(snapshot(quiet, heldStages));
+    expect(others(named, []), 'every work item is classified and started as before').toEqual(others(quiet, []));
   }, WI0173_TIMEOUT);
 });
 
