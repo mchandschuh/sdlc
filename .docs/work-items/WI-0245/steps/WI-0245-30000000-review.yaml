@@ -4,7 +4,7 @@ taskUid: WI-0245-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0245-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the agent guard's handling of backticks inside single quotes
 objective: Independently review the WI-0245 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -51,7 +51,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -103,4 +103,105 @@ task:
         ref: .docs/work-items/WI-0245/steps/WI-0245-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Re-review of round 1 at branch tip 124e900654b56ed692944a5a702cb0113eb747a1: the branch was rebased onto master 917b25c2 and the rebase stopped on a conflict in .claude/hooks/sdlc-agent-guard.mjs and tests/agent-definitions.test.ts, which master changed through WI-0196 and WI-0198 (how simpleCommands splits words at unquoted substitutions and ${...} expansions), WI-0133, WI-0171, WI-0190 and others. The merged guard keeps the substitution scan at the end of toolCalls with the blanking of single-quoted backticks, and the merged test file holds both the master tests and the two WI-0245 tests at the end of the describe block, unchanged. The decision stays accepted; see EVID-005. Original round 1 summary follows. Round 1 review of branch WI-0245-guard-single-quoted-backticks at 678d1e2f (one commit; the branch is behind master a1ba7deb, which the integrator brings up to date). The guard now blanks every backtick inside a closed single-quoted word (new function blankSingleQuotedBackticks, quote state read as the shell reads it) before the substitution scan at the end of toolCalls matches its unchanged regular expression, and recurses on the text at the same position of the original command. So the request's two single-quoted commands are allowed, backticks that are unquoted or inside double quotes (also with single quotes inside the double quotes) and a single-quoted bash -c command line are still analysed and blocked with the push reason, and a $(...) inside single quotes is analysed as before. Gates through STATE gate-run: yarn typecheck 0, yarn build 0, full suite 0 (1105 passed, 0 failed, 1 opt-in skip; both WI-0245 tests passed); STATE validate 0; work-item trace 5 rows, 0 gaps. The implementer's fail-before run shows both new tests failing on the unchanged guard. A mutant that opens a single-quoted word inside double quotes is caught by the quote-state row. No high finding; two lesser observations (FIND-001, FIND-002) are recorded and not pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Read blankSingleQuotedBackticks and the scan at the end of toolCalls in .claude/hooks/sdlc-agent-guard.mjs. A backtick between the opening and closing single quote of a word becomes a space in a copy of the same length, so the scan's regular expression cannot match it; double quotes inside single quotes and single quotes inside double quotes or after a backslash open nothing. TC-REQUEST-COMMANDS decides the echo and the sed -i commands of the request for every role in ROLES and TC-QUOTE-STATE-ROWS decides the single-quoted word that holds double quotes; both passed in my full run. Fail-without-change: .claude/.scratch/WI-0245/implementer-fail-before.txt shows both tests failing on the unchanged guard (2 failed, 125 skipped); my probe of master's guard (.claude/.scratch/WI-0245/reviewer-guard-master.mjs) also returns the push call for the single-quoted request command."
+        evidenceRefs:
+          - WI-0245-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "The unquoted and double-quoted echo commands, the double-quoted word with single quotes inside it, and the single-quoted bash -c command line are asserted blocked with the text 'pushing is never allowed' for every role. The first two stay blocked because the blanking does not touch them; the bash -c row stays blocked because the sh -c and eval recursion of toolCalls is unchanged and analyses the single-quoted word as a command line (probe: eval of a single-quoted command line returns the push call). Mutation spot-check (EVID-004): a copy of the guard with the double-quote state disabled lets a single quote inside double quotes open a word, and then the command with a double-quoted word holding single quotes and a backquoted push is no longer analysed (0 calls against 1), which TC-QUOTE-STATE-ROWS asserts blocked, so that row fails on the mutant."
+        evidenceRefs:
+          - WI-0245-20000000#result/implementation
+          - EVID-001
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0245-30000000_FIND-001"
+          - "#finding/WI-0245-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "git diff --name-only master...HEAD lists .claude/hooks/sdlc-agent-guard.mjs, tests/agent-definitions.test.ts and two task records under .docs/work-items/WI-0245/steps/ (the test strategy's status moved to awaiting-review, the implementation result). Both source paths are in the implementation task's ownedPaths; no forbiddenFileWrites path is touched. The guard diff adds one function and changes only the scan's backtick handling and its comment: the $(...) alternative's regular expression is unchanged and the offset arithmetic (index plus 1 for a backtick, plus 2 for the opening of a substitution) hands the recursion the same text as before, simpleCommands, the sh -c and eval recursion, every rule, reason and role are untouched. The test diff only adds two tests at the end of the 'sdlc agent guard' describe block; no existing test or expected value changes. The tests decide hook inputs through runGuard in fixtureRepository temporary repositories and read no .docs data, HOME or network. Each executable case has exactly one marker directly above a test whose title contains the case id (tests/agent-definitions.test.ts lines 1976 and 1999); trace reports 5 rows, 0 gaps; the operational gates case is reproduced (EVID-002)."
+        evidenceRefs:
+          - WI-0245-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0245-30000000_FIND-001"
+          - "#finding/WI-0245-30000000_FIND-002"
+    findings:
+      - id: WI-0245-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser, predates this work item. A single quote written as an escaped quote inside a dollar-single-quote (ANSI-C) word, such as echo $'it\\'s' followed by an unquoted backquoted push and a second dollar-single-quote word, is read as three quotes by blankSingleQuotedBackticks, which blanks the backtick between the second and third quote, so the guard allows it where master blocked it. The same text without backticks (a push after a semicolon) is already allowed on master (probe .claude/.scratch/WI-0245/reviewer-probe2.mjs against master's guard), because simpleCommands does not understand ANSI-C quoting either; the new code adds one more route through a gap that already exists, and the guard is a check against agent mistakes, not against deliberate evasion. Not pursued: closing it means teaching the guard's quote handling ANSI-C quoting everywhere, which is outside this work item's non-goals ('Only the guard's quote handling for backticks changes') and low value; no draft filed."
+        requestedChange: "None in this work item."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - .claude/hooks/sdlc-agent-guard.mjs
+        evidenceRefs:
+          - EVID-004
+      - id: WI-0245-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser, recorded by the implementer as a limitation and confirmed. An apostrophe in the body of a heredoc with an unquoted delimiter is read as a quote opener, so a later single quote on another line can close it and blank a backtick between them (probe: a heredoc line with an apostrophe, then a backquoted push, then a command with a single-quoted word, returns no call; master returns the call). Heredoc handling is WI-0102's, named as a non-goal here, and simpleCommands reads the same text the same way. Not pursued in this work item."
+        requestedChange: "None in this work item; WI-0102 owns heredoc handling."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - .claude/hooks/sdlc-agent-guard.mjs
+        evidenceRefs:
+          - EVID-004
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0245-20000000#result/implementation
+        claim: "Read git diff master...HEAD in full at 678d1e2f, the guard's toolCalls and the new function, the work item's requirements and non-goals, the strategy and the implementation result. work-item amendments for WI-0245 shows every requirement and criterion in force, with no amendment or conflict. The two executable cases each have one testImplementations entry and one marker directly above the test whose title starts with the case id and equals the recorded selector. No WI-0245 test case was added during implementation."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: command
+        ref: .docs/work-items/WI-0245/steps/WI-0245-20000000-implementation.yaml
+        claim: "Every gate STATE gates --work-item WI-0245 prints ran through STATE gate-run --work-item WI-0245 --agent sdlc-reviewer in the clean worktree: yarn typecheck exit 0 (.claude/.scratch/WI-0245/reviewer-gate-yarn-typecheck.txt); yarn build exit 0 (reviewer-gate-yarn-build.txt); yarn test with the JSON reporter exit 0 (reviewer-test.json: 1105 passed, 0 failed, 1 skipped, the opt-in suite-without-live-data case; both WI-0245 tests passed); STATE validate --work-item WI-0245 exit 0."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0245/steps/WI-0245-10000000-test-strategy.yaml
+        claim: "sdlc work-item trace --work-item WI-0245 exit 0: 5 rows, 0 gaps, 0 unresolved references. Each criterion row of REQ_001 and REQ_002 has an executable case with one implementation, one marker (tests/agent-definitions.test.ts lines 1976 and 1999) and a passed execution; the REQ_003 row is the operational gates case with one passed execution. sdlc work-item merge-check is not registered in this build."
+        tier: cli-audit
+        source: host
+      - id: EVID-004
+        kind: test
+        ref: .claude/hooks/sdlc-agent-guard.mjs
+        claim: "Probes with the exported toolCalls on the branch's guard and on master's (.claude/.scratch/WI-0245/reviewer-probe.mjs, reviewer-probe2.mjs, reviewer-probe3.mjs, outside the worktree's tracked paths): a single-quoted word followed by an unquoted backquoted push, an unquoted push after a closed single-quoted word, eval of a single-quoted command line, a $(...) inside single quotes, and a backtick in a double-quoted word that holds an apostrophe all return the push call on the branch. Mutant (reviewer-mutant-guard.mjs, a copy with the double-quote state disabled): the double-quoted word with single quotes inside returns 0 calls against 1 on the branch, so TC-QUOTE-STATE-ROWS would fail on it. The ANSI-C and heredoc inputs of FIND-001 and FIND-002 return no call on the branch and a push call (or none, for the semicolon form) on master as described."
+        tier: integration
+        source: host
+      - id: EVID-005
+        kind: command
+        ref: .docs/work-items/WI-0245/steps/WI-0245-20000000-implementation.yaml
+        claim: "Re-review at tip 124e900654b56ed692944a5a702cb0113eb747a1 (rebased onto master 917b25c2; master has since moved to 5a78f8f9 with no change under .claude or tests). git diff master...HEAD changes only .claude/hooks/sdlc-agent-guard.mjs (blankSingleQuotedBackticks and the scan's backtick handling and comment), tests/agent-definitions.test.ts (the two WI-0245 tests added at the end of the sdlc agent guard describe block) and records under .docs/work-items/WI-0245/. Gates through STATE gate-run --work-item WI-0245 --agent sdlc-reviewer: yarn typecheck 0, yarn build 0, yarn test 0 (.claude/.scratch/WI-0245/reviewer-rr-test.json: 1278 passed, 0 failed, 1 skipped; both WI-0245 tests passed); STATE validate 0; work-item trace 5 rows, 0 gaps, markers at tests/agent-definitions.test.ts lines 2593 and 2616. Probe .claude/.scratch/WI-0245/reviewer-rr-probe.mjs on the merged guard and on master: single-quoted backticks return no call on the branch and a push call on master; unquoted, double-quoted, double-quoted with single quotes inside, a ${HOME} before a backquoted push, a single-quoted ${x} before a backquoted push, and bash -c with a single-quoted command line still return the push call on the branch, so WI-0196 and WI-0198 behavior and WI-0245 serve together. sdlc work-item merge-check is not registered in this build."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "sdlc work-item merge-check is not registered in this build; no merge-check result exists."
+      - "The guard classifies command text and nothing runs the commands, so the tests prove the decisions for these texts, not for every quoting form a shell accepts (see FIND-001 and FIND-002)."
+      - "The branch is behind master (a1ba7deb); the review covers the branch as it is at 678d1e2f, and the integrator rebases it and runs the gates."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    executionReceipt:
+      executionId: WI-0245-30000000_EXEC-REVIEW-R1
+      status: succeeded
