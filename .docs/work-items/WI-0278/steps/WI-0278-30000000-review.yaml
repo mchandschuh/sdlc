@@ -54,7 +54,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -112,4 +112,90 @@ task:
         ref: .docs/work-items/WI-0278/steps/WI-0278-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: |-
+      Round 1 review of tip bbdf2446 (one implementation commit on WI-0278-package-dependencies, cut from master 2f407af6; master has since gained only WI-0279 planning records). Decision: accepted, with no high finding.
+      The 28 source files of schema-validate (json-schema-authoring 82b7b2f3, library and CLI, no tests) are vendored into src/vendor/schema-validate/ and compiled by yarn build; bin/schema-validate.js runs the vendored CLI and is the default of validatorExecutable(), found from the package root, with no .cline path and no PATH lookup. ConfigError and resolveConfigJson moved into src/core/configuration-files.ts, the sibling dependency is gone from package.json and yarn.lock, ajv is declared, and the README records the choice under its own heading.
+      Gates, all run through STATE gate-run on the tip: yarn typecheck 0, yarn build 0, full suite 0 (1325 tests, 1324 passed, 0 failed, 1 skipped), work-item validate 0, STATE validate passes. `sdlc work-item trace`: 25 rows, 0 gaps, 0 unresolved. An independent clean clone of the tip outside any worktree with no sibling directories and no schema-validate on PATH: yarn install --frozen-lockfile 0, yarn build 0, yarn test 62 files, 1324 passed, 1 skipped.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: |-
+          Met in the code and by tests.
+          - validatorExecutable() is `process.env.SDLC_SCHEMA_VALIDATE || bundledValidator`, with bundledValidator = join(packageRoot, 'bin', 'schema-validate.js'); validatorCommand() runs it under process.execPath. loadSchemaValidatePackage() loads the vendored index and registry for the launcher, and an override executable keeps the old walk to a package named schema-validate and the process fallback. validateDocumentInProcess() skips the executable-file lookup only for the bundled launcher.
+          - No file under src/ matches a /home or /Users path or `.cline`; TC-NO-EXTERNAL-VALIDATOR-PATH scans src/ and also proves that each planted kind is reported.
+          - Vendored source compared with `git show 82b7b2f3:src/...` for every file: all 28 are byte-identical except src/cli/main.ts, whose only change is the package.json lookup (`../../package.json` to `../../../../package.json`), as VENDORED.md says. The launcher's dependencies ajv ^8.17.1 and yaml match the source package.
+          - Behavior: the full suite, including the schema-lint and schema gate tests, passes against the vendored copy.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: |-
+          Met. package.json drops `nodejs-common` (`file:../nodejs-common`) and adds `ajv`; yarn.lock gains ajv, fast-deep-equal, fast-uri, json-schema-traverse and require-from-string with registry integrity and no path entry; src/types/nodejs-common.d.ts is deleted. configuration-files.ts compared with nodejs-common f642931f src/config/{resolve,errors}.ts: the used functions (assertAbsoluteDirectory, assertAppSlug, inspectDirectory, resolveConfigRoots, assertRelativeConfigPath, contained, safeConfigFile, JSON helpers, readJsonLayer, resolveConfigJson, ConfigError) are identical, apart from `resolveConfigRoots` no longer exported; the unused resolveConfigFile and inspectConfig are left out. TC-CONFIG-UNCHANGED pins the roots, layering, sources and every refusal message. TC-RUNTIME-CLOSURE checks every bare import in src/, bin/, scripts/, .claude/scripts and .claude/hooks against `dependencies` (yaml, yargs, simple-git, ajv present) and proves planted imports in every form, and ajv moved to devDependencies, are reported. The README section "Runtime dependencies" names where each piece lives, says both were vendored, gives the two reasons (dist/ is gitignored in both sibling repositories, checked here; registry names belong to unrelated packages, not re-checked offline), says how a copy is refreshed, has no /home/ path, and sits outside "## Schema validation"; tests/schema-gate.test.ts passes.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: |-
+          Met. The implementer's clean-clone record (EXEC-003) is consistent with the reviewer's own run, and the reviewer reproduced it in a fresh clone of the tip under the session scratchpad, whose parent holds only the clone and has no ancestor node_modules: install --frozen-lockfile, build and test all exit 0 with PATH lacking schema-validate (62 files, 1324 passed, 1 skipped). TC-COPIED-PACKAGE copies an allow-list of built files and the runtime closure of node_modules to a temporary directory, runs bin/cli.js work-item validate on a conforming (exit 0) and a violating work item (exit 1, one FAIL finding naming [additionalProperties]), runs the launcher as a process on a conforming and a violating document, loads the dispatch preview with `yaml` resolving inside the copy, and asserts the decoy schema-validate on PATH was never called. It writes nothing into this checkout and has a 120 s limit.
+        evidenceRefs:
+          - EVID-002
+          - EVID-004
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: |-
+          Met. Changed paths are the 28 vendored files plus VENDORED.md, bin/schema-validate.js, package.json, yarn.lock, src/core/configuration.ts, src/core/configuration-files.ts, src/core/work-item-validation.ts, src/types/nodejs-common.d.ts (deleted), README.md, tests/runtime-dependencies.test.ts, the four re-pinned tests and the two task records (the strategy record only moves defined to awaiting-review). scripts/, SKILL.md, .claude/ and tests/cli-help.test.ts are unchanged; the package.json version is unchanged; no tag. The four re-pinned tests change only their validator-selection helper (or, in schema-gate, the PATH of the bash runs) and keep their titles and markers; the new tests carry exactly one marker each directly above a test whose title holds the id. The strategy has no case added during implementation. The three gates in `STATE gates` and work-item validate pass.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+    findings: []
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0278-20000000#result/implementation
+        tier: inspection
+        source: agent
+        claim: "The reviewer read work-item.json, every task record, the amendments (all requirements in force, none amended or conflicting), the full `git diff master...HEAD`, the new test file in full, and compared the vendored files and the configuration code against their source commits in the json-schema-authoring and nodejs-common checkouts (read only)."
+      - id: EVID-002
+        kind: test
+        ref: tests/runtime-dependencies.test.ts
+        tier: integration
+        source: host
+        claim: |-
+          Run through `STATE gate-run --work-item WI-0278 --agent sdlc-reviewer` on the tip: yarn typecheck exit 0 (.claude/.scratch/WI-0278/reviewer-typecheck.txt); yarn build exit 0 (reviewer-build.txt); `yarn test --reporter=json`: exit 0, 1325 tests, 1324 passed, 0 failed, 1 skipped (reviewer-test.json, reviewer-test.txt), all six WI-0278 tests passed; `node ./bin/cli.js work-item validate --work-item WI-0278 --json` and `STATE validate --work-item WI-0278` pass. `STATE gates` prints yarn typecheck, yarn build and yarn test.
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0278/work-item.json
+        tier: cli-audit
+        source: host
+        claim: "`sdlc work-item trace --work-item WI-0278`: 25 rows, 0 gaps, 0 unresolved references; each executable case has 1 implementation, 1 marker and a passed execution; the README, clean-clone and scope-and-gates cases have a passed verification entry. `sdlc work-item merge-check` is not registered in this build (`Unknown arguments`)."
+      - id: EVID-004
+        kind: command
+        ref: WI-0278-10000000#test-case/WI-0278-10000000_TC-CLEAN-CLONE
+        tier: integration
+        source: agent
+        claim: "A fresh `git clone --branch WI-0278-package-dependencies --single-branch` of the tip bbdf2446 into the session scratchpad (parent listing: `sdlc` only), PATH without any directory holding schema-validate (`command -v schema-validate` exit 1): `yarn install --frozen-lockfile` exit 0, `yarn build` exit 0, `yarn test` 62 files passed, 1324 tests passed, 1 skipped."
+    limitations:
+      - "`work-item merge-check` is not registered in this build, so there is no merge-check result."
+      - The clean-clone installs used the machine's yarn cache, so they prove the lockfile resolves, not a cold network install; the README's claim that the registry names belong to unrelated packages was not re-checked (no network use).
+      - The fail-before mutation was not re-run; the reviewer relied on the recorded run (.claude/.scratch/WI-0278/implementer-fail-before.txt) and on reading each test against the code it pins (the decoy on PATH is the validator that would run under the old PATH fallback; the dependency and closure checks read the files the change edited).
+      - "Lesser, not pursued: src/vendor/schema-validate/core/schema/registry.ts keeps its source bytes, including a trailing blank line that `git diff --check` reports; changing it would break the byte-identical vendoring that makes refreshes checkable."
+      - Hook-test repositories copy bin/cli.js and dist/ but not bin/schema-validate.js, so there the default validator works through the in-process route only; the implementer records this and the in-process route is covered by the suite.
+    nonClaims:
+      - This review is not an approval to deploy or publish; integration into master is the integrator's step.
+    executionReceipt:
+      executionId: WI-0278-30000000_EXEC-REVIEW-R1
+      status: succeeded
