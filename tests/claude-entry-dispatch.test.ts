@@ -1744,12 +1744,12 @@ describe('sdlc-claude-entry request drafts (WI-0232)', () => {
     expect(stagesOf(held, ['WI-0001', 'WI-0002']), 'both keep their stages').toEqual({ 'WI-0001': 'integrate', 'WI-0002': 'plan-integrate' });
     expect(held.start.filter((entry) => entry.stage === 'integrate' || entry.stage === 'plan-integrate'), 'no integrator start').toEqual([]);
 
-    expect((await state(root, ['unlock', '--name', 'main-checkout'])).status).toBe(0);
+    expect((await state(root, ['unlock', '--name', 'main-checkout', '--owner', 'sdlc-request-filer'])).status).toBe(0);
     expect((await state(root, ['lock', '--name', 'main-checkout', '--owner', 'sdlc-implementer'])).status, 'an implementer takes the lock').toBe(0);
     const other = await dispatch(root);
     expect(integratorEntries(other), 'another owner: the integrator starts as before').toEqual([['WI-0001', 'integrate']]);
 
-    expect((await state(root, ['unlock', '--name', 'main-checkout'])).status).toBe(0);
+    expect((await state(root, ['unlock', '--name', 'main-checkout', '--owner', 'sdlc-implementer'])).status).toBe(0);
     const free = await dispatch(root);
     expect(integratorEntries(free), 'lock free: the integrator starts as before').toEqual([['WI-0001', 'integrate']]);
   }, WAITING_TIMEOUT);
@@ -2038,7 +2038,7 @@ describe('WI-0091 unchanged dispatch results', () => {
     results.status = await stateValues(root, { ...statusResult, stdout: JSON.stringify({ ...statusOutput, claims: claimsWithoutConfig }) });
     results.release = await stateValues(root, await stateResult(root, ['release', '--work-item', 'WI-0002']));
     results.claimFileAfterRelease = await exists(claimFile);
-    results.unlock = await stateValues(root, await stateResult(root, ['unlock', '--name', 'integrator']));
+    results.unlock = await stateValues(root, await stateResult(root, ['unlock', '--name', 'integrator', '--owner', 'sdlc-integrator', '--work-item', 'WI-0007']));
     results.lockFileAfterUnlock = await exists(join(common, 'sdlc-integrator.lock'));
     expectSame('state-records', results);
 
@@ -7492,9 +7492,9 @@ describe('one integrator per merge target (WI-0262)', () => {
     expect(held.integrator, 'both records reported by target, the holder unchanged').toEqual({ main: main.output.owner, master: master.output.owner });
     expect(held['main-checkout']).toBeNull();
 
-    expect((await state(root, ['unlock', '--name', 'integrator', '--target', 'master'])).output.released).toBe(true);
+    expect((await state(root, ['unlock', '--name', 'integrator', '--target', 'master', '--owner', 'owner-master', '--work-item', 'WI-0001'])).output.released).toBe(true);
     expect((await locksOf()).integrator, 'only main is left').toEqual({ main: main.output.owner });
-    expect((await state(root, ['unlock', '--name', 'integrator', '--target', 'main'])).output.released).toBe(true);
+    expect((await state(root, ['unlock', '--name', 'integrator', '--target', 'main', '--owner', 'owner-main', '--work-item', 'WI-0002'])).output.released).toBe(true);
     expect((await locksOf()).integrator, 'none is left').toEqual({});
   }, WI0262_TIMEOUT);
 
@@ -7508,7 +7508,7 @@ describe('one integrator per merge target (WI-0262)', () => {
     expect((await state(both, lockArgs('main', 'other'))).status, 'main is another target').toBe(0);
     const held = ((await state(both, ['status'])).output.locks as { integrator: Record<string, unknown> }).integrator;
     expect(Object.keys(held).sort(), 'both are reported by branch').toEqual(['main', 'master']);
-    expect((await state(both, ['unlock', '--name', 'integrator'])).output.released, 'unlock without a target').toBe(true);
+    expect((await state(both, ['unlock', '--name', 'integrator', '--owner', 'sdlc-integrator', '--work-item', 'WI-0007'])).output.released, 'unlock without a target').toBe(true);
     expect(existsSync(lockDirectory), 'the primary branch\'s lock is gone').toBe(false);
     expect(Object.keys(((await state(both, ['status'])).output.locks as { integrator: Record<string, unknown> }).integrator), 'main stays held').toEqual(['main']);
 
@@ -7531,7 +7531,7 @@ describe('one integrator per merge target (WI-0262)', () => {
     expect(mainHeld.locks.integrator, 'reported as status reports it').toEqual({ main: main.output.owner });
     expect(mainHeld.locks.integrator, 'only main').not.toHaveProperty('master');
 
-    expect((await state(root, ['unlock', '--name', 'integrator', '--target', 'main'])).status).toBe(0);
+    expect((await state(root, ['unlock', '--name', 'integrator', '--target', 'main', '--owner', 'sdlc-integrator', '--work-item', 'WI-0002'])).status).toBe(0);
     const master = await state(root, lockArgs('master', 'sdlc-integrator', 'WI-0003'));
     expect(master.status).toBe(0);
     const masterHeld = await classifyTargets(root);
@@ -7595,4 +7595,132 @@ describe('one integrator per merge target (WI-0262)', () => {
 
     expect((await classifyTargets(await queueRepository())).caps.integratorPerTarget, 'the classification reports the cap').toBe(1);
   }, WI0262_TIMEOUT);
+});
+
+const WI0127_TIMEOUT = 60_000;
+
+/** The events appended to a temporary repository's own orchestrator event log, oldest first. */
+async function wi0127Events(root: string): Promise<Array<Record<string, unknown>>> {
+  const text = await readFile(join(root, '.git', 'sdlc-orchestrator', 'events.jsonl'), 'utf8').catch(() => '');
+  return text.split('\n').filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>);
+}
+
+/** The last event of the temporary repository's event log. */
+async function wi0127LastEvent(root: string): Promise<Record<string, unknown> | undefined> {
+  return (await wi0127Events(root)).at(-1);
+}
+
+/** The owner record of a lock in the temporary repository, or null when the lock is free. */
+async function wi0127LockRecord(root: string, name: 'integrator' | 'main-checkout'): Promise<Record<string, unknown> | null> {
+  const lock = join(root, '.git', `sdlc-${name}.lock`);
+  if (!existsSync(lock)) return null;
+  return JSON.parse(await readFile(join(lock, 'owner.json'), 'utf8')) as Record<string, unknown>;
+}
+
+const MAIN_CHECKOUT_LOCK = ['lock', '--name', 'main-checkout', '--owner', 'sdlc-implementer'] as const;
+
+describe('WI-0127 unlock releases a lock only for its holder', () => {
+  // SDLC-TEST-CASE: WI-0127-10000000_TC-HOLDER-RELEASE
+  it('WI-0127-10000000_TC-HOLDER-RELEASE releases a lock for its holder and records the caller in the unlock event', async () => {
+    const root = await fixture();
+    expect((await state(root, [...MAIN_CHECKOUT_LOCK, '--work-item', 'WI-0001'])).status, 'main-checkout taken').toBe(0);
+    const held = await wi0127LockRecord(root, 'main-checkout');
+    expect(held).toMatchObject({ owner: 'sdlc-implementer', workItemId: 'WI-0001' });
+
+    const anonymous = await state(root, ['unlock', '--name', 'main-checkout']);
+    expect(anonymous.status, 'unlock without --owner').toBe(1);
+    expect(await wi0127LockRecord(root, 'main-checkout'), 'lock and owner record unchanged').toEqual(held);
+
+    const release = await state(root, ['unlock', '--name', 'main-checkout', '--owner', 'sdlc-implementer', '--work-item', 'WI-0001']);
+    expect(release).toEqual({ status: 0, output: { released: true } });
+    expect(await wi0127LockRecord(root, 'main-checkout'), 'main-checkout free').toBeNull();
+    const releaseEvent = await wi0127LastEvent(root);
+    expect(releaseEvent).toMatchObject({ type: 'unlock', lock: 'main-checkout', owner: 'sdlc-implementer', workItemId: 'WI-0001', released: true });
+
+    expect((await state(root, ['lock', '--name', 'integrator', '--owner', 'sdlc-integrator'])).status, 'integrator taken').toBe(0);
+    const integrator = await state(root, ['unlock', '--name', 'integrator', '--owner', 'sdlc-integrator']);
+    expect(integrator).toEqual({ status: 0, output: { released: true } });
+    expect(await wi0127LockRecord(root, 'integrator'), 'integrator free').toBeNull();
+    const integratorEvent = await wi0127LastEvent(root);
+    expect(integratorEvent).toMatchObject({ type: 'unlock', lock: 'integrator', owner: 'sdlc-integrator', released: true });
+    expect(integratorEvent, 'no work item named').not.toHaveProperty('workItemId');
+  }, WI0127_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0127-10000000_TC-REFUSED-OTHER-OWNER
+  it('WI-0127-10000000_TC-REFUSED-OTHER-OWNER refuses to release a lock held by another owner, names the holder, and writes an unlock-refused event', async () => {
+    const root = await fixture();
+    expect((await state(root, [...MAIN_CHECKOUT_LOCK, '--work-item', 'WI-0001'])).status, 'main-checkout taken').toBe(0);
+    const held = await wi0127LockRecord(root, 'main-checkout');
+
+    const refused = await state(root, ['unlock', '--name', 'main-checkout', '--owner', 'sdlc-integrator', '--work-item', 'WI-0001']);
+    expect(refused.status, 'refusal status').toBe(2);
+    expect(refused.output.released).toBe(false);
+    expect(refused.output.heldBy).toMatchObject({ owner: 'sdlc-implementer', workItemId: 'WI-0001' });
+    expect(await wi0127LockRecord(root, 'main-checkout'), 'lock and owner record unchanged').toEqual(held);
+    expect(await wi0127LastEvent(root)).toMatchObject({
+      type: 'unlock-refused', lock: 'main-checkout', owner: 'sdlc-integrator', workItemId: 'WI-0001',
+      heldBy: { owner: 'sdlc-implementer', workItemId: 'WI-0001' },
+    });
+  }, WI0127_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0127-10000000_TC-REFUSED-OTHER-WORK-ITEM
+  it('WI-0127-10000000_TC-REFUSED-OTHER-WORK-ITEM refuses to release a lock held by the same agent type for a different work item', async () => {
+    const root = await fixture();
+    expect((await state(root, [...MAIN_CHECKOUT_LOCK, '--work-item', 'WI-0084'])).status, 'main-checkout taken for WI-0084').toBe(0);
+    const held = await wi0127LockRecord(root, 'main-checkout');
+    const holder = { owner: 'sdlc-implementer', workItemId: 'WI-0084' };
+
+    const otherItem = await state(root, ['unlock', '--name', 'main-checkout', '--owner', 'sdlc-implementer', '--work-item', 'WI-0086']);
+    expect(otherItem.status, 'another work item').toBe(2);
+    expect(otherItem.output.released).toBe(false);
+    expect(otherItem.output.heldBy).toMatchObject(holder);
+    expect(await wi0127LastEvent(root)).toMatchObject({ type: 'unlock-refused', lock: 'main-checkout', owner: 'sdlc-implementer', workItemId: 'WI-0086', heldBy: holder });
+
+    const noItem = await state(root, ['unlock', '--name', 'main-checkout', '--owner', 'sdlc-implementer']);
+    expect(noItem.status, 'no work item').toBe(2);
+    expect(noItem.output.released).toBe(false);
+    expect(noItem.output.heldBy).toMatchObject(holder);
+    const noItemEvent = await wi0127LastEvent(root);
+    expect(noItemEvent).toMatchObject({ type: 'unlock-refused', lock: 'main-checkout', owner: 'sdlc-implementer', heldBy: holder });
+    expect(noItemEvent, 'no work item named').not.toHaveProperty('workItemId');
+
+    expect(await wi0127LockRecord(root, 'main-checkout'), 'lock and owner record unchanged').toEqual(held);
+  }, WI0127_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0127-10000000_TC-FREE-LOCK
+  it('WI-0127-10000000_TC-FREE-LOCK reports that nothing was released when the lock is free, without an error', async () => {
+    const root = await fixture();
+    const free = await state(root, ['unlock', '--name', 'main-checkout', '--owner', 'sdlc-implementer', '--work-item', 'WI-0001']);
+    expect(free).toEqual({ status: 0, output: { released: false } });
+    expect(await wi0127LockRecord(root, 'main-checkout'), 'still free').toBeNull();
+    expect(await wi0127LastEvent(root)).toMatchObject({ type: 'unlock', lock: 'main-checkout', owner: 'sdlc-implementer', workItemId: 'WI-0001', released: false });
+  }, WI0127_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0127-10000000_TC-STALE-OVERRIDE
+  it('WI-0127-10000000_TC-STALE-OVERRIDE releases a stale lock on the user\'s answer through the recorded override', async () => {
+    const root = await fixture();
+    expect((await state(root, [...MAIN_CHECKOUT_LOCK, '--work-item', 'WI-0001'])).status, 'main-checkout taken').toBe(0);
+    // An owner record far in the past without a live entry session: stale by the age rule, not by a pid.
+    const ownerFile = join(root, '.git', 'sdlc-main-checkout.lock', 'owner.json');
+    const record = { ...(await wi0127LockRecord(root, 'main-checkout')), entryPid: null, at: '2000-01-01T00:00:00.000Z' };
+    await writeFile(ownerFile, `${JSON.stringify(record, null, 2)}\n`);
+    const staleMainCheckout = (report: Report) => report.attention.filter((entry) => entry.kind === 'stale-lock' && entry.lock === 'main-checkout');
+
+    const { classifyRepository } = await preview() as unknown as { classifyRepository(root: string): Report };
+    expect(staleMainCheckout(classifyRepository(root)), 'reported as a stale lock').toHaveLength(1);
+
+    const reason = 'the user released the stale main-checkout lock';
+    const override = await state(root, ['unlock', '--name', 'main-checkout', '--owner', 'sdlc-claude-entry', '--override', reason]);
+    expect(override.status, 'override').toBe(0);
+    expect(override.output.released).toBe(true);
+    expect(override.output.heldBy).toMatchObject({ owner: 'sdlc-implementer', workItemId: 'WI-0001' });
+
+    const after = classifyRepository(root);
+    expect(after.locks.mainCheckout, 'main-checkout free').toBeNull();
+    expect(staleMainCheckout(after), 'no stale main-checkout entry').toEqual([]);
+    expect(await wi0127LastEvent(root)).toMatchObject({
+      type: 'unlock', lock: 'main-checkout', owner: 'sdlc-claude-entry', released: true,
+      heldBy: { owner: 'sdlc-implementer', workItemId: 'WI-0001', at: '2000-01-01T00:00:00.000Z' }, reason,
+    });
+  }, WI0127_TIMEOUT);
 });

@@ -438,11 +438,20 @@ export function acquireLock(root, name, owner, target) {
   return { acquired: true, owner: record };
 }
 
-export function releaseLock(root, name, target) {
+/**
+ * Releases lock `name` (the integrator lock of merge target `target`) for its holder only: the caller
+ * ({ owner, workItemId? }) must have the owner record's `owner` and, when the record holds a `workItemId`,
+ * that work item. With `override` the lock is released whoever holds it. Returns { released, heldBy }:
+ * heldBy is the owner record of a held lock (possibly empty), null when the lock was free.
+ */
+export function releaseLock(root, name, caller, { override = false, target } = {}) {
   const lock = lockDirectory(root, name, target);
-  const held = existsSync(lock);
+  if (!existsSync(lock)) return { released: false, heldBy: null };
+  const heldBy = readJsonFile(join(lock, 'owner.json')) ?? {};
+  const holder = heldBy.owner === caller.owner && (heldBy.workItemId === undefined || heldBy.workItemId === caller.workItemId);
+  if (!holder && !override) return { released: false, heldBy };
   rmSync(lock, { recursive: true, force: true });
-  return held;
+  return { released: true, heldBy };
 }
 
 export function listClaims(root) {

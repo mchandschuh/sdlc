@@ -282,7 +282,7 @@ describe('the request filer (WI-0232)', () => {
     expect(await masterTip(fx), 'integrator lock held: master unchanged').toBe(before);
     expect(await readFile(draftPath(fx, 'accepted', 'wait-key.md'), 'utf8'), 'integrator lock held: draft kept').toBe(content);
     expect(existsSync(mainCheckoutLock(fx)), 'integrator lock held: no main-checkout lock taken').toBe(false);
-    expect((await state(fx, ['unlock', '--name', 'integrator'])).status).toBe(0);
+    expect((await state(fx, ['unlock', '--name', 'integrator', '--owner', 'sdlc-integrator'])).status).toBe(0);
 
     expect((await state(fx, ['lock', '--name', 'main-checkout', '--owner', 'sdlc-implementer'])).status).toBe(0);
     const owner = await readFile(join(mainCheckoutLock(fx), 'owner.json'), 'utf8');
@@ -292,7 +292,7 @@ describe('the request filer (WI-0232)', () => {
     expect(await masterTip(fx), 'main-checkout lock held: master unchanged').toBe(before);
     expect(await readFile(draftPath(fx, 'accepted', 'wait-key.md'), 'utf8'), 'main-checkout lock held: draft kept').toBe(content);
     expect(await readFile(join(mainCheckoutLock(fx), 'owner.json'), 'utf8'), 'the held lock is left as it was').toBe(owner);
-    expect((await state(fx, ['unlock', '--name', 'main-checkout'])).status).toBe(0);
+    expect((await state(fx, ['unlock', '--name', 'main-checkout', '--owner', 'sdlc-implementer'])).status).toBe(0);
 
     const free = await filer(fx);
     expect(free.status, free.stderr).toBe(0);

@@ -396,7 +396,35 @@ describe('sdlc agent definitions', () => {
     expect(body).not.toContain('git branch -D');
     expect(body).not.toContain('git worktree remove --force');
     expect(body).toContain('`git merge --no-ff <branch>`');
-    expect(body).toContain('Release it with `STATE unlock --name integrator --target <primary branch>` on every path out of this definition');
+    expect(body).toContain('Release it with `STATE unlock --name integrator --target <primary branch> --owner sdlc-integrator --work-item <ID>` on every path out of this definition');
+  });
+
+  // SDLC-TEST-CASE: WI-0127-10000000_TC-DEFINITIONS-IDENTITY
+  it('WI-0127-10000000_TC-DEFINITIONS-IDENTITY has every agent definition that releases a lock pass its identity, and only the dispatcher use the override', async () => {
+    const releases: ReadonlyArray<readonly [string, string]> = [
+      ['sdlc-implementer.md', 'STATE unlock --name main-checkout --owner sdlc-implementer --work-item <ID>'],
+      ['sdlc-integrator.md', 'STATE unlock --name integrator --target <primary branch> --owner sdlc-integrator --work-item <ID>'],
+      ['sdlc-steward.md', 'STATE unlock --name steward --owner sdlc-steward'],
+    ];
+    for (const [file, unlock] of releases) {
+      const body = flat(await agentBody(file));
+      const locks = [...body.matchAll(/`(STATE lock --name [^`]*)`/gu)].map((match) => match[1]);
+      expect(locks, `${file} has one STATE lock command`).toHaveLength(1);
+      expect(body, `${file} unlock command`).toContain(`\`${unlock}\``);
+      expect(unlock, `${file} unlocks with the identity of its own lock command`).toBe(locks[0].replace(/^STATE lock /u, 'STATE unlock '));
+    }
+
+    const ask = definitionSection(await agentBody('sdlc-claude-entry.md'), 'Ask the user (AskUserQuestion), never decide');
+    const staleLock = sectionBullets(ask).find((bullet) => bullet.startsWith('stale lock:')) ?? '';
+    expect(staleLock, 'stale-lock bullet').toContain('`unlock --name <integrator|main-checkout|steward> --owner sdlc-claude-entry --override "<');
+
+    for (const agent of await loadAgents()) {
+      const body = flat(agent.body);
+      for (const command of body.matchAll(/unlock --name\b[^`]*/gu)) {
+        expect(command[0], `${agent.file}: unlock command names its owner`).toContain('--owner ');
+      }
+      if (agent.file !== 'sdlc-claude-entry.md') expect(body, `${agent.file} does not use --override`).not.toContain('--override');
+    }
   });
 
   // SDLC-TEST-CASE: WI-0128-10000000_TC-LANDED-RECORDS-MERGED
@@ -795,7 +823,7 @@ describe('sdlc agent definitions', () => {
     ));
     const lock = bullets.find((bullet) => bullet.startsWith('The main-checkout lock is free')) ?? '';
     expect(lock, 'waits as before').toContain('wait 20 seconds and look again, up to 10 times.');
-    expect(lock, 'a lock still held is not a failed precondition').toContain('A main-checkout lock still held after these waits is not a failed precondition: release the integrator lock (`STATE unlock --name integrator --target <primary branch>`), report that you are waiting for the main-checkout lock, and flag nothing.');
+    expect(lock, 'a lock still held is not a failed precondition').toContain('A main-checkout lock still held after these waits is not a failed precondition: release the integrator lock (`STATE unlock --name integrator --target <primary branch> --owner sdlc-integrator --work-item <ID>`), report that you are waiting for the main-checkout lock, and flag nothing.');
   });
 
   // SDLC-TEST-CASE: WI-0170-10000000_TC-STEWARD-HOME-DEFINITION
@@ -2763,7 +2791,7 @@ describe('one integrator per merge target (WI-0262)', () => {
   const stateScript = join(repositoryRoot, '.claude', 'scripts', 'sdlc-orchestrator-state.mjs');
 
   async function integratorLock(command: 'lock' | 'unlock', repository: string, target: string): Promise<void> {
-    await execFileAsync('node', [stateScript, command, '--name', 'integrator', '--target', target, ...(command === 'lock' ? ['--owner', 'sdlc-integrator'] : []), '--repository', repository], { encoding: 'utf8' });
+    await execFileAsync('node', [stateScript, command, '--name', 'integrator', '--target', target, '--owner', 'sdlc-integrator', '--repository', repository], { encoding: 'utf8' });
   }
 
   // SDLC-TEST-CASE: WI-0262-10000000_TC-GUARD-TARGET-LOCK
@@ -2799,7 +2827,7 @@ describe('one integrator per merge target (WI-0262)', () => {
     expect(description, 'no longer per repository').not.toContain('per repository');
 
     const dispatcher = await agentBody('sdlc-claude-entry.md');
-    expect(flat(dispatcher), 'the stale-lock remedy names the target').toMatch(/stale lock: [^;]*`unlock --name integrator --target <target>`[^;]*`target` of its attention entry;/u);
+    expect(flat(dispatcher), 'the stale-lock remedy names the target').toMatch(/stale lock: [^;]*`unlock --name integrator --target <target>[^`]*`[^;]*`target` of its attention entry;/u);
     const start = sectionBullets(definitionSection(dispatcher, 'The classification (your only source of truth)')).map(flat).find((bullet) => bullet.startsWith('`start`:')) ?? '';
     expect(start, 'the rule of WI-0251 is kept').toMatch(/\bgives the integrator slot to an `integrate` entry before any `plan-integrate` entry\b/u);
     expect(start, 'the rule of WI-0251 is kept').toMatch(/\blists a `plan-integrate` entry only when no integration can start\b/u);

@@ -31,12 +31,18 @@
 //                                         agent, ended session) and prints { released: [claims] }. Claims of
 //                                         the running session, locks and item state are left as they are.
 //   lock    --name <integrator|main-checkout|steward> --owner <agent> [--work-item <ID>] [--target <branch>]
-//   unlock  --name <integrator|main-checkout|steward> [--target <branch>]
+//   unlock  --name <integrator|main-checkout|steward> --owner <agent> [--work-item <ID>] [--target <branch>]
+//           [--override <reason>]
 //           The integrator lock is one lock per merge target: --target <branch> (integrator only) names the merge
 //           target, and without it the lock is the primary branch's (master when it exists, otherwise main), the
 //           `sdlc-integrator.lock` directory of the Git common directory. lock exits 2 with acquired: false and
-//           the holder's owner record when that target's lock is held; unlock frees that target's lock only.
+//           the holder's owner record when that target's lock is held.
 //           `status` reports locks.integrator as an object from each merge target whose lock is held to its owner.
+//           unlock releases a lock you hold, that target's lock only: --owner and --work-item as given to `lock`
+//           (the work item is compared when the lock records one). A lock held by someone else is left in place:
+//           prints released false and the holder as heldBy, exits 2, and logs unlock-refused. A free lock prints
+//           released false. --override <reason> releases the lock whoever holds it and logs the former holder
+//           and the reason; it is the user's release of a stale lock, which only the dispatcher runs.
 //
 //   planning --work-item <ID> --status <drafting|upgrade-requested|revise-requested|findings-declined>
 //            [--tier <routine|moderate|high>] [--reason <text>] [--round <n>]
@@ -729,9 +735,19 @@ const commands = {
   unlock(root, options) {
     const name = required(options, 'name');
     const target = lockTarget(options, name);
-    const released = releaseLock(root, name, target);
-    logEvent(root, { type: 'unlock', lock: name, ...(target !== undefined ? { target } : {}) });
-    print({ released });
+    const caller = { owner: required(options, 'owner'), ...(options['work-item'] ? { workItemId: options['work-item'] } : {}) };
+    const reason = options.override === undefined ? undefined : required(options, 'override');
+    const { released, heldBy } = releaseLock(root, name, caller, { override: reason !== undefined, target });
+    const targeted = target !== undefined ? { target } : {};
+    if (!released && heldBy !== null) {
+      logEvent(root, { type: 'unlock-refused', lock: name, ...targeted, ...caller, heldBy });
+      print({ released, heldBy });
+      return 2;
+    }
+    const overridden = reason !== undefined && heldBy !== null;
+    logEvent(root, { type: 'unlock', lock: name, ...targeted, ...caller, released, ...(overridden ? { heldBy } : {}), ...(reason !== undefined ? { reason } : {}) });
+    print(overridden ? { released, heldBy } : { released });
+    return 0;
   },
 
   planning(root, options) {

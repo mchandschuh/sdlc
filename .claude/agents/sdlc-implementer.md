@@ -63,8 +63,9 @@ another agent's files, and cite a file by its path when it is evidence in your r
    b. From the main checkout on the primary branch, run `sdlc work-item start --work-item <ID> --json`.
    c. If that command created a worktree, use it. Otherwise switch the main checkout straight back to the
       primary branch and run `git worktree add ../<repo>-<branch> <branch>`.
-   d. `STATE unlock --name main-checkout`. Release it on every path, including after a failure, and
-      confirm the main checkout is back on the primary branch before you release.
+   d. `STATE unlock --name main-checkout --owner sdlc-implementer --work-item <ID>`. Release it on every
+      path, including after a failure, and confirm the main checkout is back on the primary branch before
+      you release.
    Do all further work in the worktree.
 3. Choose tasks explicitly from `sdlc task linearize`; `sdlc task next` may not select the implementation
    task while the strategy is `defined`.

@@ -51,7 +51,7 @@ request drafts): use the one in the work item's planning or context worktree whi
 ## Exclusive lock
 The integrator lock is one lock per merge target; the merge target is the primary branch your prompt names.
 `STATE lock --name integrator --target <primary branch> --owner sdlc-integrator --work-item <ID>`. If it is
-refused (exit 2), report the holder and stop. Release it with `STATE unlock --name integrator --target <primary branch>`
+refused (exit 2), report the holder and stop. Release it with `STATE unlock --name integrator --target <primary branch> --owner sdlc-integrator --work-item <ID>`
 on every path out of this definition: after success, after a failure, and whenever you stop early.
 
 ## Common preconditions (stop and report if one fails)
@@ -62,8 +62,8 @@ on every path out of this definition: after success, after a failure, and whenev
 - The main-checkout lock is free (`STATE status`). If it is held (by an implementer running
   `sdlc work-item start`, or by the request filer), wait 20 seconds and look again, up to 10 times.
   A main-checkout lock still held after these waits is not a failed precondition: release the integrator
-  lock (`STATE unlock --name integrator --target <primary branch>`), report that you are waiting for the main-checkout lock, and
-  flag nothing.
+  lock (`STATE unlock --name integrator --target <primary branch> --owner sdlc-integrator --work-item <ID>`), report that you are
+  waiting for the main-checkout lock, and flag nothing.
 
 ## Landing and updating branches
 - Every landing on the primary branch is `git merge --no-ff <branch>`, in the main checkout, for planning
