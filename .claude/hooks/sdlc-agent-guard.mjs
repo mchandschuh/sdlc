@@ -52,7 +52,7 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { resolveConfiguration, sdlcHome as configuredSdlcHome } from '../scripts/sdlc-configuration.mjs';
 
 export const SCRATCH = join('.claude', '.scratch');
-export const ROLES = ['read-only', 'dispatcher', 'strategy-reviewer', 'planner', 'implementer', 'reviewer', 'scope-request-reviewer', 'integrator', 'steward', 'stability-improver', 'request-acceptor'];
+export const ROLES = ['read-only', 'dispatcher', 'strategy-reviewer', 'planner', 'implementer', 'reviewer', 'scope-request-reviewer', 'integrator', 'rebaser', 'steward', 'stability-improver', 'request-acceptor'];
 
 const PRIMARY_BRANCHES = new Set(['master', 'main']);
 // `git commit --amend`, also abbreviated as Git accepts it.
@@ -944,6 +944,16 @@ function checkBash(role, command, cwd) {
         return `take the integrator lock before changing ${target.branch}`;
       }
     }
+    // The rebaser (WI-0275) resolves the conflicts of a rebase of one context branch and nothing else: it rebases, stages the
+    // files it resolved and restores the old tip, in the work item's linked worktree on its context branch. Every other
+    // change of repository state is blocked, and so is every one of these on the primary branch's checkout.
+    if (role === 'rebaser' && isReadOnlyViolation(call)) {
+      const rebasing = call.tool === 'git' && (subcommand === 'rebase' || subcommand === 'add' || (subcommand === 'reset' && call.args.includes('--hard')));
+      const target = rebasing ? repository(call.directory) : undefined;
+      if (!target || !target.linkedWorktree || PLANNING_BRANCH.test(target.branch) || !CONTEXT_BRANCH.test(target.branch)) {
+        return 'the rebaser changes nothing except rebasing, staging resolved files and restoring the old tip with reset --hard, in the work item\'s worktree, on its context branch';
+      }
+    }
     if (role === 'steward' && (subcommand === 'switch' || subcommand === 'checkout' || HISTORY_JOINS.has(subcommand))) {
       return 'the steward never switches branches, merges, or rebases';
     }
@@ -1004,6 +1014,12 @@ function checkWrite(role, tool, filePath, cwd) {
   if (role === 'reviewer') {
     if (!id) return 'the reviewer writes only in a work item\'s worktree, on its context branch';
     return isInside(path, join(target.root, WORK_ITEMS, id)) ? undefined : `the reviewer writes only task records and work-item.json under ${WORK_ITEMS}/${id}/; defects are findings, not fixes`;
+  }
+  if (role === 'rebaser') {
+    // Only a file with an unresolved conflict of the rebase in the work item's worktree.
+    if (!id) return 'the rebaser writes only in a work item\'s worktree, on its context branch';
+    const unmerged = (git(target.root, ['diff', '--name-only', '--diff-filter=U']) ?? '').split('\n').filter(Boolean);
+    return unmerged.some((file) => canonical(join(target.root, file)) === canonical(path)) ? undefined : 'the rebaser edits only files with unresolved rebase conflicts';
   }
   if (role === 'integrator') {
     // The one record the integrator writes: the work item's work-item.json in its own context worktree, to set its

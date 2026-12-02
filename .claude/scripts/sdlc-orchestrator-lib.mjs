@@ -20,7 +20,7 @@
 //   sdlc-orchestrator/claims/<ID>.json  one running agent per work item
 //   sdlc-orchestrator/items/<ID>.json   per-item facts Git cannot carry (upgrade and send-back requests,
 //                                       handoffs, scope requests, re-review requests,
-//                                       needs-user flags)
+//                                       needs-user flags, the outcome of the last pass of the branch refresher)
 //   sdlc-orchestrator/handoffs/<ID>.md  the brief for an implementer a branch was handed to
 //   sdlc-orchestrator/events.jsonl      append-only event log (evidence for the steward)
 //   sdlc-orchestrator/steward.json      (consumer repositories only) the steward state: { covered: [IDs] },
@@ -56,6 +56,8 @@
 //   sdlc-integrator.lock/               the integrator lock of the primary branch (master when refs/heads/master exists,
 //                                       otherwise main): one integrator at a time per merge target
 //   sdlc-integrator.lock.<branch>/      the integrator lock of any other merge target; the branch name is URI-encoded
+//   sdlc-branch.lock.<ID>/              the branch lock of one work item's context branch (WI-0275): held by the branch
+//                                       refresher while it rebases and tests the branch; the owner record has `pid`
 //   sdlc-main-checkout.lock/            short mutex for commands that switch the main checkout
 //
 // The steward lock and the sdlc repository's steward state are not per repository; they live in the sdlc home
@@ -86,7 +88,7 @@ export const SDLC_ROOT = resolve(import.meta.dirname, '..', '..');
 // Where the sdlc repository kept its steward state before it moved to <sdlc home>/steward/state.json.
 export const COMMITTED_STEWARD_STATE_PATH = '.docs/process-reviews/state.json';
 export { MODEL_ALIASES, validateConfig };
-export const LOCK_NAMES = ['integrator', 'main-checkout', 'steward'];
+export const LOCK_NAMES = ['integrator', 'main-checkout', 'steward', 'branch'];
 export const MAIN_CHECKOUT_LOCK_MAX_AGE_MS = 15 * 60 * 1000;
 /** The owner name the merge train (sdlc-merge-train.mjs) takes the integrator and main-checkout locks under. */
 export const MERGE_TRAIN_OWNER = 'sdlc-merge-train';
@@ -317,25 +319,37 @@ export function integratorLockName(target, primary) {
   return target === undefined || target === primary ? INTEGRATOR_LOCK : `${INTEGRATOR_LOCK}.${encodeURIComponent(target)}`;
 }
 
-function lockDirectory(root, name, target) {
+const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
+const BRANCH_LOCK_PREFIX = 'sdlc-branch.lock.';
+
+/**
+ * The directory of lock `name`. The integrator lock is one lock per merge target (`target`); the branch lock is one
+ * lock per work item (`workItemId`, a work-item identifier, the only value that ever names a path).
+ */
+function lockDirectory(root, name, target, workItemId) {
   if (!LOCK_NAMES.includes(name)) throw new Error(`unknown lock "${name}"; expected one of ${LOCK_NAMES.join(', ')}`);
   if (target !== undefined && name !== 'integrator') throw new Error(`only the integrator lock has a merge target; "${name}" has none`);
   // One steward across every repository, whatever sdlc root the scripts run from: the lock is in the sdlc home.
   if (name === 'steward') return join(sdlcHome(), 'steward', 'sdlc-steward.lock');
   const common = commonDirectory(root);
   if (!common) throw new Error(`Not inside a Git repository: ${root}`);
+  if (name === 'branch') {
+    if (typeof workItemId !== 'string' || !WORK_ITEM_ID.test(workItemId)) throw new Error('the branch lock is held per work item: name it with a work-item identifier');
+    return join(common, `${BRANCH_LOCK_PREFIX}${workItemId}`);
+  }
   if (name === 'integrator') return join(common, integratorLockName(target, defaultPrimaryBranch(root)));
   return join(common, `sdlc-${name}.lock`);
 }
 
 /**
  * null when the lock is free; otherwise its owner record (possibly empty). The integrator lock is one lock per
- * merge target: `target` names it, and without one it is the primary branch's lock.
+ * merge target: `target` names it, and without one it is the primary branch's lock. The branch lock is one lock per
+ * work item: `workItemId` names it, and a branch lock without one is never held.
  */
-export function lockOwner(root, name, target) {
+export function lockOwner(root, name, target, workItemId) {
   let lock;
   try {
-    lock = lockDirectory(root, name, target);
+    lock = lockDirectory(root, name, target, workItemId);
   } catch {
     return null;
   }
@@ -365,9 +379,23 @@ export function integratorLocks(root) {
     .map(([target, entry]) => [target, readJsonFile(join(common, entry, 'owner.json')) ?? {}]));
 }
 
-/** Atomic: returns { acquired: true } or { acquired: false, owner }. `target` is the integrator lock's merge target. */
+/** The held branch locks (WI-0275): an object from each work item whose branch lock is held, in id order, to its owner record. */
+export function branchLocks(root) {
+  const common = commonDirectory(root);
+  if (!common || !existsSync(common)) return {};
+  const held = readdirSync(common)
+    .filter((entry) => entry.startsWith(BRANCH_LOCK_PREFIX) && WORK_ITEM_ID.test(entry.slice(BRANCH_LOCK_PREFIX.length)))
+    .map((entry) => entry.slice(BRANCH_LOCK_PREFIX.length))
+    .sort((left, right) => left.localeCompare(right, 'en', { numeric: true }));
+  return Object.fromEntries(held.map((id) => [id, readJsonFile(join(common, `${BRANCH_LOCK_PREFIX}${id}`, 'owner.json')) ?? {}]));
+}
+
+/**
+ * Atomic: returns { acquired: true } or { acquired: false, owner }. `target` is the integrator lock's merge target; the
+ * branch lock is the work item the `owner` record names (`owner.workItemId`).
+ */
 export function acquireLock(root, name, owner, target) {
-  const lock = lockDirectory(root, name, target);
+  const lock = lockDirectory(root, name, target, owner.workItemId);
   mkdirSync(resolve(lock, '..'), { recursive: true });
   try {
     mkdirSync(lock);
@@ -387,7 +415,7 @@ export function acquireLock(root, name, owner, target) {
  * heldBy is the owner record of a held lock (possibly empty), null when the lock was free.
  */
 export function releaseLock(root, name, caller, { override = false, target } = {}) {
-  const lock = lockDirectory(root, name, target);
+  const lock = lockDirectory(root, name, target, caller.workItemId);
   if (!existsSync(lock)) return { released: false, heldBy: null };
   const heldBy = readJsonFile(join(lock, 'owner.json')) ?? {};
   const holder = heldBy.owner === caller.owner && (heldBy.workItemId === undefined || heldBy.workItemId === caller.workItemId);
@@ -430,6 +458,41 @@ export function updateItemState(root, workItemId, change) {
   if (Object.keys(next).length === 0) rmSync(itemStatePath(root, workItemId), { force: true });
   else writeJsonFile(itemStatePath(root, workItemId), next);
   return next;
+}
+
+/**
+ * A branch lock (WI-0275) whose holder is gone: its owner record has a `pid` of a process that is no longer alive, or it
+ * was taken in an entry session that has ended (isStale). A lock whose `pid` process is alive and that was taken outside
+ * an entry session, or in the running one, is not stale.
+ */
+export function isBranchLockStale(owner, entry) {
+  if (Number.isInteger(owner?.pid) && owner.pid > 0 && !isAlive(owner.pid)) return true;
+  return isStale(owner, entry);
+}
+
+// The outcome of the last pass of the branch refresher (sdlc-branch-refresher.mjs) for one work item, kept under
+// `refresh` in its item state: { outcome, onto, from, tip?, sharedFiles, files?, gates, at }. `outcome` is
+// `refreshed` (the branch was rebased onto `onto`, when it was behind, and every gate passed on `tip`), `conflict`
+// (the rebase of `from` onto `onto` stopped on `files`; the branch was left at `from`) or `gates-failed` (a gate failed
+// on the rebased branch; the branch was left at `from` and handed to an implementer). `sharedFiles` are the files the
+// primary branch changed since the branch's old base that the branch also changes; `gates` lists each gate run:
+// { command, passed, exitCode, summary }.
+export const REFRESH_OUTCOMES = ['refreshed', 'conflict', 'gates-failed'];
+
+/** The `refresh` record of `workItemId`, or undefined when it has none or the item state holds something else. */
+export function readRefresh(root, workItemId) {
+  const record = readItemState(root, workItemId).refresh;
+  return isObject(record) ? record : undefined;
+}
+
+/**
+ * Whether `record` is a passing refresh of the branch tip `tip` run with exactly the gate commands `gates`: outcome
+ * `refreshed`, `tip` equal to `tip`, every gate passed, and the recorded commands, in order, the commands in force.
+ */
+export function refreshCoversTip(record, tip, gates) {
+  if (!isObject(record) || record.outcome !== 'refreshed' || typeof tip !== 'string' || record.tip !== tip) return false;
+  if (!Array.isArray(record.gates) || !Array.isArray(gates) || record.gates.length !== gates.length) return false;
+  return record.gates.every((gate, index) => isObject(gate) && gate.passed === true && gate.command === gates[index]);
 }
 
 export function primaryGatesPath(root, branch) {

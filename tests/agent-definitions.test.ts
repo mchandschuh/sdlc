@@ -20,6 +20,7 @@ const EXPECTED_AGENTS = [
   'sdlc-implementer',
   'sdlc-integrator',
   'sdlc-planner',
+  'sdlc-rebaser',
   'sdlc-request-acceptor',
   'sdlc-reviewer',
   'sdlc-scope-request-reviewer',
@@ -230,7 +231,7 @@ describe('sdlc agent definitions', () => {
   });
 
   it('gives every worktree agent the worktree scratch directory as its temporary directory', async () => {
-    const worktreeAgents = ['sdlc-planner.md', 'sdlc-strategy-reviewer.md', 'sdlc-implementer.md', 'sdlc-reviewer.md', 'sdlc-scope-request-reviewer.md', 'sdlc-integrator.md'];
+    const worktreeAgents = ['sdlc-planner.md', 'sdlc-strategy-reviewer.md', 'sdlc-implementer.md', 'sdlc-reviewer.md', 'sdlc-scope-request-reviewer.md', 'sdlc-integrator.md', 'sdlc-rebaser.md'];
     const agents = new Map((await loadAgents()).map((agent) => [agent.file, agent.body]));
     for (const file of worktreeAgents) {
       const body = agents.get(file) ?? '';
@@ -788,7 +789,7 @@ describe('sdlc agent definitions', () => {
     const agents = await loadAgents();
     const writers = agents.filter((agent) => /(?:^|,)\s*Write\s*(?:,|$)/u.test(String(agent.frontmatter.tools)));
     expect(writers.map((agent) => agent.file).sort(), 'definitions with the Write tool').toEqual([
-      'sdlc-claude-entry.md', 'sdlc-implementer.md', 'sdlc-integrator.md', 'sdlc-planner.md', 'sdlc-reviewer.md',
+      'sdlc-claude-entry.md', 'sdlc-implementer.md', 'sdlc-integrator.md', 'sdlc-planner.md', 'sdlc-rebaser.md', 'sdlc-reviewer.md',
       'sdlc-scope-request-reviewer.md', 'sdlc-stability-improver.md', 'sdlc-steward.md', 'sdlc-strategy-reviewer.md', 'sdlc-work-item-scorer.md',
     ]);
     const problems: string[] = [];
@@ -1431,7 +1432,7 @@ function plannerDependencyStep(body: string): string {
  * The guard roles whose definitions queue sdlc requests as drafts (WI-0232: every definition with the Write
  * tool), and those that put the complete request text in their report instead (the advisor, which has no Write tool).
  */
-const FILING_ROLES = new Set(['planner', 'implementer', 'reviewer', 'integrator', 'steward', 'dispatcher', 'strategy-reviewer', 'scope-request-reviewer', 'stability-improver']);
+const FILING_ROLES = new Set(['planner', 'implementer', 'reviewer', 'integrator', 'rebaser', 'steward', 'dispatcher', 'strategy-reviewer', 'scope-request-reviewer', 'stability-improver']);
 const READ_ONLY_ROLES = new Set(['read-only', 'request-acceptor']);
 const HELP_CALL_ROLES = ['read-only', 'dispatcher', 'strategy-reviewer', 'planner', 'implementer', 'reviewer', 'scope-request-reviewer', 'integrator', 'steward'];
 const GUARDED_PATHS = ['work-item new', 'work-item new edit', 'work-item start', 'ref migrate-task-local-up', 'ref migrate-work-item-up'];
@@ -1571,7 +1572,7 @@ function skillOtherMarkerRule(section: string): string {
 describe('sdlc agent guard', () => {
   it('blocks pushing, hook bypass, stash, and tag creation for every role', async () => {
     const { main } = await fixtureRepository();
-    for (const role of ['read-only', 'planner', 'implementer', 'reviewer', 'scope-request-reviewer', 'integrator', 'steward', 'stability-improver']) {
+    for (const role of ['read-only', 'planner', 'implementer', 'reviewer', 'scope-request-reviewer', 'integrator', 'rebaser', 'steward', 'stability-improver']) {
       for (const command of ['git push origin master', 'git commit --no-verify -m x', 'git stash', 'git tag v1.0.0']) {
         const result = await runGuard(role, { tool_name: 'Bash', tool_input: { command }, cwd: main });
         expect(result.status, `${role}: ${command}`).toBe(2);
@@ -2045,7 +2046,7 @@ describe('sdlc agent guard', () => {
     const options = '--work-item WI-0001 --review .docs/work-items/WI-0001/steps/WI-0001-30000000-review.yaml --finding FIND-001 --reason "the user decided"';
     const stateForm = 'node "$(cd "$HOME/.claude/agents" && pwd -P)/../scripts/sdlc-orchestrator-state.mjs"';
     const plainForm = `node ${join(repositoryRoot, '.claude', 'scripts', 'sdlc-orchestrator-state.mjs')}`;
-    for (const role of ['read-only', 'strategy-reviewer', 'planner', 'implementer', 'reviewer', 'scope-request-reviewer', 'integrator', 'steward']) {
+    for (const role of ['read-only', 'strategy-reviewer', 'planner', 'implementer', 'reviewer', 'scope-request-reviewer', 'integrator', 'rebaser', 'steward']) {
       for (const script of [stateForm, plainForm]) {
         expect((await bash(role, `${script} merge-as-is ${options}`)).status, `${role}: ${script} merge-as-is`).toBe(2);
       }

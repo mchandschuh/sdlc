@@ -2193,7 +2193,8 @@ const WI0091_EXPECTED: Record<string, unknown> = {
       "reviewer": 1,
       "scopeRequestReviewer": 1,
       "requestAcceptor": 1,
-      "integratorPerTarget": 1
+      "integratorPerTarget": 1,
+      "rebaser": 1
     },
     "urgentCaps": {
       "planner": 3,
@@ -5025,7 +5026,7 @@ const RELOAD_TIMEOUT = DISPATCH_TEST_TIME_LIMIT_MS;
 
 /** A complete, valid fixture configuration; tests change copies of it. */
 const BASE_CONFIG = {
-  caps: { planner: 2, strategyReviewer: 1, implementer: 1, reviewer: 1, scopeRequestReviewer: 1, requestAcceptor: 1, integratorPerTarget: 1 },
+  caps: { planner: 2, strategyReviewer: 1, implementer: 1, reviewer: 1, scopeRequestReviewer: 1, requestAcceptor: 1, integratorPerTarget: 1, rebaser: 1 },
   planner: { model: 'sonnet', upgradeModel: 'opus', upgradeAfterFailedRounds: 2 },
   advisor: 'off',
   stewardEvery: 5,

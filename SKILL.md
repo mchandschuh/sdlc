@@ -2762,12 +2762,31 @@ rebasing it onto the primary branch in its own worktree (`git rebase
   `STATE rereview`, naming the files both changed and every file whose conflict
   was resolved, and does not merge.
 
+**The branch refresher and the rebaser.** The dispatcher starts
+`.claude/scripts/sdlc-branch-refresher.mjs` of the sdlc checkout, for the repository it dispatches, as a
+Monitor. It keeps `integrate` branches rebased and tested: the context branch of every work item in stage
+`integrate` is rebased on the primary branch and tested, in the order the start list ranks the `integrate`
+candidates, so the integrator, which holds the one slot of its merge target, finds the work done. For each work item no claim holds whose branch
+tip is not yet covered by a record of the current primary tip and gate commands, it takes the work item's branch
+lock (`STATE lock --name branch --work-item <ID>`), rebases the branch in its worktree when it is behind, runs
+every configured gate through `STATE gate-run` (under the `gateConcurrency` limit), and records the outcome as
+`refresh` in the item state (`STATE status` shows it). It moves a branch only after a clean rebase with passing
+gates, which needs no re-review, as above. A rebase that stops on a conflict leaves the branch as it was and
+puts the work item in the dispatch stage `rebase`, for the sdlc-rebaser agent (guard role `rebaser`,
+`caps.rebaser`): it resolves only the conflict, runs the gates and records `STATE rereview`, and then the work
+item goes to the reviewer for a re-review and, once accepted, to the integrator. A failing gate leaves the branch
+as it was and hands the work item to an implementer with `STATE handoff`. A work item whose accepted re-review
+gives it precedence over other integrations (WI-0201) is left alone. The integrator checks `STATE refreshed
+--work-item <ID>` (read-only; exit 0 when the record covers the current branch tip and the gate commands in
+force) and, finding one, verifies and merges without rebasing or running a configured gate.
+
 **Planning branches are never rebased.** A strategy-review round names the
 planning commit it accepted, and rewriting it would orphan that record. To bring a planning branch up to date, merge the primary branch
 into it (`git merge <primary>`); the planner then replaces its planning commit.
 
-Only implementers (rebasing their context branch), planners (merging the
-primary branch into their planning branch), the integrator, and the merge train
+Only implementers (rebasing their context branch), the branch refresher and the
+rebaser (rebasing a context branch), planners (merging the primary branch into
+their planning branch), the integrator, and the merge train
 (`sdlc-merge-train.mjs`, which also lands accepted plans (`plan-integrate`) and rebases and
 merges the `integrate` work items that need no conflict resolution under the integrator lock) change branch
 history. Reviewers, including the strategy and scope-request reviewers, never

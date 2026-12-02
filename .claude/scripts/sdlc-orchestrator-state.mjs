@@ -27,16 +27,26 @@
 //   status                                Print the entry session, claims, locks and per-item state.
 //
 //   claim   --work-item <ID|steward|stability-improver> --stage <stage> --agent <name> [--round <n>]
-//           The claim records the effective configuration in force, for config and gates --work-item.
+//           The claim records the effective configuration in force, for config and gates --work-item. It is refused
+//           (exit 2, `lock: branch` and the holder as heldBy, no claim left) while the work item's branch lock is held:
+//           it writes its claim, then checks the lock and removes the claim it wrote when the lock is held, while the
+//           branch refresher takes the lock, then checks the claims, so the two cannot both proceed.
 //   release --work-item <ID|steward|stability-improver>
 //   release-ended                         Release every claim whose entry session has ended (isStale in
 //                                         sdlc-orchestrator-lib.mjs), without asking: its agents cannot still be
 //                                         running. Logs one release-ended event per claim (work item, stage,
 //                                         agent, ended session) and prints { released: [claims] }. Claims of
 //                                         the running session, locks and item state are left as they are.
-//   lock    --name <integrator|main-checkout|steward> --owner <agent> [--work-item <ID>] [--target <branch>]
-//   unlock  --name <integrator|main-checkout|steward> --owner <agent> [--work-item <ID>] [--target <branch>]
+//   lock    --name <integrator|main-checkout|steward|branch> --owner <agent> [--work-item <ID>] [--target <branch>]
+//           [--pid <pid>]
+//   unlock  --name <integrator|main-checkout|steward|branch> --owner <agent> [--work-item <ID>] [--target <branch>]
 //           [--override <reason>]
+//           The branch lock (WI-0275) is one lock per work item's context branch, held by the branch refresher while it
+//           rebases and tests the branch: --work-item is required for it (exit 1 without it, nothing taken), and so is
+//           it for unlock. --pid <pid> (an integer of at least 1) records `pid` in the lock's owner record, so the
+//           classification can tell a holder that is gone: a branch lock whose pid process is dead, or that was taken
+//           in an entry session that has ended, is a stale-lock attention entry. The classification lists a
+//           work item whose branch lock is held `in-progress`, naming the holder; `status` does not list branch locks.
 //           The integrator and main-checkout locks are directories of the repository's Git common directory. The
 //           steward lock is one lock across every repository, whatever sdlc root the scripts run from: the directory
 //           `<sdlc home>/steward/sdlc-steward.lock/` (<sdlc home> is SDLC_HOME when set and not empty, otherwise
@@ -62,6 +72,14 @@
 //                                                      planning branch was cut (advisory). Exit 3 when any.
 //   handoff  --work-item <ID> --reason <text>          Hand a branch to a fresh implementer; the brief is
 //                                                      read from standard input.
+//   refreshed --work-item <ID> [--primary <branch>]
+//            Read-only (WI-0275): whether the `refresh` record of the branch refresher (sdlc-branch-refresher.mjs) covers
+//            the work item's context branch as it is now. Exit 0 exactly when the record's outcome is `refreshed` with
+//            every gate passed, its `tip` is the current tip of the context branch named by the work-item.json on the
+//            primary branch, and its gate commands are, in order, the commands `gates --work-item <ID>` prints;
+//            otherwise, also without a record or a branch, exit 3. Prints { workItemId, branch, tip, primaryBranch,
+//            primaryTip, refresh, covers, onPrimary }: `refresh` is the record (null when none) and `onPrimary` says
+//            whether the primary tip is an ancestor of the branch tip. Writes nothing, not even an event.
 //   flag     --work-item <ID> --by <agent> --reason <text>   Send the item to needs-user.
 //   hold     --work-item <ID> [--reason <text>]
 //            Mark a work item the user handles by hand (WI-0178): the dispatch classification lists it
@@ -304,7 +322,7 @@
 // under the Git-ignored .claude/.scratch/; it still never touches the index, a ref, or a tracked file.
 //
 // Exit codes: 0 done; 1 usage or state error; 2 lock, claim, scope request or amendment request is held by someone else;
-// 3 overlap found, scope or amendment request refused, or a primary-branch gate failed.
+// 3 overlap found, scope or amendment request refused, a primary-branch gate failed, or a refresh record does not cover its branch.
 
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -320,7 +338,7 @@ import { defaultTranscriptsDirectory, isDirectory, mainWorkingTree, planningTier
 import {
   acquireLock, claimPath, COMMITTED_STEWARD_STATE_PATH, entryOwner, git, isAlive, isStale, itemStatePath, listClaims, loadConfig, LOCK_NAMES,
   lockOwner, logEvent, integratorLocks, isSdlcRepository, mainCheckout, masterBrokenPath, primaryGatesPassedPath, primaryGatesPath, readItemState, readJsonFile, readMasterBroken, readPrimaryGates,
-  readPrimaryGatesPassed, readStabilityCoverage, releaseLock,
+  readPrimaryGatesPassed, readRefresh, readStabilityCoverage, refreshCoversTip, releaseLock,
   filingTarget, readPauses, repositoryRoot, REQUEST_DRAFT_KEY, requestDraftDirectory, SDLC_ROOT, sdlcStewardStateFile, sourceRepository, stabilityCoveragePath, stateDirectory,
   stewardStateFile,
   updateItemState, withCommonDirectoryMemo, writeJsonFile, writePauses, writeStabilityCoverage,
@@ -446,6 +464,15 @@ function lockTarget(options, name) {
   if (name !== 'integrator') throw new UsageError(`--target applies only to --name integrator, not to ${name}`);
   if (typeof options.target !== 'string' || options.target.length === 0) throw new UsageError('--target needs a branch name');
   return options.target;
+}
+
+/**
+ * The work item of a lock command: `{ workItemId }` when `--work-item` is given, `{}` without it. The branch lock is one
+ * lock per work item (WI-0275), so for it the option is required and must be a work-item identifier.
+ */
+function lockWorkItem(options, name) {
+  if (name === 'branch') return { workItemId: workItem(options) };
+  return options['work-item'] ? { workItemId: options['work-item'] } : {};
 }
 
 // The summary of a failing gate: the end of its output, where test runners and compilers report failures.
@@ -1050,7 +1077,8 @@ const commands = {
       repository: root,
       entry: entryOwner(root),
       claims: listClaims(root),
-      locks: Object.fromEntries(LOCK_NAMES.map((name) => [name, name === 'integrator' ? integratorLocks(root) : lockOwner(root, name)])),
+      // The branch locks (one per work item) are not listed here: the classification names the holder of each in its reason.
+      locks: Object.fromEntries(LOCK_NAMES.filter((name) => name !== 'branch').map((name) => [name, name === 'integrator' ? integratorLocks(root) : lockOwner(root, name)])),
       items,
     });
   },
@@ -1069,7 +1097,26 @@ const commands = {
       print({ claimed: false, heldBy: withoutConfig(existing) });
       return 2;
     }
+    // The branch refresher (WI-0275) holds a work item's branch lock while it changes the branch. Both sides write
+    // first and check second, so they cannot both proceed: here the claim is written and then the lock is checked,
+    // there the lock is taken and then the claims are checked.
+    const refused = () => {
+      const heldBy = WORK_ITEM_ID.test(id) ? lockOwner(root, 'branch', undefined, id) : null;
+      return heldBy === null ? undefined : heldBy;
+    };
+    const refuse = (heldBy) => {
+      logEvent(root, { type: 'claim-refused', workItemId: id, stage: record.stage, agent: record.agent, lock: 'branch', heldBy });
+      print({ claimed: false, lock: 'branch', heldBy });
+      return 2;
+    };
+    const early = refused();
+    if (early !== undefined) return refuse(early);
     writeJsonFile(path, record);
+    const late = refused();
+    if (late !== undefined) {
+      rmSync(path, { force: true });
+      return refuse(late);
+    }
     logEvent(root, { type: 'claim', ...withoutConfig(record) });
     print({ claimed: true, claim: withoutConfig(record) });
     return 0;
@@ -1107,8 +1154,10 @@ const commands = {
   lock(root, options) {
     const name = required(options, 'name');
     const target = lockTarget(options, name);
-    const result = acquireLock(root, name, { owner: required(options, 'owner'), ...(options['work-item'] ? { workItemId: options['work-item'] } : {}) }, target);
-    logEvent(root, { type: result.acquired ? 'lock' : 'lock-refused', lock: name, ...(target !== undefined ? { target } : {}), owner: options.owner, heldBy: result.acquired ? undefined : result.owner });
+    const owner = { owner: required(options, 'owner'), ...lockWorkItem(options, name) };
+    if (options.pid !== undefined) owner.pid = integer(options, 'pid');
+    const result = acquireLock(root, name, owner, target);
+    logEvent(root, { type: result.acquired ? 'lock' : 'lock-refused', lock: name, ...(target !== undefined ? { target } : {}), ...(name === 'branch' ? { workItemId: owner.workItemId } : {}), owner: options.owner, heldBy: result.acquired ? undefined : result.owner });
     print(result);
     return result.acquired ? 0 : 2;
   },
@@ -1116,7 +1165,7 @@ const commands = {
   unlock(root, options) {
     const name = required(options, 'name');
     const target = lockTarget(options, name);
-    const caller = { owner: required(options, 'owner'), ...(options['work-item'] ? { workItemId: options['work-item'] } : {}) };
+    const caller = { owner: required(options, 'owner'), ...lockWorkItem(options, name) };
     const reason = options.override === undefined ? undefined : required(options, 'override');
     const { released, heldBy } = releaseLock(root, name, caller, { override: reason !== undefined, target });
     const targeted = target !== undefined ? { target } : {};
@@ -1175,6 +1224,28 @@ const commands = {
     const state = updateItemState(root, id, (current) => ({ ...current, handoff: { reason, briefPath, at: new Date().toISOString() } }));
     logEvent(root, { type: 'handoff', workItemId: id, reason });
     print(state.handoff);
+  },
+
+  // Read-only: no logEvent and no write, and no classification, which may store a changed configuration.
+  refreshed(root, options) {
+    const id = workItem(options);
+    const fallback = primaryBranch(root, options);
+    let record;
+    try {
+      record = JSON.parse(git(root, ['show', `${fallback}:.docs/work-items/${id}/work-item.json`]) ?? '');
+    } catch {
+      record = undefined;
+    }
+    const branch = typeof record?.context?.branch?.name === 'string' ? record.context.branch.name : undefined;
+    const primary = options.primary ?? record?.context?.mergeTarget?.branch ?? fallback;
+    const tip = branch === undefined ? undefined : primaryTip(root, branch);
+    const primaryCommit = primaryTip(root, primary);
+    const refresh = readRefresh(root, id) ?? null;
+    const gates = loadConfig(root, id).gates;
+    const covers = tip !== undefined && refreshCoversTip(refresh, tip, gates);
+    const onPrimary = tip !== undefined && primaryCommit !== undefined ? git(root, ['merge-base', '--is-ancestor', primaryCommit, tip]) !== undefined : false;
+    print({ workItemId: id, branch: branch ?? null, tip: tip ?? null, primaryBranch: primary, primaryTip: primaryCommit ?? null, refresh, covers, onPrimary });
+    return covers ? 0 : 3;
   },
 
   flag(root, options) {

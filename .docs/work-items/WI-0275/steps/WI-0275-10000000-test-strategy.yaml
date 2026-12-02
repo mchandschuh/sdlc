@@ -687,6 +687,38 @@ task:
         fixtureRefs:
           - FIX-QUALITY-GATES
         limitations: []
+      - id: WI-0275-10000000_TC-REFRESH-SKIPS
+        title: leaves a branch alone, with a reported reason and no record, when its worktree is dirty or missing, a rebase fails without a conflict, or the user decided to merge it as it is
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: negative case for WI-0275_REQ_001_AC_001 and WI-0275_REQ_003_AC_002. A branch whose worktree cannot be rebased safely, or that is the user's to merge as it is, is left as it was; the criteria say what a clean or conflicting rebase does, not what the refresher does when it cannot tell."
+        procedure:
+          executionMode: executable
+          target: "`node .claude/scripts/sdlc-branch-refresher.mjs --once --repository <fixture>` of this worktree, with `STATE` and `classifyRepository` of this worktree, on FIX-REFRESH-REPO"
+          steps:
+            - "All behind master and `integrate`: work item A whose worktree holds an uncommitted file; B whose worktree was removed; C with the user's recorded merge-as-is decision (its last review round requests changes); D whose worktree has a lock on its index, so its rebase fails without a conflict. Note every branch tip and run one pass."
+        expectedOutcome: Every branch keeps its tip and has no record and no gate run; A, B and D are reported as skipped, C is not named, and no branch lock is left.
+        passCriteria: "Exit 0. The lines for A, B and D name the work item and `skipped`; no line names C. Every tip is unchanged, D's worktree is clean at its tip with no rebase in progress once the index lock is removed, no work item has a `refresh` record or a `gate-start` event, and `STATE lock --name branch --work-item <ID> --owner test` exits 0 for each. Fails an implementation that rebases a dirty or user-decided branch, one that records a conflict for a rebase that did not stop on one, and one that leaves its lock."
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-REFRESH-REPO
+        limitations: []
+      - id: WI-0275-10000000_TC-REFRESH-TERMINATED
+        title: puts the branch back and releases its lock when the refresher is terminated while a gate runs
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: negative case for WI-0275_REQ_003_AC_002 and the release on every path of WI-0275_REQ_002_AC_001. A Monitor that is stopped while a gate runs must not leave a rebased branch whose gates never finished, or a held lock."
+        procedure:
+          executionMode: executable
+          target: "`node .claude/scripts/sdlc-branch-refresher.mjs --once --repository <fixture>` of this worktree, started as a child process, on FIX-REFRESH-REPO"
+          steps:
+            - "`integrate` work item A is behind master; the configured gate writes a file and sleeps. Start the script, wait until the file exists, note that A's branch has moved and that its branch lock is held, then send SIGTERM."
+        expectedOutcome: The script exits with the status of the signal; A is back at its old tip with a clean worktree, nothing is recorded, and the lock is free.
+        passCriteria: "While the gate runs A's tip differs from its old tip and `STATE lock --name branch --work-item A --owner test` exits 2. After SIGTERM the process exits with status 143, A's tip and worktree HEAD equal the old tip, the worktree is clean with no rebase in progress, A has no `refresh` record, and the same `lock` exits 0. Fails an implementation that leaves the rebased tip or the lock."
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-REFRESH-REPO
+        limitations: []
     fixtures:
       - id: FIX-REFRESH-REPO
         name: branch-refresher-repository
@@ -866,6 +898,29 @@ task:
           - WI-0275-10000000_TC-SKILL-GUIDE
           - WI-0275-10000000_TC-SCOPE-AND-GATES
         rationale: The WI-0201 precedence is kept, the guide is updated, and nothing else changes.
+      - id: COV-011
+        requirementRefs:
+          - REQ-001-AC-001
+          - REQ-003-AC-002
+        invariantRefs:
+          - WI-0275-10000000_INV-001
+        objectiveRefs:
+          - WI-0275-10000000_OBJ-001
+          - WI-0275-10000000_OBJ-002
+        testCaseRefs:
+          - WI-0275-10000000_TC-REFRESH-SKIPS
+        rationale: "Added during implementation: a branch the refresher cannot rebase safely, or that the user decided to merge as it is, is left as it was and reported."
+      - id: COV-012
+        requirementRefs:
+          - REQ-002-AC-001
+          - REQ-003-AC-002
+        invariantRefs:
+          - WI-0275-10000000_INV-001
+        objectiveRefs:
+          - WI-0275-10000000_OBJ-002
+        testCaseRefs:
+          - WI-0275-10000000_TC-REFRESH-TERMINATED
+        rationale: "Added during implementation: a terminated refresher puts the branch back and releases its lock."
     minimumRequiredTestCaseRefs:
       - WI-0275-10000000_TC-REFRESH-CLEAN
       - WI-0275-10000000_TC-REFRESH-CURRENT
@@ -881,6 +936,8 @@ task:
       - WI-0275-10000000_TC-DEFINITION-WIRING
       - WI-0275-10000000_TC-SKILL-GUIDE
       - WI-0275-10000000_TC-SCOPE-AND-GATES
+      - WI-0275-10000000_TC-REFRESH-SKIPS
+      - WI-0275-10000000_TC-REFRESH-TERMINATED
     recommendedTestCaseRefs: []
     evidenceLimitations:
       - The strategy defines procedures and expected outcomes; it does not claim that any test has executed or passed.

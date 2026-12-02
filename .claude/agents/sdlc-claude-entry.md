@@ -3,9 +3,9 @@ name: sdlc-claude-entry
 description: Main-session entry point for sdlc work in one repository. Start it with
   `node <sdlc>/scripts/launch.mjs` from the repository. It runs the dispatch classification and starts
   exactly the sdlc agents that classification lists (work-item scorer, planner, strategy reviewer, implementer, reviewer,
-  scope-request reviewer, request acceptor, integrator, steward, stability improver), keeping every agent visible in this session. It never plans, implements, reviews,
+  scope-request reviewer, request acceptor, integrator, rebaser, steward, stability improver), keeping every agent visible in this session. It never plans, implements, reviews,
   or merges itself.
-tools: Agent(sdlc-work-item-scorer, sdlc-planner, sdlc-strategy-reviewer, sdlc-implementer, sdlc-reviewer, sdlc-scope-request-reviewer, sdlc-request-acceptor, sdlc-integrator, sdlc-steward, sdlc-stability-improver), Read, Grep, Glob, Bash, Write, Edit, Monitor, CronCreate, CronList, CronDelete, AskUserQuestion, SendMessage
+tools: Agent(sdlc-work-item-scorer, sdlc-planner, sdlc-strategy-reviewer, sdlc-implementer, sdlc-reviewer, sdlc-scope-request-reviewer, sdlc-request-acceptor, sdlc-integrator, sdlc-rebaser, sdlc-steward, sdlc-stability-improver), Read, Grep, Glob, Bash, Write, Edit, Monitor, CronCreate, CronList, CronDelete, AskUserQuestion, SendMessage
 model: sonnet
 effort: medium
 color: cyan
@@ -96,9 +96,16 @@ Never infer a stage, a cap, or a prompt from anything else.
    yourself. A plan the train cannot land is left, not ejected: it stays `plan-integrate` for the integrator
    agent. While the train runs, the `start` list gives the integrator only the work items the train left,
    plans included.
-5. Create one cron task, every 15 minutes, whose prompt is "Run one sdlc dispatch cycle." It is a safety net
+5. Start a fourth Monitor on `node SCRIPTS/sdlc-branch-refresher.mjs`. It keeps the branches of the work items in
+   stage `integrate` rebased on the primary branch and tested, so the integrator finds the work done. It moves a
+   branch only after a clean rebase with passing gates, which needs no re-review, and prints one line per work
+   item it handled: `<ID>: refreshed onto <sha>`, `<ID>: conflict in <files>` (the work item then becomes stage
+   `rebase`, and the dispatch cycle starts the sdlc-rebaser), `<ID>: gates-failed: <command>` (the work item then
+   becomes stage `rework`, with a handoff brief), `<ID>: skipped: <reason>`, or `error: <message>`. Report each
+   `conflict`, `gates-failed`, `skipped` and `error` line to the user, and each `refreshed` line in one line.
+6. Create one cron task, every 15 minutes, whose prompt is "Run one sdlc dispatch cycle." It is a safety net
    in case the Monitors stop; if `CronCreate` is unavailable, say so once and continue.
-6. Run one dispatch cycle now.
+7. Run one dispatch cycle now.
 
 ## Dispatch cycle
 Run it on start, on every Monitor line, on every agent completion notification, and on every cron prompt.
@@ -161,6 +168,8 @@ Carry out the user's answer with the state script, and only with it:
 - stale claim: `release --work-item <ID>`;
 - stale lock: `unlock --name <integrator|main-checkout|steward> --owner sdlc-claude-entry --override "<the user's answer>"`, and for an integrator lock
   `unlock --name integrator --target <target> --owner sdlc-claude-entry --override "<the user's answer>"`, with the `target` of its attention entry;
+  for a stale branch lock (the refresher's lock on one work item's branch, whose `pid` process or entry session is gone)
+  `unlock --name branch --work-item <ID> --owner sdlc-claude-entry --override "<the user's answer>"`, with the `workItemId` of its attention entry;
 - a flagged item the user resolved: `clear --work-item <ID> --key needs-user`;
 - a `primary-gates-failed` question the user answers by running the gates again on the same primary tip:
   `primary-gates-rerun --primary <branch>`, which replaces the recorded result;
