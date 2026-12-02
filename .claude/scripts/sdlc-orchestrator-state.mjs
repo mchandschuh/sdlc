@@ -142,15 +142,18 @@
 //            exitCode, summary }], at } for that branch, with the end of a failing gate's output as its
 //            summary. The checkout uses the node_modules of the repository it was run from (else of the main
 //            checkout) when it has a package.json. While the recorded result names the current tip, no gate
-//            runs and the recorded result is printed. Exit 0 when every gate passed, 3 when any failed, 1 when
-//            the gates cannot be run (no such branch, or the checkout cannot be created or prepared), in which
-//            case nothing is recorded. It never changes a ref, the main checkout, or a work item, and never
-//            fixes, reverts or skips anything.
+//            runs and the recorded result is printed. Its gates run only while it holds one of the
+//            `gateConcurrency` turns that gate-run takes, shared with every worktree of the repository; until
+//            then it waits (a killed run frees its turn), and it refuses a `gateConcurrency` that is not an
+//            integer of at least 1 as gate-run does, with exit 1 and nothing recorded. Exit 0 when every
+//            gate passed, 3 when any failed, 1 when the gates cannot be run (no such branch, or the checkout
+//            cannot be created or prepared), in which case nothing is recorded. It never changes a ref, the
+//            main checkout, or a work item, and never fixes, reverts or skips anything.
 //   primary-gates-rerun [--primary <branch>]
 //            Run the gates as primary-gates does when no result is recorded for the tip, even when the
 //            recorded result names the current tip, and replace that result: the same checkout, record, event,
-//            output and exit status (0, 3, or 1 with the recorded result left as it was). primary-gates itself
-//            keeps reusing a result recorded for the current tip.
+//            output and exit status (0, 3, or 1 with the recorded result left as it was), and the same wait
+//            for a gate-run turn. primary-gates itself keeps reusing a result recorded for the current tip.
 //   primary-gates-show [--primary <branch>]
 //            Read-only: print { branch, tip, current, result }: the current tip of the primary branch, the
 //            recorded result for that branch (null when none), and whether it is for that tip. Runs no gate
@@ -590,10 +593,12 @@ function withoutConfig(claim) {
 /**
  * primary-gates and primary-gates-rerun: run every configured gate on the tip of the primary branch in a
  * temporary detached checkout, record the result for that branch, log it and print it. With `reuse`, a
- * result already recorded for the current tip is printed instead and no gate runs. The record is written only
- * after every gate has run, so a run that cannot create or prepare the checkout leaves it as it was.
+ * result already recorded for the current tip is printed instead and no gate runs and no turn is taken. The
+ * gates run while the process holds one of the `gateConcurrency` gate-run turns, which it waits for otherwise.
+ * The record is written only after every gate has run, so a run that cannot create or prepare the checkout
+ * leaves it as it was.
  */
-function runPrimaryGates(root, options, reuse) {
+async function runPrimaryGates(root, options, reuse) {
   const branch = primaryBranch(root, options);
   const commit = primaryTip(root, branch);
   if (!commit) throw new Error(`the primary branch ${branch} does not exist; no gate was run and nothing was recorded`);
@@ -602,7 +607,25 @@ function runPrimaryGates(root, options, reuse) {
     print(recorded);
     return recorded.passed ? 0 : 3;
   }
-  const gates = loadConfig(root).gates;
+  const config = loadConfig(root);
+  const gates = config.gates;
+  const limit = config.gateConcurrency;
+  if (!Number.isInteger(limit) || limit < 1) throw new UsageError(`gateConcurrency must be an integer of at least 1, not ${JSON.stringify(limit)}`);
+  // The gates run only while this process holds one of the turns gate-run takes, the file named with its own
+  // pid so that a run that ends in any way, a killed process included, holds nothing (see holdsTurn).
+  // One turn covers every gate of the run; the checkout is created and removed within it.
+  const turnDirectory = join(stateDirectory(root), 'gate-turns');
+  const turn = `${process.pid}-${randomUUID()}`;
+  try {
+    await takeGateTurn(turnDirectory, turn, limit);
+    return await runGatesInCheckout(root, branch, commit, gates);
+  } finally {
+    rmSync(join(turnDirectory, turn), { force: true });
+  }
+}
+
+/** The part of runPrimaryGates that runs while it holds a turn: check out `commit`, run `gates`, record and report. */
+function runGatesInCheckout(root, branch, commit, gates) {
   const temporary = mkdtempSync(join(tmpdir(), 'sdlc-primary-gates-'));
   const checkout = join(temporary, 'checkout');
   let added = false;
@@ -1214,7 +1237,7 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
     const root = repositoryRoot(start);
     if (!root) throw new UsageError(`not inside a Git repository: ${start}`);
     delete options.repository;
-    // gate-run is the one asynchronous command: it waits for a turn and for its command.
+    // gate-run, primary-gates and primary-gates-rerun are the asynchronous commands: they wait for a turn.
     process.exitCode = (await withCommonDirectoryMemo(() => commands[name](root, options))) ?? 0;
   } catch (error) {
     console.error(`sdlc-orchestrator-state: ${error instanceof Error ? error.message : String(error)}`);

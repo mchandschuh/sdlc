@@ -67,7 +67,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -134,4 +134,87 @@ task:
       - "Add one test per executable case (5): WI-0228-10000000_TC-WAITS-FOR-GATE-RUN, WI-0228-10000000_TC-HOLDS-TURN-AGAINST-GATE-RUN, WI-0228-10000000_TC-DEFAULT-LIMIT-SHARED, WI-0228-10000000_TC-FAILING-GATE-FREES-TURN and WI-0228-10000000_TC-RUNNER-KILLED, each with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it and the id at the start of its title, in a new describe block of tests/orchestrator-gate-run.test.ts built on its `fixture`, `gate`, `gateRecord`, `release`, `gateRun` and `waitFor` helpers, with a runner that starts primary-gates as a detached child the file's afterEach ends. The WI-0108 tests keep their markers, titles and assertions."
       - Record fail-before evidence that WI-0228-10000000_TC-WAITS-FOR-GATE-RUN, WI-0228-10000000_TC-HOLDS-TURN-AGAINST-GATE-RUN and WI-0228-10000000_TC-RUNNER-KILLED fail against the unchanged primary-gates, and that every executable WI-0228 case passes after the change.
       - Run the gates through `STATE gate-run` after the final edit and record a verification.tests entry for WI-0228-10000000_TC-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "`STATE primary-gates` (and `primary-gates-rerun`, which shares its code) now runs its gates only while its process holds one of the `gateConcurrency` turns that `STATE gate-run` takes: one turn file `<pid>-<uuid>` with the process's own pid in sdlc-orchestrator/gate-turns/ of the Git common directory, taken with the unchanged takeGateTurn (so gate-run and primary-gates count against the same limit across all worktrees) before the temporary checkout is created and held until every gate has run and the result is recorded, then removed in a finally; a process killed with SIGKILL leaves a file whose pid is dead, which the existing liveness rule (holdsTurn) ignores and removes. A `gateConcurrency` that is not an integer of at least 1 is refused as gate-run refuses it (exit 1, no gate run, nothing recorded). The reuse of a result recorded for the current tip takes no turn. The gates, their order, working directory, environment, capture, exit codes, summaries, the recorded result, the printed result and the single `primary-gates` event are unchanged; no `gate-start` or `gate-end` is logged."
+      changes:
+        - id: WI-0228-20000000_CHANGE-001
+          type: production-code
+          summary: ".claude/scripts/sdlc-orchestrator-state.mjs: runPrimaryGates is now async. After the reuse check it loads the configuration, refuses an invalid gateConcurrency with UsageError, takes a turn with takeGateTurn(<state dir>/gate-turns, `${process.pid}-${randomUUID()}`, limit), and runs the new runGatesInCheckout(root, branch, commit, gates) (the former body from mkdtemp to the print, moved unchanged) inside try/finally that removes the turn file. The two commands return its promise, which the entry block already awaits. gate-run, takeGateTurn, otherTurns and runGates are unchanged."
+          objectiveRefs:
+            - WI-0228-20000000_OBJ-001
+            - WI-0228-20000000_OBJ-002
+            - WI-0228-20000000_OBJ-003
+          paths:
+            - .claude/scripts/sdlc-orchestrator-state.mjs
+        - id: WI-0228-20000000_CHANGE-002
+          type: documentation
+          summary: "Comments only: the usage header of primary-gates and primary-gates-rerun in .claude/scripts/sdlc-orchestrator-state.mjs, the comment above runPrimaryGates, the comment at the command dispatch (gate-run is no longer the one asynchronous command), and the gate-turns line of the state-directory layout in .claude/scripts/sdlc-orchestrator-lib.mjs now say that primary-gates takes these turns too. DEFAULT_CONFIG and validateConfig are untouched."
+          objectiveRefs:
+            - WI-0228-20000000_OBJ-001
+          paths:
+            - .claude/scripts/sdlc-orchestrator-state.mjs
+            - .claude/scripts/sdlc-orchestrator-lib.mjs
+        - id: WI-0228-20000000_CHANGE-003
+          type: test-code
+          summary: "tests/orchestrator-gate-run.test.ts: a new describe block `STATE primary-gates` with five marked tests, one per executable case, built on the file's fixture, gate, gateRecord, release, gateRun and waitFor helpers, plus new helpers primaryGates (starts primary-gates in the fixture's main checkout as a detached child with TMPDIR set inside the fixture, ended by the file's afterEach), turnOf, allEvents, recordedPrimaryResult and bothRecords. The fixture configuration names the gates (and gateConcurrency, except in the default-limit test). The only edits above the new block are two names added to existing imports (readdir, dirname); no WI-0108 test, marker, title or assertion changed."
+          objectiveRefs:
+            - WI-0228-20000000_OBJ-001
+            - WI-0228-20000000_OBJ-002
+            - WI-0228-20000000_OBJ-003
+          paths:
+            - tests/orchestrator-gate-run.test.ts
+      testImplementations:
+      - testCaseRef: WI-0228-10000000#test-case/WI-0228-10000000_TC-WAITS-FOR-GATE-RUN
+        path: tests/orchestrator-gate-run.test.ts
+        selector: "WI-0228-10000000_TC-WAITS-FOR-GATE-RUN waits for the turn a gate-run in another worktree holds, then runs every gate and records its result as before"
+        traceMarker: "SDLC-TEST-CASE: WI-0228-10000000_TC-WAITS-FOR-GATE-RUN"
+      - testCaseRef: WI-0228-10000000#test-case/WI-0228-10000000_TC-HOLDS-TURN-AGAINST-GATE-RUN
+        path: tests/orchestrator-gate-run.test.ts
+        selector: "WI-0228-10000000_TC-HOLDS-TURN-AGAINST-GATE-RUN makes a gate-run in another worktree wait while a gate of primary-gates runs, and the gates never run together"
+        traceMarker: "SDLC-TEST-CASE: WI-0228-10000000_TC-HOLDS-TURN-AGAINST-GATE-RUN"
+      - testCaseRef: WI-0228-10000000#test-case/WI-0228-10000000_TC-DEFAULT-LIMIT-SHARED
+        path: tests/orchestrator-gate-run.test.ts
+        selector: "WI-0228-10000000_TC-DEFAULT-LIMIT-SHARED runs a primary gate beside one gate-run under the default limit of 2, and makes a second gate-run wait for one of them"
+        traceMarker: "SDLC-TEST-CASE: WI-0228-10000000_TC-DEFAULT-LIMIT-SHARED"
+      - testCaseRef: WI-0228-10000000#test-case/WI-0228-10000000_TC-FAILING-GATE-FREES-TURN
+        path: tests/orchestrator-gate-run.test.ts
+        selector: "WI-0228-10000000_TC-FAILING-GATE-FREES-TURN frees the turn of a failing primary gate for a waiting gate-run and records the gate with its exit code and summary as before"
+        traceMarker: "SDLC-TEST-CASE: WI-0228-10000000_TC-FAILING-GATE-FREES-TURN"
+      - testCaseRef: WI-0228-10000000#test-case/WI-0228-10000000_TC-RUNNER-KILLED
+        path: tests/orchestrator-gate-run.test.ts
+        selector: "WI-0228-10000000_TC-RUNNER-KILLED frees the turn of a primary-gates process killed with SIGKILL for a waiting gate-run"
+        traceMarker: "SDLC-TEST-CASE: WI-0228-10000000_TC-RUNNER-KILLED"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0228-20000000_OBJ-001
+        - WI-0228-20000000_OBJ-002
+        - WI-0228-20000000_OBJ-003
+      tests:
+        - id: WI-0228-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0228-10000000#test-case/WI-0228-10000000_TC-WAITS-FOR-GATE-RUN
+            - WI-0228-10000000#test-case/WI-0228-10000000_TC-HOLDS-TURN-AGAINST-GATE-RUN
+            - WI-0228-10000000#test-case/WI-0228-10000000_TC-DEFAULT-LIMIT-SHARED
+            - WI-0228-10000000#test-case/WI-0228-10000000_TC-FAILING-GATE-FREES-TURN
+            - WI-0228-10000000#test-case/WI-0228-10000000_TC-RUNNER-KILLED
+          target: "tests/orchestrator-gate-run.test.ts in the WI-0228 worktree"
+          command: "yarn vitest run tests/orchestrator-gate-run.test.ts -t 'STATE primary-gates' (through STATE gate-run)"
+          status: passed
+          result: "All five WI-0228 tests pass with the change (and in the full suite, EXEC-002). Fail without the change (.claude/.scratch/WI-0228/implementer-fail-before.txt: the tests with .claude/scripts/sdlc-orchestrator-state.mjs restored to its start-commit content, 5 failed): TC-WAITS-FOR-GATE-RUN times out waiting for the turn file of primary-gates; TC-HOLDS-TURN-AGAINST-GATE-RUN, TC-DEFAULT-LIMIT-SHARED, TC-FAILING-GATE-FREES-TURN and TC-RUNNER-KILLED fail at the assertion that gate B or gate C is still waiting (it had started beside the primary gate). No test passes either way. Beyond the strategy: gateConcurrency 0 with primary-gates, run by hand in a temporary repository, exits 1 with 'gateConcurrency must be an integer of at least 1, not 0' and records nothing."
+        - id: WI-0228-20000000_EXEC-002
+          type: cli-audit
+          testCaseRefs:
+            - WI-0228-10000000#test-case/WI-0228-10000000_TC-SCOPE-AND-GATES
+          target: "the WI-0228 context-branch worktree after the final edit"
+          command: "git diff --name-only master...HEAD; yarn typecheck; yarn build; yarn test; node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0228 (each gate through STATE gate-run)"
+          status: passed
+          result: "yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (54 files, 1208 tests passed, 1 skipped; output in .claude/.scratch/WI-0228/implementer-gate-yarn-test.txt); the validate command and sdlc hook precommit testCase are recorded in the commit body. The diff lists only .claude/scripts/sdlc-orchestrator-state.mjs, .claude/scripts/sdlc-orchestrator-lib.mjs, tests/orchestrator-gate-run.test.ts and paths under .docs/work-items/WI-0228/; tests/claude-entry-dispatch.test.ts is unchanged and the diff of tests/orchestrator-gate-run.test.ts only adds the new describe block and two import names."
+    limitations:
+      - "One turn covers all gates of a run, so a gate-run cannot start between two gates of one primary-gates run; the strategy and the task allow either choice."
+      - "primary-gates-rerun shares runPrimaryGates and so also takes a turn; no test covers it separately."
+      - "A primary-gates process that receives SIGTERM or SIGINT while its gate runs ends without a handler, as before; its turn is then freed by the liveness rule and the orphaned gate may run beside later turns. No signal forwarding was added (outside the request)."
+      - "The invalid gateConcurrency refusal has no marked test (no strategy case); it was checked by hand once."
