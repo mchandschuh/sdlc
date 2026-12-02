@@ -4,7 +4,7 @@ taskUid: WI-0192-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0192-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the moved-master request-edit test
 objective: Independently review the WI-0192 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -52,7 +52,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -104,4 +104,64 @@ task:
         ref: .docs/work-items/WI-0192/steps/WI-0192-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch WI-0192-moved-master-checkout-test at tip 2910937e (merge base master). Accepted, with no finding. The branch adds one marked test, WI-0192-10000000_TC-MOVED-MASTER-KEEPS-EDIT, to tests/work-item-new-edit.test.ts (42 added lines, none removed or changed) and changes no source file, no existing test and no marker. The test holds .git/index.lock so staging fails, releases the lock inside a Git.prototype.commitToBranch spy and moves master past the edit commit before rethrowing, so the rollback's compare-and-swap fails and its index writes are not blocked. It asserts exit 1, master at the later commit whose parent is the edit commit, the request file byte-identical to the edit commit's blob, and a ls-files -s blob other than the pre-edit blob. Gates through STATE gate-run: yarn typecheck 0, yarn build 0, yarn test --reporter=json 0 (1210 tests: 1209 passed, 0 failed, 1 opt-in skip). work-item trace: 3 rows, 0 gaps. STATE validate and work-item validate valid. Reviewer-run mutations: only restore() added to the failed compare-and-swap branch fails the request-file assertion; only stageAt(repositoryRoot, parent, requestPath) added there fails the index-entry assertion."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Read in the committed test at tests/work-item-new-edit.test.ts lines 658-698. The spy on Git.prototype.commitToBranch calls the original; when it throws (staging blocked by the held lock) it removes the lock, reads master (the edit commit), creates a child commit with commit-tree and moves master to it with update-ref (compare-and-swap on the edit commit), and rethrows the original error, so rollBackEdit's update-ref against error.commit fails and the code takes the branch under test. After the run (lock also removed in a finally) the test asserts exit code 1, newer non-empty, master equals newer, editedBytes read from `git show <newer>^:<request>` and matching /^# New title/, the checkout's request bytes equal to editedBytes, and the blob id of the `git ls-files -s` entry is a hash that differs from the pre-edit blob read before the run. This matches WI-0192_REQ_001_AC_001 clause by clause. The lock release before the rollback removes the masking the request described. The test uses createEditFixture temporary repositories only, and vi.restoreAllMocks in the file's afterEach restores the spy."
+        evidenceRefs:
+          - WI-0192-20000000#result/implementation
+          - EVID-001
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "Reproduced, not only read, in an uncommitted copy of the tree at .claude/.scratch/WI-0192/reviewer-mut/t (src, tests, schemas and config copied, node_modules linked), each run through STATE gate-run. Mutation A (restore().catch added first in the `if (!rolledBack)` branch): exit 1, AssertionError at tests/work-item-new-edit.test.ts:694 (received '# Old title', expected '# New title'), the request-file assertion (reviewer-mut-a.txt). Mutation B (stageAt(repositoryRoot, parent, requestPath) added after the existing stageAt HEAD line): exit 1, AssertionError at :697 where the entry blob equals the pre-edit blob, the index-entry assertion (reviewer-mut-b.txt). A combination of both (reviewer-mut-ab.txt) also exits 1. The unmutated copy ran the whole file: 40 passed, exit 0 (reviewer-mut-none.txt). The implementer's note that B placed before the existing stageAt HEAD line is an equivalent mutant is right: that line re-stages the HEAD blob and overwrites it. No mutation is committed; src/ is unchanged in the branch diff."
+        evidenceRefs:
+          - WI-0192-20000000#result/implementation
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "`git diff --name-only master...HEAD` lists tests/work-item-new-edit.test.ts and the two WI-0192 step records, all inside the implementation task's ownedPaths or the work item's own records (the strategy's task.status moved to awaiting-review, as in earlier work items). The test file diff only adds one hunk of 42 lines; WI-0051's TC-STAGING-FAILURE-MASTER-MOVED, its marker and every other test are untouched. src/core/work-item-new-edit.ts, src/git/git.ts and src/core/work-item-new.ts are untouched, and no .docs/work-items/WI-0051 path changed. Exactly one marker line names WI-0192-10000000_TC-MOVED-MASTER-KEEPS-EDIT, directly above the it() whose title contains the id; the testImplementations selector equals the title. The other two cases are operational with passed executions, which the reviewer reproduced (EVID-001, EVID-002). Gates and validation pass after the final edit."
+        evidenceRefs:
+          - WI-0192-20000000#result/implementation
+          - EVID-001
+          - EVID-003
+        findingRefs: []
+    findings: []
+    evidence:
+      - id: EVID-001
+        kind: command
+        ref: .docs/work-items/WI-0192/steps/WI-0192-20000000-implementation.yaml
+        claim: "On 2910937e through `STATE gate-run --work-item WI-0192 --agent sdlc-reviewer`: yarn typecheck exit 0, yarn build exit 0, `yarn test --reporter=json` exit 0 (1210 tests, 1209 passed, 0 failed, 1 skipped, the opt-in WI-0056 live-data guard; .claude/.scratch/WI-0192/reviewer-gates.txt, reviewer-test.json), `node ./bin/cli.js work-item validate --work-item WI-0192 --json` valid, `STATE validate --work-item WI-0192` valid. `sdlc work-item trace --work-item WI-0192`: 3 rows, 0 gaps, 0 unresolved references; the one executable case has one implementation, one marker (tests/work-item-new-edit.test.ts:658) and a passed execution; the two operational cases have passed executions. `STATE gates` prints exactly yarn typecheck, yarn build and yarn test. `work-item amendments` shows all six requirement and criterion records in force with no amendment."
+        tier: cli-audit
+        source: host
+      - id: EVID-002
+        kind: test
+        ref: .docs/work-items/WI-0192/steps/WI-0192-10000000-test-strategy.yaml
+        claim: "Mutation runs in an uncommitted scratch copy: A fails at the request-file assertion (line 694), B fails at the index-entry assertion (line 697), A+B fails, the unmutated copy passes all 40 tests of the file. Outputs: .claude/.scratch/WI-0192/reviewer-mut-a.txt, reviewer-mut-b.txt, reviewer-mut-ab.txt, reviewer-mut-none.txt."
+        tier: integration
+        source: host
+      - id: EVID-003
+        kind: diff
+        ref: WI-0192-20000000#result/implementation
+        claim: "Read `git diff master...HEAD` in full: 42 added lines in the test file, no removed line, plus the two WI-0192 task records. The new test is deterministic: temporary repository, the lock and the master move happen in-process inside the spy, no network, HOME or live .docs data."
+        tier: inspection
+        source: repository
+    limitations:
+      - "`work-item merge-check` is not registered in this build (`sdlc work-item merge-check` reports unknown arguments); no merge-check result exists."
+      - "The concurrent master move and lock release are simulated in-process, as the test case records; the test does not prove behavior under a real concurrent Git process."
+      - "Two mutations prove the two assertions; they do not prove every regression of the branch is caught."
+      - "One opt-in test (WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA) is skipped by design and predates this work item."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    executionReceipt:
+      executionId: WI-0192-30000000_EXEC-REVIEW-R1
+      status: succeeded
