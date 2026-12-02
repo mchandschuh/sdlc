@@ -57,7 +57,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: reviewed
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -111,9 +111,23 @@ task:
         required: true
   result:
     status: complete
-    decision: changes_requested
+    decision: accepted
     summary: >-
-      Re-review, round 1, of branch WI-0274-merge-train at tip 353fa0dc (the rebase onto master 8ba15da0 stopped on one
+      Round 3 review of branch WI-0274-merge-train at tip 6a5b8fda (the only change since the round-2 changes_requested
+      review at 353fa0dc is the test marked WI-0274-10000000_TC-DISPATCH-PRECEDENCE and the implementation result; no
+      production file changed). The decision is accepted: FIND-004 is resolved and no high finding remains. The test now has
+      the strategy's state 4: the primary branch reset to the recorded tip, the integrator lock of the primary branch written
+      with owner sdlc-merge-train and the live train's pid, classify, and assertions that K and J keep stage integrate and
+      that the start list holds no integrator and no plan-integrate entry; the lock is removed in a finally block, then the
+      stopped train and the removed record are states 5 and 6. I reproduced the fail-without-change proof independently:
+      in a git-archive copy of the tip outside the worktree, the mutant of EVID-004 (a left item at the current tips is
+      exempted from locksAllow) was built and run, and state 4 failed with expected [ 'WI-0201:integrate' ] to deeply equal
+      [] (EVID-006). Gates at 6a5b8fda, each through STATE gate-run: yarn typecheck 0, yarn build 0, yarn test with the JSON
+      reporter 0 (1287 tests, 1286 passed, 0 failed, 1 skipped that predates the work item; all twelve WI-0274 tests passed),
+      STATE validate 0, hook precommit testCase 0, work-item trace 22 rows, 0 gaps, 0 unresolved references. The master
+      branch has since moved to 793ff5f3 and changed .claude/scripts/sdlc-orchestrator-lib.mjs, which this work item also
+      changes; the integrator rebases and gates the branch, and a conflict-free rebase needs no re-review. FIND-002 and
+      FIND-003 stay lesser and not pursued; no work item is filed. Earlier text, round 2: Re-review, round 1, of branch WI-0274-merge-train at tip 353fa0dc (the rebase onto master 8ba15da0 stopped on one
       conflict in .claude/scripts/sdlc-dispatch-preview.mjs, which master changed in WI-0119; the implementer then ported
       the train rules into the dispatch core and an amendment of REQ_007 was approved). The decision is changes_requested
       because of one high finding, FIND-004. WI-0119 (complete, requirements WI-0119_REQ_001, REQ_003 and REQ_004) moved the
@@ -190,9 +204,12 @@ task:
       - EVID-003
       findingRefs: []
     - criterionRef: '#criterion/CRIT-003'
-      status: unsatisfied
+      status: satisfied
       summary: >-
-        Re-review at 353fa0dc: unsatisfied because of FIND-004; the rest of the criterion holds. In src/core/work-item-
+        Round 3 at 6a5b8fda: satisfied. FIND-004 is resolved: state 4 of the test marked TC-DISPATCH-PRECEDENCE holds the
+        integrator lock as the train does and asserts no integrator and no plan-integrate entry for the left item K, and an
+        independent mutant that exempts a left item from locksAllow fails it (EVID-006). The rest is as in round 2. Round 2 text, written
+        before the fix: Re-review at 353fa0dc: unsatisfied because of FIND-004; the rest of the criterion holds. In src/core/work-item-
         dispatch-agents.ts, classify() reads merge-train.json only while its pid is alive, gives the integrator start entry to
         an `integrate` item of the primary branch only when the record names the current primary tip and lists the item at its
         current branch tip, and keeps plan-integrate held through integrationCanStart. An integrator lock owned by sdlc-merge-
@@ -225,6 +242,7 @@ task:
       - EVID-003
       - EVID-004
       - EVID-005
+      - EVID-006
       findingRefs:
       - '#finding/WI-0274-30000000_FIND-004'
       - '#finding/WI-0274-30000000_FIND-002'
@@ -279,7 +297,7 @@ task:
       - EVID-001
     - id: WI-0274-30000000_FIND-004
       severity: required
-      status: open
+      status: resolved
       message: >-
         Priority high: an amended test case and acceptance criterion are not proven. The amendment e5830361 changed
         WI-0274_REQ_007 and WI-0274_REQ_007_AC_002 and rewrote WI-0274-10000000_TC-DISPATCH-PRECEDENCE: its procedure gains
@@ -368,6 +386,18 @@ task:
         registered in this build.
       tier: cli-audit
       source: host
+    - id: EVID-006
+      kind: command
+      ref: .claude/.scratch/WI-0274/reviewer3-gate-yarn-test.txt
+      claim: >-
+        Round 3 at 6a5b8fda, through STATE gate-run --agent sdlc-reviewer: yarn typecheck exit 0, yarn build exit 0, yarn
+        test --reporter=json exit 0 (reviewer3-test.json: 1287 tests, 1286 passed, 0 failed, 1 skipped; all twelve WI-0274
+        tests passed). STATE validate exit 0, hook precommit testCase exit 0, work-item trace 22 rows, 0 gaps. Mutation in a
+        git-archive copy of 6a5b8fda outside the worktree (yarn build, vitest -t TC-DISPATCH-PRECEDENCE): `if (!locksAllow(item,
+        role)) continue;` replaced by a version that skips the lock check for a left item while the train runs; state 4 failed
+        (expected [ 'WI-0201:integrate' ] to deeply equal []). sdlc work-item merge-check is not registered in this build.
+      tier: cli-audit
+      source: host
     limitations:
     - This build does not register work-item merge-check (Unknown arguments), so no merge-check result exists.
     - The tests run single passes (--once) and one running process; the Monitor loop with the dispatcher, an integrator agent starting beside a live train,
@@ -376,5 +406,5 @@ task:
     nonClaims:
     - This review does not approve deployment, remote publication, or production readiness.
     executionReceipt:
-      executionId: WI-0274-30000000_EXEC-REVIEW-R1-RE
+      executionId: WI-0274-30000000_EXEC-REVIEW-R3
       status: succeeded
