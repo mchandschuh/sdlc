@@ -1,0 +1,118 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0280
+taskUid: WI-0280-30000000
+orderKey: '30000000'
+parentTaskUid: WI-0280-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the bundle install and list
+objective: Independently review the WI-0280 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+  - .docs/work-items/WI-0280/work-item.json
+  - .docs/work-items/WI-0280/steps/WI-0280-10000000-test-strategy.yaml
+  - .docs/work-items/WI-0280/steps/WI-0280-20000000-implementation.yaml
+  - README.md
+  - SKILL.md
+  informational:
+  - src/cli/help.ts
+dependsOn:
+- WI-0280-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0280/steps/WI-0280-30000000-review.yaml
+  commitSubject: 'WI-0280: review(bundle): inspect the bundle install and list'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0280
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the staging, verification, read-only and atomic-rename install, the `unchanged` and failure paths, the list and its references, the response schemas, the marked tests, the recorded real
+      install, the documentation, the changed paths and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0280-20000000
+      result:
+        ref: WI-0280-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+    - id: CRIT-001
+      statement: An install stages under `<home>/.staging`, verifies the bundle, makes it read-only and renames it atomically; nothing is written inside `<home>/<id>`; `unchanged` modifies nothing; a kill
+        after staging leaves no `<id>` directory; concurrent installs converge; each install removes its own staging directory.
+      purpose: Verify the install.
+      required: true
+      evidenceRefs:
+      - WI-0280-20000000#result/implementation
+    - id: CRIT-002
+      statement: The verification validates the manifest against sdlc-bundle/v1, recomputes the hash by the formula of WI-0279 from the manifest, compares each listed file with `installedSha256`, and a
+        failing source or installed directory exits 1 with one line and changes nothing.
+      purpose: Verify the verification and the failures.
+      required: true
+      evidenceRefs:
+      - WI-0280-20000000#result/implementation
+    - id: CRIT-003
+      statement: The list shows exactly the installed ids with their sizes and the registered repositories whose committed pin references them, ignores `.staging` and other entries, and does not fail on
+        an unavailable repository; both `--json` responses fit their closed schemas, which pass the schema gate; the recorded real install shows `created`, `unchanged`, a working installed CLI and a refused
+        altered copy.
+      purpose: Verify the list, the schemas and the acceptance.
+      required: true
+      evidenceRefs:
+      - WI-0280-20000000#result/implementation
+    - id: CRIT-004
+      statement: Only owned paths change, none of the build, installer, hook, source agent, orchestrator and dependency files; the pinned lists, golden help files and rows follow the new group; README.md
+        and SKILL.md describe the implemented behavior with no /home/ path; no tag is created; the gates pass.
+      purpose: Verify scope and documentation.
+      required: true
+      evidenceRefs:
+      - WI-0280-20000000#result/implementation
+    evidenceRequirements:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0280-20000000#result/implementation
+      purpose: Inspect the modules, the commands, the schemas, the tests and the recorded runs.
+      required: true
+      minimumTier: inspection
+    nonGoals:
+    - id: NON-001
+      statement: This review does not approve a release, deployment, remote publication, or production readiness.
+    context:
+    - id: CTX-001
+      kind: other
+      ref: .docs/work-items/WI-0280/steps/WI-0280-10000000-test-strategy.yaml
+      purpose: Check each test case against its implementation and evidence.
+      required: true
+  result: null
