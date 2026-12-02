@@ -1721,8 +1721,10 @@ installer, `scripts/install.mjs`, adds the rule to the shared `info/exclude` of 
 `install.mjs --link-source` commits it to the `.gitignore`, section 7), and
 `scripts/launch.mjs` also adds it to the shared `info/exclude`, which covers
 worktrees whose branch predates the `.gitignore` rule. The files are never staged, and `git worktree remove` deletes them with the
-worktree. Agents sharing a worktree can read each other's scratch files, named
-`<role>-<purpose>`, but never change or delete them. Anything that must outlast
+worktree. An agent lists the scratch directory before its first write and names its files
+`<role>-r<n>-<purpose>`, with `<n>` one more than the highest `<n>` of its role already there and 1 when there
+is none (for example `reviewer-r2-suite-run-1.json`). Agents sharing a worktree can read each other's scratch
+files, but never change or delete them. Anything that must outlast
 the worktree belongs in a committed record. Test fixtures that tests create
 still use the system temporary directory.
 

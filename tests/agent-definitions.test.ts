@@ -3809,3 +3809,39 @@ describe('sdlc-claude-entry flagged non-item agents (WI-0175)', () => {
     expect(clear, 'the clear line names both pseudo work items').toMatch(/`steward`[^.]*`stability-improver`/u);
   });
 });
+
+describe('run-numbered scratch file names (WI-0193)', () => {
+  const RUN_NUMBER_RULE = /\bone more than the highest `<n>` of the `<role>-r<n>-` files already (?:in it|there)\b[^.]*\band 1 when there is none\b/u;
+
+  // SDLC-TEST-CASE: WI-0193-10000000_TC-DEFINITIONS-RUN-NAMES
+  it('WI-0193-10000000_TC-DEFINITIONS-RUN-NAMES has every agent definition with a Scratch directory section give the run-numbered naming rule', async () => {
+    const withSection = (await loadAgents()).filter((agent) => agent.body.split('\n').some((line) => line.startsWith('## Scratch directory')));
+    expect(withSection.map((agent) => agent.file).sort()).toEqual([
+      'sdlc-implementer.md',
+      'sdlc-integrator.md',
+      'sdlc-planner.md',
+      'sdlc-reviewer.md',
+      'sdlc-scope-request-reviewer.md',
+      'sdlc-strategy-reviewer.md',
+    ]);
+    for (const agent of withSection) {
+      const section = markdownSection(agent.body, '## Scratch directory');
+      expect(section, `${agent.file} lists the directory first`).toMatch(/\bBefore your first write there, list that directory\b/u);
+      expect(section, `${agent.file} name form`).toContain('`<role>-r<n>-<purpose>`');
+      expect(section, `${agent.file} numbering rule`).toMatch(RUN_NUMBER_RULE);
+      expect(section, `${agent.file} example`).toMatch(/`[a-z-]+-r2-[^`\s]+`/u);
+      expect(section, `${agent.file} bare rule`).not.toContain('Name your files `<role>-<purpose>`');
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0193-10000000_TC-SKILL-RUN-NAMES
+  it('WI-0193-10000000_TC-SKILL-RUN-NAMES has the SKILL.md scratch paragraph give the run-numbered naming rule', async () => {
+    const skill = await readFile(join(repositoryRoot, 'SKILL.md'), 'utf8');
+    const section = markdownSection(skill, '## 4. Branch-safe work-item processing');
+    expect(section, 'the section exists').toContain('scratch files');
+    expect(section, 'lists the directory first').toMatch(/\blists the scratch directory before its first write\b/u);
+    expect(section, 'name form').toContain('`<role>-r<n>-<purpose>`');
+    expect(section, 'numbering rule').toMatch(/\bone more than the highest `<n>` of its role already there\b[^.]*\band 1 when there is none\b/u);
+    expect(section, 'bare rule').not.toContain('named `<role>-<purpose>`');
+  });
+});

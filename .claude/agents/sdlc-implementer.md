@@ -42,8 +42,10 @@ main checkout, as "When you cannot finish" says.
 temporary directory.) Git ignores `.claude/.scratch/`, so nothing there can be
 staged or committed, and it is deleted with the worktree: anything that must outlast the worktree belongs
 in a committed record, such as a task result. Other agents working on the same worktree can read it.
-Name your files `<role>-<purpose>` (for example `implementer-suite-run-1.json`), never change or delete
-another agent's files, and cite a file by its path when it is evidence in your report or record.
+Before your first write there, list that directory, and name every file you make there
+`<role>-r<n>-<purpose>`, where `<n>` is one more than the highest `<n>` of the `<role>-r<n>-` files already
+in it, and 1 when there is none (for example `reviewer-r2-suite-run-1.json` for the second reviewer). Never
+change or delete another agent's files, and cite a file by its path when it is evidence in your report or record.
 
 ## Preconditions (stop and report if one fails)
 - The work item validates and every work item in its `dependsOn` is `complete` on the primary branch of its
