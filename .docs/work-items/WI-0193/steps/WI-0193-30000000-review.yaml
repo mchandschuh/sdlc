@@ -4,7 +4,7 @@ taskUid: WI-0193-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0193-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review run-numbered agent scratch file names
 objective: Independently review the WI-0193 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -57,7 +57,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -109,4 +109,75 @@ task:
         ref: .docs/work-items/WI-0193/steps/WI-0193-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 600715c7 (WI-0193-scratch-run-names, one implementation commit). The decision is accepted: no high finding. The Scratch directory section of exactly the six worktree agent definitions (planner, strategy reviewer, implementer, reviewer, scope-request reviewer, integrator) and the scratch paragraph of SKILL.md section 4 now tell an agent to list the scratch directory before its first write and to name every file `<role>-r<n>-<purpose>`, with `<n>` one more than the highest `<n>` of its role's `<role>-r<n>-` files already there and 1 when there is none, with a `reviewer-r2-suite-run-1.json` example; the bare rule is gone. Reviewer runs through STATE gate-run: yarn typecheck 0, yarn build 0, yarn test 0 (1213 tests, 1212 passed, 0 failed, 1 pre-existing skip; both WI-0193 tests passed). work-item validate valid with 0 findings; work-item trace 3 rows, 0 gaps, 0 unresolved; STATE validate clean; merge-check is not registered. One informational lesser observation, not pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Read in the six definitions at 600715c7, not only through the test. Each hunk is the same six added lines replacing the same two removed lines: 'Before your first write there, list that directory, and name every file you make there `<role>-r<n>-<purpose>`, where `<n>` is one more than the highest `<n>` of the `<role>-r<n>-` files already in it, and 1 when there is none (for example `reviewer-r2-suite-run-1.json` for the second reviewer). Never change or delete another agent's files, and cite a file by its path when it is evidence in your report or record.' The never-change and cite-by-path clauses are kept. The test selects the definitions whose body has a `## Scratch directory` heading and requires the sorted set to equal the six files; advisor, claude-entry and steward have none and are unchanged. A later agent of the same role therefore counts the run files already there and takes the next number. `git grep` finds no other `Name your files` text in .claude, scripts, src or tests."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "SKILL.md section 4 now reads 'An agent lists the scratch directory before its first write and names its files `<role>-r<n>-<purpose>`, with `<n>` one more than the highest `<n>` of its role already there and 1 when there is none (for example `reviewer-r2-suite-run-1.json`). Agents sharing a worktree can read each other's scratch files, but never change or delete them.' The ignore, mkdir and worktree-removal text is unchanged. TC-SKILL-RUN-NAMES reads the section 4 text and asserts the listing step, the form, the numbering rule, and the absence of 'named `<role>-<purpose>`'."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "`git diff --name-only master...HEAD` lists the six definitions, SKILL.md, tests/agent-definitions.test.ts and two WI-0193 task records: all within the implementation ownedPaths or the strategy record's own path, none in a forbiddenFileWrites entry (.gitignore, scripts/launch.mjs, .claude/scripts/, .claude/hooks/, scripts/install.mjs, advisor, claude-entry, steward, src/, schemas/). The test diff is 36 added and 0 removed lines in a new describe block at the end of the file; no existing test, marker or assertion changed. Trace: 3 rows, 0 gaps; each executable case has one testImplementations entry and one marker at tests/agent-definitions.test.ts lines 2972 and 2993, directly above a test whose title holds the id. TC-SCOPE-AND-GATES (operational) has verification entry EXEC-003, reproduced here: typecheck, build and test exit 0, work-item validate valid. The strategy record's only change is task.status defined to awaiting-review; no test case added or changed. `git diff --check` is clean. The fail-without-change proof is recorded (2 failed, 151 skipped on the unchanged text, .claude/.scratch/WI-0193/implementer-r1-fail-before.txt) and holds by reasoning: master's sections lack 'Before your first write there, list that directory' and the `<role>-r<n>-<purpose>` form, so every test assertion of the positive kind fails, and its 'bare rule' assertion fails on the old sentence. The tests read only .claude/agents and SKILL.md, no .docs data, HOME or network."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0193-30000000_FIND-001"
+    findings:
+      - id: WI-0193-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The rule counts files by the prefix `<role>-r<n>-`, and role names overlap as strings only in one direction: `scope-request-reviewer-r1-x` and `strategy-reviewer-r1-x` end in `reviewer-r1-` but do not start with it, and the rule says 'files of your role', so a careful agent distinguishes them. An agent that matched by substring could miscount. No collision of names results, since a miscount can only raise the number. The wording is also the same in all six definitions, which keeps one rule to maintain. A new request would add words for an unlikely misreading."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/agents/sdlc-reviewer.md
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0193-20000000#result/implementation
+        claim: "The reviewer read work-item.json, the three task records and the full `git diff master...HEAD` at 600715c7 (10 files): the six definition hunks (identical wording, 2 removed and 4 added lines each), the SKILL.md hunk, and the 36-line test block with its RUN_NUMBER_RULE pattern. No amendments or conflicting requirements: `work-item amendments --work-item WI-0193` shows all three requirements and criteria in force with no history and no amending requirement."
+        tier: inspection
+        source: agent
+      - id: EVID-002
+        kind: test
+        ref: tests/agent-definitions.test.ts
+        claim: "Gate runs by the reviewer through `STATE gate-run --work-item WI-0193 --agent sdlc-reviewer`: yarn typecheck exit 0 (.claude/.scratch/WI-0193/reviewer-r1-yarn-typecheck.txt), yarn build exit 0 (reviewer-r1-yarn-build.txt), yarn test --reporter=json exit 0 (reviewer-r1-suite.json, reviewer-r1-yarn-test.txt): 1213 tests, 1212 passed, 0 failed, 1 skipped; WI-0193-10000000_TC-DEFINITIONS-RUN-NAMES and WI-0193-10000000_TC-SKILL-RUN-NAMES both passed."
+        tier: integration
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0193/steps/WI-0193-20000000-implementation.yaml
+        claim: "`node ./bin/cli.js work-item validate --work-item WI-0193 --json` valid, 0 findings. `node ./bin/cli.js work-item trace --work-item WI-0193`: 3 rows, 0 gaps, 0 unresolved references. `STATE validate --work-item WI-0193` reports no findings. `work-item merge-check` fails with 'Unknown arguments': not registered in this build. `git diff --name-only master...HEAD` and `git diff --check master...HEAD` as in CRIT-003."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "The text pins prove what the definitions and SKILL.md say, not that an agent follows the rule at run time."
+      - "`work-item merge-check` is not registered in this build, so there is no merge-check result."
+      - "The fail-without-change proof was taken from the implementer's recorded output and by reasoning on the text; no mutation copy was run."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    executionReceipt:
+      executionId: WI-0193-30000000_EXEC-REVIEW-R1
+      status: succeeded
