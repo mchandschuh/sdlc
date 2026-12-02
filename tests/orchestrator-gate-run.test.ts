@@ -10,6 +10,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 // repository. Every test starts this worktree's state script as a child process in a temporary repository
 // with one linked worktree; the effective configuration and the event log live in that repository's own
 // Git common directory, and the gates are small node scripts that coordinate with the test through files.
+// WI-0177: a signal gate-run forwards while its command runs reaches every process of the command, and the exit
+// status of a shell ended by a signal is 128 plus the signal number.
 
 const execFileAsync = promisify(execFile);
 const scripts = resolve(import.meta.dirname, '..', '.claude', 'scripts');
@@ -92,6 +94,27 @@ else {
 }
 `;
 
+/**
+ * `node wrapper.mjs <bystander pid file> <gate-run pid file> <status file> <command> [argument ...]`: starts a
+ * bystander process, then the command (gate-run), in its own process group, and writes the command's exit
+ * status (128 plus the signal number for a signal) to the status file when it ends.
+ */
+const WRAPPER_SOURCE = `
+import { spawn } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { constants } from 'node:os';
+const [bystanderFile, gateRunFile, statusFile, command, ...args] = process.argv.slice(2);
+const bystander = spawn('sleep', ['300'], { stdio: 'ignore' });
+bystander.unref();
+writeFileSync(bystanderFile, String(bystander.pid));
+const gateRun = spawn(command, args, { stdio: 'ignore' });
+writeFileSync(gateRunFile, String(gateRun.pid));
+gateRun.on('exit', (code, signal) => {
+  writeFileSync(statusFile, String(code ?? 128 + (constants.signals[signal] ?? 0)));
+  process.exit(0);
+});
+`;
+
 async function fixture(config: Record<string, unknown>): Promise<Fixture> {
   const base = await realpath(await mkdtemp(join(tmpdir(), 'sdlc-gate-run-')));
   temporaryDirectories.push(base);
@@ -131,6 +154,7 @@ async function gate(fx: Fixture, name: string, spec: GateSpec = {}): Promise<str
 interface GateRecord {
   readonly at: number;
   readonly cwd?: string;
+  readonly pid?: number;
   readonly ranMs?: number;
 }
 
@@ -233,6 +257,51 @@ async function runEvents(fx: Fixture, agent: string): Promise<{ readonly start: 
   const starts = events.filter((event) => event.type === 'gate-start');
   expect(starts, `${agent}: one gate-start event`).toHaveLength(1);
   return { start: starts[0], ends: events.filter((event) => event.type === 'gate-end') };
+}
+
+/** Whether the process exists and is not a zombie (a killed process its parent has not reaped yet is not running). */
+async function processRunning(pid: number): Promise<boolean> {
+  try {
+    process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+  try {
+    const { stdout } = await execFileAsync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' });
+    const state = stdout.trim();
+    return state.length > 0 && !state.startsWith('Z');
+  } catch {
+    // ps exits 1 once the process is gone
+    return false;
+  }
+}
+
+/** True once `condition` holds within `timeoutMs`; false otherwise. */
+async function holdsWithin(timeoutMs: number, condition: () => Promise<boolean>): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (!(await condition())) {
+    if (Date.now() > deadline) return false;
+    await sleep(20);
+  }
+  return true;
+}
+
+async function readNumber(path: string): Promise<number | undefined> {
+  try {
+    const text = (await readFile(path, 'utf8')).trim();
+    return /^[0-9]+$/u.test(text) ? Number(text) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Ends a process (or, with a negative id, a process group) that may already be gone. */
+function endProcess(pid: number): void {
+  try {
+    process.kill(pid, 'SIGKILL');
+  } catch {
+    // already gone
+  }
 }
 
 interface OrchestratorLib {
@@ -416,5 +485,67 @@ describe('STATE gate-run', () => {
     for (const value of [0, 1.5]) {
       expect(validateConfig({ ...DEFAULT_CONFIG, gateConcurrency: value }), `gateConcurrency ${value}`).toContainEqual(expect.stringMatching(/^gateConcurrency must be an integer of at least 1$/u));
     }
+  }, TEST_TIMEOUT_MS);
+
+  // SDLC-TEST-CASE: WI-0177-10000000_TC-FORWARDED-SIGNAL-ENDS-COMMAND
+  it('WI-0177-10000000_TC-FORWARDED-SIGNAL-ENDS-COMMAND a signal sent to gate-run alone ends every process of its command and no process outside it', async () => {
+    const expectations = [['SIGTERM', 143], ['SIGINT', 130], ['SIGHUP', 129]] as const;
+    const observed: Record<string, unknown>[] = [];
+    for (const [signal, status] of expectations) {
+      const fx = await fixture({ gateConcurrency: 1 });
+      const mark = join(fx.coordination, 'second-command.mark');
+      const files = { bystander: join(fx.coordination, 'bystander.pid'), gateRun: join(fx.coordination, 'gate-run.pid'), status: join(fx.coordination, 'gate-run.status') };
+      // The command line: a held gate that is never released, then a command that would leave a mark.
+      const command = `${await gate(fx, 'g', { hold: true })}; touch '${mark}'`;
+      // A wrapper (a node script, so that no shell makes the signals of its jobs ignored) leads a process group that
+      // holds gate-run, not as its leader, and a bystander process outside the command. It records both process
+      // ids and gate-run's exit status.
+      const wrapperScript = join(fx.coordination, 'wrapper.mjs');
+      await writeFile(wrapperScript, WRAPPER_SOURCE);
+      const args = [wrapperScript, files.bystander, files.gateRun, files.status, process.execPath, stateScript, 'gate-run', '--work-item', 'WI-0001', '--agent', 'run-signal', '--command', command];
+      const wrapper = spawn(process.execPath, args, { cwd: fx.main, env: gitEnvironment, detached: true, stdio: 'ignore' });
+      children.push(wrapper);
+      let gatePid: number | undefined;
+      try {
+        await waitFor('the gate to start', gateStarted(fx, 'g'));
+        gatePid = (await gateRecord(fx, 'g', 'start'))!.pid!;
+        await waitFor('the process ids of gate-run and the bystander', async () => (await readNumber(files.gateRun)) !== undefined && (await readNumber(files.bystander)) !== undefined);
+        const gateRunPid = (await readNumber(files.gateRun))!;
+        const bystanderPid = (await readNumber(files.bystander))!;
+        // To gate-run's process id alone, never to a process group; the gate is not released.
+        process.kill(gateRunPid, signal);
+        // A run the signal does not end is recorded as such (status undefined) instead of failing the wait.
+        await holdsWithin(10_000, async () => (await readNumber(files.status)) !== undefined);
+        const gateGone = await holdsWithin(10_000, async () => !(await processRunning(gatePid!)));
+        const ends = (await runEvents(fx, 'run-signal')).ends;
+        observed.push({
+          signal,
+          status: await readNumber(files.status),
+          exitCode: ends.map((event) => event.exitCode),
+          gateGone,
+          secondCommandRan: existsSync(mark),
+          bystanderRunning: await processRunning(bystanderPid),
+        });
+      } finally {
+        if (gatePid !== undefined) endProcess(gatePid);
+        // The wrapper may have ended; its group still holds the bystander.
+        endProcess(-wrapper.pid!);
+      }
+    }
+    expect(observed).toEqual(expectations.map(([signal, status]) => ({ signal, status, exitCode: [status], gateGone: true, secondCommandRan: false, bystanderRunning: true })));
+  }, TEST_TIMEOUT_MS * 3);
+
+  // SDLC-TEST-CASE: WI-0177-10000000_TC-STARTED-PROCESS-KILLED-BY-SIGNAL
+  it('WI-0177-10000000_TC-STARTED-PROCESS-KILLED-BY-SIGNAL exits 128 plus the signal number, never 0, when the shell it started is itself ended by a signal', async () => {
+    const fx = await fixture({ gateConcurrency: 1 });
+    const observed: Record<string, unknown>[] = [];
+    for (const [agent, command] of [['run-kill', 'kill -9 $$'], ['run-term', 'kill -TERM $$']] as const) {
+      const result = await gateRun(fx.main, { workItem: 'WI-0001', agent, command }).done;
+      observed.push({ agent, code: result.code, signal: result.signal, exitCode: (await runEvents(fx, agent)).ends.map((event) => event.exitCode) });
+    }
+    expect(observed).toEqual([
+      { agent: 'run-kill', code: 137, signal: null, exitCode: [137] },
+      { agent: 'run-term', code: 143, signal: null, exitCode: [143] },
+    ]);
   }, TEST_TIMEOUT_MS);
 });
