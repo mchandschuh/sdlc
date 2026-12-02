@@ -28,8 +28,9 @@
 //                                       the gate result recorded for the tip of a primary branch
 //                                       (sdlc-orchestrator-state.mjs primary-gates); the branch name is
 //                                       URI-encoded
-//   sdlc-orchestrator/gate-turns/       one file per `gate-run` waiting for or holding a turn, named
-//                                       <pid>-<runId>; a file whose pid is dead holds nothing
+//   sdlc-orchestrator/gate-turns/       one file per `gate-run` or `primary-gates` run waiting for or
+//                                       holding a turn, named <pid>-<runId>; a file whose pid is dead
+//                                       holds nothing
 //   sdlc-orchestrator/stability-improver.json   the stability improver's coverage: { reviewedAt, covered:
 //                                       [work-item ids] }, written only by the state script
 //   sdlc-integrator.lock/               the integrator lock of the primary branch (master when refs/heads/master exists,
