@@ -697,14 +697,29 @@ describe('the merge train (WI-0274)', () => {
     expect(stageOf(state3, 'WI-0202'), 'state 3: J is integrate').toBe('integrate');
     expect(integrators(state3), 'state 3: the primary tip moved, so no integrator and no planning merge').toEqual([]);
 
+    // State 4: the primary branch is back at the recorded tip, K is left at the recorded tips, and the train holds the integrator lock as a running train does.
+    await git(fx, ['reset', '--hard', '--quiet', record!.primaryTip]);
+    const lockDirectory = join(fx.main, '.git', 'sdlc-integrator.lock');
+    await mkdir(lockDirectory);
+    await writeFile(join(lockDirectory, 'owner.json'), `${JSON.stringify({ owner: 'sdlc-merge-train', pid: train.pid, repository: fx.main, at: new Date().toISOString() })}\n`);
+    let state4: Classification;
+    try {
+      state4 = await classify(fx);
+    } finally {
+      await rm(lockDirectory, { recursive: true, force: true });
+    }
+    expect(stageOf(state4, 'WI-0201'), 'state 4: K keeps stage integrate').toBe('integrate');
+    expect(stageOf(state4, 'WI-0202'), 'state 4: J keeps stage integrate').toBe('integrate');
+    expect(integrators(state4), 'state 4: the train holds the lock, so K gets no integrator entry although state 1 gave it one, and no planning merge').toEqual([]);
+
     train.kill('SIGTERM');
     await ended(train);
-    const state4 = await classify(fx);
-    await rm(orchestratorFile(fx, 'merge-train.json'), { force: true });
     const state5 = await classify(fx);
-    expect(integrators(state4).length, 'state 4: the integrator starts again').toBe(1);
-    expect(state4.start, 'state 4: the start list is that without a record').toEqual(state5.start);
-    expect(state4.items, 'state 4: the items are those without a record').toEqual(state5.items);
+    await rm(orchestratorFile(fx, 'merge-train.json'), { force: true });
+    const state6 = await classify(fx);
+    expect(integrators(state5).length, 'state 5: the integrator starts again').toBe(1);
+    expect(state5.start, 'state 5: the start list is that without a record').toEqual(state6.start);
+    expect(state5.items, 'state 5: the items are those without a record').toEqual(state6.items);
   }, TEST_TIMEOUT_MS);
 
   // SDLC-TEST-CASE: WI-0274-10000000_TC-TRAIN-LOCK-STALE
