@@ -4,7 +4,7 @@ taskUid: WI-0241-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0241-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the dispatcher's planning-wait exception
 objective: Independently review the WI-0241 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -51,7 +51,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -109,4 +109,71 @@ task:
         ref: .docs/work-items/WI-0241/steps/WI-0241-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: |-
+      Round 1 review of branch tip 3378b7a5 (one implementation commit on master 5a78f8f9's base). Decision: accepted, no high finding.
+      The branch changes four paths: .claude/agents/sdlc-claude-entry.md (two lines added to item 4 of the Dispatch cycle section), tests/agent-definitions.test.ts (29 lines added, none removed: the helper dispatchCycleRule4 and two marked tests placed directly after the WI-0232 test TC-DISPATCHER-APPROVAL-LOOP) and the two WI-0241 task records. The new sentence is word for word the one WI-0241_REQ_001_AC_001 requires and follows the integrator sentence, which is untouched; the first sentence of rule 4 is untouched. The planner definition, classification, state script, schemas and hooks are not changed.
+      Gates run by the reviewer through STATE gate-run on 3378b7a5: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (58 files, 1279 tests, 1278 passed, 1 skipped, 0 failed; both WI-0241 tests passed in the JSON report). STATE validate --work-item WI-0241 valid. sdlc work-item trace: 8 rows, 0 gaps, 0 unresolved references.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Met. git diff master...HEAD shows the sentence 'A planner that reports a recorded planning wait (`wait-planning`) has not stopped on a failed precondition: do not count it; the classification offers the item again once the plans it waits for land.' inside item 4 (a continuation line, no blank line between it and the integrator sentence), after the integrator exception."
+        evidenceRefs:
+          - EVID-001
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "Met. The diff context shows the new tests begin immediately after the closing of the WI-0232 TC-DISPATCHER-APPROVAL-LOOP test. TC-DISPATCHER-PLANNING-WAIT asserts the full sentence with toContain on item 4 only and that its index is at or after the end of the integrator sentence; with the definition unchanged toContain fails (implementer recorded 2 failed in .claude/.scratch/WI-0241/implementer-fail-without-change.txt). By reasoning, the test also fails if the sentence leaves item 4, drops wait-planning or the landing clause."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "Met. The first sentence and the integrator sentence keep their text (diff adds lines only); TC-DISPATCHER-RULE-4-UNCHANGED pins both and that the phrase occurs exactly twice. The test-file diff has no removed line, so no existing test, marker or title changed. git diff --name-only master...HEAD lists only .claude/agents/sdlc-claude-entry.md, tests/agent-definitions.test.ts and two files under .docs/work-items/WI-0241/."
+        evidenceRefs:
+          - EVID-001
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "Met. Exactly one marker per executable case (lines 840 and 849), each directly above a test whose title contains the case id, at the recorded path and selector; TC-SCOPE-AND-GATES is operational with EXEC-002 and I reproduced its commands. The tests read only the agent definition files through the existing agentBody helper; no .docs data, HOME or network. All gates pass."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+    findings: []
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0241-20000000#result/implementation
+        claim: "Reviewer read git diff master...HEAD in full (definition, test file, task records), the work-item.json requirements, and the test strategy; git diff --name-only master...HEAD and a check that the test-file diff removes no line."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: test
+        ref: WI-0241-20000000#result/implementation
+        claim: "Reviewer ran through STATE gate-run at 3378b7a5: yarn typecheck exit 0, yarn build exit 0, yarn test --reporter=json exit 0 (.claude/.scratch/WI-0241/reviewer-yarn-test.json): 58 files, 1279 tests, 1278 passed, 1 skipped, 0 failed, both WI-0241 tests passed."
+        tier: integration
+        source: host
+      - id: EVID-003
+        kind: validation
+        ref: WI-0241-20000000#result/implementation
+        claim: "STATE validate --work-item WI-0241 valid true; sdlc work-item trace --work-item WI-0241: 8 rows, 0 gaps, 0 unresolved references."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "sdlc work-item merge-check is not registered in this build, so no merge-check result exists."
+      - "The fail-without-change run was taken from the implementer's recorded output and by reasoning over the assertions; the reviewer did not re-run the tests against a reverted definition."
+      - "The tests prove the text the dispatcher reads, not that a dispatcher model obeys it. dispatchCycleRule4 reads item 4 up to its next blank line (a limitation the implementer recorded)."
+    nonClaims:
+      - This review does not approve deployment, remote publication, or production readiness.
+    executionReceipt:
+      executionId: WI-0241-30000000_EXEC-REVIEW-1
+      status: succeeded
