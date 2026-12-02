@@ -339,6 +339,19 @@ export async function createInboxRepository(fixture: CliFixture): Promise<CliFix
   return copy;
 }
 
+/**
+ * FIX-GUIDELINES (added by WI-0264 for `guidelines show`, which exits 0 only for a repository whose master commit
+ * holds `.docs/repository-guidelines.md`, and FIX-CLI-REPO commits none): a copy with the valid guidelines document
+ * GUIDELINES_FIXTURE committed as that file on master. Nothing else in the copy changes.
+ */
+export async function createGuidelinesRepository(fixture: CliFixture): Promise<CliFixture> {
+  const copy = await copyCliRepository(fixture, 'sdlc-wi0264-guidelines-');
+  await writeText(join(copy.root, '.docs', 'repository-guidelines.md'), GUIDELINES_FIXTURE);
+  await fixtureGit(copy, ['add', '--', '.docs/repository-guidelines.md']);
+  await fixtureGit(copy, ['commit', '--quiet', '-m', 'guidelines fixture']);
+  return copy;
+}
+
 /** The active work item of FIX-ABANDONABLE, with its context branch and worktree. */
 export const ABANDONABLE_WORK_ITEM = 'WI-0907';
 
@@ -553,7 +566,7 @@ export function commandGroups(modules: readonly string[]): string[] {
 // Row table
 
 /** Which fixture a row runs in. `fresh` rows get a clean copy of FIX-CLI-REPO. */
-export type RowFixture = 'cli' | 'fresh' | 'staged' | 'staged-undefined' | 'traced' | 'prioritized' | 'abandonable' | 'inbox';
+export type RowFixture = 'cli' | 'fresh' | 'staged' | 'staged-undefined' | 'traced' | 'prioritized' | 'abandonable' | 'inbox' | 'guidelines';
 
 export type RowKind =
   | 'success' | 'json' | 'missing' | 'invalid' | 'unknown' | 'bare'
@@ -740,6 +753,7 @@ export async function fixtureForRow(row: CliRow, fixtures: RowFixtures): Promise
   if (row.fixture === 'traced') return { fixture: await createTracedRepository(fixtures.cli), owned: true };
   if (row.fixture === 'prioritized') return { fixture: await createPrioritizedRepository(fixtures.cli), owned: true };
   if (row.fixture === 'inbox') return { fixture: await createInboxRepository(fixtures.cli), owned: true };
+  if (row.fixture === 'guidelines') return { fixture: await createGuidelinesRepository(fixtures.cli), owned: true };
   if (row.fixture === 'abandonable') return { fixture: await createAbandonableRepository(fixtures.cli), owned: true };
   return { fixture: await createStagedMarkerRepository(fixtures.cli, `${WI_0902_TEST_STRATEGY}_TC-NOT-DEFINED`), owned: true };
 }

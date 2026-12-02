@@ -51,7 +51,8 @@ export const HELP: CommandHelp = {
   ],
 };
 
-async function gitOutput(root: string, args: readonly string[]): Promise<string | undefined> {
+/** The standard output of `git -C root <args>`, or undefined when git fails. Shared with `guidelines show`. */
+export async function gitOutput(root: string, args: readonly string[]): Promise<string | undefined> {
   try {
     return (await execFileAsync('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: MAX_GUIDELINES_BYTES })).stdout;
   } catch {
@@ -59,8 +60,8 @@ async function gitOutput(root: string, args: readonly string[]): Promise<string 
   }
 }
 
-/** The guidelines file of the committed tree of the primary branch: its branch and text, or one finding. */
-async function readPrimaryBranchFile(root: string): Promise<{ branch: string | null; source?: string; finding?: string }> {
+/** The guidelines file of the committed tree of the primary branch: its branch and text, or one finding. Shared with `guidelines show`. */
+export async function readPrimaryBranchFile(root: string): Promise<{ branch: string | null; source?: string; finding?: string }> {
   for (const branch of PRIMARY_BRANCHES) {
     if (await gitOutput(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`]) === undefined) continue;
     const entry = await gitOutput(root, ['ls-tree', '-z', `refs/heads/${branch}`, '--', GUIDELINES_PATH]);
