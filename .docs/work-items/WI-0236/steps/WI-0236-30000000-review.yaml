@@ -4,7 +4,7 @@ taskUid: WI-0236-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0236-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the SKILL.md request-draft documentation
 objective: Independently review the WI-0236 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -54,7 +54,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -106,4 +106,80 @@ task:
         ref: .docs/work-items/WI-0236/steps/WI-0236-10000000-test-strategy.yaml
         purpose: Check each test case against its evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip ac1c8be7 (merge base 5d55bbdc; master is now 2e10f6e8). The branch changes SKILL.md (75 lines: one new subsection 3.8, a rewrite of the `--authored-by` sentence in 3.1, and the section 4 scratch-files paragraph) and the WI-0236 test-strategy and implementation records; nothing under src/, schemas/, tests/, scripts/, bin/ or .claude/ changed. Every statement of 3.8 was read against .claude/scripts/sdlc-orchestrator-lib.mjs (REQUEST_DRAFTS_DIRECTORY, REQUEST_DRAFT_STATES, REQUEST_DRAFT_KEY, REQUEST_DRAFT_HEADER, parseRequestDraft), the `request` usage text and handler of .claude/scripts/sdlc-orchestrator-state.mjs, the header comment and outcome lines of .claude/scripts/sdlc-request-filer.mjs, and isRequestDecision, isRequestDraft, checkWrite and the intake rule of .claude/hooks/sdlc-agent-guard.mjs: the four directories, the five header keys (the code requires `fromRepository` besides the four the criterion names, so the guide is right to list it), the three body sections, approve to accepted/ and reject to rejected/ with `<key>.reason`, the dispatcher-only rule, the filer's one-minute settle, lock rules, master-only requirement, undo and failed/ handling, the `Request-Draft: <key>` line, and the three outcome lines all agree with the code. Section 4 no longer lists request drafts and instead points to 3.8. Gates run through STATE gate-run: yarn typecheck 0, yarn build 0, yarn test 0 (264 suites, 1271 tests: 1270 passed, 1 skipped, 0 failed; JSON in .claude/.scratch/WI-0236/reviewer-yarn-test.json); STATE validate and `work-item validate --work-item WI-0236 --json` valid; `work-item trace` 3 rows, 0 gaps, 0 unresolved references; `work-item merge-check` is not registered on this build. `sdlc work-item amendments` for WI-0236, WI-0232 and WI-0260 shows every requirement in force, with no amendment or conflict. Master moved after this branch was cut: WI-0260 (e6d3fb97) added the `An agent never runs` paragraph in 3.1 and tests/agent-definitions/WI-0260.test.ts. That paragraph agrees with 3.8 (guard blocks the command for every agent, drafts go to requires-approval/ of the main checkout, the request commit carries `Request-Draft: <key>`), `git merge-tree --write-tree master HEAD` merges cleanly, and the WI-0260 test selects the first section 3 block that names both `requires-approval/` and the intake command, which stays the 3.1 paragraph that precedes 3.8; this last point is reasoning, not a run of that test on the merged tree. No high finding. Two lesser findings, neither pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "TC-REQUEST-DRAFTS-DOCUMENTED reproduced by reading section 3.8 against the code named in the summary. All five points are stated: queue directories, header and body sections, request approve and reject run by the dispatcher, the filer with its filed, failed and waiting for lock lines, and the guard's block on the intake command for every agent. No statement contradicts the code. The extra statements (settle time, lock owner, `.reason` files, crash undo) each match the filer and state script. See FIND-002 for a statement outside this work item's scope."
+        evidenceRefs:
+          - WI-0236-20000000#result/implementation
+          - EVID-001
+        findingRefs:
+          - "#finding/WI-0236-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "TC-SECTION4-NO-REQUEST-DRAFTS reproduced. The section 4 paragraph on `.claude/.scratch/<id>/` lists scripts, captured output and measurements only, and says a request for a new work item is a draft in the main checkout (section 3.8). A case-insensitive search for `draft` finds no other request-draft mention in section 4."
+        evidenceRefs:
+          - WI-0236-20000000#result/implementation
+          - EVID-001
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "TC-SCOPE-AND-GATES reproduced. `git diff --name-only master...HEAD` lists SKILL.md and two WI-0236 task records; the SKILL.md hunks lie between the `## 3.` and `## 5.` headings (the 3.1 sentence, the new 3.8, the section 4 paragraph). No forbiddenFileWrites path changed. The inspection and operational cases have passed verification.tests entries, so no marker or testImplementations entry is correct. The strategy status move from defined to awaiting-review is outside the implementation task's ownedPaths and follows the accepted precedent of WI-0083 and WI-0134 (FIND-001). Gates and validate pass (EVID-002)."
+        evidenceRefs:
+          - WI-0236-20000000#result/verification
+          - EVID-002
+        findingRefs:
+          - "#finding/WI-0236-30000000_FIND-001"
+    findings:
+      - id: WI-0236-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Lesser. The implementation commit changes WI-0236-10000000-test-strategy.yaml (task.status defined to awaiting-review), a path outside the implementation task's ownedPaths. The diff of that file is the single status line, it lies under .docs/work-items/WI-0236/ where the scope criterion allows changes, and it matches the accepted precedent of WI-0083 and WI-0134. Not pursued: listing the strategy file among the implementation task's ownedPaths would be a planning-process change, not a defect of this work item."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - .docs/work-items/WI-0236/steps/WI-0236-10000000-test-strategy.yaml
+        evidenceRefs:
+          - EVID-002
+      - id: WI-0236-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Lesser. SKILL.md section 2 (line 106) still shows an `sdlc --repository sdlc` example of the intake command, which the guard blocks for agents. Section 3.1 on master (WI-0260) and the new 3.8 say how an agent reads such an instruction, and a user may run the command, so the example does not state a falsehood. Fixing it is outside this work item's scope (hunks only in sections 3 and 4) and would add little. Not pursued."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - SKILL.md
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0236-20000000#result/implementation
+        claim: "Read `git diff master...HEAD -- SKILL.md` and compared each statement of section 3.8 and the section 3.1 and 4 edits with sdlc-orchestrator-lib.mjs, sdlc-orchestrator-state.mjs, sdlc-request-filer.mjs and sdlc-agent-guard.mjs on the branch. `git merge-tree --write-tree master HEAD` merged cleanly."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: WI-0236-20000000#result/verification
+        claim: "Through STATE gate-run: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (264 suites, 1271 tests, 1270 passed, 1 skipped, 0 failed; .claude/.scratch/WI-0236/reviewer-gate-yarn-test.txt and reviewer-yarn-test.json). `STATE validate --work-item WI-0236` and `node ./bin/cli.js work-item validate --work-item WI-0236 --json` valid. `sdlc work-item trace --work-item WI-0236`: 3 rows, 0 gaps, 0 unresolved references."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "`work-item merge-check` is not registered on this build, so no merge-check result exists."
+      - "The guide is proven by inspection, not by an executable test; no mutation check applies because the work item adds no test."
+      - "The WI-0260 test on the merged tree was not run; that it keeps passing is reasoning from its section selection, and `git merge-tree` showed no conflict."
+      - "Inspection of the guide does not prove that agents follow it."
+      - "The reviewer is an agent working in a separate pass, not an independent human review."
+    nonClaims:
+      - This review does not approve deployment, remote publication, or production readiness.
+    executionReceipt:
+      executionId: WI-0236-30000000_EXEC-REVIEW-1
+      status: succeeded
