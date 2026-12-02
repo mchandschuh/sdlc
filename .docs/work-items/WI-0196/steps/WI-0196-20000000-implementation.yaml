@@ -4,7 +4,7 @@ taskUid: WI-0196-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Keep unquoted command substitutions inside their word in the agent guard's command splitter
 objective: Change the agent guard's command splitter so an unquoted `$(...)` or backquoted command that is part of a word stays part of that word and the Git call keeps its subcommand and arguments, keep analysing the substitution as its own command line, and add the marked guard tests.
 references:
@@ -63,7 +63,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -123,4 +123,78 @@ task:
       - Change `simpleCommands` in .claude/hooks/sdlc-agent-guard.mjs so an unquoted `$(...)` or backquoted command stays part of the word it occurs in and does not end the simple command, and make sure every Git call inside the substitution is still analysed as its own command line, including a substitution with another nested in it. Every other separator the splitter honours today keeps separating commands.
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0196-10000000_TC-* id, with the id in the test title."
       - Run the gates and the diff checks of TC-SCOPE-AND-GATES, and record a verification.tests entry for it.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "The agent guard's command splitter, simpleCommands in .claude/hooks/sdlc-agent-guard.mjs, keeps an unquoted command substitution, `$(...)` (to its matching parenthesis) or a backquoted command, inside the word it occurs in, as written, so the simple command continues after it: `git -C $(pwd) push origin master` is one Git call with the subcommand `push`, and its `-C` value `$(pwd)` contains `$`, so it is unresolvable for the shared-configuration rule exactly as the double-quoted form is. The substitution's own simple commands, split recursively (nested substitutions included), are emitted right after the simple command that contains it, so toolCalls and runsMergeAsIs still analyse every command inside it. Every other separator (`;`, `|`, `&`, newline, a bare `(` or `)`, `{`, `}`) still ends a simple command; no rule, reason, role or the block logging changed. Three marked tests in the `sdlc agent guard` describe block of tests/agent-definitions.test.ts."
+      changes:
+        - id: WI-0196-20000000_CHANGE-001
+          type: production-code
+          summary: ".claude/hooks/sdlc-agent-guard.mjs: new substitutionEnd(command, start) returns the index that closes a substitution opening at `start` (the `(` of `$(`, counting parentheses outside single quotes, double quotes, backquotes and backslash escapes; or a backquote, up to the next unescaped backquote), or the command length when it is not closed. simpleCommands: an unquoted backquote or `$(` appends the raw substitution text to the current word and marks it started, pushes simpleCommands(body) onto a pending list, and continues after the closing character; endCommand pushes the pending substitution commands after the containing simple command. The backquote is removed from the list of characters that end a simple command; nothing else in that list changed. The commands of a substitution follow its containing command (not precede it), so a `cd` inside `git -C $(cd /tmp && pwd) config --unset ...` does not move the Git call's directory. toolCalls, runsMergeAsIs, the rules and decide are unchanged; toolCalls' separate pass over substitution text (for substitutions inside double quotes) is kept as it is."
+          objectiveRefs:
+            - WI-0196-20000000_OBJ-001
+            - WI-0196-20000000_OBJ-002
+            - WI-0196-20000000_OBJ-003
+          paths:
+            - .claude/hooks/sdlc-agent-guard.mjs
+        - id: WI-0196-20000000_CHANGE-002
+          type: test-code
+          summary: "tests/agent-definitions.test.ts: three marked tests appended at the end of the `sdlc agent guard` describe block, deciding through runGuard in repositories built by fixtureRepository; TC-UNQUOTED-PUSH-BLOCKED takes ROLES from the guard module as the WI-0126 tests do, and TC-UNQUOTED-SHARED-CONFIG and TC-SUBSTITUTION-ANALYSED use the existing expectSharedConfigReason helper. No existing test, helper, marker or title changed: the file's diff removes no line."
+          objectiveRefs:
+            - WI-0196-20000000_OBJ-001
+            - WI-0196-20000000_OBJ-002
+          paths:
+            - tests/agent-definitions.test.ts
+        - id: WI-0196-20000000_CHANGE-003
+          type: documentation
+          summary: "The test strategy task status is set to awaiting-review; no test case was added, changed or removed."
+          objectiveRefs:
+            - WI-0196-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0196/steps/WI-0196-10000000-test-strategy.yaml
+      testImplementations:
+        - testCaseRef: WI-0196-10000000#test-case/WI-0196-10000000_TC-UNQUOTED-PUSH-BLOCKED
+          path: tests/agent-definitions.test.ts
+          selector: sdlc agent guard WI-0196-10000000_TC-UNQUOTED-PUSH-BLOCKED blocks a push whose -C value is an unquoted $(...) or backquoted command, for every role
+          traceMarker: "SDLC-TEST-CASE: WI-0196-10000000_TC-UNQUOTED-PUSH-BLOCKED"
+        - testCaseRef: WI-0196-10000000#test-case/WI-0196-10000000_TC-UNQUOTED-SHARED-CONFIG
+          path: tests/agent-definitions.test.ts
+          selector: sdlc agent guard WI-0196-10000000_TC-UNQUOTED-SHARED-CONFIG blocks a shared configuration write, and allows a read, whose -C value is an unquoted $(...) or backquoted command
+          traceMarker: "SDLC-TEST-CASE: WI-0196-10000000_TC-UNQUOTED-SHARED-CONFIG"
+        - testCaseRef: WI-0196-10000000#test-case/WI-0196-10000000_TC-SUBSTITUTION-ANALYSED
+          path: tests/agent-definitions.test.ts
+          selector: sdlc agent guard WI-0196-10000000_TC-SUBSTITUTION-ANALYSED still finds a Git call inside an unquoted substitution, also with a substitution nested in it
+          traceMarker: "SDLC-TEST-CASE: WI-0196-10000000_TC-SUBSTITUTION-ANALYSED"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0196-20000000_OBJ-001
+        - WI-0196-20000000_OBJ-002
+        - WI-0196-20000000_OBJ-003
+      tests:
+        - id: WI-0196-20000000_EXEC-001
+          type: unit
+          testCaseRefs:
+            - WI-0196-10000000#test-case/WI-0196-10000000_TC-UNQUOTED-PUSH-BLOCKED
+            - WI-0196-10000000#test-case/WI-0196-10000000_TC-UNQUOTED-SHARED-CONFIG
+            - WI-0196-10000000#test-case/WI-0196-10000000_TC-SUBSTITUTION-ANALYSED
+          target: tests/agent-definitions.test.ts on the WI-0196 context branch
+          command: "Fail-without-change: npx vitest run tests/agent-definitions.test.ts -t WI-0196 with the three tests written and the guard unchanged (.claude/.scratch/WI-0196/implementer-fail-without-change.txt). After the change: npx vitest run tests/agent-definitions.test.ts (implementer-focused-run.txt) and the differential probe node .claude/.scratch/WI-0196/implementer-probe.mjs, which runs decide of master's guard and of the changed guard for every role from the main checkout and a linked worktree of a temporary repository over 47 command lines, and compares the changed guard's decision on each unquoted `-C` substitution with master's decision on its double-quoted form (implementer-probe.txt)."
+          status: passed
+          result: "On the unchanged guard 2 of the 3 tests failed and 1 passed (2 failed, 1 passed, 108 skipped). TC-UNQUOTED-PUSH-BLOCKED: `read-only: git -C $(pwd) push origin master` was allowed (status 0). TC-UNQUOTED-SHARED-CONFIG: `git -C $(git rev-parse --show-toplevel) config --unset remote.origin.url` was allowed (status 0). The probe shows that master's guard also allows the backquoted forms of both commands, for every role and from both checkouts. TC-SUBSTITUTION-ANALYSED passes either way by design: master's guard already blocks all four of its commands, so it is a regression guard against a fix that keeps substitutions in their word but stops analysing them (the nested `echo $(git push origin $(git branch --show-current))` is missed by toolCalls' regex pass alone). The two configuration reads of TC-UNQUOTED-SHARED-CONFIG pass either way: they pin allowed calls against a fix that blocks every Git call with an unquoted substitution. After the change all 111 tests of the file pass. Probe: 234 of 846 decisions differ from master, every one an ALLOW on master that is now a block, every one a Git call whose `-C` value is an unquoted substitution and which now keeps its subcommand (push, commit, merge, rebase, checkout, stash, tag, --no-verify, config writes); 0 mismatches over 342 comparisons of the changed guard on an unquoted `-C` substitution against master on the same command with the value double-quoted. No other command line changed its decision, including merge-as-is inside `$(...)`, backquotes and an assignment, subshells, `$((1+2))`, a quoted `)` inside a substitution, `eval $(...)`, `x=$(cd /tmp && pwd); git config user.name x`, commit messages with parentheses, and unterminated substitutions."
+        - id: WI-0196-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0196-10000000#test-case/WI-0196-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0196 context-branch worktree after the final guard and test edit
+          command: git diff master...HEAD -- tests/agent-definitions.test.ts; git diff --name-only master...HEAD; yarn typecheck; yarn build; yarn test (each through sdlc-orchestrator-state.mjs gate-run); node ./bin/cli.js work-item validate --work-item WI-0196 --json; sdlc hook precommit testCase
+          status: passed
+          result: "After the final guard and test edit: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0, 45 files, 1030 passed, 1 skipped (the pre-existing conditional skip) (.claude/.scratch/WI-0196/implementer-gate-typecheck.txt, implementer-gate-build.txt, implementer-gate-test.txt). The test-file diff removes no line: it only appends the three tests at the end of the `sdlc agent guard` describe block, so every existing guard test runs with its assertions unchanged and passes. `git diff --name-only master...HEAD` lists only .claude/hooks/sdlc-agent-guard.mjs, tests/agent-definitions.test.ts and the two WI-0196 task records (implementer-scope.txt). node ./bin/cli.js work-item validate --work-item WI-0196 --json exit 0 and sdlc hook precommit testCase on the staged commit exit 0 without findings (implementer-validate.json, implementer-precommit.txt). Only the task records changed after the gate run."
+    limitations:
+      - "A command substitution inside double quotes is analysed only by toolCalls' existing regex pass, as before this work item: a nested substitution there, such as `echo \"$(git push origin $(git branch --show-current))\"`, is still missed. Unchanged by design (the strategy's limitation for TC-SUBSTITUTION-ANALYSED); a candidate follow-up."
+      - "`${...}` parameter expansions and command groups in braces are still split at `{` and `}` (WI-0198); a `$(` whose parentheses are unbalanced inside it, such as a `case` pattern `a)`, ends the substitution early; process substitutions `<(...)` and `>(...)` still end a simple command at `(`. None is named by the request."
+      - "A decision can also change from block to allow, for a rule that reads the head of a simple command (an `sdlc` call, `sh -c`): words after an unquoted substitution used to start a new simple command and are now arguments of the containing one, as in the double-quoted form and in the shell. Probe (.claude/.scratch/WI-0196/implementer-probe-heads.txt): `echo $(date) sdlc work-item new --title x`, `echo $(date) sdlc work-item start --work-item WI-1`, `echo $(date) sh -c 'git stash'` and `sudo -u $(whoami) sdlc work-item new --title x`, and their backquoted forms, are blocked by master's guard and allowed by the changed guard, which decides each as master decides its double-quoted twin (0 differences over 216 decisions, 132 changed from master). The first three are correct, since `echo` only prints its arguments. The fourth is allowed because the guard does not skip the value of `sudo -u`, so `sudo -u root sdlc work-item new ...` is allowed on master too; that is a separate gap in the wrapper handling, not changed here."
+      - "Unquoted substitutions are now analysed twice, by the splitter and by toolCalls' regex pass; a duplicated call changes no decision, as before (the splitter already produced them as separate commands)."
+      - "A `cd` inside a substitution still moves the directory for the commands after the containing command, as the splitter did before (a substitution runs in a subshell); unchanged."
+      - "The tests prove the guard's decision for the fixture hook inputs named; the guard parses command lines without running a shell and is a best-effort backstop."
+      - "Ordering: WI-0102 and other active or planned work items also change .claude/hooks/sdlc-agent-guard.mjs and tests/agent-definitions.test.ts; whichever lands second rebases and keeps both."

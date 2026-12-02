@@ -2117,6 +2117,20 @@ describe('sdlc agent guard', () => {
     }
   });
 
+  // SDLC-TEST-CASE: WI-0196-10000000_TC-UNQUOTED-PUSH-BLOCKED
+  it('WI-0196-10000000_TC-UNQUOTED-PUSH-BLOCKED blocks a push whose -C value is an unquoted $(...) or backquoted command, for every role', async () => {
+    const { main } = await fixtureRepository();
+    const { ROLES } = await import(guardPath) as GuardModule & { readonly ROLES: readonly string[] };
+    expect(ROLES.length, 'the guard exports its roles').toBeGreaterThan(0);
+    for (const role of ROLES) {
+      for (const command of ['git -C $(pwd) push origin master', 'git -C `pwd` push origin master']) {
+        const result = await runGuard(role, { tool_name: 'Bash', tool_input: { command }, cwd: main });
+        expect(result.status, `${role}: ${command}`).toBe(2);
+        expect(result.stderr, `${role}: ${command}`).toContain('pushing is never allowed');
+      }
+    }
+  });
+
   // SDLC-TEST-CASE: WI-0133-10000000_TC-FORWARD-MOVES-ALLOWED
   it('WI-0133-10000000_TC-FORWARD-MOVES-ALLOWED keeps the integrator\'s merge under the lock, forward moves of master, and the sdlc CLI calls allowed', async () => {
     const { main, worktree, tip, child } = await primaryFixture({ lock: false });
@@ -2237,6 +2251,44 @@ describe('sdlc agent guard', () => {
       expectReplacementReason(result.stderr, `${command} in ${cwd}`);
     }
     expect((await runGuard('integrator', { tool_name: 'Bash', tool_input: { command: 'git reset --hard 2>/dev/null' }, cwd: main })).status, 'git reset --hard 2>/dev/null').toBe(0);
+  });
+
+  // SDLC-TEST-CASE: WI-0196-10000000_TC-UNQUOTED-SHARED-CONFIG
+  it('WI-0196-10000000_TC-UNQUOTED-SHARED-CONFIG blocks a shared configuration write, and allows a read, whose -C value is an unquoted $(...) or backquoted command', async () => {
+    const { worktree } = await fixtureRepository();
+    const decideIn = (command: string) => runGuard('planner', { tool_name: 'Bash', tool_input: { command }, cwd: worktree });
+    for (const command of [
+      'git -C $(git rev-parse --show-toplevel) config --unset remote.origin.url',
+      'git -C `git rev-parse --show-toplevel` config --unset remote.origin.url',
+    ]) {
+      const result = await decideIn(command);
+      expect(result.status, command).toBe(2);
+      expectSharedConfigReason(result.stderr, command);
+    }
+    for (const command of [
+      'git -C $(git rev-parse --show-toplevel) config --get remote.origin.url',
+      'git -C `git rev-parse --show-toplevel` config --get remote.origin.url',
+    ]) {
+      expect((await decideIn(command)).status, command).toBe(0);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0196-10000000_TC-SUBSTITUTION-ANALYSED
+  it('WI-0196-10000000_TC-SUBSTITUTION-ANALYSED still finds a Git call inside an unquoted substitution, also with a substitution nested in it', async () => {
+    const { main, worktree } = await fixtureRepository();
+    for (const command of [
+      'echo $(git push origin master)',
+      'echo `git push origin master`',
+      'echo $(git push origin $(git branch --show-current))',
+    ]) {
+      const result = await runGuard('planner', { tool_name: 'Bash', tool_input: { command }, cwd: main });
+      expect(result.status, command).toBe(2);
+      expect(result.stderr, command).toContain('pushing is never allowed');
+    }
+    const command = 'echo $(git config --unset remote.origin.url)';
+    const result = await runGuard('planner', { tool_name: 'Bash', tool_input: { command }, cwd: worktree });
+    expect(result.status, command).toBe(2);
+    expectSharedConfigReason(result.stderr, command);
   });
 });
 
