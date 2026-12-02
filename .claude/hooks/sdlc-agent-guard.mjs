@@ -474,7 +474,31 @@ function hasMergeAsIsDecision(commonDirectory, workItemId) {
   }
 }
 
+/**
+ * True for an sdlc call whose words after the launcher are exactly the command path of `work-item new`,
+ * `work-item new edit`, `work-item start` or `ref migrate-<name>` and one `--help` or `-h`: for exactly these
+ * forms the CLI prints that help and runs nothing. The launcher is the word `sdlc` (by basename) or the word
+ * ending in `bin/cli.js`, at the start of the call or directly after `node`. Every other form, a help option
+ * the CLI does not read (after `--`, with a value, `--help=<value>`) and a form the guard cannot tell alike,
+ * is not a help call.
+ */
+function isHelpCall(call) {
+  const words = call.words;
+  const cli = (word) => /(?:^|\/)bin\/cli\.js$/u.test(word ?? '');
+  let launcher;
+  if (basename(words[0]) === 'sdlc' || cli(words[0])) launcher = 0;
+  else if (basename(words[0]) === 'node' && cli(words[1])) launcher = 1;
+  else return false;
+  const rest = words.slice(launcher + 1);
+  const option = rest[rest.length - 1];
+  if (option !== '--help' && option !== '-h') return false;
+  const path = rest.slice(0, -1);
+  const is = (...expected) => path.length === expected.length && expected.every((word, index) => path[index] === word);
+  return is('work-item', 'new') || is('work-item', 'new', 'edit') || is('work-item', 'start') || (path.length === 2 && path[0] === 'ref' && /^migrate-.+/u.test(path[1]));
+}
+
 function sdlcAction(call) {
+  if (isHelpCall(call)) return undefined;
   const index = call.words.indexOf('work-item');
   if (index >= 0 && ['new', 'start', 'update-priority', 'withdraw', 'accept', 'reject', 'abandon', 'update-dependents'].includes(call.words[index + 1])) return `work-item ${call.words[index + 1]}`;
   const ref = call.words.indexOf('ref');
