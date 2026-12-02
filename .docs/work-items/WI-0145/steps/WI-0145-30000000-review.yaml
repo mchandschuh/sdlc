@@ -4,7 +4,7 @@ taskUid: WI-0145-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0145-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the primary-gates-failed presentation
 objective: Independently review the WI-0145 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -54,7 +54,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -106,4 +106,89 @@ task:
         ref: .docs/work-items/WI-0145/steps/WI-0145-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Re-review of round 1 on the rebased branch tip 6d57dcc05e3fac0c6c3a3392a124b6b4725c3cf7 (rebase onto master 88890838 stopped on a conflict; master tip eae0cf0d adds only .docs/process-reviews/2026-12-02.md). Files both changed: .claude/agents/sdlc-claude-entry.md, tests/agent-definitions.test.ts, tests/claude-entry-dispatch.test.ts. On master they changed through WI-0119 (the dispatcher reads work-item dispatch agents; src/core/work-item-dispatch-agents.ts produces the `primary-gates-failed` entry with `branch` and `commit`, as this work item presents it), WI-0174, WI-0190 and WI-0198 (agent-definition tests); the conflict was both sides appending at the end of the test files, resolved by keeping both blocks, and the merged definition keeps the WI-0145 bullets beside WI-0144's answer list, which this work item does not touch. No competing demands. The same decision follows on the rebased tip. Original round 1 review of branch tip 4bc9f453 (one feature commit on master 208d4631; merge base is master's tip, no rebase pending). Decision accepted: no high finding. sdlc-status.mjs labels a needs-user `primary-gates-failed` attention entry `primary <branch> <first 12 characters of the commit>` through the new attentionLabel(), so the line under \"Waiting for you:\" reads `  primary master <commit12>: <reason>`; other attention entries keep `workItemId ?? <lock> lock` and needs-user work items keep their id. actionableSignature in sdlc-dispatch-watch.mjs signs that kind as `primary-gates-failed:<branch>:<commit>` and every other kind as before. The dispatcher definition names `primary-gates-failed` in the \"Ask about\" bullet for needs-user attention entries and in the `attention` bullet of \"The classification\"; the answer list is untouched. Four marked tests were added (three in tests/claude-entry-dispatch.test.ts, one in tests/agent-definitions.test.ts) and no existing line was removed. The reviewer reran yarn typecheck (0), yarn build (0) and yarn test (0; 1205 tests, 1204 passed, 0 failed, 1 skipped; the four WI-0145 tests passed) through STATE gate-run, STATE validate (0), the CLI work-item validate (0) and work-item trace (10 rows, 0 gaps, 0 unresolved). `work-item merge-check` is not registered in this build."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Read in the diff. attentionLabel() returns `primary ${branch} ${String(commit).slice(0, 12)}` only for kind `primary-gates-failed` and otherwise `entry.workItemId ?? `${entry.lock} lock``, the exact previous expression; status() uses it for needs-user attention entries only. The label contains the branch and a 12-character commit prefix (AC requires at least 7) and no `undefined`. actionableSignature maps the kind to `kind:branch:commit`, so a changed commit or branch changes the signature and an equal entry signs equal; other kinds keep their expression. TC-STATUS-ENTRY runs sdlc-status.mjs as a process on a temporary gate-fixture repository with a recorded failing result, a flagged work item and a stale integrator lock, takes the label from the line minus the trailing `: <reason>` (strategy finding SR-3), asserts exactly one line with the reason, the branch, the first 7 characters of the real tip, no `undefined`, `WI-0005: ` and `integrator lock: ` for the other two. TC-WATCH-NEW-TIP and TC-WATCH-SAME-TIP pass."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs:
+          - "#finding/WI-0145-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "The two bullets changed are the `attention` bullet of \"The classification (your only source of truth)\" (now lists a `primary-gates-failed` entry, naming its `branch` and `commit`, among the needs-user entries) and the \"Ask about\" bullet for needs-user attention entries. The \"Carry out the user's answer\" list is not in the diff. TC-DISPATCHER-ASKS filters those two bullets by their opening text and requires each to contain `primary-gates-failed`, so the name elsewhere in the file would not satisfy it (strategy finding SR-2 addressed by using the full heading)."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "Four executable cases, four testImplementations entries, four markers each directly above an `it(` whose title contains the recorded selector (work-item trace: 0 gaps, 0 unresolved; markers at tests/claude-entry-dispatch.test.ts lines 7751, 7787, 7794 and tests/agent-definitions.test.ts line 2841). TC-SCOPE-AND-GATES is operational with a verification entry (EXEC-002), which the reviewer reproduced: `git diff --name-only master...HEAD` lists the three owned production paths, the two test files and the WI-0145 task records, and none of sdlc-dispatch-preview.mjs, sdlc-orchestrator-state.mjs, sdlc-orchestrator-lib.mjs, scripts/git_hooks.mjs, .claude/hooks/, .claude/sdlc-orchestrator.json, src/ or schemas/. Fail-without-change is recorded (implementer-proof-without-change.txt: 3 failed, 1 passed on the unchanged files) and the reasoning holds: the unchanged signature for the entry is `primary-gates-failed:` for any commit or branch, the unchanged status label is `undefined lock`, and the unchanged definition lacks the name. The new tests build temporary repositories with the file's own gate fixture and read no live .docs data, HOME or network."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0145-30000000_FIND-002"
+    findings:
+      - id: WI-0145-30000000_FIND-001
+        severity: advisory
+        status: open
+        message: "Priority lesser. TC-WATCH-SAME-TIP passes on the unchanged watcher too (the unchanged signature is equal for equal reports), as the implementation result states; it guards against a nondeterministic signature but cannot fail on the defect this work item fixes. AC WI-0145_REQ_002_AC_002 is also covered by the same-entry comparison inside TC-WATCH-NEW-TIP's baseline only implicitly. Boundary case by design in the strategy; the strategy reviewer accepted it."
+        requestedChange: "None; not pursued, because the case is a deliberate boundary case and the defect is caught by TC-WATCH-NEW-TIP."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - tests/claude-entry-dispatch.test.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0145-30000000_FIND-002
+        severity: advisory
+        status: open
+        message: "Priority lesser. The new tests are appended to the shared tests/claude-entry-dispatch.test.ts and tests/agent-definitions.test.ts rather than a file of their own per work item, as the process guide prefers; the implementation result explains the gate fixture is private to the first file and the task's ownedPaths name the shared files, as the plan decided and the strategy review accepted. Both appends add lines only."
+        requestedChange: "None; not pursued, because moving them needs the WI-0097 helpers extracted into tests/support/ and is a refactor beyond this work item."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - tests/claude-entry-dispatch.test.ts
+          - tests/agent-definitions.test.ts
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0145-20000000#result/implementation
+        claim: "Read `git diff master...HEAD` at 4bc9f453 (7 files, 195 insertions, 8 deletions): the three owned production files, the two test files and two task records; the test diffs add lines only."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: test
+        ref: .claude/.scratch/WI-0145/reviewer-r1b-test.json
+        claim: "Re-review at 6d57dcc0, through STATE gate-run: yarn typecheck 0 (reviewer-r1b-typecheck.txt), yarn build 0 (reviewer-r1b-build.txt), yarn test --reporter=json 0 with 1266 tests, 1265 passed, 0 failed, 1 skipped (reviewer-r1b-test.json); TC-STATUS-ENTRY, TC-WATCH-NEW-TIP, TC-WATCH-SAME-TIP and TC-DISPATCHER-ASKS passed. STATE validate 0, `node ./bin/cli.js work-item validate --work-item WI-0145 --json` 0, `sdlc work-item trace` 10 rows, 0 gaps, 0 unresolved references."
+        tier: unit
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: .claude/.scratch/WI-0145/implementer-proof-without-change.txt
+        claim: "The recorded fail-without-change run (3 failed, 1 passed with the three changed files restored to HEAD) was read and checked against the unchanged code by reasoning; the reviewer did not rerun it."
+        tier: inspection
+        source: agent
+    limitations:
+      - "`work-item merge-check` is not registered in this build, so no merge-check result exists."
+      - "The tests prove the status output, the signature function and the definition text; no running watcher, dispatcher session or `--line`/`--json` status output was exercised."
+      - "The reviewer did not mutate a scratch copy; the fail-without-change proof was taken from the implementer's record and verified by reasoning."
+      - "This review does not establish deployment, remote publication, or production readiness."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    executionReceipt:
+      executionId: WI-0145-30000000_EXEC-REVIEW-R1
+      status: succeeded

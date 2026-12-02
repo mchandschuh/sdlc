@@ -16,7 +16,7 @@ import { classifyRepository } from './sdlc-dispatch-preview.mjs';
 export function actionableSignature(report) {
   const start = report.start.map((entry) => `${entry.workItemId}:${entry.stage}:${entry.round ?? ''}:${entry.model ?? ''}`);
   const ask = report.items.filter((item) => item.stage === 'needs-user').map((item) => `${item.workItemId}:${item.reason}`);
-  const attention = report.attention.filter((entry) => entry.stage === 'needs-user').map((entry) => `${entry.kind}:${entry.lock ?? entry.workItemId ?? ''}`);
+  const attention = report.attention.filter((entry) => entry.stage === 'needs-user').map((entry) => (entry.kind === 'primary-gates-failed' ? `${entry.kind}:${entry.branch}:${entry.commit}` : `${entry.kind}:${entry.lock ?? entry.workItemId ?? ''}`));
   const requests = (report.requests ?? []).map((entry) => entry.key);
   return JSON.stringify({ start, ask, attention, requests });
 }
