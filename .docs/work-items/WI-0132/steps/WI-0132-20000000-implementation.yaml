@@ -4,7 +4,7 @@ taskUid: WI-0132-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Describe the two installed Git hook wrapper forms in .cline/README.md
 objective: Replace the uniform-wrapper sentence in the .cline/README.md "Git hook installation" section with the dispatching block for the hooks in `DISPATCHING_GIT_HOOKS` and the no-op block for every other hook in `ALL_GIT_HOOKS`, and state that a hook whose handler does work must be added to `DISPATCHING_GIT_HOOKS` and the hooks re-installed, which also upgrades hooks an earlier installer wrote.
 references:
@@ -64,7 +64,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -119,4 +119,66 @@ task:
       - Replace the sentence "Installed hooks are uniform thin wrappers that pass the hook name, original arguments, and inherited stdin to the dispatcher." with the two wrapper forms as TC-WRAPPER-FORMS lists them, checking each statement against managedBlock and NO_OP_BLOCK_BODY in scripts/install.mjs and the exports of scripts/git_hooks.mjs.
       - In the same section, add the registration and re-installation statement as TC-REGISTRATION lists it.
       - The test cases are inspection and operational, so no `// SDLC-TEST-CASE:` marker is added. Run the gates and record verification.tests entries for TC-WRAPPER-FORMS and TC-REGISTRATION (inspection) and TC-SCOPE-AND-GATES (operational).
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "The uniform-wrapper sentence in the .cline/README.md `## Git hook installation` section is replaced by a description of the two managed-block forms that scripts/install.mjs writes: the dispatching block for the hooks in `DISPATCHING_GIT_HOOKS` (`pre-commit`, `post-merge`, `pre-push`), which calls the dispatcher with the hook name, the original arguments, and the inherited stdin and exits with the dispatcher's status when it is not zero, and the no-op block for every other hook in `ALL_GIT_HOOKS`, which reads its stdin to the end and starts no Node process. The section also states that a handler that starts doing work for a hook outside `DISPATCHING_GIT_HOOKS` (for example `post-checkout`) never runs from an installed hook until the hook is added to `DISPATCHING_GIT_HOOKS` and the hooks are re-installed with `node ./scripts/install.mjs --hooks`, and that re-running that command also upgrades hooks written by an earlier installer. The context branch was cut at the master tip b618a8f4 and master has not moved, so the planned rebase was a no-op and there was no WI-0118 edit to keep over. No source, test, schema, or marker changed."
+      changes:
+        - id: WI-0132-20000000_CHANGE-001
+          type: documentation
+          summary: "Replaced the sentence \"Installed hooks are uniform thin wrappers that pass the hook name, original arguments, and inherited stdin to the dispatcher.\" and the clause \"so adding a documented hook only requires updating scripts/git_hooks.mjs\" (which the no-op form made untrue) with the two-form description, the registration statement, and the upgrade statement. Only hunk: the paragraph between the ALL_GIT_HOOKS listing and the install command."
+          objectiveRefs:
+            - WI-0132-20000000_OBJ-001
+            - WI-0132-20000000_OBJ-002
+          paths:
+            - .cline/README.md
+        - id: WI-0132-20000000_CHANGE-002
+          type: documentation
+          summary: "Recorded this result. This task moved from planned to implemented and its processingStatus to processing_completed."
+          objectiveRefs:
+            - WI-0132-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0132/steps/WI-0132-20000000-implementation.yaml
+        - id: WI-0132-20000000_CHANGE-003
+          type: documentation
+          summary: "Lifecycle: the test strategy WI-0132-10000000 moved from defined to awaiting-review (task.status only; no test case, coverage entry, or result field changed). Its file is outside this task's ownedPaths but inside .docs/work-items/WI-0132/, as the implementer lifecycle requires. work-item.json was already active from the start commit b618a8f4 and is unchanged."
+          objectiveRefs:
+            - WI-0132-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0132/steps/WI-0132-10000000-test-strategy.yaml
+      testImplementations: []
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0132-20000000_OBJ-001
+        - WI-0132-20000000_OBJ-002
+        - WI-0132-20000000_OBJ-003
+      tests:
+        - id: WI-0132-20000000_EXEC-001
+          type: inspection
+          testCaseRefs:
+            - WI-0132-10000000#test-case/WI-0132-10000000_TC-WRAPPER-FORMS
+          target: the "Git hook installation" section of .cline/README.md after the final edit, against managedBlock and NO_OP_BLOCK_BODY in scripts/install.mjs and the DISPATCHING_GIT_HOOKS and ALL_GIT_HOOKS exports of scripts/git_hooks.mjs
+          command: "Read the section; grep -n -i \"dispatcher\\|uniform\\|thin wrapper\" .cline/README.md; read managedBlock and NO_OP_BLOCK_BODY in scripts/install.mjs and the DISPATCHING_GIT_HOOKS export in scripts/git_hooks.mjs"
+          status: passed
+          result: "grep finds no \"uniform\" or \"thin wrapper\"; the four lines that mention the dispatcher are the two lines of the dispatching-block bullet (hooks in DISPATCHING_GIT_HOOKS only), the sentence that hooks written by an earlier installer called the dispatcher for every hook, and the closing sentence that pre-commit, post-merge, and pre-push remain dispatcher handlers; none says every installed hook calls it. The dispatching bullet matches managedBlock (`node <dispatcher> dispatch <name> \"$@\"`, `status=$?`, `if status -ne 0 then exit status`) and the list `['pre-commit', 'post-merge', 'pre-push']`; the no-op bullet matches NO_OP_BLOCK_BODY (`IFS= read -r _ && cat >/dev/null`, `:`), which reads stdin and starts no Node process."
+        - id: WI-0132-20000000_EXEC-002
+          type: inspection
+          testCaseRefs:
+            - WI-0132-10000000#test-case/WI-0132-10000000_TC-REGISTRATION
+          target: the "Git hook installation" section of .cline/README.md after the final edit
+          command: "Read the section after the final edit"
+          status: passed
+          result: "The paragraph after the two bullets states that a handler that starts doing work for a hook outside `DISPATCHING_GIT_HOOKS` never runs from an installed hook until the hook is added to `DISPATCHING_GIT_HOOKS` and the hooks are re-installed with `node ./scripts/install.mjs --hooks`, and that re-running that command is also what upgrades hooks written by an earlier installer. Both steps and the upgrade statement are present."
+        - id: WI-0132-20000000_EXEC-003
+          type: operational
+          testCaseRefs:
+            - WI-0132-10000000#test-case/WI-0132-10000000_TC-SCOPE-AND-GATES
+          target: The WI-0132 context-branch worktree after the final edit of this record
+          command: "git diff --name-only master...HEAD and git diff master...HEAD -- .cline/README.md (after the commit); yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0132 --json; node ./bin/cli.js hook precommit testCase; each through STATE gate-run"
+          status: passed
+          result: "In one sequence after the final edit (.claude/.scratch/WI-0132/implementer-gate-*.txt): yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 48 test files passed, 1105 tests passed, 1 skipped, 0 failed; work-item validate WI-0132 exit 0; hook precommit testCase exit 0 with no findings. The only .cline/README.md hunk starts at line 108, after the `## Git hook installation` heading, and the changed paths are .cline/README.md and files under .docs/work-items/WI-0132/."
+    limitations:
+      - "No executable test and no marker: the change is documentation, and the request keeps tests unchanged, so there is no fail-without-change proof; TC-WRAPPER-FORMS and TC-REGISTRATION are inspections of text against the source."
+      - "Inspection does not run the installer; the two wrapper forms are proven by the existing hook tests, which pass in the full suite run."
+      - "Inspection does not prove that contributors follow the guidance, and no test ties the handlers that do work to DISPATCHING_GIT_HOOKS (a non-goal)."
