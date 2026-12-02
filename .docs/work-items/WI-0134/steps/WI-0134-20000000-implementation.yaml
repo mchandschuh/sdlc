@@ -63,7 +63,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -109,4 +109,50 @@ task:
       - Add one row whose command cell is `work-item dispatch` to the "Implemented command families" table in SKILL.md section 2, next to the other `work-item` rows, covering what the command does, that it writes nothing, and what it reports in human and `--json` output. Change no other line of SKILL.md.
       - "No `SDLC-TEST-CASE` marker is added: TC-DISPATCH-ROW is an inspection case and TC-SCOPE-AND-GATES is operational."
       - Run the gates and the diff-scope check, and record a verification.tests entry for TC-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "SKILL.md section 2 now has one `work-item dispatch` row in the \"Implemented command families\" table, after `work-item next`. The row says the command is read-only, classifies every open work item into the stage that needs an agent next (the nine stages), reads committed work-item and task records on the primary branch and each context branch and never a working tree or the index, prints one line per open work item (ID, stage, review round when it has one, reason, or `No open work items.`), and with `--json` emits `sdlc-cli-work-item-dispatch/v1`, which also reports the planner and integrator locks. Statements were checked against src/cli/commands/work-item/dispatch.command.ts (HELP text), src/core/work-item-dispatch.ts (DISPATCH_STAGES, classifyWorkItems locks, formatDispatchReport) and `node ./bin/cli.js work-item dispatch --help`. No file other than SKILL.md and WI-0134 records changed. The rebase step was a no-op: none of the listed concurrent dispatch changes had landed on master at the branch point (05115d39)."
+      changes:
+        - id: WI-0134-20000000_CHANGE-001
+          type: documentation
+          summary: "One added row `work-item dispatch` in the SKILL.md section 2 table, between `work-item next` and `work-item summary`. No existing line changed."
+          objectiveRefs:
+            - WI-0134-20000000_OBJ-001
+          paths:
+            - SKILL.md
+        - id: WI-0134-20000000_CHANGE-002
+          type: documentation
+          summary: "Lifecycle: test strategy WI-0134-10000000 task status defined to awaiting-review (outside this task's ownedPaths, as in the WI-0083 precedent; no test case changed); this task planned to implemented. work-item.json was already `active` from the start commit and is unchanged."
+          objectiveRefs:
+            - WI-0134-20000000_OBJ-002
+          paths:
+            - .docs/work-items/WI-0134/steps/WI-0134-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0134/steps/WI-0134-20000000-implementation.yaml
+      testImplementations: []
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0134-20000000_OBJ-001
+        - WI-0134-20000000_OBJ-002
+      tests:
+        - id: WI-0134-20000000_EXEC-001
+          type: inspection
+          testCaseRefs:
+            - WI-0134-10000000#test-case/WI-0134-10000000_TC-DISPATCH-ROW
+          target: The "Implemented command families" table of SKILL.md section 2, against src/core/work-item-dispatch.ts and src/cli/commands/work-item/dispatch.command.ts
+          command: "git diff -U0 master -- SKILL.md; grep -c '^| `work-item dispatch` |' SKILL.md; read the row and compare with the two source files and `node ./bin/cli.js work-item dispatch --help`"
+          status: passed
+          result: "Exactly one row has command cell `work-item dispatch` (grep count 1). It states what the command does (classify every open work item into the stage that needs an agent next; stages match DISPATCH_STAGES), that it is read-only and writes nothing, the committed-records-only source (HELP description; classifyWorkItems reads Git objects at the primary branch and context branches), the per-item output (ID, stage, round when present, reason; `No open work items.` when empty, as formatDispatchReport), and `--json` emitting `sdlc-cli-work-item-dispatch/v1` (WORK_ITEM_DISPATCH_SCHEMA) whose report has `locks` with `planner` and `integrator` (classifyWorkItems). The diff against master adds one line and removes none, so every earlier table row is present."
+        - id: WI-0134-20000000_EXEC-002
+          type: cli-audit
+          testCaseRefs:
+            - WI-0134-10000000#test-case/WI-0134-10000000_TC-SCOPE-AND-GATES
+          target: The WI-0134 context-branch worktree after the final SKILL.md edit
+          command: "git diff --name-only master...HEAD (after the commit); git diff master...HEAD -- SKILL.md; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0134 --json; node ./bin/cli.js hook precommit testCase"
+          status: passed
+          result: "SKILL.md diff is the single added row (1 insertion, 0 deletions); the branch changes only SKILL.md and files under .docs/work-items/WI-0134/. After the final SKILL.md edit, through STATE gate-run (logs .claude/.scratch/WI-0134/implementer-yarn-*.log): yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 50 test files passed, 1122 tests passed, 1 skipped, 0 failed. work-item validate exit 0 and hook precommit testCase with no findings, both run after this record was written."
+    limitations:
+      - "No new executable test: the request limits the change to SKILL.md, so there is no fail-without-change proof; the existing tests that read SKILL.md pass unchanged."
+      - "The worktree had no node_modules after `work-item start`; `yarn install --frozen-lockfile` was run there, changing no tracked file."
+      - "Inspection of the guide does not prove that agents follow it."
