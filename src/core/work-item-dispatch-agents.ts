@@ -52,6 +52,7 @@ function git(directory: Json, args: Json): string | undefined {
 // The orchestrator library's state readers, as the script imported them.
 const effectiveUrgentCaps = (config: Json): Json => lib().effectiveUrgentCaps(config);
 const entryOwner = (root: Json): Json => lib().entryOwner(root);
+const integratorLocks = (root: Json): Json => lib().integratorLocks(root);
 const isStale = (record: Json, entry: Json): boolean => lib().isStale(record, entry);
 const listClaims = (root: Json): Json[] => lib().listClaims(root);
 const listRequestDrafts = (directory: Json): Json[] => lib().listRequestDrafts(directory);
@@ -67,6 +68,9 @@ const stewardCovered = (root: Json): Json => lib().stewardCovered(root);
 const withCommonDirectoryMemo = <T>(operation: () => T): T => lib().withCommonDirectoryMemo(operation);
 
 const WORK_ITEMS = '.docs/work-items';
+// The human-questions inbox of .docs/human-questions-design.md (WI-0123): one committed `<question id>.json` per question.
+const HUMAN_QUESTIONS = '.docs/human-questions';
+const QUESTION_FILE = /^(HQ-[0-9]{4,})\.json$/u;
 
 const STRATEGY_REVIEWS = 'strategy-review';
 const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
@@ -90,16 +94,19 @@ const GLOBAL_WORK_ITEM = /^sdlc:\/\/repo\/((?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+)
 //    branch the integrator lands (the planning branch for `plan-integrate`, the context branch for
 //    `integrate`);
 // 6. the work-item id.
-// One integrator serves both integrator stages, and an integration is what completes a work item, so the keys
-// above do not decide between the two stages (WI-0251): the start list gives the integrator slot to an
-// `integrate` candidate whenever one can start, whatever the keys above say of the `plan-integrate` candidates,
-// and starts a `plan-integrate` candidate only when no `integrate` candidate can. Within each of the two stages
+// One integrator per merge target serves both integrator stages of that target, and an integration is what
+// completes a work item, so the keys above do not decide between the two stages (WI-0251): the start list gives
+// the integrator slot of a merge target to an `integrate` candidate of it whenever one can start, whatever the
+// keys above say of the `plan-integrate` candidates, and starts a `plan-integrate` candidate (merge target: the
+// primary branch) only when no `integrate` candidate of the primary branch can. The merge target of an
+// `integrate` candidate is its work item's `context.mergeTarget.branch`; the integrator lock of each merge
+// target is its own, and integrators of different merge targets run together. Within each of the two stages
 // the keys above decide: planning merges that keep arriving cannot keep an integration from starting, and the
 // planning merges start in that order once no integration can.
 // A work item waits on another when its work-item.json `dependsOn` names it, while it is request-only when its
 // request's front-matter `dependsOn` or its recorded planning wait names it, and when a re-review hold keeps it
 // `blocked` for the other. The values are computed for each classification and never written into a record.
-const START_ORDER = ['plan-integrate', 'integrate', 'review', 'strategy-review', 'scope-request-review', 'rework', 'resume', 'implement', 'plan-revise', 'plan'];
+const START_ORDER = ['plan-integrate', 'integrate', 'review', 'strategy-review', 'scope-request-review', 'amendment-review', 'rework', 'resume', 'implement', 'plan-revise', 'plan'];
 const INTEGRATOR_STAGES = ['plan-integrate', 'integrate'];
 // The work-item priorities of src/core/work-item-request.ts (REQUEST_PRIORITIES), highest first.
 const PRIORITIES = ['urgent', 'high', 'medium', 'low', 'nit'];
@@ -107,7 +114,7 @@ const DEFAULT_PRIORITY = 'medium';
 const ROLE_OF_STAGE: Record<string, string> = {
   plan: 'planner', 'plan-revise': 'planner', 'strategy-review': 'strategyReviewer',
   implement: 'implementer', rework: 'implementer', resume: 'implementer',
-  review: 'reviewer', 'scope-request-review': 'scopeRequestReviewer', integrate: 'integrator', 'plan-integrate': 'integrator',
+  review: 'reviewer', 'scope-request-review': 'scopeRequestReviewer', 'amendment-review': 'reviewer', integrate: 'integrator', 'plan-integrate': 'integrator',
   steward: 'steward', 'stability-improver': 'stabilityImprover',
 };
 const AGENT_OF_ROLE: Record<string, string> = {
@@ -628,47 +635,92 @@ function requestPriority(text: Json) {
   }
 }
 
-// The request document rule of src/core/work-item-request.ts (parseRequestDocument): the front-matter keys and the
-// title pattern. The script reads the rule here instead of importing the CLI build, as it duplicates PRIORITIES.
+// The request document rule of src/core/work-item-request.ts (parseRequestDocument): the front-matter keys, the
+// title pattern and the `acceptance` mapping. The script reads the rule here instead of importing the CLI build, as it
+// duplicates PRIORITIES.
 const REQUEST_KEYS = ['title', 'priority'];
-const OPTIONAL_REQUEST_KEYS = ['authoredBy', 'fromRepository', 'dependsOn', 'status'];
+const OPTIONAL_REQUEST_KEYS = ['authoredBy', 'fromRepository', 'dependsOn', 'status', 'acceptance'];
+/** The keys an `acceptance` mapping must hold (WI-0265); `clauses` is its only optional key. */
+const ACCEPTANCE_KEYS = ['decision', 'reason', 'guidelinesVersion', 'decidedBy', 'decidedAt'];
+/** An ISO 8601 UTC timestamp, the `decidedAt` rule of the work-item-request/v1 schema. */
+const ACCEPTANCE_TIMESTAMP = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?Z$/u;
 /** The optional request-origin keys (WI-0150): each one present is a single-line string, as `title` is. */
 const REQUEST_ORIGIN_KEYS = ['authoredBy', 'fromRepository'];
 const REQUEST_TITLE = /^[^\r\n]*\S[^\r\n]*$/u;
 
 /**
- * The work items a work-item-request.md declares in its front-matter `dependsOn` (WI-0156), in declaration order,
- * as parseRequestDocument of src/core/work-item-request.ts reads them: a front matter holding a valid `title` and
- * `priority`, optionally `authoredBy` and `fromRepository` (WI-0150), each a non-empty single-line string, and a
- * `dependsOn` that is a sequence of distinct bare work-item identifiers, optionally `status: withdrawn` (WI-0143), and no
- * other key.
- * A request without the key, a `# Title` document, and a document that breaks the rule declare nothing.
+ * True when `value` is an `acceptance` mapping that follows the rule of parseRequestDocument (WI-0265): exactly
+ * `decision` (`accepted` or `rejected`), `reason` (a string with a non-whitespace character), `guidelinesVersion` (an
+ * integer of at least 1, or null), `decidedBy` (a non-empty single-line string), `decidedAt` (an ISO 8601 UTC
+ * timestamp), and optionally `clauses` (a non-empty sequence of distinct non-empty single-line strings).
  */
-function requestDependencies(text: Json) {
-  if (typeof text !== 'string') return [];
+function validAcceptance(value: Json) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+  const keys = Object.keys(value);
+  if (!ACCEPTANCE_KEYS.every((key: Json) => keys.includes(key)) || !keys.every((key: Json) => key === 'clauses' || ACCEPTANCE_KEYS.includes(key))) return false;
+  if (value.decision !== 'accepted' && value.decision !== 'rejected') return false;
+  if (typeof value.reason !== 'string' || !/\S/u.test(value.reason)) return false;
+  if (value.guidelinesVersion !== null && !(Number.isInteger(value.guidelinesVersion) && value.guidelinesVersion >= 1)) return false;
+  if (typeof value.decidedBy !== 'string' || !REQUEST_TITLE.test(value.decidedBy)) return false;
+  if (typeof value.decidedAt !== 'string' || !ACCEPTANCE_TIMESTAMP.test(value.decidedAt)) return false;
+  if (!('clauses' in value)) return true;
+  const clauses = value.clauses;
+  return Array.isArray(clauses) && clauses.length > 0
+    && clauses.every((clause: Json, index: Json) => typeof clause === 'string' && REQUEST_TITLE.test(clause) && clauses.indexOf(clause) === index);
+}
+
+/**
+ * The front matter of a work-item-request.md as parseRequestDocument of src/core/work-item-request.ts reads it: a
+ * front matter holding a valid `title` and `priority`, optionally `authoredBy` and `fromRepository` (WI-0150), each a
+ * non-empty single-line string, a `dependsOn` that is a sequence of distinct bare work-item identifiers (WI-0156),
+ * `status: withdrawn` (WI-0143), and an `acceptance` mapping that follows the rule (WI-0265), and no other key.
+ * A `# Title` document and a document that breaks the rule have none (undefined).
+ */
+function requestFrontMatter(text: Json): Json {
+  if (typeof text !== 'string') return undefined;
   const lines = text.split(/\r?\n/u);
-  if (lines[0] !== '---') return [];
+  if (lines[0] !== '---') return undefined;
   const end = lines.indexOf('---', 1);
-  if (end < 0) return [];
+  if (end < 0) return undefined;
   let value;
   try {
     const document = YAML.parseDocument(lines.slice(1, end).join('\n'), { uniqueKeys: true });
-    if (document.errors.length > 0) return [];
+    if (document.errors.length > 0) return undefined;
     value = document.toJS();
   } catch {
-    return [];
+    return undefined;
   }
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return [];
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
   const keys = Object.keys(value);
-  if (!REQUEST_KEYS.every((key: Json) => keys.includes(key)) || !keys.every((key: Json) => REQUEST_KEYS.includes(key) || OPTIONAL_REQUEST_KEYS.includes(key))) return [];
-  if (typeof value.title !== 'string' || !REQUEST_TITLE.test(value.title) || !PRIORITIES.includes(value.priority)) return [];
-  if (!REQUEST_ORIGIN_KEYS.every((key: Json) => !(key in value) || (typeof value[key] === 'string' && REQUEST_TITLE.test(value[key])))) return [];
-  if ('status' in value && value.status !== 'withdrawn') return [];
-  if (!('dependsOn' in value)) return [];
-  const declared = value.dependsOn;
-  if (!Array.isArray(declared)) return [];
-  if (!declared.every((entry: Json, index: Json) => typeof entry === 'string' && WORK_ITEM_ID.test(entry) && declared.indexOf(entry) === index)) return [];
-  return declared;
+  if (!REQUEST_KEYS.every((key: Json) => keys.includes(key)) || !keys.every((key: Json) => REQUEST_KEYS.includes(key) || OPTIONAL_REQUEST_KEYS.includes(key))) return undefined;
+  if (typeof value.title !== 'string' || !REQUEST_TITLE.test(value.title) || !PRIORITIES.includes(value.priority)) return undefined;
+  if (!REQUEST_ORIGIN_KEYS.every((key: Json) => !(key in value) || (typeof value[key] === 'string' && REQUEST_TITLE.test(value[key])))) return undefined;
+  if ('status' in value && value.status !== 'withdrawn') return undefined;
+  if ('acceptance' in value && !validAcceptance(value.acceptance)) return undefined;
+  if ('dependsOn' in value) {
+    const declared = value.dependsOn;
+    if (!Array.isArray(declared)) return undefined;
+    if (!declared.every((entry: Json, index: Json) => typeof entry === 'string' && WORK_ITEM_ID.test(entry) && declared.indexOf(entry) === index)) return undefined;
+  }
+  return value;
+}
+
+/**
+ * The work items a work-item-request.md declares in its front-matter `dependsOn` (WI-0156), in declaration order, as
+ * requestFrontMatter reads it. A request without the key, a `# Title` document, and a document that breaks the rule
+ * declare nothing.
+ */
+function requestDependencies(text: Json) {
+  return requestFrontMatter(text)?.dependsOn ?? [];
+}
+
+/**
+ * The decision (`accepted` or `rejected`) of the front-matter `acceptance` mapping of a work-item-request.md
+ * (WI-0265), as requestFrontMatter reads it; undefined for a request without the mapping, a `# Title` document, and a
+ * document that breaks the rule.
+ */
+function requestDecision(text: Json) {
+  return requestFrontMatter(text)?.acceptance?.decision;
 }
 
 /**
@@ -990,6 +1042,12 @@ function buildPrompt(root: Json, primary: Json, item: Json) {
     prompt.push(`Branch: ${item.branch}`, `Task: ${item.scopeRequest.task}`, `Requested by: ${item.scopeRequest.by}`);
     prompt.push(`Requested paths:\n${item.scopeRequest.paths.map((path: Json) => `- ${path}`).join('\n')}`, `Reason: ${item.scopeRequest.reason}`);
   }
+  if (item.amendment) {
+    prompt.push(`Branch: ${item.branch}`, `Requested by: ${item.amendment.by}`);
+    prompt.push(`Amendments:\n${item.amendment.amendments.map((entry: Json) => `- ${entry.target}: ${entry.text}`).join('\n')}`);
+    if (Array.isArray(item.amendment.conflictsWith) && item.amendment.conflictsWith.length > 0) prompt.push(`Conflicts with: ${item.amendment.conflictsWith.join(', ')}`);
+    prompt.push(`Reason: ${item.amendment.reason}`);
+  }
   if ((item.stage === 'plan-revise' || item.stage === 'rework') && !item.record) prompt.push(`Reason: ${item.reason}`);
   if (item.stage === 'integrate' && item.userDecision) prompt.push(userDecisionLine(item.userDecision));
   return prompt.join('\n');
@@ -1136,6 +1194,48 @@ function holdIntegrationsWhilePrimaryFails(root: Json, fallbackPrimary: Json, it
   }
 }
 
+/**
+ * The open blocking questions of the human-questions inbox on the primary branch `primary`, in id order, as
+ * .docs/human-questions-design.md (WI-0123) defines them: a question is open while its `state` is `open`, and
+ * blocking when its `blocks` array is not empty; `blocks` names the work items it holds. Only the committed
+ * tree is read. An entry that is not a JSON object, or names no work item in `blocks`, holds nothing.
+ */
+function openBlockingQuestions(objects: Json, primary: Json) {
+  const files = listNames(objects, primary, HUMAN_QUESTIONS).filter((name: Json) => QUESTION_FILE.test(name)).sort(compareIds);
+  prefetchSafely(objects, () => files.map((name: Json) => `${primary}:${HUMAN_QUESTIONS}/${name}`));
+  const questions = [];
+  for (const name of files) {
+    const entry = readJson(objects, primary, `${HUMAN_QUESTIONS}/${name}`);
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    if (entry.state !== 'open' || !Array.isArray(entry.blocks)) continue;
+    const blocks = entry.blocks.filter((id: Json) => typeof id === 'string' && WORK_ITEM_ID.test(id));
+    if (blocks.length === 0) continue;
+    questions.push({ questionId: QUESTION_FILE.exec(name)?.[1], title: typeof entry.title === 'string' ? entry.title : undefined, blocks });
+  }
+  return questions;
+}
+
+/**
+ * An open blocking question holds the work items it blocks (WI-0173; rule 1 of "Dispatching" in
+ * .docs/human-questions-design.md): every item in a start-order stage that such a question names in `blocks`
+ * is listed `blocked`, with the reason `waiting for the answer to HQ-####: <title>` for each question that
+ * holds it, so no agent is started for it. A non-blocking, answered, resolved or withdrawn question holds
+ * nothing, and an item no open blocking question names keeps its classification, including the work item a
+ * question came from. Runs after the other holds, so they see the stages they always saw; only `stage` and
+ * `reason` change, and no wait between work items is added.
+ */
+function holdForOpenQuestions(objects: Json, primary: Json, items: Json) {
+  const questions = openBlockingQuestions(objects, primary);
+  if (questions.length === 0) return;
+  for (const item of items) {
+    if (!START_ORDER.includes(item.stage)) continue;
+    const holding = questions.filter((question: Json) => question.blocks.includes(item.workItemId));
+    if (holding.length === 0) continue;
+    item.stage = 'blocked';
+    item.reason = holding.map((question: Json) => `waiting for the answer to ${question.questionId}${question.title === undefined ? '' : `: ${question.title}`}`).join('; ');
+  }
+}
+
 // The owner the request filer takes the main-checkout lock as (sdlc-request-filer.mjs). While it holds the
 // lock, no integrator starts: both integrator stages merge in the main checkout the filer is committing to.
 const REQUEST_FILER = 'sdlc-request-filer';
@@ -1252,7 +1352,9 @@ export function formatAgentsReport(report: Json): string[] {
 function classify(root: Json, options: Json) {
   const { config, invalid } = options.config ? { config: options.config } : currentConfiguration(root);
   const objects = new CommittedObjects(root);
-  prefetchSafely(objects, () => (options.primary === undefined ? ['refs/heads/master^{commit}', `master:${WORK_ITEMS}`, `main:${WORK_ITEMS}`] : [`${options.primary}:${WORK_ITEMS}`]));
+  prefetchSafely(objects, () => (options.primary === undefined
+    ? ['refs/heads/master^{commit}', `master:${WORK_ITEMS}`, `main:${WORK_ITEMS}`, `master:${HUMAN_QUESTIONS}`, `main:${HUMAN_QUESTIONS}`]
+    : [`${options.primary}:${WORK_ITEMS}`, `${options.primary}:${HUMAN_QUESTIONS}`]));
   const fallbackPrimary = options.primary ?? (refExists(objects, 'refs/heads/master') ? 'master' : 'main');
   const workItemIds = listNames(objects, fallbackPrimary, WORK_ITEMS).filter((name: Json) => WORK_ITEM_ID.test(name)).sort();
   prefetchRecords(objects, options, fallbackPrimary, workItemIds);
@@ -1297,7 +1399,13 @@ function classify(root: Json, options: Json) {
     priorityRanks.set(workItemId, priorityRank(record?.priority));
     let push = (item: Json) => {
       const result = { workItemId, ...item };
-      if (state.needsUser) {
+      // A work item the user holds for manual handling (state script `hold`, WI-0178) is never started, whatever
+      // stage it would otherwise be in; the hold comes first, so the user is not asked about it.
+      if (state.hold) {
+        const reason = typeof state.hold.reason === 'string' && state.hold.reason.length > 0 ? `: ${state.hold.reason}` : '';
+        Object.assign(result, { stage: 'blocked', reason: `held for manual handling${reason}` });
+        if (claim && !claim.stale) result.claimedBy = claim.agent;
+      } else if (state.needsUser) {
         Object.assign(result, { stage: 'needs-user', reason: `flagged by ${state.needsUser.by ?? 'an agent'}: ${state.needsUser.reason ?? 'no reason recorded'}` });
       } else if (claim?.stale) {
         Object.assign(result, { stage: 'needs-user', reason: `stale claim: ${claim.agent} (${claim.stage}) was started ${claim.at} by an entry session that is gone` });
@@ -1327,8 +1435,10 @@ function classify(root: Json, options: Json) {
         const unplanned = planning.stage === 'plan'
           ? waitsFor.filter((dependency: Json) => readJson(objects, fallbackPrimary, `${WORK_ITEMS}/${dependency}/work-item.json`) === undefined)
           : [];
+        // A work item whose request records the decision `rejected` is named `<ID> (rejected)` in the reason (WI-0265).
+        const named = (dependency: Json) => requestDecision(show(objects, fallbackPrimary, `${WORK_ITEMS}/${dependency}/work-item-request.md`)) === 'rejected' ? `${dependency} (rejected)` : dependency;
         push(unplanned.length > 0
-          ? { stage: 'blocked', reason: `waits for planning of ${unplanned.join(', ')}`, dependsOn: unplanned }
+          ? { stage: 'blocked', reason: `waits for planning of ${unplanned.map(named).join(', ')}`, dependsOn: unplanned }
           : planning);
       }
       continue;
@@ -1371,6 +1481,17 @@ function classify(root: Json, options: Json) {
       }
       continue;
     }
+    // An open amendment request waits on its reviewer the same way, after an open scope request is reviewed.
+    if (state.amendment?.status === 'requested') {
+      if (branchRef && refExists(objects, branchRef)) {
+        const request = state.amendment;
+        const targets = Array.isArray(request.amendments) ? request.amendments.map((entry: Json) => entry.target).join(', ') : '';
+        push({ title, branch, stage: 'amendment-review', amendment: request, reason: `${request.by ?? 'an agent'} asks to amend ${targets || 'its plan'}: ${request.reason ?? 'no reason recorded'}` });
+      } else {
+        push({ title, stage: 'needs-user', reason: `an amendment request is open but the context branch ${branch ?? '(none declared)'} does not exist` });
+      }
+      continue;
+    }
     // `git rev-list --count` would print 0 exactly when this list is empty; a failure counts as ahead.
     const commits = branchRef && refExists(objects, branchRef) ? branchCommits(objects, primary, branchRef) : '';
     if (commits === undefined || lines(commits).length > 0) {
@@ -1409,17 +1530,32 @@ function classify(root: Json, options: Json) {
   holdIntegrationsDuringReReview(root, fallbackPrimary, items, waits);
   holdIntegrationsAfterAcceptedReReview(root, fallbackPrimary, integrating, accepted, waits);
   holdIntegrationsWhilePrimaryFails(root, fallbackPrimary, items, attention);
+  holdForOpenQuestions(objects, fallbackPrimary, items);
 
   // Waiting sets and effective priorities, once every hold has set the stages; reported, never written.
   const ranking = waitingSets(items, waits, priorityRanks);
   for (const item of items) Object.assign(item, ranking.get(item.workItemId).fields);
 
   // Locks. A lock whose entry session is gone, or that outlived its purpose, needs the user.
-  const locks: Record<string, Json> = { integrator: lockOwner(root, 'integrator'), mainCheckout: lockOwner(root, 'main-checkout'), steward: lockOwner(root, 'steward') };
-  const integratorRunning = claims.some((claim: Json) => !claim.stale && ROLE_OF_STAGE[claim.stage] === 'integrator');
-  const staleLock = (name: Json, owner: Json, reason: Json) => attention.push({ kind: 'stale-lock', stage: 'needs-user', lock: name, owner, reason });
-  if (locks.integrator && (isStale(locks.integrator, entry) || (entry !== null && !integratorRunning))) {
-    staleLock('integrator', locks.integrator, 'the integrator lock is held but no integrator is running in this session');
+  // The integrator lock is one lock per merge target: `locks.integrator` maps each merge target whose lock is held to
+  // its owner record, `{}` when none is held.
+  const locks: Record<string, Json> = { integrator: integratorLocks(root), mainCheckout: lockOwner(root, 'main-checkout'), steward: lockOwner(root, 'steward') };
+  // The merge target of an integrator claim (WI-0262): the primary branch for a planning merge, else the
+  // `context.mergeTarget.branch` of its work item's work-item.json on the primary branch, whatever that record's
+  // status (a work item that merged is `complete` there and not among the items, while its integrator still runs),
+  // and the primary branch when the record is missing or states none.
+  const claimTarget = (claim: Json) => {
+    if (claim.stage === 'plan-integrate' || !WORK_ITEM_ID.test(claim.workItemId)) return fallbackPrimary;
+    const branch = readJson(objects, fallbackPrimary, `${WORK_ITEMS}/${claim.workItemId}/work-item.json`)?.context?.mergeTarget?.branch;
+    return options.primary ?? (typeof branch === 'string' && branch.length > 0 ? branch : fallbackPrimary);
+  };
+  const integratorClaims = claims.filter((claim: Json) => ROLE_OF_STAGE[claim.stage] === 'integrator').map((claim: Json) => ({ claim, target: claimTarget(claim) }));
+  const staleLock = (name: Json, owner: Json, reason: Json, target?: Json) => attention.push({ kind: 'stale-lock', stage: 'needs-user', lock: name, ...(target !== undefined ? { target } : {}), owner, reason });
+  for (const [target, owner] of Object.entries(locks.integrator)) {
+    const running = integratorClaims.some((entryClaim: Json) => !entryClaim.claim.stale && entryClaim.target === target);
+    if (isStale(owner, entry) || (entry !== null && !running)) {
+      staleLock('integrator', owner, 'the integrator lock is held but no integrator is running in this session', target);
+    }
   }
   if (locks.mainCheckout) {
     const age = Date.now() - Date.parse(locks.mainCheckout.at ?? '');
@@ -1447,8 +1583,11 @@ function classify(root: Json, options: Json) {
   const running: Record<string, number> = {};
   for (const claim of claims) {
     const role = ROLE_OF_STAGE[claim.stage];
-    if (role) running[role] = (running[role] ?? 0) + 1;
+    if (role && role !== 'integrator') running[role] = (running[role] ?? 0) + 1;
   }
+  // The integrator runs once per merge target (WI-0262): its running agents are counted per target, from the claims.
+  const integratorsRunning = new Map<string, number>();
+  for (const { target } of integratorClaims) integratorsRunning.set(target, (integratorsRunning.get(target) ?? 0) + 1);
   // Urgent caps (WI-0237). A role's running agents are its claims, of every priority, and the agents this list has
   // already started for it; no claim is labelled regular or reserve. A non-urgent candidate starts while they are
   // below caps[role], a candidate whose effectivePriority (computed above, in this classification) is urgent while
@@ -1475,27 +1614,34 @@ function classify(root: Json, options: Json) {
       || (integrators(left, right) ? compareNumbers(waited(left), waited(right)) : 0)
       || START_ORDER.indexOf(left.stage) - START_ORDER.indexOf(right.stage)
       || compareIds(left.workItemId, right.workItemId));
-  // Whether a candidate's cap, urgent cap and locks let it start while its role runs `count` agents.
-  const capAllows = (item: Json, role: Json, count: Json) => count < config.caps[role] + (ranking.get(item.workItemId).fields.effectivePriority === 'urgent' ? urgentCaps[role] ?? 0 : 0);
-  const locksAllow = (role: Json) => role !== 'integrator' || !(locks.integrator || locks.mainCheckout?.owner === REQUEST_FILER);
-  // WI-0251: while an `integrate` candidate can start, no `plan-integrate` candidate does. Every planning merge
-  // stays a candidate, so the counts still report it.
-  const integrationCanStart = candidates.some((item: Json) => item.stage === 'integrate'
-    && capAllows(item, 'integrator', running.integrator ?? 0) && locksAllow('integrator'));
+  // The cap of a role: the integrator's is per merge target.
+  const capOf = (role: Json) => (role === 'integrator' ? config.caps.integratorPerTarget : config.caps[role]);
+  // The merge target of an integrator candidate: its work item's merge target, the primary branch for a planning merge.
+  const targetOf = (item: Json) => (item.stage === 'plan-integrate' ? fallbackPrimary : item.primaryBranch ?? fallbackPrimary);
+  const runningOf = (item: Json, role: Json) => (role === 'integrator' ? integratorsRunning.get(targetOf(item)) ?? 0 : running[role] ?? 0);
+  // Whether a candidate's cap, urgent cap and locks let it start while its role (for the integrator: its merge target) runs `count` agents.
+  const capAllows = (item: Json, role: Json, count: Json) => count < capOf(role) + (ranking.get(item.workItemId).fields.effectivePriority === 'urgent' ? urgentCaps[role] ?? 0 : 0);
+  const locksAllow = (item: Json, role: Json) => role !== 'integrator' || !(locks.integrator[targetOf(item)] || locks.mainCheckout?.owner === REQUEST_FILER);
+  // WI-0251, per merge target: while an `integrate` candidate can start, no `plan-integrate` candidate of the same
+  // merge target does. Every planning merge stays a candidate, so the counts still report it.
+  const integrationCanStart = new Set(candidates
+    .filter((item: Json) => item.stage === 'integrate' && capAllows(item, 'integrator', runningOf(item, 'integrator')) && locksAllow(item, 'integrator'))
+    .map(targetOf));
   for (const item of candidates) {
     const role = ROLE_OF_STAGE[item.stage];
-    const count = running[role] ?? 0;
+    const count = runningOf(item, role);
     const urgent = ranking.get(item.workItemId).fields.effectivePriority === 'urgent';
     if (!capAllows(item, role, count)) {
       if (urgent) capacity[role]?.held.push(item.workItemId);
       continue;
     }
-    if (!locksAllow(role)) continue;
-    if (item.stage === 'plan-integrate' && integrationCanStart) continue;
-    running[role] = count + 1;
+    if (!locksAllow(item, role)) continue;
+    if (item.stage === 'plan-integrate' && integrationCanStart.has(targetOf(item))) continue;
+    if (role === 'integrator') integratorsRunning.set(targetOf(item), count + 1);
+    else running[role] = count + 1;
     start.push({
       workItemId: item.workItemId, stage: item.stage, agent: AGENT_OF_ROLE[role], ...(item.round !== undefined ? { round: item.round } : {}),
-      ...(item.model ? { model: item.model } : {}), capacity: count < config.caps[role] ? 'regular' : 'reserve',
+      ...(item.model ? { model: item.model } : {}), capacity: count < capOf(role) ? 'regular' : 'reserve',
       prompt: buildPrompt(root, item.primaryBranch ?? fallbackPrimary, item),
       ...ranking.get(item.workItemId).fields,
     });

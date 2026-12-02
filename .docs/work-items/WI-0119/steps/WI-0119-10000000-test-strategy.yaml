@@ -398,6 +398,22 @@ task:
         fixtureRefs:
           - FIX-DISPATCH-REPOSITORY
         limitations: []
+      - id: WI-0119-10000000_TC-AGENTS-CURRENT-RULES-SCHEMA
+        title: The dispatch-agents response validates for an open amendment request, held integrator locks and a stale lock per merge target
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: Positive case: covers WI-0119_REQ_001_AC_001 and the parity of WI-0119_REQ_001_AC_002 for the rules that WI-0214, WI-0178 and WI-0262 added to the script after this plan was written (an `amendment-review` item with its `amendment`, a held item, one integrator lock per merge target and a `stale-lock` attention entry that names its `target`); the closed schema had to carry them."
+        procedure:
+          executionMode: executable
+          target: "`sdlc work-item dispatch agents --json`, run in process through `main`, on FIX-DISPATCH-REPOSITORY with orchestrator state"
+          steps:
+            - "On the fixture, record in the orchestrator state an open amendment request for WI-0005 (whose context branch exists), a hold for WI-0007, an entry session lock held by the running test process, and two held integrator locks: the primary branch's `sdlc-integrator.lock` and the lock of the merge target `release/1`. Run the command with `--json` and validate the response against the schema."
+        expectedOutcome: "The response validates; WI-0005 is `amendment-review` with its `amendment` and an `sdlc-reviewer` start entry whose prompt has the line `Stage: amendment-review`; WI-0007 is `blocked` with a reason that starts `held for manual handling`; `locks.integrator` has the keys `master` and `release/1`; `caps` has `integratorPerTarget` and no `integrator`; `attention` has one `stale-lock` entry for each merge target, each with its `target`."
+        passCriteria: The test fails if the response does not validate, if a stage, lock or attention value differs, or if the schema still names `caps.integrator` or a single integrator lock.
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-DISPATCH-REPOSITORY
+        limitations: []
       - id: WI-0119-10000000_TC-AGENTS-READ-ONLY
         title: The dispatch-agents command changes nothing, also when the session's configuration file changed
         type: integration
@@ -542,6 +558,7 @@ task:
         testCaseRefs:
           - WI-0119-10000000_TC-AGENTS-REPORT
           - WI-0119-10000000_TC-AGENTS-SCHEMA-CLOSED
+          - WI-0119-10000000_TC-AGENTS-CURRENT-RULES-SCHEMA
         rationale: The report case proves the carried outputs, including a needs-user attention entry, and the human and help output; the schema case proves the closed contract's rejections, and the round-limit and rework cases validate further reports against it.
       - id: COV-002
         requirementRefs:
@@ -635,6 +652,7 @@ task:
     minimumRequiredTestCaseRefs:
       - WI-0119-10000000_TC-AGENTS-REPORT
       - WI-0119-10000000_TC-AGENTS-SCHEMA-CLOSED
+      - WI-0119-10000000_TC-AGENTS-CURRENT-RULES-SCHEMA
       - WI-0119-10000000_TC-AGENTS-OUTSIDE-REPOSITORY
       - WI-0119-10000000_TC-CONFIGURED-ROUND-LIMITS
       - WI-0119-10000000_TC-AGENTS-READ-ONLY

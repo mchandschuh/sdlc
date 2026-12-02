@@ -391,6 +391,114 @@ export function scopeRequestCheck(root, primary, workItemId, taskUid, paths) {
   return { branch, taskPath: task?.path, paths: requested, problems, overlaps, forbidden };
 }
 
+const TEST_STRATEGY_TYPE = 'test-strategy';
+
+/**
+ * The deterministic checks of an amendment request (WI-0214, WI-0259): may each `{ target, text }` of `amendments`
+ * replace the description of a requirement or an acceptance criterion of the work item's work-item.json, or the
+ * properties of a test case of its test-strategy record, on its context branch; and does each `conflictsWith` id
+ * name a requirement or acceptance criterion of another work item whose work-item.json is on the primary branch?
+ * Read from committed Git objects only. Every problem is reported; the request is all-or-nothing, so any problem
+ * refuses it. A requirement's or criterion's wording is a non-empty text, and a test case's wording is a JSON object
+ * of the properties it replaces that does not name `id`: renaming a test case would remove it. Returns each
+ * amendment with its `kind` (`requirement`, `acceptance-criterion` or `test-case`) and the repository `path` of the
+ * record that holds the target, and the `conflictsWith` ids in the order given.
+ */
+export function amendmentRequestCheck(root, primary, workItemId, amendments, conflictsWith = []) {
+  const objects = new CommittedObjects(root);
+  const problems = [];
+  const base = `${WORK_ITEMS}/${workItemId}`;
+  prefetchSafely(objects, () => [`${primary}:${base}/work-item.json`]);
+  const record = readJson(objects, primary, `${base}/work-item.json`);
+  if (!record) return { problems: [`${workItemId} has no valid work-item.json on ${primary}`], amendments: [], conflictsWith: [] };
+  if (record.status !== 'planned' && record.status !== 'active') problems.push(`${workItemId} is ${record.status}; only planned or active work items can request amendments`);
+  const branch = record.context?.branch?.name;
+  const ref = typeof branch === 'string' ? `refs/heads/${branch}` : undefined;
+  if (ref) prefetchSafely(objects, () => [`${ref}^{commit}`, `${ref}:${base}/work-item.json`, `${ref}:${base}/steps`]);
+  if (!ref || !refExists(objects, ref)) {
+    return { problems: [...problems, `the context branch ${branch ?? '(none declared)'} of ${workItemId} does not exist`], amendments: [], conflictsWith: [] };
+  }
+  const own = readJson(objects, ref, `${base}/work-item.json`) ?? record;
+  const requirementIds = new Set((Array.isArray(own.requirements?.items) ? own.requirements.items : [])
+    .map((requirement) => requirement?.id)
+    .filter((id) => typeof id === 'string'));
+  const criteria = new Set((Array.isArray(own.requirements?.items) ? own.requirements.items : [])
+    .flatMap((requirement) => (Array.isArray(requirement?.acceptanceCriteria) ? requirement.acceptanceCriteria : []))
+    .map((criterion) => criterion?.id)
+    .filter((id) => typeof id === 'string'));
+  const cases = new Map();
+  for (const entry of tasksAt(objects, ref, workItemId).get(TEST_STRATEGY_TYPE) ?? []) {
+    const testCases = entry.envelope?.task?.result?.testCases;
+    for (const testCase of Array.isArray(testCases) ? testCases : []) {
+      if (typeof testCase?.id === 'string' && !cases.has(testCase.id)) cases.set(testCase.id, entry.path);
+    }
+  }
+
+  const checked = [];
+  const seen = new Set();
+  for (const { target, text } of amendments) {
+    if (seen.has(target)) {
+      problems.push(`${target} is named more than once; give one wording for each target`);
+      continue;
+    }
+    seen.add(target);
+    if (criteria.has(target) || requirementIds.has(target)) {
+      const kind = requirementIds.has(target) ? 'requirement' : 'acceptance-criterion';
+      if (text.trim().length === 0) problems.push(`the wording for ${target} is empty; ${kind === 'requirement' ? 'a requirement' : 'an acceptance criterion'} needs a description`);
+      checked.push({ target, kind, path: `${base}/work-item.json`, text });
+    } else if (cases.has(target)) {
+      let wording;
+      try {
+        wording = JSON.parse(text);
+      } catch {
+        wording = undefined;
+      }
+      if (wording === null || typeof wording !== 'object' || Array.isArray(wording)) {
+        problems.push(`the wording for test case ${target} must be a JSON object of the properties it replaces`);
+      } else if (Object.keys(wording).length === 0) {
+        problems.push(`the wording for test case ${target} names no property to replace`);
+      } else if ('id' in wording) {
+        problems.push(`the wording for test case ${target} names its id; renaming a test case would remove it`);
+      }
+      checked.push({ target, kind: 'test-case', path: cases.get(target), text });
+    } else {
+      problems.push(`${target} names no requirement or acceptance criterion of ${base}/work-item.json and no test case of a test-strategy record of ${workItemId} on ${branch}`);
+    }
+  }
+  return { branch, problems, amendments: checked, conflictsWith: checkConflicts(objects, primary, workItemId, conflictsWith, problems) };
+}
+
+const REQUIREMENT_OR_CRITERION_ID = /^([A-Z]{1,10}-[0-9]+)_REQ_[0-9]{3,}(?:_AC_[0-9]{3,})?$/u;
+
+/**
+ * The `--conflicts-with` ids of an amendment request, in the order given, with a problem pushed for each one that is
+ * not a requirement or acceptance-criterion identifier, is named twice, belongs to the work item itself, or names no
+ * requirement or acceptance criterion of a work-item.json of another work item on `primary` (committed objects only).
+ */
+function checkConflicts(objects, primary, workItemId, conflictsWith, problems) {
+  const seen = new Set();
+  const others = [...new Set(conflictsWith.map((id) => REQUIREMENT_OR_CRITERION_ID.exec(id)?.[1]).filter((id) => id !== undefined && id !== workItemId))];
+  prefetchSafely(objects, () => others.map((other) => `${primary}:${WORK_ITEMS}/${other}/work-item.json`));
+  for (const id of conflictsWith) {
+    const owner = REQUIREMENT_OR_CRITERION_ID.exec(id)?.[1];
+    if (owner === undefined) {
+      problems.push(`--conflicts-with ${id} is not a requirement or acceptance-criterion identifier`);
+    } else if (seen.has(id)) {
+      problems.push(`--conflicts-with ${id} is named more than once`);
+    } else if (owner === workItemId) {
+      problems.push(`--conflicts-with ${id} belongs to ${workItemId} itself; name a requirement or acceptance criterion of another work item`);
+    } else {
+      const record = readJson(objects, primary, `${WORK_ITEMS}/${owner}/work-item.json`);
+      const items = Array.isArray(record?.requirements?.items) ? record.requirements.items : [];
+      const known = items.some((requirement) => requirement?.id === id
+        || (Array.isArray(requirement?.acceptanceCriteria) && requirement.acceptanceCriteria.some((criterion) => criterion?.id === id)));
+      if (!known) problems.push(`--conflicts-with ${id} names no requirement or acceptance criterion of ${WORK_ITEMS}/${owner}/work-item.json on ${primary}`);
+    }
+    seen.add(id);
+  }
+  return [...conflictsWith];
+}
+
 /** The primary branch `classifyRepository(root)` reports when no primary branch is given: master if it exists, else main. */
 export function fallbackPrimaryBranch(root) {
   return refExists(new CommittedObjects(root), 'refs/heads/master') ? 'master' : 'main';
