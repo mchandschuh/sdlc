@@ -118,18 +118,22 @@ task:
     status: complete
     decision: accepted
     summary: >-
-      Round 1 review of branch WI-0231-pause-dispatch-stages at tip 46a6a959 (one commit on the start commit 09245198; the branch is
-      behind the current master tip and was not rebased or merged). The work meets every requirement and acceptance criterion:
-      pause and resume of the state script accept the PAUSABLE_STAGES list (START_ORDER plus steward and stability-improver, exported from
-      the classifier) and all, refuse a missing or unknown stage and an unreadable pause file before any write or event, keep the pauses in
-      <git-common-dir>/sdlc-orchestrator/pauses.json and log a pause or resume event; classify leaves the paused candidates out before
-      the caps and locks (and out of integrationCanStart), also the steward and stability-improver entries, keeps candidates, items and
-      counts unchanged, and adds a top-level pauses list; the guard blocks pause and resume of the state script for every role but the
-      dispatcher with the same command-position test as request approve and reject; the dispatcher definition gains the section, the
-      pauses key and the report line and keeps the pinned sentences. Gates through STATE gate-run: yarn typecheck 0, yarn build 0, yarn test
-      with the JSON reporter 0 (1098 tests, 1097 passed, 0 failed, 1 opt-in skip; all twelve WI-0231 tests and the re-pinned WI-0091
-      characterization passed), STATE validate 0, work-item validate 0. work-item trace 0 with no gaps. No high finding; two lesser
-      findings, not pursued.
+      Round 1 review, re-review of the rebased branch WI-0231-pause-dispatch-stages at tip 89d021f3 (rebased onto master tip cd7251bb after a
+      conflict; the first review accepted tip 46a6a959). Files both master and the work item changed: sdlc-dispatch-preview.mjs,
+      sdlc-orchestrator-lib.mjs, sdlc-orchestrator-state.mjs, src/core/work-item-dispatch-agents.ts, tests/claude-entry-dispatch.test.ts. Master
+      changed them for WI-0119 (the classification moved into src/core/work-item-dispatch-agents.ts, the preview became an adapter) and for
+      WI-0267 (the accept stage and the acceptance setting in the same module and in the preview). The merged content serves both: the pause
+      rule now lives in classify() of the core (startable = candidates whose stage is not paused, computed before the caps, locks and
+      integrationCanStart; steward and stability-improver entries skipped while paused; a top-level pauses list), the closed report schema
+      declares the required pauses property, the adapter exports pausableStages() over the core's PAUSABLE_STAGES, and the state script,
+      library, guard, definition and tests keep their first-review behavior; the branch removes no test line and changes only import lines of the state script among existing lines.
+      The scope request for exactly the core file and the report schema was
+      approved (146b77df, naming both forbidden paths and the non-goal), and the amendment of REQ_001_AC_001 and REQ_007_AC_001 (1d2dc89e) keeps
+      everything the request sentences ask. Gates through STATE gate-run: yarn typecheck 0, yarn build 0, yarn test with the JSON reporter 0
+      (1306 tests, 1305 passed, 0 failed, 1 opt-in skip; all twelve WI-0231 tests and the re-pinned WI-0091 characterization passed), work-item
+      validate 0, STATE validate 0, work-item trace 0 with no gaps, schema-validate of the changed report schema passes. A mutant of the core
+      (paused filter replaced by all candidates, in a copy outside the worktree) failed 9 of the 10 WI-0231 tests of tests/claude-entry-dispatch.test.ts. No high finding; the two
+      lesser findings of the first review stand and two new lesser findings are not pursued.
     actor:
       id: sdlc-reviewer
       role: code-reviewer
@@ -150,6 +154,7 @@ task:
       - EVID-002
       findingRefs:
       - '#finding/WI-0231-30000000_FIND-001'
+      - '#finding/WI-0231-30000000_FIND-003'
     - criterionRef: '#criterion/CRIT-002'
       status: satisfied
       summary: >-
@@ -179,18 +184,25 @@ task:
     - criterionRef: '#criterion/CRIT-004'
       status: satisfied
       summary: >-
-        git diff --name-only master...HEAD lists the three scripts, the guard, the definition, the two test files, two task records and
-        nothing under src/ or schemas/, .claude/sdlc-orchestrator.json, scripts/launch.mjs, sdlc-status.mjs or sdlc-dispatch-watch.mjs. The
+        Re-review of tip 89d021f3: git diff --name-only master...HEAD lists the three scripts, the guard, the definition, the two test files,
+        the task and work-item records and exactly two paths under src/ or schemas/ (`git diff --name-only master...HEAD | grep -E '^(src|schemas)/'`):
+        src/core/work-item-dispatch-agents.ts and schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json.
+        Both were granted by the scope approval 146b77df, which names them as forbidden by the non-goal cli-and-schemas-unchanged (entries `src/`
+        and `schemas/`), judges that the change is to the start-list classifier and not to `sdlc work-item dispatch`, and extends ownedPaths for
+        exactly those two files; src/core/work-item-dispatch.ts is untouched, as are .claude/sdlc-orchestrator.json, scripts/launch.mjs,
+        sdlc-status.mjs and sdlc-dispatch-watch.mjs. WI-0231_REQ_007_AC_001 was amended to read with the grant (1d2dc89e). The
         test diff removes no line and its only change to an existing assertion is the pauses key of WI0091_EXPECTED. The tests use
         temporary repositories. work-item trace: every executable case has one testImplementations entry and one marker directly above a
         test whose title holds its id; the two cases added during implementation are justified and covered; TC-SCOPE-AND-GATES is
-        operational with a verification entry whose gates I re-ran.
+        operational with a verification entry whose gates I re-ran (EVID-004).
       evidenceRefs:
       - WI-0231-20000000#result/implementation
       - EVID-001
       - EVID-002
       - EVID-003
-      findingRefs: []
+      - EVID-004
+      findingRefs:
+      - '#finding/WI-0231-30000000_FIND-004'
     findings:
     - id: WI-0231-30000000_FIND-001
       severity: informational
@@ -221,12 +233,44 @@ task:
       - .claude/scripts/sdlc-orchestrator-state.mjs
       evidenceRefs:
       - EVID-001
+    - id: WI-0231-30000000_FIND-003
+      severity: informational
+      status: waived
+      message: >-
+        Priority lesser; not pursued. PAUSABLE_STAGES is START_ORDER plus steward and stability-improver, and START_ORDER now holds `accept`
+        (WI-0267), which has no role in ROLE_OF_STAGE, so no start entry can have it; `pause --stage accept` is accepted and holds nothing, and
+        the dispatcher definition's stage list leaves `accept` out. The request says "An unknown stage is refused" and asks to pause one stage of the dispatch classification; `accept` is a known stage
+        of it, and REQ_001_AC_001 as amended names the start-order stages of the classification, which include `accept`. WI-0268 (active, amends
+        WI-0267_REQ_003_AC_001) gives an `accept` item a request-acceptor start entry, which the filter then holds with no further change. The cost
+        is a documentation gap, not worth a work item.
+      requestedChange: None.
+      criterionRefs:
+      - '#criterion/CRIT-001'
+      affectedRefs:
+      - src/core/work-item-dispatch-agents.ts
+      - .claude/agents/sdlc-claude-entry.md
+      evidenceRefs:
+      - EVID-001
+    - id: WI-0231-30000000_FIND-004
+      severity: informational
+      status: waived
+      message: >-
+        Priority lesser; not pursued. The twelve tests are appended to tests/claude-entry-dispatch.test.ts, where the process now asks for
+        tests/claude-entry-dispatch/<work item id>.test.ts. The plan and the task's ownedPaths, accepted before that rule, name the shared file,
+        the new file is outside ownedPaths, and the rebase conflict it caused is already resolved; moving the tests now would be churn.
+      requestedChange: None.
+      criterionRefs:
+      - '#criterion/CRIT-004'
+      affectedRefs:
+      - tests/claude-entry-dispatch.test.ts
+      evidenceRefs:
+      - EVID-001
     evidence:
     - id: EVID-001
       kind: diff
       ref: WI-0231-20000000#result/implementation
       claim: >-
-        Read work-item.json, all three task records, the implementation result and the full git diff master...HEAD. Fail-without-change:
+        First review (tip 46a6a959, superseded by EVID-004 for the rebased tip): Read work-item.json, all three task records, the implementation result and the full git diff master...HEAD. Fail-without-change:
         I ran three mutants on a git archive copy of the tip outside the worktree (the paused filter replaced by all candidates, the guard
         test for pause and resume made false, the stage validation removed): the WI-0231 tests failed, 11 of 12 (TC-GUARD-PAUSE-COMMANDS
         for the guard mutant, ten classification and command tests for the other two), so the tests fail if the behavior breaks. The
@@ -237,7 +281,7 @@ task:
       kind: command
       ref: .claude/.scratch/WI-0231/reviewer-test.json
       claim: >-
-        Through STATE gate-run --agent sdlc-reviewer: yarn typecheck exit 0 (reviewer-typecheck.txt), yarn build exit 0
+        First review (tip 46a6a959, superseded by EVID-004): through STATE gate-run --agent sdlc-reviewer: yarn typecheck exit 0 (reviewer-typecheck.txt), yarn build exit 0
         (reviewer-build.txt), yarn test --reporter=json exit 0 (reviewer-test.json: 1098 tests, 1097 passed, 0 failed, 1 skipped; the
         twelve WI-0231 tests passed), node ./bin/cli.js work-item validate --work-item WI-0231 --json exit 0, STATE validate 0 with
         delivery findings [].
@@ -247,18 +291,38 @@ task:
       kind: command
       ref: sdlc work-item trace --work-item WI-0231
       claim: >-
-        sdlc work-item trace exit 0 with no gaps; every acceptance criterion has passing executable cases except REQ_007_AC_001, which
+        First review (tip 46a6a959; rerun on the rebased tip in EVID-004): sdlc work-item trace exit 0 with no gaps; every acceptance criterion has passing executable cases except REQ_007_AC_001, which
         is proven by the operational TC-SCOPE-AND-GATES (execution EXEC-002 passed, reproduced above).
+      tier: cli-audit
+      source: host
+    - id: EVID-004
+      kind: command
+      ref: .claude/.scratch/WI-0231/reviewer-r2-test.json
+      claim: >-
+        Re-review through STATE gate-run --agent sdlc-reviewer on tip 89d021f3: yarn typecheck 0 (reviewer-r2-typecheck.txt), yarn build 0
+        (reviewer-r2-build.txt), yarn test --reporter=json 0 (reviewer-r2-test.json: 1306 tests, 1305 passed, 0 failed, 1 skipped; the twelve
+        WI-0231 tests passed), work-item validate 0 (reviewer-r2-wivalidate.txt), STATE validate 0 (reviewer-r2-statevalidate.txt, delivery
+        findings []), work-item trace 0 (reviewer-r2-trace.txt), schema-validate of the report schema PASS. Four mutants of src/core/work-item-dispatch-agents.ts
+        in copies of the tip outside the worktree, each rebuilt: the paused filter removed (9 of the 10 WI-0231 tests of
+        tests/claude-entry-dispatch.test.ts failed); integrationCanStart built from all candidates (TC-PAUSE-INTEGRATE-ORDER failed); the
+        steward and stability-improver pause clauses removed (TC-PAUSE-ALL and TC-PAUSE-STABILITY failed); the `all` clause removed
+        (TC-PAUSE-ALL, TC-PAUSE-STABILITY and TC-RESUME-ONE failed). Every mutant was killed. Requirements read for the re-review through
+        `sdlc work-item amendments` and work-item.json: WI-0119_REQ_001 (the closed report carries everything the dispatcher reads, so the
+        required `pauses` property fits), WI-0119_REQ_004 and REQ_006 (the adapter holds no stage rule, which pausableStages() keeps, and the
+        command stays read-only, which readPauses keeps), WI-0267_REQ_002 and REQ_003 (accept has no start entry; the pause filter works on
+        stages and adds none), and WI-0268_REQ_004 and REQ_006 (active, amends WI-0267_REQ_003_AC_001: an accept item will get a request
+        acceptor entry within the cap; the pause filter then holds it with no further change, which is why `accept` stays pausable). No
+        requirement conflicts; WI-0274 (active) co-owns the core file and its overlap is advisory.
       tier: cli-audit
       source: host
     limitations:
     - This build registers work-item trace, used for the trace gate, but not work-item merge-check; no merge-check result exists (STATE validate reports delivery findings []).
-    - schema-validate was not run; the diff changes no schema and nothing under schemas/.
+    - schema-validate was run only on the one changed report schema; the full schema gate is not among the gates in force.
     - sdlc hook precommit testCase was not run (it reads staged files); the trace command shows one marker for every executable case.
     - The definition and guard tests prove the text and the decision, not that a dispatcher run follows the text; durability across a relaunch or a compaction holds by the file location and the ended-session test only.
-    - The branch is behind the current master tip and was not rebased; the integrator handles that and any conflict re-review.
+    - This is the re-review of the rebased tip 89d021f3; tip content after a later master change is not covered.
     nonClaims:
     - This review does not approve deployment, remote publication, or production readiness.
     executionReceipt:
-      executionId: WI-0231-30000000_EXEC-REVIEW-R1
+      executionId: WI-0231-30000000_EXEC-REVIEW-R1-REREVIEW
       status: succeeded
