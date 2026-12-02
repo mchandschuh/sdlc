@@ -142,6 +142,7 @@ task:
         testCaseRefs:
           - WI-0273-10000000#test-case/WI-0273-10000000_TC-VERIFY-RETURNS-AT-ONCE
           - WI-0273-10000000#test-case/WI-0273-10000000_TC-VERIFY-GATE-TURNS
+          - WI-0273-10000000#test-case/WI-0273-10000000_TC-PROBE-HOLDS-TURN
           - WI-0273-10000000#test-case/WI-0273-10000000_TC-MISSING-BRANCH
       - id: WI-0273-20000000_OBJ-002
         statement: A failing verification records the signal with its bisected first bad merge, updates it on a later failure, and ignores an earlier tip's late failure.
@@ -242,7 +243,7 @@ task:
             - .claude/agents/sdlc-implementer.md
         - id: WI-0273-20000000_CHANGE-004
           type: test-code
-          summary: "Fifteen marked tests: eleven in tests/claude-entry-dispatch/WI-0273.test.ts (a new file, as the approved scope request moved them from tests/claude-entry-dispatch.test.ts), built on tests/support/primary-gates.ts (new; copies of the file-local WI-0097 gate fixture helpers plus committed gate scripts that hold, flag and set their status, merge helpers and waiting for the detached verifications); three in tests/agent-definitions/WI-0273.test.ts; one at the end of the STATE primary-gates describe block of tests/orchestrator-gate-run.test.ts (an added test and nothing else; no existing line changed). Every test waits for the verifications it started to end before its fixture is removed."
+          summary: "Sixteen marked tests (fifteen, and TC-PROBE-HOLDS-TURN added in round 2 after review finding FIND-001): eleven in tests/claude-entry-dispatch/WI-0273.test.ts (a new file, as the approved scope request moved them from tests/claude-entry-dispatch.test.ts), built on tests/support/primary-gates.ts (new; copies of the file-local WI-0097 gate fixture helpers plus committed gate scripts that hold, flag and set their status, merge helpers and waiting for the detached verifications); three in tests/agent-definitions/WI-0273.test.ts; two at the end of the STATE primary-gates describe block of tests/orchestrator-gate-run.test.ts (added tests and nothing else; no existing line changed). Every test waits for the verifications it started to end before its fixture is removed."
           objectiveRefs:
             - WI-0273-20000000_OBJ-001
             - WI-0273-20000000_OBJ-002
@@ -270,6 +271,10 @@ task:
           path: tests/orchestrator-gate-run.test.ts
           selector: "WI-0273-10000000_TC-VERIFY-GATE-TURNS with gateConcurrency 1 a verification, bisect probes included, starts no gate while a gate-run holds the turn"
           traceMarker: "SDLC-TEST-CASE: WI-0273-10000000_TC-VERIFY-GATE-TURNS"
+        - testCaseRef: WI-0273-10000000#test-case/WI-0273-10000000_TC-PROBE-HOLDS-TURN
+          path: tests/orchestrator-gate-run.test.ts
+          selector: "WI-0273-10000000_TC-PROBE-HOLDS-TURN with gateConcurrency 1 a bisect probe holds the turn while its gate runs, so a gate-run waits until the probe ends"
+          traceMarker: "SDLC-TEST-CASE: WI-0273-10000000_TC-PROBE-HOLDS-TURN"
         - testCaseRef: WI-0273-10000000#test-case/WI-0273-10000000_TC-MISSING-BRANCH
           path: tests/claude-entry-dispatch/WI-0273.test.ts
           selector: "WI-0273-10000000_TC-MISSING-BRANCH primary-gates-verify and primary-gates-check exit 1 for a missing branch and record nothing"
@@ -353,10 +358,11 @@ task:
           type: integration
           testCaseRefs:
             - WI-0273-10000000#test-case/WI-0273-10000000_TC-VERIFY-GATE-TURNS
+            - WI-0273-10000000#test-case/WI-0273-10000000_TC-PROBE-HOLDS-TURN
           target: tests/orchestrator-gate-run.test.ts in the WI-0273 worktree
           command: yarn vitest run tests/orchestrator-gate-run.test.ts
           status: passed
-          result: "After the change: 1 file, 14 tests passed (13 earlier tests unchanged, plus TC-VERIFY-GATE-TURNS). It fails on the primary branch tip without the change (see EXEC-001)."
+          result: "After the change: 1 file, 15 tests passed (13 earlier tests unchanged, plus TC-VERIFY-GATE-TURNS and TC-PROBE-HOLDS-TURN). Both fail on the primary branch tip without the change (see EXEC-001; the new commands do not exist there). Round 2 (review finding FIND-001): TC-VERIFY-GATE-TURNS passes either way for a probe without a turn, because it starts the verification behind a gate-run; TC-PROBE-HOLDS-TURN fails against a mutant in which bisectFirstBadMerge calls checkGatesAt without withGateTurn (1 failed, 14 passed; output in .claude/.scratch/WI-0273/implementer-probe-mutant.txt; the mutant was reverted and is not committed) and passes against the branch."
         - id: WI-0273-20000000_EXEC-003
           type: unit
           testCaseRefs:
@@ -374,7 +380,7 @@ task:
           target: the WI-0273 context branch worktree after the final edit to code and tests
           command: "git diff --name-only master...HEAD; git diff --numstat master...HEAD -- tests; diff of the `### Gate` section of .claude/agents/sdlc-integrator.md on master and on the branch; yarn typecheck; yarn build; yarn test (each through STATE gate-run); node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0273; node ./bin/cli.js hook precommit testCase"
           status: passed
-          result: "Only owned paths change: the diff against the merge base lists the two agent definitions, the three .claude/scripts files, tests/orchestrator-gate-run.test.ts (an added test only; no line removed or changed) and the records under .docs/work-items/WI-0273/; the three new test files are the approved scope request's paths; tests/claude-entry-dispatch.test.ts and tests/agent-definitions.test.ts are untouched, so no WI-0097, WI-0144, WI-0108 or WI-0228 assertion, title or marker changed; no forbiddenFileWrites path of a non-goal changed. The `### Gate` section extracted from master and from the branch is identical (47 lines, `diff` exits 0). After the final edit: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (56 files; 1231 tests: 1230 passed, 1 skipped, a pre-existing conditional skip in unchanged tests); output in .claude/.scratch/WI-0273/implementer-gate-yarn-*.txt. Fifteen WI-0273 markers, one each. The guard (master's and the branch's copy) allows both new commands for the integrator and implementer roles."
+          result: "Only owned paths change: the diff against the merge base lists the two agent definitions, the three .claude/scripts files, tests/orchestrator-gate-run.test.ts (two added tests only; no line removed or changed) and the records under .docs/work-items/WI-0273/; the three new test files are the approved scope request's paths; tests/claude-entry-dispatch.test.ts and tests/agent-definitions.test.ts are untouched, so no WI-0097, WI-0144, WI-0108 or WI-0228 assertion, title or marker changed; no forbiddenFileWrites path of a non-goal changed. The `### Gate` section extracted from master and from the branch is identical (47 lines, `diff` exits 0). After the final edit: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (56 files; 1232 tests: 1231 passed, 1 skipped, a pre-existing conditional skip in unchanged tests); output of the final run after the round 2 edit in .claude/.scratch/WI-0273/implementer-r2-*.txt. Sixteen WI-0273 markers, one each. The guard (master's and the branch's copy) allows both new commands for the integrator and implementer roles."
     limitations:
       - "Deviation from the task text, caused by the approved amendment (commit fd29398b, conflicting with WI-0276_REQ_001): the task intent and steps still say the integrator no longer runs the suite on the primary branch after an integrate merge and that one WI-0108 assertion is re-pinned. After the amendment the Merge subsection keeps the WI-0276 skip, run and failure rules and the rebuild unchanged, so no suite run was removed and no existing test was re-pinned or changed. The integrator definition only adds the verification start after the merge. The objective and scope text of work-item.json still describe the removed run; the residual foreground suite run (when the merge tree differs in a path other than the landed records) only partly serves the request's offload purpose, which the reviewer or user may judge."
       - "The test files differ from the task steps as the approved scope request (commit b1203ce9) moved them: tests/claude-entry-dispatch/WI-0273.test.ts, tests/agent-definitions/WI-0273.test.ts and tests/support/primary-gates.ts, not new blocks in the two shared files; the fail-without-change base was the master tip 9dfcd2c5 at the time, not the branch base."

@@ -445,6 +445,22 @@ task:
         fixtureRefs:
           - FIX-GATE-REPO
         limitations: []
+      - id: WI-0273-10000000_TC-PROBE-HOLDS-TURN
+        title: With gateConcurrency 1 a bisect probe holds the turn while its gate runs, so a gate-run waits until the probe ends
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: positive case for WI-0273_REQ_001_AC_002 (review finding WI-0273-30000000_FIND-001). TC-VERIFY-GATE-TURNS starts the verification behind a gate-run, so it cannot show that a probe takes a turn of its own; this case holds a probe and shows that a waiting gate-run does not start."
+        procedure:
+          executionMode: executable
+          target: "`STATE primary-gates-verify` and `STATE gate-run` on FIX-GATE-REPO with `gateConcurrency: 1`, a passing result recorded at a tip G and two merges after it, the second of which makes a fake gate fail, with a first gate that holds until released only in a checkout without the failing merge's file, so that the one bisect probe holds"
+          steps:
+            - Run primary-gates-verify from the main checkout; once the gate of the bisect probe has started, start a gate-run from the linked worktree with a fake gate; wait HOLD_MS; release the probe's gate and wait for the gate-run and the verification to end.
+        expectedOutcome: The gate-run's gate does not start while the probe's gate runs, starts only after it ended, and the verification records a signal whose first bad merge is the second merge.
+        passCriteria: "Within HOLD_MS after the gate-run logged its start, its gate has no start record while the probe's gate has a start and no end record. After the release the gate-run exits 0 and its gate's start is no earlier than the probe gate's end. The holding gate ran once, and primary-gates-check then prints a signal whose first bad merge is the second merge. The test fails if a probe runs its gates without a turn."
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-GATE-REPO
+        limitations: []
       - id: WI-0273-10000000_TC-MISSING-BRANCH
         title: primary-gates-verify and primary-gates-check exit 1 for a missing branch and record nothing
         type: integration
@@ -722,6 +738,7 @@ task:
         testCaseRefs:
           - WI-0273-10000000_TC-VERIFY-RETURNS-AT-ONCE
           - WI-0273-10000000_TC-VERIFY-GATE-TURNS
+          - WI-0273-10000000_TC-PROBE-HOLDS-TURN
           - WI-0273-10000000_TC-MISSING-BRANCH
         rationale: The command returns while its gate runs and holds no stage, every gate it runs (probes included) waits for a turn, and a missing branch runs and records nothing.
       - id: COV-002
@@ -794,6 +811,7 @@ task:
     minimumRequiredTestCaseRefs:
       - WI-0273-10000000_TC-VERIFY-RETURNS-AT-ONCE
       - WI-0273-10000000_TC-VERIFY-GATE-TURNS
+      - WI-0273-10000000_TC-PROBE-HOLDS-TURN
       - WI-0273-10000000_TC-MISSING-BRANCH
       - WI-0273-10000000_TC-BISECT-FIRST-BAD-MERGE
       - WI-0273-10000000_TC-NO-LAST-GOOD
