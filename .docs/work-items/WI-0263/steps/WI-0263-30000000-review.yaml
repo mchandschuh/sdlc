@@ -52,7 +52,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -104,4 +104,130 @@ task:
         ref: .docs/work-items/WI-0263/steps/WI-0263-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: >-
+      Round 1 review of branch WI-0263-guidelines-validate at tip 89750d01 (one commit on master; not rebased). The work meets every
+      requirement and acceptance criterion. src/core/repository-guidelines.ts parses the front matter with yaml and checks the six level-two
+      sections, the subsections of Vision and Roadmap, their order, the clause form, the clause kind against its section and the uniqueness of
+      identifiers, with one finding string per violation naming the key, section, identifier or list item; schemas/repository-guidelines/v1
+      documents the front matter with the same rule. `guidelines validate` reads refs/heads/master (otherwise main) with rev-parse, ls-tree
+      and cat-file only, or the --file file, prints `Finding:` lines or the closed cli-guidelines-validate/v1 report, and exits 1 on findings
+      or a missing file. pre-commit validates a temporary copy of the staged blob and refuses with findings, remediations and a closing line,
+      printing nothing on success and adding no notice. SKILL.md documents all of it. Gates through STATE gate-run: yarn typecheck 0, yarn
+      build 0, yarn test with the JSON reporter 0 (1115 tests, 1114 passed, 0 failed, 1 skipped; all eleven WI-0263 tests passed),
+      schema-validate over every schema 0, STATE validate 0, work-item validate 0, work-item trace 51 rows 0 gaps 0 unresolved references.
+      No high finding; two lesser findings, not pursued.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: '#criterion/CRIT-001'
+      status: satisfied
+      summary: >-
+        Read the parser, the schema, the command and its help. The Example of guidelines-template.md validates (also with CRLF, comments, no
+        title, empty sections); each violation of WI-0263_REQ_001_AC_002 to AC_004 gets a finding naming its key, section or identifier, and the
+        tests assert one finding per violation. The front-matter schema and the parser agree on every variant (the test compares the verdicts).
+        I ran the built CLI on the Example (exit 0), on a document with a clause under Vision and a repeated SCOPE-1 (two findings naming
+        SCOPE-7 and SCOPE-1), on an `updated` of 2026-13-45 (one finding), and without a file on master (exit 1, one finding naming the path).
+        The command reads only the committed tree of the primary branch (tests judge it from the main checkout and a linked worktree with
+        contradicting branch and working-tree copies, and compare refs, index and status before and after), reads --file relative to the
+        working directory, prints the closed report with --json and validates it against the new schema; the help, golden files, root line,
+        characterization rows and pinned lists pass in the full suite.
+      evidenceRefs:
+      - WI-0263-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-002'
+      status: satisfied
+      summary: >-
+        preCommit validates only when the staged entries add, modify, rename, copy or change the type of the file (a deletion is not checked),
+        writes `git show :<path>` to a temporary file and runs the CLI beside the dispatcher with --file --json, so the working-tree copy is
+        never read; findings are printed as `<path>: <finding>` each with Remediation, then the closing line, and a pass prints nothing; no
+        HOOK_NOTICES entry was added. TC-HOOK-REFUSES stages an invalid file with a valid working-tree copy for an addition and for a
+        modification and checks HEAD, the staged blob and the findings-first output; TC-HOOK-ACCEPTS checks the opposite and an unrelated
+        commit over a committed invalid file. SKILL.md has the section 2 row, section 3.6 and the section 7 and Hook output text, in agreement
+        with the code (path, committed tree, keys, sections, clause kinds, options, exit statuses, report fields, closing line). No
+        .docs/repository-guidelines.md was added and no forbiddenFileWrites path changed.
+      evidenceRefs:
+      - WI-0263-20000000#result/implementation
+      - EVID-001
+      findingRefs:
+      - '#finding/WI-0263-30000000_FIND-001'
+    - criterionRef: '#criterion/CRIT-003'
+      status: satisfied
+      summary: >-
+        work-item trace reports 51 rows, 0 gaps, 0 unresolved references: each of the nine executable cases has one testImplementations entry and
+        one marker directly above a test whose title holds the id; the three operational and inspection cases have verification entries. The
+        diff removes only two lines of existing tests, the topLevel list of WI-0060-10000000_TC-COMMAND-LISTINGS and INFORMATIONAL_GROUPS, each
+        with the `guidelines` entry added; the other pinned-list changes are additions. Changed paths are all inside ownedPaths (the two
+        work-item task records are the item's own). Fail-without-change: TC-HOOK-REFUSES fails against the unchanged hook (recorded), and by
+        reasoning the primary-branch and staged-blob tests fail if the command read the working tree or the hook read the working-tree copy.
+        TC-HOOK-ACCEPTS passes without the change as well, which the result states; it covers the no-false-refusal criterion while the refusal
+        test proves the check exists.
+      evidenceRefs:
+      - WI-0263-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      findingRefs:
+      - '#finding/WI-0263-30000000_FIND-002'
+    findings:
+    - id: WI-0263-30000000_FIND-001
+      severity: informational
+      status: waived
+      message: >-
+        Priority lesser; not pursued. The hook runs the CLI beside the dispatcher, so a repository bound to a CLI version without `guidelines
+        validate` would have a staged guidelines file refused with the CLI's unknown-command output as one finding. The binding pins the CLI
+        and the dispatcher together, the output is still findings first with a remediation, and the file only exists once its owner writes it.
+      requestedChange: None.
+      criterionRefs:
+      - '#criterion/CRIT-002'
+      affectedRefs:
+      - scripts/git_hooks.mjs
+      evidenceRefs:
+      - EVID-001
+    - id: WI-0263-30000000_FIND-002
+      severity: informational
+      status: waived
+      message: >-
+        Priority lesser; not pursued. The parser treats an indented list item as a continuation of the clause above it, as the format says the
+        text may continue on indented lines, so an indented `- SCOPE-9: x` is not reported as a clause or as a repeated identifier. The format
+        defines no nested lists, and the case would need a decision of the format's owner, not a change of this work item.
+      requestedChange: None.
+      criterionRefs:
+      - '#criterion/CRIT-003'
+      affectedRefs:
+      - src/core/repository-guidelines.ts
+      evidenceRefs:
+      - EVID-001
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0263-20000000#result/implementation
+      claim: >-
+        Read work-item.json, the three task records, the implementation result and the full git diff master...HEAD, and the parser, command,
+        schemas, hook change, SKILL.md and tests. Ran the built CLI on the Example and on mutated documents (.claude/.scratch/WI-0263/
+        reviewer-*.md). The reviewer ran no mutant of the source; fail-without-change rests on the recorded run and on reasoning.
+      tier: inspection
+      source: repository
+    - id: EVID-002
+      kind: command
+      ref: .claude/.scratch/WI-0263/reviewer-test.json
+      claim: >-
+        Through STATE gate-run --agent sdlc-reviewer: yarn typecheck exit 0, yarn build exit 0, yarn test --reporter=json exit 0 (1115 tests,
+        1114 passed, 0 failed, 1 skipped; the eleven WI-0263 tests passed), schema-validate over every schema exit 0; STATE validate 0;
+        work-item validate --json valid; sdlc work-item trace --work-item WI-0263: 51 rows, 0 gaps, 0 unresolved references.
+      tier: cli-audit
+      source: host
+    limitations:
+    - This build does not register work-item merge-check, so no merge-check result exists.
+    - The hook tests run the real wrappers with the CLI built from this checkout in a temporary repository; no consumer repository with another CLI version was exercised.
+    - The branch was not rebased onto the current master tip; the integrator handles that.
+    nonClaims:
+    - This review does not approve deployment, remote publication, or production readiness.
+    executionReceipt:
+      executionId: WI-0263-30000000_EXEC-REVIEW-R1
+      status: succeeded

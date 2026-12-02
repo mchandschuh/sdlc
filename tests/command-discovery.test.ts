@@ -13,6 +13,7 @@ afterEach(async () => {
 });
 
 const expectedCommandFiles = [
+  'cli/commands/guidelines/validate.command.ts',
   'cli/commands/hook.command.ts',
   'cli/commands/hook/precommit-test-case.command.ts',
   'cli/commands/hook/precommit.command.ts',

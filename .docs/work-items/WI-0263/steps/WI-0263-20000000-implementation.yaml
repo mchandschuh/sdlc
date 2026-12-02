@@ -95,7 +95,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -220,4 +220,189 @@ task:
       - "Documentation: add the `guidelines validate` row to the SKILL.md section 2 command table, a subsection describing the guidelines file and the command as WI-0263_REQ_005_AC_001 states, and the pre-commit check and its closing line to section 7."
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0263-10000000_TC-* id, with the id in the test title."
       - Run the gates and the checks of TC-HELP-AND-CHARACTERIZATION and TC-SCOPE-AND-GATES after the final edit, and record a verification.tests entry for each.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: 'Adds the repository guidelines format and `sdlc guidelines validate`. src/core/repository-guidelines.ts parses a `.docs/repository-guidelines.md` document (front matter with `yaml`, the level-two and level-three headings, the list items of the clause sections; HTML comments and a level-one title are ignored) and returns the front matter, the clauses by kind, the roadmap by section and one finding string for each violation of the format of WI-0263_REQ_001. schemas/repository-guidelines/v1 documents the front matter. The new command reads the file from refs/heads/master (otherwise main) with read-only Git commands, or the --file file, prints `Finding: <finding>` lines on stderr or the cli-guidelines-validate/v1 report (closed schema schemas/sdlc-cli-guidelines-validate/v1), and exits 1 on findings. pre-commit validates the staged blob of a staged `.docs/repository-guidelines.md` with the CLI beside the dispatcher and refuses the commit with findings, remediations and the closing line `Repository guidelines validation failed. Commit blocked.`. SKILL.md documents all of it (section 2 row, new section 3.6, section 7).'
+      changes:
+      - id: WI-0263-20000000_CHANGE-001
+        type: production-code
+        summary: 'src/core/repository-guidelines.ts: parseRepositoryGuidelines(source) returns { frontMatter, clauses, roadmap, findings }. Findings name the front-matter key, the section or subsection (missing, out of order), the identifier (outside its section, repeated) or the list item (not a clause) concerned. Exports the front-matter keys and the `updated`/`owner` patterns the schema states.'
+        objectiveRefs:
+        - WI-0263-20000000_OBJ-001
+        - WI-0263-20000000_OBJ-002
+        paths:
+        - src/core/repository-guidelines.ts
+      - id: WI-0263-20000000_CHANGE-002
+        type: schema
+        summary: 'schemas/repository-guidelines/v1/repository-guidelines.schema.json (`$id` https://schemas.handschuh.dev/sdlc/repository-guidelines/v1): closed front-matter object with required `version` (integer, minimum 1), `updated` (YYYY-MM-DD pattern) and `owner` (non-empty); schemas/sdlc-cli-guidelines-validate/v1/sdlc-cli-guidelines-validate.schema.json: the closed response schema (`$id` https://schemas.handschuh.dev/sdlc/cli-guidelines-validate/v1) with schema, branch, path, valid, findings.'
+        objectiveRefs:
+        - WI-0263-20000000_OBJ-002
+        - WI-0263-20000000_OBJ-003
+        paths:
+        - schemas/repository-guidelines/v1/repository-guidelines.schema.json
+        - schemas/sdlc-cli-guidelines-validate/v1/sdlc-cli-guidelines-validate.schema.json
+      - id: WI-0263-20000000_CHANGE-003
+        type: production-code
+        summary: 'src/cli/commands/guidelines/validate.command.ts: `guidelines validate [--file <path>] [--json]` with its help metadata; without --file reads the file from the committed tree of refs/heads/master, otherwise main (rev-parse, ls-tree, cat-file only), with --file reads that file relative to the working directory; a missing file is one finding naming the path; exit 0 when valid, 1 otherwise; src/cli/help.ts gets the `guidelines` group summary.'
+        objectiveRefs:
+        - WI-0263-20000000_OBJ-003
+        paths:
+        - src/cli/commands/guidelines/validate.command.ts
+        - src/cli/help.ts
+      - id: WI-0263-20000000_CHANGE-004
+        type: test-code
+        summary: Golden help files tests/fixtures/cli-help/guidelines.txt and guidelines-validate.txt, the `sdlc guidelines` line of root.txt, the `guidelines validate` characterization rows and a valid guidelines.md fixture file of tests/support/cli-command-fixture.ts (used with --file; the bare invocation, which finds no file on master, is the `invalid` row), and the `guidelines` entries of the pinned lists of tests/command-discovery.test.ts, tests/collection-list-removal.test.ts, tests/cli-help.test.ts and INFORMATIONAL_GROUPS. These list entries carry no marker.
+        objectiveRefs:
+        - WI-0263-20000000_OBJ-003
+        - WI-0263-20000000_OBJ-006
+        paths:
+        - tests/fixtures/cli-help/guidelines.txt
+        - tests/fixtures/cli-help/guidelines-validate.txt
+        - tests/fixtures/cli-help/root.txt
+        - tests/support/cli-command-fixture.ts
+        - tests/command-discovery.test.ts
+        - tests/collection-list-removal.test.ts
+        - tests/cli-help.test.ts
+      - id: WI-0263-20000000_CHANGE-005
+        type: production-code
+        summary: 'scripts/git_hooks.mjs: preCommit, when the staged entries add, modify, rename to, copy or type-change `.docs/repository-guidelines.md`, writes `git show :<path>` (the staged blob) to a temporary file, runs `guidelines validate --file <copy> --json` with the CLI beside the dispatcher, and adds each finding (as `<path>: <finding>`, or one finding of the whole output when the CLI cannot run or prints no report) with a Remediation to the findings list and the closing line `Repository guidelines validation failed. Commit blocked.`. A passing check prints nothing; no HOOK_NOTICES entry was added; a deletion is not checked.'
+        objectiveRefs:
+        - WI-0263-20000000_OBJ-004
+        paths:
+        - scripts/git_hooks.mjs
+      - id: WI-0263-20000000_CHANGE-006
+        type: test-code
+        summary: 'tests/repository-guidelines.test.ts (new): nine marked tests for the parser, the schema and the command, with temporary repositories and the Example document of guidelines-template.md as an inline literal; tests/git-hooks.test.ts: a describe block with the two marked pre-commit tests, using createRealCliRepository and expectFindingsFirst.'
+        objectiveRefs:
+        - WI-0263-20000000_OBJ-001
+        - WI-0263-20000000_OBJ-002
+        - WI-0263-20000000_OBJ-003
+        - WI-0263-20000000_OBJ-004
+        paths:
+        - tests/repository-guidelines.test.ts
+        - tests/git-hooks.test.ts
+      - id: WI-0263-20000000_CHANGE-007
+        type: documentation
+        summary: 'SKILL.md: a `guidelines validate` row in the section 2 table; new section 3.6 (the file, its format, the command, its options, exit statuses and report); section 7 pre-commit paragraph for the check and its closing line in the Hook output paragraph.'
+        objectiveRefs:
+        - WI-0263-20000000_OBJ-005
+        paths:
+        - SKILL.md
+      testImplementations:
+      - testCaseRef: WI-0263-10000000#test-case/WI-0263-10000000_TC-VALID-DOCUMENTS
+        path: tests/repository-guidelines.test.ts
+        selector: WI-0263-10000000_TC-VALID-DOCUMENTS accepts the Example document and a document with empty clause sections
+        traceMarker: 'SDLC-TEST-CASE: WI-0263-10000000_TC-VALID-DOCUMENTS'
+      - testCaseRef: WI-0263-10000000#test-case/WI-0263-10000000_TC-FRONT-MATTER
+        path: tests/repository-guidelines.test.ts
+        selector: WI-0263-10000000_TC-FRONT-MATTER reports front-matter violations as findings of the parser and rejections of the schema, with the same verdicts
+        traceMarker: 'SDLC-TEST-CASE: WI-0263-10000000_TC-FRONT-MATTER'
+      - testCaseRef: WI-0263-10000000#test-case/WI-0263-10000000_TC-SECTIONS
+        path: tests/repository-guidelines.test.ts
+        selector: WI-0263-10000000_TC-SECTIONS reports missing, misordered and missing-subsection documents as findings naming the section
+        traceMarker: 'SDLC-TEST-CASE: WI-0263-10000000_TC-SECTIONS'
+      - testCaseRef: WI-0263-10000000#test-case/WI-0263-10000000_TC-CLAUSES
+        path: tests/repository-guidelines.test.ts
+        selector: WI-0263-10000000_TC-CLAUSES reports clauses outside their section, non-clause list items and repeated identifiers as findings naming them
+        traceMarker: 'SDLC-TEST-CASE: WI-0263-10000000_TC-CLAUSES'
+      - testCaseRef: WI-0263-10000000#test-case/WI-0263-10000000_TC-PARSER-RESULT
+        path: tests/repository-guidelines.test.ts
+        selector: WI-0263-10000000_TC-PARSER-RESULT returns the front matter, the clauses by kind and the roadmap by section
+        traceMarker: 'SDLC-TEST-CASE: WI-0263-10000000_TC-PARSER-RESULT'
+      - testCaseRef: WI-0263-10000000#test-case/WI-0263-10000000_TC-VALIDATE-PRIMARY
+        path: tests/repository-guidelines.test.ts
+        selector: WI-0263-10000000_TC-VALIDATE-PRIMARY judges the committed file of the primary branch from every checkout and changes nothing
+        traceMarker: 'SDLC-TEST-CASE: WI-0263-10000000_TC-VALIDATE-PRIMARY'
+      - testCaseRef: WI-0263-10000000#test-case/WI-0263-10000000_TC-VALIDATE-FILE
+        path: tests/repository-guidelines.test.ts
+        selector: WI-0263-10000000_TC-VALIDATE-FILE judges the file given with --file instead of the primary branch
+        traceMarker: 'SDLC-TEST-CASE: WI-0263-10000000_TC-VALIDATE-FILE'
+      - testCaseRef: WI-0263-10000000#test-case/WI-0263-10000000_TC-VALIDATE-JSON
+        path: tests/repository-guidelines.test.ts
+        selector: WI-0263-10000000_TC-VALIDATE-JSON prints a cli-guidelines-validate/v1 report with the same exit status
+        traceMarker: 'SDLC-TEST-CASE: WI-0263-10000000_TC-VALIDATE-JSON'
+      - testCaseRef: WI-0263-10000000#test-case/WI-0263-10000000_TC-VALIDATE-MISSING
+        path: tests/repository-guidelines.test.ts
+        selector: WI-0263-10000000_TC-VALIDATE-MISSING reports a missing file on the primary branch or at --file as one finding naming the path
+        traceMarker: 'SDLC-TEST-CASE: WI-0263-10000000_TC-VALIDATE-MISSING'
+      - testCaseRef: WI-0263-10000000#test-case/WI-0263-10000000_TC-HOOK-REFUSES
+        path: tests/git-hooks.test.ts
+        selector: WI-0263-10000000_TC-HOOK-REFUSES refuses staged guidelines that do not validate, whatever the working tree holds
+        traceMarker: 'SDLC-TEST-CASE: WI-0263-10000000_TC-HOOK-REFUSES'
+      - testCaseRef: WI-0263-10000000#test-case/WI-0263-10000000_TC-HOOK-ACCEPTS
+        path: tests/git-hooks.test.ts
+        selector: WI-0263-10000000_TC-HOOK-ACCEPTS accepts staged valid guidelines and does not check commits that do not stage them
+        traceMarker: 'SDLC-TEST-CASE: WI-0263-10000000_TC-HOOK-ACCEPTS'
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0263-20000000_OBJ-001
+      - WI-0263-20000000_OBJ-002
+      - WI-0263-20000000_OBJ-003
+      - WI-0263-20000000_OBJ-004
+      - WI-0263-20000000_OBJ-005
+      - WI-0263-20000000_OBJ-006
+      tests:
+      - id: WI-0263-20000000_EXEC-001
+        type: unit
+        testCaseRefs:
+        - WI-0263-10000000#test-case/WI-0263-10000000_TC-VALID-DOCUMENTS
+        - WI-0263-10000000#test-case/WI-0263-10000000_TC-FRONT-MATTER
+        - WI-0263-10000000#test-case/WI-0263-10000000_TC-SECTIONS
+        - WI-0263-10000000#test-case/WI-0263-10000000_TC-CLAUSES
+        - WI-0263-10000000#test-case/WI-0263-10000000_TC-PARSER-RESULT
+        target: tests/repository-guidelines.test.ts (parser and schema tests)
+        command: yarn vitest run tests/repository-guidelines.test.ts, and as part of yarn test (EXEC-006)
+        status: passed
+        result: 'All nine tests of the file pass (implementer-targeted-1.txt, implementer-gate-yarn-test-2.txt). Fail-without-change: before src/core/repository-guidelines.ts existed the file failed to load (`Failed to load url ../src/core/repository-guidelines.js`), so all of its tests failed (.claude/.scratch/WI-0263/implementer-tests-before-change.txt).'
+      - id: WI-0263-20000000_EXEC-002
+        type: integration
+        testCaseRefs:
+        - WI-0263-10000000#test-case/WI-0263-10000000_TC-VALIDATE-PRIMARY
+        - WI-0263-10000000#test-case/WI-0263-10000000_TC-VALIDATE-FILE
+        - WI-0263-10000000#test-case/WI-0263-10000000_TC-VALIDATE-JSON
+        - WI-0263-10000000#test-case/WI-0263-10000000_TC-VALIDATE-MISSING
+        target: tests/repository-guidelines.test.ts (command tests, temporary repositories and the built CLI)
+        command: yarn vitest run tests/repository-guidelines.test.ts, and as part of yarn test (EXEC-006)
+        status: passed
+        result: 'All four pass. Fail-without-change: the command did not exist, and the whole file failed to load (same record as EXEC-001).'
+      - id: WI-0263-20000000_EXEC-003
+        type: integration
+        testCaseRefs:
+        - WI-0263-10000000#test-case/WI-0263-10000000_TC-HOOK-REFUSES
+        - WI-0263-10000000#test-case/WI-0263-10000000_TC-HOOK-ACCEPTS
+        target: tests/git-hooks.test.ts, -t WI-0263 (real hook wrappers and the built CLI in a temporary repository)
+        command: yarn vitest run tests/git-hooks.test.ts -t WI-0263, against the changed and against the original scripts/git_hooks.mjs (the built CLI with the new command in both), and as part of yarn test (EXEC-006)
+        status: passed
+        result: 'Both pass with the change. Fail-without-change: with scripts/git_hooks.mjs from master copied over the changed one (then restored and compared with git diff --stat, 54 insertions), TC-HOOK-REFUSES fails (the invalid staged file is committed; .claude/.scratch/WI-0263/implementer-hook-fail-before.txt); TC-HOOK-ACCEPTS passes either way: its accepted commits (staged valid file, commit that does not stage the invalid file) stay accepted without the check, so it guards against a check that refuses too much, not against a missing check.'
+      - id: WI-0263-20000000_EXEC-004
+        type: integration
+        testCaseRefs:
+        - WI-0263-10000000#test-case/WI-0263-10000000_TC-HELP-AND-CHARACTERIZATION
+        target: help metadata, golden help files, characterization rows
+        command: yarn vitest run tests/cli-help.test.ts tests/cli-command-behavior.test.ts tests/command-discovery.test.ts tests/collection-list-removal.test.ts tests/agent-definitions.test.ts; inspection of validate.command.ts HELP, src/cli/help.ts, tests/fixtures/cli-help/guidelines.txt, guidelines-validate.txt and root.txt, and the rows of tests/support/cli-command-fixture.ts
+        status: passed
+        result: Exit 0, 6 files, 174 tests passed (.claude/.scratch/WI-0263/implementer-targeted-1.txt), run after the final edit. The HELP export has summary, description, --file and --json, examples and exit statuses 0 and 1; the golden files and root.txt line match the rendered help; the rows (success, json, invalid with no file on master, invalid missing file, duplicate --file, unknown option, help rows) match the implementation.
+      - id: WI-0263-20000000_EXEC-005
+        type: inspection
+        testCaseRefs:
+        - WI-0263-10000000#test-case/WI-0263-10000000_TC-SKILL-DOCUMENTATION
+        target: SKILL.md
+        command: Read the section 2 row, section 3.6 and the section 7 pre-commit and Hook output text and compare each item of WI-0263_REQ_005_AC_001 with them and with src/core/repository-guidelines.ts, validate.command.ts and scripts/git_hooks.mjs.
+        status: passed
+        result: The row names the command; section 3.6 states the path, that the committed tree of the primary branch is read, the three keys, the six sections and their subsections in order, the four clause kinds with their sections, the uniqueness of identifiers, both options, what is read, exit statuses 0 and 1 and the --json report fields; section 7 states the pre-commit check and the closing line `Repository guidelines validation failed. Commit blocked.`, which is in the Hook output paragraph and equals GUIDELINES_CLOSING in scripts/git_hooks.mjs.
+      - id: WI-0263-20000000_EXEC-006
+        type: operational
+        testCaseRefs:
+        - WI-0263-10000000#test-case/WI-0263-10000000_TC-SCOPE-AND-GATES
+        target: the WI-0263 context branch
+        command: 'git diff --name-only; STATE gate-run: yarn typecheck; yarn build; yarn test; HOME="$PWD/.schema-validate-home" env -u SDLC_CONFIG schema-validate --root schemas $(find schemas -type f -name ''*.schema.json'' -print | sort); node ./bin/cli.js work-item validate --work-item WI-0263 --json; sdlc hook precommit testCase'
+        status: passed
+        result: 'After the final edit: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (49 files, 1114 passed, 1 skipped; implementer-gate-yarn-test-2.txt; an earlier run, implementer-gate-yarn-test-1.txt, ran under a machine load average above 70 and failed with worker and 10 s hook timeouts in 30 unrelated files, so it is not the evidence); schema-validate over every schemas/**/*.schema.json exit 0 (implementer-schema-gate.txt); work-item validate WI-0263 --json exit 0 with no finding; sdlc hook precommit testCase run at commit time. The changed paths are all in ownedPaths and none is under a forbiddenFileWrites entry; the only edits to existing tests are the `guidelines` entries of the pinned lists, the hook describe block and its helpers added to tests/git-hooks.test.ts, and the characterization rows and fixture.'
+    limitations:
+    - The hook tests run the real wrappers with the CLI built from this checkout in a temporary repository; they do not prove behavior in a consumer repository with another CLI version.
+    - The pre-commit check reads the staged blob through a temporary file and `--file`, so the finding strings carry no staged path of their own; the hook prefixes each with `.docs/repository-guidelines.md:`.
+    - The maintenance rules of guidelines.md (version increments, retired identifiers, change-log entry form, roadmap links) are not checked, as the work item's non-goal says.
+    - TC-HOOK-ACCEPTS passes without the change as well (see EXEC-003); it proves no false refusal, not the presence of the check.
+    - The context branch is behind master; it was not rebased because no landed change was needed (the integrator brings it up to date).
