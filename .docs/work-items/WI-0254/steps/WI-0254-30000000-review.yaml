@@ -52,7 +52,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -104,4 +104,89 @@ task:
         ref: .docs/work-items/WI-0254/steps/WI-0254-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 428f8877 (WI-0254-entry-hold-commands, one implementation commit on master 273c62da). The \"Ask the user\" carry-out list of .claude/agents/sdlc-claude-entry.md gains `hold --work-item <ID> [--reason <text>]` (a work item the user takes over by hand) and `clear --work-item <ID> --key hold` (one the user hands back), matching the commands WI-0178 added to the state script (usage comment lines 62-67; complete on master). A sentence after the list says `hold` and `clear --key hold` run only to carry out the user's answer, and that a work item listed with a reason beginning `held for manual handling` is held by the user and is not asked about, now or later; the \"Report\" section closes with a sentence that such a work item is reported as held by the user in a line of its own. The \"Ask about:\" bullets and every earlier entry are unchanged. Four marked executable tests pass; the operational case has a verification entry the reviewer reproduced. No high finding."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: "#criterion/CRIT-001"
+      status: satisfied
+      summary: "Read in the diff: two new entries in the list between \"Carry out the user's answer with the state script, and only with it:\" and \"Anything the answer requires beyond these\", the first naming a work item the user takes over by hand with the exact text `hold --work-item <ID> [--reason <text>]` and the second a work item the user hands back with `clear --work-item <ID> --key hold`. The hold entry states that the classification then lists the item `blocked` and starts no agent, which agrees with the state script's usage comment and WI-0178. TC-CARRY-OUT-HOLD asserts exactly one entry for each command, each in its own situation and neither containing the other's command; the reviewer's mutant (the hand-back entry rewritten to `--key needs-user`) fails it."
+      evidenceRefs:
+      - WI-0254-20000000#result/implementation
+      - EVID-001
+      - EVID-003
+      findingRefs: []
+    - criterionRef: "#criterion/CRIT-002"
+      status: satisfied
+      summary: "Read in the diff: the \"Ask the user\" section says a work item the classification lists with a reason beginning `held for manual handling` is held by the user, not to be asked about in this cycle or any later one, and gets no agent; the \"Report\" section says it is reported as held by the user with its work item and the reason after the colon, not as a question or a failure. The \"Ask about:\" bullets are untouched, so every `needs-user` item is still asked about. TC-HELD-REPORTED reads the Report section sentence; TC-HELD-NOT-ASKED reads the section sentence, asserts the first Ask bullet is still `every item whose stage is `needs-user`;` and that no Ask bullet mentions a held item. The reason prefix matches the usage comment of the state script."
+      evidenceRefs:
+      - WI-0254-20000000#result/implementation
+      - EVID-001
+      findingRefs: []
+    - criterionRef: "#criterion/CRIT-003"
+      status: satisfied
+      summary: "Scope: `git diff --name-only master...HEAD` lists .claude/agents/sdlc-claude-entry.md, tests/agent-definitions.test.ts and the WI-0254 step records only; nothing under .claude/scripts, src, schemas, scripts, SKILL.md or tests/claude-entry-dispatch.test.ts. The test diff is one appended describe block of 70 added lines and no removed line, so no existing test or assertion changed. Every existing carry-out entry is still present (release, unlock, clear needs-user, clear planning, request approve and reject, merge-as-is, config-invalid, and the primary-gates entries); TC-CARRY-OUT-KEPT pins eight of them. Trace: `sdlc work-item trace --work-item WI-0254` 5 rows, 0 gaps, 0 unresolved; each executable case has one implementation entry and one marker above its `it(` (lines 3286, 3300, 3310, 3326); the operational TC-SCOPE-AND-GATES has EXEC-002, reproduced here. No test case was added during implementation. The tests read only the repository's agent definition through the existing helpers: no .docs/work-items data, live state, HOME or network. Fail-without-change is recorded (3 of 4 fail on the old definition; TC-CARRY-OUT-KEPT passes either way by design as a guard that nothing is dropped). Gates all exit 0."
+      evidenceRefs:
+      - WI-0254-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs:
+      - "#finding/WI-0254-30000000_FIND-001"
+      - "#finding/WI-0254-30000000_FIND-002"
+    findings:
+    - id: WI-0254-30000000_FIND-001
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. TC-HELD-NOT-ASKED and TC-HELD-REPORTED split sections into sentences with a regular expression on `. ` and match fixed phrases, so a harmless rewording of the definition sentence would fail them. That is the style of the neighbouring definition tests of the same file, and the phrases are the ones the work item's criteria name."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-003"
+      affectedRefs:
+      - tests/agent-definitions.test.ts
+      evidenceRefs:
+      - EVID-001
+    - id: WI-0254-30000000_FIND-002
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. TC-CARRY-OUT-KEPT passes against the unchanged definition, so it cannot prove the change by itself; it is a negative guard, planned as such in the strategy, and the three other cases fail without the change."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-003"
+      affectedRefs:
+      - tests/agent-definitions.test.ts
+      evidenceRefs:
+      - EVID-001
+      - EVID-003
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0254-20000000#result/implementation
+      claim: "The reviewer read `git diff master...HEAD` at 428f8877 (definition, test, both records), the work item with its request, the \"Ask the user\" and \"Report\" sections of the definition, and the `hold` usage comment of .claude/scripts/sdlc-orchestrator-state.mjs; `sdlc work-item amendments --work-item WI-0254` shows every requirement and criterion in force with no amendment."
+      tier: inspection
+      source: repository
+    - id: EVID-002
+      kind: command
+      ref: .claude/.scratch/WI-0254/reviewer-test.txt
+      claim: "Every `STATE gates --work-item WI-0254` command through `STATE gate-run --agent sdlc-reviewer`: yarn typecheck exit 0 (reviewer-typecheck.txt), yarn build exit 0 (reviewer-build.txt), yarn test exit 0 (reviewer-test.txt: 61 files passed, 1299 tests passed, 1 skipped); `STATE validate --work-item WI-0254` exit 0, valid; `sdlc work-item trace --work-item WI-0254` 5 rows, 0 gaps, 0 unresolved references."
+      tier: cli-audit
+      source: host
+    - id: EVID-003
+      kind: test
+      ref: tests/agent-definitions.test.ts
+      claim: "Mutation spot-check on a git-archive copy of the tree outside the worktree, deleted afterwards: the hand-back entry rewritten to `clear --work-item <ID> --key needs-user` made TC-CARRY-OUT-HOLD fail (1 failed, 3 passed). The implementer's fail-without-change run (EXEC-001) is recorded in the implementation result."
+      tier: unit
+      source: host
+    limitations:
+    - "This build registers `work-item trace` but not `work-item merge-check`; no merge-check result exists."
+    - "The tests prove the dispatcher's instructions only; no dispatcher session was run, so that a live dispatcher runs the commands on the user's answer and stays silent about a held item is not proven. That a held item is classified `blocked` with a reason beginning `held for manual handling` is WI-0178's behavior, read here only in the state script's usage comment."
+    nonClaims:
+    - "This review does not approve deployment or publication; integration into master is the integrator's step."
+    executionReceipt:
+      executionId: WI-0254-30000000_EXEC-REVIEW-R1
+      status: succeeded
