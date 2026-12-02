@@ -996,6 +996,104 @@ describe('work-item dependsOn entries of other repositories', { timeout: 60_000 
   });
 });
 
+/**
+ * A temporary repository on master that no earlier call has passed to repositoryIdentifier, with `origin` as its
+ * `remote.origin.url` when given. The origin URLs are never contacted.
+ */
+async function identifierRepository(origin: string | undefined): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), 'sdlc-work-item-dependencies-identifier-'));
+  temporaryDirectories.push(root);
+  await git(root, ['init', '--quiet', '--initial-branch=master']);
+  if (origin !== undefined) await git(root, ['config', 'remote.origin.url', origin]);
+  return root;
+}
+
+/** Run `action` with the given variables set in process.env, and restore each one afterwards (unset when it was unset). */
+async function withEnvironment<T>(variables: Readonly<Record<string, string>>, action: () => Promise<T>): Promise<T> {
+  const saved = Object.fromEntries(Object.keys(variables).map((name) => [name, process.env[name]] as const));
+  try {
+    Object.assign(process.env, variables);
+    return await action();
+  } finally {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+}
+
+describe('repositoryIdentifier under inherited Git repository variables', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0185-10000000_TC-IDENTIFIER-OWN-REPOSITORY
+  it('WI-0185-10000000_TC-IDENTIFIER-OWN-REPOSITORY returns each repository\'s own identifier while another repository\'s Git variables are set', async () => {
+    const a = await identifierRepository('https://example.invalid/wi-0185/inherited.git');
+    const b = await identifierRepository('git@example.invalid:wi-0185/own.git');
+    const c = await identifierRepository(undefined);
+    const gitDirectory = join(a, '.git');
+    const [bIdentifier, cIdentifier] = await withEnvironment({
+      GIT_DIR: gitDirectory,
+      GIT_COMMON_DIR: gitDirectory,
+      GIT_WORK_TREE: a,
+      GIT_INDEX_FILE: join(gitDirectory, 'index'),
+      GIT_OBJECT_DIRECTORY: join(gitDirectory, 'objects'),
+    }, async () => [await repositoryIdentifier(b), await repositoryIdentifier(c)]);
+    expect(bIdentifier).toBe('example.invalid/wi-0185/own');
+    expect(cIdentifier).toBe(`local/${basename(c)}`);
+    expect([bIdentifier, cIdentifier]).not.toContain('example.invalid/wi-0185/inherited');
+  });
+
+  // SDLC-TEST-CASE: WI-0185-10000000_TC-VALIDATE-UNDER-GIT-DIR
+  it('WI-0185-10000000_TC-VALIDATE-UNDER-GIT-DIR catches a dependency on a work item a registered repository lacks when GIT_DIR is set, and resolves one it has', async () => {
+    // A, the validated repository, and B, the registered checkout, have distinct origins; B's ID is written out, so
+    // no repositoryIdentifier call on B's root precedes the validation. A's origin is a local bare clone holding
+    // master, so the branch policy's check of the merge target on the remote stays local.
+    const a = await createDependencyRepository();
+    const aOrigin = `${a}-origin.git`;
+    temporaryDirectories.push(aOrigin);
+    await execFileAsync('git', ['clone', '--quiet', '--bare', a, aOrigin], { encoding: 'utf8' });
+    await git(a, ['remote', 'add', 'origin', aOrigin]);
+    await setSchemaAndBaseline(a, 'WI-0001', WORK_ITEM_V4, undefined);
+    const b = await createDependencyRepository();
+    await git(b, ['config', 'remote.origin.url', 'https://example.invalid/wi-0185/registered.git']);
+    const bId = 'example.invalid/wi-0185/registered';
+    const hookEnvironment = { GIT_DIR: join(a, '.git') };
+
+    // Run 1: WI-0099 is not on B's primary branch.
+    const missing = globalWorkItemReference(bId, 'WI-0099');
+    await commitDependsOn(a, 'WI-0001', [missing]);
+    let run = await withEnvironment(hookEnvironment, () => validateThroughCli(a, registryOf(b)));
+    let label = run.report.findings.join('\n');
+    expect(run.code, label).toBe(1);
+    expect(run.report.valid, label).toBe(false);
+    let references = dependencyReferences(run.report);
+    expect(references, label).toEqual([
+      expect.objectContaining({ path: '$.dependsOn[0]', value: missing, category: 'target', resolved: false }),
+    ]);
+    expect(references[0]!.reason, label).toContain(bId);
+    expect(references.filter((reference) => reference.category === 'pending'), label).toEqual([]);
+
+    // Run 2: WI-0002 is committed on B's primary branch.
+    const present = globalWorkItemReference(bId, 'WI-0002');
+    await commitDependsOn(a, 'WI-0001', [present]);
+    run = await withEnvironment(hookEnvironment, () => validateThroughCli(a, registryOf(b)));
+    label = run.report.findings.join('\n');
+    expect(run.code, label).toBe(0);
+    expect(run.report.valid, label).toBe(true);
+    references = dependencyReferences(run.report);
+    expect(references, label).toEqual([
+      expect.objectContaining({ path: '$.dependsOn[0]', value: present, category: 'target', resolved: true }),
+    ]);
+  });
+
+  // SDLC-TEST-CASE: WI-0185-10000000_TC-SKILL-LIMITATION-REMOVED
+  it('WI-0185-10000000_TC-SKILL-LIMITATION-REMOVED the SKILL.md dependency section no longer states the linked-worktree GIT_DIR limitation', async () => {
+    const skill = await readFile(join(packageRoot, 'SKILL.md'), 'utf8');
+    const section = flat(skill.slice(skill.indexOf('### Dependencies, references, and ordering'), skill.indexOf('## 6. Task processing')));
+    expect(section).toContain('### Dependencies, references, and ordering');
+    expect(section).not.toContain('Git exports `GIT_DIR`');
+    expect(section).not.toContain('`repositoryIdentifier` inherits');
+  });
+});
+
 const COMPLEXITY_RATINGS = ['planning', 'implementation', 'testing'] as const;
 const COMPLEXITY_VALUES = ['routine', 'moderate', 'high'] as const;
 

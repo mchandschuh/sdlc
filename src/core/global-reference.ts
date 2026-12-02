@@ -15,10 +15,43 @@ const execFileAsync = promisify(execFile);
  */
 const repositoryOrigins = new Map<string, Promise<string>>();
 
+/**
+ * Git variables that point a Git process at a repository, index, or object store: every name
+ * `git rev-parse --local-env-vars` prints, plus GIT_INTERNAL_SUPER_PREFIX and GIT_NAMESPACE, the same set
+ * src/core/foreign-work-items.ts removes. A Git hook exports some of them, for example GIT_DIR in a linked
+ * worktree, and they would make `git -C <root> config` read the hook's repository instead of the one at `root`.
+ */
+const REPOSITORY_LOCATING_VARIABLES = [
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+  'GIT_COMMON_DIR',
+  'GIT_CONFIG',
+  'GIT_CONFIG_COUNT',
+  'GIT_CONFIG_PARAMETERS',
+  'GIT_DIR',
+  'GIT_GRAFT_FILE',
+  'GIT_IMPLICIT_WORK_TREE',
+  'GIT_INDEX_FILE',
+  'GIT_INTERNAL_SUPER_PREFIX',
+  'GIT_NAMESPACE',
+  'GIT_NO_REPLACE_OBJECTS',
+  'GIT_OBJECT_DIRECTORY',
+  'GIT_PREFIX',
+  'GIT_REPLACE_REF_BASE',
+  'GIT_SHALLOW_FILE',
+  'GIT_WORK_TREE',
+] as const;
+
+/** The process environment without the repository-locating Git variables, read when the command starts. */
+function originLookupEnvironment(): NodeJS.ProcessEnv {
+  const environment: NodeJS.ProcessEnv = { ...process.env };
+  for (const name of REPOSITORY_LOCATING_VARIABLES) delete environment[name];
+  return environment;
+}
+
 function repositoryOrigin(repositoryRoot: string): Promise<string> {
   const cached = repositoryOrigins.get(repositoryRoot);
   if (cached !== undefined) return cached;
-  const pending: Promise<string> = execFileAsync('git', ['-C', repositoryRoot, 'config', '--get', 'remote.origin.url'], { encoding: 'utf8' })
+  const pending: Promise<string> = execFileAsync('git', ['-C', repositoryRoot, 'config', '--get', 'remote.origin.url'], { encoding: 'utf8', env: originLookupEnvironment() })
     .then((result) => result.stdout.trim())
     .catch((error: { code?: unknown }) => {
       // `git config --get` exits 1 when the key is not set; any other failure is not an answer.
