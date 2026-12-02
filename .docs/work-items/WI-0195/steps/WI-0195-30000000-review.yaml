@@ -4,7 +4,7 @@ taskUid: WI-0195-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0195-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the trimmed work-item new --file subject title
 objective: Independently review the WI-0195 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -51,7 +51,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -97,4 +97,58 @@ task:
         ref: .docs/work-items/WI-0195/steps/WI-0195-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch WI-0195-trim-file-title at tip e383907e (one implementation commit on master 033421be). createWorkItemNewFromFile now passes title.trim() to commitNewRequest, so the subject and the reported message of work-item new --file use the trimmed front-matter title, as the --title path does, while the bytes read from the file are committed unchanged. One marked test was added; no existing line changed. No high finding and no lesser finding. The reviewer ran the full suite through STATE gate-run (exit 0; 1217 tests, 1216 passed, 0 failed, 1 pre-existing conditional skip; the WI-0195 test passed), yarn typecheck 0, yarn build 0, STATE validate valid with 0 findings, and work-item trace (2 rows, 0 gaps, 0 unresolved). work-item merge-check is not registered in this build."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Read in the code: the only src change is in createWorkItemNewFromFile, where commitNewRequest receives title.trim() and the bytes from requestFile unchanged. commitNewRequest derives both the subject and the reported message from that title, so the message equals the recorded subject and has no leading or trailing whitespace. requestFile, parseRequestDocument, schemas/, the --title path (titleValue), new.command.ts, new-edit core and command are untouched in the diff. The test writes a conforming front-matter document titled '  spaced: title  ', runs main() with --file --json, expects exit 0, asserts report.message equals '<id>: request: spaced: title', equals git show --no-patch --format=%s of the commit, and that git show master:<requestPath> equals the document byte for byte."
+        evidenceRefs:
+          - WI-0195-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "work-item trace: 2 rows, 0 gaps. TC-FILE-TITLE-TRIMMED has one testImplementations entry, one marker at tests/work-item-new.test.ts:606 directly above an it() whose title contains the id, and a passed EXEC-001; it passed in the reviewer's run. TC-SCOPE-AND-GATES is operational with a passed EXEC-002, reproduced by the reviewer. Fail-without-change: the recorded run (.claude/.scratch/WI-0195/implementer-fail-run.txt) shows the test failing on unchanged src; by reasoning, without .trim() the message keeps the leading spaces, so the first assertion fails, and a trailing-only trim also fails it. The test diff is 16 added lines and 0 removed lines, so no existing assertion changed. The branch diff lists only src/core/work-item-new.ts, tests/work-item-new.test.ts, and two WI-0195 task records, all owned paths or WI-0195 records; none is under a forbiddenFileWrites entry. The test uses the block's mkdtemp fixture and no live .docs data, HOME, or network."
+        evidenceRefs:
+          - WI-0195-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+    findings: []
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0195-20000000#result/implementation
+        claim: "Read git diff master...HEAD in full (4 files: the fix, the test, and the two step records) and the surrounding code of createWorkItemNewFromFile and the WI-0183 test block."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: command
+        ref: .docs/work-items/WI-0195/steps/WI-0195-20000000-implementation.yaml
+        claim: "Through STATE gate-run: yarn test --reporter=json exit 0 (.claude/.scratch/WI-0195/reviewer-test.json; 1217 tests, 1216 passed, 0 failed, 1 skipped), yarn typecheck 0, yarn build 0, STATE validate --work-item WI-0195 exit 0 with no findings. STATE gates prints yarn typecheck, yarn build, yarn test."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0195/steps/WI-0195-10000000-test-strategy.yaml
+        claim: "sdlc work-item trace --work-item WI-0195: 2 rows, 0 gaps, 0 unresolved references. sdlc work-item amendments shows all requirements and criteria in force with no amendments. work-item merge-check is not registered in this build (unknown arguments)."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "Fail-without-change was checked from the implementer's recorded run and by reasoning, not by a reviewer mutation run."
+      - "Only a title with leading and trailing ASCII spaces is tested, as the strategy's non-goals require; String.prototype.trim also removes other whitespace, as the --title path does."
+      - "work-item merge-check is not registered in this build; no merge-check result exists."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    executionReceipt:
+      executionId: WI-0195-30000000_EXEC-REVIEW-R1
+      status: succeeded
