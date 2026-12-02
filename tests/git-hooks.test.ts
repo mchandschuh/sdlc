@@ -1664,3 +1664,147 @@ describe('WI-0242 failed hooks print their findings first, each with a remediati
     expect(deletion).toContain('refs/tags/0.1.0');
   });
 });
+
+const GUIDELINES_PATH = '.docs/repository-guidelines.md';
+const GUIDELINES_CLOSING = 'Repository guidelines validation failed. Commit blocked.';
+/** FIX-GUIDELINES-DOCUMENTS: the Example document of .docs/work-item-request-acceptance/guidelines-template.md. */
+const GUIDELINES_EXAMPLE = [
+  '---',
+  'version: 4',
+  'updated: 2026-12-01',
+  'owner: Jane Example',
+  '---',
+  '',
+  '# notes-cli: guidelines',
+  '',
+  '## Vision',
+  '',
+  '### Now',
+  '',
+  'notes-cli keeps plain-text notes in a Git repository and finds them again',
+  'from the command line, for one person on one machine.',
+  '',
+  '### Direction',
+  '',
+  'Sharing a notes repository between a few people, still with plain files and',
+  'Git as the only storage.',
+  '',
+  '## Scope',
+  '',
+  '- SCOPE-1: Commands that create, find, show and edit notes.',
+  '- SCOPE-2: Defects in existing commands, their output and their help.',
+  '- SCOPE-3: Import from and export to plain-text formats.',
+  '',
+  '## Bounds',
+  '',
+  '- BOUND-1: Storage other than plain files in a Git repository (databases,',
+  '  cloud storage).',
+  '- BOUND-2: Hosted services, web servers and graphical user interfaces.',
+  '',
+  '## Constraints',
+  '',
+  '- CONSTRAINT-1: No new runtime dependency without a stated reason in the plan.',
+  "- CONSTRAINT-2: Tests never use the network or the user's home directory.",
+  '',
+  '## Roadmap',
+  '',
+  '### Now',
+  '',
+  '- ROADMAP-1: Full-text search across all notes.',
+  '',
+  '### Next',
+  '',
+  '- ROADMAP-2: Shared repositories with merge-friendly note files',
+  '  (.docs/roadmaps/2026-12-01/01_sharing/).',
+  '',
+  '### Later',
+  '',
+  '- ROADMAP-3: Note templates.',
+  '',
+  '### Not planned',
+  '',
+  '- ROADMAP-4: Encryption of notes; Git-level tools already cover it.',
+  '',
+  '## Change log',
+  '',
+  '- v4 (2026-12-01): ROADMAP-1 moved from Next to Now; added ROADMAP-4.',
+  '- v3 (2026-10-02): Added BOUND-2 after three requests for a web viewer.',
+  '- v2 (2026-08-15): Added CONSTRAINT-2.',
+  '- v1 (2026-06-01): First version.',
+  '',
+].join('\n');
+const GUIDELINES_WITHOUT_OWNER = GUIDELINES_EXAMPLE.replace('owner: Jane Example\n', '');
+const GUIDELINES_DUPLICATE_SCOPE = GUIDELINES_EXAMPLE.replace('- SCOPE-3:', '- SCOPE-2: The same identifier with other text.\n- SCOPE-3:');
+
+/** The findings the real CLI of the repository reports for a guidelines document, from `guidelines validate --file --json`. */
+async function guidelinesFindings(root: string, document: string): Promise<string[]> {
+  const path = join(root, 'home', 'guidelines-under-test.md');
+  await mkdir(join(root, 'home'), { recursive: true });
+  await writeFile(path, document);
+  const result = await runProcess(process.execPath, [join(root, 'bin/cli.js'), 'guidelines', 'validate', '--file', path, '--json'], { cwd: root });
+  expect(result.code, result.output).toBe(1);
+  return (JSON.parse(result.output) as { findings: string[] }).findings;
+}
+
+describe('WI-0263 pre-commit checks a staged repository guidelines file', { timeout: HOOK_INTEGRATION_TEST_TIME_LIMIT_MS }, () => {
+  // SDLC-TEST-CASE: WI-0263-10000000_TC-HOOK-REFUSES
+  it('WI-0263-10000000_TC-HOOK-REFUSES refuses staged guidelines that do not validate, whatever the working tree holds', async () => {
+    const { root } = await createRealCliRepository();
+    const absolute = join(root, GUIDELINES_PATH);
+    const ownerFindings = await guidelinesFindings(root, GUIDELINES_WITHOUT_OWNER);
+    const scopeFindings = await guidelinesFindings(root, GUIDELINES_DUPLICATE_SCOPE);
+    expect(ownerFindings.some((finding) => finding.includes('owner'))).toBe(true);
+    expect(scopeFindings.some((finding) => finding.includes('SCOPE-2'))).toBe(true);
+
+    // An invalid file is staged while the working-tree copy is the valid Example.
+    await stage(root, GUIDELINES_PATH, GUIDELINES_WITHOUT_OWNER);
+    await writeFile(absolute, GUIDELINES_EXAMPLE);
+    const head = await git(root, ['rev-parse', 'HEAD']);
+    const added = await tryCommit(root);
+    expect(added.code, added.output).not.toBe(0);
+    expect(await git(root, ['rev-parse', 'HEAD'])).toBe(head);
+    expect(await gitOutputRaw(root, ['show', `:${GUIDELINES_PATH}`])).toBe(GUIDELINES_WITHOUT_OWNER);
+    const addedSegments = expectFindingsFirst(added.output, ownerFindings.map((finding) => `${GUIDELINES_PATH}: ${finding}`), [GUIDELINES_CLOSING]);
+    expect(addedSegments.join('\n')).toContain('owner');
+    expect(addedSegments.some((segment) => segment.includes(GUIDELINES_PATH))).toBe(true);
+
+    // A valid committed file is modified in the index to an invalid one, and the valid copy is restored in the working tree.
+    await git(root, ['reset', '--quiet', '--', GUIDELINES_PATH]);
+    await stage(root, GUIDELINES_PATH, GUIDELINES_EXAMPLE);
+    const valid = await tryCommit(root);
+    expect(valid.code, valid.output).toBe(0);
+    const committed = await git(root, ['rev-parse', 'HEAD']);
+    await stage(root, GUIDELINES_PATH, GUIDELINES_DUPLICATE_SCOPE);
+    await writeFile(absolute, GUIDELINES_EXAMPLE);
+    const modified = await tryCommit(root);
+    expect(modified.code, modified.output).not.toBe(0);
+    expect(await git(root, ['rev-parse', 'HEAD'])).toBe(committed);
+    expect(await gitOutputRaw(root, ['show', `:${GUIDELINES_PATH}`])).toBe(GUIDELINES_DUPLICATE_SCOPE);
+    const modifiedSegments = expectFindingsFirst(modified.output, scopeFindings.map((finding) => `${GUIDELINES_PATH}: ${finding}`), [GUIDELINES_CLOSING]);
+    expect(modifiedSegments.join('\n')).toContain('SCOPE-2');
+  });
+
+  // SDLC-TEST-CASE: WI-0263-10000000_TC-HOOK-ACCEPTS
+  it('WI-0263-10000000_TC-HOOK-ACCEPTS accepts staged valid guidelines and does not check commits that do not stage them', async () => {
+    const { root } = await createRealCliRepository();
+    const quiet = (output: string): void => {
+      for (const text of ['Finding', 'Remediation:', 'Commit blocked']) expect(output, text).not.toContain(text);
+    };
+
+    await stage(root, GUIDELINES_PATH, GUIDELINES_EXAMPLE);
+    await writeFile(join(root, GUIDELINES_PATH), GUIDELINES_WITHOUT_OWNER);
+    const staged = await tryCommit(root);
+    expect(staged.code, staged.output).toBe(0);
+    quiet(staged.output);
+    expect(await gitOutputRaw(root, ['show', `HEAD:${GUIDELINES_PATH}`])).toBe(GUIDELINES_EXAMPLE);
+
+    await git(root, ['checkout', '--quiet', '--', GUIDELINES_PATH]);
+    await writeFile(join(root, GUIDELINES_PATH), GUIDELINES_WITHOUT_OWNER);
+    await commitFixture(root, [GUIDELINES_PATH], 'an invalid guidelines file, committed without the hooks');
+    await stage(root, 'notes.txt', 'An unrelated file.\n');
+    const unrelated = await tryCommit(root);
+    expect(unrelated.code, unrelated.output).toBe(0);
+    quiet(unrelated.output);
+    expect(await gitOutputRaw(root, ['show', `HEAD:${GUIDELINES_PATH}`])).toBe(GUIDELINES_WITHOUT_OWNER);
+  });
+});

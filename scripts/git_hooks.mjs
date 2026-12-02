@@ -57,6 +57,9 @@ const SEMVER_TAG = /^\d+\.\d+\.\d+$/u;
 // The `schema` of an sdlc configuration layer (SDLC_CONFIG_SCHEMA in src/core/configuration.ts).
 const SDLC_CONFIG_SCHEMA = 'https://schemas.handschuh.dev/sdlc/config/v1';
 const ZERO_SHA = '0'.repeat(40);
+// WI-0263: the repository guidelines file, which pre-commit validates when it is staged (src/core/repository-guidelines.ts).
+const GUIDELINES_PATH = '.docs/repository-guidelines.md';
+const GUIDELINES_CLOSING = 'Repository guidelines validation failed. Commit blocked.';
 
 function git(repositoryRoot, args) {
   return execFileSync('git', ['-C', repositoryRoot, ...args], { encoding: 'utf8' }).trim();
@@ -296,6 +299,14 @@ export function preCommit() {
   } finally {
     if (treeSchemas) rmSync(treeSchemas.directory, { recursive: true, force: true });
   }
+  if (guidelinesStaged(entries)) {
+    const check = checkStagedGuidelines(root, cliPath);
+    if (check.findings.length > 0) {
+      findings.push(...check.findings);
+      closingLines.push(GUIDELINES_CLOSING);
+      status = status || 1;
+    }
+  }
   if (testCaseTraceCheckNeeded(root)) {
     // The CLI reads the index git hands this hook (GIT_INDEX_FILE), which is the tree being committed.
     const result = spawnSync(process.execPath, [cliPath, 'hook', 'precommit', 'testCase'], { cwd: root, encoding: 'utf8' });
@@ -314,6 +325,49 @@ export function preCommit() {
   printLines([...findings, ...closingLines]);
   if (treeSchemas) printNotice('tree-schemas', resolve(import.meta.dirname, '..', 'schemas'));
   return status;
+}
+
+/**
+ * WI-0263: whether the staged entries add, modify, rename to, copy to or change the type of the repository guidelines
+ * file. A deletion is not checked: nothing remains to validate.
+ */
+function guidelinesStaged(entries) {
+  return entries.some((entry) => /^[AMRCT]/u.test(entry.status) && entry.path === GUIDELINES_PATH);
+}
+
+/**
+ * WI-0263: validate the staged content of the repository guidelines file, never the working-tree copy, with the CLI
+ * beside this dispatcher (`guidelines validate --file --json` on a temporary copy of the staged blob). Returns the
+ * findings, each with its remediation: the CLI's findings, or one finding of the whole output when the CLI cannot run
+ * or prints no report. The findings are the same strings `sdlc guidelines validate` prints.
+ */
+function checkStagedGuidelines(root, cliPath) {
+  const remediation = `fix ${GUIDELINES_PATH} and stage it (or unstage it with git restore --staged -- ${GUIDELINES_PATH}), check it with node ${cliPath} guidelines validate --file ${GUIDELINES_PATH}, and commit again; if the sdlc CLI itself failed to run, rebuild it with yarn build in the sdlc checkout first.`;
+  const directory = mkdtempSync(join(tmpdir(), 'sdlc-staged-guidelines-'));
+  try {
+    const copy = join(directory, 'repository-guidelines.md');
+    writeFileSync(copy, gitOutput(root, ['show', `:${GUIDELINES_PATH}`]));
+    const result = spawnSync(process.execPath, [cliPath, 'guidelines', 'validate', '--file', copy, '--json'], { cwd: root, encoding: 'utf8' });
+    if (result.error) {
+      return { findings: [finding(`Unable to run the repository guidelines check: ${result.error.message}. Commit blocked.`, remediation)] };
+    }
+    let report;
+    try {
+      report = JSON.parse(text(result.stdout));
+    } catch {
+      report = undefined;
+    }
+    if (result.status === 0 && report?.valid === true) return { findings: [] };
+    if (Array.isArray(report?.findings) && report.findings.length > 0 && report.findings.every((entry) => typeof entry === 'string')) {
+      return { findings: report.findings.map((entry) => finding(`${GUIDELINES_PATH}: ${entry}`, remediation)) };
+    }
+    const raw = [text(result.stdout).trim(), text(result.stderr).trim()].filter(Boolean).join('\n');
+    return { findings: [withRemediation(raw || `guidelines validate exited with status ${result.status ?? result.signal} and printed nothing.`, remediation)] };
+  } catch (error) {
+    return { findings: [finding(`Unable to read the staged ${GUIDELINES_PATH}: ${error instanceof Error ? error.message : String(error)}. Commit blocked.`, remediation)] };
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 }
 
 /**

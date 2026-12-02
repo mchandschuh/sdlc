@@ -148,6 +148,7 @@ The current command registry exposes these families:
 | `work-item validate` | Validate one complete work item, its references, tasks, payloads, and dependency graph. |
 | `work-item start` | Commit `status: active` and `context.branch.created: true` to the merge target, create the context branch at that commit, and add a dedicated worktree for it; the current checkout stays put. |
 | `work-item abandon` | Abandon a started (`active`) work item: commit `status: abandoned` to the merge target, then remove the worktree that has its context branch checked out and delete the branch, naming the branch tip in the commit (section 4). |
+| `guidelines validate` | Validate `.docs/repository-guidelines.md` in the committed tree of the primary branch, or the file given with `--file`, against the repository guidelines format (section 3.6): exit 0 when it validates, exit 1 with each finding as `Finding: <finding>` on stderr when it does not; `--json` emits `cli-guidelines-validate/v1`. Read-only. |
 | `work-item trace` | Read-only matrix of one work item's acceptance criteria against its test cases, testImplementations entries, `SDLC-TEST-CASE` markers in the committed tree (HEAD), and recorded executions; prints each gap with remediation and exits 1 when any gap or unresolved reference remains. |
 | `task list` | Discover task envelopes under the selected work item's `stepsPath`. |
 | `task linearize` | Validate and topologically order explicit `dependsOn` relationships. |
@@ -660,6 +661,58 @@ planner is started for it, and `withdrawn` never satisfies `dependsOn`.
 Abandoning a started work item is outside this command. The agent guard treats
 `work-item withdraw` as a change to repository state, as it treats `work-item
 new`.
+
+### 3.6 The repository guidelines file
+
+A repository owner records the vision, scope, bounds, constraints and roadmap
+that requests are checked against in one file, `.docs/repository-guidelines.md`.
+sdlc reads the committed file on the primary branch (`master`, otherwise
+`main`): edits in a working tree or on another branch have no effect until they
+reach the primary branch. The design is in
+`.docs/work-item-request-acceptance/guidelines.md`, with a template and an
+example in `guidelines-template.md`; the owner writes the file, and no sdlc
+repository ships one. The form is:
+
+- A front matter, a first line `---`, a YAML mapping, and a closing `---` line,
+  with the three keys `version` (a positive integer), `updated` (a `YYYY-MM-DD`
+  date) and `owner` (a non-empty string), and no other key. The schema
+  `schemas/repository-guidelines/v1/repository-guidelines.schema.json` documents
+  it; the parser in `src/core/repository-guidelines.ts` checks the same rule.
+- The level-two sections `## Vision`, `## Scope`, `## Bounds`, `## Constraints`,
+  `## Roadmap` and `## Change log`, all present and in this order, with the
+  level-three subsections `### Now` and `### Direction` under Vision, and
+  `### Now`, `### Next`, `### Later` and `### Not planned` under Roadmap, each
+  present and in that order. A section may be empty; its heading stays. A
+  level-one title line before `## Vision` and HTML comments anywhere are
+  ignored.
+- Clauses: list items `- <ID>: <text>` whose identifier is `SCOPE-<n>` (under
+  Scope), `BOUND-<n>` (Bounds), `CONSTRAINT-<n>` (Constraints) or `ROADMAP-<n>`
+  (one of the four Roadmap subsections). The text may continue on following
+  lines. A clause outside its own section, a list item in a clause section that
+  does not start with such an identifier, and an identifier used twice anywhere
+  in the file are violations.
+
+`sdlc guidelines validate [--file <path>] [--json]` checks that form and
+changes nothing. Without `--file` it reads `.docs/repository-guidelines.md`
+from the committed tree of the primary branch with read-only Git commands,
+never from the working tree, the index or the checked-out branch, so every
+checkout of the repository, a linked worktree on another branch included,
+gets the same answer. With `--file` it validates that file instead (the path is
+relative to the working directory) and reads no branch. Exit status 0 means the
+file validates; exit status 1 means it does not, or that it does not exist: the
+missing file is one finding that names its path. Without `--json` a valid file
+prints one line on stdout and each finding is printed on stderr as `Finding:
+<finding>`. With `--json` one `cli-guidelines-validate/v1` report
+(`https://schemas.handschuh.dev/sdlc/cli-guidelines-validate/v1`) is printed on
+stdout with the same exit status: `schema`, `branch` (the primary branch read,
+or null with `--file`), `path` (`.docs/repository-guidelines.md`, or the
+`--file` path as given), `valid` and `findings` (empty when valid). Every
+finding names the key, section, identifier or path concerned. The command does
+not check the rules the owner keeps: that `version` rises by one with every
+change, that retired identifiers are never reused, the form of the change-log
+entries, and the links of roadmap clauses.
+
+The pre-commit hook runs the same check on the staged content (section 7).
 
 ## 4. Branch-safe work-item processing
 
@@ -1551,6 +1604,18 @@ The important active handlers are:
   lines, each with its remediation, not its per-marker listing. Follow the
   remediations and switch/repair the branch or the markers; do not use
   `--no-verify`.
+
+  When a commit adds or modifies `.docs/repository-guidelines.md` (a staged
+  addition, modification, rename, copy or type change; a deletion is not
+  checked), it also validates the staged content, never the working-tree copy,
+  by running `sdlc guidelines validate --file --json` from the CLI beside the
+  dispatcher on a temporary copy of the staged blob (section 3.6), and blocks
+  the commit when the file does not validate. Each finding of the report is
+  printed as `.docs/repository-guidelines.md: <finding>` with its remediation
+  (fix the file and stage it, check it with `guidelines validate --file`, and
+  commit again), followed by the closing line `Repository guidelines
+  validation failed. Commit blocked.`. A passing check prints nothing and adds
+  no notice.
 - **post-merge** prints the post-merge reminder notice: verify completed work
   items, calculate the release impact, create the annotated release tag only on
   `main`/`master`, and push the primary branch and tag when a remote exists.
@@ -1593,8 +1658,9 @@ contract, and writes all of its output to stderr:
   report itself) and the `finding ...` lines of a failed trace check. When such
   a finding carries no `Remediation:` of its own, the hook adds one. After the
   findings come only the closing line of each failed check (`Work-item
-  validation failed for <id>. Commit blocked.`, `Test-case trace check failed.
-  ...`) and the notices of the list that apply.
+  validation failed for <id>. Commit blocked.`, `Repository guidelines
+  validation failed. Commit blocked.`, `Test-case trace check failed. ...`) and
+  the notices of the list that apply.
 
 The notices a successful hook may print are listed once in code, in the exported
 `HOOK_NOTICES` of `scripts/git_hooks.mjs`, and once here. A notice is added or
