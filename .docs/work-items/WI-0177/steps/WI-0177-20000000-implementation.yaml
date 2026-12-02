@@ -4,7 +4,7 @@ taskUid: WI-0177-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Forward gate-run's signals to every process of its command
 objective: Make the SIGINT, SIGTERM and SIGHUP that gate-run forwards while its command runs reach every process of the command and no process outside it, and add the tests of the WI-0177 strategy to tests/orchestrator-gate-run.test.ts.
 references:
@@ -63,7 +63,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -121,4 +121,71 @@ task:
       - "Add one test per executable case, WI-0177-10000000_TC-FORWARDED-SIGNAL-ENDS-COMMAND and WI-0177-10000000_TC-STARTED-PROCESS-KILLED-BY-SIGNAL, in the `STATE gate-run` describe block of tests/orchestrator-gate-run.test.ts, built on its `fixture`, `gate`, `gateRecord`, `runEvents` and `waitFor` helpers. TC-STARTED-PROCESS-KILLED-BY-SIGNAL starts gate-run with `gateRun`. TC-FORWARDED-SIGNAL-ENDS-COMMAND cannot: `gateRun` makes gate-run lead its own process group, and the case needs gate-run in a group it does not lead, together with another process outside the command; that test ends every process it starts itself, because the file's afterEach ends only the groups `gateRun` creates. Each test has exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it and the id in its title. Helpers and comments of the file may change where the new process-group arrangement needs it; the six WI-0108 tests keep their markers and assertions."
       - Record fail-before evidence that TC-FORWARDED-SIGNAL-ENDS-COMMAND fails against the code before the change (the gate keeps running after gate-run exits), and that TC-STARTED-PROCESS-KILLED-BY-SIGNAL fails when the signal branch of gate-run's exit status returns 0.
       - Run the gates after the final edit through `STATE gate-run` and record a verification.tests entry for WI-0177-10000000_TC-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "A SIGINT, SIGTERM or SIGHUP that `STATE gate-run` receives while its command runs is now delivered to every process of the command: when the signal arrives, gate-run lists the processes below the shell it started (`ps -A -o pid=,ppid=`, taken while the shell is alive, because its children belong to init once it has ended), signals the shell first, so that it starts no further command, and then each of those processes. The command stays in gate-run's process group, so nothing outside it is signalled and a kill of that group still ends the gate. The exit status rule (the exit code, or 128 plus the signal number), the handling of a signal that arrives before the command starts, the turns, the limit and the event fields are unchanged. Two marked tests are added to tests/orchestrator-gate-run.test.ts."
+      changes:
+        - id: WI-0177-20000000_CHANGE-001
+          type: production-code
+          summary: ".claude/scripts/sdlc-orchestrator-state.mjs: new helper `descendantsOf(root)` (the process ids below `root` from one `ps` listing; empty when ps cannot list them or `root` is no integer), used by the `gate-run` signal handler: while the command runs it calls `child.kill(signal)` (the shell) and then `process.kill(pid, signal)` for each descendant found before that, ignoring a process that is already gone. The usage comment of `gate-run` and the handler comment describe the delivery. spawn(command, { shell: true, stdio: 'inherit', cwd: process.cwd() }) is unchanged."
+          objectiveRefs:
+            - WI-0177-20000000_OBJ-001
+          paths:
+            - .claude/scripts/sdlc-orchestrator-state.mjs
+        - id: WI-0177-20000000_CHANGE-002
+          type: test-code
+          summary: "tests/orchestrator-gate-run.test.ts: two marked tests and helpers. TC-FORWARDED-SIGNAL-ENDS-COMMAND runs, for SIGTERM, SIGINT and SIGHUP in a fresh temporary repository each, gate-run with the command line `<held fake gate>; touch <mark>` started by a node wrapper script (WRAPPER_SOURCE, written to the coordination directory) that leads the process group, records the process ids of a bystander `sleep 300` and of gate-run (a member of the group, not its leader) and gate-run's exit status; the test sends the signal to gate-run's process id alone once the gate has started, never releases the gate, and asserts gate-run's exit status (143, 130, 129), the `gate-end` exitCode, that the gate's process is gone or a zombie within 10 s, that the mark does not exist and that the bystander still runs; a `finally` ends the gate and the wrapper's group. TC-STARTED-PROCESS-KILLED-BY-SIGNAL runs gate-run with `kill -9 $$` and `kill -TERM $$` and asserts exit statuses 137 and 143 (never a signal or 0) and the same `gate-end` exitCodes. Helpers: processRunning (ps state, zombie is not running), holdsWithin, readNumber, endProcess, WRAPPER_SOURCE, and a `pid` field of GateRecord. A header comment names WI-0177. The six WI-0108 tests, their markers and assertions are unchanged."
+          objectiveRefs:
+            - WI-0177-20000000_OBJ-001
+            - WI-0177-20000000_OBJ-002
+          paths:
+            - tests/orchestrator-gate-run.test.ts
+        - id: WI-0177-20000000_CHANGE-003
+          type: documentation
+          summary: "Task records: the implementation task moves from planned to implemented with processingStatus processing_completed and this result; the test strategy moves from defined to awaiting-review (result.status stays defined, no test case added). work-item.json was already `active` from the start commit, so it is not changed."
+          objectiveRefs:
+            - WI-0177-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0177/steps/WI-0177-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0177/steps/WI-0177-20000000-implementation.yaml
+      testImplementations:
+        - testCaseRef: WI-0177-10000000#test-case/WI-0177-10000000_TC-FORWARDED-SIGNAL-ENDS-COMMAND
+          path: tests/orchestrator-gate-run.test.ts
+          selector: WI-0177-10000000_TC-FORWARDED-SIGNAL-ENDS-COMMAND a signal sent to gate-run alone ends every process of its command and no process outside it
+          traceMarker: "SDLC-TEST-CASE: WI-0177-10000000_TC-FORWARDED-SIGNAL-ENDS-COMMAND"
+        - testCaseRef: WI-0177-10000000#test-case/WI-0177-10000000_TC-STARTED-PROCESS-KILLED-BY-SIGNAL
+          path: tests/orchestrator-gate-run.test.ts
+          selector: WI-0177-10000000_TC-STARTED-PROCESS-KILLED-BY-SIGNAL exits 128 plus the signal number, never 0, when the shell it started is itself ended by a signal
+          traceMarker: "SDLC-TEST-CASE: WI-0177-10000000_TC-STARTED-PROCESS-KILLED-BY-SIGNAL"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0177-20000000_OBJ-001
+        - WI-0177-20000000_OBJ-002
+        - WI-0177-20000000_OBJ-003
+      tests:
+        - id: WI-0177-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0177-10000000#test-case/WI-0177-10000000_TC-FORWARDED-SIGNAL-ENDS-COMMAND
+            - WI-0177-10000000#test-case/WI-0177-10000000_TC-STARTED-PROCESS-KILLED-BY-SIGNAL
+          target: tests/orchestrator-gate-run.test.ts in the WI-0177 worktree
+          command: npx vitest run tests/orchestrator-gate-run.test.ts
+          status: passed
+          result: "With the change all eight tests of the file pass (.claude/.scratch/WI-0177/implementer-after-change.txt; the six WI-0108 tests unchanged). Fail without the change, tests written and the script as on the start commit (.claude/.scratch/WI-0177/implementer-before-change.txt): TC-FORWARDED-SIGNAL-ENDS-COMMAND fails for all three signals, gateGone false (the gate keeps running after gate-run exited 143 and 129), and for SIGINT gate-run itself does not end within 10 s (status undefined, no gate-end event) because dash catches SIGINT and waits for its running child; the other six tests and TC-STARTED-PROCESS-KILLED-BY-SIGNAL pass. TC-STARTED-PROCESS-KILLED-BY-SIGNAL passes either way on the unchanged code, because the signal branch already works; its proof is the mutation: with the signal branch of exitStatus in the script replaced by `return 0` it fails with code 0 instead of 137 and 143 (.claude/.scratch/WI-0177/implementer-mutation-exitstatus.txt), while the WI-0108 TC-GATE-KILLED-BY-SIGNAL still passes, as the request observed; the script was restored and compared byte for byte with the saved copy (.claude/.scratch/WI-0177/implementer-state-final.mjs). An earlier attempt, a command started with `detached: true` and signalled by process group, also passed the new test but made WI-0108 TC-RUNNER-KILLED hang (a kill of gate-run's process group no longer ended the gate), so it was dropped for the process-tree delivery."
+        - id: WI-0177-20000000_EXEC-002
+          type: cli-audit
+          testCaseRefs:
+            - WI-0177-10000000#test-case/WI-0177-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0177 context-branch worktree after the final source edit
+          command: STATE gate-run yarn typecheck; STATE gate-run yarn build; STATE gate-run yarn test; node ./bin/cli.js work-item validate --work-item WI-0177 --json; git diff --name-only master...HEAD; git diff master...HEAD -- tests/orchestrator-gate-run.test.ts
+          status: passed
+          result: "Run through `STATE gate-run` after the final source edit (.claude/.scratch/WI-0177/implementer-gate-yarn-typecheck.txt, implementer-gate-yarn-build.txt, implementer-gate-yarn-test.txt): yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 54 test files passed and 1202 tests passed, 1 skipped (1203). `STATE validate --work-item WI-0177` exit 0, `node ./bin/cli.js work-item validate --work-item WI-0177 --json` exit 0 (implementer-validate.json) and `sdlc hook precommit testCase` exit 0 without findings after the records were staged (it lists the six WI-0108 tests as `modified` only because their line numbers moved). The staged diff names only .claude/scripts/sdlc-orchestrator-state.mjs, tests/orchestrator-gate-run.test.ts and the two WI-0177 step records: no path of any non-goal's forbiddenFileWrites. The diff of tests/orchestrator-gate-run.test.ts removes no line and no marker (additions only)."
+    limitations:
+      - "The signal reaches the processes that exist when it arrives: a process the command forks between the `ps` listing and the delivery, or a descendant whose parent has already ended (it belongs to init), is not signalled. The shell is signalled first, so it starts no further command. A process that ignores the signal, or leaves the command's tree by being reparented, keeps running."
+      - "gate-run frees its turn when the shell it started ends, not when every process of the command has ended: the signalled processes end a moment later (the test allows 10 s)."
+      - "The process list comes from `ps -A -o pid=,ppid=`, as the zombie check of WI-0108 reads /proc on Linux; when ps cannot list the processes, only the shell is signalled, as before."
+      - "A SIGKILL of the gate-run process alone still leaves the command running (it cannot be forwarded); a kill of gate-run's whole process group still ends the gate, since the command stays in that group. Both are outside this work item's requirements."
+      - "The strategy limitation that a SIGINT sent to gate-run alone already ended the gate before the change did not hold under this host's dash: dash catches SIGINT and waits for its running child, so the SIGINT run also fails before the change."
+      - "The tests run under the host's /bin/sh (dash); a shell that execs the last command has no grandchild, and the case then checks the same outcome."
