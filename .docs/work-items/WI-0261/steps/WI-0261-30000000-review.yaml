@@ -114,55 +114,51 @@ task:
       required: true
   result:
     status: complete
-    decision: accepted
-    summary: 'Round 1 review of branch WI-0261-edit-request-dependencies at 0ac071f0 (one implementation commit). `git merge-tree
-      --write-tree HEAD master` exits 0 against master 33ec66b9, so master''s later changes to SKILL.md, the help golden work-item.txt
-      and cli-command-fixture.ts do not conflict. Decision: accepted, with no high finding.
+    decision: changes_requested
+    summary: 'Round 1 re-review of branch WI-0261-edit-request-dependencies at tip b57322a4, rebased onto master 0412af7d after the
+      rebase stopped on conflicts in SKILL.md, src/core/work-item-new-edit.ts, tests/fixtures/cli-help/work-item.txt, tests/support/cli-command-fixture.ts
+      and tests/work-item-new-edit.test.ts. Decision: changes_requested, one required finding (FIND-003).
 
-      The reviewer read work-item.json, the three task records, and the full `git diff master...HEAD` (12 paths): the two options,
-      the YAML front-matter edit, the reused dependsOnValues and assertDependenciesExist, the report and widened v1 schema, help,
-      golden files, SKILL.md, and the nine marked tests with the re-pins.
+      Why those files changed on master: WI-0265 (complete) records the request acceptance decision. Its WI-0265_REQ_004 says `work-item
+      new edit` must keep the `acceptance` mapping of the request it edits byte for byte; it changed frontMatterWithTitle to a
+      byte-preserving title splice and added the acceptance check to editedRequest, plus SKILL.md text and tests. WI-0261 changes
+      the same function, the same SKILL.md bullets, the help golden and the fixture rows. The merged content keeps both sets of edits
+      and every gate passes, but the dependency edit of this work item re-serializes the whole front matter through yaml.toString,
+      which undoes what WI-0265 made byte-exact: on a decided request an --add-dependency or --remove-dependency edit rewrites
+      the double-quoted multi-line `acceptance.reason` onto one line (evidence .claude/.scratch/WI-0261/reviewer-yaml-out.txt), and
+      a trailing comment `priority: medium  # keep me` loses a space. That violates WI-0265_REQ_004 (in force, complete) and WI-0261_REQ_001_AC_001,
+      WI-0261_REQ_002_AC_001 (every line outside the dependsOn block, comments included, byte-identical). No test covers it.
 
-      Gates run through STATE gate-run (--agent sdlc-reviewer): yarn typecheck 0, yarn build 0, yarn test 0 (46 files, 1080 passed,
-      1 skipped; the skip is the pre-existing env-gated live-data guard test). schema-validate of the changed response schema
-      exits 0; `work-item validate --work-item WI-0261` and `STATE validate` are valid. `sdlc work-item trace --work-item WI-0261`
-      exits 0: 30 rows, 0 gaps, 0 unresolved references. `work-item merge-check` is not registered in this build. The diff touches
-      no forbiddenFileWrites path and every path is inside the implementation task''s ownedPaths or .docs/work-items/WI-0261/.
+      Gates run through STATE gate-run (--agent sdlc-reviewer) on the rebased tip: yarn typecheck 0, yarn build 0, yarn test 0 (1140
+      tests, 1139 passed, 1 skipped; the skip is the pre-existing env-gated live-data guard test; all WI-0261 tests pass). schema-validate
+      of the changed response schema exits 0; `STATE validate --work-item WI-0261` has no findings. `sdlc work-item trace --work-item
+      WI-0261` exits 0: 30 rows, 0 gaps, 0 unresolved references. `work-item merge-check` is not registered in this build. Every changed
+      path is inside the implementation task''s ownedPaths or .docs/work-items/WI-0261/, and none is in a forbiddenFileWrites entry.
 
-      Two lesser findings, neither pursued.'
+      The two earlier informational findings stand (FIND-001 partly superseded by FIND-003).'
     actor:
       id: sdlc-reviewer
       role: code-reviewer
       authorityRef: repository-local-review-policy
     criteriaEvaluations:
     - criterionRef: '#criterion/CRIT-001'
-      status: satisfied
-      summary: 'Met in the code. editWorkItemRequest validates --add-dependency with dependsOnValues(option name): bare identifier,
-        given once; it refuses the edited work item itself, then checks existence with assertDependenciesExist against the master
-        commit the request was read from (parent), so a working-tree-only or other-branch request is missing, and the refusal
-        names every missing identifier. frontMatterWithEdit appends undeclared values to an existing sequence in place (a declared
-        one keeps its position) or creates the key after the other keys; the YAML document keeps other keys, comments and key
-        order, and the body bytes come from the unedited tail. Verified by TC-ADD-DEPENDENCY (key order, byte equality outside
-        the dependsOn block, single-path commit, subject, schema-valid report, `work-item list` finding-free) and TC-ADD-DEPENDENCY-REFUSED
-        (malformed, repeated, self, missing, working-tree-only and branch-only values, each one stderr line with unchanged repository
-        state).'
+      status: unsatisfied
+      summary: 'Not met. The request parts hold (value and existence checks, one-line refusals, append order, key created last), but frontMatterWithEdit re-serializes the whole front matter with yaml.toString for any dependsOn change, so lines outside the dependsOn block are not byte-identical (WI-0261_REQ_001_AC_001) and the acceptance mapping bytes that WI-0265_REQ_004 requires are not kept: a double-quoted multi-line acceptance.reason is joined onto one line, and `priority: medium  # keep me` loses a space. See FIND-003.'
       evidenceRefs:
       - EVID-001
       - EVID-002
       - EVID-003
-      findingRefs: []
+      findingRefs:
+      - "#finding/WI-0261-30000000_FIND-003"
     - criterionRef: '#criterion/CRIT-002'
-      status: satisfied
-      summary: Met. --remove-dependency values go through the same shape and once-only check under their own option name and need
-        no directory on master (assertDependenciesExist is called only with the added list). Declared entries are deleted from
-        the sequence in place, the others keep their order, and the key is deleted when the sequence becomes empty after a removal.
-        TC-REMOVE-DEPENDENCY covers [A,B,C] to [A,C] and to no key with every other line and the body byte-equal, and removal
-        of WI-0099, which has no directory on master. TC-REMOVE-DEPENDENCY-REFUSED covers malformed and repeated values.
+      status: unsatisfied
+      summary: 'Not met for the same reason as CRIT-001 (FIND-003): removing a dependency re-serializes the other front-matter lines. The removal semantics (declared values only, order kept, key dropped when empty, no directory needed on master) are met.'
       evidenceRefs:
       - EVID-001
       - EVID-002
       - EVID-003
-      findingRefs: []
+      findingRefs:
+      - "#finding/WI-0261-30000000_FIND-003"
     - criterionRef: '#criterion/CRIT-003'
       status: satisfied
       summary: Met. The options join the at-least-one check (one line naming all four options), a value given to both options
@@ -224,13 +220,48 @@ task:
       - SKILL.md
       evidenceRefs:
       - EVID-001
+    - id: WI-0261-30000000_FIND-003
+      severity: required
+      status: open
+      message: 'High. A dependency edit rewrites bytes outside the dependsOn block, which WI-0261_REQ_001_AC_001 and WI-0261_REQ_002_AC_001
+        forbid and WI-0265_REQ_004 (complete on master, in force) forbids for the acceptance mapping. frontMatterWithEdit (src/core/work-item-new-edit.ts)
+        parses the front matter and calls yaml.toString({ lineWidth: 0 }) on every --add-dependency or --remove-dependency edit,
+        also when --title is combined, because the title is replaced first and the result is then re-serialized. Reproduced at
+        the library level with the same parseDocument, set, createNode and toString calls (the guard blocks work-item new edit for
+        the reviewer): .claude/.scratch/WI-0261/reviewer-yaml.mjs, output .claude/.scratch/WI-0261/reviewer-yaml-out.txt. A request
+        whose acceptance.reason is a double-quoted scalar continued on a second line comes back with the reason on one line, and
+        `priority: medium  # keep me` comes back with one space before the comment. The tests (tests/work-item-new-edit.test.ts,
+        describe WI-0261) have no acceptance mapping and only a single-space comment, so they pass. WI-0265 made the title edit
+        a byte-preserving splice of the title node range (frontMatterWithTitle) for exactly this reason; the two requirements do
+        not conflict, so no amendment is prescribed, the code has to meet both.'
+      requestedChange: 'Change the dependsOn block by splicing text, as frontMatterWithTitle does with node ranges, so that every byte outside
+        the dependsOn block (and, when the key is created, every existing byte before it) is kept: add to an existing block or
+        flow sequence, create the key after the last key (the end of the front matter), remove entries, and remove the whole key
+        with its lines and its own comment when none is left. Keep the title splice for --title. Extend the marked WI-0261 tests
+        (no new test case needed) with a decided request whose acceptance mapping has a double-quoted multi-line reason and a block
+        clauses sequence, and a priority line with a two-space trailing comment, for: add when the key is absent, add to an existing
+        sequence, partial remove, remove that drops the key, and the combination with --title and --request; assert every line outside
+        the dependsOn block is byte-identical and that work-item list still shows the decision. State the one-line SKILL.md
+        wording that matches the result.'
+      criterionRefs:
+      - '#criterion/CRIT-001'
+      - '#criterion/CRIT-002'
+      affectedRefs:
+      - src/core/work-item-new-edit.ts
+      - tests/work-item-new-edit.test.ts
+      - WI-0261_REQ_001_AC_001
+      - WI-0261_REQ_002_AC_001
+      - WI-0265_REQ_004
+      evidenceRefs:
+      - EVID-001
+      - EVID-005
     evidence:
     - id: EVID-001
       kind: diff
       ref: WI-0261-20000000#result/implementation
       tier: inspection
       source: agent
-      claim: 'The reviewer read work-item.json, the three task records and the full `git diff master...HEAD` at 0ac071f0 (12 paths),
+      claim: 'The reviewer read work-item.json, the three task records and the full `git diff master...HEAD` at b57322a4 (14 paths) and the WI-0265 commit fb388d8f,
         including the diff saved at .claude/.scratch/WI-0261/reviewer-src.diff, the test diff, the golden help files and the SKILL.md
         section 3.1 text. Every changed path is inside the implementation task''s ownedPaths or .docs/work-items/WI-0261/, and
         none is in a non-goal''s forbiddenFileWrites. The spot-check of fail-without-change is by reasoning: dropping assertDependenciesExist,
@@ -242,8 +273,8 @@ task:
       ref: tests/work-item-new-edit.test.ts
       tier: integration
       source: host
-      claim: 'Through STATE gate-run --agent sdlc-reviewer: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (46 files,
-        1080 passed, 1 skipped; output in .claude/.scratch/WI-0261/reviewer-test.txt). tests/work-item-new-edit.test.ts passes
+      claim: 'Through STATE gate-run --agent sdlc-reviewer: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (1140
+        tests, 1139 passed, 1 skipped; JSON report .claude/.scratch/WI-0261/reviewer-suite.json, on the rebased tip b57322a4). tests/work-item-new-edit.test.ts passes
         38 of 38, including all nine WI-0261 cases. Schema-validate of schemas/sdlc-cli-work-item-new-edit/v1 with HOME at a missing
         directory and SDLC_CONFIG unset exits 0. `work-item validate --work-item WI-0261 --json` is valid and `STATE validate
         --work-item WI-0261` has no findings. The operational case TC-SCOPE-AND-GATES is reproduced by these runs and the changed-path
@@ -264,9 +295,19 @@ task:
       claim: 'The re-pinned existing tests change only expected values: EDIT_USAGE, the work-item new edit parser snapshot keys
         and types, the missing-option message in the captured rows, and the new conditional missing rows for the two options;
         the golden help files change for the edit help and the one-line summaries of work-item and work-item new.'
+    - id: EVID-005
+      kind: command
+      ref: .claude/.scratch/WI-0261/reviewer-yaml-out.txt
+      tier: unit
+      source: agent
+      claim: 'Library-level reproduction of frontMatterWithEdit (yaml parseDocument, set dependsOn, toString lineWidth 0) on a decided
+        request: the multi-line double-quoted acceptance.reason is joined onto one line and `priority: medium  # keep me` becomes
+        `priority: medium # keep me`.'
     limitations:
-    - Round 1 review of tip 0ac071f0 on master 33ec66b9 as the comparison; a clean rebase is merged without a re-review, a conflicting
-      one needs one.
+    - Re-review of the rebased tip b57322a4 on master 0412af7d (round 1 of the branch, same round); the first review at 0ac071f0 accepted
+      the unrebased branch and did not see WI-0265.
+    - The agent guard blocks `work-item new edit` for the reviewer, so FIND-003 is shown by the library-level reproduction and the code path, not by
+      running the command.
     - The tests run on temporary repositories. They do not prove how `work-item next` or dispatch read an edited dependsOn beyond
       `work-item list` reporting no finding; those readers are unchanged.
     - The mutation spot-checks were made by reasoning against the test fixtures, not by running mutated code.
@@ -274,5 +315,5 @@ task:
     nonClaims:
     - This review is not an approval to deploy or publish; integration into master is the integrator's step.
     executionReceipt:
-      executionId: WI-0261-30000000_EXEC-REVIEW-R1
+      executionId: WI-0261-30000000_EXEC-REVIEW-R1-REREVIEW
       status: succeeded
