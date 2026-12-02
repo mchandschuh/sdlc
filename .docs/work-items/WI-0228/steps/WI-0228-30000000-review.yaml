@@ -4,7 +4,7 @@ taskUid: WI-0228-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0228-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review primary-gates within the gate-run turns
 objective: Independently review the WI-0228 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -52,7 +52,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -98,4 +98,100 @@ task:
         ref: .docs/work-items/WI-0228/steps/WI-0228-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch WI-0228-primary-gates-gate-turns at tip d5012924 (master 023a0994 is an ancestor of the merge base; the branch is one commit). Accepted, with no high finding. runPrimaryGates is now async: after the reuse check (which takes no turn) it loads the configuration, refuses a gateConcurrency that is not an integer of at least 1 as gate-run does, takes a turn with the unchanged takeGateTurn under the file name <own pid>-<uuid> in sdlc-orchestrator/gate-turns/ of the Git common directory, runs the unchanged former body (runGatesInCheckout) and removes the turn file in a finally. A SIGKILLed process leaves a file with a dead pid, which the existing holdsTurn liveness rule ignores and removes. gate-run, takeGateTurn, otherTurns and runGates are unchanged. Gates run by the reviewer on d5012924 through `STATE gate-run`: yarn typecheck 0, yarn build 0, the full suite 0 (1209 tests: 1208 passed, 0 failed, 1 opt-in skip; all five WI-0228 tests passed), `STATE validate --work-item WI-0228` 0. `work-item trace` exit 0 (19 rows, 0 gaps). Three lesser findings, none pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Read in the committed code, not only in the result. Every gate runs inside runGatesInCheckout, which is called only after `await takeGateTurn(turnDirectory, turn, limit)` returns, so no gate starts before a turn is held; takeGateTurn waits otherwise. The turn directory is join(stateDirectory(root), 'gate-turns'), the directory gate-run uses, and the limit is loadConfig(root).gateConcurrency (default 2), so gate-run and primary-gates count against one limit across all worktrees (WI-0228_REQ_001). The turn is held for the checkout and all gates of the run (the plan allows one turn per run), and removed by `rmSync(..., { force: true })` in a finally on every JS exit path; a process that cannot run its finally (SIGKILL) leaves a file named with its dead pid, which holdsTurn ignores (WI-0228_REQ_002). No retry and no wait timeout were added. Tests: TC-WAITS-FOR-GATE-RUN (limit 1, gate-run holds, primary gates wait and then run in order), TC-HOLDS-TURN-AGAINST-GATE-RUN (a gate-run in a linked worktree waits while a primary gate runs, no two gates overlap), TC-DEFAULT-LIMIT-SHARED (default 2: primary gate beside one gate-run, a third waits, never more than two run), TC-FAILING-GATE-FREES-TURN (non-zero gate, waiting gate-run runs after it), TC-RUNNER-KILLED (process group SIGKILL, waiting gate-run runs after the kill). Each asserts ordering from gate start and end records written by the fake gates, not from timing alone, and the waiting assertions follow a sleep of HOLD_MS after the waiter has logged its gate-start."
+        evidenceRefs:
+          - WI-0228-20000000#result/implementation
+          - EVID-001
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0228-30000000_FIND-001"
+          - "#finding/WI-0228-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "The former body of runPrimaryGates moved unchanged into runGatesInCheckout (checkout, prepareCheckout, runGates, removeCheckout, the result object, writeJsonFile, the single primary-gates logEvent, print, exit 0 or 3), so the recorded result, exit codes, summaries and event are unchanged; the tests assert the result keys, per-gate keys, exit code 3, the summary of a failing gate, null summary of a passing gate, and the event list (gate-start and gate-end of the gate-runs plus exactly one primary-gates event; no gate event of its own). The reuse path is untouched. `git diff --name-only master...HEAD` lists only .claude/scripts/sdlc-orchestrator-state.mjs, .claude/scripts/sdlc-orchestrator-lib.mjs, tests/orchestrator-gate-run.test.ts and WI-0228 records; the first three are the implementation task's ownedPaths, and none lies under a forbiddenFileWrites entry (agents, hooks, dispatch preview, git_hooks, orchestrator config, launch.mjs and tests/claude-entry-dispatch.test.ts are untouched). The test file diff only adds the new describe block and two names to existing imports (readdir, dirname); no WI-0097 or WI-0108 assertion, marker or title changed. Tests use temporary fixture repositories, a TMPDIR inside the fixture, files for coordination, fake gates, and no live .docs data, HOME or network. The code comments of the primary-gates usage header, runPrimaryGates, the command dispatch and the gate-turns layout line say that primary-gates takes the turns. Gates: yarn typecheck 0, yarn build 0, yarn test 0, validate 0 (EVID-002). The recorded fail-before (.claude/.scratch/WI-0228/implementer-fail-before.txt) shows 5 failed against the start-commit script, so each test fails if the turn is not taken."
+        evidenceRefs:
+          - WI-0228-20000000#result/implementation
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0228-30000000_FIND-003"
+    findings:
+      - id: WI-0228-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. primary-gates and primary-gates-rerun now refuse a gateConcurrency that is not an integer of at least 1 (exit 1, nothing recorded), as gate-run does, although the request does not mention it. takeGateTurn needs a valid limit (an invalid one would wait forever or admit all), so the check is part of taking the turn the way gate-run takes it, and the scope of the work item says so. The refusal has no marked test; the implementer ran it once by hand and recorded it."
+        requestedChange: "None. loadConfig's own validation normally rejects such a value first, so the branch is a guard; a test for it would add little."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/scripts/sdlc-orchestrator-state.mjs
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0228-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. A primary-gates process that receives SIGTERM or SIGINT while a gate runs ends without a handler, as before: its turn is freed by the liveness rule, and the orphaned gate may run beside later turns. primary-gates also holds one turn across all gates, so a gate-run cannot start between two of its gates. The implementer recorded both as limitations; the request asks for neither, forbids no change here, and says a killed process frees its turn."
+        requestedChange: "None. Signal forwarding would be new behavior outside the request."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/scripts/sdlc-orchestrator-state.mjs
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0228-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Priority lesser; nit; not pursued. The implementation task record was left at processingStatus unprocessed with task.status implemented, while the other WI-0228 task records read processing_completed. The reviewer set it to processing_completed together with the status change in this commit."
+        requestedChange: "None."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - .docs/work-items/WI-0228/steps/WI-0228-20000000-implementation.yaml
+        evidenceRefs:
+          - EVID-002
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0228-20000000#result/implementation
+        claim: "Read `git diff master...HEAD` in full and the committed runPrimaryGates, runGatesInCheckout, gate-run, takeGateTurn and holdsTurn. The five markers sit directly above their `it(` calls (tests/orchestrator-gate-run.test.ts lines 480, 520, 559, 589, 620), each title contains its id, and each testImplementations selector equals its title. `work-item amendments --work-item WI-0228` shows every requirement and criterion in force with no amendment or conflict."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: command
+        ref: .docs/work-items/WI-0228/steps/WI-0228-20000000-implementation.yaml
+        claim: "On d5012924, `STATE gates --work-item WI-0228` prints yarn typecheck, yarn build and yarn test, each run through `STATE gate-run --work-item WI-0228 --agent sdlc-reviewer`: yarn typecheck exit 0 (.claude/.scratch/WI-0228/reviewer-typecheck.txt), yarn build exit 0 (reviewer-build.txt), `yarn test --reporter=json` exit 0 (reviewer-test.json: 1209 tests, 1208 passed, 0 failed, 1 skipped, the opt-in live-data guard; the five WI-0228 tests passed), and `node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0228` exit 0, valid (reviewer-validate.txt). This reproduces the operational case TC-SCOPE-AND-GATES and its EXEC-002."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0228/steps/WI-0228-10000000-test-strategy.yaml
+        claim: "`sdlc work-item trace --work-item WI-0228` exit 0: 19 rows, 0 gaps, 0 unresolved references. Each acceptance criterion has a passing test case; each of the five executable cases has one testImplementations entry, one marker in HEAD and a passed EXEC-001; TC-SCOPE-AND-GATES is operational with a passed EXEC-002. No test case was added during implementation. `work-item merge-check` is not registered in this build (`work-item --help`)."
+        tier: cli-audit
+        source: host
+      - id: EVID-004
+        kind: test
+        ref: .docs/work-items/WI-0228/steps/WI-0228-10000000-test-strategy.yaml
+        claim: "Fail-if-broken, by the recorded run (.claude/.scratch/WI-0228/implementer-fail-before.txt): with the script at its start-commit content, 5 of the 5 WI-0228 tests fail, TC-WAITS-FOR-GATE-RUN by timing out on the turn file and the others at the assertion that the waiting gate has started beside the primary gate. By reasoning: removing the takeGateTurn call is exactly that state; the waiting assertions check absence of the gate start record after the waiter logged its own start and HOLD_MS elapsed, and the ordering assertions compare start and end instants of the fake gates, so a turn taken after the gates or released too early fails them. The reviewer did not repeat the mutation."
+        tier: unit
+        source: host
+    limitations:
+      - "`work-item merge-check` is not registered in this build; no merge-check result exists."
+      - "The fail-before run is the implementer's recorded run, not repeated by the reviewer."
+      - "The tests prove ordering between fake gates of one machine; they do not prove behavior under real load or on other platforms."
+      - "One opt-in test (WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA) is skipped by design in every normal run. It predates this work item."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    executionReceipt:
+      executionId: WI-0228-30000000_EXEC-REVIEW-R1
+      status: succeeded
