@@ -53,7 +53,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -99,4 +99,57 @@ task:
         ref: .docs/work-items/WI-0139/steps/WI-0139-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of WI-0139-next-help-priority at 7cc16173 (decision accepted, no high finding). The diff against master is two lines of src/cli/commands/work-item/next.command.ts (the HELP summary and the phrase 'in work-item ID order' of its description), the matching lines of the two golden help files, one added describe block in tests/cli-help.test.ts, and WI-0139 task records. The new summary is the SKILL.md command-table sentence (section 2, work-item next row) up to 'discovery order breaking ties', in plain text. The handler, options, examples, exit statuses, other help fields and every other command's help are untouched; src/core/, schemas/, src/cli/help.ts, tests/support/cli-command-fixture.ts, tests/work-item-next.test.ts, SKILL.md and the READMEs are absent from the diff. I ran the gates through STATE gate-run: yarn typecheck 0, yarn build 0, yarn test with the JSON reporter 0 (reviewer-test.json: 1196 tests, 1195 passed, 0 failed, 1 skipped, the pre-existing opt-in live-data guard); STATE gates prints only those three; STATE validate 0; work-item trace WI-0139: 3 rows, 0 gaps, 0 unresolved references; work-item amendments shows every requirement and criterion in force. work-item merge-check is not registered in this build, so there is no merge-check result. The branch tip is not a descendant of master (master moved on); the integrator rebases it, and a rebase that stops on a conflict needs a re-review."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "node ./bin/cli.js work-item next --help (built at the tip) prints the summary paragraph 'Select, among the non-complete work items whose dependsOn work items are all complete, the one with the highest priority, discovery order breaking ties.' and the description 'in discovery order within one priority'; the work-item group listing carries the same summary on two wrapped lines; none of 'first non-complete', 'first discovered', 'work-item ID order' occurs in the next help. A grep for the replaced old strings finds no other pin (the remaining 'work-item ID order' hits are the update-dependents help and schema, a different command). The next.command.ts diff changes exactly the summary and description strings; the golden diffs change only the rendered summary lines and the rewrapped first description lines."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "TC-NEXT-HELP-PRIORITY-ORDER has one entry in testImplementations and one marker (tests/cli-help.test.ts:614) directly above a test whose title contains the id; work-item trace reports 3 rows and 0 gaps. The test compares the summary paragraph, joined, with toBe to the exact literal, checks the description phrase in the third paragraph, three absent phrases, and the joined group-listing entry, so reverting the summary or the phrase makes it fail; the recorded run with next.command.ts at its master content failed at the summary assertion, and the implementation's reasoning matches the code (the old summary 'Select the ready work item ...' differs from the literal). The tests/cli-help.test.ts diff only adds 22 lines, so no existing test or assertion changed. TC-SCOPE-AND-GATES is operational with a verification.tests entry (EXEC-002), which I reproduced: the changed paths are the four owned files and WI-0139 records, and the gates pass. The test reads rendered help from a temporary fixture repository through the file's helpText helper, so it is deterministic and reads no live .docs data, HOME or network."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+    findings: []
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0139-20000000#result/implementation
+        claim: "git diff master...HEAD read in full: six paths, all inside the implementation task's ownedPaths or .docs/work-items/WI-0139/; the next.command.ts diff is two lines; the golden diffs touch only the next summary and description and the group listing entry; tests/cli-help.test.ts only adds lines."
+        tier: static
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: .claude/.scratch/WI-0139/reviewer-test.json
+        claim: "Through STATE gate-run at 7cc16173: yarn typecheck exit 0, yarn build exit 0, yarn test (vitest JSON reporter) exit 0 with 1196 tests, 1195 passed, 0 failed, 1 skipped (pre-existing opt-in guard); STATE validate exit 0."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: node ./bin/cli.js work-item trace --work-item WI-0139
+        claim: "3 rows, 0 gaps, 0 unresolved references; the executable case has one implementation and one marker, the operational case has execution EXEC-002 passed."
+        tier: cli-audit
+        source: agent
+    limitations:
+      - "I did not mutate the test in a copy; the fail-without-change evidence is the implementer's recorded run, and I judged the test by reading: an exact toBe on the joined summary and a phrase check fail if either string reverts."
+      - "That the literal matches SKILL.md is verified by my reading of SKILL.md section 2, not at test time."
+      - "work-item merge-check is not registered in this build, so no merge-check result exists."
+      - "The branch is behind master and was not rebased or merged by me; the implementer's pointer lists planned work items that also own next.command.ts and the golden files, so the integrator may meet a conflict, which would need a re-review."
+    nonClaims:
+      - This review does not approve deployment, remote publication, or production readiness.
+    executionReceipt:
+      executionId: WI-0139-30000000_EXEC-REVIEW-R1
+      status: succeeded
