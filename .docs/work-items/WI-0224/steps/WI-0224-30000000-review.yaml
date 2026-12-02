@@ -54,7 +54,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -100,4 +100,59 @@ task:
         ref: .docs/work-items/WI-0224/steps/WI-0224-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch WI-0224-request-front-matter-refusal at tip 035df124 (merge base 2e187a79; master has since moved to 5d55bbdc, and no file the branch changes is a named conflict). No high finding; decision accepted. requestContent, which both work-item new and work-item new edit call, now resolves the value (file or inline) and refuses it with one DiscoveryError line when beginsWithFrontMatter holds: first line exactly `---`, a later `---` line, and the lines between them parse as a YAML mapping. The check runs before any write or commit in both commands, a block that is unclosed, not a mapping, or after the first line is accepted, and parseRequestDocument, --file, schemas, guard and agents are untouched. SKILL.md section 3.1 states the rule in both --request texts, and both exit-status 1 descriptions and golden help files name it. The reviewer ran typecheck 0, build 0 and the full suite through STATE gate-run (1256 tests: 1255 passed, 0 failed, 1 opt-in skip; all four WI-0224 tests passed), STATE validate and work-item validate 0, and work-item trace (10 rows, 0 gaps, 0 unresolved references). merge-check is not registered in this build. No lesser finding."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: "#criterion/CRIT-001"
+      status: satisfied
+      summary: "Read in the code and run. TC-EDIT-FRONT-MATTER-REFUSED covers a complete document from a file, the same document as one --request=<document> argument, and a file whose block is `owner: someone` (not valid request front matter, so a check built on parseRequestDocument would fail it); each run asserts empty stdout, exactly the refusal line, and unchanged repositoryState and master request. TC-NEW-FRONT-MATTER-REFUSED does the same for work-item new with file and inline content and compares the fixture state (master tip, work-item directories, status) before and after. The dash-lines tests commit content with a horizontal rule and a table delimiter row byte for byte through both commands, so a check refusing every `---` line fails. The refusal is thrown in requestContent before the edit builds or commits anything and before work-item new allocates an id. The non-goal paths (src/core/work-item-request.ts, schemas/, .claude/, WI-0161) are not in the diff."
+      evidenceRefs:
+      - WI-0224-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs: []
+    - criterionRef: "#criterion/CRIT-002"
+      status: satisfied
+      summary: "SKILL.md section 3.1 has a paragraph after the origin options of work-item new (body alone, refusal, --- elsewhere accepted, use --file for a complete document) and a clause in the work-item new edit --request text; both command modules and both golden help files add the refusal to exit status 1, and the golden diffs touch only that paragraph. Trace shows each executable case with one implementation entry and one marker directly above a test whose title contains its id, and TC-DOCUMENTS and TC-SCOPE-AND-GATES with passed executions. The test diff removes one line, the node:path import, replaced by the same import plus dirname; no assertion was removed or changed. The branch diff lists only owned paths and WI-0224 records. The recorded fail-without-change run (two refusal tests fail on the old code, two dash-lines tests pass) agrees with reading the code: without the check both commands exit 0. The amendment commit c97ee8c0 only reworded WI-0224_REQ_003_AC_001 and the NEW-DASH-LINES case to name the origin lines that work-item new always writes; the content bytes asserted are unchanged, and the history entry is recorded."
+      evidenceRefs:
+      - WI-0224-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs: []
+    findings: []
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0224-20000000#result/implementation
+      claim: "Read `git diff master...HEAD` in full: src/core/work-item-new.ts, both command modules, both golden help files, SKILL.md, both test files and the task records. `work-item amendments --work-item WI-0224` shows every requirement in force and the one amendment history entry; no other work item amends it."
+      tier: inspection
+      source: repository
+    - id: EVID-002
+      kind: command
+      ref: .docs/work-items/WI-0224/steps/WI-0224-10000000-test-strategy.yaml
+      claim: "Through STATE gate-run in the worktree: `yarn typecheck` exit 0, `yarn build` exit 0, `yarn test --reporter=json` exit 0 (.claude/.scratch/WI-0224/reviewer-suite-run-1.json): 1256 tests, 1255 passed, 0 failed, 1 skipped; the four WI-0224 tests passed. `STATE validate --work-item WI-0224` and `sdlc work-item validate --work-item WI-0224 --json` exit 0 with no findings. `STATE gates` lists typecheck, build and test."
+      tier: cli-audit
+      source: host
+    - id: EVID-003
+      kind: test
+      ref: .docs/work-items/WI-0224/steps/WI-0224-10000000-test-strategy.yaml
+      claim: "`sdlc work-item trace --work-item WI-0224` exit 0: 10 rows, 0 gaps, 0 unresolved references."
+      tier: cli-audit
+      source: host
+    limitations:
+    - "I did not mutate production code in a copy of the tree; mutation strength rests on the implementer's recorded fail-without-change run and on reading each assertion."
+    - "`work-item merge-check` is not registered in this build, so no merge-check result exists. The branch is behind master (merge base 2e187a79, master 5d55bbdc); I did not check the rebase."
+    - "Content with leading blank lines, a trailing-space fence, or a `---` first line without a closing mapping is accepted by design (the strategy's non-goals); not tested."
+    nonClaims:
+    - This review is not an approval to deploy or publish; integration into master is the integrator's step.
+    executionReceipt:
+      executionId: WI-0224-30000000_EXEC-REVIEW-R1
+      status: succeeded
