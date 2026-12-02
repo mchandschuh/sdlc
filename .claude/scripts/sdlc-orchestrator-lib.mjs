@@ -49,6 +49,9 @@
 //                                       at }] }, one record per stage name or `all`, written only by the state
 //                                       script (`pause`, `resume`) and applied by the dispatch classification to
 //                                       its start list; it outlasts every session, claim and relaunch
+//   sdlc-orchestrator/merge-train.json  the merge train's record (WI-0274, sdlc-merge-train.mjs): { pid,
+//                                       primaryBranch, primaryTip, left: [{ workItemId, tip, reason }], at }, written
+//                                       at the end of each pass; the classification reads it only while `pid` is alive
 //   sdlc-integrator.lock/               the integrator lock of the primary branch (master when refs/heads/master exists,
 //                                       otherwise main): one integrator at a time per merge target
 //   sdlc-integrator.lock.<branch>/      the integrator lock of any other merge target; the branch name is URI-encoded
@@ -76,6 +79,8 @@ export const COMMITTED_STEWARD_STATE_PATH = '.docs/process-reviews/state.json';
 export const MODEL_ALIASES = ['sonnet', 'opus', 'haiku', 'fable'];
 export const LOCK_NAMES = ['integrator', 'main-checkout', 'steward'];
 export const MAIN_CHECKOUT_LOCK_MAX_AGE_MS = 15 * 60 * 1000;
+/** The owner name the merge train (sdlc-merge-train.mjs) takes the integrator and main-checkout locks under. */
+export const MERGE_TRAIN_OWNER = 'sdlc-merge-train';
 
 export const DEFAULT_CONFIG = {
   caps: { planner: 2, strategyReviewer: 1, implementer: 2, reviewer: 1, scopeRequestReviewer: 1, integratorPerTarget: 1 },
@@ -483,6 +488,11 @@ export function listClaims(root) {
     .sort()
     .map((name) => readJsonFile(join(directory, name)))
     .filter(isObject);
+}
+
+/** The merge train's record of `root`'s repository: `<git-common-dir>/sdlc-orchestrator/merge-train.json`. */
+export function mergeTrainRecordPath(root) {
+  return join(stateDirectory(root), 'merge-train.json');
 }
 
 export function claimPath(root, workItemId) {
