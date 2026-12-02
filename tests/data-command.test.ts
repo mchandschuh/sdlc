@@ -10,6 +10,7 @@ import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import YAML from 'yaml';
@@ -743,5 +744,97 @@ describe('work-item data reads the complexity ratings', () => {
     await expect(validateAgainstSchema(DATA_RESPONSE_SCHEMA, unratedReport)).resolves.toEqual([]);
 
     expect(await repositorySnapshot(root)).toEqual(before);
+  });
+});
+
+describe('data commands select values through array indexes', { timeout: DATA_COMMAND_TEST_TIME_LIMIT_MS }, () => {
+  // SDLC-TEST-CASE: WI-0238-10000000_TC-CLI-INDEX-SELECT
+  it('WI-0238-10000000_TC-CLI-INDEX-SELECT work-item data and task data print values selected through array indexes', async () => {
+    const root = await fixtureRepository({}, { commit: true });
+    const before = await repositorySnapshot(root);
+    const items = (workItemRecord(WORK_ITEM_ID, 'WI-0001-MARKER').requirements as { items: Array<{ acceptanceCriteria: unknown }> }).items;
+    const path = '/requirements/items/0/acceptanceCriteria';
+
+    const plain = await workItemData(root, path);
+    expect(plain.code, plain.stderr).toBe(0);
+    expect(plain.stderr).toBe('');
+    expect(plain.stdout).toBe(JSON.stringify(items[0]!.acceptanceCriteria, null, 2));
+
+    const machine = await workItemData(root, path, '--json');
+    expect(machine.code, machine.stderr).toBe(0);
+    const report = JSON.parse(machine.stdout) as DataResponse;
+    expect(report.valid).toBe(true);
+    expect(report.recordId).toBe(WORK_ITEM_ID);
+    expect(report.path).toBe(path);
+    expect(report.data).toEqual(items[0]!.acceptanceCriteria);
+    expect(report.findings).toEqual([]);
+    await expect(validateAgainstSchema(DATA_RESPONSE_SCHEMA, report)).resolves.toEqual([]);
+
+    const nested = await workItemData(root, '/requirements/items/1/acceptanceCriteria/0/id');
+    expect(nested.code, nested.stderr).toBe(0);
+    expect(JSON.parse(nested.stdout)).toBe(`${WORK_ITEM_ID}_REQ_001_AC_002`);
+
+    const task = await taskData(root, '/intent/objectives/0/id');
+    expect(task.code, task.stderr).toBe(0);
+    expect(task.stderr).toBe('');
+    expect(JSON.parse(task.stdout)).toBe(`${TASK_ID}_OBJ-002`);
+    const taskJson = await taskData(root, '/intent/objectives/0/id', TASK_ID, '--json');
+    expect(taskJson.code, taskJson.stderr).toBe(0);
+    const taskReport = JSON.parse(taskJson.stdout) as DataResponse;
+    expect(taskReport.valid).toBe(true);
+    expect(taskReport.data).toBe(`${TASK_ID}_OBJ-002`);
+    await expect(validateAgainstSchema(DATA_RESPONSE_SCHEMA, taskReport)).resolves.toEqual([]);
+
+    expect(await repositorySnapshot(root)).toEqual(before);
+  });
+
+  // SDLC-TEST-CASE: WI-0238-10000000_TC-CLI-ARRAY-FINDINGS
+  it('WI-0238-10000000_TC-CLI-ARRAY-FINDINGS work-item data rejects the non-index path and an index past the end', async () => {
+    const root = await fixtureRepository({}, { commit: true });
+    const before = await repositorySnapshot(root);
+    const cases: Array<readonly [string, boolean]> = [
+      ['/requirements/items/acceptanceCriteria', true],
+      ['/requirements/items/2', false],
+    ];
+    for (const [path, namesIndex] of cases) {
+      const plain = await workItemData(root, path);
+      expect(plain.code, path).toBe(1);
+      expect(plain.stdout, path).toBe('');
+      const lines = plain.stderr.split('\n').filter((line) => line.startsWith('Finding:'));
+      expect(lines, path).toHaveLength(1);
+      expect(lines[0], path).toContain(`"${path}"`);
+      expect(lines[0], path).not.toContain('array traversal is not supported');
+      if (namesIndex) expect(lines[0], path).toContain('index');
+
+      const machine = await workItemData(root, path, '--json');
+      expect(machine.code, path).toBe(1);
+      const report = JSON.parse(machine.stdout) as DataResponse;
+      expect(report.valid, path).toBe(false);
+      expect(report.path, path).toBe(path);
+      expect(report, path).not.toHaveProperty('data');
+      expect(report.findings, path).toHaveLength(1);
+      expect(report.findings[0], path).toContain(`"${path}"`);
+      expect(report.findings[0], path).not.toContain('array traversal is not supported');
+      if (namesIndex) expect(report.findings[0], path).toContain('index');
+      await expect(validateAgainstSchema(DATA_RESPONSE_SCHEMA, report), path).resolves.toEqual([]);
+    }
+    expect(await repositorySnapshot(root)).toEqual(before);
+  });
+
+  // SDLC-TEST-CASE: WI-0238-10000000_TC-SKILL-RULE
+  it('WI-0238-10000000_TC-SKILL-RULE SKILL.md describes selection by array index in Reading record data', async () => {
+    const skill = await readFile(join(dirname(fileURLToPath(import.meta.url)), '..', 'SKILL.md'), 'utf8');
+    const start = skill.indexOf('### Reading record data');
+    expect(start).toBeGreaterThanOrEqual(0);
+    const rest = skill.slice(start + 1);
+    const next = rest.search(/\n#{1,6} /u);
+    const section = (next === -1 ? rest : rest.slice(0, next)).replace(/\s+/gu, ' ');
+    expect(section).toContain('/requirements/items/0/acceptanceCriteria');
+    expect(section).toMatch(/array index/u);
+    expect(section).toMatch(/zero-based/u);
+    expect(section).toMatch(/index past the end/u);
+    expect(section).not.toContain('Array indexing is not supported');
+    expect(section).not.toContain('selects object properties only');
+    expect(section).not.toMatch(/`\/requirements\/items\/0` is reported as a boundary finding/u);
   });
 });
