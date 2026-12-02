@@ -202,7 +202,7 @@ describe('sdlc-claude-entry dispatch preview', { timeout: DISPATCH_TEST_TIME_LIM
     const { classifyRepository } = await preview();
     const { locks } = classifyRepository(root);
     // The steward lock lives in the sdlc repository itself, not the fixture, so it is not asserted here.
-    expect(locks).toMatchObject({ integrator: { agent: 'sdlc-integrator' }, mainCheckout: null });
+    expect(locks).toMatchObject({ integrator: { master: { agent: 'sdlc-integrator' } }, mainCheckout: null });
     expect(locks).not.toHaveProperty('planner');
   });
 
@@ -945,7 +945,7 @@ async function orchestratorLib(): Promise<OrchestratorLib> {
 /** Classify with an explicit configuration (integrator cap 1, the pinned round limits) and look items up by id. */
 async function dispatch(root: string): Promise<HoldResult & { item(id: string): HoldItem | undefined; integrators: HoldStart[] }> {
   const { DEFAULT_CONFIG } = await orchestratorLib();
-  const config = { ...DEFAULT_CONFIG, ...ROUND_LIMITS, caps: { ...DEFAULT_CONFIG.caps, integrator: 1 } };
+  const config = { ...DEFAULT_CONFIG, ...ROUND_LIMITS, caps: { ...DEFAULT_CONFIG.caps, integratorPerTarget: 1 } };
   const { classifyRepository } = await preview() as unknown as { classifyRepository(root: string, options: unknown): HoldResult };
   const result = classifyRepository(root, { config });
   return {
@@ -1015,7 +1015,7 @@ describe('sdlc-claude-entry integrations held during a re-review', () => {
 
     await requestReReview(root);
     const after = await dispatch(root);
-    expect(after.locks.integrator, 'integrator lock is free').toBeNull();
+    expect(after.locks.integrator, 'integrator lock is free').toEqual({});
     expect(after.claims, 'no agent runs').toEqual([]);
     expect(after.item(W)).toMatchObject({ stage: 'review', reReview: true });
     expectHeld(after);
@@ -2106,7 +2106,7 @@ const WI0091_EXPECTED: Record<string, unknown> = {
       "implementer": 2,
       "reviewer": 1,
       "scopeRequestReviewer": 1,
-      "integrator": 1
+      "integratorPerTarget": 1
     },
     "urgentCaps": {
       "planner": 3,
@@ -2279,11 +2279,13 @@ const WI0091_EXPECTED: Record<string, unknown> = {
     "requests": [],
     "locks": {
       "integrator": {
-        "owner": "sdlc-integrator",
-        "workItemId": "WI-0007",
-        "repository": "<root>",
-        "entryPid": null,
-        "at": "<timestamp 2>"
+        "master": {
+          "owner": "sdlc-integrator",
+          "workItemId": "WI-0007",
+          "repository": "<root>",
+          "entryPid": null,
+          "at": "<timestamp 2>"
+        },
       },
       "mainCheckout": {
         "owner": "sdlc-implementer",
@@ -2935,11 +2937,13 @@ const WI0091_EXPECTED: Record<string, unknown> = {
         ],
         "locks": {
           "integrator": {
-            "owner": "sdlc-integrator",
-            "workItemId": "WI-0007",
-            "repository": "<root>",
-            "entryPid": null,
-            "at": "<timestamp 2>"
+            "master": {
+              "owner": "sdlc-integrator",
+              "workItemId": "WI-0007",
+              "repository": "<root>",
+              "entryPid": null,
+              "at": "<timestamp 2>"
+            },
           },
           "main-checkout": null
         },
@@ -3960,7 +3964,7 @@ async function runs(counter: string): Promise<number> {
  */
 async function setGates(root: string, gates: readonly string[]): Promise<Record<string, unknown>> {
   const { DEFAULT_CONFIG } = await orchestratorLib();
-  const config = { ...DEFAULT_CONFIG, caps: { ...DEFAULT_CONFIG.caps, integrator: 1 }, gates };
+  const config = { ...DEFAULT_CONFIG, caps: { ...DEFAULT_CONFIG.caps, integratorPerTarget: 1 }, gates };
   await write(root, '.git/sdlc-orchestrator/config.json', `${JSON.stringify(config, null, 2)}\n`);
   return config;
 }
@@ -4125,7 +4129,7 @@ describe('sdlc-claude-entry primary-branch gate result', () => {
     const tip = await git(root, ['rev-parse', 'master']);
     const after = await classifyWith(root, config);
     expect(await runs(counter), 'classifying runs no gate').toBe(1);
-    expect(after.locks.integrator, 'integrator lock is free').toBeNull();
+    expect(after.locks.integrator, 'integrator lock is free').toEqual({});
     expect(after.claims, 'no agent runs').toEqual([]);
     expect(after.failures, 'reported once').toHaveLength(1);
     const [failure] = after.failures;
@@ -4887,7 +4891,7 @@ const RELOAD_TIMEOUT = DISPATCH_TEST_TIME_LIMIT_MS;
 
 /** A complete, valid fixture configuration; tests change copies of it. */
 const BASE_CONFIG = {
-  caps: { planner: 2, strategyReviewer: 1, implementer: 1, reviewer: 1, scopeRequestReviewer: 1, integrator: 1 },
+  caps: { planner: 2, strategyReviewer: 1, implementer: 1, reviewer: 1, scopeRequestReviewer: 1, integratorPerTarget: 1 },
   planner: { model: 'sonnet', upgradeModel: 'opus', upgradeAfterFailedRounds: 2 },
   advisor: 'off',
   stewardEvery: 5,
@@ -5115,18 +5119,18 @@ describe('sdlc-claude-entry configuration reload (WI-0099)', () => {
     // the options over the defaults, is detected.
     await recordSession(root, file, { stewardEvery: 7 });
 
-    await writeFile(file, `${JSON.stringify(withChanges({ caps: { ...BASE_CONFIG.caps, integrator: 2 } }))}\n`);
+    await writeFile(file, `${JSON.stringify(withChanges({ caps: { ...BASE_CONFIG.caps, integratorPerTarget: 2 } }))}\n`);
     const rejected = await reclassify(root);
     const entries = configInvalid(rejected);
     expect(entries, 'one config-invalid entry').toHaveLength(1);
     expect(entries[0].stage).toBe('needs-user');
     expect(entries[0].reason, 'names the file').toContain(file);
-    expect(entries[0].reason, 'names the problem').toContain('caps.integrator');
-    expect(rejected.caps.integrator, 'the invalid value is not applied').toBe(1);
+    expect(entries[0].reason, 'names the problem').toContain('caps.integratorPerTarget');
+    expect(rejected.caps.integratorPerTarget, 'the invalid value is not applied').toBe(1);
     expect(rejected.caps, 'the last valid caps').toEqual(BASE_CONFIG.caps);
     expect(rejected.steward.every, 'the last valid steward interval').toBe(7);
     const printed = await printedConfig(root);
-    expect((printed.caps as Record<string, number>).integrator, 'config keeps the last valid value').toBe(1);
+    expect((printed.caps as Record<string, number>).integratorPerTarget, 'config keeps the last valid value').toBe(1);
     expect(printed.caps, 'config keeps the last valid caps').toEqual(BASE_CONFIG.caps);
 
     const fixed = withChanges({ caps: { ...BASE_CONFIG.caps, reviewer: 2 } });
@@ -5827,7 +5831,7 @@ describe('sdlc-claude-entry effective priority and weighted unblocking (WI-0233)
     const during = await rereviewFixture();
     await commitOnPrimary(during, priorities, 'W low, X urgent');
     await requestReReview(during);
-    const held = await rank(during, { integrator: 1 });
+    const held = await rank(during, { integratorPerTarget: 1 });
     expect(held.item(W)).toMatchObject({ stage: 'review' });
     expect(held.item(X)?.stage, 'X is held during the re-review').toBe('blocked');
     expect(held.item(X)?.reason).toContain(W);
@@ -5836,7 +5840,7 @@ describe('sdlc-claude-entry effective priority and weighted unblocking (WI-0233)
     const after = await rereviewFixture();
     await commitOnPrimary(after, priorities, 'W low, X urgent');
     await acceptAndClearReReview(after);
-    const accepted = await rank(after, { integrator: 1 });
+    const accepted = await rank(after, { integratorPerTarget: 1 });
     expect(accepted.item(W)?.stage).toBe('integrate');
     expect(accepted.item(X)?.stage, 'X is held after the accepted re-review').toBe('blocked');
     expect(accepted.item(X)?.reason).toContain(W);
@@ -6418,7 +6422,7 @@ describe('sdlc-claude-entry urgent caps (WI-0237)', () => {
     }, 'W low, X urgent');
     await requestReReview(root);
     await claimAs(root, ['WI-0005'], 'review', 'sdlc-reviewer');
-    const result = await reserve(root, { reviewer: 1, integrator: 1 }, { reviewer: 1 });
+    const result = await reserve(root, { reviewer: 1, integratorPerTarget: 1 }, { reviewer: 1 });
     expect(result.item(X)?.stage, 'X is held during the re-review').toBe('blocked');
     expect(result.item(X)?.reason).toContain(W);
     const started = result.start.find((entry) => entry.workItemId === W);
@@ -6465,7 +6469,7 @@ describe('sdlc-claude-entry urgent caps (WI-0237)', () => {
     await addIntegration(root, 'WI-0971', 1, 'urgent');
     await addIntegration(root, 'WI-0972', 2, 'urgent');
     await addPlanning(root, 'WI-0973', 3, 'urgent');
-    const caps = { integrator: 1 };
+    const caps = { integratorPerTarget: 1 };
     const free = await reserve(root, caps);
     expect(free.urgentCaps, 'every other urgent cap 3').toEqual(URGENT_CAPS_DEFAULT);
     expect(capacities(free, 'sdlc-integrator'), 'one integrator, regular').toEqual([['WI-0971', 'regular']]);
@@ -7351,4 +7355,240 @@ describe('sdlc-claude-entry work items held for manual handling (WI-0178)', () =
       expect(entry(after), id).toEqual(entry(before));
     }
   }, HELD_TIMEOUT);
+});
+
+// WI-0262: one integrator per merge target. The start list starts at most one integrator for each merge-target
+// branch, the integrator lock is one lock per merge target, and the cap is `caps.integratorPerTarget`.
+
+const WI0262_TIMEOUT = 180_000;
+
+interface TargetReport {
+  readonly items: readonly RankedEntry[];
+  readonly start: ReadonlyArray<RankedEntry & { readonly prompt: string }>;
+  readonly counts: Record<string, unknown>;
+  readonly caps: Record<string, number>;
+  readonly locks: { readonly integrator: Record<string, Record<string, unknown>> };
+  readonly attention: ReadonlyArray<Record<string, unknown>>;
+}
+
+/** FIX-TWO-TARGET-REPOSITORIES: the integrator queue repository, with a `main` branch beside `master`. */
+async function twoTargetRepository(): Promise<string> {
+  const root = await queueRepository();
+  await git(root, ['branch', 'main']);
+  return root;
+}
+
+/** A repository whose only branch is `main`. */
+async function mainOnlyRepository(): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), 'sdlc-dispatch-main-only-'));
+  temporaryDirectories.push(root);
+  await git(root, ['init', '--quiet', '--initial-branch=main']);
+  await write(root, 'README.md', '# main only\n');
+  await commitAll(root, 'fixture');
+  return root;
+}
+
+/** A work item in stage `integrate`, like addIntegration, whose merge target is `target`. */
+async function addTargetIntegration(root: string, id: string, hours: number, priority: string, target: string): Promise<void> {
+  const context = { mergeTarget: { branch: target }, branch: { name: `${id}-branch`, created: false } };
+  await write(root, `${ITEMS}/${id}/work-item.json`, workItem(id, 'active', { priority, context }));
+  await commitAll(root, `${id} started`);
+  await git(root, ['switch', '--quiet', '-c', `${id}-branch`]);
+  await write(root, `${ITEMS}/${id}/work-item.json`, workItem(id, 'complete', { priority, context }));
+  await commitAt(root, `${id} complete`, hours);
+  await git(root, ['switch', '--quiet', 'master']);
+}
+
+async function classifyTargets(root: string): Promise<TargetReport> {
+  return await rank(root) as unknown as TargetReport;
+}
+
+function integratorStarts(result: TargetReport): Array<[string, string]> {
+  return result.start.filter((entry) => entry.agent === 'sdlc-integrator').map((entry) => [entry.workItemId, entry.stage]);
+}
+
+function promptOf(result: TargetReport, id: string): string {
+  return result.start.find((entry) => entry.workItemId === id)?.prompt ?? '';
+}
+
+function staleLocks(result: TargetReport): Array<Record<string, unknown>> {
+  return result.attention.filter((entry) => entry.kind === 'stale-lock');
+}
+
+function sortedPairs(pairs: ReadonlyArray<readonly [string, string]>): Array<readonly [string, string]> {
+  return [...pairs].sort((left, right) => (left.join() < right.join() ? -1 : 1));
+}
+
+function lockArgs(target: string | undefined, owner: string, id = 'WI-0007'): string[] {
+  return ['lock', '--name', 'integrator', ...(target === undefined ? [] : ['--target', target]), '--owner', owner, '--work-item', id];
+}
+
+describe('one integrator per merge target (WI-0262)', () => {
+  // SDLC-TEST-CASE: WI-0262-10000000_TC-START-PER-TARGET
+  it('WI-0262-10000000_TC-START-PER-TARGET starts one integrator per merge target, the first of each target in the existing order, and an integrator claim holds only its own target', async () => {
+    const root = await twoTargetRepository();
+    await addTargetIntegration(root, 'WI-0001', 1, 'urgent', 'master');
+    await addTargetIntegration(root, 'WI-0002', 2, 'high', 'master');
+    await addTargetIntegration(root, 'WI-0003', 3, 'low', 'main');
+    // A planning merge whose work item is claimed, and a work item without a record, for the claims below.
+    await addPlanning(root, 'WI-0004', 4);
+
+    const free = await classifyTargets(root);
+    expect(integratorStarts(free), 'one integrator for each merge target').toEqual([['WI-0001', 'integrate'], ['WI-0003', 'integrate']]);
+    expect(promptOf(free, 'WI-0001'), 'the master integration names its merge target').toContain('\nPrimary branch: master\n');
+    expect(promptOf(free, 'WI-0003'), 'the main integration names its merge target').toContain('\nPrimary branch: main\n');
+    expect(free.caps.integratorPerTarget, 'the classification reports the cap').toBe(1);
+
+    const withClaim = async (id: string, stage: string): Promise<Array<[string, string]>> => {
+      await claimAs(root, [id], stage, 'sdlc-integrator');
+      const result = await classifyTargets(root);
+      expect((await state(root, ['release', '--work-item', id])).status, `release ${id}`).toBe(0);
+      return integratorStarts(result);
+    };
+    expect(await withClaim('WI-0001', 'integrate'), 'a claim of a master integration holds master only').toEqual([['WI-0003', 'integrate']]);
+    expect(await withClaim('WI-0003', 'integrate'), 'a claim of a main integration holds main only').toEqual([['WI-0001', 'integrate']]);
+    expect(await withClaim('WI-0004', 'plan-integrate'), 'a planning merge claim counts for the primary branch').toEqual([['WI-0003', 'integrate']]);
+    expect(await withClaim('WI-0999', 'integrate'), 'a claim without a record counts for the primary branch').toEqual([['WI-0003', 'integrate']]);
+  }, WI0262_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0262-10000000_TC-PLAN-INTEGRATE-PER-TARGET
+  it('WI-0262-10000000_TC-PLAN-INTEGRATE-PER-TARGET lets an integration of another merge target start beside a planning merge, and holds the planning merge behind an integration of the primary branch', async () => {
+    const root = await twoTargetRepository();
+    await addPlanning(root, 'WI-0001', 1);
+    await addTargetIntegration(root, 'WI-0002', 2, 'medium', 'main');
+    const beside = await classifyTargets(root);
+    expect(sortedPairs(integratorStarts(beside)), 'the planning merge starts beside the main integration').toEqual([['WI-0001', 'plan-integrate'], ['WI-0002', 'integrate']]);
+
+    await addTargetIntegration(root, 'WI-0003', 3, 'medium', 'master');
+    const behind = await classifyTargets(root);
+    expect(sortedPairs(integratorStarts(behind)), 'the planning merge waits behind the master integration').toEqual([['WI-0002', 'integrate'], ['WI-0003', 'integrate']]);
+    expect(behind.start.find((entry) => entry.workItemId === 'WI-0001'), 'no start entry for the planning merge').toBeUndefined();
+    expect(behind.items.find((entry) => entry.workItemId === 'WI-0001')?.stage, 'it stays a candidate').toBe('plan-integrate');
+    expect(behind.counts['plan-integrate'], 'and is counted').toBe(1);
+  }, WI0262_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0262-10000000_TC-STATE-LOCK-PER-TARGET
+  it('WI-0262-10000000_TC-STATE-LOCK-PER-TARGET holds one integrator lock per merge target, refuses a second lock of one target, releases one target only, and reports the locks by target', async () => {
+    const root = await twoTargetRepository();
+    const locksOf = async (): Promise<Record<string, unknown>> => (await state(root, ['status'])).output.locks as Record<string, unknown>;
+    const empty = await locksOf();
+    expect(empty.integrator, 'no lock held').toEqual({});
+    expect(empty['main-checkout'], 'main-checkout entry unchanged').toBeNull();
+    expect(empty, 'steward entry unchanged').toHaveProperty('steward');
+
+    const master = await state(root, lockArgs('master', 'owner-master', 'WI-0001'));
+    const main = await state(root, lockArgs('main', 'owner-main', 'WI-0002'));
+    expect([master.status, main.status], 'both targets lock').toEqual([0, 0]);
+    const again = await state(root, lockArgs('master', 'someone-else', 'WI-0003'));
+    expect(again.status, 'a second lock of one target is refused').toBe(2);
+    expect(again.output.acquired).toBe(false);
+    expect(again.output.owner, 'with the holder\'s record').toEqual(master.output.owner);
+
+    const held = await locksOf();
+    expect(held.integrator, 'both records reported by target, the holder unchanged').toEqual({ main: main.output.owner, master: master.output.owner });
+    expect(held['main-checkout']).toBeNull();
+
+    expect((await state(root, ['unlock', '--name', 'integrator', '--target', 'master'])).output.released).toBe(true);
+    expect((await locksOf()).integrator, 'only main is left').toEqual({ main: main.output.owner });
+    expect((await state(root, ['unlock', '--name', 'integrator', '--target', 'main'])).output.released).toBe(true);
+    expect((await locksOf()).integrator, 'none is left').toEqual({});
+  }, WI0262_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0262-10000000_TC-STATE-LOCK-DEFAULT-PRIMARY
+  it('WI-0262-10000000_TC-STATE-LOCK-DEFAULT-PRIMARY takes and releases the primary branch\'s lock, the sdlc-integrator.lock directory, without --target', async () => {
+    const both = await twoTargetRepository();
+    const lockDirectory = join(both, '.git', 'sdlc-integrator.lock');
+    expect((await state(both, lockArgs(undefined, 'sdlc-integrator'))).status, 'lock without a target').toBe(0);
+    expect(existsSync(lockDirectory), 'the lock of today is the primary branch\'s').toBe(true);
+    expect((await state(both, lockArgs('master', 'other'))).status, 'master is the primary branch').toBe(2);
+    expect((await state(both, lockArgs('main', 'other'))).status, 'main is another target').toBe(0);
+    const held = ((await state(both, ['status'])).output.locks as { integrator: Record<string, unknown> }).integrator;
+    expect(Object.keys(held).sort(), 'both are reported by branch').toEqual(['main', 'master']);
+    expect((await state(both, ['unlock', '--name', 'integrator'])).output.released, 'unlock without a target').toBe(true);
+    expect(existsSync(lockDirectory), 'the primary branch\'s lock is gone').toBe(false);
+    expect(Object.keys(((await state(both, ['status'])).output.locks as { integrator: Record<string, unknown> }).integrator), 'main stays held').toEqual(['main']);
+
+    const only = await mainOnlyRepository();
+    expect((await state(only, lockArgs(undefined, 'sdlc-integrator'))).status, 'lock without a target, main only').toBe(0);
+    expect(existsSync(join(only, '.git', 'sdlc-integrator.lock')), 'main is the primary branch without master').toBe(true);
+    expect((await state(only, lockArgs('main', 'other'))).status, 'main is held').toBe(2);
+  }, WI0262_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0262-10000000_TC-DISPATCH-TARGET-LOCKS
+  it('WI-0262-10000000_TC-DISPATCH-TARGET-LOCKS keeps the integrator candidates of a target whose lock is held from starting, planning merges included, and no others', async () => {
+    const root = await twoTargetRepository();
+    await addPlanning(root, 'WI-0001', 1);
+    await addTargetIntegration(root, 'WI-0002', 2, 'medium', 'main');
+
+    const main = await state(root, lockArgs('main', 'sdlc-integrator', 'WI-0002'));
+    expect(main.status).toBe(0);
+    const mainHeld = await classifyTargets(root);
+    expect(integratorStarts(mainHeld), 'the planning merge starts, the main integration waits').toEqual([['WI-0001', 'plan-integrate']]);
+    expect(mainHeld.locks.integrator, 'reported as status reports it').toEqual({ main: main.output.owner });
+    expect(mainHeld.locks.integrator, 'only main').not.toHaveProperty('master');
+
+    expect((await state(root, ['unlock', '--name', 'integrator', '--target', 'main'])).status).toBe(0);
+    const master = await state(root, lockArgs('master', 'sdlc-integrator', 'WI-0003'));
+    expect(master.status).toBe(0);
+    const masterHeld = await classifyTargets(root);
+    expect(integratorStarts(masterHeld), 'the main integration starts, the planning merge waits').toEqual([['WI-0002', 'integrate']]);
+    expect(masterHeld.start.find((entry) => entry.workItemId === 'WI-0001'), 'no start entry for the planning merge').toBeUndefined();
+    expect(masterHeld.locks.integrator, 'only master').toEqual({ master: master.output.owner });
+  }, WI0262_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0262-10000000_TC-STALE-TARGET-LOCK
+  it('WI-0262-10000000_TC-STALE-TARGET-LOCK reports a held integrator lock stale by its target when no integrator of that target runs, and not while one does', async () => {
+    const running = await twoTargetRepository();
+    await addTargetIntegration(running, 'WI-0001', 1, 'medium', 'master');
+    await recordEntrySession(running, process.pid);
+    expect((await state(running, lockArgs('master', 'sdlc-integrator', 'WI-0001'))).status).toBe(0);
+    expect((await state(running, lockArgs('main', 'sdlc-integrator', 'WI-0002'))).status).toBe(0);
+    await claimAs(running, ['WI-0001'], 'integrate', 'sdlc-integrator');
+
+    const first = await classifyTargets(running);
+    expect(staleLocks(first), 'only the lock of main, which no integrator runs for').toMatchObject([{ lock: 'integrator', target: 'main', stage: 'needs-user' }]);
+    expect(staleLocks(first).map((entry) => entry.target), 'master is not reported').not.toContain('master');
+
+    // The work item merged: it is complete on the primary branch and no longer among the items, its claim stays.
+    await commitOnPrimary(running, { [`${ITEMS}/WI-0001/work-item.json`]: workItem('WI-0001', 'complete') }, 'WI-0001 complete');
+    const second = await classifyTargets(running);
+    expect(second.items.find((entry) => entry.workItemId === 'WI-0001'), 'the merged work item is not among the items').toBeUndefined();
+    expect(staleLocks(second), 'the claim still counts for master').toMatchObject([{ lock: 'integrator', target: 'main', stage: 'needs-user' }]);
+    expect(staleLocks(second)).toHaveLength(1);
+
+    // A lock taken under an entry session that ended is stale although an integrator of its target runs.
+    const ended = await twoTargetRepository();
+    await addTargetIntegration(ended, 'WI-0003', 1, 'medium', 'main');
+    await underEndedSession(ended, [lockArgs('main', 'sdlc-integrator', 'WI-0003')]);
+    await claimAs(ended, ['WI-0003'], 'integrate', 'sdlc-integrator');
+    const third = await classifyTargets(ended);
+    expect(staleLocks(third), 'the session that took the lock is gone').toMatchObject([{ lock: 'integrator', target: 'main', stage: 'needs-user' }]);
+    expect(staleLocks(third)).toHaveLength(1);
+  }, WI0262_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0262-10000000_TC-CONFIG-PER-TARGET
+  it('WI-0262-10000000_TC-CONFIG-PER-TARGET makes the integrator cap caps.integratorPerTarget, fixed at 1, in the defaults and the sdlc file, and rejects caps.integrator', async () => {
+    interface ConfigLib {
+      readonly DEFAULT_CONFIG: { readonly caps: Record<string, number> } & Record<string, unknown>;
+      validateConfig(config: unknown): string[];
+      resolveConfig(file: string): { readonly config?: { readonly caps: Record<string, number> }; readonly problems: readonly string[] };
+    }
+    const lib = await import(join(scripts, 'sdlc-orchestrator-lib.mjs')) as ConfigLib;
+    expect(lib.DEFAULT_CONFIG.caps.integratorPerTarget, 'the default cap').toBe(1);
+    expect(lib.DEFAULT_CONFIG.caps, 'no integrator key').not.toHaveProperty('integrator');
+    const file = JSON.parse(await readFile(join(scripts, '..', 'sdlc-orchestrator.json'), 'utf8')) as { caps: Record<string, number> };
+    expect(file.caps.integratorPerTarget, 'the sdlc file\'s cap').toBe(1);
+    expect(file.caps, 'no integrator key in the sdlc file').not.toHaveProperty('integrator');
+    expect(lib.resolveConfig(join(scripts, '..', 'sdlc-orchestrator.json')).problems, 'the sdlc file resolves').toEqual([]);
+
+    const withCaps = (caps: Record<string, number>) => ({ ...structuredClone(lib.DEFAULT_CONFIG), caps });
+    const base = lib.DEFAULT_CONFIG.caps;
+    expect(lib.validateConfig(lib.DEFAULT_CONFIG), 'the defaults are valid').toEqual([]);
+    for (const value of [2, 0]) {
+      expect(lib.validateConfig(withCaps({ ...base, integratorPerTarget: value })).some((problem) => problem.includes('caps.integratorPerTarget')), `integratorPerTarget ${value} is rejected`).toBe(true);
+    }
+    expect(lib.validateConfig(withCaps({ ...base, integrator: 1 })).some((problem) => problem.includes('"caps.integrator"')), 'caps.integrator is rejected').toBe(true);
+
+    expect((await classifyTargets(await queueRepository())).caps.integratorPerTarget, 'the classification reports the cap').toBe(1);
+  }, WI0262_TIMEOUT);
 });

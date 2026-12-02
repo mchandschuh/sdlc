@@ -118,6 +118,16 @@ function rebasedBranch(gitDirectory) {
   return undefined;
 }
 
+/**
+ * The directory name, in the Git common directory, of the integrator lock of the branch `target` is on (one lock per
+ * merge target, as sdlc-orchestrator-lib.mjs keeps it): `sdlc-integrator.lock` for the primary branch (master when
+ * refs/heads/master exists, otherwise main), `sdlc-integrator.lock.<branch>` with the branch URI-encoded otherwise.
+ */
+function integratorLockName(target) {
+  const primary = git(target.root, ['rev-parse', '--verify', '--quiet', 'refs/heads/master']) === undefined ? 'main' : 'master';
+  return target.branch === primary ? 'sdlc-integrator.lock' : `sdlc-integrator.lock.${encodeURIComponent(target.branch)}`;
+}
+
 /** Git facts for the repository that contains `path`, or undefined outside a repository. */
 function repository(path) {
   const directory = existingDirectory(path);
@@ -617,7 +627,7 @@ function checkBash(role, command, cwd) {
     }
     if (role === 'integrator' && (HISTORY_JOINS.has(subcommand) || subcommand === 'commit')) {
       const target = repository(call.directory);
-      if (target && PRIMARY_BRANCHES.has(target.branch) && !existsSync(join(target.commonDirectory, 'sdlc-integrator.lock'))) {
+      if (target && PRIMARY_BRANCHES.has(target.branch) && !existsSync(join(target.commonDirectory, integratorLockName(target)))) {
         return `take the integrator lock before changing ${target.branch}`;
       }
     }

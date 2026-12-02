@@ -37,7 +37,7 @@ import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import YAML from 'yaml';
 import {
-  effectiveUrgentCaps, entryOwner, git, isStale, listClaims, listRequestDrafts, loadConfig, lockOwner, MAIN_CHECKOUT_LOCK_MAX_AGE_MS, readItemState,
+  effectiveUrgentCaps, entryOwner, git, integratorLocks, isStale, listClaims, listRequestDrafts, loadConfig, lockOwner, MAIN_CHECKOUT_LOCK_MAX_AGE_MS, readItemState,
   readJsonFile, readPrimaryGates, readRequestDraft, readStabilityCoverage, reloadConfig, repositoryRoot, requestDraftDirectory, SDLC_ROOT, stewardCovered, withCommonDirectoryMemo,
 } from './sdlc-orchestrator-lib.mjs';
 
@@ -68,10 +68,13 @@ const GLOBAL_WORK_ITEM = /^sdlc:\/\/repo\/((?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+)
 //    branch the integrator lands (the planning branch for `plan-integrate`, the context branch for
 //    `integrate`);
 // 6. the work-item id.
-// One integrator serves both integrator stages, and an integration is what completes a work item, so the keys
-// above do not decide between the two stages (WI-0251): the start list gives the integrator slot to an
-// `integrate` candidate whenever one can start, whatever the keys above say of the `plan-integrate` candidates,
-// and starts a `plan-integrate` candidate only when no `integrate` candidate can. Within each of the two stages
+// One integrator per merge target serves both integrator stages of that target, and an integration is what
+// completes a work item, so the keys above do not decide between the two stages (WI-0251): the start list gives
+// the integrator slot of a merge target to an `integrate` candidate of it whenever one can start, whatever the
+// keys above say of the `plan-integrate` candidates, and starts a `plan-integrate` candidate (merge target: the
+// primary branch) only when no `integrate` candidate of the primary branch can. The merge target of an
+// `integrate` candidate is its work item's `context.mergeTarget.branch`; the integrator lock of each merge
+// target is its own, and integrators of different merge targets run together. Within each of the two stages
 // the keys above decide: planning merges that keep arriving cannot keep an integration from starting, and the
 // planning merges start in that order once no integration can.
 // A work item waits on another when its work-item.json `dependsOn` names it, while it is request-only when its
@@ -1707,11 +1710,25 @@ function classify(root, options) {
   for (const item of items) Object.assign(item, ranking.get(item.workItemId).fields);
 
   // Locks. A lock whose entry session is gone, or that outlived its purpose, needs the user.
-  const locks = { integrator: lockOwner(root, 'integrator'), mainCheckout: lockOwner(root, 'main-checkout'), steward: lockOwner(root, 'steward') };
-  const integratorRunning = claims.some((claim) => !claim.stale && ROLE_OF_STAGE[claim.stage] === 'integrator');
-  const staleLock = (name, owner, reason) => attention.push({ kind: 'stale-lock', stage: 'needs-user', lock: name, owner, reason });
-  if (locks.integrator && (isStale(locks.integrator, entry) || (entry !== null && !integratorRunning))) {
-    staleLock('integrator', locks.integrator, 'the integrator lock is held but no integrator is running in this session');
+  // The integrator lock is one lock per merge target: `locks.integrator` maps each merge target whose lock is held to
+  // its owner record, `{}` when none is held.
+  const locks = { integrator: integratorLocks(root), mainCheckout: lockOwner(root, 'main-checkout'), steward: lockOwner(root, 'steward') };
+  // The merge target of an integrator claim (WI-0262): the primary branch for a planning merge, else the
+  // `context.mergeTarget.branch` of its work item's work-item.json on the primary branch, whatever that record's
+  // status (a work item that merged is `complete` there and not among the items, while its integrator still runs),
+  // and the primary branch when the record is missing or states none.
+  const claimTarget = (claim) => {
+    if (claim.stage === 'plan-integrate' || !WORK_ITEM_ID.test(claim.workItemId)) return fallbackPrimary;
+    const branch = readJson(objects, fallbackPrimary, `${WORK_ITEMS}/${claim.workItemId}/work-item.json`)?.context?.mergeTarget?.branch;
+    return options.primary ?? (typeof branch === 'string' && branch.length > 0 ? branch : fallbackPrimary);
+  };
+  const integratorClaims = claims.filter((claim) => ROLE_OF_STAGE[claim.stage] === 'integrator').map((claim) => ({ claim, target: claimTarget(claim) }));
+  const staleLock = (name, owner, reason, target) => attention.push({ kind: 'stale-lock', stage: 'needs-user', lock: name, ...(target !== undefined ? { target } : {}), owner, reason });
+  for (const [target, owner] of Object.entries(locks.integrator)) {
+    const running = integratorClaims.some((entryClaim) => !entryClaim.claim.stale && entryClaim.target === target);
+    if (isStale(owner, entry) || (entry !== null && !running)) {
+      staleLock('integrator', owner, 'the integrator lock is held but no integrator is running in this session', target);
+    }
   }
   if (locks.mainCheckout) {
     const age = Date.now() - Date.parse(locks.mainCheckout.at ?? '');
@@ -1739,8 +1756,11 @@ function classify(root, options) {
   const running = {};
   for (const claim of claims) {
     const role = ROLE_OF_STAGE[claim.stage];
-    if (role) running[role] = (running[role] ?? 0) + 1;
+    if (role && role !== 'integrator') running[role] = (running[role] ?? 0) + 1;
   }
+  // The integrator runs once per merge target (WI-0262): its running agents are counted per target, from the claims.
+  const integratorsRunning = new Map();
+  for (const { target } of integratorClaims) integratorsRunning.set(target, (integratorsRunning.get(target) ?? 0) + 1);
   // Urgent caps (WI-0237). A role's running agents are its claims, of every priority, and the agents this list has
   // already started for it; no claim is labelled regular or reserve. A non-urgent candidate starts while they are
   // below caps[role], a candidate whose effectivePriority (computed above, in this classification) is urgent while
@@ -1767,27 +1787,34 @@ function classify(root, options) {
       || (integrators(left, right) ? compareNumbers(waited(left), waited(right)) : 0)
       || START_ORDER.indexOf(left.stage) - START_ORDER.indexOf(right.stage)
       || compareIds(left.workItemId, right.workItemId));
-  // Whether a candidate's cap, urgent cap and locks let it start while its role runs `count` agents.
-  const capAllows = (item, role, count) => count < config.caps[role] + (ranking.get(item.workItemId).fields.effectivePriority === 'urgent' ? urgentCaps[role] ?? 0 : 0);
-  const locksAllow = (role) => role !== 'integrator' || !(locks.integrator || locks.mainCheckout?.owner === REQUEST_FILER);
-  // WI-0251: while an `integrate` candidate can start, no `plan-integrate` candidate does. Every planning merge
-  // stays a candidate, so the counts still report it.
-  const integrationCanStart = candidates.some((item) => item.stage === 'integrate'
-    && capAllows(item, 'integrator', running.integrator ?? 0) && locksAllow('integrator'));
+  // The cap of a role: the integrator's is per merge target.
+  const capOf = (role) => (role === 'integrator' ? config.caps.integratorPerTarget : config.caps[role]);
+  // The merge target of an integrator candidate: its work item's merge target, the primary branch for a planning merge.
+  const targetOf = (item) => (item.stage === 'plan-integrate' ? fallbackPrimary : item.primaryBranch ?? fallbackPrimary);
+  const runningOf = (item, role) => (role === 'integrator' ? integratorsRunning.get(targetOf(item)) ?? 0 : running[role] ?? 0);
+  // Whether a candidate's cap, urgent cap and locks let it start while its role (for the integrator: its merge target) runs `count` agents.
+  const capAllows = (item, role, count) => count < capOf(role) + (ranking.get(item.workItemId).fields.effectivePriority === 'urgent' ? urgentCaps[role] ?? 0 : 0);
+  const locksAllow = (item, role) => role !== 'integrator' || !(locks.integrator[targetOf(item)] || locks.mainCheckout?.owner === REQUEST_FILER);
+  // WI-0251, per merge target: while an `integrate` candidate can start, no `plan-integrate` candidate of the same
+  // merge target does. Every planning merge stays a candidate, so the counts still report it.
+  const integrationCanStart = new Set(candidates
+    .filter((item) => item.stage === 'integrate' && capAllows(item, 'integrator', runningOf(item, 'integrator')) && locksAllow(item, 'integrator'))
+    .map(targetOf));
   for (const item of candidates) {
     const role = ROLE_OF_STAGE[item.stage];
-    const count = running[role] ?? 0;
+    const count = runningOf(item, role);
     const urgent = ranking.get(item.workItemId).fields.effectivePriority === 'urgent';
     if (!capAllows(item, role, count)) {
       if (urgent) capacity[role]?.held.push(item.workItemId);
       continue;
     }
-    if (!locksAllow(role)) continue;
-    if (item.stage === 'plan-integrate' && integrationCanStart) continue;
-    running[role] = count + 1;
+    if (!locksAllow(item, role)) continue;
+    if (item.stage === 'plan-integrate' && integrationCanStart.has(targetOf(item))) continue;
+    if (role === 'integrator') integratorsRunning.set(targetOf(item), count + 1);
+    else running[role] = count + 1;
     start.push({
       workItemId: item.workItemId, stage: item.stage, agent: AGENT_OF_ROLE[role], ...(item.round !== undefined ? { round: item.round } : {}),
-      ...(item.model ? { model: item.model } : {}), capacity: count < config.caps[role] ? 'regular' : 'reserve',
+      ...(item.model ? { model: item.model } : {}), capacity: count < capOf(role) ? 'regular' : 'reserve',
       prompt: buildPrompt(root, item.primaryBranch ?? fallbackPrimary, item),
       ...ranking.get(item.workItemId).fields,
     });

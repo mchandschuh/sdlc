@@ -4,7 +4,7 @@ taskUid: WI-0262-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Run one integrator per merge target
 objective: Start at most one integrator per merge target in the dispatch classification, make the integrator lock one lock per merge target in the orchestrator library, the state script, the classification and the agent guard, replace caps.integrator with caps.integratorPerTarget fixed at 1, update the integrator and dispatcher definitions and SKILL.md, re-pin the existing tests whose pinned values this changes, and add the tests of the WI-0262 strategy.
 references:
@@ -83,7 +83,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -208,4 +208,163 @@ task:
       - "Add one test per executable case (9): WI-0262-10000000_TC-START-PER-TARGET, WI-0262-10000000_TC-PLAN-INTEGRATE-PER-TARGET, WI-0262-10000000_TC-STATE-LOCK-PER-TARGET, WI-0262-10000000_TC-STATE-LOCK-DEFAULT-PRIMARY, WI-0262-10000000_TC-DISPATCH-TARGET-LOCKS, WI-0262-10000000_TC-STALE-TARGET-LOCK and WI-0262-10000000_TC-CONFIG-PER-TARGET in a new describe block of tests/claude-entry-dispatch.test.ts built on the WI-0188, WI-0237 and WI-0251 helpers, extended for a `main` branch and work items whose merge target is `main`; WI-0262-10000000_TC-GUARD-TARGET-LOCK and WI-0262-10000000_TC-DEFINITIONS in a new describe block of tests/agent-definitions.test.ts built on fixtureRepository, runGuard, agentBody and definitionSection. Each test has exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it and the id at the start of its title."
       - Record fail-before evidence for WI-0262-10000000_TC-START-PER-TARGET and WI-0262-10000000_TC-STATE-LOCK-PER-TARGET against the unchanged code, and that every executable WI-0262 case passes after the change.
       - Record the SKILL.md reading of WI-0262-10000000_TC-SKILL-DOCUMENT in the result, run the gates after the final edit and record a verification.tests entry for WI-0262-10000000_TC-EXISTING-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "The dispatch classification starts at most one integrator for each merge target (caps.integratorPerTarget, fixed at 1, replacing caps.integrator), counting integrator claims for the merge target of their work item and applying the integrate-before-plan-integrate rule within each target; the integrator lock is one lock per merge target (the primary branch's lock stays the sdlc-integrator.lock directory, any other target's lock is a sibling directory), taken, refused, released and reported per target by the state script (`--target`, `status` locks.integrator as an object by target), applied and reported stale by target in the classification, and checked by branch in the agent guard. The integrator and dispatcher definitions and SKILL.md say so. The WI-0262 strategy's nine executable cases are implemented, and the existing tests whose pinned caps key, lock shape or definition text this changes are re-pinned."
+      changes:
+        - id: WI-0262-20000000_CHANGE-001
+          type: production-code
+          summary: "sdlc-orchestrator-lib.mjs: DEFAULT_CONFIG.caps and the validation use `integratorPerTarget: 1` instead of `integrator: 1` (validateConfig rejects another value with a problem naming caps.integratorPerTarget, and `caps.integrator` is an unknown key); the integrator lock is one lock per merge target: new defaultPrimaryBranch(root) (master when refs/heads/master exists, otherwise main), integratorLockName(target, primary) (the `sdlc-integrator.lock` directory for the primary branch and for no target, `sdlc-integrator.lock.<URI-encoded branch>` beside it for any other), lockOwner/acquireLock/releaseLock take an optional target (integrator lock only; any other lock name with a target throws), and integratorLocks(root) lists the held integrator locks as { branch: owner record } in branch order; the runtime-state comment names both lock directories. .claude/sdlc-orchestrator.json: caps.integrator 1 replaced by caps.integratorPerTarget 1."
+          objectiveRefs:
+            - WI-0262-20000000_OBJ-001
+            - WI-0262-20000000_OBJ-002
+            - WI-0262-20000000_OBJ-003
+            - WI-0262-20000000_OBJ-005
+          paths:
+            - .claude/scripts/sdlc-orchestrator-lib.mjs
+            - .claude/sdlc-orchestrator.json
+        - id: WI-0262-20000000_CHANGE-002
+          type: production-code
+          summary: "sdlc-orchestrator-state.mjs: `lock` and `unlock` accept `--target <branch>` for `--name integrator` (a target with another lock name is a usage error), act on that target's lock and on the primary branch's lock without it, and name the target in the lock, lock-refused and unlock events; `status` reports locks.integrator as the object integratorLocks(root) returns ({} when none is held) and leaves the main-checkout and steward entries as they were; the usage comment says so."
+          objectiveRefs:
+            - WI-0262-20000000_OBJ-002
+            - WI-0262-20000000_OBJ-003
+          paths:
+            - .claude/scripts/sdlc-orchestrator-state.mjs
+        - id: WI-0262-20000000_CHANGE-003
+          type: production-code
+          summary: "sdlc-dispatch-preview.mjs, classifyRepository: locks.integrator is integratorLocks(root); every integrator claim gets a merge target (the primary branch for a plan-integrate claim, else the context.mergeTarget.branch of its work item's work-item.json on the primary branch whatever its status, else the primary branch); stale integrator locks are reported once per held target, with `target`, when the entry session of the lock is gone or an entry session runs and no live integrator claim of that target exists (the reason text is unchanged); the start list counts running integrators per merge target (claims), starts an integrator candidate only while its target runs fewer than caps.integratorPerTarget and its target's lock is free and the request filer does not hold the main-checkout lock, and applies the WI-0251 rule per target: a plan-integrate candidate (merge target: the primary branch) is held only while an integrate candidate of the primary branch can start. The candidate order is unchanged; the start-order comment says one integrator per merge target."
+          objectiveRefs:
+            - WI-0262-20000000_OBJ-001
+            - WI-0262-20000000_OBJ-003
+          paths:
+            - .claude/scripts/sdlc-dispatch-preview.mjs
+        - id: WI-0262-20000000_CHANGE-004
+          type: production-code
+          summary: "sdlc-agent-guard.mjs: for the integrator role a history join or commit on master or main requires the integrator lock of that branch (integratorLockName(target): `sdlc-integrator.lock` for the primary branch, `sdlc-integrator.lock.<URI-encoded branch>` otherwise, the names the library writes), not any integrator lock; the reason `take the integrator lock before changing <branch>` is unchanged."
+          objectiveRefs:
+            - WI-0262-20000000_OBJ-004
+          paths:
+            - .claude/hooks/sdlc-agent-guard.mjs
+        - id: WI-0262-20000000_CHANGE-005
+          type: documentation
+          summary: "sdlc-integrator.md: the description says one instance per merge target at a time; `## Exclusive lock` says the lock is one per merge target (the primary branch the prompt names), takes it with `STATE lock --name integrator --target <primary branch> ...` and releases it with `STATE unlock --name integrator --target <primary branch>`, also in the main-checkout wait bullet; nothing else changed. sdlc-claude-entry.md: the stale-lock remedy is `unlock --name <main-checkout|steward>`, or for an integrator lock `unlock --name integrator --target <target>` with the target of its attention entry; the `start` bullet keeps its WI-0251 sentences and adds that the start list starts at most one integrator per merge target and applies that rule within each merge target. SKILL.md section 5: one integrator per merge target serves the two integrator stages of that target, the merge target of each candidate, the per-target locks, and the integrate-before-plan-integrate rule within a merge target."
+          objectiveRefs:
+            - WI-0262-20000000_OBJ-006
+          paths:
+            - .claude/agents/sdlc-integrator.md
+            - .claude/agents/sdlc-claude-entry.md
+            - SKILL.md
+        - id: WI-0262-20000000_CHANGE-006
+          type: test-code
+          summary: "tests/claude-entry-dispatch.test.ts: a new describe block `one integrator per merge target (WI-0262)` at the end of the file with the seven classification, state-script and configuration cases, built on queueRepository, addPlanning, commitOnPrimary, claimAs, recordEntrySession, underEndedSession, state and rank, with new helpers twoTargetRepository, mainOnlyRepository, addTargetIntegration, classifyTargets and lockArgs. tests/agent-definitions.test.ts: a new describe block `one integrator per merge target (WI-0262)` with TC-GUARD-TARGET-LOCK (locks taken by the state script, a linked worktree on `main`) and TC-DEFINITIONS. Re-pins (expected values only, markers and titles untouched), each by the requirement that changes it: WI-0262_REQ_005 changes the `integrator: 1` key of caps literals and overrides to `integratorPerTarget` in the `dispatch` and WI-0237/WI-0233 rank/reserve caps arguments (the WI-0091-era config of the dispatch helper at the WI-0086 hold tests, the WI-0097 gate helper, WI-0237-10000000_TC-INTEGRATOR-ONE, TC-REREVIEW-HOLD-RESERVE and the WI-0233 waiting-sources test), the BASE_CONFIG caps of the WI-0099 reload tests, whose rejected value (2) and the `caps.integrator` assertions become `caps.integratorPerTarget`, and the `caps` block of the pinned WI-0091 classification output; WI-0262_REQ_002 and WI-0262_REQ_003 change the `locks.integrator` value from the owner record to an object by target in the pinned WI-0091 classification and `status` outputs (now `{ master: <record> }`), in the held-lock assertion of `reports a held integrator lock and no planner lock`, and the two `toBeNull` expectations of `locks.integrator` (WI-0086 HOLD-OPEN-REQUEST region and WI-0097 TC-HOLD) to `toEqual({})`; WI-0262_REQ_006 changes the two integrator definition sentences pinned in WI-0076-10000000_TC-NON-FORCING-CLEANUP and WI-0232-10000000_TC-INTEGRATOR-LOCK-WAIT to carry `--target <primary branch>`. WI-0237-10000000_TC-INTEGRATOR-ONE still expects no integrator start while a claim of a work item without a record, or the primary branch's lock, is held."
+          objectiveRefs:
+            - WI-0262-20000000_OBJ-001
+            - WI-0262-20000000_OBJ-002
+            - WI-0262-20000000_OBJ-003
+            - WI-0262-20000000_OBJ-004
+            - WI-0262-20000000_OBJ-005
+            - WI-0262-20000000_OBJ-006
+            - WI-0262-20000000_OBJ-007
+          paths:
+            - tests/claude-entry-dispatch.test.ts
+            - tests/agent-definitions.test.ts
+        - id: WI-0262-20000000_CHANGE-007
+          type: documentation
+          summary: "Task records: the test strategy WI-0262-10000000 set to awaiting-review with no test case added or changed; this implementation task set to implemented with this result."
+          objectiveRefs:
+            - WI-0262-20000000_OBJ-007
+          paths:
+            - .docs/work-items/WI-0262/steps/WI-0262-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0262/steps/WI-0262-20000000-implementation.yaml
+      testImplementations:
+        - testCaseRef: WI-0262-10000000#test-case/WI-0262-10000000_TC-START-PER-TARGET
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0262-10000000_TC-START-PER-TARGET starts one integrator per merge target, the first of each target in the existing order, and an integrator claim holds only its own target"
+          traceMarker: 'SDLC-TEST-CASE: WI-0262-10000000_TC-START-PER-TARGET'
+        - testCaseRef: WI-0262-10000000#test-case/WI-0262-10000000_TC-PLAN-INTEGRATE-PER-TARGET
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0262-10000000_TC-PLAN-INTEGRATE-PER-TARGET lets an integration of another merge target start beside a planning merge, and holds the planning merge behind an integration of the primary branch"
+          traceMarker: 'SDLC-TEST-CASE: WI-0262-10000000_TC-PLAN-INTEGRATE-PER-TARGET'
+        - testCaseRef: WI-0262-10000000#test-case/WI-0262-10000000_TC-STATE-LOCK-PER-TARGET
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0262-10000000_TC-STATE-LOCK-PER-TARGET holds one integrator lock per merge target, refuses a second lock of one target, releases one target only, and reports the locks by target"
+          traceMarker: 'SDLC-TEST-CASE: WI-0262-10000000_TC-STATE-LOCK-PER-TARGET'
+        - testCaseRef: WI-0262-10000000#test-case/WI-0262-10000000_TC-STATE-LOCK-DEFAULT-PRIMARY
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0262-10000000_TC-STATE-LOCK-DEFAULT-PRIMARY takes and releases the primary branch's lock, the sdlc-integrator.lock directory, without --target"
+          traceMarker: 'SDLC-TEST-CASE: WI-0262-10000000_TC-STATE-LOCK-DEFAULT-PRIMARY'
+        - testCaseRef: WI-0262-10000000#test-case/WI-0262-10000000_TC-DISPATCH-TARGET-LOCKS
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0262-10000000_TC-DISPATCH-TARGET-LOCKS keeps the integrator candidates of a target whose lock is held from starting, planning merges included, and no others"
+          traceMarker: 'SDLC-TEST-CASE: WI-0262-10000000_TC-DISPATCH-TARGET-LOCKS'
+        - testCaseRef: WI-0262-10000000#test-case/WI-0262-10000000_TC-STALE-TARGET-LOCK
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0262-10000000_TC-STALE-TARGET-LOCK reports a held integrator lock stale by its target when no integrator of that target runs, and not while one does"
+          traceMarker: 'SDLC-TEST-CASE: WI-0262-10000000_TC-STALE-TARGET-LOCK'
+        - testCaseRef: WI-0262-10000000#test-case/WI-0262-10000000_TC-CONFIG-PER-TARGET
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0262-10000000_TC-CONFIG-PER-TARGET makes the integrator cap caps.integratorPerTarget, fixed at 1, in the defaults and the sdlc file, and rejects caps.integrator"
+          traceMarker: 'SDLC-TEST-CASE: WI-0262-10000000_TC-CONFIG-PER-TARGET'
+        - testCaseRef: WI-0262-10000000#test-case/WI-0262-10000000_TC-GUARD-TARGET-LOCK
+          path: tests/agent-definitions.test.ts
+          selector: "WI-0262-10000000_TC-GUARD-TARGET-LOCK lets the integrator merge into master or main only while the integrator lock of that branch is held"
+          traceMarker: 'SDLC-TEST-CASE: WI-0262-10000000_TC-GUARD-TARGET-LOCK'
+        - testCaseRef: WI-0262-10000000#test-case/WI-0262-10000000_TC-DEFINITIONS
+          path: tests/agent-definitions.test.ts
+          selector: "WI-0262-10000000_TC-DEFINITIONS has the integrator and dispatcher definitions take, release and describe the integrator lock per merge target"
+          traceMarker: 'SDLC-TEST-CASE: WI-0262-10000000_TC-DEFINITIONS'
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0262-20000000_OBJ-001
+        - WI-0262-20000000_OBJ-002
+        - WI-0262-20000000_OBJ-003
+        - WI-0262-20000000_OBJ-004
+        - WI-0262-20000000_OBJ-005
+        - WI-0262-20000000_OBJ-006
+        - WI-0262-20000000_OBJ-007
+      tests:
+        - id: WI-0262-20000000_EXEC-001
+          type: integration
+          testCaseRefs: &executable
+            - WI-0262-10000000#test-case/WI-0262-10000000_TC-START-PER-TARGET
+            - WI-0262-10000000#test-case/WI-0262-10000000_TC-PLAN-INTEGRATE-PER-TARGET
+            - WI-0262-10000000#test-case/WI-0262-10000000_TC-STATE-LOCK-PER-TARGET
+            - WI-0262-10000000#test-case/WI-0262-10000000_TC-STATE-LOCK-DEFAULT-PRIMARY
+            - WI-0262-10000000#test-case/WI-0262-10000000_TC-DISPATCH-TARGET-LOCKS
+            - WI-0262-10000000#test-case/WI-0262-10000000_TC-STALE-TARGET-LOCK
+            - WI-0262-10000000#test-case/WI-0262-10000000_TC-CONFIG-PER-TARGET
+            - WI-0262-10000000#test-case/WI-0262-10000000_TC-GUARD-TARGET-LOCK
+            - WI-0262-10000000#test-case/WI-0262-10000000_TC-DEFINITIONS
+          command: "Fail-without-change: npx vitest run tests/claude-entry-dispatch.test.ts tests/agent-definitions.test.ts -t WI-0262 through sdlc-orchestrator-state.mjs gate-run, with the new tests and the re-pins in place and the eight production and documentation files (sdlc-orchestrator-lib.mjs, sdlc-orchestrator-state.mjs, sdlc-dispatch-preview.mjs, sdlc-agent-guard.mjs, sdlc-orchestrator.json, sdlc-integrator.md, sdlc-claude-entry.md, SKILL.md) restored to the start commit (output .claude/.scratch/WI-0262/implementer-fail-before.txt, not committed); the change was restored afterwards"
+          status: passed
+          result: "9 failed, 298 skipped (filtered out by -t), exit 1: every executable WI-0262 case fails without the production change. TC-START-PER-TARGET failed at 'one integrator for each merge target' (received only [[WI-0001, integrate]]: the repository-wide cap of 1 starts one integrator). TC-STATE-LOCK-PER-TARGET failed at the first status ('no lock held': locks.integrator was null, not {}). TC-PLAN-INTEGRATE-PER-TARGET failed at 'the planning merge starts beside the main integration' (received only the integration). TC-STATE-LOCK-DEFAULT-PRIMARY failed at 'main is another target' (--target ignored, the second lock refused with exit 2). TC-DISPATCH-TARGET-LOCKS failed with an empty integrator start list while main's lock was held. TC-STALE-TARGET-LOCK failed on the second lock call (exit 2 where 0 was expected). TC-CONFIG-PER-TARGET failed at 'the default cap' (undefined). TC-GUARD-TARGET-LOCK failed at 'merge on master with only the lock of main' (any integrator lock was accepted). TC-DEFINITIONS failed at 'every integrator lock command names the merge target'. No WI-0262 case passes either way."
+        - id: WI-0262-20000000_EXEC-002
+          type: integration
+          testCaseRefs: *executable
+          command: "npx vitest run tests/claude-entry-dispatch.test.ts tests/agent-definitions.test.ts -t WI-0262 through gate-run after the change (output .claude/.scratch/WI-0262/implementer-new-run-1.txt), and yarn test through gate-run after the final code, test and documentation edit (output .claude/.scratch/WI-0262/implementer-yarn-test.txt)"
+          status: passed
+          result: "-t WI-0262: 9 passed, 298 skipped, exit 0. yarn test: exit 0, 46 test files passed, 1080 tests passed, 1 skipped, including every WI-0262 case and every re-pinned test. TC-STATE-LOCK-PER-TARGET asserts the main-checkout entry null and that the steward entry exists, not that it is null: the steward lock is read from the sdlc repository itself, not from the fixture, so a null assertion would depend on the live state of the machine."
+        - id: WI-0262-20000000_EXEC-003
+          type: inspection
+          testCaseRefs:
+            - WI-0262-10000000#test-case/WI-0262-10000000_TC-SKILL-DOCUMENT
+          command: "Read the start-list paragraph of SKILL.md section 5 on the context branch, and search SKILL.md for every other statement that one integrator serves the repository (grep -n 'integrator' SKILL.md; grep -n 'one integrator' SKILL.md; grep -n 'The one integrator' SKILL.md)."
+          status: passed
+          result: "The paragraph now says that one integrator per merge target serves the two integrator stages of that target, that the merge target of an `integrate` candidate is its work item's context.mergeTarget.branch and that of a `plan-integrate` candidate is the primary branch, that the start list starts at most one integrator for each merge target under its own lock (`lock --name integrator --target <branch>`, the primary branch's lock being the `sdlc-integrator.lock` of the Git common directory), and that within a merge target an `integrate` candidate always starts before a `plan-integrate` candidate: a `plan-integrate` candidate starts only when no `integrate` candidate of the primary branch can, and an `integrate` candidate of another merge target does not hold it. `The one integrator serves` no longer occurs, and no other statement of one integrator per repository exists in SKILL.md; the other mentions of the integrator (sections 3, 6, 7) concern merging and re-review, not its count."
+        - id: WI-0262-20000000_EXEC-004
+          type: operational
+          testCaseRefs:
+            - WI-0262-10000000#test-case/WI-0262-10000000_TC-EXISTING-AND-GATES
+          command: "In the WI-0262 worktree after the final code, test and documentation edit, each gate through sdlc-orchestrator-state.mjs gate-run --work-item WI-0262 --agent sdlc-implementer: yarn typecheck; yarn build; yarn test (outputs .claude/.scratch/WI-0262/implementer-yarn-typecheck.txt, implementer-yarn-build.txt, implementer-yarn-test.txt, not committed). Then sdlc-orchestrator-state.mjs validate --work-item WI-0262, sdlc hook precommit testCase on the staged commit, git diff --name-only master...HEAD and git diff master...HEAD -- tests/."
+          status: passed
+          result: "yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (46 test files passed; 1080 tests passed, 1 skipped). Only the two task records changed after the gate run. STATE validate --work-item WI-0262 exit 0 and sdlc hook precommit testCase with no findings, on the staged commit. git diff --name-only master...HEAD lists only the implementation task's ownedPaths (.claude/scripts/sdlc-orchestrator-lib.mjs, sdlc-orchestrator-state.mjs, sdlc-dispatch-preview.mjs, .claude/hooks/sdlc-agent-guard.mjs, .claude/sdlc-orchestrator.json, .claude/agents/sdlc-integrator.md, sdlc-claude-entry.md, SKILL.md, tests/claude-entry-dispatch.test.ts, tests/agent-definitions.test.ts) and the two task records under .docs/work-items/WI-0262/steps/. The test diff removes no test and no marker; it changes existing expectations only in the re-pins of CHANGE-006, each of a kind WI-0262_REQ_007_AC_001 lists (the `integrator` key of caps literals and overrides, the `locks.integrator` value of pinned status and classification outputs and the toBeNull expectations, and the integrator definition commands pinned in tests/agent-definitions.test.ts)."
+    limitations:
+      - "The tests classify temporary repositories and run the state script and the guard as child processes or modules; they do not run a dispatcher session or two integrators, and do not prove that two merge targets land in a live session."
+      - "A merge target that the main checkout does not have checked out is still not landed: the integrator merges in the main checkout and stops at its precondition (non-goal merge-location). Integrators of two merge targets can therefore only both merge when the work needs the main checkout on each target in turn, which this work item does not provide; a request draft for the sdlc repository asks for it."
+      - "`sdlc work-item dispatch` is unchanged (non-goal cli-dispatch) and keeps reporting locks.integrator from sdlc-integrator.lock, the primary branch's lock; the request filer likewise waits only while the primary branch's integrator lock is held."
+      - "The steward entry of `status` is asserted to exist, not to be null, because it reflects the sdlc repository's own state."
+      - "The lock of a target other than the primary branch is a sibling directory sdlc-integrator.lock.<URI-encoded branch> in the Git common directory; the primary branch is decided by whether refs/heads/master exists, so creating master in a repository that held main's lock under the name sdlc-integrator.lock would move that lock's meaning to master."
+      - "Local tests do not establish remote publication or production readiness."
