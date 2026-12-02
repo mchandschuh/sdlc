@@ -1,0 +1,206 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0280",
+  "status": "planned",
+  "title": "[installer] Atomic, immutable install of a bundle under ~/.sdlc/<semVer>-<hash12>",
+  "type": "feature",
+  "priority": "urgent",
+  "authoredBy": "claude-code",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "moderate",
+    "testing": "high"
+  },
+  "objective": "Add the commands `sdlc bundle install --bundle <directory>` and `sdlc bundle list`: install a built bundle (the output of scripts/build-bundle.mjs of WI-0279) into `$SDLC_HOME/<semVer>-<hash12>` (default `~/.sdlc`) by staging it under `.staging`, verifying its content hash, making it read-only and renaming it atomically, so that a crash leaves no partial directory, concurrent installers converge on one valid directory, reinstalling an id verifies it and reports `unchanged`, and a directory that disagrees with its manifest fails the install and changes nothing; list the installed bundles with their size and the registered repositories that reference them; give both commands closed JSON response schemas and document them.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0280-bundle-install",
+      "created": false,
+      "rationale": "Isolates the new bundle command group, the install and list modules, their response schemas and the new tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\nInstall a built bundle into `~/.sdlc/<semVer>-<hash12>/` (or `$SDLC_HOME/...`).\n- Stage under `~/.sdlc/.staging`, write `bundle.json` last, verify the content hash, make files read-only, then rename atomically; a crash leaves no partial directory; concurrent installers of the same id converge on one valid directory; installing an existing id verifies it and reports `unchanged` without modifying it; a directory whose manifest hash disagrees makes the install fail and change nothing.\n- `SDLC_HOME` overrides the home location (tests, CI).\n- Commands: `bundle install`, `bundle list` (ids, sizes, which are referenced).\nAcceptance: install twice gives `created` then `unchanged`; kill after staging leaves nothing and the next run succeeds; two concurrent installs exit 0 with one valid directory; writing into an installed bundle fails.\nNon-goals: pruning, binding repositories, the shim.\nDepends on: the bundle item. Unblocks: shim, config, agents.\n\nSeries constraints (installer series, stage 0 of the versioned-install effort):\n- Non-negotiable goal: after `scripts/install.mjs` has installed sdlc for a repository, nothing at runtime (CLI, git hooks, agents, launch, orchestrator, schema validation) may reference or require the sdlc source checkout. The installed copy lives under `~/.sdlc/<semVer>-<hash12>/` (several versions coexist).\n- Tests never touch the real `~/.sdlc` or `~/.claude`: use `SDLC_HOME` (or a temp HOME) pointing at a temporary directory; no network in tests.\n- Every new persisted or emitted shape gets a versioned JSON Schema under `schemas/`.\n- SKILL.md section 7 and README describe the behavior as implemented, updated in the same work item, with no `/home/<user>` paths.\n- The installer, shim and hooks never modify the sdlc repository itself.\n- Hot shared files (agent definitions, SKILL.md, tests/agent-definitions.test.ts): keep changes minimal and add new tests in new files to limit rebase conflicts.\n",
+    "sha256": "511cff30deebcfd419194a9e4a4832724912fbfebce61aa6f6eb2762849bcac6"
+  },
+  "dependsOn": [
+    "WI-0279"
+  ],
+  "scope": [
+    {
+      "name": "install-command",
+      "description": "Add the command group `bundle` and `bundle install --bundle <directory> [--json]`, backed by src/core/bundle-install.ts: it resolves the home (`SDLC_HOME`, otherwise `~/.sdlc`), verifies the source bundle, installs it by staging, read-only files and an atomic rename, and reports `created` or `unchanged`.",
+      "reason": "Request: \"Install a built bundle into `~/.sdlc/<semVer>-<hash12>/` (or `$SDLC_HOME/...`).\" and \"Commands: `bundle install`\"."
+    },
+    {
+      "name": "atomicity-immutability-and-verification",
+      "description": "Stage under `<home>/.staging`, write bundle.json last, verify the content hash, make the files read-only, rename atomically; converge concurrent installs of one id; verify an existing id before reporting `unchanged`; refuse a source or an installed directory that disagrees with its manifest and change nothing.",
+      "reason": "Request: \"Stage under `~/.sdlc/.staging`, write `bundle.json` last, verify the content hash, make files read-only, then rename atomically; a crash leaves no partial directory; concurrent installers of the same id converge on one valid directory; installing an existing id verifies it and reports `unchanged` without modifying it; a directory whose manifest hash disagrees makes the install fail and change nothing.\""
+    },
+    {
+      "name": "list-command",
+      "description": "Add `bundle list [--json]`, backed by src/core/bundle-list.ts: the installed bundles of the home with id, size and the registered repositories whose committed pin names the bundle's version.",
+      "reason": "Request: \"Commands: `bundle install`, `bundle list` (ids, sizes, which are referenced).\""
+    },
+    {
+      "name": "response-schemas",
+      "description": "Add the closed schemas sdlc-cli-bundle-install/v1 and sdlc-cli-bundle-list/v1 for the `--json` responses.",
+      "reason": "Request series constraint: \"Every new persisted or emitted shape gets a versioned JSON Schema under `schemas/`.\""
+    },
+    {
+      "name": "tests-and-documentation",
+      "description": "Add tests/bundle-install.test.ts and tests/support/bundle-install.ts; update the pinned command lists, golden help files and characterization rows the new group changes; describe both commands in README.md and SKILL.md; record a real install of a bundle built from a clean clone and the gates in the implementation result.",
+      "reason": "Request series constraints: \"SKILL.md section 7 and README describe the behavior as implemented, updated in the same work item\", \"Tests never touch the real `~/.sdlc` or `~/.claude`: use `SDLC_HOME`\", \"add new tests in new files\"."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "pruning-binding-and-shim",
+      "description": "Do not prune or remove installed bundles, bind repositories, write a binding file or a shim, or change how sdlc is installed or launched: scripts/install.mjs, scripts/launch.mjs, scripts/git_hooks.mjs and scripts/repository-entry.mjs stay as they are, and `bundle list` reads the pin of `.sdlc/version.json` that exists today.",
+      "reason": "Request, \"Non-goals: pruning, binding repositories, the shim.\"",
+      "forbiddenFileWrites": [
+        "scripts/install.mjs",
+        "scripts/launch.mjs",
+        "scripts/git_hooks.mjs",
+        "scripts/repository-entry.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "bundle-build-and-source-agents",
+      "description": "Do not change the bundle build, the manifest schema, the shipped default configuration, the agent definitions, the agent guard or the orchestrator files: they belong to WI-0279 and to the later items of the installer series, and the install reads a bundle as built.",
+      "reason": "Request: \"Depends on: the bundle item.\"; the build and the manifest format are WI-0279's, and the series keeps hot shared files minimal.",
+      "forbiddenFileWrites": [
+        "scripts/build-bundle.mjs",
+        "schemas/sdlc-bundle/",
+        "config/defaults.json",
+        ".claude/agents/",
+        ".claude/hooks/",
+        ".claude/scripts/",
+        ".claude/sdlc-orchestrator.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "dependencies",
+      "description": "Do not change package.json or yarn.lock, add a dependency, change the package version, create a tag, publish or push.",
+      "reason": "The install uses node:fs, node:crypto and the dependencies the CLI already has.",
+      "forbiddenFileWrites": [
+        "package.json",
+        "yarn.lock"
+      ],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0280_REQ_001",
+        "name": "install-into-home",
+        "description": "`sdlc bundle install --bundle <directory>` installs a built bundle (a directory that holds the manifest bundle.json, as scripts/build-bundle.mjs of WI-0279 writes it) into `<home>/<id>`, where `<id>` is the `id` of its bundle.json and `<home>` is `$SDLC_HOME` when that is set and not empty, otherwise `~/.sdlc`, and reports `created`; installing an id that is already installed verifies it and reports `unchanged` without modifying it.",
+        "reason": "Request: \"Install a built bundle into `~/.sdlc/<semVer>-<hash12>/` (or `$SDLC_HOME/...`).\", \"`SDLC_HOME` overrides the home location (tests, CI).\", \"installing an existing id verifies it and reports `unchanged` without modifying it\" and \"Acceptance: install twice gives `created` then `unchanged`\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0280_REQ_001_AC_001",
+            "description": "With SDLC_HOME naming a directory that does not exist yet, installing a bundle exits 0, reports `created`, the id and the path `<SDLC_HOME>/<id>`, and that directory then holds exactly the files of the source bundle with the same bytes and the same execute bits; installing the same bundle a second time exits 0 and reports `unchanged`."
+          },
+          {
+            "id": "WI-0280_REQ_001_AC_002",
+            "description": "The second install modifies nothing: every path of the installed directory with its file bytes, mode and modification time, and the entries of the home, are the same before and after it."
+          },
+          {
+            "id": "WI-0280_REQ_001_AC_003",
+            "description": "With SDLC_HOME unset and a temporary HOME, the bundle is installed into `<HOME>/.sdlc/<id>`; with SDLC_HOME set, nothing is created under `<HOME>/.sdlc`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0280_REQ_002",
+        "name": "atomic-and-immutable",
+        "description": "The install stages the bundle under `<home>/.staging`, writes bundle.json last, verifies the content hash, makes the files read-only, renames the staging directory to `<home>/<id>` atomically and then makes the root directory of the bundle read-only, so that a crash leaves no partial directory, concurrent installers of the same id converge on one valid directory, and an installed bundle cannot be written.",
+        "reason": "Request: \"Stage under `~/.sdlc/.staging`, write `bundle.json` last, verify the content hash, make files read-only, then rename atomically; a crash leaves no partial directory; concurrent installers of the same id converge on one valid directory\" and \"Acceptance: kill after staging leaves nothing and the next run succeeds; two concurrent installs exit 0 with one valid directory; writing into an installed bundle fails.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0280_REQ_002_AC_001",
+            "description": "In an installed bundle, writing to an existing file, creating a file in the bundle's root directory and in a subdirectory, and deleting a file each fail with a permission error, while every file stays readable and each file that bundle.json lists with an execute bit stays executable."
+          },
+          {
+            "id": "WI-0280_REQ_002_AC_002",
+            "description": "When the install process is killed after the staging step has completed and before the rename, no directory `<home>/<id>` exists, `bundle list` lists no bundle, and a following install of the same bundle exits 0 and reports `created`."
+          },
+          {
+            "id": "WI-0280_REQ_002_AC_003",
+            "description": "Two installs of the same bundle started at the same time into the same new home both exit 0, exactly one reports `created` and the other `unchanged`, `<home>/<id>` is then a valid installed bundle (a further install reports `unchanged`), and no staging directory of either install is left under `<home>/.staging`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0280_REQ_003",
+        "name": "verify-before-install",
+        "description": "Before it installs and before it reports `unchanged`, the install verifies the content of the bundle it works on: bundle.json validates against the schema sdlc-bundle/v1, its `id` is `<version>-<first 12 hex of hash>`, its `hash` equals the sha256 recomputed by the formula of WI-0279_REQ_003_AC_001 from the `sha256` entries of `files` and `lockfileSha256`, and every listed file exists with the bytes of its `installedSha256`. A source bundle or an installed directory that fails the check makes the install exit 1 with one line on standard error naming the id and the disagreement, and change nothing.",
+        "reason": "Request: \"verify the content hash\", \"installing an existing id verifies it and reports `unchanged` without modifying it; a directory whose manifest hash disagrees makes the install fail and change nothing.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0280_REQ_003_AC_001",
+            "description": "For an installed directory in which a file listed in `files` has been altered, or in which a `sha256` entry of `files` has been altered so that the hash no longer follows from the manifest, `bundle install` of that bundle exits 1 with one line on standard error that names the id; the directory (every path with its bytes and mode), the other entries of the home and the staging area are the same as before, and no staging directory is left."
+          },
+          {
+            "id": "WI-0280_REQ_003_AC_002",
+            "description": "For a source bundle in which a listed file has been altered, a listed file is missing, `hash` has been altered, `files[].sha256` has been altered, bundle.json is missing, or bundle.json lacks a required property, `bundle install` exits 1 with one line on standard error, and creates nothing in the home: no `<id>` directory and no staging directory."
+          }
+        ]
+      },
+      {
+        "id": "WI-0280_REQ_004",
+        "name": "bundle-list",
+        "description": "`sdlc bundle list` lists the bundles installed in `<home>`, each with its id, its size and the registered repositories that reference it.",
+        "reason": "Request: \"Commands: `bundle install`, `bundle list` (ids, sizes, which are referenced).\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0280_REQ_004_AC_001",
+            "description": "In a home that holds two installed bundles, a `.staging` directory, a plain file and a directory whose name is not a bundle id, `bundle list` exits 0 and lists exactly the two ids in ascending order, each with its size in bytes, the sum of the sizes of the regular files below its directory (symbolic links not followed); in an empty or absent home it exits 0 and lists no bundle."
+          },
+          {
+            "id": "WI-0280_REQ_004_AC_002",
+            "description": "A bundle is referenced by a registered repository, an entry of `repositories` in the sdlc configuration of HOME, when `.sdlc/version.json` on that repository's primary branch has a `version` equal to the `version` of the bundle; the listing names the referencing repositories of each bundle and marks a bundle that no registered repository references as unreferenced; a registered repository that cannot be read (its path does not exist, or its pin is absent or not valid) references nothing and does not make the command fail."
+          }
+        ]
+      },
+      {
+        "id": "WI-0280_REQ_005",
+        "name": "reports-documentation-and-scope",
+        "description": "With `--json`, `bundle install` prints `status` (`created` or `unchanged`), `id`, `version` and `path` and `bundle list` prints `home` and `bundles` (each with `id`, `version`, `path`, `sizeBytes` and `referencedBy`), as the closed versioned schemas `sdlc-cli-bundle-install/v1` and `sdlc-cli-bundle-list/v1`; SKILL.md and README.md describe both commands as implemented, with no `/home/<user>` path; and the change touches none of the build, installation, hook, agent, orchestrator or dependency files of the repository.",
+        "reason": "Request series constraints: \"Every new persisted or emitted shape gets a versioned JSON Schema under `schemas/`.\", \"SKILL.md section 7 and README describe the behavior as implemented, updated in the same work item, with no `/home/<user>` paths.\", \"The installer, shim and hooks never modify the sdlc repository itself.\" and the request's non-goals \"pruning, binding repositories, the shim\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0280_REQ_005_AC_001",
+            "description": "The `--json` output of `bundle install` (for `created` and for `unchanged`) and of `bundle list` (with and without bundles) validates against its schema, whose `$id` is `https://schemas.handschuh.dev/sdlc/cli-bundle-install/v1` or `https://schemas.handschuh.dev/sdlc/cli-bundle-list/v1`, and each schema is a closed object schema that requires every property above and rejects a response with a property missing, an unknown property or a `status` other than `created` and `unchanged`."
+          },
+          {
+            "id": "WI-0280_REQ_005_AC_002",
+            "description": "SKILL.md has a row for each command in the table of section 2 and a paragraph in section 7, and README.md has a level-two section, that name `bundle install`, `bundle list`, `SDLC_HOME`, `~/.sdlc/<semVer>-<hash12>`, `.staging`, `created` and `unchanged`; neither document contains a `/home/` path in the added text."
+          },
+          {
+            "id": "WI-0280_REQ_005_AC_003",
+            "description": "The diff of the context branch against master changes only the owned paths of the implementation task: it touches none of scripts/install.mjs, scripts/launch.mjs, scripts/git_hooks.mjs, scripts/repository-entry.mjs, scripts/build-bundle.mjs, schemas/sdlc-bundle, config/defaults.json, .claude/agents, .claude/hooks, .claude/scripts, .claude/sdlc-orchestrator.json, package.json and yarn.lock, and typecheck, build, the complete test suite, the schema gate and `work-item validate` pass after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0280/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "A new command group, `bundle`, with two commands and two response schemas is added; no existing command, option, output, hook or configuration behavior changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
