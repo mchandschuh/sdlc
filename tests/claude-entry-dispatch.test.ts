@@ -2100,7 +2100,7 @@ process.stdout.write(JSON.stringify(classifyRepository(root, { config: JSON.pars
 
 const WI0091_EXPECTED: Record<string, unknown> = {
   "context-branches/base": {
-    "schema": "sdlc-claude-entry/dispatch-preview/v2",
+    "schema": "https://schemas.handschuh.dev/sdlc/cli-work-item-dispatch-agents/v1",
     "repository": "<root>",
     "primaryBranch": "master",
     "entry": null,
@@ -3431,6 +3431,11 @@ async function disposableSdlc(files: Record<string, string> = {}): Promise<strin
   await symlink(resolve(import.meta.dirname, '..', 'node_modules'), join(base, 'node_modules'), 'dir');
   for (const [path, content] of Object.entries(files)) await write(sdlc, path, content);
   await commitAll(sdlc, 'disposable sdlc checkout');
+  // The copied adapter loads the build of its own checkout (WI-0119): this checkout's dist/ and the package.json that
+  // makes it an ES module, left untracked as in this repository. They are copies, so the copied scripts read the
+  // steward state and lock of the disposable checkout, not of this one.
+  await cp(resolve(import.meta.dirname, '..', 'package.json'), join(sdlc, 'package.json'));
+  await cp(resolve(import.meta.dirname, '..', 'dist'), join(sdlc, 'dist'), { recursive: true });
   return sdlc;
 }
 
@@ -7723,4 +7728,78 @@ describe('WI-0127 unlock releases a lock only for its holder', () => {
       heldBy: { owner: 'sdlc-implementer', workItemId: 'WI-0001', at: '2000-01-01T00:00:00.000Z' }, reason,
     });
   }, WI0127_TIMEOUT);
+});
+
+// WI-0119: the interim script is an adapter. `classifyRepository` returns the report of `sdlc work-item dispatch
+// agents` for the repository, in process and synchronously, so the watcher, the status script and the state script
+// keep their import; the tests above prove the rules through it.
+
+import { vi } from 'vitest';
+import { main } from '../src/cli/main.js';
+
+const WI0119_TIMEOUT = 120_000;
+
+/**
+ * Runs `operation` with HOME an empty temporary directory and SDLC_CONFIG unset, so neither the command nor the adapter
+ * reads the user's ~/.sdlc/config.json or ~/.sdlc/steward/state.json, and restores both afterwards.
+ */
+async function withIsolatedHome<T>(operation: () => Promise<T>): Promise<T> {
+  const home = await mkdtemp(join(tmpdir(), 'sdlc-dispatch-agents-home-'));
+  temporaryDirectories.push(home);
+  const saved = { HOME: process.env.HOME, SDLC_CONFIG: process.env.SDLC_CONFIG };
+  process.env.HOME = home;
+  delete process.env.SDLC_CONFIG;
+  try {
+    return await operation();
+  } finally {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+}
+
+/** The `--json` report of `sdlc work-item dispatch agents`, run in process through `main` from `root`. */
+async function wi0119Command(root: string): Promise<Report> {
+  const output: string[] = [];
+  const log = vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => { output.push(values.join(' ')); });
+  const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const original = process.cwd();
+  try {
+    process.chdir(root);
+    expect(await main(['work-item', 'dispatch', 'agents', '--json'])).toBe(0);
+  } finally {
+    process.chdir(original);
+    log.mockRestore();
+    error.mockRestore();
+  }
+  return JSON.parse(output.join('\n')) as Report;
+}
+
+describe('the dispatch preview script as an adapter over work-item dispatch agents (WI-0119)', () => {
+  // SDLC-TEST-CASE: WI-0119-10000000_TC-ADAPTER-EQUALS-COMMAND
+  it('WI-0119-10000000_TC-ADAPTER-EQUALS-COMMAND returns the report of the dispatch agents command, also for a given configuration', () => withIsolatedHome(async () => {
+    const root = await fixture();
+    // Orchestrator state: a planning branch, a needs-user flag, a claim, and the claim of an ended entry session.
+    await commitOn(root, 'WI-0001-planning', { [`${ITEMS}/WI-0001/work-item.json`]: workItem('WI-0001', 'planned', { note: 'planned' }) }, 'WI-0001 planning', 'master');
+    await write(root, '.git/sdlc-orchestrator/items/WI-0008.json', `${JSON.stringify({ needsUser: { by: 'sdlc-implementer', reason: 'question' } })}\n`);
+    const ended = Number((await execFileAsync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' })).stdout);
+    await write(root, '.git/sdlc-orchestrator/claims/WI-0002.json', `${JSON.stringify({ workItemId: 'WI-0002', stage: 'implement', agent: 'sdlc-implementer', at: '2026-01-01T00:00:00.000Z', entryPid: null })}\n`);
+    await write(root, '.git/sdlc-orchestrator/claims/WI-0004.json', `${JSON.stringify({ workItemId: 'WI-0004', stage: 'plan', agent: 'sdlc-planner', at: '2026-01-01T00:00:00.000Z', entryPid: ended })}\n`);
+    const { classifyRepository } = await preview() as unknown as { classifyRepository(root: string, options?: { config?: unknown }): Report };
+
+    const fromCommand = withoutSteward(await wi0119Command(root));
+    const first = classifyRepository(root);
+    expect(first, 'synchronous').not.toBeInstanceOf(Promise);
+    expect(first.schema).toBe('https://schemas.handschuh.dev/sdlc/cli-work-item-dispatch-agents/v1');
+    expect(withoutSteward(first)).toEqual(fromCommand);
+    expect(first.items.map((entry) => entry.stage)).toEqual(expect.arrayContaining(['strategy-review', 'needs-user', 'rework']));
+    expect(first.start.length).toBeGreaterThan(0);
+
+    // The repository's effective configuration: the stored one over the defaults.
+    const library = await import(pathToFileURL(join(scripts, 'sdlc-orchestrator-lib.mjs')).href) as { loadConfig(root: string): Record<string, unknown> };
+    const config = library.loadConfig(root);
+    expect(config.reviewRounds).toBe(3);
+    expect(withoutSteward(classifyRepository(root, { config }))).toEqual(fromCommand);
+  }), WI0119_TIMEOUT);
 });
