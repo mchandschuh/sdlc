@@ -1,8 +1,8 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -547,5 +547,225 @@ describe('STATE gate-run', () => {
       { agent: 'run-kill', code: 137, signal: null, exitCode: [137] },
       { agent: 'run-term', code: 143, signal: null, exitCode: [143] },
     ]);
+  }, TEST_TIMEOUT_MS);
+});
+
+// WI-0228: `STATE primary-gates` runs its gates only while it holds one of the same `gateConcurrency` turns
+// as `gate-run`. The primary-gates process is started like a gate-run, from the main checkout, with a
+// temporary directory of its own inside the fixture, and its gates are the fake gates of the configuration.
+
+interface PrimaryResult {
+  readonly branch: string;
+  readonly commit: string;
+  readonly passed: boolean;
+  readonly gates: readonly { readonly command: string; readonly passed: boolean; readonly exitCode: number | null; readonly summary: string | null }[];
+  readonly at: string;
+}
+
+/** Starts `primary-gates` in the main checkout of the fixture, in its own process group. */
+async function primaryGates(fx: Fixture): Promise<Run> {
+  const scratch = join(dirname(fx.coordination), 'primary-tmp');
+  await mkdir(scratch, { recursive: true });
+  const spawnedAt = Date.now();
+  const child = spawn(process.execPath, [stateScript, 'primary-gates'], { cwd: fx.main, env: { ...gitEnvironment, TMPDIR: scratch }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  children.push(child);
+  const stdout: Buffer[] = [];
+  const stderr: Buffer[] = [];
+  child.stdout?.on('data', (chunk: Buffer) => stdout.push(chunk));
+  child.stderr?.on('data', (chunk: Buffer) => stderr.push(chunk));
+  const done = new Promise<RunResult>((resolveRun, reject) => {
+    child.on('error', reject);
+    child.on('close', (code, signal) => resolveRun({ code, signal, stdout: Buffer.concat(stdout), stderr: Buffer.concat(stderr), spawnedAt, exitedAt: Date.now() }));
+  });
+  return { child, done };
+}
+
+/** The file of the gate-turns directory named with `pid`, if the process has taken a turn. */
+async function turnOf(fx: Fixture, pid: number): Promise<boolean> {
+  try {
+    return (await readdir(join(fx.main, '.git', 'sdlc-orchestrator', 'gate-turns'))).some((name) => name.startsWith(`${pid}-`));
+  } catch {
+    return false;
+  }
+}
+
+async function allEvents(fx: Fixture): Promise<(GateEvent & Record<string, unknown>)[]> {
+  if (!existsSync(fx.events)) return [];
+  return (await readFile(fx.events, 'utf8'))
+    .split('\n')
+    .filter((line) => line.trim().length > 0)
+    .map((line) => JSON.parse(line) as GateEvent & Record<string, unknown>);
+}
+
+/** What `primary-gates-show` prints for the fixture: the recorded result and the master tip. */
+async function recordedPrimaryResult(fx: Fixture): Promise<{ readonly tip: string; readonly result: PrimaryResult }> {
+  const shown = JSON.parse((await execFileAsync(process.execPath, [stateScript, 'primary-gates-show'], { cwd: fx.main, encoding: 'utf8', env: gitEnvironment })).stdout) as { tip: string; result: PrimaryResult };
+  return shown;
+}
+
+async function bothRecords(fx: Fixture, name: string): Promise<{ readonly start: GateRecord; readonly end: GateRecord }> {
+  return { start: (await gateRecord(fx, name, 'start'))!, end: (await gateRecord(fx, name, 'end'))! };
+}
+
+describe('STATE primary-gates', () => {
+  // SDLC-TEST-CASE: WI-0228-10000000_TC-WAITS-FOR-GATE-RUN
+  it('WI-0228-10000000_TC-WAITS-FOR-GATE-RUN waits for the turn a gate-run in another worktree holds, then runs every gate and records its result as before', async () => {
+    const fx = await fixture({});
+    const commands = [await gate(fx, 'p1'), await gate(fx, 'p2')];
+    await writeFile(join(fx.main, '.git', 'sdlc-orchestrator', 'config.json'), `${JSON.stringify({ gateConcurrency: 1, gates: commands })}\n`);
+    const runA = gateRun(fx.worktree, { workItem: 'WI-0001', agent: 'run-a', command: await gate(fx, 'gA', { hold: true }) });
+    await waitFor('gate A to start', gateStarted(fx, 'gA'));
+    const primary = await primaryGates(fx);
+    await waitFor('the turn file of primary-gates', () => turnOf(fx, primary.child.pid!));
+    await sleep(HOLD_MS);
+    expect(await gateRecord(fx, 'p1', 'start'), 'the first primary gate waits while gate A runs').toBeUndefined();
+    expect(await gateRecord(fx, 'p2', 'start'), 'the second primary gate waits while gate A runs').toBeUndefined();
+    await release(fx, 'gA');
+    const [resultPrimary, resultA] = await Promise.all([primary.done, runA.done]);
+    expect(resultA.code, 'gate-run A exits 0').toBe(0);
+    expect(resultPrimary.code, `primary-gates exits 0 (stderr: ${resultPrimary.stderr.toString('utf8')})`).toBe(0);
+
+    const a = await bothRecords(fx, 'gA');
+    const p1 = await bothRecords(fx, 'p1');
+    const p2 = await bothRecords(fx, 'p2');
+    expect(await startCount(fx, 'p1'), 'the first primary gate ran once').toBe(1);
+    expect(await startCount(fx, 'p2'), 'the second primary gate ran once').toBe(1);
+    expect(p1.start.at, 'the first primary gate starts no earlier than gate A ended').toBeGreaterThanOrEqual(a.end.at);
+    expect(p2.start.at, 'the gates run in order').toBeGreaterThanOrEqual(p1.end.at);
+
+    const printed = JSON.parse(resultPrimary.stdout.toString('utf8')) as PrimaryResult;
+    const { tip, result } = await recordedPrimaryResult(fx);
+    expect(printed, 'the printed result is the recorded one').toEqual(result);
+    expect(Object.keys(printed).sort(), 'result keys').toEqual(['at', 'branch', 'commit', 'gates', 'passed']);
+    expect(printed).toMatchObject({ branch: 'master', commit: tip, passed: true });
+    expect(printed.gates.map((entry) => entry.command), 'gates in order').toEqual(commands);
+    for (const entry of printed.gates) {
+      expect(Object.keys(entry).sort(), 'gate keys').toEqual(['command', 'exitCode', 'passed', 'summary']);
+      expect(entry, 'passing gate').toMatchObject({ passed: true, exitCode: 0, summary: null });
+    }
+    const events = await allEvents(fx);
+    expect(events.map((event) => event.type).sort(), 'events').toEqual(['gate-end', 'gate-start', 'primary-gates']);
+    expect(events.filter((event) => event.type === 'primary-gates')).toEqual([expect.objectContaining({ branch: 'master', commit: tip, passed: true, failing: [] })]);
+  }, TEST_TIMEOUT_MS);
+
+  // SDLC-TEST-CASE: WI-0228-10000000_TC-HOLDS-TURN-AGAINST-GATE-RUN
+  it('WI-0228-10000000_TC-HOLDS-TURN-AGAINST-GATE-RUN makes a gate-run in another worktree wait while a gate of primary-gates runs, and the gates never run together', async () => {
+    const fx = await fixture({});
+    const commands = [await gate(fx, 'p1', { hold: true }), await gate(fx, 'p2', { hold: true })];
+    await writeFile(join(fx.main, '.git', 'sdlc-orchestrator', 'config.json'), `${JSON.stringify({ gateConcurrency: 1, gates: commands })}\n`);
+    const primary = await primaryGates(fx);
+    await waitFor('the first primary gate to start', gateStarted(fx, 'p1'));
+    const runB = gateRun(fx.worktree, { workItem: 'WI-0002', agent: 'run-b', command: await gate(fx, 'gB', { hold: true }) });
+    await waitFor('the gate-start event of run B', startLogged(fx, 'run-b'));
+    await sleep(HOLD_MS);
+    expect(await gateRecord(fx, 'gB', 'start'), 'gate B waits while the first primary gate runs').toBeUndefined();
+    await release(fx, 'p1');
+
+    // Exactly one of the second primary gate and gate B starts, and the other waits for it.
+    const started = async (name: string) => (await gateRecord(fx, name, 'start')) !== undefined;
+    await waitFor('the second primary gate or gate B to start', async () => (await started('p2')) || (await started('gB')));
+    await sleep(HOLD_MS);
+    const first = (await started('p2')) ? 'p2' : 'gB';
+    const second = first === 'p2' ? 'gB' : 'p2';
+    expect(await started(second), `${second} waits while ${first} runs`).toBe(false);
+    await release(fx, first);
+    await waitFor(`${second} to start`, gateStarted(fx, second));
+    await release(fx, second);
+    const [resultPrimary, resultB] = await Promise.all([primary.done, runB.done]);
+    expect([resultPrimary.code, resultB.code], 'primary-gates and gate-run B exit 0').toEqual([0, 0]);
+
+    const records = await Promise.all(['p1', 'p2', 'gB'].map(async (name) => ({ name, ...(await bothRecords(fx, name)), count: await startCount(fx, name) })));
+    expect(records.map((record) => record.count), 'each gate ran once').toEqual([1, 1, 1]);
+    const [p1, , gB] = records;
+    expect(gB.start.at, 'gate B starts no earlier than the first primary gate ended').toBeGreaterThanOrEqual(p1.end.at);
+    for (const one of records) {
+      for (const other of records) {
+        if (one === other) continue;
+        const overlap = one.start.at < other.end.at && other.start.at < one.end.at;
+        expect(overlap, `${one.name} and ${other.name} do not run together`).toBe(false);
+      }
+    }
+  }, TEST_TIMEOUT_MS);
+
+  // SDLC-TEST-CASE: WI-0228-10000000_TC-DEFAULT-LIMIT-SHARED
+  it('WI-0228-10000000_TC-DEFAULT-LIMIT-SHARED runs a primary gate beside one gate-run under the default limit of 2, and makes a second gate-run wait for one of them', async () => {
+    const fx = await fixture({});
+    // The configuration sets the gate list and not gateConcurrency, so the default limit applies.
+    await writeFile(join(fx.main, '.git', 'sdlc-orchestrator', 'config.json'), `${JSON.stringify({ gates: [await gate(fx, 'p1', { hold: true })] })}\n`);
+    const runA = gateRun(fx.worktree, { workItem: 'WI-0001', agent: 'run-a', command: await gate(fx, 'gA', { hold: true }) });
+    await waitFor('gate A to start', gateStarted(fx, 'gA'));
+    const primary = await primaryGates(fx);
+    // A limit of 1 would time out here: the primary gate starts while gate A runs.
+    await waitFor('the primary gate to start beside gate A', gateStarted(fx, 'p1'));
+    expect(await gateRecord(fx, 'gA', 'end'), 'gate A still runs').toBeUndefined();
+    const runC = gateRun(fx.main, { workItem: 'WI-0003', agent: 'run-c', command: await gate(fx, 'gC') });
+    await waitFor('the gate-start event of run C', startLogged(fx, 'run-c'));
+    await sleep(HOLD_MS);
+    expect(await gateRecord(fx, 'gC', 'start'), 'gate C waits while two gates run').toBeUndefined();
+    await release(fx, 'gA');
+    const resultA = await runA.done;
+    await release(fx, 'p1');
+    const [resultPrimary, resultC] = await Promise.all([primary.done, runC.done]);
+    expect([resultPrimary.code, resultA.code, resultC.code], 'primary-gates, gate-run A and gate-run C exit 0').toEqual([0, 0, 0]);
+
+    const records = await Promise.all(['gA', 'p1', 'gC'].map(async (name) => bothRecords(fx, name)));
+    const [a, p1, c] = records;
+    expect(c.start.at, 'gate C starts no earlier than the first of the two ended').toBeGreaterThanOrEqual(Math.min(a.end.at, p1.end.at));
+    for (const instant of records.map((record) => record.start.at)) {
+      const running = records.filter((record) => record.start.at <= instant && instant < record.end.at).length;
+      expect(running, `gates running at ${instant}`).toBeLessThanOrEqual(2);
+    }
+  }, TEST_TIMEOUT_MS);
+
+  // SDLC-TEST-CASE: WI-0228-10000000_TC-FAILING-GATE-FREES-TURN
+  it('WI-0228-10000000_TC-FAILING-GATE-FREES-TURN frees the turn of a failing primary gate for a waiting gate-run and records the gate with its exit code and summary as before', async () => {
+    const fx = await fixture({});
+    const output = Buffer.from('first line\nsecond line\nthe distinct last line\n', 'utf8');
+    const command = await gate(fx, 'p1', { hold: true, stdout: output, exitCode: 7 });
+    await writeFile(join(fx.main, '.git', 'sdlc-orchestrator', 'config.json'), `${JSON.stringify({ gateConcurrency: 1, gates: [command] })}\n`);
+    const primary = await primaryGates(fx);
+    await waitFor('the primary gate to start', gateStarted(fx, 'p1'));
+    const runB = gateRun(fx.worktree, { workItem: 'WI-0002', agent: 'run-b', command: await gate(fx, 'gB') });
+    await waitFor('the gate-start event of run B', startLogged(fx, 'run-b'));
+    await sleep(HOLD_MS);
+    expect(await gateRecord(fx, 'gB', 'start'), 'gate B waits while the primary gate runs').toBeUndefined();
+    await release(fx, 'p1');
+    const [resultPrimary, resultB] = await Promise.all([primary.done, runB.done]);
+    expect(resultB.code, 'gate-run B exits 0').toBe(0);
+    expect(resultPrimary.code, 'primary-gates exits 3').toBe(3);
+    expect((await gateRecord(fx, 'gB', 'start'))!.at, 'gate B starts no earlier than the primary gate ended').toBeGreaterThanOrEqual((await gateRecord(fx, 'p1', 'end'))!.at);
+
+    const printed = JSON.parse(resultPrimary.stdout.toString('utf8')) as PrimaryResult;
+    const { result } = await recordedPrimaryResult(fx);
+    expect(printed, 'the printed result is the recorded one').toEqual(result);
+    expect(Object.keys(printed).sort(), 'result keys').toEqual(['at', 'branch', 'commit', 'gates', 'passed']);
+    expect(printed.passed).toBe(false);
+    expect(printed.gates).toHaveLength(1);
+    expect(printed.gates[0]).toMatchObject({ command, passed: false, exitCode: 7 });
+    expect(printed.gates[0].summary, 'summary holds the last line of the output').toContain('the distinct last line');
+    const events = await allEvents(fx);
+    expect(events.map((event) => event.type).sort(), 'events').toEqual(['gate-end', 'gate-start', 'primary-gates']);
+    expect(events.filter((event) => event.type === 'primary-gates')).toEqual([expect.objectContaining({ passed: false, failing: [command] })]);
+  }, TEST_TIMEOUT_MS);
+
+  // SDLC-TEST-CASE: WI-0228-10000000_TC-RUNNER-KILLED
+  it('WI-0228-10000000_TC-RUNNER-KILLED frees the turn of a primary-gates process killed with SIGKILL for a waiting gate-run', async () => {
+    const fx = await fixture({});
+    await writeFile(join(fx.main, '.git', 'sdlc-orchestrator', 'config.json'), `${JSON.stringify({ gateConcurrency: 1, gates: [await gate(fx, 'p1', { hold: true })] })}\n`);
+    const primary = await primaryGates(fx);
+    await waitFor('the primary gate to start', gateStarted(fx, 'p1'));
+    const runB = gateRun(fx.worktree, { workItem: 'WI-0002', agent: 'run-b', command: await gate(fx, 'gB') });
+    await waitFor('the gate-start event of run B', startLogged(fx, 'run-b'));
+    await sleep(HOLD_MS);
+    expect(await gateRecord(fx, 'gB', 'start'), 'gate B waits while primary-gates holds the turn').toBeUndefined();
+
+    const killedAt = Date.now();
+    // primary-gates leads its own process group: one SIGKILL ends it and its gate together.
+    process.kill(-primary.child.pid!, 'SIGKILL');
+    const resultPrimary = await primary.done;
+    expect(resultPrimary.signal, 'primary-gates was killed').toBe('SIGKILL');
+    const resultB = await runB.done;
+    expect(resultB.code, 'gate-run B exits 0').toBe(0);
+    expect((await gateRecord(fx, 'gB', 'start'))!.at, 'gate B starts after the kill').toBeGreaterThanOrEqual(killedAt);
   }, TEST_TIMEOUT_MS);
 });
