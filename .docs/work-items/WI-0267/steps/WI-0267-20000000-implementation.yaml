@@ -90,7 +90,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: active
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -208,4 +208,191 @@ task:
     - 'Add one test per executable case of WI-0267-10000000, each preceded by exactly one `// SDLC-TEST-CASE: <canonical id>` line naming its WI-0267-10000000_TC-* id, with that id in the test title: TC-CONFIG-SETTING, TC-CONFIG-REFUSED, TC-PREVIEW-STAGE-ON, TC-PREVIEW-GUIDELINES-BLOCKED, TC-PREVIEW-STAGE-OFF, TC-PREVIEW-PLANNING-BRANCH, TC-DISPATCH-STAGES and TC-DISPATCH-GUIDELINES-BLOCKED in the new tests/claude-entry-dispatch/WI-0267.test.ts, built on tests/support/claude-entry-dispatch.ts (helpers only this file uses stay in it); TC-PLANNER-PRECONDITION in the new tests/agent-definitions/WI-0267.test.ts, built on tests/support/agent-definitions.ts; TC-HOOK-REFUSES-REJECTED and TC-HOOK-ADDS-UNREJECTED in the new tests/git-hooks/WI-0267.test.ts, with its own fixture modelled on createRealCliRepository of tests/git-hooks.test.ts. Change no existing test or marker except the golden-help re-pin; if `yarn test` shows another existing test that pins a changed behavior, request its path with `STATE scope-request` and name the re-pin in the result.'
     - Run TC-PREVIEW-STAGE-ON and TC-HOOK-REFUSES-REJECTED before the source change and record that they fail (fail-without-change evidence); then run them after it.
     - Run the gates after the final edit and record a verification.tests entry for TC-SCOPE-AND-GATES (diff scope, yarn typecheck, yarn build, yarn test, schema-validate of the changed schema, and work-item validate for WI-0267), and the inspection of TC-SKILL-GUIDANCE.
-  result: null
+  result:
+    status: partially-implemented
+    implementation:
+      summary: Adds the orchestrator configuration key `acceptance` (off by default), the dispatch stage `accept` and the rejected `other` stage to
+        `sdlc work-item dispatch` and the dispatch preview, `accept` directly before `plan` in the preview start order without a start entry, the
+        sdlc-planner refusal of a rejected request and, with the setting on, an undecided one, the pre-commit refusal of an added work-item.json for
+        a rejected request, and the SKILL.md text; eleven new tests in three new files.
+      changes:
+      - id: WI-0267-20000000_CHANGE-001
+        type: production-code
+        summary: 'The orchestrator configuration gains the key `acceptance`: DEFAULT_CONFIG sets `off` and validateConfig accepts only `on` and `off`
+          (`acceptance must be "on" or "off"`), for every layer, so resolveConfig names the file or option that introduced a bad value and `launch.mjs
+          --print-config` shows the key.'
+        objectiveRefs:
+        - WI-0267-20000000_OBJ-001
+        paths:
+        - .claude/scripts/sdlc-orchestrator-lib.mjs
+      - id: WI-0267-20000000_CHANGE-002
+        type: production-code
+        summary: '`sdlc work-item dispatch` classifies request-only work items by the table of stage.md: `accept` joins DISPATCH_STAGES; a rejected
+          request is `other` (reason `work item is rejected (request only)`); with the setting on, a request without a decision whose `<ID>-planning`
+          branch has no commit under its directory is `accept`, or `blocked` naming `.docs/repository-guidelines.md` and `missing` or `does not validate`
+          (parseRepositoryGuidelines on the committed file of the primary branch, read once per classification and only when a request needs it);
+          the setting comes from recordedAcceptance (the recorded effective configuration in the Git common directory; anything unusable is off) in
+          the command.'
+        objectiveRefs:
+        - WI-0267-20000000_OBJ-002
+        paths:
+        - src/core/work-item-dispatch.ts
+        - src/cli/commands/work-item/dispatch.command.ts
+      - id: WI-0267-20000000_CHANGE-003
+        type: schema
+        summary: The cli-work-item-dispatch/v1 schema lists `accept` among the stages and describes accept, the rejected `other` and the guidelines
+          `blocked`, in place; the command help names `accept` and the recorded setting, and its golden help file is re-pinned (no marker; the existing
+          golden-help test proves the bytes).
+        objectiveRefs:
+        - WI-0267-20000000_OBJ-002
+        paths:
+        - schemas/sdlc-cli-work-item-dispatch/v1/sdlc-cli-work-item-dispatch.schema.json
+        - tests/fixtures/cli-help/work-item-dispatch.txt
+      - id: WI-0267-20000000_CHANGE-004
+        type: production-code
+        summary: The dispatch preview classifies a rejected request `other` and, with `config.acceptance` on, a request without a decision whose planning
+          branch has no commit under its directory `accept` or `blocked` (same reasons as the CLI), before classifyPlanning and the planning-wait
+          hold; guideline validity is decided by running `sdlc guidelines validate` once per classification when a request needs it, so the rule is
+          not copied; `accept` is exported in START_ORDER directly before `plan`, has no role or agent, and is not a start candidate.
+        objectiveRefs:
+        - WI-0267-20000000_OBJ-002
+        - WI-0267-20000000_OBJ-003
+        paths:
+        - .claude/scripts/sdlc-dispatch-preview.mjs
+      - id: WI-0267-20000000_CHANGE-005
+        type: documentation
+        summary: The sdlc-planner precondition refuses a rejected request and, while `STATE config --key acceptance` prints `on`, a request without
+          a decision unless its planning branch already has planning commits; the withdrawn clause and `report that and stop` are kept.
+        objectiveRefs:
+        - WI-0267-20000000_OBJ-004
+        paths:
+        - .claude/agents/sdlc-planner.md
+      - id: WI-0267-20000000_CHANGE-006
+        type: production-code
+        summary: 'The pre-commit hook refuses a commit that adds `.docs/work-items/<ID>/work-item.json` (status A, or the destination of a rename
+          or copy) while the request of that work item in the index or on the primary branch records `decision: rejected`, with a finding that names
+          the work item, the request path and `rejected` and a `Remediation:`, before any validation; the decision is read by a reduced front-matter
+          check, as the title is.'
+        objectiveRefs:
+        - WI-0267-20000000_OBJ-005
+        paths:
+        - scripts/git_hooks.mjs
+      - id: WI-0267-20000000_CHANGE-007
+        type: documentation
+        summary: 'SKILL.md: the `accept` stage in the `work-item dispatch` row; a new classification table and text in section 5 (replacing the sentence
+          that dispatch keeps the stage of a decided request itself); the `acceptance` bullet under "Orchestrator configuration"; the pre-commit refusal
+          in section 7.'
+        objectiveRefs:
+        - WI-0267-20000000_OBJ-006
+        paths:
+        - SKILL.md
+      - id: WI-0267-20000000_CHANGE-008
+        type: test-code
+        summary: Eleven marked tests, one per executable case, in three new files of this work item; no existing test or marker changed.
+        objectiveRefs:
+        - WI-0267-20000000_OBJ-001
+        - WI-0267-20000000_OBJ-002
+        - WI-0267-20000000_OBJ-003
+        - WI-0267-20000000_OBJ-004
+        - WI-0267-20000000_OBJ-005
+        paths:
+        - tests/claude-entry-dispatch/WI-0267.test.ts
+        - tests/agent-definitions/WI-0267.test.ts
+        - tests/git-hooks/WI-0267.test.ts
+      testImplementations:
+      - testCaseRef: WI-0267-10000000#test-case/WI-0267-10000000_TC-CONFIG-SETTING
+        path: tests/claude-entry-dispatch/WI-0267.test.ts
+        selector: WI-0267-10000000_TC-CONFIG-SETTING defaults acceptance to off, accepts on in both configuration files, and shows it in --print-config
+        traceMarker: '// SDLC-TEST-CASE: WI-0267-10000000_TC-CONFIG-SETTING'
+      - testCaseRef: WI-0267-10000000#test-case/WI-0267-10000000_TC-CONFIG-REFUSED
+        path: tests/claude-entry-dispatch/WI-0267.test.ts
+        selector: WI-0267-10000000_TC-CONFIG-REFUSED refuses every acceptance value other than on and off, naming the file and the key
+        traceMarker: '// SDLC-TEST-CASE: WI-0267-10000000_TC-CONFIG-REFUSED'
+      - testCaseRef: WI-0267-10000000#test-case/WI-0267-10000000_TC-PREVIEW-STAGE-ON
+        path: tests/claude-entry-dispatch/WI-0267.test.ts
+        selector: WI-0267-10000000_TC-PREVIEW-STAGE-ON gives an undecided request accept, a rejected one other, and starts no agent for accept
+        traceMarker: '// SDLC-TEST-CASE: WI-0267-10000000_TC-PREVIEW-STAGE-ON'
+      - testCaseRef: WI-0267-10000000#test-case/WI-0267-10000000_TC-PREVIEW-GUIDELINES-BLOCKED
+        path: tests/claude-entry-dispatch/WI-0267.test.ts
+        selector: WI-0267-10000000_TC-PREVIEW-GUIDELINES-BLOCKED holds an undecided request blocked, naming the missing or invalid guidelines
+        traceMarker: '// SDLC-TEST-CASE: WI-0267-10000000_TC-PREVIEW-GUIDELINES-BLOCKED'
+      - testCaseRef: WI-0267-10000000#test-case/WI-0267-10000000_TC-PREVIEW-STAGE-OFF
+        path: tests/claude-entry-dispatch/WI-0267.test.ts
+        selector: WI-0267-10000000_TC-PREVIEW-STAGE-OFF classifies requests as today with the setting off, and a rejected request as other
+        traceMarker: '// SDLC-TEST-CASE: WI-0267-10000000_TC-PREVIEW-STAGE-OFF'
+      - testCaseRef: WI-0267-10000000#test-case/WI-0267-10000000_TC-PREVIEW-PLANNING-BRANCH
+        path: tests/claude-entry-dispatch/WI-0267.test.ts
+        selector: WI-0267-10000000_TC-PREVIEW-PLANNING-BRANCH counts a planning branch with planning commits as accepted and one without as not
+        traceMarker: '// SDLC-TEST-CASE: WI-0267-10000000_TC-PREVIEW-PLANNING-BRANCH'
+      - testCaseRef: WI-0267-10000000#test-case/WI-0267-10000000_TC-DISPATCH-STAGES
+        path: tests/claude-entry-dispatch/WI-0267.test.ts
+        selector: WI-0267-10000000_TC-DISPATCH-STAGES classifies requests by the table, reading the setting from the recorded configuration
+        traceMarker: '// SDLC-TEST-CASE: WI-0267-10000000_TC-DISPATCH-STAGES'
+      - testCaseRef: WI-0267-10000000#test-case/WI-0267-10000000_TC-DISPATCH-GUIDELINES-BLOCKED
+        path: tests/claude-entry-dispatch/WI-0267.test.ts
+        selector: WI-0267-10000000_TC-DISPATCH-GUIDELINES-BLOCKED holds an undecided request blocked on missing or invalid guidelines and treats an
+          unusable configuration as off
+        traceMarker: '// SDLC-TEST-CASE: WI-0267-10000000_TC-DISPATCH-GUIDELINES-BLOCKED'
+      - testCaseRef: WI-0267-10000000#test-case/WI-0267-10000000_TC-PLANNER-PRECONDITION
+        path: tests/agent-definitions/WI-0267.test.ts
+        selector: WI-0267-10000000_TC-PLANNER-PRECONDITION refuses a rejected request and, with the setting on, a request without a decision
+        traceMarker: '// SDLC-TEST-CASE: WI-0267-10000000_TC-PLANNER-PRECONDITION'
+      - testCaseRef: WI-0267-10000000#test-case/WI-0267-10000000_TC-HOOK-REFUSES-REJECTED
+        path: tests/git-hooks/WI-0267.test.ts
+        selector: WI-0267-10000000_TC-HOOK-REFUSES-REJECTED refuses to add work-item.json for a request rejected in the index or on the primary branch
+        traceMarker: '// SDLC-TEST-CASE: WI-0267-10000000_TC-HOOK-REFUSES-REJECTED'
+      - testCaseRef: WI-0267-10000000#test-case/WI-0267-10000000_TC-HOOK-ADDS-UNREJECTED
+        path: tests/git-hooks/WI-0267.test.ts
+        selector: WI-0267-10000000_TC-HOOK-ADDS-UNREJECTED lets a valid work-item.json be added for an accepted or undecided request
+        traceMarker: '// SDLC-TEST-CASE: WI-0267-10000000_TC-HOOK-ADDS-UNREJECTED'
+    verification:
+      status: partial
+      objectiveRefs:
+      - WI-0267-20000000_OBJ-001
+      - WI-0267-20000000_OBJ-002
+      - WI-0267-20000000_OBJ-003
+      - WI-0267-20000000_OBJ-004
+      - WI-0267-20000000_OBJ-005
+      - WI-0267-20000000_OBJ-006
+      tests:
+      - id: WI-0267-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0267-10000000#test-case/WI-0267-10000000_TC-CONFIG-SETTING
+        - WI-0267-10000000#test-case/WI-0267-10000000_TC-CONFIG-REFUSED
+        - WI-0267-10000000#test-case/WI-0267-10000000_TC-PREVIEW-STAGE-ON
+        - WI-0267-10000000#test-case/WI-0267-10000000_TC-PREVIEW-GUIDELINES-BLOCKED
+        - WI-0267-10000000#test-case/WI-0267-10000000_TC-PREVIEW-STAGE-OFF
+        - WI-0267-10000000#test-case/WI-0267-10000000_TC-PREVIEW-PLANNING-BRANCH
+        - WI-0267-10000000#test-case/WI-0267-10000000_TC-DISPATCH-STAGES
+        - WI-0267-10000000#test-case/WI-0267-10000000_TC-DISPATCH-GUIDELINES-BLOCKED
+        - WI-0267-10000000#test-case/WI-0267-10000000_TC-PLANNER-PRECONDITION
+        - WI-0267-10000000#test-case/WI-0267-10000000_TC-HOOK-REFUSES-REJECTED
+        - WI-0267-10000000#test-case/WI-0267-10000000_TC-HOOK-ADDS-UNREJECTED
+        command: npx vitest run tests/claude-entry-dispatch/WI-0267.test.ts tests/agent-definitions/WI-0267.test.ts tests/git-hooks/WI-0267.test.ts
+          (and as part of yarn test, run through STATE gate-run)
+        status: passed
+        result: 'All eleven WI-0267 tests pass. Fail-without-change proof: with the production diff (.claude, scripts, src, schemas) reverse-applied,
+          the same command failed 9 tests and passed 2 (output in .claude/.scratch/WI-0267/implementer-fail-without-change.txt; production diff in
+          implementer-production.patch). Failing: TC-CONFIG-SETTING, TC-PREVIEW-STAGE-ON, TC-PREVIEW-GUIDELINES-BLOCKED, TC-PREVIEW-STAGE-OFF, TC-PREVIEW-PLANNING-BRANCH,
+          TC-DISPATCH-STAGES, TC-DISPATCH-GUIDELINES-BLOCKED, TC-PLANNER-PRECONDITION and TC-HOOK-REFUSES-REJECTED. TC-CONFIG-REFUSED passes either
+          way: before the change `acceptance` is an unknown key, which is already refused naming the file and the key; it guards that the new value
+          rule refuses every other value (its positive half is TC-CONFIG-SETTING). TC-HOOK-ADDS-UNREJECTED passes either way: before the change nothing
+          refuses a work-item.json; it guards that the new refusal leaves accepted and undecided requests alone (its negative half is TC-HOOK-REFUSES-REJECTED).'
+      - id: WI-0267-20000000_EXEC-002
+        type: cli-audit
+        testCaseRefs:
+        - WI-0267-10000000#test-case/WI-0267-10000000_TC-SCOPE-AND-GATES
+        command: yarn typecheck; yarn build; yarn test (each through STATE gate-run)
+        status: failed
+        result: 'yarn typecheck and yarn build exit 0. yarn test exits 1: 1 failed, 1213 passed, 1 skipped (output in .claude/.scratch/WI-0267/implementer-gate-yarn-test-1.txt).
+          The failing test is WI-0099-10000000_TC-LEGACY-SESSION-KEEPS-CONFIG in tests/claude-entry-dispatch.test.ts, which pins the printed configuration
+          of a stored configuration as `{ ...stored, urgentCaps, stabilityImproverEvery: 5 }`; the new default key `acceptance: "off"` is now part
+          of that configuration. Its path is outside the task ownedPaths, so a scope request names it; the re-pin changes only the expected value.'
+    limitations:
+    - The planner precondition is proven by the text of the definition, not by a planner following it.
+    - The preview decides guideline validity by running `sdlc guidelines validate` from the sdlc checkout, so it needs the built CLI (yarn build);
+      a run that fails for any reason, including an unbuilt checkout, is reported as `does not validate`.
+    - An undecided request whose request document breaks the request rule is treated as undecided by both classifiers.
+    - 'TC-SKILL-GUIDANCE is an inspection case: it proves the text, not that readers follow it.'
+    - The re-pin of WI-0099-10000000_TC-LEGACY-SESSION-KEEPS-CONFIG waits for the scope request; the work is otherwise complete.
