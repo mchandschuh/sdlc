@@ -68,7 +68,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -119,4 +119,69 @@ task:
       - Update tests/fixtures/cli-help/work-item-next.txt and tests/fixtures/cli-help/work-item.txt to the help the built CLI now renders for `work-item next --help` and `work-item --help`.
       - "Mark the executable test with exactly one `// SDLC-TEST-CASE: WI-0139-10000000_TC-NEXT-HELP-PRIORITY-ORDER` line directly above it, with the id in the test title."
       - Run the gates and the diff checks of TC-SCOPE-AND-GATES, and record a verification.tests entry for it.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: The HELP summary of `work-item next` is now the SKILL.md sentence "Select, among the non-complete work items whose dependsOn work items are all complete, the one with the highest priority, discovery order breaking ties." and its description says non-complete work items are considered "in discovery order within one priority" instead of "in work-item ID order within one priority". The two golden help files that render them are regenerated from the built CLI, and one marked test is added to tests/cli-help.test.ts. The handler, options, examples, exit statuses and every other help text are unchanged.
+      changes:
+      - id: WI-0139-20000000_CHANGE-001
+        type: production-code
+        summary: 'src/cli/commands/work-item/next.command.ts: the `summary` string of HELP and the phrase "in work-item ID order within one priority" of its description string (now "in discovery order within one priority"). No other line changed.'
+        objectiveRefs:
+        - WI-0139-20000000_OBJ-001
+        paths:
+        - src/cli/commands/work-item/next.command.ts
+      - id: WI-0139-20000000_CHANGE-002
+        type: documentation
+        summary: 'tests/fixtures/cli-help/work-item-next.txt and tests/fixtures/cli-help/work-item.txt: the golden help rendered by the built CLI (`work-item next --help`, `work-item --help`); only the summary lines and the rewrapped first lines of the description of `work-item next` differ.'
+        objectiveRefs:
+        - WI-0139-20000000_OBJ-001
+        paths:
+        - tests/fixtures/cli-help/work-item-next.txt
+        - tests/fixtures/cli-help/work-item.txt
+      - id: WI-0139-20000000_CHANGE-003
+        type: test-code
+        summary: 'tests/cli-help.test.ts: a new describe block "WI-0139 work-item next help" with one marked test, appended at the end of the file (lines only added). It reads the help of `work-item next` and of the `work-item` group with the file''s helpText helper and asserts the joined summary paragraph, the description phrase, the absence of "first non-complete", "first discovered" and "work-item ID order", and the joined group-listing entry.'
+        objectiveRefs:
+        - WI-0139-20000000_OBJ-001
+        - WI-0139-20000000_OBJ-002
+        paths:
+        - tests/cli-help.test.ts
+      - id: WI-0139-20000000_CHANGE-004
+        type: documentation
+        summary: 'Task records: this implementation result (task `implemented`) and test strategy WI-0139-10000000 moved from `defined` to `awaiting-review`. No test case was added to or changed in the strategy.'
+        objectiveRefs:
+        - WI-0139-20000000_OBJ-002
+        paths:
+        - .docs/work-items/WI-0139/steps/WI-0139-20000000-implementation.yaml
+        - .docs/work-items/WI-0139/steps/WI-0139-10000000-test-strategy.yaml
+      testImplementations:
+      - testCaseRef: WI-0139-10000000#test-case/WI-0139-10000000_TC-NEXT-HELP-PRIORITY-ORDER
+        path: tests/cli-help.test.ts
+        selector: WI-0139-10000000_TC-NEXT-HELP-PRIORITY-ORDER states the highest-priority selection with discovery order breaking ties in the work-item next help and the work-item group listing
+        traceMarker: 'SDLC-TEST-CASE: WI-0139-10000000_TC-NEXT-HELP-PRIORITY-ORDER'
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0139-20000000_OBJ-001
+      - WI-0139-20000000_OBJ-002
+      tests:
+      - id: WI-0139-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0139-10000000#test-case/WI-0139-10000000_TC-NEXT-HELP-PRIORITY-ORDER
+        target: tests/cli-help.test.ts
+        command: npx vitest run tests/cli-help.test.ts -t WI-0139
+        status: passed
+        result: 'With the change: 1 test passes (the full suite below includes it). Fail-without-change: with next.command.ts restored to its master content (the new test and goldens kept) and the CLI rebuilt, the same command ran 1 test and it failed at the summary assertion (Expected "Select, among the non-complete work items ...", Received "Select the ready work item with the highest priority: a non-complete work item whose dependsOn work items are all complete."), recorded in .claude/.scratch/WI-0139/implementer-proof-without-change.txt. Without the change the golden-help test WI-0060-10000000_TC-GOLDEN-HELP would also fail against the regenerated goldens;.'
+      - id: WI-0139-20000000_EXEC-002
+        type: operational
+        testCaseRefs:
+        - WI-0139-10000000#test-case/WI-0139-10000000_TC-SCOPE-AND-GATES
+        target: the WI-0139 context branch after the final edit
+        command: git diff --name-only master...HEAD; git diff master...HEAD -- src/cli/commands/work-item/next.command.ts tests/fixtures/cli-help/work-item-next.txt tests/fixtures/cli-help/work-item.txt tests/cli-help.test.ts; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0139 --json; sdlc hook precommit testCase
+        status: passed
+        result: 'Run after the final edit of the code, the tests and both task records, each of the three gates through STATE gate-run. Diff scope (after the commit): the branch lists only src/cli/commands/work-item/next.command.ts, tests/fixtures/cli-help/work-item-next.txt, tests/fixtures/cli-help/work-item.txt, tests/cli-help.test.ts and paths under .docs/work-items/WI-0139/; the next.command.ts diff is two lines, the `summary` and `description` strings of HELP; the golden diffs change only the `work-item next` summary and description lines (work-item-next.txt: 3 lines changed in each direction, work-item.txt: 2); tests/cli-help.test.ts only adds 22 lines. yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 54 test files, 1196 tests: 1195 passed, 1 skipped (the pre-existing opt-in live-data guard), 0 failed (.claude/.scratch/WI-0139/implementer-gate-yarn-test.txt). node ./bin/cli.js work-item validate --work-item WI-0139 --json and sdlc hook precommit testCase: see the commit; exit 0.'
+    limitations:
+    - The expected summary is the SKILL.md sentence copied as a literal; that it matches SKILL.md is checked by review, not at test time.
+    - The test renders help in a temporary fixture repository; it does not run `work-item next` and proves nothing about what the command selects, which tests/work-item-next.test.ts pins.
