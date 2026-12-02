@@ -140,6 +140,8 @@ The current command registry exposes these families:
 | `work-item new` | Create and commit a titled request artifact on `master`. |
 | `work-item new edit` | Rewrite the title, the body, or the front-matter `dependsOn` (`--add-dependency`, `--remove-dependency`) of a request-only work item's request on `master`, any combination in one commit. |
 | `work-item withdraw` | Withdraw a request-only work item, or a `planned` one whose context branch does not exist, that will not be done: one commit on `master` sets its status to `withdrawn` (section 3.5). |
+| `work-item accept` | Record the decision `accepted` in the `acceptance` mapping of a request-only work item's request: `--work-item <ID> --reason <text> [--clause <id> ...] [--by <name>] [--json]`; one commit on `master` that changes only `work-item-request.md`, with the subject `<ID>: request(accept): <title>` (section 3.7). |
+| `work-item reject` | Record the decision `rejected` with the same options and commit rules; the subject is `<ID>: request(reject): <title>` (section 3.7). |
 | `work-item update-dependents` | Rebuild the reverse dependency map `.docs/work-item-dependents.json` from the `dependsOn` of every `work-item.json` and write it without committing (section 5). |
 | `work-item update-priority` | Set the priority of one work item in its `work-item-request.md` and `work-item.json` on `master` and on its existing context branch together, bringing the checkouts of both branches in line (section 3.4). |
 | `work-item next` | Select, among the non-complete work items whose `dependsOn` work items are all `complete`, the one with the highest priority (`urgent`, `high`, `medium`, `low`, `nit`; `medium` when none is stated), discovery order breaking ties; skip an item while any work item in its `dependsOn` is not `complete`, whatever its priority, and report the blocking dependencies in that order. A dependency on another repository's work item must be `complete` on that repository's primary branch, read through the `repositories` registry. A request-only work item waits while a work item its request's front-matter `dependsOn` declares has no `work-item.json`. `abandoned`, `withdrawn` and `rejected` work items are passed over as `complete` ones are and are not reported as skipped; a rejected request never satisfies `dependsOn`. |
@@ -488,8 +490,8 @@ The request, in Markdown.
   the key the work item is `written`; `written` is never a stored value, and any
   other `status` value breaks the rule.
 - `acceptance` is optional: one mapping that records the decision of the request
-  acceptance stage, written by the decision commands of a later work item and
-  read by the commands here. It holds exactly `decision` (`accepted` or
+  acceptance stage, written by `work-item accept` and `work-item reject`
+  (section 3.7) and read by the commands here. It holds exactly `decision` (`accepted` or
   `rejected`), `reason` (a string with a non-whitespace character; it may span
   lines), `guidelinesVersion` (an integer of at least 1, or `null` when the
   repository had no guidelines file), `decidedBy` (a non-empty, single-line
@@ -929,6 +931,67 @@ exist on the primary branch, or does not validate (the findings of `guidelines
 validate`), is one line on stderr that names the file, nothing on stdout, and
 exit status 1, with and without `--json`. Another registered repository's
 guidelines are read with `sdlc --repository <name> guidelines show` (section 2).
+
+### 3.7 Record an acceptance decision
+
+`work-item accept` and `work-item reject` record the decision of the request
+acceptance stage (`.docs/work-item-request-acceptance/stage.md`) in the
+`acceptance` mapping of a request-only work item (section 3.1):
+
+```bash
+node ./bin/cli.js work-item accept|reject \
+  --work-item <id> \
+  --reason <text> \
+  [--clause <clause id>]... \
+  [--by <name>] \
+  [--json]
+```
+
+- **One commit on `master`.** The command reads the request from `master` only
+  and commits only `work-item-request.md`, as `work-item new edit` and `work-item
+  withdraw` commit: an isolated index, a compare-and-swap on the `master` tip it
+  read, a refusal when a `master` checkout has uncommitted changes to the
+  request, and the rollback of a commit whose staging in a `master` checkout
+  fails. The subject is `<id>: request(accept): <title>` or `<id>: request(reject):
+  <title>`, and `--reason` is the commit body. The command has no
+  `--repository-root`; `sdlc --repository <name>` selects another repository.
+- **The mapping.** `acceptance` is added as the last front-matter key, directly
+  before the closing `---` line, with `decision` (`accepted` or `rejected`),
+  `reason` (`--reason`, trimmed; it may span lines), `clauses` (only when
+  `--clause` is given, in the given order), `guidelinesVersion`, `decidedBy` and
+  `decidedAt` (the time of the run as `YYYY-MM-DDTHH:MM:SSZ`). Every other byte of
+  the request is kept. A legacy `# Title` request is converted to front matter
+  as `work-item withdraw` converts it (`title`, `priority: medium`, the mapping,
+  then every byte after the heading line).
+- **Clauses and version.** `--clause` is repeatable and names a clause
+  (`SCOPE-n`, `BOUND-n`, `CONSTRAINT-n` or `ROADMAP-n`) of
+  `.docs/repository-guidelines.md` on `master` (section 3.6); an unknown or
+  repeated clause is refused. `guidelinesVersion` is the `version` of those
+  guidelines, or `null` when `master` has no guidelines file, in which case
+  `--clause` is refused. Guidelines on `master` that do not validate refuse the
+  decision. The guidelines are read from `master` only, never from the working
+  tree or the checked-out branch.
+- **`--by`** defaults to the Git `user.name` of the repository, and the command
+  is refused when neither is non-empty.
+- **Refusals.** Exit status 1, one line naming the cause, and nothing changed,
+  for a malformed `--work-item`, an empty `--reason`, a work item without a
+  request on `master`, one with `work-item.json` there, a request that breaks
+  the request document rule, a withdrawn request, and one whose planning branch
+  `<id>-planning` exists.
+- **Repeated and replaced decisions.** The same decision recorded again, with
+  the same `decision`, `reason` and `clauses`, commits nothing and reports
+  `changed: false`. A different decision (another `decision`, `reason` or
+  `clauses`) replaces the lines of the recorded `acceptance` mapping in one
+  commit, and the commit history keeps the earlier one.
+- **Report.** `--json` prints `cli-work-item-decision/v1`: `schema`,
+  `workItemId`, `path`, `decision`, `changed`, `commit`, `message` and
+  `acceptance` (the mapping on `master` after the run); without it one line names
+  the decision, the work item, the path and the commit, or says that the decision
+  is already recorded.
+
+`work-item reconsider`, the `accept` dispatch stage and the acceptor agent are
+not part of these commands. The agent guard treats both commands as changes to
+repository state, as it treats `work-item new` and `work-item withdraw`.
 
 ## 4. Branch-safe work-item processing
 

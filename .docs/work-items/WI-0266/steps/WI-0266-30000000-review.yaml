@@ -57,7 +57,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -115,4 +115,94 @@ task:
       ref: .docs/work-items/WI-0266/steps/WI-0266-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Re-review of the rebased branch tip c4a2129b (rebase onto master 527a7261 stopped on a conflict; files both changed: .claude/hooks/sdlc-agent-guard.mjs, SKILL.md, tests/collection-list-removal.test.ts, tests/command-discovery.test.ts, tests/fixtures/cli-help/work-item.txt). Master changed these through WI-0198 (guard word splitting), WI-0119 (dispatch.command.ts renamed to dispatch-agents.command.ts in the pinned lists), WI-0174 and WI-0264 (guidelines show text in SKILL.md section 3.6); none competes with WI-0266. The merged content keeps master's lines and adds only accept and reject to the guard verb list, the two pinned lists, the work-item group listing and SKILL.md (table rows and section 3.7, after master's 3.6). No high finding; decision accepted again. Original round 1 review of branch WI-0266-accept-reject-commands at tip 6305d78f (one implementation commit on master cb966c5a). No high finding; decision accepted. recordWorkItemDecision reads master's tip once and the request, work-item.json and the guidelines from that commit only, refuses the four named targets and the clause and guidelines cases before building anything, writes the six-key mapping in the stage.md key order as the last front-matter key (or replaces exactly the lines of an existing block, or converts a legacy request as work-item withdraw does), checks the result with parseRequestDocument, returns changed:false for an equal decision, reason and clauses, and commits through commitFileToMaster with the master tip it read, so the compare-and-swap and rollback are those of work-item new edit. The guard change adds the two verbs to the sdlcAction list; SKILL.md has the table rows and section 3.7 and no longer says a later work item writes the mapping. Every changed path is in the implementation task's ownedPaths or under .docs/work-items/WI-0266/ (the strategy record status change follows the convention of earlier work items), no forbiddenFileWrites entry changed, and the diff removes no test line. The reviewer re-ran typecheck 0, build 0, the full suite through STATE gate-run 0 (1213 tests: 1212 passed, 0 failed, 1 opt-in skip; all nine WI-0266 tests passed), schema-validate of every schema 0, `work-item validate` and `STATE validate` 0, and `work-item trace` 0 (44 rows, 0 gaps). merge-check is not registered in this build. One lesser finding, not pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: "#criterion/CRIT-001"
+      status: satisfied
+      summary: "Read in the code and exercised. TC-RECORD-DECISION runs both commands through main() on temporary repositories and asserts one new master commit whose parent is the previous tip, whose only changed path is the request, whose message is subject, blank line and reason, the six mapping keys, removal of the acceptance lines giving the earlier request byte for byte, the report validated against cli-work-item-decision/v1 and `work-item list` showing accepted and rejected. A reviewer smoke run (.claude/.scratch/WI-0266/reviewer-smoke, a temporary repository) on a CRLF request, a request whose front matter closes without a trailing newline, and a request with an existing block holding a comment and a quoted reason kept every other byte, kept CRLF line breaks, and replaced exactly one block. Help metadata declares --work-item and --reason required, a repeatable --clause, --by and --json, with examples and exit statuses 0 and 1; golden help files, the group listing and contribution files exist and tests/cli-help.test.ts and tests/cli-command-behavior.test.ts pass in the full suite."
+      evidenceRefs:
+      - WI-0266-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs:
+      - "#finding/WI-0266-30000000_FIND-001"
+    - criterionRef: "#criterion/CRIT-002"
+      status: satisfied
+      summary: "guidelinesVersion() reads .docs/repository-guidelines.md at the parent commit (master's tip) with readFileAtRef, never from the working tree; without a file the version is null and any --clause is refused; a file that does not validate refuses every decision; unknown and repeated clauses are refused; --by defaults to `git config user.name` and an empty result is refused. TC-CLAUSES-VERSION-BY checks out another branch whose committed and working-tree guidelines are version 5 and proves master's version 3 and clause order are recorded, and TC-CLAUSE-REFUSED snapshots master, every branch, the worktree list, the working tree, the index and status before and after each refusal, including BOUND-7 that exists only on the checked-out branch."
+      evidenceRefs:
+      - WI-0266-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      findingRefs: []
+    - criterionRef: "#criterion/CRIT-003"
+      status: satisfied
+      summary: "The four refusals run before any write, and TC-REFUSALS snapshots the state around each, in plain and --json mode, for both commands. A repeated identical decision returns changed:false, commit null and message null (TC-REPEAT-NO-CHANGE compares the full snapshot); a different decision replaces the block in one commit and keeps a later key and a trailing comment (TC-REPLACE-DECISION); the legacy conversion yields title, priority medium and the mapping followed by the bytes after the heading line, with the title quoted as withdraw quotes it (TC-LEGACY-CONVERSION). The commit goes through commitFileToMaster with `parent` read once, and TC-COMMIT-SAFETY moves master between the read and the commit (the spy updates the ref, then calls the real commitToBranch, so the real compare-and-swap fails) and holds .git/index.lock in a clean master checkout, asserting one stderr line, no decision commit and an unchanged master, request, index and status."
+      evidenceRefs:
+      - WI-0266-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      findingRefs: []
+    - criterionRef: "#criterion/CRIT-004"
+      status: satisfied
+      summary: "The guard diff is one line, adding accept and reject to the list of repository-changing work-item verbs; TC-GUARD blocks the four command forms for the four roles and allows `work-item list`. No reconsider command, dispatch stage, setting, planner precondition, hook, agent or acceptor role is in the diff; the request rule, its readers and the guidelines modules are untouched. `git diff master...HEAD --name-only` lists only ownedPaths, the strategy record and WI-0266 task records. The diff removes no test line; the two pinned lists and the group listing golden gained only the two command entries. Nine executable cases have one implementation entry and one marker each (`work-item trace` exit 0, 44 rows, 0 gaps); the operational and inspection cases have recorded executions I reproduced through STATE gate-run (typecheck, build, test, schema-validate, work-item validate). The tests use temporary repositories with HOME, XDG_CONFIG_HOME and SDLC_CONFIG isolated and read no live .docs data."
+      evidenceRefs:
+      - WI-0266-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs: []
+    findings:
+    - id: WI-0266-30000000_FIND-001
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. decidedAt is the run time truncated to whole seconds (`YYYY-MM-DDTHH:MM:SSZ`), so it can be up to one second before the true start of the run, while WI-0266_REQ_001_AC_001 reads 'not earlier than the start'. The test floors its start time to the second to match. stage.md shows second resolution, SKILL.md section 3.7 documents the form, and the schema accepts both forms, so no reader is affected; the value of a draft is low and the risk of leaving it is nil."
+      requestedChange: None in this round.
+      criterionRefs:
+      - "#criterion/CRIT-001"
+      affectedRefs:
+      - src/core/work-item-decision.ts
+      - tests/work-item-accept-reject.test.ts
+      evidenceRefs:
+      - EVID-001
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0266-20000000#result/implementation
+      claim: "Read `git diff master...HEAD` in full: src/core/work-item-decision.ts, both command modules, the response schema, the guard line, SKILL.md, the help and fixture files and the tests. `work-item amendments` shows every WI-0266 requirement in force and no amendment of another work item."
+      tier: inspection
+      source: repository
+    - id: EVID-002
+      kind: command
+      ref: .docs/work-items/WI-0266/steps/WI-0266-10000000-test-strategy.yaml
+      claim: "Each through STATE gate-run in the worktree: `yarn typecheck` exit 0, `yarn build` exit 0, `yarn test --reporter=json` exit 0 (.claude/.scratch/WI-0266/reviewer-suite-1.json): 1213 tests, 1212 passed, 0 failed, 1 skipped; all nine WI-0266 tests passed. schema-validate of every schema with HOME at a missing directory and SDLC_CONFIG unset: exit 0, all PASS. `node ./bin/cli.js work-item validate --work-item WI-0266 --json` valid, and `STATE validate --work-item WI-0266` exit 0. `STATE gates` prints yarn typecheck, yarn build and yarn test."
+      tier: cli-audit
+      source: host
+    - id: EVID-003
+      kind: test
+      ref: .docs/work-items/WI-0266/steps/WI-0266-10000000-test-strategy.yaml
+      claim: "`sdlc work-item trace --work-item WI-0266` exit 0: 44 rows, 0 gaps, 0 unresolved references. Each executable case has one implementation entry and one marker directly above a test whose title contains its id. The implementer's fail-without-change run (all eight tests of tests/work-item-accept-reject.test.ts fail without the command modules, TC-GUARD fails with the guard line reverted) is consistent with the assertions I read. `sdlc work-item merge-check` is not registered in this build (`Unknown arguments`)."
+      tier: cli-audit
+      source: host
+    - id: EVID-004
+      kind: command
+      ref: .docs/work-items/WI-0266/steps/WI-0266-10000000-test-strategy.yaml
+      claim: "Re-review on the rebased tip c4a2129b, each through STATE gate-run or directly in the worktree: `yarn typecheck` 0, `yarn build` 0, `yarn test --reporter=json` 0 (.claude/.scratch/WI-0266/reviewer-suite-2.json): 1271 tests, 1270 passed, 0 failed, 1 skipped, all nine WI-0266 tests passed; schema-validate of every schema 0; `work-item validate` and `STATE validate` 0; `work-item trace` 0 with no gap. `git range-diff` shows the implementation commit differs from the accepted one only in SKILL.md context and the two pinned lists (dispatch-agents entry from WI-0119); the review commit is unchanged. merge-check is not registered in this build."
+      tier: cli-audit
+      source: host
+    limitations:
+    - "I did not mutate production code in a copy of the tree; mutation strength rests on the implementer's recorded fail-without-change run and on reading each assertion."
+    - "The tests and my smoke run use temporary repositories; they do not prove how a live orchestrator session or the future acceptor agent (entries 5 and 6) uses the commands."
+    - "The Windows and `core.autocrlf` behavior of the request bytes is not exercised beyond a CRLF request."
+    nonClaims:
+    - This review is not an approval to deploy or publish; integration into master is the integrator's step.
+    executionReceipt:
+      executionId: WI-0266-30000000_EXEC-REVIEW-R1
+      status: succeeded
