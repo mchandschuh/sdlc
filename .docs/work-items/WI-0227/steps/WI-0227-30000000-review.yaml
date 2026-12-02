@@ -4,7 +4,7 @@ taskUid: WI-0227-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0227-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the abandon refusal of a context worktree that is rebasing or bisecting
 objective: Independently review the WI-0227 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -49,7 +49,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -95,4 +95,57 @@ task:
         ref: .docs/work-items/WI-0227/steps/WI-0227-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch WI-0227-abandon-refuses-rebasing-worktree at tip f61b27fb (one commit on master 5d55bbdc). Accepted, no high finding. abandonWorkItem now, when no worktree lists the context branch, asks operationOnBranch about each existing detached worktree: it reads rebase-merge/head-name and rebase-apply/head-name (equal to refs/heads/<branch> means rebase) and BISECT_START (short name or refs/heads/<branch> means bisect) from the worktree's own Git directory, and throws a DiscoveryError (exit 1) naming the worktree path and the operation before the record is written or anything is committed. Gates run by the reviewer through STATE gate-run: yarn typecheck 0, yarn build 0, yarn test --reporter=json 0 (1265 tests: 1264 passed, 0 failed, 1 opt-in skip; the three WI-0227 tests passed), STATE validate and work-item validate WI-0227 0. work-item trace exit 0 (8 rows, 0 gaps). work-item merge-check is not registered in this build."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Read in the committed code. A detached worktree whose rebase-merge or rebase-apply head-name names refs/heads/<context branch>, or whose BISECT_START names the branch, is refused before the record write and the commit with a DiscoveryError that contains the worktree path and `rebase` or `bisect`. A worktree whose rebase names another branch yields null and is skipped, so abandon proceeds (TC-OTHER-BRANCH-REBASE asserts exit 0, the report's worktreePath, the abandon commit, and the other worktree's stanza, branch tip, status and file digest unchanged). TC-REBASE-CONFLICT-REFUSED and TC-APPLY-AND-BISECT-REFUSED assert exit 1, empty stdout, stderr with the path and the operation, an unchanged snapshot (refs, worktree list, status and files), the branch at its tip and no abandon commit; the bisect variant has a clean status, so the uncommitted-changes check cannot be what refuses it. The mutations the implementer recorded (reading only rebase-merge, comparing BISECT_START only with the long ref) each fail one variant, which I confirmed by reasoning from the code."
+        evidenceRefs:
+          - WI-0227-20000000#result/implementation
+          - EVID-001
+          - EVID-003
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "git diff --name-only master...HEAD lists src/core/work-item-abandon.ts, tests/work-item-abandon.test.ts and the WI-0227 records only; none lies under a forbiddenFileWrites entry (the abandon command, its schema, golden help, cli-command-fixture, work-item-start, hooks, scripts and agents are untouched). The test diff only adds lines: three helpers and three tests, no existing assertion, title or marker changed. The abandon options, report and other refusals are unchanged (the new check runs only when no worktree lists the branch, and throws before any write). Tests use temporary repositories from the file's own helpers. Gates pass (EVID-002). Each marker sits directly above its it(), the title starts with the case id, and each testImplementations selector equals the title."
+        evidenceRefs:
+          - WI-0227-20000000#result/implementation
+          - EVID-002
+        findingRefs: []
+    findings: []
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0227-20000000#result/implementation
+        claim: "Read git diff master...HEAD in full and the committed abandonWorkItem and operationOnBranch. work-item amendments --work-item WI-0227 shows every requirement and criterion in force, with no amendment or conflict."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: command
+        ref: .docs/work-items/WI-0227/steps/WI-0227-20000000-implementation.yaml
+        claim: "On f61b27fb, STATE gates prints yarn typecheck, yarn build and yarn test, each run through STATE gate-run --work-item WI-0227 --agent sdlc-reviewer: typecheck exit 0, build exit 0, yarn test --reporter=json exit 0 (.claude/.scratch/WI-0227/reviewer-test.json: 1265 tests, 1264 passed, 0 failed, 1 skipped; the three WI-0227 tests passed); STATE validate and node ./bin/cli.js work-item validate --work-item WI-0227 --json report valid. This reproduces TC-EXISTING-AND-GATES and its EXEC-002."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0227/steps/WI-0227-10000000-test-strategy.yaml
+        claim: "sdlc work-item trace --work-item WI-0227: 8 rows, 0 gaps, 0 unresolved references. Each of the three executable cases has one testImplementations entry, one marker in HEAD and a passed EXEC-001; TC-EXISTING-AND-GATES is operational with a passed EXEC-002. No test case was added during implementation. Fail-without-change: the recorded implementer run (.claude/.scratch/WI-0227/implementer-before-change.txt) shows the two refusal tests failing on the unchanged code; TC-OTHER-BRANCH-REBASE guards against over-blocking and passes on both, as the strategy states."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "work-item merge-check is not registered in this build; no merge-check result exists."
+      - "The fail-before run is the implementer's recorded run and its two mutations; the reviewer did not repeat them and reasoned from the code."
+      - "Only the local Git (2.53.0) is exercised; other Git versions that write the state files differently are not proven. Merge, cherry-pick and revert in progress are outside the request."
+      - "One opt-in test (WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA) is skipped by design; it predates this work item."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    executionReceipt:
+      executionId: WI-0227-30000000_EXEC-REVIEW-R1
+      status: succeeded
