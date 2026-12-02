@@ -1,0 +1,211 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0284",
+  "status": "planned",
+  "title": "[installer] Run agents, guard hooks and orchestrator scripts from the installed bundle",
+  "type": "feature",
+  "priority": "urgent",
+  "authoredBy": "claude-code",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "high"
+  },
+  "objective": "Make an orchestrator session launched from an installed bundle (`~/.sdlc/<semVer>-<hash12>`) run that bundle's agent definitions, whose guard hook and script commands carry the absolute paths the bundle build bakes in, without the `~/.claude/agents` link: first run a recorded spike with the real Claude Code to decide whether `claude --add-dir <bundle>` loads the agents with `--agent`, subagent resolution, the per-agent PreToolUse hook and the entry agent's `Agent(...)` allowlist intact, then make scripts/launch.mjs load the bundle's agents by the mechanism the spike selects (`--add-dir`, otherwise version-suffixed agent files), never through `--agents`, and export `SDLC_HOME` into the claude session, so that two repositories launched concurrently from two installed bundles each use their own agents and guard and every agent snippet works with the checkout renamed away; a launch from a source checkout keeps its current behavior until the installer rewrite.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0284-bundle-agents",
+      "created": false,
+      "rationale": "Isolates the spike evidence, the bundle launch in scripts/launch.mjs, its tests and the documentation from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\nAll ten agent definitions locate hooks and scripts with `$(cd \"$HOME/.claude/agents\" && pwd -P)/..`; `scripts/launch.mjs` refuses unless `~/.claude/agents` links to a checkout; `scripts/install.mjs` symlinks the whole directory, so only one sdlc version can exist per machine.\n- Replace the derivation with the bundle's baked absolute paths and an `SDLC_HOME` exported by `launch.mjs` into the claude session; retire the `~/.claude/agents` symlink.\n- Load the pinned version's agents per launch from its bundle (preferred: `claude --add-dir <bundle>` carrying `.claude/agents`; run a spike first to confirm `--agent`, subagent resolution, the per-agent PreToolUse hook and the entry agent's `Agent(...)` allowlist all work with that loading). If it fails, install version-suffixed agent files with the suffix applied only to the file `name:`, the entry's `Agent(...)` list and subagent types, never to values stored as data (`--by`, `authoredBy`, claim records, schema enums). Do not pass the agent set through `--agents` (the argument exceeds the OS limit).\nAcceptance: with two bundles installed, two repositories launched concurrently each use their own agents and guard; every agent snippet works with the checkout renamed away; the guard hook resolves through the bundle.\nNon-goals: hooks installation, installer rewrite.\nDepends on: install item. Unblocks: installer rewrite.\n\nSeries constraints (installer series, stage 0 of the versioned-install effort):\n- Non-negotiable goal: after `scripts/install.mjs` has installed sdlc for a repository, nothing at runtime (CLI, git hooks, agents, launch, orchestrator, schema validation) may reference or require the sdlc source checkout. The installed copy lives under `~/.sdlc/<semVer>-<hash12>/` (several versions coexist).\n- Tests never touch the real `~/.sdlc` or `~/.claude`: use `SDLC_HOME` (or a temp HOME) pointing at a temporary directory; no network in tests.\n- Every new persisted or emitted shape gets a versioned JSON Schema under `schemas/`.\n- SKILL.md section 7 and README describe the behavior as implemented, updated in the same work item, with no `/home/<user>` paths.\n- The installer, shim and hooks never modify the sdlc repository itself.\n- Hot shared files (agent definitions, SKILL.md, tests/agent-definitions.test.ts): keep changes minimal and add new tests in new files to limit rebase conflicts.\n",
+    "sha256": "5df33eff9a5ae179775c05e65571652d09edd77ed54c0ddacc7e647ff63659db"
+  },
+  "dependsOn": [
+    "WI-0279",
+    "WI-0280"
+  ],
+  "scope": [
+    {
+      "name": "spike",
+      "description": "Before changing scripts/launch.mjs, run and record a spike with the real Claude Code that checks whether agent definitions reachable only through `--add-dir <directory>` work with `--agent`, subagent resolution, the per-agent PreToolUse hook and the entry agent's `Agent(...)` allowlist, also beside same-named definitions in the user and project agent directories, and select the mechanism from its outcome.",
+      "reason": "Request: \"preferred: `claude --add-dir <bundle>` carrying `.claude/agents`; run a spike first to confirm `--agent`, subagent resolution, the per-agent PreToolUse hook and the entry agent's `Agent(...)` allowlist all work with that loading\"."
+    },
+    {
+      "name": "bundle-launch",
+      "description": "In scripts/launch.mjs, when its sdlc root is a bundle (it holds bundle.json): load that bundle's agent definitions into the claude session by the selected mechanism, never pass `--agents`, and do not require `~/.claude/agents` to link to an sdlc checkout.",
+      "reason": "Request: \"Load the pinned version's agents per launch from its bundle\", \"retire the `~/.claude/agents` symlink\", \"Do not pass the agent set through `--agents`\" and \"Acceptance: with two bundles installed, two repositories launched concurrently each use their own agents and guard\"."
+    },
+    {
+      "name": "session-home",
+      "description": "A launch of scripts/launch.mjs from a bundle passes `SDLC_HOME` to the claude session: the value of `SDLC_HOME` when it is set and not empty, otherwise `<HOME>/.sdlc`, the home that WI-0280 installs bundles into.",
+      "reason": "Request: \"Replace the derivation with the bundle's baked absolute paths and an `SDLC_HOME` exported by `launch.mjs` into the claude session\"."
+    },
+    {
+      "name": "tests-and-documentation",
+      "description": "Add tests/launch-bundle.test.ts, tests/agent-definitions/WI-0284.test.ts and tests/support/launch-bundle.ts, which build and install bundles in temporary directories and run launch with a stub `claude`; describe the bundle launch in README.md and SKILL.md section 7; record the spike, the documentation inspection, the scope and the gates in the implementation result.",
+      "reason": "Request: \"every agent snippet works with the checkout renamed away; the guard hook resolves through the bundle\" and the series constraints \"Tests never touch the real `~/.sdlc` or `~/.claude`\", \"SKILL.md section 7 and README describe the behavior as implemented\" and \"add new tests in new files\"."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "hooks-installation-and-installer",
+      "description": "Do not change the Git hook installation, scripts/install.mjs (which still creates the `~/.claude/agents` link), the entry scripts of bound repositories (scripts/repository-entry.mjs, which find the checkout through that link under WI-0169_REQ_002) or the Git hook dispatcher, and do not remove the link from any machine: the installer rewrite (WI-0287) and the migration (WI-0290) do that.",
+      "reason": "Request: \"Non-goals: hooks installation, installer rewrite.\" and \"Unblocks: installer rewrite.\"; removing the link now would break the entry scripts of bound repositories and the orchestrator that runs from the checkout today.",
+      "forbiddenFileWrites": [
+        "scripts/install.mjs",
+        "scripts/repository-entry.mjs",
+        "scripts/git_hooks.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "source-definitions-build-and-install",
+      "description": "Do not change the source agent definitions, the agent guard, the orchestrator scripts, the bundle build or the bundle install: the bundle's copies of the agent definitions already carry the baked paths that scripts/build-bundle.mjs writes (WI-0279_REQ_002), and the fallback, if selected, rewrites only the copies launch writes.",
+      "reason": "Request series constraint: \"Hot shared files (agent definitions, SKILL.md, tests/agent-definitions.test.ts): keep changes minimal\"; the build and the install belong to WI-0279 and WI-0280.",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/hooks/",
+        ".claude/scripts/",
+        "scripts/build-bundle.mjs",
+        "src/core/bundle-install.ts",
+        "tests/agent-definitions.test.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "binding-shim-filing-and-skill",
+      "description": "Do not add a binding file, a shim or a bundle selection from a pin (WI-0281, WI-0282): launch loads the agents of the bundle it runs from, and choosing that bundle from the repository's pin is the shim's; do not change how agents file sdlc defects through `SDLC_REPO` (WI-0286); do not change the sdlc skill link, which the request does not name.",
+      "reason": "The request names its dependency as \"Depends on: install item\" only; these belong to the binding, shim and dev-only-roles items of the series.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "dependencies",
+      "description": "Do not change package.json or yarn.lock, add a dependency, change the package version, create a tag, or publish anything.",
+      "reason": "The launch change uses node built-ins only.",
+      "forbiddenFileWrites": [
+        "package.json",
+        "yarn.lock"
+      ],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0284_REQ_001",
+        "name": "spike-selects-mechanism",
+        "description": "Before scripts/launch.mjs is changed, a spike with the real Claude Code establishes whether agent definitions loaded only through `claude --add-dir <directory>` (a directory holding `.claude/agents`) work with `--agent`, subagent resolution, the per-agent PreToolUse hook and the entry agent's `Agent(...)` allowlist, and its outcome selects the mechanism: `--add-dir` when every check holds, otherwise version-suffixed agent files.",
+        "reason": "Request: \"Load the pinned version's agents per launch from its bundle (preferred: `claude --add-dir <bundle>` carrying `.claude/agents`; run a spike first to confirm `--agent`, subagent resolution, the per-agent PreToolUse hook and the entry agent's `Agent(...)` allowlist all work with that loading). If it fails, install version-suffixed agent files\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0284_REQ_001_AC_001",
+            "description": "The implementation result records, before the change to scripts/launch.mjs, a spike run with the real Claude Code (its version recorded) in a temporary repository, writing nothing into the user agent directory (`~/.claude/agents`), any sdlc checkout or any installed bundle, with agent definitions reachable only through `--add-dir`, and its observed outcome for each check: (1) `--agent <name>` starts the definition from the added directory; (2) that definition's PreToolUse hook runs, with hook input whose `agent_type` equals the definition's `name`; (3) a subagent the entry agent starts by subagent type is the added directory's definition, and its own PreToolUse hook runs; (4) the entry agent's `tools: Agent(...)` list lets it start a listed agent and not an unlisted one; (5) checks 1 to 3 still hold when a definition with the same name exists in the user agent directory and in the repository's own `.claude/agents` (check 5 may use a name the user agent directory already defines, since the spike writes nothing there). The result names the selected mechanism: `--add-dir` when all five hold, otherwise version-suffixed agent files; no mechanism is selected without the recorded run."
+          }
+        ]
+      },
+      {
+        "id": "WI-0284_REQ_002",
+        "name": "bundle-launch-loads-its-agents",
+        "description": "When scripts/launch.mjs runs from a bundle (its sdlc root holds bundle.json), it starts claude with the agent definitions of that bundle, by the mechanism the spike selected, never passes `--agents`, and does not require `~/.claude/agents` to link to an sdlc checkout, so that two repositories launched concurrently from two installed bundles each use their own bundle's agents and guard.",
+        "reason": "Request: \"Load the pinned version's agents per launch from its bundle\", \"retire the `~/.claude/agents` symlink\", \"Do not pass the agent set through `--agents` (the argument exceeds the OS limit)\" and \"Acceptance: with two bundles installed, two repositories launched concurrently each use their own agents and guard\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0284_REQ_002_AC_001",
+            "description": "From a bundle installed under a temporary SDLC_HOME, with a temporary HOME that has no `.claude/agents`, `launch.mjs --dry-run` exits 0, reports no error or warning that names `~/.claude/agents`, and prints a command that starts the bundle's entry agent and holds no `--agents`."
+          },
+          {
+            "id": "WI-0284_REQ_002_AC_002",
+            "description": "With two bundles of different versions installed under one temporary SDLC_HOME and two repositories, launching both at the same time, each from one of the two bundles and with a stub `claude` that stays running until both sessions have started, makes both launches exit 0, and each session receives only the agent definitions of the bundle it was launched from: the entry agent definition the stub resolves from its arguments and environment is in that bundle, the guard hook command of that definition runs that bundle's guard file, and nothing the session receives names the other bundle."
+          }
+        ]
+      },
+      {
+        "id": "WI-0284_REQ_003",
+        "name": "selected-mechanism",
+        "description": "The launch from a bundle implements the mechanism the spike selected: with `--add-dir` it passes the bundle's root directory as `--add-dir` and writes no agent file; with version-suffixed agent files it writes copies of the bundle's agent definitions whose names carry a suffix derived from the bundle id, applied only to the `name:` line, the entry agent's `Agent(...)` list and the subagent types the entry agent starts, and never to values stored as data.",
+        "reason": "Request: \"preferred: `claude --add-dir <bundle>` carrying `.claude/agents`\" and \"If it fails, install version-suffixed agent files with the suffix applied only to the file `name:`, the entry's `Agent(...)` list and subagent types, never to values stored as data (`--by`, `authoredBy`, claim records, schema enums)\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0284_REQ_003_AC_001",
+            "description": "When the spike selected `--add-dir`: the command a launch from a bundle runs holds `--add-dir` with the bundle's root directory exactly once; the launch writes no file under the temporary HOME's `.claude` directory, the bundle or the repository's `.claude/agents`; and with the temporary HOME's `.claude/agents` a symbolic link into another directory of agent definitions, the launch prints the same command, reports no error or warning that names `~/.claude/agents`, and leaves that directory unchanged."
+          },
+          {
+            "id": "WI-0284_REQ_003_AC_002",
+            "description": "When the spike selected version-suffixed agent files: a launch from a bundle (not a dry run) writes, as regular files in the agent directory of HOME, one copy of each of the bundle's agent definitions under its suffixed name, with a suffix derived from the bundle id that is the same for every agent of the bundle and differs between two bundle ids, and starts the suffixed entry agent; each copy differs from the bundle's definition only in that the suffix is appended to the `name:` value, to each name in the entry agent's `Agent(...)` list and to the guard hook's `--agent` value, and in that the entry agent's copy has one added instruction to append the suffix to the `agent` of a start entry when it starts that agent; every other occurrence of an agent name (for example after `--by`, `authoredBy` or `requestedBy`, or in the dispatch and claim commands) is unchanged; the guard hook command of a copy, run with a hook input whose `agent_type` is the suffixed name, blocks a call that the agent's role forbids and other roles allow; the copies of two bundles coexist after both launch; and when the agent directory of HOME is a symbolic link into an sdlc checkout, the launch exits 1 with an error that names the link and writes nothing."
+          }
+        ]
+      },
+      {
+        "id": "WI-0284_REQ_004",
+        "name": "session-home",
+        "description": "A launch of scripts/launch.mjs from a bundle passes `SDLC_HOME` to the claude session it starts: the value of `SDLC_HOME` when that is set and not empty, otherwise `<HOME>/.sdlc`, the home WI-0280 installs bundles into.",
+        "reason": "Request: \"Replace the derivation with the bundle's baked absolute paths and an `SDLC_HOME` exported by `launch.mjs` into the claude session\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0284_REQ_004_AC_001",
+            "description": "A launch from a bundle with SDLC_HOME set to a temporary directory starts claude with `SDLC_HOME` equal to that directory, and with SDLC_HOME unset starts it with `SDLC_HOME` equal to `<HOME>/.sdlc` of its temporary HOME; in both, the claude environment still holds `SDLC_ORCHESTRATOR_REPOSITORY` with the repository root and `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` with `1`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0284_REQ_005",
+        "name": "snippets-and-guard-from-the-bundle",
+        "description": "Every command expression of the agent definitions of an installed bundle (the guard hook command, the state script, the `SCRIPTS` and `SDLC` forms of the entry agent and the `SDLC_REPO` line) runs from the installed bundle with the source checkout renamed away and no `~/.claude/agents`, and the guard hook resolves through the bundle.",
+        "reason": "Request: \"Acceptance: ... every agent snippet works with the checkout renamed away; the guard hook resolves through the bundle.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0284_REQ_005_AC_001",
+            "description": "For a bundle built from a source checkout with its final path equal to the directory it is then installed in (`<SDLC_HOME>/<id>`, since `bundle install` keeps the paths a bundle was built with) and installed with `bundle install` under a temporary SDLC_HOME, after the source checkout is renamed away and with a temporary HOME that has no `.claude/agents`, each expression an agent definition of the bundle has works: the guard hook command (every definition) names the guard file of the installed bundle and, run in a shell with a hook input whose `agent_type` is the definition's name, exits 0 for a call that the definition's role allows and 2 for a Git command that every role is refused; the state script command, where a definition has it, runs `config --key commitTrailer` with exit status 0; the entry agent's `SDLC` form runs `--version` and prints the bundle's version, and each path its `SCRIPTS` form names exists in the installed bundle; the `SDLC_REPO` line, where a definition has it, evaluates to the installed bundle's directory; no definition contains `$HOME/.claude/agents`; and no output names the renamed checkout's path."
+          }
+        ]
+      },
+      {
+        "id": "WI-0284_REQ_006",
+        "name": "documentation-and-scope",
+        "description": "SKILL.md section 7 and README.md describe the launch from an installed bundle as implemented, with no `/home/<user>` path, and the change stays inside the implementation task's owned paths.",
+        "reason": "Request series constraints: \"SKILL.md section 7 and README describe the behavior as implemented, updated in the same work item, with no `/home/<user>` paths.\" and \"Hot shared files ... keep changes minimal\"; request non-goals \"hooks installation, installer rewrite\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0284_REQ_006_AC_001",
+            "description": "SKILL.md section 7 has a paragraph and README.md has a level-two section that say that a launch from an installed bundle loads that bundle's agents by the selected mechanism (naming it), needs no `~/.claude/agents` link and exports `SDLC_HOME`, and that a launch from a source checkout still uses the link; neither document contains a `/home/` path in the added text."
+          },
+          {
+            "id": "WI-0284_REQ_006_AC_002",
+            "description": "The diff of the context branch against master changes only the owned paths of the implementation task, none of scripts/install.mjs, scripts/repository-entry.mjs, scripts/git_hooks.mjs, scripts/build-bundle.mjs, src/core/bundle-install.ts, .claude/agents, .claude/hooks, .claude/scripts, tests/agent-definitions.test.ts, package.json and yarn.lock, and typecheck, build, the complete test suite, the schema gate and `work-item validate` pass after the final edit."
+          }
+        ]
+      },
+      {
+        "id": "WI-0284_REQ_007",
+        "name": "checkout-launch-unchanged",
+        "description": "A launch from a source checkout (its sdlc root holds no bundle.json) behaves as before: it still requires `~/.claude/agents` to link to the checkout's agent definitions, passes no agent-loading argument and exports no `SDLC_HOME`.",
+        "reason": "Existing behavior is otherwise unchanged: the request retires the link for the installed bundle while its non-goals keep the installer, which creates the link and whose entry scripts launch from the checkout, as it is.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0284_REQ_007_AC_001",
+            "description": "This checkout's scripts/launch.mjs run with `--dry-run` and a temporary HOME without `.claude/agents` exits 1 with the error that `~/.claude/agents` is not linked to the checkout's agent definitions; with `.claude/agents` of the temporary HOME linked to them it reports no such error, its printed command holds neither `--add-dir` nor `--agents`, and no agent file is written under the temporary HOME."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0284/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "A launch from an installed bundle gains agent loading and the SDLC_HOME export; a launch from a source checkout, the commands, schemas and hooks keep their behavior.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
