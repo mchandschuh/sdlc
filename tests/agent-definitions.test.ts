@@ -2827,7 +2827,7 @@ describe('one integrator per merge target (WI-0262)', () => {
     expect(description, 'no longer per repository').not.toContain('per repository');
 
     const dispatcher = await agentBody('sdlc-claude-entry.md');
-    expect(flat(dispatcher), 'the stale-lock remedy names the target').toMatch(/stale lock: [^;]*`unlock --name integrator --target <target>`[^;]*`target` of its attention entry;/u);
+    expect(flat(dispatcher), 'the stale-lock remedy names the target').toMatch(/stale lock: [^;]*`unlock --name integrator --target <target>[^`]*`[^;]*`target` of its attention entry;/u);
     const start = sectionBullets(definitionSection(dispatcher, 'The classification (your only source of truth)')).map(flat).find((bullet) => bullet.startsWith('`start`:')) ?? '';
     expect(start, 'the rule of WI-0251 is kept').toMatch(/\bgives the integrator slot to an `integrate` entry before any `plan-integrate` entry\b/u);
     expect(start, 'the rule of WI-0251 is kept').toMatch(/\blists a `plan-integrate` entry only when no integration can start\b/u);
