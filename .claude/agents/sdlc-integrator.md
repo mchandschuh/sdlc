@@ -22,9 +22,10 @@ You merge exactly one work item, named in your prompt, in the repository named t
 agent that changes the primary branch, apart from the request filer (`sdlc-request-filer.mjs`), which
 files the requests the user approved, and the implementer's `sdlc work-item start`, both under the
 main-checkout lock. You run gates, merge, and clean up. The only file
-content you change is the resolution of rebase or merge conflicts, and, for a work item the user decided
-to merge as it is (see "A user decision"), the one commit that sets its work-item.json `status` to
-`complete`. You never start other agents. You never push, tag, or use `--no-verify`, and you ignore hook
+content you change is the resolution of rebase or merge conflicts, in stage `plan-integrate` the reverse
+dependency map `.docs/work-item-dependents.json` that `sdlc work-item update-dependents` writes, and, for a
+work item the user decided to merge as it is (see "A user decision"), the one commit that sets its
+work-item.json `status` to `complete`. You never start other agents. You never push, tag, or use `--no-verify`, and you ignore hook
 reminders to push or tag.
 
 In this definition, `STATE` stands for
@@ -116,7 +117,20 @@ planner declined that round's required findings as out of proportion to the requ
    test suite for planning. If it is not valid, do not revert without instruction; the merge has already
    landed: clean up (see "Clean up after a merge"), then flag the item (below) with the validation
    findings, release the lock, and report.
-5. Clean up (see "Clean up after a merge") the worktree `../<repo>-<ID>-planning` and the branch
+5. Record dependents: in the main checkout, run `sdlc work-item update-dependents`. It rebuilds
+   `.docs/work-item-dependents.json` from the `dependsOn` of every work-item.json, so each work item this
+   plan depends on now lists it, and it commits nothing. Then run
+   `git status --porcelain -- .docs/work-item-dependents.json`. When it prints a line, the map changed:
+   stage only that file (`git add -- .docs/work-item-dependents.json`) and commit it on the primary branch
+   with the subject `<ID>: chore(work-item): record dependents` and the trailer. When it prints nothing,
+   the map did not change: commit nothing. If the command or the commit fails, put the file back as the
+   merge left it. When the primary branch has it (`git cat-file -e HEAD:.docs/work-item-dependents.json`
+   succeeds), run `git restore --source=HEAD --staged --worktree -- .docs/work-item-dependents.json`;
+   when it does not, run `git rm --cached --quiet --ignore-unmatch -- .docs/work-item-dependents.json`
+   and delete the file. Then handle the failure as a failed validation in step 4 is handled: clean up
+   (see "Clean up after a merge"), then flag the item (below) with the error, release the lock, and
+   report.
+6. Clean up (see "Clean up after a merge") the worktree `../<repo>-<ID>-planning` and the branch
    `<planning branch>`, then run `STATE clear --work-item <ID> --key planning`, and release the lock.
 
 ## Stage `integrate`: merge a completed work item
@@ -238,8 +252,8 @@ Clean up (see "Clean up after a merge") the work item's worktree and the context
 ## Clean up after a merge
 In stage `plan-integrate` and in stage `integrate`, once the merge commit is on the primary branch, the
 merged branch and the work item's worktree are removed, whether the steps after the merge passed or
-failed. A failed step after the merge (the `sdlc work-item validate` of plan-integrate step 4, the test
-suite on the primary branch in stage integrate) does not keep them: clean up first, then flag the item,
+failed. A failed step after the merge (the `sdlc work-item validate` of plan-integrate step 4, its
+dependents step 5, the test suite on the primary branch in stage integrate) does not keep them: clean up first, then flag the item,
 release the lock, and report. Run these in the main checkout, in order, and run every step even when an
 earlier one fails:
 1. `git worktree remove <worktree path>`: the planning worktree `../<repo>-<ID>-planning`, or the

@@ -1331,3 +1331,172 @@ describe('work-item amendment links and history validation (WI-0259)', { timeout
     expect((await validate(root, 'WI-0002')).findings).toEqual([]);
   });
 });
+
+const DEPENDENTS_PATH = '.docs/work-item-dependents.json';
+const DEPENDENTS_SCHEMA = 'https://schemas.handschuh.dev/sdlc/work-item-dependents/v1';
+const DEPENDENTS_SCHEMA_PATH = 'work-item-dependents/v1/work-item-dependents.schema.json';
+
+interface CommandRun {
+  readonly code: number;
+  readonly stdout: readonly string[];
+  readonly stderr: readonly string[];
+}
+
+/**
+ * Run `work-item update-dependents --repository-root <root>` through main() in `root`, with a temporary HOME and
+ * XDG_CONFIG_HOME and SDLC_CONFIG unset, capturing one entry per console.log and console.error call.
+ */
+async function updateDependents(root: string): Promise<CommandRun> {
+  const home = await mkdtemp(join(tmpdir(), 'sdlc-work-item-dependents-home-'));
+  temporaryDirectories.push(home);
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  const saved = { HOME: process.env.HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME, SDLC_CONFIG: process.env.SDLC_CONFIG };
+  const log = vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => { stdout.push(values.join(' ')); });
+  const error = vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => { stderr.push(values.join(' ')); });
+  const originalCwd = process.cwd();
+  try {
+    process.env.HOME = home;
+    process.env.XDG_CONFIG_HOME = home;
+    delete process.env.SDLC_CONFIG;
+    process.chdir(root);
+    const code = await main(['work-item', 'update-dependents', '--repository-root', root]);
+    return { code, stdout, stderr };
+  } finally {
+    process.chdir(originalCwd);
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    log.mockRestore();
+    error.mockRestore();
+  }
+}
+
+/** The bytes of a repository file, or null when it does not exist. */
+async function fileBytes(root: string, path: string): Promise<string | null> {
+  try {
+    return await readFile(join(root, path), 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+async function gitOutput(root: string, args: readonly string[]): Promise<string> {
+  return (await execFileAsync('git', ['-C', root, ...args], { encoding: 'utf8' })).stdout;
+}
+
+/** The map of the TC-MAP-WRITTEN input: WI-0001 -> WI-0002, WI-0003 -> WI-0002 and WI-0005, WI-0005 declares none. */
+async function declareMapWrittenDependencies(root: string): Promise<void> {
+  await setDependsOn(root, 'WI-0001', ['WI-0002']);
+  await setDependsOn(root, 'WI-0003', ['WI-0002', 'WI-0005']);
+  await setDependsOn(root, 'WI-0005', []);
+}
+
+describe('work-item update-dependents', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0171-10000000_TC-MAP-WRITTEN
+  it('WI-0171-10000000_TC-MAP-WRITTEN writes the inverse of the declared dependencies as a valid map and changes nothing else', async () => {
+    const root = await createDependencyRepository();
+    await declareMapWrittenDependencies(root);
+    await commitAll(root, 'declare dependencies');
+    const head = (await gitOutput(root, ['rev-parse', 'HEAD'])).trim();
+    const records = Object.fromEntries(await Promise.all(QUALIFIED.map(async (id) => [id, await fileBytes(root, `.docs/work-items/${id}/work-item.json`)] as const)));
+
+    const run = await updateDependents(root);
+    expect(run.code, run.stderr.join('\n')).toBe(0);
+    expect(run.stdout).toHaveLength(1);
+    expect(run.stdout[0]).toContain(DEPENDENTS_PATH);
+    expect(run.stderr).toEqual([]);
+
+    const map = JSON.parse((await fileBytes(root, DEPENDENTS_PATH))!) as { schema: string; dependents: Record<string, string[]> };
+    expect(map).toEqual({ schema: DEPENDENTS_SCHEMA, dependents: { 'WI-0002': ['WI-0001', 'WI-0003'], 'WI-0005': ['WI-0003'] } });
+    expect(Object.keys(map)).toEqual(['schema', 'dependents']);
+    expect(Object.keys(map.dependents)).toEqual(['WI-0002', 'WI-0005']);
+
+    expect(await validateAgainstSchema(DEPENDENTS_SCHEMA_PATH, map, packageRoot)).toEqual([]);
+    const altered: ReadonlyArray<readonly [string, unknown]> = [
+      ['added root property', { ...map, extra: true }],
+      ['dependents value that is not an array', { ...map, dependents: { ...map.dependents, 'WI-0002': 'WI-0001' } }],
+      ['dependents value with a non-ID', { ...map, dependents: { ...map.dependents, 'WI-0002': ['not-an-id'] } }],
+    ];
+    for (const [name, document] of altered) {
+      expect((await validateAgainstSchema(DEPENDENTS_SCHEMA_PATH, document, packageRoot)).length, name).toBeGreaterThan(0);
+    }
+
+    expect(await gitOutput(root, ['status', '--porcelain', '--untracked-files=all'])).toBe(`?? ${DEPENDENTS_PATH}\n`);
+    expect((await gitOutput(root, ['rev-parse', 'HEAD'])).trim()).toBe(head);
+    for (const id of QUALIFIED) expect(await fileBytes(root, `.docs/work-items/${id}/work-item.json`), id).toBe(records[id]);
+  });
+
+  // SDLC-TEST-CASE: WI-0171-10000000_TC-CURRENT-AND-FOREIGN-ENTRIES
+  it('WI-0171-10000000_TC-CURRENT-AND-FOREIGN-ENTRIES records a global reference to this repository as its bare ID and not one to another repository', async () => {
+    const { root, current } = await v4Repository();
+    await setDependsOn(root, 'WI-0001', [globalWorkItemReference(current, 'WI-0002'), globalWorkItemReference(OTHER_REPOSITORY, 'WI-0009')]);
+
+    const run = await updateDependents(root);
+    expect(run.code, run.stderr.join('\n')).toBe(0);
+    const text = (await fileBytes(root, DEPENDENTS_PATH))!;
+    const map = JSON.parse(text) as { dependents: Record<string, string[]> };
+    expect(map.dependents).toEqual({ 'WI-0002': ['WI-0001'] });
+    expect(text).not.toContain('sdlc://');
+    expect(text).not.toContain('WI-0009');
+  });
+
+  // SDLC-TEST-CASE: WI-0171-10000000_TC-REBUILD
+  it('WI-0171-10000000_TC-REBUILD drops a removed dependency, writes an empty map for no dependencies, and keeps an unchanged map byte-identical', async () => {
+    const root = await createDependencyRepository();
+    await declareMapWrittenDependencies(root);
+    expect((await updateDependents(root)).code).toBe(0);
+
+    await setDependsOn(root, 'WI-0001', []);
+    const first = await updateDependents(root);
+    expect(first.code, first.stderr.join('\n')).toBe(0);
+    expect((JSON.parse((await fileBytes(root, DEPENDENTS_PATH))!) as { dependents: unknown }).dependents)
+      .toEqual({ 'WI-0002': ['WI-0003'], 'WI-0005': ['WI-0003'] });
+
+    for (const id of QUALIFIED) await setDependsOn(root, id, undefined);
+    const second = await updateDependents(root);
+    expect(second.code, second.stderr.join('\n')).toBe(0);
+    const emptied = (await fileBytes(root, DEPENDENTS_PATH))!;
+    expect((JSON.parse(emptied) as { dependents: unknown }).dependents).toEqual({});
+
+    const third = await updateDependents(root);
+    expect(third.code, third.stderr.join('\n')).toBe(0);
+    expect(await fileBytes(root, DEPENDENTS_PATH)).toBe(emptied);
+    expect(first.stdout).toHaveLength(1);
+    expect(second.stdout).toHaveLength(1);
+    expect(third.stdout).toHaveLength(1);
+    // Runs 1 and 2 both changed the map and report it alike; run 3 changed nothing and says so differently.
+    expect(second.stdout[0]).toBe(first.stdout[0]);
+    expect(third.stdout[0]).toContain(DEPENDENTS_PATH);
+    expect(third.stdout[0]).not.toBe(second.stdout[0]);
+  });
+
+  // SDLC-TEST-CASE: WI-0171-10000000_TC-UNREADABLE-RECORD
+  it('WI-0171-10000000_TC-UNREADABLE-RECORD stops on an unreadable work-item.json with one line and leaves the map as it was', async () => {
+    const broken = '.docs/work-items/WI-0003/work-item.json';
+    const expectOneLineNaming = (run: CommandRun): void => {
+      expect(run.code).toBe(1);
+      const lines = run.stderr.filter((line) => line.length > 0);
+      expect(lines, run.stderr.join('\n')).toHaveLength(1);
+      expect(lines[0]).not.toContain('\n');
+      expect(lines[0]).toContain(broken);
+    };
+
+    const existing = await createDependencyRepository();
+    await declareMapWrittenDependencies(existing);
+    expect((await updateDependents(existing)).code).toBe(0);
+    const before = await fileBytes(existing, DEPENDENTS_PATH);
+    expect(before).not.toBeNull();
+    await writeFile(join(existing, broken), '{ "workItemId": "WI-0003",\n  not json\n');
+    expectOneLineNaming(await updateDependents(existing));
+    expect(await fileBytes(existing, DEPENDENTS_PATH)).toBe(before);
+
+    const absent = await createDependencyRepository();
+    await declareMapWrittenDependencies(absent);
+    await writeFile(join(absent, broken), '{ "workItemId": "WI-0003",\n  not json\n');
+    expectOneLineNaming(await updateDependents(absent));
+    expect(existsSync(join(absent, DEPENDENTS_PATH))).toBe(false);
+  });
+});

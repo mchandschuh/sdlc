@@ -339,6 +339,30 @@ describe('sdlc agent definitions', () => {
     expect(flat(body), 'the old integrate failure path that skipped cleanup').not.toContain('flag the item (below), release the lock, and report at once');
   });
 
+  // SDLC-TEST-CASE: WI-0171-10000000_TC-INTEGRATOR-STEP
+  it('WI-0171-10000000_TC-INTEGRATOR-STEP has the integrator record dependents after a planning merge', async () => {
+    const body = await integratorBody();
+    const section = markdownSection(body, '## Stage `plan-integrate`');
+    expect(section, 'plan-integrate section').not.toBe('');
+    for (const text of ['sdlc work-item update-dependents', '.docs/work-item-dependents.json', '<ID>: chore(work-item): record dependents']) {
+      expect(section, text).toContain(text);
+    }
+    const command = section.indexOf('sdlc work-item update-dependents');
+    expect(command, 'after the validation step').toBeGreaterThan(section.indexOf('sdlc work-item validate --work-item <ID> --json'));
+    expect(command, 'before the cleanup step').toBeLessThan(section.indexOf('Clean up (see "Clean up after a merge")'));
+    // The numbered step that runs the command, up to the next numbered step.
+    const step = section.split(/ (?=\d+\. )/u).find((part) => part.includes('sdlc work-item update-dependents')) ?? '';
+    expect(step, 'the dependents step is a numbered step of its own').toMatch(/^\d+\. /u);
+    expect(step, 'the dependents step is not the validation step').not.toContain('sdlc work-item validate');
+    expect(step, 'commits only that file').toContain('stage only that file');
+    expect(step, 'commits only when it changed').toMatch(/prints nothing[^.]*commit nothing/u);
+    expect(step, 'a failed command or commit').toMatch(/If the command or the commit fails, put the file back as the merge left it/u);
+    expect(step, 'handled as a failed validation').toMatch(/handle the failure as a failed validation[^.]*flag the item/u);
+    const opening = /The only file content you change.*?\.(?= [A-Z]|$)/u.exec(flat(body))?.[0] ?? '';
+    expect(opening, 'the statement of the file content the integrator changes').not.toBe('');
+    expect(opening).toContain('.docs/work-item-dependents.json');
+  });
+
   // SDLC-TEST-CASE: WI-0076-10000000_TC-UNMERGED-BRANCH-KEPT
   it('WI-0076-10000000_TC-UNMERGED-BRANCH-KEPT has the integrator keep a branch that was not merged', async () => {
     const body = await integratorBody();
@@ -1578,6 +1602,18 @@ describe('sdlc agent guard', () => {
       }
       expect((await bash(role, 'sdlc work-item list')).status, `${role}: sdlc work-item list`).toBe(0);
     }
+  });
+
+  // SDLC-TEST-CASE: WI-0171-10000000_TC-GUARD
+  it('WI-0171-10000000_TC-GUARD keeps read-only roles from running work-item update-dependents', async () => {
+    const { main } = await fixtureRepository();
+    const bash = (role: string, command: string) => runGuard(role, { tool_name: 'Bash', tool_input: { command }, cwd: main });
+    const commands = ['sdlc work-item update-dependents', 'node ./bin/cli.js work-item update-dependents'];
+    for (const role of ['read-only', 'dispatcher', 'strategy-reviewer', 'scope-request-reviewer']) {
+      for (const command of commands) expect((await bash(role, command)).status, `${role}: ${command}`).toBe(2);
+      expect((await bash(role, 'sdlc work-item list')).status, `${role}: sdlc work-item list`).toBe(0);
+    }
+    for (const command of commands) expect((await bash('integrator', command)).status, `integrator: ${command}`).toBe(0);
   });
 
   it('limits the implementer and reviewer to the linked worktree and keeps them from merging into master', async () => {
