@@ -440,7 +440,9 @@ with its digest. It edits both request document formats:
   The edit has no `--priority` option.
 - `--add-dependency <work-item-id>` and `--remove-dependency <work-item-id>`
   are repeatable and edit the front-matter `dependsOn` of a front-matter
-  request; every other key, its value, comments, and the key order are kept.
+  request; every byte outside the `dependsOn` block is kept (the other keys,
+  their order and comments, and an `acceptance` mapping's quoting and line
+  continuations), as the title edit keeps it.
   Each value is a bare work-item identifier given once to its option.
   `--add-dependency` appends each work item that is not declared yet after the
   declared entries, in the given order, and creates the key after the other
