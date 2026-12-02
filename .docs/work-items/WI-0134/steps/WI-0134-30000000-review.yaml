@@ -4,7 +4,7 @@ taskUid: WI-0134-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0134-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the SKILL.md dispatch row
 objective: Independently review the WI-0134 implementation against its requirements, non-goals, and test strategy before merge, and perform the SKILL.md inspection case.
 references:
@@ -52,7 +52,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -98,4 +98,62 @@ task:
         ref: .docs/work-items/WI-0134/steps/WI-0134-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 7b50d5c1 (merge base 05115d39, master 0412af7d). The branch changes SKILL.md by one added line (numstat 1 0) and the WI-0134 test-strategy and implementation records; nothing under src/, schemas/, tests/, scripts/, bin/ or .claude/ changed. The new row `work-item dispatch` sits between `work-item next` and `work-item summary` in the section 2 table. Each statement was checked against src/cli/commands/work-item/dispatch.command.ts (HELP description) and src/core/work-item-dispatch.ts: the nine stages equal DISPATCH_STAGES; the command reads only committed records on the primary branch and context branches and writes nothing; formatDispatchReport prints id, stage, `round N` when present and the reason, and `No open work items.` when empty; `--json` prints the report whose `locks` has `planner` and `integrator`. Gates run through STATE gate-run: yarn typecheck 0, yarn build 0, yarn test 0 (50 files, 1122 passed, 1 skipped, 0 failed); STATE validate and work-item validate exit 0; `work-item trace` shows 2 rows, 0 gaps, 0 unresolved references. Both cases are inspection or operational with one passed verification.tests entry each, so no marker or testImplementations entry is correct. No high finding. One lesser finding, not pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "TC-DISPATCH-ROW reproduced. `grep -c '^| `work-item dispatch` |' SKILL.md` is 1. The row says what the command does (classify every open work item into the stage that needs an agent next, with the nine stages), that it is read-only and writes nothing, and that it reports ID, stage, review round when it has one, and reason, plus `--json` with the `sdlc-cli-work-item-dispatch/v1` response that also reports the planner and integrator locks. No statement contradicts the two source files (EVID-001). `git diff master...HEAD -- SKILL.md` adds one line and removes none, so every earlier row is present. See FIND-001 for a naming nit."
+        evidenceRefs:
+          - WI-0134-20000000#result/implementation
+          - EVID-001
+        findingRefs:
+          - "#finding/WI-0134-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "TC-SCOPE-AND-GATES reproduced. `git diff --name-only master...HEAD` lists SKILL.md and two WI-0134 task records, all inside ownedPaths or .docs/work-items/WI-0134/; no forbiddenFileWrites path changed. The strategy status move from defined to awaiting-review is outside the implementation task's ownedPaths but under .docs/work-items/WI-0134/ and matches accepted precedent (WI-0083). Gates (typecheck, build, test) and validate pass (EVID-002). The `dispatcher-usage` non-goal is respected: the row says nothing about how the dispatcher uses the command, and no SKILL.md text outside the table changed. Requirements are in force per `sdlc work-item amendments`; no amendment or conflict applies."
+        evidenceRefs:
+          - WI-0134-20000000#result/verification
+          - EVID-002
+        findingRefs: []
+    findings:
+      - id: WI-0134-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Lesser. The row names the response `sdlc-cli-work-item-dispatch/v1`, as the acceptance criterion and the command's help text do, but the response's `schema` value and the schema `$id` are `https://schemas.handschuh.dev/sdlc/cli-work-item-dispatch/v1` (the `sdlc-` prefix is only the schema directory and file name), and the neighboring rows write `cli-work-item-summary/v2` and `cli-work-item-amendments/v1`. The row contradicts neither source file, because the help text uses the same label, and the acceptance criterion requires this wording. Not pursued: fixing it needs a change to the help text, its golden file and the criterion for a one-token wording nit with no behavioral effect."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - SKILL.md
+          - src/cli/commands/work-item/dispatch.command.ts
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0134-20000000#result/implementation
+        claim: "Read `git diff master...HEAD`, the HELP text of src/cli/commands/work-item/dispatch.command.ts, and DISPATCH_STAGES, formatDispatchReport, classifyWorkItems and WORK_ITEM_DISPATCH_SCHEMA in src/core/work-item-dispatch.ts. A smoke run of `node ./bin/cli.js work-item dispatch --json` printed a report with `schema`, `repository`, `primaryBranch`, `locks` and `items`."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: WI-0134-20000000#result/verification
+        claim: "Through STATE gate-run: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (50 test files, 1122 passed, 1 skipped, 0 failed; logs .claude/.scratch/WI-0134/reviewer-yarn-typecheck.log, reviewer-yarn-build.log, reviewer-yarn-test.log). `STATE validate --work-item WI-0134` and `node ./bin/cli.js work-item validate --work-item WI-0134 --json` exit 0 with no findings. `sdlc work-item trace --work-item WI-0134`: 2 rows, 0 gaps, 0 unresolved references."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "`work-item merge-check` is not registered on this build (unknown arguments), so no merge-check result exists."
+      - "The guide is proven by inspection, not by an executable test; no mutation check applies because the work item adds no test."
+      - "Inspection of the guide does not prove that agents follow it."
+      - "The reviewer is an agent working in a separate pass, not an independent human review."
+    nonClaims:
+      - This review does not approve deployment, remote publication, or production readiness.
+    executionReceipt:
+      executionId: WI-0134-30000000_EXEC-REVIEW-1
+      status: succeeded
