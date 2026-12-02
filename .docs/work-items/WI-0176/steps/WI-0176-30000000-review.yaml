@@ -51,7 +51,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: reviewed
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -99,8 +99,8 @@ task:
         required: true
   result:
     status: complete
-    decision: changes_requested
-    summary: "Round 1 review of branch WI-0176-next-human-findings at tip 4254003d (one implementation commit on master f95d5a0c). The code is correct and one high finding remains, a wrong trace: WI-0176-30000000_FIND-001. The five testImplementations entries of WI-0176-20000000 carry a selector that is only the test-case id, but `work-item trace` requires the exact test title or its full name; `sdlc work-item trace --work-item WI-0176` reports 8 gaps, all TEST_SELECTOR_UNMATCHED (.claude/.scratch/WI-0176/reviewer-trace.txt). The handler change is five lines: without --json each report.findings entry is printed as `Finding: <text>` through console.error after the stdout lines, and the no-selection line is `No work item could be selected because of the findings.` when nothing was selected, nothing skipped and there are findings. The help description gains one sentence and the golden file matches. The --json branch, the exit code and src/core/work-item-next.ts are untouched. The reviewer re-ran typecheck 0, build 0, and the full suite through STATE gate-run 0 (1206 tests: 1205 passed, 0 failed, 1 opt-in skip), and STATE validate 0. merge-check is not registered in this build."
+    decision: accepted
+    summary: "Round 2 review of branch WI-0176-next-human-findings at tip 792f9c76. The round 1 high finding WI-0176-30000000_FIND-001 is fixed: the only change since round 1 is the five testImplementations selectors, now the exact titles of the tests in tests/work-item-next.test.ts. `sdlc work-item trace --work-item WI-0176` reports 10 rows, 0 gaps, 0 unresolved references; each of the five executable cases has one implementation, one marker and a passed execution, and TC-SCOPE-AND-GATES is operational with a passed verification entry. The production change is the five lines read in round 1 (stderr `Finding: <text>` loop, the `No work item could be selected because of the findings.` line, one help sentence, golden help file). The reviewer re-ran typecheck 0, build 0 and the full suite through STATE gate-run 0 (1206 tests: 1205 passed, 0 failed, 1 opt-in skip), and STATE validate 0. merge-check is not registered in this build. The branch is behind master: WI-0139 (046daaca) changed the HELP summary and description of src/cli/commands/work-item/next.command.ts and tests/fixtures/cli-help/work-item-next.txt, the same lines this work item adds a sentence to, so the integrator's rebase will conflict there and needs a re-review."
     actor:
       id: sdlc-reviewer
       role: code-reviewer
@@ -108,14 +108,14 @@ task:
     criteriaEvaluations:
       - criterionRef: "#criterion/CRIT-001"
         status: satisfied
-        summary: "Read in the code. The human branch prints the skipped lines, then one of Next work item, the waiting line, the new findings line or the old no-incomplete line, then each finding on stderr in report order; the return value `report.findings.length === 0 ? 0 : 1` and the `--json` branch are untouched. The new line contains `selected` and `finding`, is not `Next work item:`, and is reached only when workItem is null and skipped is empty and findings exist, so a repository with no findings keeps `No incomplete work item found.`. The help sentence names findings, stderr and human output and the golden file equals the rendered help (tests/cli-help.test.ts passes). src/core/work-item-next.ts, the schemas and the other commands are not in the diff."
+        summary: "Unchanged since round 1, re-read in the diff. The human branch prints the skipped lines, then Next work item, the waiting line, the new findings line or the old no-incomplete line, then each finding on stderr in report order; the exit code expression and the --json branch are untouched; src/core/work-item-next.ts and the schemas are not in the diff. The help sentence names findings, stderr and human output and the golden file equals the rendered help (tests/cli-help.test.ts passes)."
         evidenceRefs:
           - EVID-001
           - EVID-002
         findingRefs: []
       - criterionRef: "#criterion/CRIT-002"
-        status: unsatisfied
-        summary: "Each of the five executable cases has one marker directly above a test whose title contains the id, and TC-SCOPE-AND-GATES has a passed verification entry that the reviewer reproduced. The recorded fail-without-change run shows four of five failing on the unchanged code; TC-JSON-UNCHANGED is a regression guard that passes either way, as the record says. No existing assertion is removed: the test diff removes only the `console.error` spy and the `return { code, stdout }` lines of the run helper. Only owned files and WI-0176 records changed. But the trace gate fails: every testImplementations selector equals the bare test-case id, which is neither the title nor the full name of any test, so five entries and eight acceptance-criterion rows are TEST_SELECTOR_UNMATCHED."
+        status: satisfied
+        summary: "Trace gate passes: 0 gaps, markers one each directly above tests whose titles contain the case id, selectors equal the exact titles, executions passed. The fail-without-change record shows four of five tests failing on the unchanged code and TC-JSON-UNCHANGED as a regression guard. No existing assertion is removed (the run helper change only adds stderr capture). Changed paths are the three owned files and WI-0176 records only. The gates pass."
         evidenceRefs:
           - EVID-001
           - EVID-003
@@ -125,9 +125,9 @@ task:
     findings:
       - id: WI-0176-30000000_FIND-001
         severity: required
-        status: open
-        message: "Priority high (missing or wrong trace). In .docs/work-items/WI-0176/steps/WI-0176-20000000-implementation.yaml the five `result.implementation.testImplementations` entries have `selector: WI-0176-10000000_TC-<name>`, the case id alone. `sdlc work-item trace --work-item WI-0176` exits 1 with 8 gaps, each TEST_SELECTOR_UNMATCHED: the selector must equal the exact title of the test in tests/work-item-next.test.ts, or its full name (the enclosing describe title and the title, joined by spaces). The tests' titles are longer than the id (for example `WI-0176-10000000_TC-FINDINGS-ON-STDERR prints every finding on stderr, one line each, in report order, with exit 1`). Completed work items record the full title, as WI-0265 does. Markers (5 found, one each) and executions (passed) are correct."
-        requestedChange: "Set the selector of each of the five testImplementations entries to the exact title of its test in tests/work-item-next.test.ts (the string passed to `it(`), keep path and traceMarker, then run `sdlc work-item trace --work-item WI-0176` until it reports 0 gaps and `STATE validate --work-item WI-0176`. Change no test or production file."
+        status: resolved
+        message: "Round 1, priority high (wrong trace): the five testImplementations selectors were bare test-case ids. Fixed in 792f9c76: each is now the exact test title; work-item trace reports 0 gaps."
+        requestedChange: None; resolved.
         criterionRefs:
           - "#criterion/CRIT-002"
         affectedRefs:
@@ -137,8 +137,8 @@ task:
       - id: WI-0176-30000000_FIND-002
         severity: informational
         status: waived
-        message: "Priority lesser; not pursued. The implementation record's test-strategy task was left at `awaiting-review` by the implementer commit (it was `defined`); the reviewer sets it to complete on acceptance, so nothing is lost. Also, a finding with an embedded line break would print on more than one stderr line; no current finding contains one and the report's findings are single-line by their producers, so the value of a guard is low."
-        requestedChange: None in this round.
+        message: "Priority lesser; not pursued. A finding with an embedded line break would print on more than one stderr line; no current finding contains one and the report's findings are single-line by their producers, so the value of a guard is low."
+        requestedChange: None.
         criterionRefs:
           - "#criterion/CRIT-001"
         affectedRefs:
@@ -149,13 +149,13 @@ task:
       - id: EVID-001
         kind: diff
         ref: WI-0176-20000000#result/implementation
-        claim: "Read `git diff master...HEAD` in full: next.command.ts (help sentence, new result line, stderr loop), the golden help file, the test file (stderr capture in runNext, five marked tests in a new WI-0176 describe block) and the task records. The tests cover four findings repositories, stdout equality with and without a finding, the two result lines, the help sentence and golden file, and the unchanged --json report validated against the v3 and v2 schemas with empty stderr. Each would fail if the stderr loop, the new line or the help sentence were removed."
+        claim: "Read `git diff master...HEAD` for src/ and tests/fixtures (handler, help sentence, golden file) and the round 2 diff 4254003d..HEAD, which changes only the five selectors of the implementation record. The tests of round 1 (four findings repositories, stdout equality, the two result lines, the help sentence and golden file, the unchanged --json report with empty stderr) are unchanged and each would fail if the stderr loop, the new line or the help sentence were removed."
         tier: inspection
         source: agent
       - id: EVID-002
         kind: command
         ref: tests/work-item-next.test.ts
-        claim: "Through STATE gate-run in the worktree: `yarn typecheck` exit 0, `yarn build` exit 0, `yarn test --reporter=json --outputFile=.claude/.scratch/WI-0176/reviewer-test.json` exit 0: 1206 tests, 1205 passed, 0 failed, 1 skipped (opt-in). `STATE gates` prints yarn typecheck, yarn build, yarn test. `STATE validate --work-item WI-0176` exit 0 with no findings. `git diff --name-only master...HEAD` lists only the three owned files and two WI-0176 task records."
+        claim: "Through STATE gate-run in the worktree: `yarn typecheck` exit 0, `yarn build` exit 0, `yarn test --reporter=json --outputFile=.claude/.scratch/WI-0176/reviewer-r2-test.json` exit 0: 1206 tests, 1205 passed, 0 failed, 1 skipped (opt-in). `STATE gates` prints yarn typecheck, yarn build, yarn test. `STATE validate --work-item WI-0176` exit 0 with no findings."
         tier: cli-audit
         source: host
       - id: EVID-003
@@ -167,15 +167,15 @@ task:
       - id: EVID-004
         kind: command
         ref: .docs/work-items/WI-0176/steps/WI-0176-20000000-implementation.yaml
-        claim: "`node bin/cli.js work-item trace --work-item WI-0176` exit 1: 10 rows, 8 gaps, 0 unresolved references; every gap is TEST_SELECTOR_UNMATCHED for one of the five executable cases (.claude/.scratch/WI-0176/reviewer-trace.txt). `node bin/cli.js work-item trace --work-item WI-0265` reports 0 gaps with full-title selectors. `sdlc work-item merge-check` is not registered in this build (Unknown arguments)."
+        claim: "`node bin/cli.js work-item trace --work-item WI-0176` exit 0: 10 rows, 0 gaps, 0 unresolved references, every executable row with one implementation, one marker and a passed execution. `sdlc work-item merge-check` is not registered in this build (Unknown arguments)."
         tier: cli-audit
         source: host
     limitations:
       - I did not mutate production code in a copy of the tree; mutation strength rests on the implementer's recorded fail-without-change run and reasoning about each assertion.
       - The tests run the command in temporary repositories through main(); they do not prove the output of the installed binary.
-      - Master may change work-item next files before this lands; the implementation steps name the planned overlaps (WI-0152, WI-0156, WI-0139).
+      - The branch is behind master; the content merged with WI-0139's help change (046daaca) was not reviewed here and the rebase is expected to conflict in next.command.ts and the golden help file.
     nonClaims:
       - This decision does not authorize merge, deployment or release.
     executionReceipt:
-      executionId: WI-0176-30000000_EXEC-REVIEW-R1
+      executionId: WI-0176-30000000_EXEC-REVIEW-R2
       status: succeeded
