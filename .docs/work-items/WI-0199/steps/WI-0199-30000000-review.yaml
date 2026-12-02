@@ -4,7 +4,7 @@ taskUid: WI-0199-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0199-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review not reading quoted words as redirections in the agent guard
 objective: Independently review the WI-0199 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -51,7 +51,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -103,4 +103,110 @@ task:
         ref: .docs/work-items/WI-0199/steps/WI-0199-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip ea628a14 (WI-0199-quoted-redirection-words). Decision: accepted; no high finding. simpleCommands now records on each word list `quotedRedirections`, the indices of words that match REDIRECTION and whose leading redirection characters (the matched prefix) contain a character quoted by single quotes, double quotes or a backslash; toolCalls re-indexes the set to each Git call's args, and the new redirectionTargets helper is the one place that decides whether an argument is a redirection, used by isConfigWrite and optionsAndOperands (the branchMove classification). Gates through STATE gate-run: yarn typecheck 0, yarn build 0, yarn test with JSON results exit 0 (1218 tests, 1217 passed, 0 failed, 1 skipped: the pre-existing conditional skip); both WI-0199 tests passed; work-item validate WI-0199 exit 0, STATE validate 0, work-item trace 5 rows, 0 gaps, 0 unresolved. work-item merge-check is not registered in this build. The branch is behind master (merge base 09ad438b) and master changed .claude/hooks/sdlc-agent-guard.mjs and tests/agent-definitions.test.ts, which this branch also changes: `git merge-tree --write-tree master HEAD` reports content conflicts in both, so the integrator's rebase will stop on a conflict and require a re-review (the WI-0102 note in the plan applies)."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Satisfied by the code and a probe, not only the test. The reviewer's probe (.claude/.scratch/WI-0199/reviewer-probe.mjs, output reviewer-probe.txt) runs the guard from a linked worktree of a fixture repository against the branch guard and a copy of the merge-base guard: git config writes whose value is a double-quoted word starting with `<`, `>>`, `&>` or `2>`, a value with an escaped `>`, and a value whose leading `<` alone is quoted are allowed by the merge-base guard and blocked on the branch; the five rows of the WI-0199 test are blocked with a reason that passes expectSharedConfigReason for both the implementer and the planner role. The test `quotedFrom < redirection[0].length` quotes only the matched prefix, so `>` followed by a quoted word stays a redirection and a quoted `>` after a digit does not. Fail-before: the implementer's recorded run on the unchanged guard (implementer-before-change.txt) fails at the first write row, which agrees with the probe."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0199-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "Satisfied. Unquoted redirection words are recognised as before: the probe allows `git config user.name 2>/dev/null`, `>out.txt`, a redirection to a quoted target, `<in.txt`, and `--get user.name 2>` with a quoted target on both guards, and the six read rows of the test pass; the mutation recorded by the implementer (redirectionTargets returning undefined for every word, implementer-mutation-no-redirection.txt) fails the test on `git config user.name 2>/dev/null`, so the read rows catch a fix that drops recognition. The splitter's word and command boundaries are untouched: the simpleCommands diff only adds quotedFrom, addQuoted and the set, and the words themselves are unchanged. The test-file diff is 44 added lines and no deleted line (git diff --numstat), so every existing guard test keeps its commands and expected values, and the full suite passes."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "Satisfied. `git diff --name-only master...HEAD` lists .claude/hooks/sdlc-agent-guard.mjs and tests/agent-definitions.test.ts (the implementation task's ownedPaths) and the WI-0199 step records; no forbiddenFileWrites path is touched. The one path outside the implementation task's ownedPaths is the test-strategy record, changed only to add the case TC-QUOTED-BRANCH-TARGETS-BLOCKED, its coverage entry COV-003 and its minimumRequired entry, and to set the strategy task to awaiting-review; no case was removed or weakened. Trace: 5 rows, 0 gaps; each executable case has one testImplementations entry and exactly one marker (agent-definitions.test.ts lines 2451 and 2480), each directly above a test whose title contains the id; TC-SCOPE-AND-GATES is operational and reproduced here. The tests use temporary repositories from fixtureRepository and primaryFixture and read no live data."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0199-30000000_FIND-002"
+          - "#finding/WI-0199-30000000_FIND-003"
+    findings:
+      - id: WI-0199-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. `eval` joins its words and parses the result again (as the shell does), so a quoted `>` after eval is treated as an unquoted redirection and such a write stays allowed, as before this change. The implementer records it as a limitation. The guard is a best-effort backstop, the request names only quoted words of a direct Git call, and keeping quote information through eval's join belongs to the splitter work of the neighbouring requests (WI-0196, WI-0198); a draft would duplicate that line of work for a rare form."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/hooks/sdlc-agent-guard.mjs
+        evidenceRefs:
+          - EVID-003
+      - id: WI-0199-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; judged and accepted, not a defect. The plan says isConfigWrite is the only place that recognises redirection words; optionsAndOperands (branchMove: git reset, git branch -f, git update-ref) recognised them too, so a quoted `>x` or `<x` target of a move of master was dropped and the move allowed. The implementer shared the helper and added the case TC-QUOTED-BRANCH-TARGETS-BLOCKED. This is inside WI-0199_REQ_001 (a quoted word is never a redirection when the guard classifies a Git call's arguments) and inside the redirection-word scope item; the non-goal keeps the decisions of every other rule, and only the redirection-word recognition changes here. The change flips 15 decisions of the implementer's probe, all from allow to block, for a quoted word starting with `<` or `>` (implementer-probe-branch.txt); every other row is unchanged. The added case is justified, in scope, marked once, passes, and fails on the merge-base guard."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - .claude/hooks/sdlc-agent-guard.mjs
+          - .docs/work-items/WI-0199/steps/WI-0199-10000000-test-strategy.yaml
+        evidenceRefs:
+          - EVID-001
+          - EVID-003
+      - id: WI-0199-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Priority lesser; predates this work item; not pursued. The marked test WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA is the one skipped test of the full run, by design (it runs in its own nested suite run)."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - tests/live-work-items-guard.test.ts
+        evidenceRefs:
+          - EVID-002
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0199-20000000#result/implementation
+        claim: "The reviewer read `git diff master...HEAD` for .claude/hooks/sdlc-agent-guard.mjs, tests/agent-definitions.test.ts and the strategy and implementation records, and every use of REDIRECTION in the guard (only redirectionTargets remains; isRemoteWrite does not use it). The toolCalls re-index (`position > index`, `position - index - 1`) matches `args = words.slice(index + 1)`."
+        tier: inspection
+        source: agent
+      - id: EVID-002
+        kind: test
+        ref: tests/agent-definitions.test.ts
+        claim: "Full suite by the reviewer at ea628a14 through STATE gate-run: `yarn test --reporter=json` exit 0, 1218 tests, 1217 passed, 0 failed, 1 skipped (.claude/.scratch/WI-0199/reviewer-test.json); both WI-0199 tests passed by name. yarn typecheck 0 and yarn build 0 (reviewer-typecheck.txt, reviewer-build.txt): the three gates `STATE gates --work-item WI-0199` prints. `work-item validate --work-item WI-0199 --json` through STATE gate-run exit 0; `STATE validate --work-item WI-0199` exit 0; `sdlc work-item trace`: 5 rows, 0 gaps, 0 unresolved."
+        tier: integration
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: .claude/hooks/sdlc-agent-guard.mjs
+        claim: "Fail-without-change spot check by probe: .claude/.scratch/WI-0199/reviewer-probe.mjs run against the branch guard and a copy of the merge-base guard (reviewer-guard-base.mjs, in the scratch directory) gives reviewer-probe.txt: the quoted writes allowed by the merge-base guard are blocked by the branch guard, and the redirected reads are allowed by both. The recorded mutation (redirectionTargets always undefined) fails the read rows. The second test fails on the unchanged guard (implementer-before-change-2.txt)."
+        tier: cli-audit
+        source: agent
+      - id: EVID-004
+        kind: command
+        ref: .docs/work-items/WI-0199/steps/WI-0199-20000000-implementation.yaml
+        claim: "TC-SCOPE-AND-GATES reproduced: the changed-path list and the test diff (44 insertions, 0 deletions in tests/agent-definitions.test.ts), and the gates of EVID-002 after the final edit. `work-item merge-check` is not registered in this build (Unknown arguments)."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "The branch is not rebased onto master (merge base 09ad438b); the gates ran on ea628a14 as it stands, and a rebase will conflict in .claude/hooks/sdlc-agent-guard.mjs and tests/agent-definitions.test.ts (git merge-tree). A conflict requires a re-review after the integrator's rebase."
+      - "The guard classifies command text; the tests prove its decisions for the command texts named, not that no other quoting form can hide a write, and not what a shell would do."
+      - "The reviewer did not mutate a copy of the guard and rerun the vitest test; the fail-without-change proof rests on the implementer's recorded runs and the reviewer's own probe against the merge-base guard."
+      - Local checks do not establish remote publication, deployment, or production readiness.
+    nonClaims:
+      - This decision does not authorize deployment or release.
+    executionReceipt:
+      executionId: WI-0199-30000000_EXEC-REVIEW-R1
+      status: succeeded
