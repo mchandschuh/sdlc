@@ -7595,6 +7595,7 @@ describe('one integrator per merge target (WI-0262)', () => {
 
     expect((await classifyTargets(await queueRepository())).caps.integratorPerTarget, 'the classification reports the cap').toBe(1);
   }, WI0262_TIMEOUT);
+});
 
 const WI0127_TIMEOUT = 60_000;
 

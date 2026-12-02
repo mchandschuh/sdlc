@@ -2791,7 +2791,7 @@ describe('one integrator per merge target (WI-0262)', () => {
   const stateScript = join(repositoryRoot, '.claude', 'scripts', 'sdlc-orchestrator-state.mjs');
 
   async function integratorLock(command: 'lock' | 'unlock', repository: string, target: string): Promise<void> {
-    await execFileAsync('node', [stateScript, command, '--name', 'integrator', '--target', target, ...(command === 'lock' ? ['--owner', 'sdlc-integrator'] : []), '--repository', repository], { encoding: 'utf8' });
+    await execFileAsync('node', [stateScript, command, '--name', 'integrator', '--target', target, '--owner', 'sdlc-integrator', '--repository', repository], { encoding: 'utf8' });
   }
 
   // SDLC-TEST-CASE: WI-0262-10000000_TC-GUARD-TARGET-LOCK
