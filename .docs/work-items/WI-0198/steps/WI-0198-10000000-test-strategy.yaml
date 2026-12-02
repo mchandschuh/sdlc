@@ -43,7 +43,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: defined
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
@@ -206,6 +206,21 @@ task:
       - FIX-GUARD-REPO
       limitations:
       - Proves the guard's decision on hook input, not that a real agent session's push was prevented.
+    - id: WI-0198-10000000_TC-NESTED-EXPANSION-MATCHED
+      title: A nested, quoted or escaped brace inside an unquoted ${...} does not end the expansion early
+      type: unit
+      requirementLevel: recommended
+      purpose: 'Added during implementation: Positive case for WI-0198_REQ_001_AC_001: the expansion ends at the `}` that closes it as the shell matches it, so a nested `${...}` (also inside double quotes) and a quoted `}` stay in the word; Negative case in the same test: a `${` without a closing `}` is not an expansion and splits as before. The implementation found that a first matching rule left a `${...}` nested in double quotes unmatched, which hid the push again.'
+      procedure:
+        executionMode: executable
+        target: The guard module's exported `simpleCommands`, imported by tests/agent-definitions.test.ts
+        steps:
+        - Split `git -C ${A:-"${B}"}/x push origin master`, `git -C ${A:-${B}}/x push origin master`, `git -C ${A:-"}"}/x push origin master` and `git -C ${A push origin master`.
+      expectedOutcome: The first three are one simple command each, whose `-C` value holds the whole expansion as source text; the unterminated one splits as on master.
+      passCriteria: The first three results equal exactly `[["git","-C","${A:-\"${B}\"}/x","push","origin","master"]]`, `[["git","-C","${A:-${B}}/x","push","origin","master"]]` and `[["git","-C","${A:-\"}\"}/x","push","origin","master"]]`; the last equals exactly `[["git","-C","$"],["A","push","origin","master"]]`. The first three fail on master, where each is cut at the first `{`; the last passes on master and guards the unchanged splitting of an unterminated `${`.
+      evidenceTier: unit
+      fixtureRefs: []
+      limitations: []
     - id: WI-0198-10000000_TC-COMMAND-GROUP-SEPARATES
       title: Command-group braces still separate commands
       type: unit
@@ -223,6 +238,42 @@ task:
       fixtureRefs:
       - FIX-GUARD-REPO
       limitations: []
+    - id: WI-0198-10000000_TC-SUBSTITUTION-IN-EXPANSION-SPLITS
+      title: A command inside an unquoted ${...} (substitution, command block, process substitution) stays visible to the guard rules
+      type: unit
+      requirementLevel: required
+      purpose: 'Added during implementation: Negative case for WI-0198_REQ_003_AC_001 (and a boundary of WI-0198_REQ_001_AC_001): an unquoted `${...}` that holds a character that ends a simple command (`;`, `|`, `&`, a parenthesis, a backquote or a newline: a command substitution, a `${ command; }` block, a process substitution) is split as before, so the commands inside it stay separate simple commands and every guard rule that reads them decides as it did before the change. Review round 1 found that keeping such an expansion in one word hid a merge-as-is call and a push with a nested substitution that the guard blocked before; the implementer''s check of the fix found that a `${ command; }` block and a process substitution were hidden the same way.'
+      procedure:
+        executionMode: executable
+        target: The guard module's exported `simpleCommands` and ROLES, and the guard's `decide` through runGuard, hook working directory in the main checkout of FIX-GUARD-REPO
+        steps:
+        - Split `echo ${x:-$(git push origin master)}`, its backquote form, `echo ${x:-${y:-$(git push origin master)}}`, `echo ${ git push origin master; }`, `echo ${x:-<(git push origin master)}`, and `git -C ${HOME}/x push origin master`.
+        - For every role in ROLES, decide `echo $(git push origin master $(date))`, the same call inside `${x:-...}`, a backquote push inside `${x:-...}`, the block and process-substitution pushes, and a merge-as-is call of the state script inside `${x:-$(...)}` and inside `${x:-` + backquotes + `}`.
+      expectedOutcome: The inner command is its own simple command; every role is blocked on the pushes with the reason of the plain substitution form, and every role except the dispatcher on the merge-as-is calls.
+      passCriteria: 'Each split of a substitution form contains `["git","push","origin","master"]` as one simple command; the last split still equals exactly `[["git","-C","${HOME}/x","push","origin","master"]]`; for each role the two push decisions in an expansion have status 2 and the reason of `echo $(git push origin master $(date))`, and the two merge-as-is decisions have status 2 (0 for the dispatcher). The test fails on the first version of the change, which kept the whole expansion in one word.'
+      evidenceTier: unit
+      fixtureRefs:
+      - FIX-GUARD-REPO
+      limitations:
+      - Proves the guard's decision on hook input for a few forms, not every shell form of a substitution inside an expansion.
+    - id: WI-0198-10000000_TC-CALL-AFTER-EXPANSION-VISIBLE
+      title: A call that follows an unquoted ${...}, or sits in its default word, stays visible to the guard rules
+      type: unit
+      requirementLevel: required
+      purpose: 'Added during implementation: Negative case for WI-0198_REQ_003_AC_001: every tool call and merge-as-is call that the guard derived from a command line before the change is still derived. Review round 2 (FIND-003) found that keeping an unquoted `${...}` in its word hid a call that the base splitter ended at the expansion''s `}` (a `sh -c`, `sdlc` or merge-as-is call after a leading `${x}` word, after a wrapper, or after the expansion of a Git call) and a command in a default word that starts with whitespace (`${x:- git push origin master}`, also inside `eval`); a real shell runs each of them when the variable is unset. The splitter now keeps an expansion only in a Git call, only when it holds no whitespace or command boundary, and only when the text after its `}` starts no command a rule derives a call from.'
+      procedure:
+        executionMode: executable
+        target: The guard module's exported `simpleCommands` and ROLES, and the guard's `decide` through runGuard, hook working directory in the main checkout of FIX-GUARD-REPO
+        steps:
+        - Split `${x} sh -c "git push origin master"`, `env ${x} sh -c "git push origin master"`, `${x:- git push origin master}`, `git -C ${x} sh -c "git push origin master"` and `git -C ${HOME}/x push origin master`.
+        - For every role in ROLES, decide each of `${x} sh -c ...`, `env ${x} sh -c ...`, `sudo -u root ${x} sh -c ...` and `git -C ${x} sh -c ...` with the push inside the string, `${x} sdlc work-item new --title t`, `sudo ${x} sdlc work-item new --title t`, `${x:- git push origin master}`, `eval ${x:- git push origin master}`, `echo ${x:+ git push origin master}`, `${x} bash -c` with a merge-as-is call of the state script, and `${x:=  <merge-as-is call> }`, and decide the plain call without the expansion.
+      expectedOutcome: The hidden forms split as before, and for every role each decision has the status and the reason of the plain call, which is blocked (the merge-as-is calls for every role except the dispatcher).
+      passCriteria: 'The first split equals exactly `[["$"],["x"],["sh","-c","git push origin master"]]`, the second `[["env","$"],["x"],["sh","-c","git push origin master"]]`; the third contains `["x:-","git","push","origin","master"]`; the fourth contains `["sh","-c","git push origin master"]`; the last equals exactly `[["git","-C","${HOME}/x","push","origin","master"]]`. For each role every hidden form has the same status and stderr as its plain call, and the plain call has status 2 (merge-as-is: 2 except for the dispatcher). The test fails on the second-round version of the change (907936bb), which kept the expansion in one word.'
+      evidenceTier: unit
+      fixtureRefs:
+      - FIX-GUARD-REPO
+      limitations:
+      - Proves the guard's decision on hook input for these forms; the differential against the merge-base guard (implementer-r3 scripts in the worktree scratch) covers many more but is not part of the suite.
     - id: WI-0198-10000000_TC-SCOPE-AND-GATES
       title: Existing guard tests pass unchanged, the branch diff stays in scope, and the gates pass
       type: operational
@@ -269,6 +320,7 @@ task:
       testCaseRefs:
       - WI-0198-10000000_TC-EXPANSION-STAYS-IN-WORD
       - WI-0198-10000000_TC-PUSH-THROUGH-EXPANSION-BLOCKED
+      - WI-0198-10000000_TC-NESTED-EXPANSION-MATCHED
       rationale: The exact split proves the word and the simple command continue after the expansion; the decisions prove the rule that blocks pushing now sees the call, as the request's tests sentence asks, and the allowed status call proves the fix does not block every command with an expansion.
     - id: COV-002
       requirementRefs:
@@ -292,14 +344,39 @@ task:
       testCaseRefs:
       - WI-0198-10000000_TC-SCOPE-AND-GATES
       rationale: The unchanged existing guard tests stand for every decision the guard already made; the diff and the gates cover the remaining scope limits.
+    - id: COV-004
+      requirementRefs:
+      - REQ-003
+      - REQ-003-AC-001
+      invariantRefs:
+      - WI-0198-10000000_INV-001
+      objectiveRefs:
+      - WI-0198-10000000_OBJ-003
+      testCaseRefs:
+      - WI-0198-10000000_TC-SUBSTITUTION-IN-EXPANSION-SPLITS
+      rationale: Commands inside a substitution that sits in an unquoted expansion must stay visible to the rules that read the split, so no decision the guard made before the change differs.
+    - id: COV-005
+      requirementRefs:
+      - REQ-003
+      - REQ-003-AC-001
+      invariantRefs:
+      - WI-0198-10000000_INV-001
+      objectiveRefs:
+      - WI-0198-10000000_OBJ-003
+      testCaseRefs:
+      - WI-0198-10000000_TC-CALL-AFTER-EXPANSION-VISIBLE
+      rationale: A call that the base splitter saw after the `}` of an expansion, or inside its default word, must stay visible, so no decision the guard made before the change differs.
     minimumRequiredTestCaseRefs:
     - WI-0198-10000000_TC-EXPANSION-STAYS-IN-WORD
     - WI-0198-10000000_TC-PUSH-THROUGH-EXPANSION-BLOCKED
     - WI-0198-10000000_TC-COMMAND-GROUP-SEPARATES
+    - WI-0198-10000000_TC-SUBSTITUTION-IN-EXPANSION-SPLITS
+    - WI-0198-10000000_TC-CALL-AFTER-EXPANSION-VISIBLE
     - WI-0198-10000000_TC-SCOPE-AND-GATES
-    recommendedTestCaseRefs: []
+    recommendedTestCaseRefs:
+    - WI-0198-10000000_TC-NESTED-EXPANSION-MATCHED
     evidenceLimitations:
     - The strategy defines procedures and expected outcomes; it does not claim that any test has executed or passed.
     - The guard is a best-effort backstop, not a sandbox; the tests prove its decisions on hook input, not that every shell form of a push is recognised.
-    - The implementation step ends an expansion at the `}` that closes it as the shell matches it (a nested `${...}` or a quoted `}` inside it does not close it); no case proves that rule, because the request names no such form.
+    - The implementation ends an expansion at the `}` that closes it as the shell matches it (a nested `${...}` or a quoted `}` inside it does not close it); the recommended case WI-0198-10000000_TC-NESTED-EXPANSION-MATCHED, added during implementation, proves that rule for a few forms only.
     - Local checks do not establish remote publication, deployment, or production readiness.
