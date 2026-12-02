@@ -1016,6 +1016,37 @@ describe('work-item dispatch agents command (WI-0119)', () => {
     }
   }, TIMEOUT);
 
+  // SDLC-TEST-CASE: WI-0119-10000000_TC-AGENTS-CURRENT-RULES-SCHEMA
+  it('WI-0119-10000000_TC-AGENTS-CURRENT-RULES-SCHEMA validates for an open amendment request, a held work item, integrator locks per merge target and their stale-lock entries', async () => {
+    const { root } = await agentsFixture();
+    const orchestrator = join(root, ORCHESTRATOR);
+    const request = { status: 'requested', by: 'sdlc-implementer', reason: 'the criterion cannot be met as worded', amendments: [{ target: 'WI-0005_REQ_001_AC_001', text: 'The new description.' }], conflictsWith: [] };
+    await write(root, `${ORCHESTRATOR}/items/WI-0005.json`, `${JSON.stringify({ amendment: request }, null, 2)}\n`);
+    await write(root, `${ORCHESTRATOR}/items/WI-0007.json`, `${JSON.stringify({ hold: { reason: 'the user merges it by hand' } }, null, 2)}\n`);
+    // An entry session held by this process, and an integrator lock for the primary branch and one for another merge target.
+    await mkdir(join(orchestrator, 'entry.lock'), { recursive: true });
+    await writeFile(join(orchestrator, 'entry.lock', 'owner.json'), JSON.stringify({ pid: process.pid, at: '2026-01-01T00:00:00.000Z' }));
+    for (const lock of ['sdlc-integrator.lock', `sdlc-integrator.lock.${encodeURIComponent('release/1')}`]) {
+      await mkdir(join(root, '.git', lock), { recursive: true });
+      await writeFile(join(root, '.git', lock, 'owner.json'), JSON.stringify({ owner: 'sdlc-integrator', at: '2026-01-01T00:00:00.000Z' }));
+    }
+
+    const report = await agents(root);
+    expect(await validateAgainstSchema(AGENTS_SCHEMA_PATH, report)).toEqual([]);
+    expect(agentsItem(report, 'WI-0005')).toMatchObject({ stage: 'amendment-review', branch: 'WI-0005-branch' });
+    expect(report.items.find((entry) => entry.workItemId === 'WI-0005')).toHaveProperty('amendment', request);
+    const entry = report.start.find((candidate) => candidate.workItemId === 'WI-0005');
+    expect(entry?.agent).toBe('sdlc-reviewer');
+    expect(entry?.prompt.split('\n')).toContain('Stage: amendment-review');
+    expect(agentsItem(report, 'WI-0007')).toMatchObject({ stage: 'blocked' });
+    expect(agentsItem(report, 'WI-0007')?.reason).toMatch(/^held for manual handling/u);
+    expect(Object.keys(report.locks.integrator as Record<string, unknown>).sort()).toEqual(['master', 'release/1']);
+    expect(report.caps).toHaveProperty('integratorPerTarget', 1);
+    expect(report.caps).not.toHaveProperty('integrator');
+    const stale = report.attention.filter((attention) => attention.kind === 'stale-lock' && attention.lock === 'integrator');
+    expect(stale.map((attention) => attention.target).sort()).toEqual(['master', 'release/1']);
+  }, TIMEOUT);
+
   // SDLC-TEST-CASE: WI-0119-10000000_TC-AGENTS-OUTSIDE-REPOSITORY
   it('WI-0119-10000000_TC-AGENTS-OUTSIDE-REPOSITORY exits 1 with an error on stderr and nothing on stdout outside a Git repository', async () => {
     const outside = await mkdtemp(join(tmpdir(), 'sdlc-work-item-dispatch-agents-outside-'));
