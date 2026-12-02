@@ -4,7 +4,7 @@ taskUid: WI-0185-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0185-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review computing repositoryIdentifier without inherited Git repository variables
 objective: Independently review the WI-0185 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -52,7 +52,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -110,4 +110,106 @@ task:
         ref: .docs/work-items/WI-0185/steps/WI-0185-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip b814379e (WI-0185-identifier-git-environment, merge base d031c59b, the WI-0185 start commit; one implementation commit). Master is 1c4cf3bf, three commits ahead of the merge base (two start commits and a request), none touching a WI-0185 path. The decision is accepted: no high finding. Read in the code: repositoryOrigin of src/core/global-reference.ts, the only Git process on the repositoryIdentifier path, now passes `env: originLookupEnvironment()`, a copy of process.env taken when the command starts with the 17 names of REPOSITORY_LOCATING_VARIABLES deleted; its arguments, the stdout trim, the exit-1 handling, the per-root cache and the normalization and `local/<basename>` rules are unchanged. The 17 names are all 15 that `git rev-parse --local-env-vars` prints with Git 2.53.0 plus GIT_INTERNAL_SUPER_PREFIX and GIT_NAMESPACE, which cannot change what `git config --get remote.origin.url` returns (FIND-001, lesser). SKILL.md section 5 loses only the linked-worktree limitation sentence. Three marked tests in a new describe block of tests/work-item-dependencies.test.ts; the test file diff is additions only. Gates rerun by the reviewer through STATE gate-run on b814379e: yarn typecheck 0, yarn build 0, yarn test with JSON results 0 (1031 tests: 1030 passed, 0 failed, 1 skipped, the pre-existing conditional WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA; the three WI-0185 tests passed), work-item validate WI-0185 valid with 0 findings and 0 pending, STATE validate 0, work-item trace valid with 6 rows, 0 gaps, 0 unresolved. `work-item merge-check` is not registered in this build. Two lesser findings: FIND-001 (superset list, not pursued) and FIND-002 (the list is duplicated in src/core/foreign-work-items.ts, drafted for approval as WI-0185-sdlc-reviewer-shared-git-locating-variables)."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Satisfied in substance, not literally: the removed set is a superset of the list, not exactly it (FIND-001). Read in the code, not only in the tests: src/core/global-reference.ts starts one Git process (`execFileAsync('git', ['-C', root, 'config', '--get', 'remote.origin.url'], { encoding: 'utf8', env: originLookupEnvironment() })`), and the env removes all 15 names `git rev-parse --local-env-vars` prints with Git 2.53.0 (GIT_ALTERNATE_OBJECT_DIRECTORIES, GIT_CONFIG, GIT_CONFIG_PARAMETERS, GIT_CONFIG_COUNT, GIT_OBJECT_DIRECTORY, GIT_DIR, GIT_WORK_TREE, GIT_IMPLICIT_WORK_TREE, GIT_GRAFT_FILE, GIT_INDEX_FILE, GIT_NO_REPLACE_OBJECTS, GIT_REPLACE_REF_BASE, GIT_PREFIX, GIT_SHALLOW_FILE, GIT_COMMON_DIR) plus GIT_INTERNAL_SUPER_PREFIX and GIT_NAMESPACE: 17 versus 15. The extras affect submodule path prefixes and ref namespaces, not configuration lookup, so the command's answer is the same as with exactly the 15 removed; the plan's implementation step 2 prescribed the foreign reader's set, and strategy review SR-2 flagged the wording as advisory. Computing the list at run time would start a second Git command, which REQ_001_AC_002 excludes. The cache map, the exit-1 handling, normalizeRepositoryOrigin and the `local/<basename>` fallback are untouched. TC-IDENTIFIER-OWN-REPOSITORY sets GIT_DIR, GIT_COMMON_DIR, GIT_WORK_TREE, GIT_INDEX_FILE and GIT_OBJECT_DIRECTORY to repository A (with an origin) and gets B's own normalized origin and C's `local/<basename>`, on fresh roots the cache has not seen; it passed in the reviewer's run."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0185-30000000_FIND-001"
+          - "#finding/WI-0185-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "TC-VALIDATE-UNDER-GIT-DIR runs `work-item validate --json` through main() in repository A with a temporary HOME whose configuration registers B, and GIT_DIR set to A's .git, as a linked-worktree hook has it. A has a local bare clone as origin (so the branch policy's ls-remote stays local), B has a distinct example.invalid origin that nothing contacts, and B's ID is written out, so no earlier repositoryIdentifier call caches B's answer (strategy review SR-1 is addressed). Run 1 (WI-0099, absent on B's master) exits 1, invalid, with the entry at $.dependsOn[0] an unresolved `target` reference whose reason names B's ID and no `pending` reference; run 2 (WI-0002, on B's master) exits 0, valid, with a resolved `target` reference. It passed in the reviewer's run. Without the change, `git -C B config` under GIT_DIR=A/.git reads A's configuration, so B is identified by A's origin, is not recognized, and the entry is pending with exit 0; the implementer's fail-before run shows exactly that (`expected +0 to be 1`)."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-004
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "The SKILL.md diff is one hunk in section 5: the sentence `In a pre-commit hook of a linked worktree, Git exports GIT_DIR, which repositoryIdentifier inherits, so a registered checkout may not be recognized there and its entries stay pending;` is removed and the list item now ends `... so such entries are pending there;`. Nothing else in SKILL.md changed. TC-SKILL-LIMITATION-REMOVED checks the two phrases are absent from the whitespace-normalized section, and WI-0151-10000000_TC-SKILL-GUIDANCE still passes unchanged in the reviewer's run."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "`git diff --name-only master...HEAD` before this review lists SKILL.md, src/core/global-reference.ts, tests/work-item-dependencies.test.ts and two WI-0185 step records: all inside the implementation task's ownedPaths or .docs/work-items/WI-0185/; no forbiddenFileWrites path (src/core/configuration.ts, scripts/install.mjs, src/core/reference-resolution.ts, src/cli/commands/ref/, schemas/, .env*) and not src/core/foreign-work-items.ts. The test-file diff only adds two helpers and one describe block; no test, title, marker or assertion changed, and nothing was re-pinned. The strategy record changes only its status. Trace: each of the three executable cases has exactly one testImplementations entry and exactly one `// SDLC-TEST-CASE:` marker (lines 973, 991 and 1034), directly above the `it(` whose title starts with its id, at the recorded path and selector; no other WI-0185 marker exists in the tree; work-item trace shows 6 rows, 0 gaps, 0 unresolved. The operational TC-SCOPE-AND-GATES has verification entry WI-0185-20000000_EXEC-002, which the reviewer reproduced: diff scope, the `git rev-parse --local-env-vars` comparison, and yarn typecheck, yarn build, yarn test and work-item validate all exit 0 through STATE gate-run. No test case was added during implementation. Tests are isolated: temporary repositories and HOME, every environment variable restored by withEnvironment and runCli, no network command."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+    findings:
+      - id: WI-0185-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. CRIT-001 and WI-0185_REQ_001_AC_002 say the removed variables are those `git rev-parse --local-env-vars` lists; REPOSITORY_LOCATING_VARIABLES removes 17 names, the 15 Git 2.53.0 prints plus GIT_INTERNAL_SUPER_PREFIX and GIT_NAMESPACE. The reviewer judged it lesser, not high: REQ_001 and the request require the command to run with those variables removed, which a superset does; the two extras govern submodule path prefixes and ref namespaces and cannot change what `git config --get remote.origin.url` returns; the plan's step 2 prescribed the foreign reader's set; and strategy review SR-2 already recommended reading the criterion as 'includes every variable'. Deleting the two names would change no behavior and contradict the plan. The implementation result's statement that the two names are 'printed by other Git versions' was not verified by the reviewer: GIT_INTERNAL_SUPER_PREFIX was in older Git's list, but the reviewer has no evidence that any Git version prints GIT_NAMESPACE."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - src/core/global-reference.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0185-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; drafted for approval as /home/michael/src/github/sdlc/.claude/.scratch/sdlc-work-item-new/requires-approval/WI-0185-sdlc-reviewer-shared-git-locating-variables.md (low). The 17-name list is now duplicated by hand in src/core/global-reference.ts and src/core/foreign-work-items.ts; both are fixed lists, so a variable a future Git adds to `--local-env-vars` must be added in both places, and a partial update would make the identifier and the foreign reader locate repositories differently under one inherited environment. Not fixable here: src/core/foreign-work-items.ts is outside the task's ownedPaths, and the copy was the plan's choice."
+        requestedChange: None in this work item; the draft asks for one shared list and helper.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - src/core/global-reference.ts
+          - src/core/foreign-work-items.ts
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0185-20000000#result/implementation
+        claim: "The reviewer read the complete `git diff master...HEAD` (5 files), all of repositoryOrigin and repositoryIdentifier in src/core/global-reference.ts (one execFile call in the module), the new tests and the helpers they use (runCli, validateThroughCli, createDependencyRepository, registryOf), and compared REPOSITORY_LOCATING_VARIABLES with `git rev-parse --local-env-vars` (Git 2.53.0, 15 names) and with the list in src/core/foreign-work-items.ts (identical, 17 names)."
+        tier: inspection
+        source: agent
+      - id: EVID-002
+        kind: test
+        ref: .claude/.scratch/WI-0185/reviewer-test-results.json
+        claim: "Full suite with JSON results on b814379e through STATE gate-run: exit 0, 1031 tests, 1030 passed, 0 failed, 1 skipped (pre-existing conditional live-data guard); the three WI-0185 tests and WI-0151-10000000_TC-SKILL-GUIDANCE passed. yarn typecheck and yarn build exit 0 (reviewer-gate-typecheck.log, reviewer-gate-build.log)."
+        tier: integration
+        source: agent
+      - id: EVID-003
+        kind: command
+        ref: .claude/.scratch/WI-0185/reviewer-trace.json
+        claim: "work-item trace WI-0185 valid, 6 rows, 0 gaps, 0 unresolved; work-item validate WI-0185 through STATE gate-run valid with 0 findings and 0 pending references (reviewer-validate.json); STATE validate --work-item WI-0185 exit 0 (reviewer-state-validate.log)."
+        tier: cli-audit
+        source: agent
+      - id: EVID-004
+        kind: test
+        ref: .claude/.scratch/WI-0185/implementer-fail-before.txt
+        claim: "The implementer's fail-before run (tests added, global-reference.ts and SKILL.md as on master) shows the three WI-0185 tests failing with `expected 'example.invalid/wi-0185/inherited' to be 'example.invalid/wi-0185/own'`, `expected +0 to be 1` and the SKILL.md phrase still present; these messages match the committed assertions. The reviewer spot-checked it by reasoning from the code: GIT_DIR takes precedence over `-C`, so the unchanged command reads A's configuration. The reviewer's own probe repository could not be configured because the agent guard blocks `git config` writes, so the proof was not rerun."
+        tier: inspection
+        source: agent
+    limitations:
+      - Round 1 covers b814379e on merge base d031c59b; master 1c4cf3bf adds two start commits and a request that change no WI-0185 path.
+      - The fail-without-change proof was checked by reading the recorded run and reasoning from the code, not by rerunning it on a mutated copy.
+      - TC-VALIDATE-UNDER-GIT-DIR sets GIT_DIR in the test process; no real pre-commit hook in a linked worktree was run.
+      - The removed set was compared with `git rev-parse --local-env-vars` of Git 2.53.0 only.
+      - "`work-item merge-check` is not registered in this build, so there is no merge-check result."
+      - This review does not establish deployment, remote publication, or production readiness.
+    nonClaims:
+      - This review is not an approval to deploy or publish; integration into master is the integrator's step.
+    executionReceipt:
+      executionId: WI-0185-30000000_EXEC-REVIEW-001
+      status: succeeded
