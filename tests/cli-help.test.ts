@@ -607,3 +607,25 @@ describe('WI-0060 golden help and coverage', () => {
     ]);
   });
 });
+
+describe('WI-0139 work-item next help', () => {
+  const SUMMARY = 'Select, among the non-complete work items whose dependsOn work items are all complete, the one with the highest priority, discovery order breaking ties.';
+
+  // SDLC-TEST-CASE: WI-0139-10000000_TC-NEXT-HELP-PRIORITY-ORDER
+  it('WI-0139-10000000_TC-NEXT-HELP-PRIORITY-ORDER states the highest-priority selection with discovery order breaking ties in the work-item next help and the work-item group listing', async () => {
+    const next = await helpText('work-item next');
+    const paragraphs = next.split(/\n\s*\n/);
+    // Usage block, summary paragraph, description paragraph.
+    expect(paragraphs[0]).toMatch(/^Usage: sdlc work-item next/);
+    expect(paragraphs[1]!.split('\n').join(' ')).toBe(SUMMARY);
+    expect(paragraphs[2]!.split('\n').join(' ')).toContain('in discovery order within one priority');
+    for (const phrase of ['first non-complete', 'first discovered', 'work-item ID order']) expect(next).not.toContain(phrase);
+
+    const group = (await helpText('work-item')).split('\n');
+    const start = group.findIndex((line) => line.startsWith('  sdlc work-item next '));
+    expect(start).toBeGreaterThanOrEqual(0);
+    let entry = group[start]!.replace(/^  sdlc work-item next\s+/, '');
+    for (let index = start + 1; index < group.length && /^ {10,}\S/.test(group[index]!); index += 1) entry += ` ${group[index]!.trim()}`;
+    expect(entry).toBe(SUMMARY);
+  });
+});
