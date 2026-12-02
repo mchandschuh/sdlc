@@ -70,6 +70,8 @@ const withCommonDirectoryMemo = <T>(operation: () => T): T => lib().withCommonDi
 const WORK_ITEMS = '.docs/work-items';
 // The human-questions inbox of .docs/human-questions-design.md (WI-0123): one committed `<question id>.json` per question.
 const HUMAN_QUESTIONS = '.docs/human-questions';
+// The guidelines file the acceptance stage checks, committed on the primary branch (WI-0154, WI-0267).
+const GUIDELINES_PATH = '.docs/repository-guidelines.md';
 const QUESTION_FILE = /^(HQ-[0-9]{4,})\.json$/u;
 
 const STRATEGY_REVIEWS = 'strategy-review';
@@ -106,7 +108,10 @@ const GLOBAL_WORK_ITEM = /^sdlc:\/\/repo\/((?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+)
 // A work item waits on another when its work-item.json `dependsOn` names it, while it is request-only when its
 // request's front-matter `dependsOn` or its recorded planning wait names it, and when a re-review hold keeps it
 // `blocked` for the other. The values are computed for each classification and never written into a record.
-const START_ORDER = ['plan-integrate', 'integrate', 'review', 'strategy-review', 'scope-request-review', 'amendment-review', 'rework', 'resume', 'implement', 'plan-revise', 'plan'];
+// `accept` (WI-0267) stands directly before `plan`: a request without a decision is decided before a planner could be
+// started for it. It has no role and no agent yet (the request acceptor is a later work item), so the start list
+// holds no entry for it and the order only places it.
+export const START_ORDER = ['plan-integrate', 'integrate', 'review', 'strategy-review', 'scope-request-review', 'amendment-review', 'rework', 'resume', 'implement', 'plan-revise', 'accept', 'plan'];
 const INTEGRATOR_STAGES = ['plan-integrate', 'integrate'];
 // The work-item priorities of src/core/work-item-request.ts (REQUEST_PRIORITIES), highest first.
 const PRIORITIES = ['urgent', 'high', 'medium', 'low', 'nit'];
@@ -963,6 +968,31 @@ function classifyBranch(objects: Json, primary: Json, workItemId: Json, record: 
 }
 
 /** A written work item (request only on the primary branch): where is its planning? */
+/**
+ * Whether the `<ID>-planning` branch has a commit beyond the primary branch that changes a path under the work item's
+ * directory: planning has begun, so a request without a decision counts as accepted (WI-0267).
+ */
+function planningHasBegun(objects: Json, primary: Json, workItemId: Json) {
+  const ref = `refs/heads/${planningBranch(workItemId)}`;
+  if (!refExists(objects, ref)) return false;
+  return Boolean(objects.run(['log', '-1', '--format=%H', `${primary}..${ref}`, '--', `${WORK_ITEMS}/${workItemId}/`])?.trim());
+}
+
+/**
+ * Whether the committed `.docs/repository-guidelines.md` of the primary branch is `valid`, `missing` or `invalid`
+ * (WI-0267). The format rule is not copied here: a committed file is checked by `sdlc guidelines validate`, run from the
+ * sdlc checkout this build belongs to in `root`, which reads the same committed file of the primary branch.
+ */
+function guidelinesState(root: Json, objects: Json, primary: Json): 'valid' | 'missing' | 'invalid' {
+  if (show(objects, primary, GUIDELINES_PATH) === undefined) return 'missing';
+  try {
+    execFileSync(process.execPath, [join(lib().SDLC_ROOT, 'bin', 'cli.js'), 'guidelines', 'validate', '--json'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    return 'valid';
+  } catch {
+    return 'invalid';
+  }
+}
+
 function classifyPlanning(objects: Json, primary: Json, workItemId: Json, state: Json, config: Json) {
   const branch = planningBranch(workItemId);
   const ref = `refs/heads/${branch}`;
@@ -1424,11 +1454,27 @@ function classify(root: Json, options: Json) {
           push({ stage: 'other', reason: 'work item is withdrawn (request only)' });
           continue;
         }
-        const planning = classifyPlanning(objects, fallbackPrimary, workItemId, state, config);
+        // A rejected request is never planned (stage.md, "Rejected"), whatever the acceptance setting is (WI-0267).
+        const decision = requestDecision(request);
+        if (decision === 'rejected') {
+          push({ stage: 'other', reason: 'work item is rejected (request only)' });
+          continue;
+        }
         // The work items a request waits for: its front-matter `dependsOn` (WI-0156) in declaration order, then
         // its recorded planning wait (WI-0233) in the order recorded, each once.
         const waitsFor = [...new Set([...requestDependencies(request), ...recordedPlanningWait(state)])];
         addWaits(waits, workItemId, waitsFor);
+        // With the acceptance setting on, a request without a decision is checked before any dependency wait and before
+        // planning (WI-0267): `accept`, or `blocked` while the guidelines it is checked against are missing or invalid.
+        // A planning branch with planning commits counts as accepted; every other request is classified as before.
+        if (config.acceptance === 'on' && decision === undefined && !planningHasBegun(objects, fallbackPrimary, workItemId)) {
+          const guidelines = guidelinesState(root, objects, fallbackPrimary);
+          if (guidelines === 'missing') push({ stage: 'blocked', reason: `${GUIDELINES_PATH} is missing on the primary branch (${fallbackPrimary}), so the request cannot be checked` });
+          else if (guidelines === 'invalid') push({ stage: 'blocked', reason: `${GUIDELINES_PATH} on the primary branch (${fallbackPrimary}) does not validate, so the request cannot be checked` });
+          else push({ stage: 'accept', reason: 'request awaits an acceptance decision (request only)' });
+          continue;
+        }
+        const planning = classifyPlanning(objects, fallbackPrimary, workItemId, state, config);
         // A request is not planned while a work item it waits for has no work-item.json on the primary branch,
         // whatever that work item's status; a work-item.json on a planning branch does not count. Once each has
         // one the request is `plan` again; nothing is written when a wait ends.
@@ -1606,7 +1652,7 @@ function classify(root: Json, options: Json) {
   const integrators = (left: Json, right: Json) => INTEGRATOR_STAGES.includes(left.stage) && INTEGRATOR_STAGES.includes(right.stage);
   const effectiveRank = (item: Json) => ranking.get(item.workItemId).effectiveRank;
   const candidates = items
-    .filter((item: Json) => START_ORDER.includes(item.stage) && !claimOf.has(item.workItemId))
+    .filter((item: Json) => START_ORDER.includes(item.stage) && ROLE_OF_STAGE[item.stage] !== undefined && !claimOf.has(item.workItemId))
     .sort((left: Json, right: Json) => effectiveRank(left) - effectiveRank(right)
       || right.unblocksWeight - left.unblocksWeight
       || right.unblocksCount - left.unblocksCount
@@ -1668,7 +1714,7 @@ function classify(root: Json, options: Json) {
   for (const item of items) counts[item.stage] = (counts[item.stage] ?? 0) + 1;
   const requests = pendingRequests(root);
   counts['requires-approval'] = requests.length;
-  // Startable: the start candidates (start-order stages that no claim holds), whether or not a cap lets them start.
+  // Startable: the start candidates (start-order stages that have a role and that no claim holds), whether or not a cap lets them start.
   const byEffectivePriority = (list: Json) => Object.fromEntries(PRIORITIES.map((priority: Json) => [priority, list.filter((item: Json) => item.effectivePriority === priority).length]));
   counts.byEffectivePriority = { startable: byEffectivePriority(candidates), blocked: byEffectivePriority(items.filter((item: Json) => item.stage === 'blocked')) };
   return {
