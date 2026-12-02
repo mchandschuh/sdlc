@@ -4,7 +4,7 @@ taskUid: WI-0162-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0162-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the work-item identifier growth
 objective: Independently review the WI-0162 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -57,7 +57,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -103,4 +103,70 @@ task:
         ref: .docs/work-items/WI-0162/steps/WI-0162-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 5aa0a013 (WI-0162-identifier-digits, merge base be1ed00c). No high finding. work-item new matches WI-<digits> directories of any width, takes the highest numeric value plus one, pads to four digits below 10000 and writes plain digits from 10000 on, with the 9999 limit removed (src/core/work-item-new.ts); work-item new edit accepts WI- and one or more digits as written and keeps the one-line --work-item rejection (src/core/work-item-new-edit.ts); the four response schemas (new, new-edit, and, under the approved scope request 3e195689, withdraw and update-priority) accept WI-[0-9]+ in place with $id and schema constants unchanged; SKILL.md section 3.1 and the work-item new help and golden file drop the four-digit wording. Through STATE gate-run at 5aa0a013: yarn typecheck 0, yarn build 0, yarn test with the JSON reporter 0 (reviewer-test.json: 1199 tests, 1198 passed, 0 failed, 1 skipped, not this work item's; the four WI-0162 tests passed); STATE gates prints yarn typecheck, yarn build and yarn test only. STATE validate and work-item validate --json exit 0; hook precommit testCase reports no findings; git diff --check is clean. work-item trace reports 15 rows, 0 gaps, 0 unresolved references. work-item merge-check is not registered in this build (Unknown arguments), so there is no merge-check result. The two amendments to TC-SCHEMA-AUDIT and TC-COMPAT-AND-GATES (3884ccea) were checked against the request sentence: they limit the second grep to descriptions of work-item identifiers (the remaining lines all describe the HQ- question id) and extend the allowed branch-diff paths to the two schemas the scope request granted; AC_002 (no description calling a work-item identifier four-digit) is still fully checked and I reproduced it."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "work-item-new.ts: WORK_ITEM_DIRECTORY is /^WI-([0-9]+)$/, the next number is Math.max of the numeric values plus one, and the id is padded with padStart(4, '0') only below 10000, so WI-9999 gives WI-10000, WI-10000 gives WI-10001, WI-0999 gives WI-1000 and WI-0003, WI-12 and WI-00007 give WI-0013; nothing normalizes leading zeros and WI-12 and WI-0012 stay two identifiers. work-item-new-edit.ts: WORK_ITEM_ID is /^WI-[0-9]+$/ and the existing check and message are unchanged, so WI-, WI-12a, wi-0012, ../WI-12 and WI-12/x are still refused before master is read. The new and new-edit v1 schemas accept WI-[0-9]+ in workItemId and requestPath; I ran the schema audit greps: the fixed-digit-count pattern grep prints nothing (before: the new, new-edit, withdraw and update-priority patterns), the four-digit grep prints only nine HQ- question-id descriptions, and the remaining fixed counts in schemas/ are the eight-digit task suffix and the REQ and AC suffixes, none a work-item identifier digit count. The schema gate exits 0. git diff --name-only master...HEAD lists only the task's ownedPaths (including the two schemas of the approved scope request, which overlap no forbiddenFileWrites entry) and WI-0162 records; schemas/common/, hooks, scripts, discovery, dispatch and schemas/work-item/ are untouched."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0162-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "Each of the four executable cases has one testImplementations entry and exactly one marker directly above a test whose title contains its id (trace: 15 rows, 0 gaps). The tests assert exact identifiers, request paths, commit subjects, changed paths and byte-identity of WI-0012 after a WI-12 edit, and validate reports with validateAgainstSchema, including the malformed copies; they would fail if padding changed (WI-1000, WI-0013 are asserted exactly), if directories were compared as text, if the 9999 limit stayed, or if a schema still required four digits. The recorded fail-without-change run shows TC-ALLOC-GROWTH, TC-ALLOC-ANY-WIDTH and TC-EDIT-ANY-WIDTH failing against the unchanged code and the two schemas reverted alone failing the schema halves; TC-EDIT-MALFORMED-ID is a negative guard that passes either way, as the record states. The only changed existing line in the test files is the removed ['--work-item', 'WI-1'] value of WI-0051-10000000_TC-MALFORMED-WORK-ITEM, which keeps its marker and title; no other existing assertion changed. The tests use temporary repositories and the files' own helpers, with no live .docs data, HOME or network. TC-SCHEMA-AUDIT and TC-COMPAT-AND-GATES have verification entries (EXEC-002, EXEC-003) with commands, status and results, which I reproduced. SKILL.md and the help no longer call the identifier four-digit; the remaining WI-#### hits are placeholders in the request path and commit subjects the case accepts."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+    findings:
+      - id: WI-0162-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; already queued, not filed again. src/core/work-item-update-priority.ts (WORK_ITEM_ID /^WI-[0-9]{4}$/) and .claude/scripts/sdlc-request-filer.mjs (WI-[0-9]{4} at lines 109 and 159) still pin four digits. Both are outside this work item's requirements and its non-goals (which forbid .claude/scripts/), so they are not high findings. The implementer queued the draft WI-0162-implementer-four-digit-identifier-surfaces.md in requires-approval/ of the main checkout, which describes both; I found no duplicate to add. Note the widened update-priority response schema now accepts identifiers the command still refuses, which is harmless."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - src/core/work-item-update-priority.ts
+          - .claude/scripts/sdlc-request-filer.mjs
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0162-20000000#result/implementation
+        claim: "git diff master...HEAD read in full for src, schemas, SKILL.md, the golden help and both test files: 13 paths, all inside the implementation task's ownedPaths or under .docs/work-items/WI-0162/."
+        tier: static
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: .claude/.scratch/WI-0162/reviewer-test.json
+        claim: "Through STATE gate-run at 5aa0a013: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (1199 tests, 1198 passed, 0 failed, 1 skipped); the four WI-0162 tests passed; STATE validate and work-item validate --json exit 0; hook precommit testCase no findings."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: .claude/.scratch/WI-0162/reviewer-schema.txt
+        claim: "Schema gate exit 0; the audit greps of TC-SCHEMA-AUDIT as described in the summary; work-item trace --work-item WI-0162 reports 15 rows, 0 gaps, 0 unresolved references."
+        tier: cli-audit
+        source: agent
+    limitations:
+      - "I did not mutate the tests in a copy; the fail-without-change evidence is the implementer's recorded run, and I judged the tests by reading: each asserts exact values that the unchanged code or a reverted schema cannot produce."
+      - "Values above Number.MAX_SAFE_INTEGER are filtered out by the allocation, which the strategy excludes as a non-goal."
+      - "work-item merge-check is not registered in this build, so no merge-check result exists."
+      - "The lexicographic order of work-item dispatch items (WI-10000 before WI-9999) is a stated non-goal and was not examined."
+    nonClaims:
+      - This review does not approve deployment, remote publication, or production readiness.
+    executionReceipt:
+      executionId: WI-0162-30000000_EXEC-REVIEW-R1
+      status: succeeded
