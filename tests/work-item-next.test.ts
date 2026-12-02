@@ -98,6 +98,8 @@ async function setItem(root: string, workItemId: string, spec: ItemSpec): Promis
 interface RunResult {
   readonly code: number;
   readonly stdout: string[];
+  // WI-0176: what the command wrote to stderr, one entry per console.error call.
+  readonly stderr: string[];
 }
 
 /**
@@ -106,6 +108,7 @@ interface RunResult {
  */
 async function runNext(root: string, args: readonly string[] = [], registry?: Readonly<Record<string, string>>): Promise<RunResult> {
   const stdout: string[] = [];
+  const stderr: string[] = [];
   const home = await temporaryDirectory('sdlc-work-item-next-home-');
   if (registry !== undefined) {
     await mkdir(join(home, '.sdlc'), { recursive: true });
@@ -113,7 +116,7 @@ async function runNext(root: string, args: readonly string[] = [], registry?: Re
   }
   const saved = { HOME: process.env.HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME, SDLC_CONFIG: process.env.SDLC_CONFIG };
   const log = vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => { stdout.push(values.join(' ')); });
-  const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const error = vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => { stderr.push(values.join(' ')); });
   const originalCwd = process.cwd();
   try {
     process.env.HOME = home;
@@ -121,7 +124,7 @@ async function runNext(root: string, args: readonly string[] = [], registry?: Re
     delete process.env.SDLC_CONFIG;
     process.chdir(root);
     const code = await main(['work-item', 'next', ...args]);
-    return { code, stdout };
+    return { code, stdout, stderr };
   } finally {
     process.chdir(originalCwd);
     for (const [key, value] of Object.entries(saved)) {
@@ -1017,5 +1020,112 @@ describe('work-item next passes over rejected requests (WI-0265)', { timeout: 12
       findings: [],
     });
     expect(JSON.stringify(response.skipped.map((entry) => entry.workItemId))).not.toContain('WI-0001');
+  });
+});
+
+describe('work-item next prints its findings in human output (WI-0176)', { timeout: 120_000 }, () => {
+  const BROKEN = '{ not json\n';
+
+  /** FIX-FINDINGS-REPOS: the four repositories whose report has findings, built with createNextRepository. */
+  const findingsRepositories: ReadonlyArray<readonly [string, () => Record<string, ItemSpec>]> = [
+    ['lone invalid record', () => ({ 'WI-0001': { raw: BROKEN } })],
+    ['selectable item and unreadable record', discoveryFindingItems],
+    ['lone unevaluable dependsOn entry', () => ({ 'WI-0001': { status: 'planned', dependsOn: ['not-a-work-item'] } })],
+    ['two unreadable records', () => ({ 'WI-0001': { raw: BROKEN }, 'WI-0002': { raw: BROKEN } })],
+  ];
+
+  // SDLC-TEST-CASE: WI-0176-10000000_TC-FINDINGS-ON-STDERR
+  it('WI-0176-10000000_TC-FINDINGS-ON-STDERR prints every finding on stderr, one line each, in report order, with exit 1', async () => {
+    for (const [name, items] of findingsRepositories) {
+      const root = await createNextRepository(items());
+      const { response } = await nextJson(root);
+      expect(response.findings.length, name).toBeGreaterThan(0);
+      const human = await runNext(root);
+      expect(human.code, name).toBe(1);
+      expect(human.stderr, name).toHaveLength(response.findings.length);
+      human.stderr.forEach((line, index) => {
+        expect(line, name).not.toContain('\n');
+        expect(line, name).toContain(response.findings[index]);
+      });
+      for (const finding of response.findings) expect(human.stdout.join('\n'), name).not.toContain(finding);
+    }
+    const two = await nextJson(await createNextRepository(findingsRepositories[3]![1]()));
+    expect(two.response.findings).toHaveLength(2);
+  });
+
+  // SDLC-TEST-CASE: WI-0176-10000000_TC-STDOUT-AND-EXIT-UNCHANGED
+  it('WI-0176-10000000_TC-STDOUT-AND-EXIT-UNCHANGED keeps the skipped, selection, and waiting lines and the exit codes', async () => {
+    const clean = await runNext(await createNextRepository(selectAfterDependencyItems()));
+    expect(clean.code).toBe(0);
+    expect(clean.stderr).toEqual([]);
+    const withFinding = await runNext(await createNextRepository({ ...selectAfterDependencyItems(), 'WI-0006': { raw: BROKEN } }));
+    expect(withFinding.code).toBe(1);
+    expect(withFinding.stderr).toHaveLength(1);
+    expect(withFinding.stdout).toEqual(clean.stdout);
+    expect(clean.stdout.at(-1)).toMatch(/^Next work item: WI-0002 /);
+
+    const blocked = await runNext(await createNextRepository({ ...selfAndCycleItems(false), 'WI-0006': { raw: BROKEN } }));
+    expect(blocked.code).toBe(1);
+    expect(blocked.stderr).toHaveLength(1);
+    expect(blocked.stdout.filter((line) => line.startsWith('Skipped '))).toHaveLength(3);
+    expect(blocked.stdout.at(-1)).toBe('No work item is ready: every remaining work item is waiting on dependencies.');
+
+    const waiting = await runNext(await createNextRepository(selfAndCycleItems(false)));
+    expect(waiting.code).toBe(0);
+    expect(waiting.stderr).toEqual([]);
+    expect(waiting.stdout.at(-1)).toBe('No work item is ready: every remaining work item is waiting on dependencies.');
+    const complete = await runNext(await createNextRepository({ 'WI-0001': { status: 'complete' } }));
+    expect([complete.code, complete.stderr]).toEqual([0, []]);
+  });
+
+  // SDLC-TEST-CASE: WI-0176-10000000_TC-NO-SELECTION-LINE
+  it('WI-0176-10000000_TC-NO-SELECTION-LINE says no work item could be selected because of the findings', async () => {
+    for (const index of [0, 2]) {
+      const [name, items] = findingsRepositories[index]!;
+      const human = await runNext(await createNextRepository(items()));
+      expect(human.stdout, name).toHaveLength(1);
+      const [line] = human.stdout;
+      expect(line, name).not.toBe('No incomplete work item found.');
+      expect(line, name).not.toMatch(/^Next work item:/);
+      expect(line, name).toContain('selected');
+      expect(line, name).toContain('finding');
+    }
+    for (const items of [{ 'WI-0001': { status: 'complete' } }, {}] as Array<Record<string, ItemSpec>>) {
+      const human = await runNext(await createNextRepository(items));
+      expect(human.code).toBe(0);
+      expect(human.stdout).toEqual(['No incomplete work item found.']);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0176-10000000_TC-HELP-STDERR
+  it('WI-0176-10000000_TC-HELP-STDERR states in the help that findings are printed on stderr in human output', async () => {
+    const root = await createNextRepository({});
+    const help = await runNext(root, ['--help']);
+    expect(help.code).toBe(0);
+    const text = `${help.stdout.join('\n')}\n`;
+    const sentences = text.replace(/\s+/g, ' ').split(/(?<=\.) /);
+    expect(sentences.some((sentence) => /finding/i.test(sentence) && /stderr/i.test(sentence) && /human output|without `?--json/i.test(sentence))).toBe(true);
+    expect(text).toBe(await readFile(join(packageRoot, 'tests', 'fixtures', 'cli-help', 'work-item-next.txt'), 'utf8'));
+  });
+
+  // SDLC-TEST-CASE: WI-0176-10000000_TC-JSON-UNCHANGED
+  it('WI-0176-10000000_TC-JSON-UNCHANGED keeps the --json response with findings and prints nothing on stderr', async () => {
+    for (const [name, items] of findingsRepositories) {
+      const root = await createNextRepository(items());
+      const run = await runNext(root, ['--json']);
+      expect(run.code, name).toBe(1);
+      expect(run.stderr, name).toEqual([]);
+      expect(run.stdout, name).toHaveLength(1);
+      const response = JSON.parse(run.stdout[0]!) as NextResponse;
+      expect(response, name).toEqual(JSON.parse(JSON.stringify(await nextWorkItem(root))));
+      expect(response.findings.length, name).toBeGreaterThan(0);
+      expect(await validateAgainstSchema(NEXT_RESPONSE_SCHEMA_V3, response, packageRoot), name).toEqual([]);
+      const v2Shape = {
+        ...response,
+        schema: NEXT_SCHEMA_V2,
+        skipped: response.skipped.map((item) => ({ ...item, blockedBy: item.blockedBy.map(({ workItemId, status }) => ({ workItemId, status })) })),
+      };
+      expect(await validateAgainstSchema(NEXT_RESPONSE_SCHEMA, v2Shape, packageRoot), name).toEqual([]);
+    }
   });
 });
