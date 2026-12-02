@@ -96,7 +96,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -206,4 +206,188 @@ task:
       - Add `question list` and `question show` rows to the SKILL.md section 2 command table and a subsection describing the inbox and the two commands as WI-0205_REQ_005_AC_002 states.
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0205-10000000_TC-* id, with the id in the test title."
       - Run the gates and the checks of TC-HELP-AND-CHARACTERIZATION and TC-SCOPE-AND-GATES, and record a verification.tests entry for each.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: Adds the human-question/v1 schema and the cli-question-list/v1 and cli-question-show/v1 response schemas; src/core/human-questions.ts, which reads every `.docs/human-questions/HQ-*.json` from the committed tree of the primary branch (read-only Git commands, no working tree or index) and validates each entry against the schema and its file name; `sdlc question list` and `sdlc question show` with help metadata, golden help files, characterization rows (FIX-INBOX) and SKILL.md text. Nothing writes an entry, and no guard, dispatch, dispatcher or agent file changed. Twelve marked tests; the pinned lists were extended without markers.
+      changes:
+      - id: WI-0205-20000000_CHANGE-001
+        type: schema
+        summary: 'schemas/human-question/v1/human-question.schema.json: the closed schema of one inbox entry, `$id` https://schemas.handschuh.dev/sdlc/human-question/v1. It is a `oneOf` of eight closed variants (the four states, each with and without free-text answers) over shared definitions of the action (a `oneOf` of the nine kinds with their parameters), option, recommendation, origin, answer (an option answer or a free-text answer with a non-empty text), resolution and withdrawal. Decision: the schema linter (schema-validate) rejects the open `if`/`then` subschemas that a state conditional needs, so the state and `otherAction` rules are carried by closed variants instead. Examples cover every variant.'
+        objectiveRefs:
+        - WI-0205-20000000_OBJ-001
+        paths:
+        - schemas/human-question/v1/human-question.schema.json
+      - id: WI-0205-20000000_CHANGE-002
+        type: schema
+        summary: 'schemas/sdlc-cli-question-list/v1/sdlc-cli-question-list.schema.json and schemas/sdlc-cli-question-show/v1/sdlc-cli-question-show.schema.json: the closed response schemas cli-question-list/v1 (`schema`, `state`, `workItemId`, `questions[{questionId, state, title, origin, blocks, answeredAt}]`, `findings`) and cli-question-show/v1 (`schema`, `question` referencing human-question/v1).'
+        objectiveRefs:
+        - WI-0205-20000000_OBJ-003
+        - WI-0205-20000000_OBJ-004
+        paths:
+        - schemas/sdlc-cli-question-list/v1/sdlc-cli-question-list.schema.json
+        - schemas/sdlc-cli-question-show/v1/sdlc-cli-question-show.schema.json
+      - id: WI-0205-20000000_CHANGE-003
+        type: production-code
+        summary: 'src/core/human-questions.ts: readInbox lists `.docs/human-questions` with `git ls-tree -z` and reads each `HQ-*.json` blob with `git show` at refs/heads/master (otherwise refs/heads/main) with GIT_OPTIONAL_LOCKS=0, never from the working tree or the index; every entry is parsed, validated against human-question/v1 with validateAgainstSchema and checked against its file name, and an invalid one is a finding `Invalid human question: <path>: <reason>` (one line) that is not returned as a question. readQuestion reads one entry for `show`. Also the option parsing (`--state`, `--work-item`), the order (priority, asked-at time, id), the list report, and the human text of both commands (aligned columns, count line, no-match line, executors of the nine action kinds, the answer line of an open question).'
+        objectiveRefs:
+        - WI-0205-20000000_OBJ-002
+        - WI-0205-20000000_OBJ-003
+        - WI-0205-20000000_OBJ-004
+        paths:
+        - src/core/human-questions.ts
+      - id: WI-0205-20000000_CHANGE-004
+        type: production-code
+        summary: 'src/cli/commands/question/list.command.ts and show.command.ts: the two command modules with HELP metadata (summary, description, options with placeholders, examples, exit statuses 0 and 1); the handlers print findings as `Finding: ` lines on stderr in human output and exit 1 on a finding. src/cli/help.ts: the `question` group summary.'
+        objectiveRefs:
+        - WI-0205-20000000_OBJ-003
+        - WI-0205-20000000_OBJ-004
+        - WI-0205-20000000_OBJ-005
+        paths:
+        - src/cli/commands/question/list.command.ts
+        - src/cli/commands/question/show.command.ts
+        - src/cli/help.ts
+      - id: WI-0205-20000000_CHANGE-005
+        type: test-code
+        summary: 'tests/question-list-show.test.ts: twelve marked tests of the strategy, run in-process against temporary repositories (a main checkout and a linked worktree for TC-COMMITTED-TREE). tests/support/cli-command-fixture.ts: FIX-INBOX (createInboxRepository, four committed entries), the `inbox` row fixture, `question list` and `question show` rows (success, --json, --state all, single, no-match, work-item, invalid --state, malformed --work-item, malformed and unknown ids, missing --question, unknown option), the captured literals of those rows and of their help, control, token rows, the PARSER_SNAPSHOT entries of both commands, and `question` in INFORMATIONAL_GROUPS. Pinned-list entries without markers: the two command modules in tests/command-discovery.test.ts and in WI-0050-10000000_TC-COMMAND-REGRESSION of tests/collection-list-removal.test.ts, and `question` in the top-level list of WI-0060-10000000_TC-COMMAND-LISTINGS in tests/cli-help.test.ts. No existing assertion changed.'
+        objectiveRefs:
+        - WI-0205-20000000_OBJ-005
+        - WI-0205-20000000_OBJ-006
+        - WI-0205-20000000_OBJ-001
+        - WI-0205-20000000_OBJ-002
+        - WI-0205-20000000_OBJ-003
+        - WI-0205-20000000_OBJ-004
+        paths:
+        - tests/question-list-show.test.ts
+        - tests/support/cli-command-fixture.ts
+        - tests/command-discovery.test.ts
+        - tests/collection-list-removal.test.ts
+        - tests/cli-help.test.ts
+      - id: WI-0205-20000000_CHANGE-006
+        type: documentation
+        summary: 'tests/fixtures/cli-help/question.txt, question-list.txt and question-show.txt (golden help, rendered from the help metadata) and the `sdlc question` line of root.txt. SKILL.md: `question list` and `question show` rows in the section 2 command table and the subsection "The human-questions inbox" (directory and file names, committed primary-branch tree, the entry fields and human-question/v1, the four states, the findings, the options, order, human output, count and no-match lines, exit statuses, and the cli-question-list/v1 and cli-question-show/v1 responses).'
+        objectiveRefs:
+        - WI-0205-20000000_OBJ-005
+        paths:
+        - tests/fixtures/cli-help/question.txt
+        - tests/fixtures/cli-help/question-list.txt
+        - tests/fixtures/cli-help/question-show.txt
+        - tests/fixtures/cli-help/root.txt
+        - SKILL.md
+      - id: WI-0205-20000000_CHANGE-007
+        type: documentation
+        summary: 'Task records: this implementation result (task `implemented`) and test strategy WI-0205-10000000 moved from `defined` to `awaiting-review`. No test case was added to or changed in the strategy.'
+        objectiveRefs:
+        - WI-0205-20000000_OBJ-006
+        paths:
+        - .docs/work-items/WI-0205/steps/WI-0205-20000000-implementation.yaml
+        - .docs/work-items/WI-0205/steps/WI-0205-10000000-test-strategy.yaml
+      testImplementations:
+      - testCaseRef: WI-0205-10000000#test-case/WI-0205-10000000_TC-SCHEMA-ACCEPTS
+        path: tests/question-list-show.test.ts
+        selector: WI-0205-10000000_TC-SCHEMA-ACCEPTS accepts the design example and an entry in every state
+        traceMarker: 'SDLC-TEST-CASE: WI-0205-10000000_TC-SCHEMA-ACCEPTS'
+      - testCaseRef: WI-0205-10000000#test-case/WI-0205-10000000_TC-SCHEMA-REJECTS
+        path: tests/question-list-show.test.ts
+        selector: WI-0205-10000000_TC-SCHEMA-REJECTS rejects entries that break the field, action, origin and state rules
+        traceMarker: 'SDLC-TEST-CASE: WI-0205-10000000_TC-SCHEMA-REJECTS'
+      - testCaseRef: WI-0205-10000000#test-case/WI-0205-10000000_TC-COMMITTED-TREE
+        path: tests/question-list-show.test.ts
+        selector: WI-0205-10000000_TC-COMMITTED-TREE reads the committed inbox of master in the main checkout and a linked worktree
+        traceMarker: 'SDLC-TEST-CASE: WI-0205-10000000_TC-COMMITTED-TREE'
+      - testCaseRef: WI-0205-10000000#test-case/WI-0205-10000000_TC-INVALID-ENTRIES
+        path: tests/question-list-show.test.ts
+        selector: WI-0205-10000000_TC-INVALID-ENTRIES reports each invalid entry as a finding and lists the valid entries
+        traceMarker: 'SDLC-TEST-CASE: WI-0205-10000000_TC-INVALID-ENTRIES'
+      - testCaseRef: WI-0205-10000000#test-case/WI-0205-10000000_TC-LIST-STATE
+        path: tests/question-list-show.test.ts
+        selector: WI-0205-10000000_TC-LIST-STATE selects the entries of the --state value, open by default
+        traceMarker: 'SDLC-TEST-CASE: WI-0205-10000000_TC-LIST-STATE'
+      - testCaseRef: WI-0205-10000000#test-case/WI-0205-10000000_TC-LIST-WORK-ITEM
+        path: tests/question-list-show.test.ts
+        selector: WI-0205-10000000_TC-LIST-WORK-ITEM selects by origin work item or blocks
+        traceMarker: 'SDLC-TEST-CASE: WI-0205-10000000_TC-LIST-WORK-ITEM'
+      - testCaseRef: WI-0205-10000000#test-case/WI-0205-10000000_TC-LIST-ORDER
+        path: tests/question-list-show.test.ts
+        selector: WI-0205-10000000_TC-LIST-ORDER orders by priority, then asked-at time, then question id
+        traceMarker: 'SDLC-TEST-CASE: WI-0205-10000000_TC-LIST-ORDER'
+      - testCaseRef: WI-0205-10000000#test-case/WI-0205-10000000_TC-LIST-HUMAN
+        path: tests/question-list-show.test.ts
+        selector: WI-0205-10000000_TC-LIST-HUMAN prints the line layout, the count line and the no-match line
+        traceMarker: 'SDLC-TEST-CASE: WI-0205-10000000_TC-LIST-HUMAN'
+      - testCaseRef: WI-0205-10000000#test-case/WI-0205-10000000_TC-LIST-JSON
+        path: tests/question-list-show.test.ts
+        selector: WI-0205-10000000_TC-LIST-JSON prints a valid cli-question-list/v1 document
+        traceMarker: 'SDLC-TEST-CASE: WI-0205-10000000_TC-LIST-JSON'
+      - testCaseRef: WI-0205-10000000#test-case/WI-0205-10000000_TC-INVALID-ARGUMENTS
+        path: tests/question-list-show.test.ts
+        selector: WI-0205-10000000_TC-INVALID-ARGUMENTS refuses invalid option values and unknown or malformed ids with one line
+        traceMarker: 'SDLC-TEST-CASE: WI-0205-10000000_TC-INVALID-ARGUMENTS'
+      - testCaseRef: WI-0205-10000000#test-case/WI-0205-10000000_TC-SHOW-HUMAN
+        path: tests/question-list-show.test.ts
+        selector: WI-0205-10000000_TC-SHOW-HUMAN prints the whole entry, the executors and the answer command
+        traceMarker: 'SDLC-TEST-CASE: WI-0205-10000000_TC-SHOW-HUMAN'
+      - testCaseRef: WI-0205-10000000#test-case/WI-0205-10000000_TC-SHOW-JSON
+        path: tests/question-list-show.test.ts
+        selector: WI-0205-10000000_TC-SHOW-JSON prints a valid cli-question-show/v1 document with the entry
+        traceMarker: 'SDLC-TEST-CASE: WI-0205-10000000_TC-SHOW-JSON'
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0205-20000000_OBJ-001
+      - WI-0205-20000000_OBJ-002
+      - WI-0205-20000000_OBJ-003
+      - WI-0205-20000000_OBJ-004
+      - WI-0205-20000000_OBJ-005
+      - WI-0205-20000000_OBJ-006
+      tests:
+      - id: WI-0205-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0205-10000000#test-case/WI-0205-10000000_TC-SCHEMA-ACCEPTS
+        - WI-0205-10000000#test-case/WI-0205-10000000_TC-SCHEMA-REJECTS
+        - WI-0205-10000000#test-case/WI-0205-10000000_TC-COMMITTED-TREE
+        - WI-0205-10000000#test-case/WI-0205-10000000_TC-INVALID-ENTRIES
+        - WI-0205-10000000#test-case/WI-0205-10000000_TC-LIST-STATE
+        - WI-0205-10000000#test-case/WI-0205-10000000_TC-LIST-WORK-ITEM
+        - WI-0205-10000000#test-case/WI-0205-10000000_TC-LIST-ORDER
+        - WI-0205-10000000#test-case/WI-0205-10000000_TC-LIST-HUMAN
+        - WI-0205-10000000#test-case/WI-0205-10000000_TC-LIST-JSON
+        - WI-0205-10000000#test-case/WI-0205-10000000_TC-INVALID-ARGUMENTS
+        - WI-0205-10000000#test-case/WI-0205-10000000_TC-SHOW-HUMAN
+        - WI-0205-10000000#test-case/WI-0205-10000000_TC-SHOW-JSON
+        target: tests/question-list-show.test.ts
+        command: npx vitest run tests/question-list-show.test.ts
+        status: passed
+        result: 'With the change: 12 tests pass. Fail-without-change: with the new tests in place and the production files absent (src/core/human-questions.ts, src/cli/commands/question/, and the three new schema directories moved away), the same command ran 12 tests and all 12 failed (.claude/.scratch/WI-0205/implementer-proof-without-change.txt): the schema cases at the missing human-question/v1 schema, and every command case because `question` is not a command. No test passes either way. After that run the assertions of TC-SHOW-HUMAN were tightened (character-offset order check over the whole output, exact answer, resolution and withdrawal lines); the run after the change passes.'
+      - id: WI-0205-20000000_EXEC-002
+        type: cli-audit
+        testCaseRefs:
+        - WI-0205-10000000#test-case/WI-0205-10000000_TC-HELP-AND-CHARACTERIZATION
+        target: the WI-0205 context branch
+        command: npx vitest run tests/cli-help.test.ts tests/cli-command-behavior.test.ts tests/command-discovery.test.ts tests/collection-list-removal.test.ts
+        status: passed
+        result: 'Inspected: src/cli/commands/question/list.command.ts and show.command.ts each export HELP (summary, description, options `--state <state>`, `--work-item <work-item>`, `--question <question>` and `--json`, examples, exit statuses 0 and 1); tests/fixtures/cli-help/question.txt, question-list.txt and question-show.txt exist and root.txt lists `sdlc question`. Rows in tests/support/cli-command-fixture.ts (fixture `inbox`): `question list` success, json, success #all, #single, #no-match, #work-item, invalid (--state closed), invalid #malformed (--work-item wi-1), unknown (--bogus); `question show` success, json, success #resolved, missing (--json omits question), invalid #malformed, invalid #not-found, unknown. Run after the captured literals were added: 4 files, 40 tests, exit 0 (tests/cli-help.test.ts 19, tests/cli-command-behavior.test.ts 5, tests/command-discovery.test.ts 3, tests/collection-list-removal.test.ts 13). The rows run in a copy of FIX-CLI-REPO with the inbox committed and prove the repository is unchanged by each.'
+      - id: WI-0205-20000000_EXEC-003
+        type: inspection
+        testCaseRefs:
+        - WI-0205-10000000#test-case/WI-0205-10000000_TC-SKILL-DOCUMENTATION
+        target: SKILL.md on the context branch
+        command: Read the two rows of the section 2 command table (`question list`, `question show`) and the subsection "The human-questions inbox" (before "### Command help standard") and compare each statement of WI-0205_REQ_005_AC_002 with src/core/human-questions.ts and the two command modules.
+        status: passed
+        result: 'Present and in agreement with the implementation: the directory and file names (`.docs/human-questions/HQ-####.json`); reading from the committed tree of the primary branch, never the working tree or index, the same in every worktree; the fields of the entry and human-question/v1 with its path; the four states and what each requires; the invalid-entry finding line; the options of both commands; the order (priority, asked-at time, id); the human line layout, count line (singular, no state word for all) and no-match line; the exit statuses; the `Finding: ` lines; the executors of the action kinds and the last line of an open question; and the cli-question-list/v1 and cli-question-show/v1 responses with their `$id` URIs.'
+      - id: WI-0205-20000000_EXEC-004
+        type: operational
+        testCaseRefs:
+        - WI-0205-10000000#test-case/WI-0205-10000000_TC-SCOPE-AND-GATES
+        target: the WI-0205 context branch after the final edit
+        command: git diff --name-only master...HEAD; git diff master...HEAD -- tests/command-discovery.test.ts tests/collection-list-removal.test.ts tests/cli-help.test.ts tests/support/cli-command-fixture.ts tests/fixtures/cli-help/root.txt; yarn typecheck; yarn build; yarn test; HOME="$PWD/.claude/.scratch/WI-0205/svhome" env -u SDLC_CONFIG schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort); node ./bin/cli.js work-item validate --work-item WI-0205 --json; sdlc hook precommit testCase
+        status: passed
+        result: 'Run after the final edit of the code, the tests and both task records, each of the three gates through STATE gate-run. Diff scope: `git diff --name-only master...HEAD` (after the commit) lists only the paths of the implementation task''s ownedPaths and the two WI-0205 task records, and none of the forbiddenFileWrites entries (no write command module, no .claude/ path, no src/core/work-item-dispatch.ts or dispatch command, no scripts/, bin/, or work-item, task, ref or hook command module, no .docs/human-questions-design.md, no .docs/human-questions/ entry). `git diff master...HEAD -- tests/command-discovery.test.ts tests/collection-list-removal.test.ts tests/cli-help.test.ts tests/support/cli-command-fixture.ts tests/fixtures/cli-help/root.txt` removes exactly three lines, all re-pins of pinned lists: the `topLevel` list of WI-0060-10000000_TC-COMMAND-LISTINGS (now with `question`), INFORMATIONAL_GROUPS (now with `question`) and the RowFixture union type (now with `inbox`); the rest of the diff only adds the two command modules to the two pinned module lists, the `sdlc question` line to root.txt, FIX-INBOX, the rows and the captured literals. yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 46 test files, 1040 tests: 1039 passed, 1 skipped (the pre-existing opt-in live-data guard), 0 failed (.claude/.scratch/WI-0205/implementer-final-test.txt). An earlier full run (.claude/.scratch/WI-0205/implementer-final-test-run1-timeout.txt) failed only WI-0205-10000000_TC-LIST-STATE at the default 5-second timeout under load (the test alone takes about 1.7 seconds); the file now sets a 60-second timeout with vi.setConfig and the rerun passed. HOME="$PWD/.claude/.scratch/WI-0205/svhome" env -u SDLC_CONFIG schema-validate --root schemas over every schemas/**/*.schema.json (81 files) exit 0, no FAIL line (the scratch HOME stands for the gate''s .schema-validate-home, which is not created in the worktree); node ./bin/cli.js work-item validate --work-item WI-0205 --json exit 0, valid, 0 invalid objects; STATE validate --work-item WI-0205 exit 0, valid; node ./bin/cli.js hook precommit testCase exit 0 with no findings.'
+    limitations:
+    - The primary branch is master or main as in the dispatch reader; TC-COMMITTED-TREE exercises master only.
+    - Every entry is validated through validateAgainstSchema, which writes a temporary file and starts the in-process validator for each entry, about 50 ms each at concurrency eight; a very large inbox lists more slowly. No caching was added.
+    - The schema cannot say that `answer.optionId`, `recommendation.optionId` or `blocks` entries name existing options or work items, that option ids are distinct or in order, or that `key` is unique among open and answered questions; the reader does not check them either (the design assigns the key rule to the ask command).
+    - The schema is eight closed `oneOf` variants because schema-validate rejects open `if`/`then` subschemas, so the validation message of an invalid entry lists the errors of several variants; the reader keeps the first three distinct lines apart from the state and allowOther discriminator lines.
+    - The executor wording of question show is asserted for merge-as-is and user; the other seven action kinds are covered by the inspection in the review.
+    - The tests run the commands in-process in temporary repositories; they do not run the dispatcher or an agent, and nothing here proves any agent reads the inbox.
