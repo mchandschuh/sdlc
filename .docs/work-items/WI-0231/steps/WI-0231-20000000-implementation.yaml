@@ -79,7 +79,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: complete
+  status: active
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -185,7 +185,7 @@ task:
       - Record fail-before evidence that the executable cases fail against the unchanged scripts, guard and definition, and pass after the change.
       - Run the gates after the final edit and record a verification.tests entry for WI-0231-10000000_TC-SCOPE-AND-GATES.
   result:
-    status: implemented
+    status: partially-implemented
     implementation:
       summary: "`pause --stage <stage>|all [--reason <text>]` and `resume --stage <stage>|all` of the orchestrator state script keep the user's pauses of dispatching in one repository-level file, <git-common-dir>/sdlc-orchestrator/pauses.json ({ pauses: [{ stage, reason, at }] }), refuse a missing or unknown stage before anything is written or logged, and log a `pause` or `resume` event. `classifyRepository` leaves the candidates of a paused stage, and under `all` every candidate, the steward's entry and the stability improver's entry, out of the start list before the caps and locks apply (so they take no slot and a paused `integrate` does not hold the planning merges), keeps every item, stage, reason and count, and reports a top-level `pauses` list. The agent guard lets only the dispatcher run the two commands, and the dispatcher definition runs them on the user's instruction and reports the pauses in force. Twelve marked tests (ten from the strategy and two added during implementation); one named re-pin."
       changes:
@@ -205,11 +205,19 @@ task:
             - .claude/scripts/sdlc-orchestrator-state.mjs
         - id: WI-0231-20000000_CHANGE-003
           type: production-code
-          summary: ".claude/scripts/sdlc-dispatch-preview.mjs: START_ORDER is exported and PAUSABLE_STAGES = START_ORDER plus `steward` and `stability-improver` (the stages a start entry can have) is added and exported; the header comment names the pauses. In classify(), readPauses(root) is read once; the start-list loop and `integrationCanStart` run over `startable` = the candidates whose stage is not paused (a pause of the stage or of `all`), computed before the caps and locks, while `candidates`, which `counts.byEffectivePriority.startable` counts, is unchanged; the steward entry and the stability improver's entry are skipped while their stage or `all` is paused. The report gains a top-level `pauses` (the recorded { stage, reason, at } list, empty when none) after `requests`. Items, stages, reasons, counts, attention, claims, locks, DISPATCH_PREVIEW_SCHEMA and every other key are unchanged."
+          summary: "Rework round 1 (the branch was rebased onto master, where WI-0119 had replaced the classification of sdlc-dispatch-preview.mjs with an adapter over src/core/work-item-dispatch-agents.ts): .claude/scripts/sdlc-dispatch-preview.mjs keeps master's adapter and gains `pausableStages()`, which returns the PAUSABLE_STAGES of the compiled core (the state script's `pause` and `resume` check the stage against it); the rules this change first made in the script's own classify() now live in CHANGE-008."
           objectiveRefs:
             - WI-0231-20000000_OBJ-002
           paths:
             - .claude/scripts/sdlc-dispatch-preview.mjs
+        - id: WI-0231-20000000_CHANGE-008
+          type: production-code
+          summary: "Rework round 1, a scope request for two paths outside ownedPaths (see the limitations); the changes are in the worktree and are committed once the request is approved. src/core/work-item-dispatch-agents.ts: exports PAUSABLE_STAGES (START_ORDER plus `steward` and `stability-improver`); classify() reads readPauses(root) of the orchestrator library once, leaves the candidates whose stage is paused (a pause of the stage or of `all`) out of the start list and out of `integrationCanStart` before the caps and locks apply (`candidates`, which counts.byEffectivePriority.startable counts, is unchanged), skips the steward entry and the stability improver's entry while their stage or `all` is paused, and reports a top-level `pauses` list after `requests`. schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json: the closed report schema gains the required `pauses` property (array of { stage, reason, at }) and its example."
+          objectiveRefs:
+            - WI-0231-20000000_OBJ-002
+          paths:
+            - src/core/work-item-dispatch-agents.ts
+            - schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json
         - id: WI-0231-20000000_CHANGE-004
           type: production-code
           summary: ".claude/hooks/sdlc-agent-guard.mjs: new isPauseCommand(call), true when the word right after the state script is `pause` or `resume`, and a rule beside the request-decision rule that blocks it (exit 2) for every role except `dispatcher`; the header comment states the rule. A state call of another command whose option value is `pause` or `resume` (`claim --stage resume`) is decided as before."
@@ -333,5 +341,5 @@ task:
       - "Strategy additions, both marked `Added during implementation:` in test-strategy WI-0231-10000000 with coverage entries and minimumRequiredTestCaseRefs: TC-PAUSE-STABILITY (REQ-001-AC-001, REQ-003-AC-001: the stability improver's entry and name) and TC-PAUSE-INTEGRATE-ORDER (REQ-004-AC-002: a paused `integrate` does not hold the `plan-integrate` entries the start list holds back for it, because the paused candidate is left out before `integrationCanStart` is computed). No existing test case was deleted, renamed or weakened."
       - "A `pauses.json` that is not valid JSON, has no `pauses` list or holds a malformed record is not reported by the classification: it applies the records that can be read (none for a file that is not valid JSON). `pause` and `resume` refuse such a file with exit 1 and leave it as it is, so a stage the user paused is never silently overwritten. This is not tested and has no attention entry, as the work item asks for neither; the file is written only by the state script, atomically."
       - "`resume` of a valid name that is not paused exits 0, removes nothing, prints { resumed: false, stage, pause: null } and logs one `resume` event; TC-RESUME-ONE proves it for `plan` while only `all` is paused."
-      - "`sdlc work-item dispatch` (src/core/work-item-dispatch.ts) has no start list and reads no orchestrator state, so it needs no change and is untouched (non-goal); WI-0119, which replaces the interim classifier with that command, must carry the pause rule if it lands after this work item."
+      - "Rework round 1: WI-0119 landed on master after this work item was planned, so the classification this work item changes is src/core/work-item-dispatch-agents.ts, behind `sdlc work-item dispatch agents`, and its closed report schema. The non-goal `cli-and-schemas-unchanged` forbids src/ and schemas/ and its description (`sdlc work-item dispatch` has no start list and reads no orchestrator state) still holds, because src/core/work-item-dispatch.ts and the `work-item dispatch` command are untouched; both paths are requested with a scope request that names the non-goal. Acceptance criterion WI-0231_REQ_007_AC_001 (nothing under src/ or schemas/) and the script name in WI-0231_REQ_001_AC_001 are amended with an amendment request. Until both are approved the two changes stay uncommitted in the worktree (backup: .claude/.scratch/WI-0231/implementer-core-schema.patch). Without them all ten executable cases of tests/claude-entry-dispatch.test.ts fail (.claude/.scratch/WI-0231/implementer-without-core-1.log); with them the 12 WI-0231 tests pass and yarn test passed with 58 files, 1288 passed, 1 skipped (.claude/.scratch/WI-0231/implementer-suite-run-1.log), before the records were edited; the gates are rerun after the final edit when the work resumes."
       - "`pauses` is ordered as recorded (a re-paused name keeps its position); `at` is the time of the latest `pause` of that name."
