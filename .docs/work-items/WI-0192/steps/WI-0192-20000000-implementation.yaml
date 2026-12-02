@@ -4,7 +4,7 @@ taskUid: WI-0192-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Assert the checkout's request in a moved-master request-edit test
 objective: Add the marked test WI-0192-10000000_TC-MOVED-MASTER-KEEPS-EDIT to tests/work-item-new-edit.test.ts, prove with the reviewer's mutation split in two that it detects a restore of the pre-edit request, and record the scope and gate runs.
 references:
@@ -64,7 +64,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -115,4 +115,62 @@ task:
       - "Add WI-0192-10000000_TC-MOVED-MASTER-KEEPS-EDIT as a new test next to WI-0051's TC-STAGING-FAILURE-MASTER-MOVED in tests/work-item-new-edit.test.ts, built on `createEditFixture` and the file's existing helpers and its Git.commitToBranch seam. Release `.git/index.lock` after the failed staging and before the error reaches `rollBackEdit` (the held lock otherwise blocks every index write of the rollback and masks the index assertion). Precede the test with exactly one `// SDLC-TEST-CASE: WI-0192-10000000_TC-MOVED-MASTER-KEEPS-EDIT` line and put the id in its title. Assert what the test case's passCriteria name; the line's wording is not part of this case."
       - "Run the new test against mutation A (only `restore()` added to the branch of `rollBackEdit` taken when the compare-and-swap fails) and mutation B (only `stageAt(repositoryRoot, parent, requestPath)` added there), each in an uncommitted copy of the tree under .claude/.scratch/WI-0192/; capture each run's output there and cite it in a verification.tests entry for WI-0192-10000000_TC-RESTORE-MUTATION-DETECTED."
       - Run the gates after the final edit and record verification.tests entries for WI-0192-10000000_TC-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: Added the marked test WI-0192-10000000_TC-MOVED-MASTER-KEEPS-EDIT to tests/work-item-new-edit.test.ts, directly after WI-0051's TC-STAGING-FAILURE-MASTER-MOVED. It runs `work-item new edit --work-item WI-0001 --title 'New title'` on a master checkout with `.git/index.lock` held, so staging the edit commit fails; the Git.commitToBranch seam releases the lock and then moves master to a later commit on top of the edit commit before the error reaches rollBackEdit, so the rollback's compare-and-swap fails and its own index writes are not blocked. After the run it asserts exit status 1, master at the later commit whose parent is the edit commit, the checkout's request file byte-identical to `git show <edit commit>:<request path>`, and that the blob id of the request's `git ls-files -s` entry is not the pre-edit master blob. It passes on the unchanged code and fails under each half of the reviewer's mutation. No source file, no other test, and no WI-0051 record changed.
+      changes:
+      - id: WI-0192-20000000_CHANGE-001
+        type: test-code
+        summary: 'tests/work-item-new-edit.test.ts: one new test (42 added lines, none removed or changed) between WI-0051''s TC-STAGING-FAILURE-MASTER-MOVED and TC-MASTER-MOVED-BEFORE-COMMIT, built on createEditFixture, edit, git, masterSha, pathBytes and the Git.prototype.commitToBranch spy pattern of the neighbouring test. The mock releases the lock with rm(lock, { force: true }) in its catch, before it creates the later master commit with commit-tree and update-ref and rethrows the original error. The marker `SDLC-TEST-CASE: WI-0192-10000000_TC-MOVED-MASTER-KEEPS-EDIT` is the single line above the test and the id is in its title.'
+        objectiveRefs:
+        - WI-0192-20000000_OBJ-001
+        paths:
+        - tests/work-item-new-edit.test.ts
+      - id: WI-0192-20000000_CHANGE-002
+        type: documentation
+        summary: 'Task records: this implementation task moves from planned to implemented with processingStatus processing_completed and its result recorded; the test strategy''s task.status moves from defined to awaiting-review (result.status stays defined). work-item.json was already `active` from the start commit on master, so it is not changed. No test case was added to the strategy.'
+        objectiveRefs:
+        - WI-0192-20000000_OBJ-002
+        paths:
+        - .docs/work-items/WI-0192/steps/WI-0192-10000000-test-strategy.yaml
+        - .docs/work-items/WI-0192/steps/WI-0192-20000000-implementation.yaml
+      testImplementations:
+      - testCaseRef: WI-0192-10000000#test-case/WI-0192-10000000_TC-MOVED-MASTER-KEEPS-EDIT
+        path: tests/work-item-new-edit.test.ts
+        selector: WI-0192-10000000_TC-MOVED-MASTER-KEEPS-EDIT leaves the edited request in the master checkout when master moved before the rollback
+        traceMarker: 'SDLC-TEST-CASE: WI-0192-10000000_TC-MOVED-MASTER-KEEPS-EDIT'
+    limitations:
+    - The concurrent move of master and the release of the index lock are simulated in the test process, between the failed staging and the rollback; the test does not prove behavior under a real concurrent Git process.
+    - Two mutations prove the two assertions; they do not prove that every possible regression of the failed compare-and-swap branch is caught.
+    - The test asserts the checkout's request file and the request's index entry only, not the one-line message; WI-0051's test keeps the message assertions.
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0192-20000000_OBJ-001
+      - WI-0192-20000000_OBJ-002
+      tests:
+      - id: WI-0192-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0192-10000000#test-case/WI-0192-10000000_TC-MOVED-MASTER-KEEPS-EDIT
+        target: tests/work-item-new-edit.test.ts in the WI-0192 worktree
+        command: npx vitest run tests/work-item-new-edit.test.ts -t TC-MOVED-MASTER-KEEPS-EDIT (through STATE gate-run)
+        status: passed
+        result: The new test passes on the unchanged production code (1 passed, 39 skipped by -t). This work item changes no production code, so there is no change to remove; the proof that the test fails when the behavior it pins regresses is the pair of mutation runs of EXEC-002.
+      - id: WI-0192-20000000_EXEC-002
+        type: cli-audit
+        testCaseRefs:
+        - WI-0192-10000000#test-case/WI-0192-10000000_TC-RESTORE-MUTATION-DETECTED
+        target: the new test run in an uncommitted copy of the tree at .claude/.scratch/WI-0192/mutated, whose src/core/work-item-new-edit.ts carries one mutation at a time
+        command: npx vitest run tests/work-item-new-edit.test.ts -t TC-MOVED-MASTER-KEEPS-EDIT, run in the copy through STATE gate-run, once with .claude/.scratch/WI-0192/implementer-mutation-a.ts, once with implementer-mutation-b.ts, once with the unmutated file
+        status: passed
+        result: 'Mutation A (only `await restore().catch(() => undefined);` added as the first statement of the `if (!rolledBack)` branch, the branch taken when the compare-and-swap fails): exit 1, the test fails on its request-file assertion `expect(await pathBytes(requestPath)).toBe(editedBytes)` (received ''# Old title...'', expected ''# New title...''; .claude/.scratch/WI-0192/implementer-mutation-a-run.txt). Mutation B (only `await stageAt(repositoryRoot, parent, requestPath);` added in that branch directly after the existing `stageAt(repositoryRoot, ''HEAD'', requestPath)` line): exit 1, the test fails on its index-entry assertion `expect(entry[1]).not.toBe(preEditBlob)` (.claude/.scratch/WI-0192/implementer-mutation-b-run.txt). The unmutated copy passes (.claude/.scratch/WI-0192/implementer-mutation-none-run.txt). Both failures are assertion failures, not load or fixture errors. The committed tree holds no mutation: the mutations live only in the ignored scratch copy, and src/ is unchanged in the branch diff. Finding: mutation B placed before the existing `stageAt(repositoryRoot, ''HEAD'', requestPath)` line is not detectable by any test, this one included (.claude/.scratch/WI-0192/implementer-mutation-b-before-head-stage-run.txt: 1 passed), because that existing line re-stages the HEAD blob and overwrites the added index write; the result is identical to the unmutated code, so that placement is an equivalent mutant and not a gap in the test.'
+      - id: WI-0192-20000000_EXEC-003
+        type: cli-audit
+        testCaseRefs:
+        - WI-0192-10000000#test-case/WI-0192-10000000_TC-SCOPE-AND-GATES
+        target: the WI-0192 context branch worktree after the final edit
+        command: yarn typecheck; yarn build; yarn test (each through STATE gate-run); git diff --name-only master...HEAD; git diff master...HEAD -- tests/work-item-new-edit.test.ts; STATE validate --work-item WI-0192; node ./bin/cli.js work-item validate --work-item WI-0192 --json; node ./bin/cli.js hook precommit testCase
+        status: passed
+        result: 'Gates run through STATE gate-run after the final edit to the test file (.claude/.scratch/WI-0192/implementer-gates-run-1.txt): yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 54 test files passed and 1209 tests passed, 1 skipped (1210). With the records written and staged: STATE validate --work-item WI-0192 exit 0 (.claude/.scratch/WI-0192/implementer-state-validate.txt); node ./bin/cli.js work-item validate --work-item WI-0192 --json valid (.claude/.scratch/WI-0192/implementer-validate-1.json held the findings of an earlier draft of this record, which put verification under implementation; the corrected record validates); node ./bin/cli.js hook precommit testCase exit 0 with no findings (.claude/.scratch/WI-0192/implementer-hook-testcase.txt). Diff scope: the diff of tests/work-item-new-edit.test.ts against master adds 42 lines and removes none, and the new test is the only added test and the only added marker; the changed paths are tests/work-item-new-edit.test.ts and the two WI-0192 step records (src/ is untouched, so src/core/work-item-new-edit.ts and src/git/git.ts keep their bytes). git diff --name-only master...HEAD lists only those paths once this commit exists. The existing tests, WI-0051''s TC-STAGING-FAILURE-MASTER-MOVED included, keep their assertions and markers.'
