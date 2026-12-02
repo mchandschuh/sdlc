@@ -62,7 +62,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -117,4 +117,66 @@ task:
       - "In section 7, after the paragraph that begins \"Every installer run also binds the repository it runs in\" and its `binding.status` list, add a paragraph that begins \"Every installer run also\" and describes the `.gitignore` step as TC-SECTION7-GITIGNORE-STEP lists it, checking each statement against the `.gitignore` step of scripts/install.mjs and its `--help` text."
       - "In section 4, extend the `.claude/.scratch/` paragraph so it says the installer commits the rule to the `.gitignore` of the repository it runs in, keeping its statements about `scripts/launch.mjs` and `info/exclude`."
       - The test cases are inspection and operational, so no `// SDLC-TEST-CASE:` marker is added. Run the gates and record verification.tests entries for TC-SECTION7-GITIGNORE-STEP and TC-SECTION4-SCRATCH-RULE (inspection) and TC-SCOPE-AND-GATES (operational).
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "SKILL.md section 7 now has a paragraph, after the binding paragraphs and before the hook paragraph, that describes the installer's `.gitignore` step and the `gitignore` entry of its JSON report, and the section 4 `.claude/.scratch/` paragraph says the installer commits the rule to the `.gitignore` of the repository it runs in. Every statement was checked against installGitignore in scripts/install.mjs and its --help text. No installer, launch script, test or schema changed."
+      changes:
+        - id: WI-0208-20000000_CHANGE-001
+          type: documentation
+          summary: "Section 7, new paragraph and list after `The pin binds to a package.json version...` : every installer run makes sure the repository ignores `.claude/.scratch/`; the step reads the `.gitignore` committed at HEAD; it appends the line (creating the file) and commits only `.gitignore` through the repository's own hooks when the line is missing, the checkout is on main or master, and `git status` lists no entry for `.gitignore`; a line already committed at HEAD means nothing is written or committed, on any branch; otherwise it refuses without changes on another branch, a detached HEAD, a branch with no commit, uncommitted `.gitignore` changes, or a failed commit, and the installer still exits 0; `gitignore.status` is `committed` with `commit`, `present`, or `refused` with `reason`, and the entry gives `path`."
+          objectiveRefs:
+            - WI-0208-20000000_OBJ-001
+          paths:
+            - SKILL.md
+        - id: WI-0208-20000000_CHANGE-002
+          type: documentation
+          summary: "Section 4, `.claude/.scratch/` paragraph: added the parenthesis saying the installer, scripts/install.mjs, commits the rule to the `.gitignore` of the repository it runs in (section 7). The statements about `scripts/launch.mjs` and `info/exclude` are kept."
+          objectiveRefs:
+            - WI-0208-20000000_OBJ-002
+          paths:
+            - SKILL.md
+        - id: WI-0208-20000000_CHANGE-003
+          type: documentation
+          summary: "Lifecycle: the test strategy task WI-0208-10000000 moved from defined to awaiting-review (its file is outside this task's ownedPaths, as in the WI-0083 implementation); no test case was added, removed or changed. This task moved from planned to implemented. work-item.json was already active from the start commit and is unchanged."
+          objectiveRefs:
+            - WI-0208-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0208/steps/WI-0208-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0208/steps/WI-0208-20000000-implementation.yaml
+      testImplementations: []
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0208-20000000_OBJ-001
+        - WI-0208-20000000_OBJ-002
+        - WI-0208-20000000_OBJ-003
+      tests:
+        - id: WI-0208-20000000_EXEC-001
+          type: inspection
+          testCaseRefs:
+            - WI-0208-10000000#test-case/WI-0208-10000000_TC-SECTION7-GITIGNORE-STEP
+          target: SKILL.md section 7 after the final edit, against installGitignore in scripts/install.mjs and the `.gitignore` bullet of its USAGE text
+          command: "grep -n -i 'gitignore' SKILL.md; read the new section 7 paragraph; compare with scripts/install.mjs installGitignore (committedBytes read of HEAD, symbolic-ref for detached HEAD, PRIMARY_BRANCHES, rev-parse HEAD for a branch without a commit, git status --porcelain --untracked-files=all --ignored=matching, git add then git commit --only without --no-verify, restoreGitignore on failure) and the main() report"
+          status: passed
+          result: "All four points are stated. (1) commit case: line missing at HEAD, main or master, no git status entry for .gitignore; appends the line, creates the file when absent, commits only .gitignore (git commit --only) through the repository's hooks (no --no-verify). (2) a line present in the content committed at HEAD returns present before any branch check, so no write on any branch; the sdlc repository's own .gitignore has the line (line 11). (3) the five refusal cases (detached HEAD, other branch, no commit, uncommitted .gitignore, failed commit incl. git add failure or a rejecting hook) each return refused and restoreGitignore puts .gitignore back; main() sets no exit code for a refusal, so exit 0 is right. (4) the report's gitignore entry is {path, status, commit?|reason?} with status committed, present or refused; a thrown error is also reported as refused. No statement contradicts the installer; no fourth status or other staged file is mentioned."
+        - id: WI-0208-20000000_EXEC-002
+          type: inspection
+          testCaseRefs:
+            - WI-0208-10000000#test-case/WI-0208-10000000_TC-SECTION4-SCRATCH-RULE
+          target: The SKILL.md section 4 paragraph on `.claude/.scratch/`
+          command: "read the paragraph at SKILL.md lines 1020-1030 after the final edit"
+          status: passed
+          result: "The paragraph says the installer, `scripts/install.mjs`, commits the rule to the `.gitignore` of the repository it runs in (section 7), and still says `scripts/launch.mjs` adds it to the shared `info/exclude`."
+        - id: WI-0208-20000000_EXEC-003
+          type: operational
+          testCaseRefs:
+            - WI-0208-10000000#test-case/WI-0208-10000000_TC-SCOPE-AND-GATES
+          target: The WI-0208 context-branch worktree after the final SKILL.md edit
+          command: "git diff -U0 master -- SKILL.md; git diff --name-only master...HEAD; STATE gate-run for yarn typecheck, yarn build, yarn test; node ./bin/cli.js work-item validate --work-item WI-0208 --json; sdlc hook precommit testCase"
+          status: passed
+          result: "The SKILL.md hunks are at old line 1022 (+1022,3, between `## 4.` line 900 and `## 5.` line 1032) and after old line 1789 (+1792,22, between `## 7.` line 1694 and `## 8.` line 2064). The branch diff against master lists only SKILL.md and WI-0208 step records once committed. After the final SKILL.md edit: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 54 test files passed, 1242 tests passed, 1 skipped, 0 failed (output in .claude/.scratch/WI-0208/implementer-gate-yarn-test.txt). work-item validate and hook precommit testCase were run after this record was written and exited 0."
+    limitations:
+      - "No executable test: the strategy proves the guide by inspection and a recorded gate run, so there is no fail-without-change proof; the unchanged installer behavior rests on the WI-0140 tests, which pass as written."
+      - "Inspection compares the text with the installer; it does not run the installer."
+      - "The worktree had no node_modules after `work-item start`; `yarn install --frozen-lockfile` was run there before the gates, changing no tracked file."
