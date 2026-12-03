@@ -157,7 +157,7 @@ The current command registry exposes these families:
 | `work-item data` | Read-only: print the value at an exact `--path` of one work item's `work-item.json`. |
 | `work-item validate` | Validate one complete work item, its references, tasks, payloads, and dependency graph. |
 | `work-item start` | Commit `status: active` and `context.branch.created: true` to the merge target, create the context branch at that commit, and add a dedicated worktree for it; the current checkout stays put. |
-| `work-item abandon` | Abandon a started (`active`) work item: commit `status: abandoned` to the merge target, then remove the worktree that has its context branch checked out and delete the branch, naming the branch tip in the commit (section 4). |
+| `work-item abandon` | Abandon a work item whose `work-item.json` on the merge target has a status other than `complete`, `withdrawn` or `abandoned` (a `planned` one included): commit `status: abandoned` to the merge target, then remove the worktree that has its context branch checked out and delete the branch, when they exist, naming the branch tip in the commit (section 4). |
 | `guidelines validate` | Validate `.docs/repository-guidelines.md` in the committed tree of the primary branch, or the file given with `--file`, against the repository guidelines format (section 3.6): exit 0 when it validates, exit 1 with each finding as `Finding: <finding>` on stderr when it does not; `--json` emits `cli-guidelines-validate/v1`. Read-only. |
 | `guidelines show` | Read-only: print, from the committed tree of the primary branch, the current vision and roadmap with the scope, bounds and constraints clauses (default), the future vision and roadmap (`--future`), everything the file holds (`--all`), or the change log and the commits that changed the file (`--history`); a missing or invalid file is one line on stderr and exit 1; `--json` emits `cli-guidelines-show/v1`; works with `sdlc --repository <name>` (section 3.6). |
 | `config show` | Read-only: `[--origin] [--json]`: print the effective sdlc configuration of the repository the command runs in, resolved from the six layers of section 7 (the shipped defaults, `<sdlc home>/config.json`, the per-user repository file, the committed `.sdlc/config.json`, `SDLC_CONFIG`), one `<JSON Pointer> = <value>` line per value, with `--origin` the layer that supplied it; `--json` emits `cli-config-show/v1` with the layers read and, with `--origin`, the origins. A layer that cannot be resolved, or a machine-scope key in the committed file, is one line on stderr naming the file and the key, exit 1, nothing on stdout. |
@@ -1168,7 +1168,9 @@ target, commit or discard changes to the work item's `work-item.json`, resolve
 the branch or path conflict, or repair the work-item record through the
 authoritative process. Do not bypass the check.
 
-`work-item abandon` stops a started work item that will not be done:
+`work-item abandon` stops a work item that will not be done, whether it is
+`planned`, started, or in any other status but `complete`, `withdrawn` and
+`abandoned`:
 
 ```bash
 node ./bin/cli.js work-item abandon --work-item <id> --json
@@ -1177,14 +1179,14 @@ node ./bin/cli.js work-item abandon --work-item <id> --json
 It takes only `--work-item`, `--repository-root` and `--json`, and never
 switches the checkout it runs in. It:
 
-1. reads the work item from the merge-target tip and requires `status: active`;
-   a missing or request-only record, and any other status (`planned`,
-   `complete`, `abandoned`, ...), is refused naming the status or the missing
-   record;
+1. reads the work item from the merge-target tip and requires a status other
+   than `complete`, `withdrawn` and `abandoned` (`planned` and `active` are
+   abandoned alike); a missing or request-only record, and those three
+   statuses, are refused naming the status or the missing record;
 2. requires the current checkout to be on the merge target and the work item's
    `work-item.json` to have no uncommitted change there, and requires the
-   worktree that has the context branch checked out to have no modified tracked
-   file and no untracked file that Git does not ignore. Ignored files, such as
+   worktree that has the context branch checked out, when there is one, to have
+   no modified tracked file and no untracked file that Git does not ignore. Ignored files, such as
    `.claude/.scratch/`, do not block and are removed with the worktree;
 3. validates the record with `status: abandoned`, the only value it changes,
    and commits only that `work-item.json` to the merge target as
@@ -1192,12 +1194,14 @@ switches the checkout it runs in. It:
    compare-and-swap against the tip it read, and a body naming the context
    branch and its tip commit, so `git branch <branch> <tip>` can recreate it;
 4. removes the worktree with `git worktree remove` (without `--force`) and
-   deletes the context branch, only if it still points at the tip it read.
+   deletes the context branch, each only when it exists, the branch only if it
+   still points at the tip it read.
 
 Every refusal, and a merge target that moved before the commit, exits 1 naming
 the cause and changes nothing: the merge-target tip, the context branch and its
-worktree, and the files of both checkouts stay as they were. An `active` work
-item whose branch and worktree no longer exist is abandoned by the commit alone,
+worktree, and the files of both checkouts stay as they were. A work item that
+was never started (`planned`), or that is `active` with its branch and worktree
+gone, has neither and is abandoned by the commit alone,
 and the report gives `branchTip` and `worktreePath` as null. If a step after the
 commit fails, the commit stays on the merge target and the error names it and
 what is left in place. The `--json` report
