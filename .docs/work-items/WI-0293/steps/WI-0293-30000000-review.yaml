@@ -57,7 +57,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -126,4 +126,93 @@ task:
         ref: .docs/work-items/WI-0293/steps/WI-0293-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: |-
+      Round 1 review of tip 00d9b9fa (one commit on WI-0293-train-lands-plans; its merge base is the current master tip 0b682902). Decision: accepted, with no high finding.
+      The train (.claude/scripts/sdlc-merge-train.mjs) now also takes the plan-integrate items. select() checks, in planProblems(), the preconditions of the integrator's plan-integrate step 1 (no claim; the accepting round, or the recorded decline, names the newest planning commit; the work item is still request-only on the primary branch; the planning worktree exists and is clean; nothing changed outside .docs/work-items/<ID>/), compared with the integrator definition word for word; a plan that fails one is left with its reason, never ejected and untouched. runTrain() builds one unit list, plans first (ranked as the integrate items are), then the integrate items, under the one integrator lock; landPlan() takes the main-checkout lock around each plan, re-checks, and lands it as the integrator does (overlap check, --no-ff merge with one -m per paragraph and the configured trailer last, work-item validate, update-dependents committed on its own with the restore on failure, cleanup, clear --key planning). A failure after the merge never reverts it: the later steps still run and the item is flagged by sdlc-merge-train. No gate or suite runs for a plan. writeRecord() lists the unmerged plans with their planning-branch tips. The processItem path for integrate items is untouched (the diff of the file only adds code and changes the loop to iterate units). In src/core/work-item-dispatch-agents.ts the one change is that the WI-0274 train filter now applies to INTEGRATOR_STAGES instead of 'integrate' alone, so the WI-0251 rule and integrationCanStart are unchanged. The dispatcher definition, the opening of the integrator definition (its two Stage sections are byte-identical to master) and the two SKILL.md passages say what REQ_006_AC_001 asks.
+      WI-0293_REQ_003_AC_004 is conditional on land-plan being on the base. At review time it is not: git grep land-plan on master and on this branch finds nothing under .claude, src or scripts, and .claude/scripts/sdlc-orchestrator-state.mjs is unchanged. WI-0202 is reviewed on its own branch WI-0202-land-plan-command and not merged. If it reaches master before this branch is integrated, a rebase will run without a conflict (the state script is not touched here) and leave two landing implementations, so the integrator or dispatcher must hold the integration and send the work item back for the shared code (strategy-review SR-1; finding FIND-001).
+      Gates through STATE gate-run --agent sdlc-reviewer on the tip: yarn typecheck exit 0, yarn build exit 0, yarn test (json reporter) exit 0 with 1419 tests, 1418 passed, 0 failed, 1 skipped; the seven executable WI-0293 cases passed. work-item validate valid; STATE validate exit 0. sdlc work-item trace: 26 rows, 0 gaps, 0 unresolved references. sdlc work-item amendments: every requirement in force, no competing amendment.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: '#criterion/CRIT-001'
+        status: satisfied
+        summary: |-
+          Met in the code (select, planProblems, runTrain's unit list, landPlan) and by TC-ONE-PASS-PLANS-FIRST and TC-PLAN-CHECKS-LEFT. The first runs two low plans and an urgent integrate item: three merge commits in the order plan, plan, integrate on the first-parent history; a seam run before each merge reads both locks as sdlc-merge-train and the integrator lock owner record is identical three times (one acquisition); the gate ran once, on a tip that contains both plan merges. The second leaves a plan with a dirty worktree and a plan with an outside file, untouched, with their tips and reasons in the record, no ejection, and lands the ready plan. Both fail without the change (recorded fail-before run, implementer-fail-before-train-and-dispatch.txt). The integrate path is unchanged by reading the diff.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: '#criterion/CRIT-002'
+        status: satisfied
+        summary: |-
+          The landing matches the plan-integrate stage step by step (read against .claude/agents/sdlc-integrator.md). TC-PLAN-LANDING asserts the parents, the Overlaps paragraph, the trailer last, the separate dependents commit that changes only the map, the cleanup, the cleared state, the merged line and no gate run; TC-DECLINED-PLAN asserts a two-parent merge although a fast-forward is possible, with the Declined findings paragraph; TC-PLAN-AFTER-MERGE-FAILURE asserts that the merge stays, no dependents commit follows, the worktree and branch go, the state is cleared, the item is flagged by sdlc-merge-train naming the validation, and a further item still merges. land-plan is not on the base (see summary), so the condition of AC_004 does not hold and TC-SHARED-LANDING (inspection) passes as recorded; FIND-001 records the hold needed if WI-0202 lands first.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs:
+          - '#finding/WI-0293-30000000_FIND-001'
+      - criterionRef: '#criterion/CRIT-003'
+        status: satisfied
+        summary: |-
+          The record lists the left plans with tips and reasons (TC-PLAN-CHECKS-LEFT). TC-DISPATCH-LEFT-PLANS walks five states with a live process (a record that leaves only the lower plan, a moved planning tip, a moved primary tip, an integrate item that outranks, a dead process equal to no record), and keeps every plan at stage plan-integrate; the WI-0251 line in the classification is unchanged. The definitions and SKILL.md carry the wording and TC-DEFINITIONS pins it; the integrator's two Stage sections are byte-identical to master. Re-pin: the WI-0274 test marked TC-DISPATCH-PRECEDENCE expects left to be ['WI-0201', 'WI-0300'] because its fixture has an accepted plan with no planning worktree, which the train now lists as left; the rest of the describe block equals master's (I diffed it) and the helper moves are bodies-unchanged. The diff touches only owned paths, and none of the forbidden ones (schemas, hooks, guard, configuration, the state script). The tests run on temporary repositories and kill the process they start.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+    findings:
+      - id: WI-0293-30000000_FIND-001
+        severity: advisory
+        status: open
+        message: |-
+          If WI-0202 (land-plan) reaches master before this work item is integrated, WI-0293_REQ_003_AC_004 applies and the train would carry a second landing implementation: a clean rebase gives no conflict (this branch does not touch the state script) and so no re-review. Not a defect of the branch as reviewed, because the condition of the criterion does not hold on the base today. Required action by the dispatcher or integrator: before merging, run git grep land-plan on the primary branch; when it matches, do not merge, and return the work item for the shared implementation. Not filed as a draft: the strategy review SR-1 and the implementer's record already carry the check, and a tool change for conditional criteria is speculative.
+        criterionRefs:
+          - '#criterion/CRIT-002'
+        affectedRefs: []
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0293-30000000_FIND-002
+        severity: advisory
+        status: open
+        message: |-
+          The failure paths of the dependents step (update-dependents or its commit failing, with the map put back), a plan merge that conflicts and the main-checkout lock wait for a plan have no test; the code follows the integrator's steps and the implementer lists them as not exercised. Not pursued: the paths are the stage's own steps, and a test needs fault injection that the fixtures lack; the value is low against the risk.
+        criterionRefs:
+          - '#criterion/CRIT-002'
+        affectedRefs: []
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0293-20000000#result/implementation
+        tier: inspection
+        source: agent
+        claim: |-
+          The reviewer read work-item.json, every task record, the amendments, the full git diff master...HEAD (the train, the classification filter, the three definitions texts, the three new test files, the support file and the re-pin), the integrator's plan-integrate stage, and the implementer's fail-before output (6 of 7 cases fail without the train and classification change, the definitions case fails without the text).
+      - id: EVID-002
+        kind: test
+        ref: tests/orchestrator-merge-train/WI-0293.test.ts
+        tier: integration
+        source: host
+        claim: 'Through STATE gate-run --agent sdlc-reviewer on the tip: yarn typecheck exit 0 (.claude/.scratch/WI-0293/reviewer-typecheck.txt), yarn build exit 0 (reviewer-build.txt), yarn test json exit 0 (reviewer-suite.json, reviewer-test.txt): 1419 tests, 1418 passed, 0 failed, 1 skipped; all seven executable WI-0293 cases passed; work-item validate valid (reviewer-wivalidate.txt); STATE validate exit 0.'
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0293/work-item.json
+        tier: cli-audit
+        source: host
+        claim: 'sdlc work-item trace --work-item WI-0293: 26 rows, 0 gaps, 0 unresolved references (.claude/.scratch/WI-0293/reviewer-trace.txt); sdlc work-item amendments --work-item WI-0293: every requirement and criterion in force, none amended by another work item.'
+    limitations:
+      - work-item merge-check is not registered in this build, so there is no merge-check result.
+      - I did not re-run the implementer's fail-without-change run; I relied on the recorded output and on reading each test against the code.
+      - The Monitor loop with a live dispatcher and an integrator agent starting beside a live train is not tested (the classification is tested with a process the test starts); the train was not run on a real repository.
+      - The state of WI-0202 was read from master and its branch at review time; it may land before this item is integrated (FIND-001).
+    nonClaims:
+      - This review is not an approval to deploy or publish; integration into master is the integrator's step. It does not measure the throughput gain.
+    executionReceipt:
+      executionId: WI-0293-30000000_EXEC-REVIEW-R1
+      status: succeeded
