@@ -1486,10 +1486,17 @@ effective priority; none of it is written into a record. The merge train
 rebases, gates and merges the `integrate` work items that merge without a conflict,
 judged by `git merge-tree --write-tree` between each pair of them and between each of them and the
 primary branch, under the integrator lock, and ejects an item whose rebase, gates or merge fail,
-which stays `integrate`. While the merge train runs, the dispatch start list gives the integrator
-only the `integrate` work items the train left, at their current branch tips and the primary tip
-the train's record `merge-train.json` names; an integrator lock the train holds is reported stale
-only when the train's process is gone.
+which stays `integrate`. The train also lands accepted plans (`plan-integrate`) whose step-1
+preconditions hold (an accepting strategy round for the newest planning commit, the work item still
+request-only on the primary branch, a clean planning worktree, and a planning branch that changes only
+`.docs/work-items/<ID>/`), as the integrator's `plan-integrate` stage lands them but with no gate or
+test-suite run, and it lands every plan it takes before it rebases or gates any `integrate` item of
+the same train; a plan that fails a check is left, never ejected, and stays `plan-integrate`.
+While the merge train runs, the dispatch start list gives the integrator
+only the `integrate` work items the train left, and only the `plan-integrate` plans it left, that is,
+only the work items the train left, plans included, at their current branch tips (a plan's is its
+planning-branch tip) and the primary tip the train's record `merge-train.json` names; an
+integrator lock the train holds is reported stale only when the train's process is gone.
 
 `work-item next` reads a dependency on another repository's work item through the
 `repositories` registry of the sdlc configuration, finding the checkout as
@@ -2377,8 +2384,8 @@ into it (`git merge <primary>`); the planner then replaces its planning commit.
 
 Only implementers (rebasing their context branch), planners (merging the
 primary branch into their planning branch), the integrator, and the merge train
-(`sdlc-merge-train.mjs`, which rebases and merges the `integrate` work items that need
-no conflict resolution under the integrator lock) change branch
+(`sdlc-merge-train.mjs`, which also lands accepted plans (`plan-integrate`) and rebases and
+merges the `integrate` work items that need no conflict resolution under the integrator lock) change branch
 history. Reviewers, including the strategy and scope-request reviewers, never
 merge, rebase, or cherry-pick: they review and commit only their own records.
 

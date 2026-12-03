@@ -100,10 +100,11 @@ const GLOBAL_WORK_ITEM = /^sdlc:\/\/repo\/((?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+)
 //    branch the integrator lands (the planning branch for `plan-integrate`, the context branch for
 //    `integrate`);
 // 6. the work-item id.
-// While the merge train (sdlc-merge-train.mjs, WI-0274) runs, that is while the process its record names is alive, the
-// start list gives the integrator only the `integrate` items of the primary branch the train's latest pass left, at their
-// current branch tips and the primary tip it recorded; the train merges the rest. Those items keep their stage and still
-// count as integrations that can start, so no `plan-integrate` entry starts while one waits. An integrator lock the train
+// While the merge train (sdlc-merge-train.mjs, WI-0274, WI-0293) runs, that is while the process its record names is
+// alive, the start list gives the integrator only the `integrate` and `plan-integrate` items of the primary branch the
+// train's latest pass left, at their current branch tips (a plan's is its planning-branch tip) and the primary tip it
+// recorded; the train merges the rest. Those items keep their stage and still count as integrations that can start, so no
+// `plan-integrate` entry starts while an `integrate` item waits (the rule of WI-0251 below is unchanged). An integrator lock the train
 // holds is reported stale when its process is gone, not for lack of an integrator claim. Without a live train, nothing here applies.
 // One integrator per merge target serves both integrator stages of that target, and an integration is what
 // completes a work item, so the keys above do not decide between the two stages (WI-0251): the start list gives
@@ -1812,6 +1813,7 @@ function classify(root: Json, options: Json) {
   // WI-0274: while the merge train runs, an `integrate` item of the primary branch starts the integrator only when the
   // train's latest pass left it at its current branch tip and the primary branch is at the tip that pass recorded; the
   // train merges every other one. Such an item keeps its stage and still counts above as an integration that can start.
+  // WI-0293: the same holds for a `plan-integrate` item, whose branch is its planning branch.
   const train = liveMergeTrain(root);
   const trainPrimaryTip = train === undefined ? undefined : objects.run(['rev-parse', '--verify', '--quiet', `refs/heads/${fallbackPrimary}`])?.trim();
   const trainLeft = (item: Json) => {
@@ -1828,7 +1830,7 @@ function classify(root: Json, options: Json) {
       continue;
     }
     if (!locksAllow(item, role)) continue;
-    if (train !== undefined && item.stage === 'integrate' && targetOf(item) === fallbackPrimary && !trainLeft(item)) continue;
+    if (train !== undefined && INTEGRATOR_STAGES.includes(item.stage) && targetOf(item) === fallbackPrimary && !trainLeft(item)) continue;
     if (item.stage === 'plan-integrate' && integrationCanStart.has(targetOf(item))) continue;
     if (role === 'integrator') integratorsRunning.set(targetOf(item), count + 1);
     else running[role] = count + 1;
