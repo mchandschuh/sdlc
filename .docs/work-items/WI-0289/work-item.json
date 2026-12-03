@@ -1,0 +1,220 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0289",
+  "status": "planned",
+  "title": "[installer] bundle prune, uninstall, and pack/install archives for CI",
+  "type": "feature",
+  "priority": "medium",
+  "authoredBy": "claude-code",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "moderate",
+    "testing": "high"
+  },
+  "objective": "Add `sdlc bundle prune` (a dry run unless `--yes`, never removing `current` or a bundle that a registered repository references at its HEAD, its primary branch or a worktree, keeping the newest N unreferenced), `sdlc uninstall [--purge]` (removing a PATH link into the sdlc home, the shim hook blocks and the registry, never a user file, a committed binding or a regular file at the PATH location), `sdlc bundle pack --id <id>` and the archive form `sdlc bundle install --archive <file> --expect-hash <sha256>` (rejecting `..`, absolute and symbolic-link members, installing nothing on a wrong hash or a tampered archive), and `--print-id` as the documented CI cache key; give the three new reports closed schemas and document the commands.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0289-bundle-prune-uninstall-archives",
+      "created": false,
+      "rationale": "Isolates the prune, pack, archive-install and uninstall modules and commands, their schemas, the new tests and the documentation from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n- `bundle prune`: dry-run by default; with `--yes` never removes `current`, an id pinned by any registered repository's HEAD, main or worktrees; keeps the newest N unreferenced.\n- `sdlc uninstall [--purge]`: removes the PATH link when it points into `~/.sdlc`, hook blocks, registry entries; never touches user files, committed bindings, or a regular file at the PATH location; `--purge` removes bundles.\n- `bundle pack <id>` and `bundle install <archive> --expect-hash`: rejects `..`, absolute and symlink members; wrong hash installs nothing; documented CI cache key via `--print-id`.\nAcceptance: prune never removes a referenced bundle under a concurrent shim start; a tampered archive installs nothing; uninstall leaves a bound repository's committed pin intact.\nDepends on: installer rewrite item.\n\nSeries constraints (installer series, stage 0 of the versioned-install effort):\n- Non-negotiable goal: after `scripts/install.mjs` has installed sdlc for a repository, nothing at runtime (CLI, git hooks, agents, launch, orchestrator, schema validation) may reference or require the sdlc source checkout. The installed copy lives under `~/.sdlc/<semVer>-<hash12>/` (several versions coexist).\n- Tests never touch the real `~/.sdlc` or `~/.claude`: use `SDLC_HOME` (or a temp HOME) pointing at a temporary directory; no network in tests.\n- Every new persisted or emitted shape gets a versioned JSON Schema under `schemas/`.\n- SKILL.md section 7 and README describe the behavior as implemented, updated in the same work item, with no `/home/<user>` paths.\n- The installer, shim and hooks never modify the sdlc repository itself.\n- Hot shared files (agent definitions, SKILL.md, tests/agent-definitions.test.ts): keep changes minimal and add new tests in new files to limit rebase conflicts.\n",
+    "sha256": "ec9c7114ffad3d7ffd86cb69ddc7af078571946df45e0e16813e6ba36d40d89e"
+  },
+  "dependsOn": [
+    "WI-0287"
+  ],
+  "scope": [
+    {
+      "name": "bundle-prune",
+      "description": "Add `bundle prune [--yes] [--keep <n>] [--json]`, backed by a new src/core/bundle-prune.ts: it reads the installed bundles, `current.json` and the bindings committed at the HEAD, the primary branch and every linked worktree of the registered repositories, and lists or removes by the rule of WI-0289_REQ_001.",
+      "reason": "Request: \"`bundle prune`: dry-run by default; with `--yes` never removes `current`, an id pinned by any registered repository's HEAD, main or worktrees; keeps the newest N unreferenced.\""
+    },
+    {
+      "name": "uninstall-command",
+      "description": "Add the top-level command `uninstall [--purge] [--json]`, backed by a new src/core/uninstall.ts.",
+      "reason": "Request: \"`sdlc uninstall [--purge]`: removes the PATH link when it points into `~/.sdlc`, hook blocks, registry entries; never touches user files, committed bindings, or a regular file at the PATH location; `--purge` removes bundles.\""
+    },
+    {
+      "name": "pack-and-archive-install",
+      "description": "Add `bundle pack --id <id> [--out <file>] [--json]` and the archive form of `bundle install` (`--archive`, `--expect-hash`, `--print-id`), backed by a new src/core/bundle-archive.ts that writes and reads the gzip-compressed tar archive, checks every member before anything is written, and hands the extracted directory to the existing `installBundle`.",
+      "reason": "Request: \"`bundle pack <id>` and `bundle install <archive> --expect-hash`: rejects `..`, absolute and symlink members; wrong hash installs nothing; documented CI cache key via `--print-id`.\""
+    },
+    {
+      "name": "schemas-help-and-documentation",
+      "description": "Add the closed schemas sdlc-cli-bundle-prune/v1, sdlc-cli-bundle-pack/v1 and sdlc-cli-uninstall/v1, the help metadata, golden help files and characterization rows of the new commands and options, the new tests, and the README.md and SKILL.md text, including the CI use of `--print-id`.",
+      "reason": "Series constraints of the request: a versioned JSON Schema for every emitted shape, and SKILL.md section 7 and README as implemented; request: \"documented CI cache key via `--print-id`\"."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "shim-hooks-bundle-format-binding-and-configuration",
+      "description": "Do not change the shim, the Git hook handlers, the installer, the launch script, the bundle build or manifest, the binding, the registry and the current.json schemas, the `bundle install` and `bundle list` response schemas, the agent definitions, the agent guard, the orchestrator scripts, the shipped defaults, package.json or yarn.lock; `bundle list` keeps reading `.sdlc/version.json` as it does.",
+      "reason": "Request: \"Depends on: installer rewrite item.\"; those contracts belong to WI-0279 to WI-0285 and WI-0287, and this work item uses them as they are.",
+      "forbiddenFileWrites": [
+        "scripts/sdlc-shim.mjs",
+        "scripts/git_hooks.mjs",
+        "scripts/install.mjs",
+        "scripts/launch.mjs",
+        "scripts/build-bundle.mjs",
+        "scripts/repository-entry.mjs",
+        "src/core/bundle-list.ts",
+        "src/core/repository-binding.ts",
+        "src/core/repository-registry.ts",
+        "schemas/sdlc-bundle/",
+        "schemas/sdlc-binding/",
+        "schemas/sdlc-registry/",
+        "schemas/sdlc-current/",
+        "schemas/sdlc-cli-bundle-install/",
+        "schemas/sdlc-cli-bundle-list/",
+        ".claude/agents/",
+        ".claude/hooks/",
+        ".claude/scripts/",
+        "config/defaults.json",
+        "package.json",
+        "yarn.lock"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "bootstrap-migration-and-machine-state",
+      "description": "Do not download or fetch an archive or anything else (no network), write the teammates' bootstrap script, migrate or remove the legacy layout (the `~/.claude/agents` link, an `sdlc` on PATH that is not a link into the sdlc home), remove `<home>/bin`, `<home>/current.json` or `<home>/sources`, edit a shell startup file, or remove a binding, a hook outside a managed block or any file of a repository.",
+      "reason": "Request: \"never touches user files, committed bindings, or a regular file at the PATH location; `--purge` removes bundles.\"; WI-0288 owns the bootstrap and WI-0290 the migration.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0289_REQ_001",
+        "name": "bundle-prune",
+        "description": "`sdlc bundle prune [--yes] [--keep <n>] [--json]` lists, and with `--yes` removes, the installed bundles of `<home>` that nothing needs: it never removes the bundle `<home>/current.json` names or a bundle referenced by a repository registered in `~/.sdlc/registry.json`, and it keeps the newest `n` (default 2) of the unreferenced ones. A bundle is referenced when the `sdlc.id` of the `.sdlc/binding.json` committed at the HEAD of the main checkout, at the HEAD of any linked worktree, or at the tip of the primary branch (`master`, otherwise `main`) of such a repository names it.",
+        "reason": "Request: \"`bundle prune`: dry-run by default; with `--yes` never removes `current`, an id pinned by any registered repository's HEAD, main or worktrees; keeps the newest N unreferenced.\" and \"Acceptance: prune never removes a referenced bundle under a concurrent shim start\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0289_REQ_001_AC_001",
+            "description": "Without `--yes`, `bundle prune` exits 0 and reports for every installed bundle whether it would be removed or kept, with the reason, and removes nothing: every entry of the home with its bytes, mode and modification time is the same before and after the run."
+          },
+          {
+            "id": "WI-0289_REQ_001_AC_002",
+            "description": "With `--yes` and `--keep 1`, in a home of installed bundles of which one is named by `current.json`, one by the binding committed at the HEAD of a registered repository's main checkout, one only by the binding committed at its primary branch while its HEAD is another branch, one only by the binding committed at the HEAD of a linked worktree, and three are referenced by nothing, the run exits 0, removes exactly the two oldest unreferenced bundles (by the modification time of the bundle directory, newest first) and keeps the other five; the report names each removed and kept bundle with its reason."
+          },
+          {
+            "id": "WI-0289_REQ_001_AC_003",
+            "description": "The references of a bundle are read again immediately before it is removed: a bundle that a repository came to reference after the removal list was made is kept and reported as referenced, and while `bundle prune --yes` runs together with repeated shim starts in a repository bound to bundle B, every start exits 0 and B is still installed after the run."
+          },
+          {
+            "id": "WI-0289_REQ_001_AC_004",
+            "description": "When the references cannot be determined, `bundle prune --yes` exits 1 with one line on standard error and removes nothing: `--keep` is not a non-negative integer, `~/.sdlc/registry.json` is not valid, `<home>/current.json` exists and cannot be read as sdlc-current/v1, or a `.sdlc/binding.json` committed at a place that counts as a reference is not a valid binding."
+          }
+        ]
+      },
+      {
+        "id": "WI-0289_REQ_002",
+        "name": "uninstall",
+        "description": "`sdlc uninstall [--purge] [--json]` removes what sdlc put on the machine and nothing else: each `sdlc` entry in a directory of PATH that is a symbolic link whose target lies inside `<home>`, the managed hook blocks that call the shim `<home>/bin/sdlc.mjs` from the hooks of every repository registered in `~/.sdlc/registry.json`, and the registry; with `--purge` it also removes every installed bundle of `<home>`. It never touches a user file, a committed binding, or a regular file at a PATH location.",
+        "reason": "Request: \"`sdlc uninstall [--purge]`: removes the PATH link when it points into `~/.sdlc`, hook blocks, registry entries; never touches user files, committed bindings, or a regular file at the PATH location; `--purge` removes bundles.\" and \"Acceptance: ... uninstall leaves a bound repository's committed pin intact.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0289_REQ_002_AC_001",
+            "description": "In a temporary HOME with two registered repositories whose four hooks carry the shim block beside lines of the user, and PATH directories holding a symbolic link `sdlc` into `<home>`, `sdlc uninstall` exits 0, removes that link and the shim block of every hook of both repositories (a hook file left with only its `#!/bin/sh` line is removed), and removes the registry, and it leaves every installed bundle in place; `sdlc uninstall --purge` additionally removes every installed bundle directory, made writable first."
+          },
+          {
+            "id": "WI-0289_REQ_002_AC_002",
+            "description": "A regular file named `sdlc` in a PATH directory, a symbolic link `sdlc` whose target lies outside `<home>`, every line of a hook file outside the managed block, a managed block that does not call the shim (such as the dispatching block of the sdlc repository's hooks), the `.sdlc/binding.json` committed in a registered repository (its bytes at HEAD, in the index and in the working tree) and every other file of the repository are byte-identical before and after `sdlc uninstall --purge`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0289_REQ_003",
+        "name": "bundle-pack",
+        "description": "`sdlc bundle pack --id <id> [--out <file>] [--json]` writes the installed bundle `<home>/<id>`, after verifying it against its manifest, as an archive (gzip-compressed tar) of directories and regular files with names relative to the bundle root, without symbolic links and without following any, and reports the archive path and its sha256; an id that is not installed, or an installed bundle that fails the verification, writes no archive and exits 1.",
+        "reason": "Request: \"`bundle pack <id>` and `bundle install <archive> --expect-hash`: rejects `..`, absolute and symlink members\". The archive form is not stated in the request; the planner chose it (Decisions).",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0289_REQ_003_AC_001",
+            "description": "For an installed bundle whose `node_modules` holds a relative symbolic link and a link to a file outside the bundle, `bundle pack` exits 0 and writes an archive whose members are only directories and regular files, none with an absolute name or a `..` segment, that holds every file `bundle.json` lists and `bundle.json`, does not hold the bytes of the file the outside link points to, and is reported with the sha256 of the archive file; for an id that is not installed, and for an installed bundle in which a listed file was altered, it exits 1 with one line on standard error and writes no archive."
+          }
+        ]
+      },
+      {
+        "id": "WI-0289_REQ_004",
+        "name": "archive-install",
+        "description": "`sdlc bundle install --archive <file> --expect-hash <sha256>` installs the bundle in an archive written by `bundle pack` as `bundle install --bundle <directory>` installs a directory, but only when the sha256 of the archive file equals `--expect-hash` (the `archives[].sha256` of a binding), and only when every member is a directory or a regular file with a relative name without `..`; a wrong or missing hash, an absolute, `..`, symbolic-link or other special member, or an archive whose content does not verify against its manifest installs nothing, creates nothing in the home and writes nothing outside it. `bundle install --bundle <directory>` is unchanged.",
+        "reason": "Request: \"`bundle install <archive> --expect-hash`: rejects `..`, absolute and symlink members; wrong hash installs nothing\" and \"Acceptance: ... a tampered archive installs nothing\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0289_REQ_004_AC_001",
+            "description": "Installing an archive written by `bundle pack` with the correct `--expect-hash` into a new home exits 0, reports `created` with the id and the path `<home>/<id>` in the `cli-bundle-install/v1` shape, and the directory holds the bytes and execute bits of every file that `bundle.json` of the source lists; a second run reports `unchanged`."
+          },
+          {
+            "id": "WI-0289_REQ_004_AC_002",
+            "description": "For each of an archive with a member named with a `..` segment, one with an absolute name, one that is a symbolic link, one that is a hard link, and one whose name would reach outside the bundle through an earlier member, each given its correct sha256 as `--expect-hash`, the install exits 1 with one line on standard error, creates no directory in the home (no `<id>` and nothing under `.staging`), and no file outside the home exists afterwards that the archive would have written."
+          },
+          {
+            "id": "WI-0289_REQ_004_AC_003",
+            "description": "An `--expect-hash` that differs from the sha256 of the archive, is not 64 lowercase hex characters, is repeated, or is missing (without `--print-id`), exits 1 with one line on standard error and creates nothing in the home; the archive is not extracted."
+          },
+          {
+            "id": "WI-0289_REQ_004_AC_004",
+            "description": "An archive in which a file listed by `bundle.json` was altered after packing and whose correct sha256 is given as `--expect-hash` exits 1 with one line on standard error naming the id and creates no `<id>` directory and no `.staging` entry in the home."
+          }
+        ]
+      },
+      {
+        "id": "WI-0289_REQ_005",
+        "name": "print-id",
+        "description": "`sdlc bundle install --archive <file> --print-id` checks the archive as the install does (the members, the manifest and, when `--expect-hash` is given, the archive hash), prints the bundle id on one line of standard output and installs nothing, so the id is the cache key of a CI job that caches `<home>/<id>`; README.md documents that use.",
+        "reason": "Request: \"documented CI cache key via `--print-id`\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0289_REQ_005_AC_001",
+            "description": "For an archive written by `bundle pack` of installed bundle X, `bundle install --archive <file> --print-id` exits 0 and prints exactly X's id as its only line on standard output, and creates and changes nothing in the home."
+          },
+          {
+            "id": "WI-0289_REQ_005_AC_002",
+            "description": "For an archive with an unsafe member or a wrong `--expect-hash`, `--print-id` exits 1 with one line on standard error, prints nothing on standard output and creates nothing in the home."
+          }
+        ]
+      },
+      {
+        "id": "WI-0289_REQ_006",
+        "name": "reports-help-documentation-and-scope",
+        "description": "With `--json`, `bundle prune`, `bundle pack` and `uninstall` print their reports as the closed versioned schemas `sdlc-cli-bundle-prune/v1`, `sdlc-cli-bundle-pack/v1` and `sdlc-cli-uninstall/v1`; the new commands and options have help metadata, golden help files and characterization rows; README.md and SKILL.md describe prune, uninstall, pack, the archive install, `--print-id` and the CI cache-key use as implemented, with no `/home/<user>` path and without the statements that nothing prunes bundles; `bundle install --bundle`, `bundle list` and every other command behave as before and the gates pass.",
+        "reason": "Series constraints of the request: \"Every new persisted or emitted shape gets a versioned JSON Schema under `schemas/`.\" and \"SKILL.md section 7 and README describe the behavior as implemented ... with no `/home/<user>` paths.\"; the request's \"documented CI cache key\"; one criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0289_REQ_006_AC_001",
+            "description": "The `--json` output of `bundle prune` (a dry run and a run with `--yes`), `bundle pack` and `uninstall` (with and without `--purge`) validates against its schema, whose `$id` is `https://schemas.handschuh.dev/sdlc/cli-bundle-prune/v1`, `.../cli-bundle-pack/v1` or `.../cli-uninstall/v1`, and each schema is a closed object schema that rejects a report with a property missing or an unknown property."
+          },
+          {
+            "id": "WI-0289_REQ_006_AC_002",
+            "description": "SKILL.md (the table of section 2 and section 7) and README.md name `bundle prune`, `bundle pack`, `uninstall`, `--purge`, `--expect-hash`, `--print-id` and the cache key; README.md shows the CI use of `--print-id` and `--expect-hash`; the added text of both has no `/home/` path."
+          },
+          {
+            "id": "WI-0289_REQ_006_AC_003",
+            "description": "The diff of the context branch against master changes only the owned paths of the implementation task, none of the files a non-goal forbids; the existing tests of `bundle install --bundle` and `bundle list` pass unchanged apart from the re-pinned help and characterization files of `bundle install`, and typecheck, build, the complete test suite, the schema gate and `work-item validate` pass after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0289/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds the commands `bundle prune`, `bundle pack` and `uninstall`, the archive form, `--expect-hash` and `--print-id` of `bundle install` and three response schemas; `bundle install --bundle` and every other command behave as before.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
