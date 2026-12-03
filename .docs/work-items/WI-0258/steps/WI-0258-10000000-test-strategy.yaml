@@ -1,0 +1,317 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0258
+taskUid: WI-0258-10000000
+orderKey: '10000000'
+parentTaskUid: null
+taskType: test-strategy
+processingStatus: processing_completed
+title: Define the test strategy for the state script's layered configuration without a session
+objective: Define the tests that prove the state script resolves the sdlc file and the repository file when no session was recorded, fails with the launch's problems for an invalid repository file, and keeps a recorded configuration and its precedence unchanged.
+references:
+  required:
+  - .docs/work-items/WI-0258/work-item.json
+  - .docs/work-items/WI-0258/steps/WI-0258-10000000-test-strategy.yaml
+  - .claude/scripts/sdlc-orchestrator-lib.mjs
+  - tests/claude-entry-dispatch.test.ts
+  informational:
+  - scripts/launch.mjs
+  - .claude/scripts/sdlc-orchestrator-state.mjs
+  - .docs/work-items/WI-0149/steps/WI-0149-10000000-test-strategy.yaml
+dependsOn: []
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0258/steps/WI-0258-10000000-test-strategy.yaml
+  commitSubject: 'WI-0258: docs(planning): plan the state script''s layered configuration'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0258
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: defined
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
+  intent:
+    summary: Three marked tests in tests/claude-entry-dispatch.test.ts, in the WI-0149 describe block's style, run the state script and `launch.mjs --print-config` as processes against temporary repositories with no recorded session (and, for the boundary case, a session recorded through the library function), assert the equality of the state script's configuration with the `--print-config` result, the failure with the launch's problem lines, and the precedence of a recorded configuration. The existing tests, the diff scope and the gates are proven by a recorded command run.
+    inputs:
+    - id: WI-0258-10000000_INPUT-REQ-001
+      kind: requirement
+      ref: WI-0258#work-item.json#requirement/WI-0258_REQ_001
+      purpose: The state script resolves the layers `--print-config` does without a recorded session.
+      required: true
+    - id: WI-0258-10000000_INPUT-AC-001
+      kind: acceptanceCriterion
+      ref: WI-0258#work-item.json#acceptance-criterion/WI-0258_REQ_001_AC_001
+      purpose: Trace WI-0258_REQ_001_AC_001.
+      required: true
+    - id: WI-0258-10000000_INPUT-REQ-002
+      kind: requirement
+      ref: WI-0258#work-item.json#requirement/WI-0258_REQ_002
+      purpose: An invalid repository file is reported as at launch.
+      required: true
+    - id: WI-0258-10000000_INPUT-AC-002
+      kind: acceptanceCriterion
+      ref: WI-0258#work-item.json#acceptance-criterion/WI-0258_REQ_002_AC_001
+      purpose: Trace WI-0258_REQ_002_AC_001.
+      required: true
+    - id: WI-0258-10000000_INPUT-REQ-003
+      kind: requirement
+      ref: WI-0258#work-item.json#requirement/WI-0258_REQ_003
+      purpose: A recorded session and its precedence do not change; everything else is unchanged.
+      required: true
+    - id: WI-0258-10000000_INPUT-AC-003
+      kind: acceptanceCriterion
+      ref: WI-0258#work-item.json#acceptance-criterion/WI-0258_REQ_003_AC_001
+      purpose: Trace WI-0258_REQ_003_AC_001.
+      required: true
+    - id: WI-0258-10000000_INPUT-AC-004
+      kind: acceptanceCriterion
+      ref: WI-0258#work-item.json#acceptance-criterion/WI-0258_REQ_003_AC_002
+      purpose: Trace WI-0258_REQ_003_AC_002.
+      required: true
+    requirements:
+    - id: REQ-001
+      kind: requirement
+      statement: 'Without a recorded session, `loadConfig` in .claude/scripts/sdlc-orchestrator-lib.mjs, and so the state script''s `gates` and `config` commands, must resolve the effective configuration from the layers `launch.mjs --print-config` resolves: the built-in defaults, the sdlc file, then the repository file `<root>/.claude/sdlc-orchestrator.json` of the repository the command runs in.'
+      inputRefs:
+      - WI-0258-10000000_INPUT-REQ-001
+      required: true
+    - id: REQ-001-AC-001
+      kind: acceptanceCriterion
+      statement: For a temporary Git repository with no recorded session (no `config.json` and no `session.json` under `sdlc-orchestrator/` in its Git common directory) whose `.claude/sdlc-orchestrator.json` sets `gates`, `reviewRounds` and `caps.implementer` to values that differ from the ones without the file, `STATE gates` prints exactly the repository file's gates, one per line; `STATE config --key reviewRounds` prints the file's value; and the whole `STATE config` object equals the `config` that `launch.mjs --print-config` prints for the same repository. For a temporary repository without a repository file, `STATE config` also equals that `config`.
+      inputRefs:
+      - WI-0258-10000000_INPUT-AC-001
+      required: true
+    - id: REQ-002
+      kind: requirement
+      statement: Without a recorded session, a repository file that is not valid JSON, holds an unknown key, or holds a rejected value must make the state script's configuration reads fail, reporting the problems as `launch.mjs` reports them.
+      inputRefs:
+      - WI-0258-10000000_INPUT-REQ-002
+      required: true
+    - id: REQ-002-AC-001
+      kind: acceptanceCriterion
+      statement: For a temporary repository with no recorded session whose `.claude/sdlc-orchestrator.json` has a rejected value (`caps.implementer` 0), an unknown key, or is not valid JSON, `STATE gates` and `STATE config` each exit 1 with nothing on stdout, and stderr contains every problem line that `launch.mjs --print-config` prints on stderr for the same repository (each names the repository file and, for a rule, the key).
+      inputRefs:
+      - WI-0258-10000000_INPUT-AC-002
+      required: true
+    - id: REQ-003
+      kind: requirement
+      statement: The configuration recorded by a launched session, and its precedence over later file edits, must not change; existing behavior is otherwise unchanged.
+      inputRefs:
+      - WI-0258-10000000_INPUT-REQ-003
+      required: true
+    - id: REQ-003-AC-001
+      kind: acceptanceCriterion
+      statement: In a repository whose session was recorded (`config.json` and `session.json`), editing its repository file afterwards does not change what `STATE gates` and `STATE config` print until a dispatch classification reloads the session; in a repository with a `config.json` and no `session.json`, `STATE gates` and `STATE config` print the stored configuration even when a repository file with other values exists, and no configuration file is written.
+      inputRefs:
+      - WI-0258-10000000_INPUT-AC-003
+      required: true
+    - id: REQ-003-AC-002
+      kind: acceptanceCriterion
+      statement: The existing tests pass with their assertions unchanged, only the owned paths change, and `yarn typecheck`, `yarn build` and `yarn test` pass.
+      inputRefs:
+      - WI-0258-10000000_INPUT-AC-004
+      required: true
+    invariants:
+    - id: WI-0258-10000000_INV-001
+      statement: Without a recorded configuration, the effective configuration is the built-in defaults, the sdlc file, then the repository file, by the existing merge rule, wherever `loadConfig` computes it; a configuration that fails the existing rules is never returned.
+      inputRefs:
+      - WI-0258-10000000_INPUT-REQ-001
+      - WI-0258-10000000_INPUT-REQ-002
+      required: true
+    - id: WI-0258-10000000_INV-002
+      statement: A configuration recorded by a session, stored in config.json, or recorded in a claim is returned as before and is never re-resolved from the configuration files.
+      inputRefs:
+      - WI-0258-10000000_INPUT-REQ-003
+      required: true
+    objectives:
+    - id: WI-0258-10000000_OBJ-001
+      statement: The state script prints the configuration `--print-config` resolves, repository file included, when no session was recorded, and fails with the launch's problems when the repository file is invalid.
+      inputRefs:
+      - WI-0258-10000000_INPUT-REQ-001
+      - WI-0258-10000000_INPUT-AC-001
+      - WI-0258-10000000_INPUT-REQ-002
+      - WI-0258-10000000_INPUT-AC-002
+      requirementRefs:
+      - REQ-001
+      - REQ-001-AC-001
+      - REQ-002
+      - REQ-002-AC-001
+      invariantRefs:
+      - WI-0258-10000000_INV-001
+    - id: WI-0258-10000000_OBJ-002
+      statement: A recorded or stored configuration keeps its precedence over the repository file, and the existing tests, the scope and the gates are unchanged.
+      inputRefs:
+      - WI-0258-10000000_INPUT-REQ-003
+      - WI-0258-10000000_INPUT-AC-003
+      - WI-0258-10000000_INPUT-AC-004
+      requirementRefs:
+      - REQ-003
+      - REQ-003-AC-001
+      - REQ-003-AC-002
+      invariantRefs:
+      - WI-0258-10000000_INV-002
+    nonGoals:
+    - Do not assert values of the sdlc repository's own `.claude/sdlc-orchestrator.json`, and never write it; assertions use keys the fixture repository file sets and equality with `--print-config`.
+    - Do not repeat the reload and launch cases of WI-0099 and WI-0149; only the no-session fallback of the state script is new.
+    - Do not test every configuration rule against the fallback; one rejected value, one unknown key and invalid JSON prove the existing rules are applied.
+  result:
+    status: defined
+    testCases:
+    - id: WI-0258-10000000_TC-STATE-LAYERS
+      title: Print the repository file's layers from the state script when no session was recorded
+      type: integration
+      requirementLevel: required
+      purpose: 'Positive case: covers WI-0258_REQ_001_AC_001, the state script reading the layers `--print-config` resolves.'
+      procedure:
+        executionMode: executable
+        target: 'The state script (`sdlc-orchestrator-state.mjs gates`, `config --key reviewRounds` and `config`, each with `--repository <root>`) and `launch.mjs --repository <root> --print-config`, run as processes against two temporary Git repositories with no recorded session: one whose `.claude/sdlc-orchestrator.json` sets `gates` to two synthetic commands, `reviewRounds` and `caps.implementer` to values that differ from the ones printed without the file, and one without the file'
+        steps:
+        - Run `--print-config` and the three state commands for each repository.
+      expectedOutcome: '`gates` prints exactly the two synthetic commands, one per line; `config --key reviewRounds` prints the file''s value; for each repository the whole `config` object equals the `config` of `--print-config`; every command exits 0.'
+      passCriteria: The test passes when every assertion holds, and fails when the state script still prints the sdlc file's gates or `reviewRounds`, reads only the gates from the repository file, or layers the file differently from `launch.mjs` (applied below the sdlc file, or replacing a whole `caps` object, fails the `config` equality).
+      evidenceTier: integration
+      fixtureRefs:
+      - FIX-STATE-REPOSITORY
+      limitations:
+      - The sdlc file is the one of the checkout the test runs in; the test asserts only keys the repository file sets and the equality with `--print-config`.
+    - id: WI-0258-10000000_TC-STATE-INVALID
+      title: Fail a configuration read with an invalid repository file, reporting the launch problems
+      type: integration
+      requirementLevel: required
+      purpose: 'Negative case: covers WI-0258_REQ_002_AC_001, an invalid repository file reported as at launch, with nothing printed.'
+      procedure:
+        executionMode: executable
+        target: 'The state script `gates` and `config` commands and `launch.mjs --print-config`, run as processes against a temporary Git repository with no recorded session whose `.claude/sdlc-orchestrator.json` is in turn `{"caps": {"implementer": 0}}`, an object with an unknown top-level key, and text that is not JSON'
+        steps:
+        - For each file, run `--print-config` and capture its stderr problem lines, then run both state commands.
+      expectedOutcome: Both state commands exit 1 with nothing on stdout; stderr contains the repository file's absolute path, `caps.implementer` or the unknown key's name for the first two files, and every problem line `--print-config` printed for the same file.
+      passCriteria: The test passes when all six state runs fail as expected, and fails when a run exits 0, prints gates or a configuration, or omits a problem line the launch prints. Against the unchanged code the file is ignored and the runs succeed.
+      evidenceTier: integration
+      fixtureRefs:
+      - FIX-STATE-REPOSITORY
+      limitations: []
+    - id: WI-0258-10000000_TC-RECORDED-SESSION-WINS
+      title: Keep the recorded configuration over a repository file edited later or never recorded
+      type: integration
+      requirementLevel: required
+      purpose: 'Boundary case: covers WI-0258_REQ_003_AC_001, the precedence of a recorded configuration over file edits.'
+      procedure:
+        executionMode: executable
+        target: 'The state script `gates` and `config` commands against two temporary repositories: one whose session was recorded with the file''s library function (`recordSession`, with a fixture sdlc file and a repository file) and whose repository file is then edited to other gates and values; one with a `config.json` written without a `session.json` and a repository file with other values'
+        steps:
+        - Record the session, edit the repository file, run both commands; then run both commands in the second repository; compare the bytes of `config.json` and `session.json` before and after.
+      expectedOutcome: In the first repository both commands print the recorded gates and values, not the edited ones. In the second they print the stored configuration, not the repository file's values. No configuration file changes.
+      passCriteria: The test passes when the recorded values are printed in both repositories and the files are byte-identical, and fails when the state script layers the repository file over a recorded or stored configuration.
+      evidenceTier: integration
+      fixtureRefs:
+      - FIX-STATE-REPOSITORY
+      limitations:
+      - A session is recorded through the library function, as the WI-0099 and WI-0149 tests do, not by starting Claude Code.
+    - id: WI-0258-10000000_TC-SCOPE-AND-GATES
+      title: Existing tests unchanged, scope respected, and gates pass
+      type: operational
+      requirementLevel: required
+      purpose: 'Positive case: covers WI-0258_REQ_003_AC_002.'
+      procedure:
+        executionMode: operational
+        target: the WI-0258 context branch
+        steps:
+        - Run `git diff master...HEAD -- tests/claude-entry-dispatch.test.ts` and `git diff --name-only master...HEAD`.
+        - Run `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0258 --json` after the final edit.
+      expectedOutcome: The test diff only adds tests, the changed paths are the owned ones, and every command exits 0.
+      passCriteria: The case passes when the recorded run shows each of these, and fails when an existing assertion was changed or removed, another path changed, or a command failed.
+      evidenceTier: cli-audit
+      fixtureRefs:
+      - FIX-QUALITY-GATES
+      limitations: []
+    fixtures:
+    - id: FIX-STATE-REPOSITORY
+      name: state-temporary-repository
+      purpose: A temporary Git repository the state script and `launch.mjs` are pointed at, with or without a repository file, a recorded session, or a stored configuration.
+      setup: A temporary Git repository on master, with a temporary HOME as the WI-0149 launch helper makes it, built by the test under the system temporary directory.
+      teardown: Removed by the file's afterEach cleanup.
+      sourceRefs:
+      - WI-0258#work-item.json#requirement/WI-0258_REQ_001
+      - WI-0258#work-item.json#requirement/WI-0258_REQ_002
+      - WI-0258#work-item.json#requirement/WI-0258_REQ_003
+    - id: FIX-QUALITY-GATES
+      name: quality-gate-worktree
+      purpose: The context branch the gates and diff checks run on.
+      setup: Clean working tree on the WI-0258 context branch.
+      teardown: Remove temporary output only.
+      sourceRefs:
+      - WI-0258#work-item.json#requirement/WI-0258_REQ_003
+    coverage:
+    - id: COV-001
+      requirementRefs:
+      - REQ-001
+      - REQ-001-AC-001
+      invariantRefs:
+      - WI-0258-10000000_INV-001
+      objectiveRefs:
+      - WI-0258-10000000_OBJ-001
+      testCaseRefs:
+      - WI-0258-10000000_TC-STATE-LAYERS
+      rationale: The state script's gates, one key and whole configuration equal the `--print-config` result with and without a repository file.
+    - id: COV-002
+      requirementRefs:
+      - REQ-002
+      - REQ-002-AC-001
+      invariantRefs:
+      - WI-0258-10000000_INV-001
+      objectiveRefs:
+      - WI-0258-10000000_OBJ-001
+      testCaseRefs:
+      - WI-0258-10000000_TC-STATE-INVALID
+      rationale: Three kinds of invalid repository file fail both reads with the problem lines the launch prints.
+    - id: COV-003
+      requirementRefs:
+      - REQ-003
+      - REQ-003-AC-001
+      invariantRefs:
+      - WI-0258-10000000_INV-002
+      objectiveRefs:
+      - WI-0258-10000000_OBJ-002
+      testCaseRefs:
+      - WI-0258-10000000_TC-RECORDED-SESSION-WINS
+      rationale: A recorded session and a stored configuration without a session keep their values against a repository file.
+    - id: COV-004
+      requirementRefs:
+      - REQ-003
+      - REQ-003-AC-002
+      invariantRefs:
+      - WI-0258-10000000_INV-002
+      objectiveRefs:
+      - WI-0258-10000000_OBJ-002
+      testCaseRefs:
+      - WI-0258-10000000_TC-SCOPE-AND-GATES
+      rationale: The existing tests, the diff scope and the gates are proven by a recorded command run.
+    minimumRequiredTestCaseRefs:
+    - WI-0258-10000000_TC-STATE-LAYERS
+    - WI-0258-10000000_TC-STATE-INVALID
+    - WI-0258-10000000_TC-RECORDED-SESSION-WINS
+    - WI-0258-10000000_TC-SCOPE-AND-GATES
+    recommendedTestCaseRefs: []
+    evidenceLimitations:
+    - The strategy defines procedures and expected outcomes; it does not claim that any test has executed or passed.
+    - Tests run the state script and `launch.mjs --print-config` for temporary repositories; they do not start Claude Code or a real dispatcher session.
