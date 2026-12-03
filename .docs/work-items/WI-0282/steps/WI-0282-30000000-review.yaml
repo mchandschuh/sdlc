@@ -53,7 +53,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -111,4 +111,88 @@ task:
       ref: .docs/work-items/WI-0282/steps/WI-0282-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: >-
+      Round 1 review of tip c904c23c (three commits on WI-0282-sdlc-shim; the merge base is the current master tip 19763059, so the branch is up to date). Decision: accepted, with no high finding.
+      The branch adds scripts/sdlc-shim.mjs (mode 755, imports only node: modules, about 290 lines), the closed schemas sdlc-current/v1 and sdlc-cli-version/v1, tests/sdlc-shim.test.ts (12 marked tests), tests/support/sdlc-shim.ts, and the README.md and SKILL.md text. Every changed path is inside the implementation task's ownedPaths; none of the protected files changed.
+      Gates through STATE gate-run on the tip: yarn typecheck 0, yarn build 0, yarn test (json) 1406 tests, 1405 passed, 0 failed, 1 skipped, all 12 WI-0282 tests passed; the documented schema gate 0; STATE validate 0. sdlc work-item trace: 37 rows, 0 gaps, 0 unresolved references.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: '#criterion/CRIT-001'
+      status: satisfied
+      summary: >-
+        Met in the code and by tests. The only imports are node:child_process, node:crypto, node:fs, node:os and node:path; TC-STANDALONE scans the source for static and dynamic import specifiers and require. The home is SDLC_HOME when non-empty, else homedir()/.sdlc, never derived from the file location (TC-STANDALONE runs copies inside and outside the home, with SDLC_HOME unset and empty, and a decoy bundle next to the copy). Every id (SDLC_BUNDLE, binding sdlc.id, current.json id) goes through checkedId with the sdlc-binding pattern before join(home, id) is built, so ../outside is refused (TC-INVALID-INPUTS places a runnable stub where the join would land). A named bundle that is missing is a refusal naming the binding file, SDLC_BUNDLE or current.json, the id and bundle install, and no later source is consulted (TC-MISSING-BUNDLE keeps current.json valid and installed).
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-002'
+      status: satisfied
+      summary: >-
+        Met. resolveBundle takes SDLC_BUNDLE first, then a leading --repository <name> (registry by id, else by directory name, exactly one root, same rule as src/core/repository-registry.ts; no fallback to the working directory's binding), then the nearest binding walking up, then current.json with one warning line after verification or an SDLC_STRICT refusal. verifyBundle checks the manifest id, the binding hash, the id equal to version-hash12, recomputes the hash with the formula of scripts/build-bundle.mjs (sorted paths, path NUL mode NUL sha256, plus the yarn.lock line) and compares every listed file with installedSha256 (lstat regular file, bytes). A file modified on its own, a missing file, an altered files[].sha256 and invalid bundle.json are detected, for pin, env and current sources (TC-VERIFY). The shim writes nothing: it uses read-only fs calls only, and TC-PRECEDENCE snapshots the home, user home and repositories before and after. The documented limitation (a file edited together with its installedSha256 entry is undetected, node_modules not hashed) is stated in README.md.
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-003'
+      status: satisfied
+      summary: >-
+        Met. The bundle runs as node <bundle>/bin/cli.js with stdio inherited, the shim's cwd and environment, and the arguments untouched (a leading --repository included; TC-FORWARD checks empty strings, spaces, --version, stdin, cwd, stdout, stderr and exit 3 byte for byte, and a silent success writes nothing). SIGINT, SIGTERM and SIGHUP are forwarded, the shim exits with the child's status, and a signalled child makes the shim raise the same signal (TC-SIGNALS, including child process cleanup). sdlc version [--json] is answered in main() after the same resolution and verification without spawn, prints one line or the closed sdlc-cli-version/v1 object, and any other first argument, --version included, is forwarded (TC-VERSION validates the response against the schema for env, pin, --repository and current, and checks the stub marker is never written). TC-CONCURRENT runs two pinned repositories at once against one home, with two stubs that wait for each other so the runs really overlap.
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-004'
+      status: satisfied
+      summary: >-
+        Met. git diff --name-only master...HEAD lists README.md, SKILL.md, the two schemas, scripts/sdlc-shim.mjs, the two test files and the two WI-0282 task records, all owned; none of scripts/install.mjs, launch.mjs, git_hooks.mjs, repository-entry.mjs, build-bundle.mjs, src/, .claude/, package.json, yarn.lock changed, and no existing test changed. Both schemas are closed objects with every property described and examples, the id pattern equals the sdlc-binding sdlc.id pattern, and source is the enum pin, env, current; TC-SCHEMAS rejects a missing property, an unknown property, four bad ids and a source outside the enum, and the schema gate passes. README.md (a level-two section) and SKILL.md section 7 (one paragraph) name every required item; git diff -U0 of both documents has 0 added lines with /home/. The four reworded sentences that the shim falsified ("nothing reads it yet") are accurate now. The tests use temporary SDLC_HOME and HOME, no network, no real bundle and no repository .docs data.
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs: []
+    findings:
+    - id: WI-0282-30000000_FIND-001
+      severity: advisory
+      status: open
+      message: >-
+        The shim hashes every file the manifest lists (dist, scripts, schemas, agents) on every invocation, so each sdlc command, hooks included, pays a full read of the bundle before it starts. Not pursued here: the request asks for verification before running and states no latency budget, and a hook item (WI-0285) or the installer gate item can measure it on a real bundle, which this item deliberately did not use. Recorded for those items.
+      criterionRefs:
+      - '#criterion/CRIT-002'
+      affectedRefs: []
+      evidenceRefs:
+      - EVID-001
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0282-20000000#result/implementation
+      tier: inspection
+      source: agent
+      claim: The reviewer read work-item.json, every task record, the amendments (all requirements and criteria in force, none amended or conflicting), the full git diff master...HEAD, scripts/sdlc-shim.mjs line by line against scripts/build-bundle.mjs (hash formula), src/core/repository-registry.ts (--repository matching) and the closed schemas, both test files, and the README.md and SKILL.md additions; the changed paths were checked against ownedPaths.
+    - id: EVID-002
+      kind: test
+      ref: tests/sdlc-shim.test.ts
+      tier: integration
+      source: host
+      claim: 'Run through STATE gate-run --work-item WI-0282 --agent sdlc-reviewer on the tip: yarn typecheck exit 0, yarn build exit 0, yarn test --reporter=json exit 0 with 1406 tests, 1405 passed, 0 failed, 1 skipped (.claude/.scratch/WI-0282/reviewer-suite-run-1.json), all 12 tests of tests/sdlc-shim.test.ts passed; the documented schema gate exit 0; STATE validate exit 0. STATE gates prints yarn typecheck, yarn build and yarn test.'
+    - id: EVID-003
+      kind: command
+      ref: .docs/work-items/WI-0282/work-item.json
+      tier: cli-audit
+      source: host
+      claim: 'sdlc work-item trace --work-item WI-0282: 37 rows, 0 gaps, 0 unresolved references; each of the 12 executable cases has 1 implementation, 1 marker and a passed execution; TC-DOCS (inspection) and TC-SCOPE-AND-GATES (operational) have passed verification entries, which I reproduced (the /home/ count of the added documentation lines is 0; the changed paths are owned; the gates pass). sdlc work-item merge-check is not registered in this build (Unknown arguments).'
+    limitations:
+    - sdlc work-item merge-check is not registered in this build, so there is no merge-check result.
+    - I did not re-run the implementer's fail-without-change and seven mutation runs (.claude/.scratch/WI-0282/implementer-fail-without-change.txt); I relied on the record and on reading the tests against the code they pin (for example the id check, the hash recomputation, the byte check, the signal forwarding and the resolution order would each fail a named test if dropped).
+    - The shim ran only against hand-written fixture bundles with stub CLIs, never against a built bundle or the real CLI; the end-to-end run belongs to a later item of the installer series.
+    - Signals were checked for SIGTERM and SIGINT; SIGHUP forwarding is in the code but no test sends it.
+    nonClaims:
+    - This review is not an approval to deploy or publish; integration into master is the integrator's step.
+    executionReceipt:
+      executionId: WI-0282-30000000_EXEC-REVIEW-R1
+      status: succeeded
