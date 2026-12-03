@@ -1,0 +1,141 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0258",
+  "status": "planned",
+  "title": "BUG: the state script ignores the repository's orchestrator file until a session has been launched",
+  "priority": "low",
+  "type": "bug",
+  "authoredBy": "claude-code (divorce session)",
+  "fromRepository": "divorce",
+  "complexity": {
+    "planning": "routine",
+    "implementation": "routine",
+    "testing": "routine"
+  },
+  "objective": "Make `loadConfig` of .claude/scripts/sdlc-orchestrator-lib.mjs resolve, when no session has been recorded for the repository, the layers `launch.mjs --print-config` resolves (the built-in defaults, the sdlc file, then the repository file `<root>/.claude/sdlc-orchestrator.json`) instead of the sdlc file alone, so that `STATE gates` and `STATE config` of the state script print a consumer repository's own gates and settings before any session has been launched. A repository file that is invalid fails the read with the problems `launch.mjs` reports. The configuration a launched session records, and its precedence over later file edits, do not change.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0258-state-config-layers",
+      "created": false,
+      "rationale": "Isolates the one change to the configuration fallback of the orchestrator library and its tests from master until the gates and review pass."
+    }
+  },
+  "dependsOn": [
+    "WI-0149"
+  ],
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nRepository: divorce, 2026-11-30, sdlc 0.12.0. The consumer repository commits its own gates in\n`.claude/sdlc-orchestrator.json` (`npm run typecheck:legal`, `npm run test:sdlc`), and\n`launch.mjs --print-config` reports them. Before any orchestrator session has been launched for the\nrepository, `node .sdlc/scripts/sdlc-orchestrator-state.mjs gates --work-item WI-0006` printed the sdlc\ndefaults instead:\n\n```text\nyarn typecheck\nyarn build\nyarn test\n```\n\n`loadConfig` in `.claude/scripts/sdlc-orchestrator-lib.mjs` falls back to `loadFileConfig()`, the sdlc file\nalone, when `<git-common-dir>/sdlc-orchestrator/config.json` does not exist; only `recordSession`, which\n`launch.mjs` calls, merges the repository file. An agent or a person who asks for the gates outside a\nlaunched session is told to run commands that do not exist in the repository.\n\n## Required behavior\n\nWithout a recorded session, the state script's configuration reads (`gates`, `config --key ...`) resolve\nthe same layers `launch.mjs --print-config` does: defaults, the sdlc file, then the repository file of the\nrepository they run in. A repository file that is invalid is reported as it is at launch.\n\n## Scope limits\n\nNo change to the configuration recorded by a launched session or to its precedence over later file edits.\n",
+    "sha256": "0d316866c223f0174d61367db50879623e1cdb9ecc63a6710fb187ad3bd586b4"
+  },
+  "scope": [
+    {
+      "name": "load-config-fallback",
+      "description": "In .claude/scripts/sdlc-orchestrator-lib.mjs, `loadConfig` computes, when `<git-common-dir>/sdlc-orchestrator/config.json` does not exist, the configuration `resolveConfig` gives for the sdlc file and `repositoryConfigFile(root)` with no launch options, as `launch.mjs` does, instead of `loadFileConfig()`; when that result has problems it throws an error that names them as `launch.mjs` does (`invalid configuration:` and one line per problem). Every caller of `loadConfig` without a recorded configuration (the state script's `gates`, `config`, `gate-run` and `primary-gates`, the dispatch classification, the request filer) gets the layered result.",
+      "reason": "Request, Required behavior: both sentences."
+    },
+    {
+      "name": "tests",
+      "description": "Add marked tests to tests/claude-entry-dispatch.test.ts, in the WI-0149 describe block's style, reusing its launch-repository helpers.",
+      "reason": "Every requirement needs a test that would fail if it were violated."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "recorded-session-unchanged",
+      "description": "Do not change what `recordSession`, `reloadConfig` and the claim-recorded configuration of `loadConfig` do, the precedence of a recorded configuration over later file edits, `resolveConfig`, `mergeConfig`, `validateConfig`, `DEFAULT_CONFIG`, or the sdlc file `.claude/sdlc-orchestrator.json`.",
+      "reason": "Request, Scope limits.",
+      "forbiddenFileWrites": [
+        ".claude/sdlc-orchestrator.json",
+        "scripts/launch.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-surfaces",
+      "description": "Do not change the state script, the dispatch classifier, the request filer, the agent definitions, the agent guard, the CLI, schemas or Git hooks, and do not add commands, options or configuration file locations.",
+      "reason": "The request asks for a different fallback inside the shared library function, not a new surface.",
+      "forbiddenFileWrites": [
+        ".claude/scripts/sdlc-orchestrator-state.mjs",
+        ".claude/scripts/sdlc-dispatch-preview.mjs",
+        ".claude/scripts/sdlc-request-filer.mjs",
+        ".claude/agents/",
+        ".claude/hooks/",
+        "src/",
+        "schemas/",
+        "bin/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0258_REQ_001",
+        "name": "state-script-layers",
+        "description": "Without a recorded session, `loadConfig` in .claude/scripts/sdlc-orchestrator-lib.mjs, and so the state script's `gates` and `config` commands, must resolve the effective configuration from the layers `launch.mjs --print-config` resolves: the built-in defaults, the sdlc file, then the repository file `<root>/.claude/sdlc-orchestrator.json` of the repository the command runs in.",
+        "reason": "Request, Required behavior, first sentence: \"Without a recorded session, the state script's configuration reads (`gates`, `config --key ...`) resolve the same layers `launch.mjs --print-config` does: defaults, the sdlc file, then the repository file of the repository they run in.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0258_REQ_001_AC_001",
+            "description": "For a temporary Git repository with no recorded session (no `config.json` and no `session.json` under `sdlc-orchestrator/` in its Git common directory) whose `.claude/sdlc-orchestrator.json` sets `gates`, `reviewRounds` and `caps.implementer` to values that differ from the ones without the file, `STATE gates` prints exactly the repository file's gates, one per line; `STATE config --key reviewRounds` prints the file's value; and the whole `STATE config` object equals the `config` that `launch.mjs --print-config` prints for the same repository. For a temporary repository without a repository file, `STATE config` also equals that `config`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0258_REQ_002",
+        "name": "invalid-repository-file",
+        "description": "Without a recorded session, a repository file that is not valid JSON, holds an unknown key, or holds a rejected value must make the state script's configuration reads fail, reporting the problems as `launch.mjs` reports them.",
+        "reason": "Request, Required behavior, second sentence: \"A repository file that is invalid is reported as it is at launch.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0258_REQ_002_AC_001",
+            "description": "For a temporary repository with no recorded session whose `.claude/sdlc-orchestrator.json` has a rejected value (`caps.implementer` 0), an unknown key, or is not valid JSON, `STATE gates` and `STATE config` each exit 1 with nothing on stdout, and stderr contains every problem line that `launch.mjs --print-config` prints on stderr for the same repository (each names the repository file and, for a rule, the key)."
+          }
+        ]
+      },
+      {
+        "id": "WI-0258_REQ_003",
+        "name": "recorded-session-unchanged",
+        "description": "The configuration recorded by a launched session, and its precedence over later file edits, must not change; existing behavior is otherwise unchanged.",
+        "reason": "Request, Scope limits: \"No change to the configuration recorded by a launched session or to its precedence over later file edits.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0258_REQ_003_AC_001",
+            "description": "In a repository whose session was recorded (`config.json` and `session.json`), editing its repository file afterwards does not change what `STATE gates` and `STATE config` print until a dispatch classification reloads the session; in a repository with a `config.json` and no `session.json`, `STATE gates` and `STATE config` print the stored configuration even when a repository file with other values exists, and no configuration file is written."
+          },
+          {
+            "id": "WI-0258_REQ_003_AC_002",
+            "description": "The existing tests pass with their assertions unchanged, only the owned paths change, and `yarn typecheck`, `yarn build` and `yarn test` pass."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0258/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Fixes the configuration the orchestrator library reads when no session was recorded; no command, option, schema or file format changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}

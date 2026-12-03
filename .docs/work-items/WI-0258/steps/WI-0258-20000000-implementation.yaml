@@ -1,0 +1,122 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0258
+taskUid: WI-0258-20000000
+orderKey: '20000000'
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Resolve the repository file in the configuration fallback of the orchestrator library
+objective: Make `loadConfig` resolve the defaults, the sdlc file and the repository file when no session was recorded, report an invalid repository file as `launch.mjs` does, and add the marked tests.
+references:
+  required:
+  - .docs/work-items/WI-0258/work-item.json
+  - .docs/work-items/WI-0258/steps/WI-0258-10000000-test-strategy.yaml
+  - .claude/scripts/sdlc-orchestrator-lib.mjs
+  - tests/claude-entry-dispatch.test.ts
+  informational:
+  - scripts/launch.mjs
+  - .claude/scripts/sdlc-orchestrator-state.mjs
+  - .claude/sdlc-orchestrator.json
+dependsOn:
+- WI-0258-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0258/steps/WI-0258-20000000-implementation.yaml
+  - .claude/scripts/sdlc-orchestrator-lib.mjs
+  - tests/claude-entry-dispatch.test.ts
+  commitSubject: 'WI-0258: fix(orchestrator): layer the repository file without a session'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: typecheck
+    executable: yarn
+    arguments:
+    - typecheck
+    expectedExitCode: 0
+  - id: build
+    executable: yarn
+    arguments:
+    - build
+    expectedExitCode: 0
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0258
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: In `loadConfig` of .claude/scripts/sdlc-orchestrator-lib.mjs, replace the `loadFileConfig()` fallback used when no config.json exists with the layers `resolveConfig(CONFIG_FILE, {}, repositoryConfigFile(root))` gives, throwing the launch's `invalid configuration:` problems when it has none; add three marked tests to tests/claude-entry-dispatch.test.ts.
+    changeTypes:
+    - production-code
+    - test-code
+    changeIntent: bugfix
+    inputs:
+    - id: WI-0258-20000000_INPUT-REQ-001
+      kind: requirement
+      ref: WI-0258#work-item.json#requirement/WI-0258_REQ_001
+      purpose: Resolve the launch layers without a recorded session.
+      required: true
+    - id: WI-0258-20000000_INPUT-REQ-002
+      kind: requirement
+      ref: WI-0258#work-item.json#requirement/WI-0258_REQ_002
+      purpose: Report an invalid repository file as the launch does.
+      required: true
+    - id: WI-0258-20000000_INPUT-REQ-003
+      kind: requirement
+      ref: WI-0258#work-item.json#requirement/WI-0258_REQ_003
+      purpose: Keep a recorded session and its precedence; change nothing else.
+      required: true
+    objectives:
+    - id: WI-0258-20000000_OBJ-001
+      statement: Without `config.json` in the Git common directory (and no claim configuration), `loadConfig(root)` returns the configuration `resolveConfig` gives for the sdlc file and `<root>/.claude/sdlc-orchestrator.json` with no overrides, and throws an error that starts `invalid configuration:` and lists each problem line when `resolveConfig` returns problems, so `STATE gates` and `STATE config` print the layered values or exit 1 with the same problem lines `launch.mjs` prints.
+      inputRefs:
+      - WI-0258-20000000_INPUT-REQ-001
+      - WI-0258-20000000_INPUT-REQ-002
+      testCaseRefs:
+      - WI-0258-10000000#test-case/WI-0258-10000000_TC-STATE-LAYERS
+      - WI-0258-10000000#test-case/WI-0258-10000000_TC-STATE-INVALID
+    - id: WI-0258-20000000_OBJ-002
+      statement: A recorded or stored `config.json`, and a claim's configuration, are read as before; the existing tests pass unchanged, only the owned paths change, and the gates pass.
+      inputRefs:
+      - WI-0258-20000000_INPUT-REQ-003
+      testCaseRefs:
+      - WI-0258-10000000#test-case/WI-0258-10000000_TC-RECORDED-SESSION-WINS
+      - WI-0258-10000000#test-case/WI-0258-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+    - .claude/scripts/sdlc-orchestrator-lib.mjs
+    - tests/claude-entry-dispatch.test.ts
+    nonGoals:
+    - Do not change `recordSession`, `reloadConfig`, `resolveConfig`, `mergeConfig`, `validateConfig`, DEFAULT_CONFIG, scripts/launch.mjs, the state script, the dispatch classifier, the request filer, or the sdlc file `.claude/sdlc-orchestrator.json`.
+    - Do not change, remove, or skip any existing assertion of tests/claude-entry-dispatch.test.ts.
+    - Do not edit other work items' records.
+    steps:
+    - 'Ordering: other open work items also own .claude/scripts/sdlc-orchestrator-lib.mjs (WI-0127, WI-0160, WI-0213, WI-0228, WI-0229, WI-0231, WI-0243, WI-0244, WI-0247 and WI-0262 among them) and tests/claude-entry-dispatch.test.ts. If any has landed on master first, rebase the context branch onto master (never merge master into it) and keep both changes.'
+    - Add the three executable tests to tests/claude-entry-dispatch.test.ts in a new describe block after the WI-0149 block, reusing its launch-repository helpers (`launchRepository`, `writeRepositoryConfig`, `printConfig`, `launch`) and the existing state-script and recordSession helpers; the state script must be run with a Git environment that has no `GIT_*` variables and the launch helper's temporary HOME, and the invalid-file test needs the state script's stderr, which the existing `stateText` helper drops, so add a small helper that returns it. Run them against the unchanged code first and record which assertions fail.
+    - In `loadConfig` of .claude/scripts/sdlc-orchestrator-lib.mjs, replace the `loadFileConfig()` fallback by `resolveConfig(CONFIG_FILE, {}, repositoryConfigFile(root))`; return its `config`; when it has none, throw `new Error` whose message is `invalid configuration:` followed by one `  - <problem>` line per problem, the text `launch.mjs` prints after its `launch:` prefix. Keep the claim and `config.json` branches as they are. Update the doc comment of `loadConfig` ("else the file configuration") to name the layers. Leave `loadFileConfig` exported.
+    - 'Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0258-10000000_TC-* id, with the id in the test title.'
+    - Run the gates after the final edit and record a verification.tests entry for TC-SCOPE-AND-GATES (the diff checks, yarn typecheck, yarn build, yarn test, and work-item validate for WI-0258).
+  result: null
