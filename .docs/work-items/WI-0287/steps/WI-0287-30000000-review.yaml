@@ -1,0 +1,109 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0287
+taskUid: WI-0287-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0287-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the installer rewrite, the terminal and session PATH, and bind, unbind, use and doctor
+objective: Independently review the WI-0287 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0287/work-item.json
+    - .docs/work-items/WI-0287/steps/WI-0287-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0287/steps/WI-0287-20000000-implementation.yaml
+    - scripts/install.mjs
+    - scripts/launch.mjs
+    - README.md
+    - SKILL.md
+  informational:
+    - tests/install-binding.test.ts
+    - tests/launch-bundle.test.ts
+dependsOn:
+  - WI-0287-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0287/steps/WI-0287-30000000-review.yaml
+  commitSubject: "WI-0287: review(installer): inspect the installer rewrite and the new commands"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0287
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the default installer run, the per-repository steps, `--bind` with its migration and refusals, `--dry-run`, `--link-source`, init.mjs and the session PATH, the four commands, the schemas, the changed existing tests, the marked tests, the documentation, the changed paths and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0287-20000000
+      result:
+        ref: WI-0287-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: The default run installs the bundle, the shim, init.mjs, current.json (only when absent) and the source record and writes nothing outside the bundle that refers to the checkout; it registers the repository, installs the hooks and the `info/exclude` rule and commits only with `--bind`, in one commit that migrates the legacy layout; every refusal is decided before any write, exits non-zero with one line and changes nothing; `--dry-run` writes nothing.
+        purpose: Verify the installer.
+        required: true
+        evidenceRefs:
+          - WI-0287-20000000#result/implementation
+      - id: CRIT-002
+        statement: init.mjs registers the shim on one terminal's PATH once, refuses without a usable binding, writes nothing and undoes itself with `--remove`; a bundle launch puts the shim first on its session's PATH; nothing in any mode creates an `sdlc` on PATH, a `~/.local/bin` entry or a shell startup file; bind, unbind, use and doctor act and refuse as required.
+        purpose: Verify the PATH registration and the commands.
+        required: true
+        evidenceRefs:
+          - WI-0287-20000000#result/implementation
+      - id: CRIT-003
+        statement: "`--link-source` restores the legacy installer; the existing installer tests change only by `--link-source` and keep their markers and titles; only owned paths change, none a non-goal forbids; README.md and SKILL.md describe the implemented behavior with no /home/ path; the marked tests match the strategy and the gates pass."
+        purpose: Verify the rollback, the tests, scope and documentation.
+        required: true
+        evidenceRefs:
+          - WI-0287-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0287-20000000#result/implementation
+        purpose: Inspect the installer, init.mjs, the launch change, the commands, the schemas, the tests and the recorded runs.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve a release, deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0287/steps/WI-0287-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
