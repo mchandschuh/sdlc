@@ -1,0 +1,322 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0285",
+  "status": "planned",
+  "title": "[installer] Git hooks call the shim, never an absolute checkout path",
+  "type": "feature",
+  "priority": "high",
+  "authoredBy": "claude-code",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "high"
+  },
+  "objective": "Make `scripts/install.mjs --hooks`, run in a repository other than the sdlc repository, install the sdlc managed block into four per-clone hooks only (pre-commit, pre-push, post-merge and post-checkout), each calling `${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs` `hook <name>` and holding no path into a checkout or a bundle; add the CLI commands `sdlc hook pre-commit`, `hook pre-push`, `hook post-merge` and `hook post-checkout` that run the hook handlers of their own installation, so a bound repository runs the checks of the bundle it pins; make pre-commit and pre-push fail closed when the pinned bundle or the shim is missing, every hook pass silently without `.sdlc/binding.json`, and post-merge and post-checkout print a notice when the merge or checkout changed the binding; make a reinstall replace the blocks of earlier installers and keep unmanaged content, honor `core.hooksPath` (a committed hooks directory is not modified, with a warning), and rerun byte-identically; let the launch.mjs preflight accept the new block; keep the installer's behavior in the sdlc repository itself; and describe it in README.md and SKILL.md section 7.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0285-shim-git-hooks",
+      "created": false,
+      "rationale": "Isolates the hook installation, the hook commands, the binding-change notice, the preflight change, the tests and the documentation from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n`install.mjs --hooks` writes managed blocks into 28 hooks containing the absolute checkout path. Install four per-clone hooks (pre-commit, pre-push fail closed when the pinned bundle is missing; post-merge, post-checkout print a notice when a pulled change alters the binding), each calling `${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs hook <name>`.\nReinstall replaces old absolute-path blocks and preserves unmanaged content; honors `core.hooksPath` (a committed hooksPath is not modified; warn); rerun is byte-identical.\nAcceptance: no hook contains a path into a checkout or a bundle; with the pinned bundle removed pre-commit blocks with the actionable message; with no binding it passes silently; teammates on different bound versions run their own validators.\nDepends on: shim item.\n\nSeries constraints (installer series, stage 0 of the versioned-install effort):\n- Non-negotiable goal: after `scripts/install.mjs` has installed sdlc for a repository, nothing at runtime (CLI, git hooks, agents, launch, orchestrator, schema validation) may reference or require the sdlc source checkout. The installed copy lives under `~/.sdlc/<semVer>-<hash12>/` (several versions coexist).\n- Tests never touch the real `~/.sdlc` or `~/.claude`: use `SDLC_HOME` (or a temp HOME) pointing at a temporary directory; no network in tests.\n- Every new persisted or emitted shape gets a versioned JSON Schema under `schemas/`.\n- SKILL.md section 7 and README describe the behavior as implemented, updated in the same work item, with no `/home/<user>` paths.\n- The installer, shim and hooks never modify the sdlc repository itself.\n- Hot shared files (agent definitions, SKILL.md, tests/agent-definitions.test.ts): keep changes minimal and add new tests in new files to limit rebase conflicts.\n",
+    "sha256": "504a39512c968b38a9454cbbbde03a7516c3202b58961cf2fd884081c58944fe"
+  },
+  "dependsOn": [
+    "WI-0279",
+    "WI-0281",
+    "WI-0282"
+  ],
+  "scope": [
+    {
+      "name": "four-shim-hooks",
+      "description": "In a repository other than the sdlc repository, `install.mjs --hooks` writes the managed block into pre-commit, pre-push, post-merge and post-checkout only; each block checks for `.sdlc/binding.json` in the work tree and calls `${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs` `hook <name>` with the hook's arguments and standard input. pre-commit and pre-push return the shim's failure; post-merge and post-checkout never fail.",
+      "reason": "Request: \"Install four per-clone hooks (pre-commit, pre-push fail closed when the pinned bundle is missing; post-merge, post-checkout print a notice when a pulled change alters the binding), each calling `${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs` `hook <name>`.\""
+    },
+    {
+      "name": "hook-commands",
+      "description": "Add the CLI commands `sdlc hook pre-commit`, `hook pre-push`, `hook post-merge` and `hook post-checkout`, which run the handler of that hook in the scripts/git_hooks.mjs of their own installation (a bundle, or a checkout) with the arguments and standard input and exit with its status, with their help metadata, golden help files and characterization rows.",
+      "reason": "Request: \"each calling `${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs hook <name>`\" (the shim forwards every command but `version` to the bundle's bin/cli.js, which has no `hook <name>` command for these hooks today) and \"teammates on different bound versions run their own validators\"."
+    },
+    {
+      "name": "binding-change-notice",
+      "description": "The post-merge and post-checkout handlers of scripts/git_hooks.mjs print one notice, listed in HOOK_NOTICES and in the SKILL.md list of notices, when `.sdlc/binding.json` differs between the commits before and after the merge or checkout.",
+      "reason": "Request: \"post-merge, post-checkout print a notice when a pulled change alters the binding\"."
+    },
+    {
+      "name": "reinstall-and-hooks-path",
+      "description": "A reinstall removes the dispatching, no-op and legacy blocks of earlier installers, removes a hook file left with only its `#!/bin/sh` line, keeps unmanaged content, and is byte-identical on rerun; the hooks go into the directory `core.hooksPath` names, and a hooks directory the repository tracks is left unchanged with one warning line.",
+      "reason": "Request: \"Reinstall replaces old absolute-path blocks and preserves unmanaged content; honors `core.hooksPath` (a committed hooksPath is not modified; warn); rerun is byte-identical.\""
+    },
+    {
+      "name": "preflight-self-documentation-and-tests",
+      "description": "The launch.mjs preflight accepts the shim block of the three dispatching hooks; the installer keeps its behavior in the sdlc repository itself; README.md and SKILL.md section 7 describe the hooks as implemented; the tests go into the new file tests/git-hooks/WI-0285.test.ts, and existing tests that pin the consumer installation change only where this item changes what they pin.",
+      "reason": "Request title \"Git hooks call the shim, never an absolute checkout path\"; series constraints: \"SKILL.md section 7 and README describe the behavior as implemented, updated in the same work item, with no `/home/<user>` paths.\" and \"add new tests in new files to limit rebase conflicts\"."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "shim-binding-and-installer-rewrite",
+      "description": "Do not install the shim into the sdlc home or on PATH, write `current.json`, write or commit `.sdlc/binding.json`, migrate the legacy `.sdlc/version.json` pin or the entry scripts, add bind, unbind, use or doctor, replace the `.gitignore` step, or change the shim, the bundle build, the bundle install or the binding library: the shim, the binding and the installer rewrite belong to WI-0282, WI-0281 and WI-0287, and the migration to WI-0290. The hooks only call the shim and test for the binding file.",
+      "reason": "Request: \"Depends on: shim item.\" and \"The installer, shim and hooks never modify the sdlc repository itself.\"; WI-0287 \"installs the shim, the PATH link\" and \"`--bind` writes and commits `.sdlc/binding.json`\".",
+      "forbiddenFileWrites": [
+        "scripts/sdlc-shim.mjs",
+        "scripts/repository-entry.mjs",
+        "scripts/build-bundle.mjs",
+        "schemas/sdlc-binding/",
+        "schemas/sdlc-bundle/",
+        "schemas/sdlc-current/",
+        "schemas/sdlc-registry/",
+        "config/defaults.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "agents-guard-and-orchestrator",
+      "description": "Do not change the agent definitions, the agent guard, the orchestrator scripts, or how launch.mjs loads agents (WI-0284): in scripts/launch.mjs only the preflight check of the managed hooks changes.",
+      "reason": "Request: the item is about the Git hooks; \"Hot shared files (agent definitions, SKILL.md, tests/agent-definitions.test.ts): keep changes minimal\".",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/hooks/",
+        ".claude/scripts/",
+        ".claude/sdlc-orchestrator.json",
+        "tests/agent-definitions.test.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "hook-checks",
+      "description": "Do not change what the pre-commit, pre-push and post-merge handlers check, or what they print besides the binding-change notice, and give no other hook a handler.",
+      "reason": "Request: the hooks change how they reach sdlc (\"each calling ... `hook <name>`\"), not what they check.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "dependencies-and-release",
+      "description": "Do not change package.json or yarn.lock, add a dependency, change the package version, create a tag, publish or push.",
+      "reason": "Series constraint: nothing at runtime may require the sdlc source checkout; the change adds no dependency.",
+      "forbiddenFileWrites": [
+        "package.json",
+        "yarn.lock"
+      ],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0285_REQ_001",
+        "name": "four-shim-hooks",
+        "description": "In a repository other than the sdlc repository (one whose Git common directory is not that of the sdlc checkout holding the installer), `scripts/install.mjs --hooks` installs the sdlc managed block into exactly four per-clone hooks, pre-commit, pre-push, post-merge and post-checkout, each calling `${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs` `hook <name>` with the hook's arguments and standard input, and reports those four hook paths; no hook it writes contains a path into an sdlc checkout or a bundle.",
+        "reason": "Request: \"Install four per-clone hooks (...), each calling `${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs` `hook <name>`.\" and \"Acceptance: no hook contains a path into a checkout or a bundle\".",
+        "amends": [
+          {
+            "ref": "WI-0053_REQ_001",
+            "kind": "amends",
+            "reason": "In a repository other than the sdlc repository the managed block calls the shim `${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs hook <name>` instead of the git_hooks.mjs beside the running installer; inside the sdlc repository the block is unchanged."
+          },
+          {
+            "ref": "WI-0088_REQ_001",
+            "kind": "amends",
+            "reason": "post-checkout gets a handler (the binding-change notice), so in a bound repository other than the sdlc repository its hook starts Node through the shim; the hooks without a handler are no longer installed there."
+          },
+          {
+            "ref": "WI-0088_REQ_003",
+            "kind": "amends",
+            "reason": "In a repository other than the sdlc repository the installer writes and reports four hooks, not the 28 of ALL_GIT_HOOKS, and no block names the dispatcher beside the installer."
+          },
+          {
+            "ref": "WI-0148_REQ_003_AC_003",
+            "kind": "amends",
+            "reason": "In a repository other than the sdlc repository the report lists the four hooks and their blocks call the shim, not `<sdlc>/scripts/git_hooks.mjs dispatch`; the prerequisite checks are unchanged."
+          },
+          {
+            "ref": "WI-0053_REQ_003",
+            "kind": "amends",
+            "reason": "In a repository other than the sdlc repository the managed block holds no path at all, so it is the same for every invocation form and configuration; the tests of this requirement are re-pinned to the shim block."
+          },
+          {
+            "ref": "WI-0140_REQ_003_AC_001",
+            "kind": "amends",
+            "reason": "The hooks installed in a consumer repository on a branch other than main or master are the four shim hooks; the test of this criterion is re-pinned to the four hook paths."
+          },
+          {
+            "ref": "WI-0169_REQ_003_AC_002",
+            "kind": "amends",
+            "reason": "The hooks installed in an unbound consumer repository on another branch are the four shim hooks; the test of this criterion is re-pinned to the four hook paths."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0285_REQ_001_AC_001",
+            "description": "Run from an sdlc checkout outside the repository, with SDLC_HOME naming a temporary home, `install.mjs --hooks` exits 0; its report's `hooks` lists exactly the pre-commit, pre-push, post-merge and post-checkout paths of the hooks directory; each of the four files is executable and holds exactly one managed block, which calls `\"${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs\"` (that text, unexpanded) with `hook <its name>` and `\"$@\"`; and no file of the hooks directory contains the path of the sdlc checkout, the path of the SDLC_HOME, `git_hooks.mjs` or `bin/cli.js`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0285_REQ_002",
+        "name": "hook-commands",
+        "description": "The sdlc CLI answers `sdlc hook pre-commit`, `sdlc hook pre-push`, `sdlc hook post-merge` and `sdlc hook post-checkout`, each with the arguments Git passes to that hook, by running that hook's handler of the scripts/git_hooks.mjs of its own installation with those arguments and its standard input, and exits with the handler's status, so the hooks of a bound repository run the checks of the bundle its binding pins and teammates bound to different versions run their own validators.",
+        "reason": "Request: \"each calling `${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs hook <name>`\" (the shim forwards every command but `version` to the bundle's bin/cli.js, WI-0282_REQ_005) and \"Acceptance: ... teammates on different bound versions run their own validators.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0285_REQ_002_AC_001",
+            "description": "In a temporary repository, the CLI built from this checkout run as `hook pre-commit` exits non-zero and prints the pre-commit handler's finding when the staged change is one the handler refuses, and exits 0 printing nothing when it accepts it; `hook pre-push <remote> <url>` with a ref line on standard input that the pre-push handler refuses exits non-zero with its finding, and with an empty standard input exits 0; after a merge that changed the bundle id of `.sdlc/binding.json`, `hook post-merge` exits 0 and prints the binding-change notice naming the id before and the id after, and `hook post-checkout <previous> <new> 1`, given two commits whose bindings name different ids, exits 0 and prints the notice naming those two ids in that order."
+          },
+          {
+            "id": "WI-0285_REQ_002_AC_002",
+            "description": "Two clones of one repository bound to two different bundles installed in one SDLC_HOME, with the shim at `<SDLC_HOME>/bin/sdlc.mjs` and the hooks installed in both, each run their own bundle: a commit and a push in each clone start only the bundle its binding pins, a bundle that refuses blocks its own clone's commit while the other clone's commit is made, and neither clone starts the other's bundle."
+          }
+        ]
+      },
+      {
+        "id": "WI-0285_REQ_003",
+        "name": "fail-closed-and-silent",
+        "description": "In a repository whose work tree holds `.sdlc/binding.json`, the pre-commit and pre-push hooks fail closed: when the bundle the binding pins is missing they block the commit or push with the shim's actionable message, and when the shim `${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs` itself is missing with one line that names it; in a repository without `.sdlc/binding.json`, all four hooks pass silently: they exit 0, print nothing and do not run the shim, and hook content outside the managed block still runs.",
+        "reason": "Request: \"pre-commit, pre-push fail closed when the pinned bundle is missing\" and \"Acceptance: ... with the pinned bundle removed pre-commit blocks with the actionable message; with no binding it passes silently\".",
+        "amends": [
+          {
+            "ref": "WI-0053_REQ_002",
+            "kind": "amends",
+            "reason": "In a repository other than the sdlc repository the dispatcher runs only when the repository is bound, as the git_hooks.mjs of the pinned bundle beside that bundle's bin/cli.js; an unbound repository's hooks run no dispatcher and validate nothing. The tests of this requirement get their dispatching hook from their fixture instead of the installer."
+          },
+          {
+            "ref": "WI-0088_REQ_002",
+            "kind": "amends",
+            "reason": "In a repository other than the sdlc repository the pre-commit, pre-push and post-merge hooks run their handlers through the dispatcher only when the repository is bound, as `sdlc hook <name>` of the pinned bundle; without a binding they run nothing. Inside the sdlc repository the wrappers are unchanged."
+          },
+          {
+            "ref": "WI-0187_REQ_004",
+            "kind": "amends",
+            "reason": "A consumer repository validates staged work items with the CLI and schemas of the bundle its binding pins, run through the shim; an unbound consumer repository's pre-commit validates nothing. The test of this requirement gets its dispatching hook from its fixture instead of the installer."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0285_REQ_003_AC_001",
+            "description": "With the bundle the committed binding pins removed from SDLC_HOME, `git commit` exits non-zero, HEAD and the index are unchanged, and the output contains the shim's line that names the binding file, the bundle id and `bundle install`; `git push` to a local bare remote exits non-zero and leaves the remote's refs unchanged; with the shim file removed instead, `git commit` exits non-zero with one line that names the missing `<SDLC_HOME>/bin/sdlc.mjs`, and nothing is committed."
+          },
+          {
+            "id": "WI-0285_REQ_003_AC_002",
+            "description": "In a repository with the four hooks installed and no `.sdlc/binding.json`, while the home holds a shim that records every run and a current.json naming an installed bundle, `git commit`, `git merge`, `git checkout` and `git push` to a local bare remote succeed, the hooks print nothing, the shim records no run, and an unmanaged line after the managed block of pre-commit runs."
+          }
+        ]
+      },
+      {
+        "id": "WI-0285_REQ_004",
+        "name": "binding-change-notice",
+        "description": "post-merge and post-checkout tell the user when the merge or checkout changed the binding: when `.sdlc/binding.json` differs between the commit before and the commit after, the handler of the bundle the new binding pins prints one notice line that names `.sdlc/binding.json` and the bundle ids before and after, a notice listed in HOOK_NOTICES and in the SKILL.md list of notices; when that bundle is not installed, the shim's missing-bundle line names the binding file, the new id and the fix instead; neither hook changes the exit status of the Git command.",
+        "reason": "Request: \"post-merge, post-checkout print a notice when a pulled change alters the binding\".",
+        "amends": [
+          {
+            "ref": "WI-0242_REQ_002",
+            "kind": "amends",
+            "reason": "The list of notices a successful hook may print gets a fifth entry, the binding-change notice of post-merge and post-checkout, in scripts/git_hooks.mjs and in SKILL.md section 7 together."
+          },
+          {
+            "ref": "WI-0118_REQ_001",
+            "kind": "amends",
+            "reason": "A successful post-merge or post-checkout prints the binding-change notice when the merge or checkout changed `.sdlc/binding.json`; otherwise the request of WI-0118 stands."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0285_REQ_004_AC_001",
+            "description": "With both bundles installed, a `git merge` that changes the pinned id from X to Y and a `git checkout` of a branch that pins another id each print exactly one line that is the text of a HOOK_NOTICES entry of that hook and names `.sdlc/binding.json`, the id before and the id after; a merge and a checkout that leave `.sdlc/binding.json` unchanged print no such line."
+          },
+          {
+            "id": "WI-0285_REQ_004_AC_002",
+            "description": "When the merge or the checkout makes the binding name an id that is not installed, `git merge` and `git checkout` exit 0 with the merge commit made and the branch checked out, and their output contains the shim's line that names `.sdlc/binding.json`, the new id and `bundle install`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0285_REQ_005",
+        "name": "reinstall",
+        "description": "Rerunning `install.mjs --hooks` in a repository other than the sdlc repository replaces the blocks of earlier installers: the dispatching blocks with an absolute dispatcher path, the no-op blocks of the other hooks and the legacy blocks are removed, the four hooks get the shim block, a hook file left with nothing but its `#!/bin/sh` line is removed, every other line of a hook is kept byte for byte, and a rerun leaves the hooks byte-identical.",
+        "reason": "Request: \"Reinstall replaces old absolute-path blocks and preserves unmanaged content; ... rerun is byte-identical.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0285_REQ_005_AC_001",
+            "description": "Over the hooks an earlier installer wrote (all 28 hooks with their dispatching and no-op blocks, unmanaged lines before and after the block of pre-commit and in commit-msg, and a legacy block in post-merge), `install.mjs --hooks` leaves no hook file that contains a dispatcher path or `git_hooks.mjs`; exactly the four hooks hold one managed block each; the unmanaged lines of pre-commit and commit-msg are unchanged and in their order; commit-msg holds no managed block; and no file remains of those that held only `#!/bin/sh` and an sdlc block."
+          },
+          {
+            "id": "WI-0285_REQ_005_AC_002",
+            "description": "A second run of `install.mjs --hooks` leaves the set of files of the hooks directory, their bytes and their modes unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0285_REQ_006",
+        "name": "hooks-path",
+        "description": "The installer honors `core.hooksPath`: it installs the hooks into the directory Git uses for the repository's hooks, also when `core.hooksPath` names it; when that directory holds a file the repository tracks (a committed hooks directory), it writes nothing there, prints one warning line on standard error that names the directory and says that its hooks must call `${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs` `hook <name>`, reports no hooks, and completes its other steps with exit status 0.",
+        "reason": "Request: \"honors `core.hooksPath` (a committed hooksPath is not modified; warn)\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0285_REQ_006_AC_001",
+            "description": "With `core.hooksPath` naming an untracked directory outside the work tree, the four hooks are written into that directory, the report lists their paths there, and no file under `.git/hooks` gets a managed block."
+          },
+          {
+            "id": "WI-0285_REQ_006_AC_002",
+            "description": "With `core.hooksPath` naming a directory of the work tree that holds a committed hook, `install.mjs --hooks` exits 0, every file of that directory keeps its bytes and the directory gets no new file, standard error holds exactly one warning line that names the directory and `sdlc.mjs hook`, and the report's `hooks` is empty while its other entries are present."
+          }
+        ]
+      },
+      {
+        "id": "WI-0285_REQ_007",
+        "name": "launch-preflight",
+        "description": "The launch.mjs preflight accepts the shim block as installed: a pre-commit, post-merge or pre-push hook whose managed block calls `${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs` `hook <name>` gets neither the missing-block error nor the dispatcher warning, while a missing block is still an error and a block that calls the dispatcher of another checkout is still a warning.",
+        "reason": "Request title \"Git hooks call the shim, never an absolute checkout path\" and \"each calling `${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs` `hook <name>`\": without this, the preflight of WI-0148_REQ_004 warns on every launch in a repository with the installed hooks that its blocks call no dispatcher of this checkout, and tells the user to rerun the installer, which writes the same blocks again.",
+        "amends": [
+          {
+            "ref": "WI-0148_REQ_004",
+            "kind": "amends",
+            "reason": "A managed block that calls the shim `${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs hook <name>` is installed and current: it gets no error and no dispatcher warning; blocks that call a dispatcher are checked as before."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0285_REQ_007_AC_001",
+            "description": "For a repository whose pre-commit, post-merge and pre-push hooks hold the managed block that `install.mjs --hooks` writes in a repository other than the sdlc repository, `launch.mjs --dry-run` prints neither a hook error nor a `launch: warning:` line about a hook; with the block removed from one of them, the preflight still reports the missing-block error for that hook."
+          }
+        ]
+      },
+      {
+        "id": "WI-0285_REQ_008",
+        "name": "documentation-self-and-unchanged",
+        "description": "README.md and SKILL.md section 7 describe, as implemented and with no `/home/<user>` path, the four hooks and the shim they call, the silent pass without a binding, the fail-closed pre-commit and pre-push, the binding-change notice, the `core.hooksPath` rule, the reinstall and the `hook` commands; in the sdlc repository itself `install.mjs --hooks` installs the hooks as before; everything else is unchanged.",
+        "reason": "Series constraints: \"SKILL.md section 7 and README describe the behavior as implemented, updated in the same work item, with no `/home/<user>` paths.\" and \"The installer, shim and hooks never modify the sdlc repository itself.\"; the sdlc-repository clause is the one criterion that existing behavior is otherwise unchanged (WI-0053_REQ_004 keeps the installer's behavior inside the sdlc repository). Interpretation: the acceptance sentence \"no hook contains a path into a checkout or a bundle\" applies to the repositories the installer installs sdlc for, not to the sdlc repository itself, which has no binding: shim hooks there would pass silently and switch off the sdlc repository's own checks.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0285_REQ_008_AC_001",
+            "description": "README.md (its Installation section) and SKILL.md section 7 name the four hooks and the call of `${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs hook <name>`, the silent pass without `.sdlc/binding.json`, the fail-closed pre-commit and pre-push, the binding-change notice (also in the SKILL.md list of notices), the `core.hooksPath` rule and its warning, the reinstall, the `hook` commands and the unchanged installation in the sdlc repository itself; neither document contains a `/home/` path in the added text."
+          },
+          {
+            "id": "WI-0285_REQ_008_AC_002",
+            "description": "Run in the repository that holds it, `install.mjs --hooks` writes the same 28 hooks with the same blocks as before: the tests of that case (tests/git-hooks.test.ts, tests/planning-branch-commits.test.ts, tests/git-hooks/WI-0267.test.ts and WI-0053-10000000_TC-SELF-HOSTED-REGRESSION) keep their assertions of the installed hooks and pass."
+          },
+          {
+            "id": "WI-0285_REQ_008_AC_003",
+            "description": "The diff of the context branch against master changes only the owned paths of the implementation task, none of the paths the non-goals forbid, and typecheck, build, the complete test suite, the schema gate and `work-item validate` pass after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0285/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Changes what `install.mjs --hooks` writes in repositories other than the sdlc repository (four hooks calling the shim instead of 28 hooks calling the checkout's dispatcher), adds the four `sdlc hook` commands and one hook notice, and lets the launch preflight accept the new block; the package is below 1.0.0.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
