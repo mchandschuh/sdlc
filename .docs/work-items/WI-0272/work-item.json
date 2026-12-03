@@ -1,0 +1,325 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0272",
+  "status": "planned",
+  "title": "Let the user declare areas whose work items must be escalated to the user for approval",
+  "type": "feature",
+  "priority": "urgent",
+  "authoredBy": "sdlc-claude-entry WI-0154",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "high"
+  },
+  "objective": "Let a repository owner declare escalation areas, in which any change must be approved by the user before it proceeds. The areas are an optional `## Escalation areas` section of the committed and versioned `.docs/repository-guidelines.md` (WI-0263): clauses `ESCALATION-<n>: <description>`, optionally with a `Paths:` line of path globs, which the parser, `sdlc guidelines validate` and `sdlc guidelines show --all` (WI-0264) handle. At four points, request acceptance (`acceptance`), planning (`planning`), review (`review`) and before merge (`merge`), the agent of the point (the sdlc-request-acceptor of WI-0268 in the `accept` stage of WI-0267, the planner, the reviewer and the integrator) judges whether the work item touches an area by the rule its definition and SKILL.md state, and escalates when unsure. A match that no approval at that point names is escalated with a new state command, `escalate`, which holds the work item as a `needs-user` question in the dispatch classification while other work goes on; the agent stops before passing the point. The dispatcher asks the user and records the answer with `escalation-decide`, which only it may run. An approval lets the work item resume at its point, and the agent records the match and the approval on the work item: through `sdlc work-item accept` (WI-0266) in the request's `acceptance` mapping at acceptance, and in a new optional `escalations` list of work-item.json at planning, review and merge. A rejection keeps the work item stopped. No existing gate changes.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0272-escalation-areas",
+      "created": false,
+      "rationale": "Isolates the guidelines section, the state commands and classification hold, the guard rules, the work-item record and the agent and SKILL.md text from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nIn the sdlc repository, while reviewing WI-0154 (the pre-plan request acceptance design, branch\nWI-0154-request-acceptance-plan, commit 01427038), the user said this is a critical feature. A user needs a\nway to name areas in which any change MUST be validated by the user before it proceeds. Examples:\n- in sdlc, \"anything that makes merging more permissive\";\n- in an algorithmic trading system, \"anything that increases the risk to deployed capital\".\n\nToday, nothing in sdlc lets a repository owner declare such areas. No agent or gate escalates a matching\nwork item to the user. Agents plan, implement, review and merge on their own unless they hit a failed\nprecondition.\n\n## Required behavior\n\n- A repository owner can record, in a committed and versioned file, a list of escalation areas. Each area\n  is a plain-language description, optionally with path globs or other hints.\n- At these points, each matching work item is escalated to the user for approval, and does not proceed\n  until the user approves:\n  - request acceptance (WI-0154's design);\n  - planning;\n  - review;\n  - before merge.\n- The match and the user's decision are recorded on the work item, so the history shows who approved the\n  change and why.\n- The dispatcher shows an escalated item as a question for the user, and keeps dispatching other work.\n- The agents (request acceptor, planner, reviewer, integrator) and SKILL.md say how to judge whether a work\n  item touches an escalation area. When unsure, they escalate.\n\n## Scope limits\n\n- Build on WI-0154's request-acceptance design and the guidelines file its follow-ups add\n  (WI-0154-acceptance-1 to -8) where they fit. The user approved those follow-ups as they are, to be\n  improved after they are merged.\n- Do not weaken any existing gate. Escalation only adds stops.\n",
+    "sha256": "2aa7b6ce4d91af96a392c1e89d4c30e2928c0aff952c8e4ae0df7a8f5f4b1b2a"
+  },
+  "dependsOn": [
+    "WI-0119",
+    "WI-0154",
+    "WI-0263",
+    "WI-0264",
+    "WI-0265",
+    "WI-0266",
+    "WI-0267",
+    "WI-0268"
+  ],
+  "scope": [
+    {
+      "name": "escalation-areas-in-the-guidelines",
+      "description": "The optional `## Escalation areas` section with `ESCALATION-<n>` clauses and their `Paths:` globs in the guidelines format: the parser and its findings in src/core/repository-guidelines.ts, which `sdlc guidelines validate` and the pre-commit check use; and the escalation areas in the `--all` form of `sdlc guidelines show` (src/cli/commands/guidelines/show.command.ts) and its cli-guidelines-show/v1 schema.",
+      "reason": "Request: \"A repository owner can record, in a committed and versioned file, a list of escalation areas.\" Scope limit: build on the guidelines file of WI-0154's follow-ups."
+    },
+    {
+      "name": "escalation-hold",
+      "description": "The state script commands `escalate` and `escalation-decide` (.claude/scripts/sdlc-orchestrator-state.mjs), and the hold of an escalated work item as `needs-user` in the dispatch classification (src/core/work-item-dispatch-agents.ts, run by `sdlc work-item dispatch agents`), with the optional `escalation` item property of its response schema (schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json).",
+      "reason": "Request: \"does not proceed until the user approves\" and \"The dispatcher shows an escalated item as a question for the user, and keeps dispatching other work.\""
+    },
+    {
+      "name": "guard",
+      "description": "In .claude/hooks/sdlc-agent-guard.mjs: `escalation-decide` for the dispatcher only, `escalate` for the request-acceptor role, and the integrator's write of work-item.json while an approval at point `merge` is recorded.",
+      "reason": "Only the user decides, through the dispatcher; the four agents escalate; the integrator records the approval at merge."
+    },
+    {
+      "name": "record",
+      "description": "The optional `escalations` list of work-item/v4 (schemas/work-item/v4/work-item.schema.json); the approval at acceptance is recorded with the existing `sdlc work-item accept`, which checks `--clause` against every clause the parser returns.",
+      "reason": "Request: \"The match and the user's decision are recorded on the work item, so the history shows who approved the change and why.\""
+    },
+    {
+      "name": "agents-and-skill",
+      "description": "The judging rule and the stop at each point in .claude/agents/sdlc-request-acceptor.md (which WI-0268 creates), sdlc-planner.md, sdlc-reviewer.md and sdlc-integrator.md; the question and its answer in sdlc-claude-entry.md; and SKILL.md.",
+      "reason": "Request: \"The agents (request acceptor, planner, reviewer, integrator) and SKILL.md say how to judge whether a work item touches an escalation area. When unsure, they escalate.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-weaker-gate",
+      "description": "Do not remove, relax or skip any existing gate or check: the Git hooks, the strategy review, the review and its rounds, the trace gate, the integrator's gates, merge-as-is, the acceptance stage, holds and flags stay as they are. The pre-commit check of the guidelines file runs `sdlc guidelines validate` and needs no change of the hook.",
+      "reason": "Request scope limit: \"Do not weaken any existing gate. Escalation only adds stops.\"",
+      "forbiddenFileWrites": [
+        "scripts/git_hooks.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "design-documents",
+      "description": "Do not change WI-0154's design documents or the guidelines template under .docs/work-item-request-acceptance/, nor the plans of its follow-ups; SKILL.md documents the new section.",
+      "reason": "Request scope limit: \"The user approved those follow-ups as they are, to be improved after they are merged.\"",
+      "forbiddenFileWrites": [
+        ".docs/work-item-request-acceptance/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "human-questions-inbox",
+      "description": "Do not ask through the human-questions inbox or add its commands (WI-0206): an escalated work item is a `needs-user` item, the question the dispatcher asks today, as the acceptor's undecided request is (WI-0268).",
+      "reason": "The existing `needs-user` question already shows the item to the user while dispatching goes on; .docs/work-item-request-acceptance/stage.md leaves the move to the inbox for later.",
+      "forbiddenFileWrites": [
+        ".docs/human-questions/",
+        "src/core/human-questions.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-new-cli-command",
+      "description": "Add no CLI command, and do not change `sdlc work-item accept` and `reject`, the options, help or exit statuses of `sdlc work-item dispatch` and `sdlc work-item dispatch agents`, or what `sdlc work-item dispatch` reports. This does not cover the classification code of `dispatch agents` (src/core/work-item-dispatch-agents.ts), which reads the orchestrator item state (as it reads `needsUser` and `mergeAsIs`) and may read an escalation from it; `sdlc work-item dispatch` (src/core/work-item-dispatch.ts) reads committed records only and stays as it is.",
+      "reason": "The request asks for no command; the state script is where the orchestrator records an agent's stop and the user's answer.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-automatic-matching",
+      "description": "No command decides whether a work item touches an area: the agents judge by the rule, and a glob that matches a changed path counts as touching the area.",
+      "reason": "Request: \"The agents ... and SKILL.md say how to judge whether a work item touches an escalation area.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0272_REQ_001",
+        "name": "escalation-areas-format",
+        "description": "`.docs/repository-guidelines.md` must accept an optional level-two section `## Escalation areas`, placed after `## Roadmap` and before `## Change log`, whose list items are escalation clauses `- ESCALATION-<n>: <plain-language description>`; a clause may give path globs as hints on a continuation line `Paths: <glob>, <glob>, ...`. The parser of src/core/repository-guidelines.ts must return the escalation clauses as clauses of a fifth kind, `escalation`, each with its identifier, its description and its globs, and `sdlc guidelines validate` (which the pre-commit check of the file runs) must apply to them the rules the other clause kinds follow: in their own section, unique across the file, and every list item of the section a clause.",
+        "reason": "Request: \"A repository owner can record, in a committed and versioned file, a list of escalation areas. Each area is a plain-language description, optionally with path globs or other hints.\" Scope limit: \"Build on WI-0154's request-acceptance design and the guidelines file its follow-ups add (WI-0154-acceptance-1 to -8) where they fit.\" The guidelines file of WI-0263 is committed on the primary branch, carries a `version`, and already holds the clauses requests are checked against, so the areas are a section of it. Other hints are plain language in the description; globs get a line of their own because agents match paths against them.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0272_REQ_001_AC_001",
+            "description": "A document of the guidelines form with `## Escalation areas` between `## Roadmap` and `## Change log`, holding `ESCALATION-1` with a description and a `Paths:` continuation line of two globs and `ESCALATION-2` with a description that continues on a second line and no `Paths:` line, validates with no finding, and `sdlc guidelines validate --file <it>` exits 0. The parser returns `ESCALATION-1` and `ESCALATION-2` in file order as the clauses of kind `escalation`, the description of `ESCALATION-1` without its `Paths:` line and with its two globs in order, the description of `ESCALATION-2` including the words of its second line and with no glob. The same document without the section also validates and has no escalation clause."
+          },
+          {
+            "id": "WI-0272_REQ_001_AC_002",
+            "description": "Each of these documents gets at least one finding naming the identifier, the list item or the section concerned, and `sdlc guidelines validate --file <it>` exits 1: an `ESCALATION-n` clause under `## Scope`; a `SCOPE-n` clause under `## Escalation areas`; a list item under `## Escalation areas` that is not an escalation clause; one `ESCALATION-n` identifier used for two clauses; `## Escalation areas` placed before `## Roadmap`; and `## Escalation areas` appearing twice."
+          }
+        ],
+        "amends": [
+          {
+            "ref": "WI-0263_REQ_001",
+            "kind": "amends",
+            "reason": "The form that validates gains an optional `## Escalation areas` section between `## Roadmap` and `## Change log` and the clause kind `ESCALATION-<n>`, with the placement, uniqueness and list-item rules of the other kinds; a document without the section validates as before."
+          },
+          {
+            "ref": "WI-0263_REQ_002",
+            "kind": "amends",
+            "reason": "The parser returns a fifth clause kind, `escalation`, with the globs of each escalation clause, besides scope, bounds, constraints and roadmap; tests/repository-guidelines.test.ts is re-pinned where it compares the whole clause map."
+          }
+        ]
+      },
+      {
+        "id": "WI-0272_REQ_002",
+        "name": "guidelines-show-areas",
+        "description": "`sdlc guidelines show --all` must print the escalation areas, each with its identifier, description and globs, in its human output and in its `cli-guidelines-show/v1` response; the other forms of the command print what they print today.",
+        "reason": "Request: \"The agents (request acceptor, planner, reviewer, integrator) and SKILL.md say how to judge whether a work item touches an escalation area.\" The agents read the guidelines with `sdlc guidelines show --all --json` (WI-0264, and WI-0268_REQ_001 for the acceptor), whose `--all` form prints everything the file holds; the areas must be part of it for the agents to judge against them.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0272_REQ_002_AC_001",
+            "description": "On a committed guidelines file with two escalation areas, one of them with globs, `sdlc guidelines show --all` prints a part labelled `Escalation areas` with each area as `<ID>: <description>` and the globs of the area that has them, and `--all --json` holds `escalationAreas`, one entry `{ id, text, paths }` per area in file order with `paths` empty for the area without globs, and the response validates against the cli-guidelines-show/v1 schema. On a file without the section the part shows `(none)` and `escalationAreas` is empty. Without an option and with `--future`, neither the output nor the response holds an escalation area or the `escalationAreas` property."
+          }
+        ],
+        "amends": [
+          {
+            "ref": "WI-0264_REQ_004",
+            "kind": "amends",
+            "reason": "The `all` response holds one more property, `escalationAreas`, and the closed cli-guidelines-show/v1 schema allows it there; the `current`, `future` and `history` responses keep exactly their properties. tests/guidelines-show.test.ts and the captured `--all` literals of tests/support/cli-command-fixtures/guidelines-show.json are re-pinned."
+          }
+        ]
+      },
+      {
+        "id": "WI-0272_REQ_003",
+        "name": "hold-until-the-user-decides",
+        "description": "The orchestrator state script must record an escalation and the user's decision, and the dispatch classification must hold an escalated work item as a question for the user while the other work items are dispatched as before: `escalate --work-item <ID> --point <acceptance|planning|review|merge> --area <ESCALATION-n> [--area ...] --by <agent> --reason <text>` records the open escalation at one of the four points, request acceptance (`acceptance`), planning (`planning`), review (`review`) and before merge (`merge`); while it is open, the dispatch classification in src/core/work-item-dispatch-agents.ts, which `sdlc work-item dispatch agents` runs and the dispatcher reads, lists the work item `needs-user` with the escalation, as an `escalation` property of its item that the cli-work-item-dispatch-agents/v1 schema allows, and starts no agent for it; `escalation-decide --work-item <ID> --decision <approved|rejected> --by <who decided> --reason <text>` closes it and keeps the decision. After an approval the work item is classified as it would be without the escalation, so the agent of its point is started again; after a rejection it stays `needs-user` until the user clears it.",
+        "reason": "Request: \"At these points, each matching work item is escalated to the user for approval, and does not proceed until the user approves: request acceptance (WI-0154's design); planning; review; before merge.\" and \"The dispatcher shows an escalated item as a question for the user, and keeps dispatching other work.\" A `needs-user` item is the question the dispatcher already asks while it keeps dispatching (sdlc-claude-entry, \"Ask the user\"); the state script is where the orchestrator records such facts (`flag`, `merge-as-is`).",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0272_REQ_003_AC_001",
+            "description": "In a fixture repository with a request-only work item A in stage `plan` and a planned work item B in stage `implement`, `escalate --work-item A --point planning --area ESCALATION-1 --by sdlc-planner --reason <R>` exits 0, records the open escalation in the item state of A with the point, the area, the agent, <R> and the time, and appends one event to the event log; the dispatch classification (`sdlc work-item dispatch agents --json`) then lists A as `needs-user` with an `escalation` property holding the point, the areas, the agent and <R>, and a reason that names the point, `ESCALATION-1`, `sdlc-planner` and <R>; it gives A no start entry, still lists B as `implement` with its implementer start entry, and its response validates against the cli-work-item-dispatch-agents/v1 schema."
+          },
+          {
+            "id": "WI-0272_REQ_003_AC_002",
+            "description": "For a work item escalated while it is in stage `plan` (point `planning`), `review` (point `review`) and `integrate` (point `merge`), and, with the orchestrator setting `acceptance` on and valid guidelines, a request in stage `accept` (point `acceptance`), `escalation-decide --decision approved --by <name> --reason <text>` exits 0, removes the open escalation, keeps the decision in the item state with the point, the areas, the escalating agent and its reason, the decision, <name> as who decided, <text> and the time, and appends one event; the dispatch classification then gives each work item the stage and the start entry it had before the escalation."
+          },
+          {
+            "id": "WI-0272_REQ_003_AC_003",
+            "description": "After `escalation-decide --decision rejected --by <name> --reason <text>`, the work item stays `needs-user` with a reason that names the rejected point and <text>, gets no start entry, and keeps that stage until `clear --work-item <ID> --key needs-user`, after which it is classified as before the escalation; the decision is kept in the item state as an approval is."
+          },
+          {
+            "id": "WI-0272_REQ_003_AC_004",
+            "description": "Each of these exits 1, names the problem, and changes no item state and no event log entry: `escalate` with a `--point` other than the four, without `--area`, with an `--area` that is not `ESCALATION-<n>`, or without `--by` or `--reason`; `escalation-decide` with a `--decision` other than `approved` and `rejected`, without `--by` or `--reason`, or for a work item without an open escalation. An `escalate` while an escalation of the work item is open exits 2 and leaves the open escalation as it was."
+          }
+        ]
+      },
+      {
+        "id": "WI-0272_REQ_004",
+        "name": "only-the-user-decides",
+        "description": "The agent guard must let only the dispatcher run `escalation-decide`, which records the user's decision; it must let the request acceptor, planner, reviewer and integrator run `escalate`; and it must let the integrator write its work item's work-item.json in the work item's context worktree while an approval at point `merge` is recorded for the work item, as it does while a merge-as-is decision is recorded.",
+        "reason": "Request: \"does not proceed until the user approves\" and \"The match and the user's decision are recorded on the work item\". No agent may record an approval on its own judgment, as no agent records a merge-as-is decision (WI-0131); each of the four agents the request names must be able to escalate; and the integrator records the approval at merge in work-item.json (REQ_005), which its guard otherwise forbids.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0272_REQ_004_AC_001",
+            "description": "For every role in the guard's `ROLES` except `dispatcher`, the guard blocks (exit 2) a Bash call of the state script's `escalation-decide` in the `STATE` form of the definitions and as a plain path, and it allows (exit 0) the same call for the `dispatcher` role; for the roles `request-acceptor`, `planner`, `reviewer` and `integrator` it allows (exit 0) the state script's `escalate`."
+          },
+          {
+            "id": "WI-0272_REQ_004_AC_002",
+            "description": "For the `integrator` role, the guard allows a Write and an Edit of `.docs/work-items/<ID>/work-item.json` in the work item's context worktree while the item state of <ID> holds an approved decision at point `merge`; it blocks them (exit 2) when the item state holds no decision, only approved decisions at other points, or a rejected decision at point `merge`; and it blocks a write to a task record of the work item while such an approval is recorded."
+          }
+        ],
+        "amends": [
+          {
+            "ref": "WI-0131_REQ_003",
+            "kind": "amends",
+            "reason": "The integrator may also write its work item's work-item.json in the context worktree while an approval of an escalation at point `merge` is recorded in the item state, to record that approval; without a merge-as-is decision or such an approval the write stays blocked, and task records stay blocked in every case."
+          },
+          {
+            "ref": "WI-0268_REQ_003",
+            "kind": "amends",
+            "reason": "The `request-acceptor` role may also run the state script's `escalate`, to stop at point `acceptance`; it still may not run `escalation-decide` or any other command that changes state."
+          }
+        ]
+      },
+      {
+        "id": "WI-0272_REQ_005",
+        "name": "record-on-the-work-item",
+        "description": "The match and the user's approval must be recorded on the work item: the work-item/v4 schema must accept an optional `escalations` list in work-item.json whose entries each hold the point (`planning`, `review` or `merge`), the escalation areas, the agent that found the match and why, who approved and why, and when; and an approval at point `acceptance` is recorded in the request's `acceptance` mapping by `sdlc work-item accept`, whose `--clause` accepts an escalation clause of the guidelines on the primary branch.",
+        "reason": "Request: \"The match and the user's decision are recorded on the work item, so the history shows who approved the change and why.\" Before planning the request is the only record of a work item, and its front matter already records who decided and why (WI-0265, WI-0266); from planning on, work-item.json is the work item's record, read with `sdlc work-item data`. The orchestrator item state is not committed and is not history.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0272_REQ_005_AC_001",
+            "description": "`sdlc work-item validate` accepts a work-item/v4 record whose `escalations` holds an entry with `point` `review`, `areas` [`ESCALATION-1`], `matchedBy`, `match`, `decidedBy`, `reason` and `decidedAt` (an ISO 8601 UTC timestamp), and a record without the property; it reports a schema finding at `$.escalations` for an entry whose point is not `planning`, `review` or `merge`, whose area is not `ESCALATION-<n>`, that lacks `decidedBy` or `reason`, or that holds a property not listed."
+          },
+          {
+            "id": "WI-0272_REQ_005_AC_002",
+            "description": "With guidelines committed on master that hold `ESCALATION-1` and `SCOPE-1`, `sdlc work-item accept --work-item <ID> --reason <R> --clause ESCALATION-1 --clause SCOPE-1 --by <name>` records `clauses: [ESCALATION-1, SCOPE-1]`, `decidedBy` <name> and the reason <R> in the request's `acceptance` mapping; `--clause ESCALATION-9`, which those guidelines do not hold, exits 1 and changes nothing."
+          }
+        ]
+      },
+      {
+        "id": "WI-0272_REQ_006",
+        "name": "how-to-judge",
+        "description": "The request acceptor, planner, reviewer and integrator definitions and SKILL.md must say how to judge whether a work item touches an escalation area, and that an agent that is unsure escalates; and SKILL.md must document the escalation areas, the four points with the agent that judges at each, the two state commands with who runs them, the hold, and where the match and the approval are recorded.",
+        "reason": "Request: \"The agents (request acceptor, planner, reviewer, integrator) and SKILL.md say how to judge whether a work item touches an escalation area. When unsure, they escalate.\" SKILL.md documents every record format and orchestrator command an agent uses, so the section, the commands and the record are documented there too.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0272_REQ_006_AC_001",
+            "description": "Each of the four definitions (sdlc-request-acceptor, sdlc-planner, sdlc-reviewer and sdlc-integrator) and SKILL.md states the same rule: the escalation areas are read with `sdlc guidelines show --all --json`, and a repository without a guidelines file, or whose file has no escalation area, escalates nothing; a work item touches an area when a path it changes (for the acceptor and the planner, a path the request or the plan would change) matches one of the area's globs, or when what it changes falls under the area's description read in plain language, also when it has that effect only indirectly; and an agent that cannot tell whether a work item touches an area, or cannot read the areas because the guidelines file does not validate, does not pass its point: it escalates (or, without readable areas, flags the work item for the user)."
+          },
+          {
+            "id": "WI-0272_REQ_006_AC_002",
+            "description": "SKILL.md documents, in section 3.6, the `## Escalation areas` section, its `ESCALATION-<n>` clauses and the `Paths:` line; and, in a section of its own, the four points with the agent that judges at each, `escalate` and `escalation-decide` with who runs each, that an escalated work item is `needs-user` until the user decides, that an approval lets it resume and a rejection keeps it stopped, and that the match and the approval are recorded in the request's `acceptance` mapping at point `acceptance` and in the `escalations` list of work-item.json at the other points."
+          }
+        ]
+      },
+      {
+        "id": "WI-0272_REQ_007",
+        "name": "stop-at-each-point",
+        "description": "At its point, each of the four agents must escalate a work item that it judges to touch an escalation area which no approval at that point names, with `STATE escalate` and its point, and stop without passing the point; when an approval at its point names every such area, it must go on and record each approval it acted on: the request acceptor at `acceptance` (stage `accept`) in the `sdlc work-item accept` it runs, the planner at `planning` (stages `plan` and `plan-revise`) and the reviewer at `review` (stage `review`) in the `escalations` list of work-item.json in their commit, and the integrator at `merge` (stage `integrate`) in one commit on the context branch before the gates that run before the merge.",
+        "reason": "Request: \"At these points, each matching work item is escalated to the user for approval, and does not proceed until the user approves: request acceptance (WI-0154's design); planning; review; before merge.\" and \"The match and the user's decision are recorded on the work item\". Each point is where the named agent would let the work item go on: the acceptor's decision, the planning commit, the review commit, the merge.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0272_REQ_007_AC_001",
+            "description": ".claude/agents/sdlc-request-acceptor.md states that, for a request the check accepts, the agent judges whether it touches an escalation area; for an area that no approval at point `acceptance` names (read with `STATE status`), it runs `STATE escalate --work-item <ID> --point acceptance` with one `--area` per such area, `--by sdlc-request-acceptor` and the reason, records no decision and stops; when approvals name every such area, it records the acceptance with `sdlc work-item accept` with `--by` the approval's decider, `--reason` the approval's reason, and a `--clause` for each escalation area besides the clauses of the check. A request the check rejects or leaves undecided is handled as before."
+          },
+          {
+            "id": "WI-0272_REQ_007_AC_002",
+            "description": ".claude/agents/sdlc-planner.md states that in stages `plan` and `plan-revise`, before it commits, the planner judges whether the work item touches an escalation area from the request and the plan (its requirements and ownedPaths); for an area that no approval at point `planning` names, it runs `STATE escalate --work-item <ID> --point planning` with one `--area` per such area, `--by sdlc-planner` and the reason, commits nothing and stops; when approvals name every such area, it writes each approval at point `planning` that work-item.json does not hold yet into its `escalations` list, with the point, the areas, the agent and reason of the match, the decider, the reason and the time of the decision, in the planning commit."
+          },
+          {
+            "id": "WI-0272_REQ_007_AC_003",
+            "description": ".claude/agents/sdlc-reviewer.md states that in stage `review`, a re-review included, before it reviews, the reviewer judges whether the change of the branch (`git diff <primary>...HEAD`) touches an escalation area; for an area that no approval at point `review` names, it runs `STATE escalate --work-item <ID> --point review` with one `--area` per such area, `--by sdlc-reviewer` and the reason, commits nothing and stops; when approvals name every such area, it writes each approval at point `review` that work-item.json does not hold yet into its `escalations` list in its review commit."
+          },
+          {
+            "id": "WI-0272_REQ_007_AC_004",
+            "description": ".claude/agents/sdlc-integrator.md states that in stage `integrate`, after the preconditions and before the gate, the integrator judges whether the change it is to merge (`git diff <primary>...<branch>`) touches an escalation area; for an area that no approval at point `merge` names, it runs `STATE escalate --work-item <ID> --point merge` with one `--area` per such area, `--by sdlc-integrator` and the reason, releases the integrator lock, merges nothing and stops; when approvals name every such area, it makes one commit on the context branch, before gate step 4, that adds each approval at point `merge` that work-item.json does not hold yet to its `escalations` list and changes nothing else; and the definition's statement of the file content the integrator changes names that commit."
+          }
+        ],
+        "amends": [
+          {
+            "ref": "WI-0268_REQ_001",
+            "kind": "amends",
+            "reason": "For a request the check accepts that touches an escalation area, the acceptor first escalates at point `acceptance` and records no decision; once the user approved, it records the acceptance with `--by` the user who approved and the user's reason, and with a `--clause` for each escalation area besides the clauses of the check, instead of `--by sdlc-request-acceptor`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0272_REQ_008",
+        "name": "dispatcher-asks",
+        "description": "The dispatcher definition must ask the user about an escalated work item as a question with the options to approve or reject it, and carry out the answer only with `escalation-decide`, with the user's name and the user's reason, while it keeps dispatching other work.",
+        "reason": "Request: \"The dispatcher shows an escalated item as a question for the user, and keeps dispatching other work.\" and \"does not proceed until the user approves\". The dispatcher already asks about every `needs-user` item and keeps dispatching while a question is open; it needs the options and the command that carries out the answer.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0272_REQ_008_AC_001",
+            "description": ".claude/agents/sdlc-claude-entry.md states that a `needs-user` item with an `escalation` is asked with AskUserQuestion with the options to approve or to reject it, naming the work item, the point, each area with its description, the escalating agent and its reason; that the answer is carried out with `escalation-decide --work-item <ID> --decision approved` or `--decision rejected`, with `--by` the name of the user who answered and `--reason` the user's reason, only to carry out an answer the user gave; and its list of the answers it carries out with the state script names that command. Its sentence that it keeps dispatching other items while a question is open stays."
+          }
+        ]
+      },
+      {
+        "id": "WI-0272_REQ_009",
+        "name": "only-adds-stops",
+        "description": "Escalation must only add stops: every existing gate, hold and check stays as it is, a work item with no escalation recorded is classified as before, and the quality gates pass.",
+        "reason": "Request scope limit: \"Do not weaken any existing gate. Escalation only adds stops.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0272_REQ_009_AC_001",
+            "description": "`git diff --name-only master...HEAD` lists only paths of the implementation task's ownedPaths and paths under .docs/work-items/WI-0272/; of the existing test files it changes only the expected values the implementation task names as re-pins, and it removes no assertion; `yarn typecheck`, `yarn build`, `yarn test`, the schema gate and `node ./bin/cli.js work-item validate --work-item WI-0272 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0272/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds an optional section to the repository guidelines format, an optional property to work-item/v4 and to the cli-guidelines-show/v1 `all` response, two orchestrator state commands, and new agent behavior; existing documents and records stay valid.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
