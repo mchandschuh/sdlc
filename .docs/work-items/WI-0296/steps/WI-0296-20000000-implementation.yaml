@@ -1,0 +1,157 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0296
+taskUid: WI-0296-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Let the merge train remember the branches it cannot safely merge
+objective: Change .claude/scripts/sdlc-merge-train.mjs so that it records every ejection and every conflict with the primary branch it finds, with the branch tip, the entry session and the time, and leaves such an item for the integrator agent without checking it again while the record holds and the branch stays at that tip. A pass clears a record whose entry session has ended or that was written more than N minutes ago, N being 4320 by default or the value of the new option `--clear-state-every-n-minutes`. Add the tests of the WI-0296 strategy.
+references:
+  required:
+    - .docs/work-items/WI-0296/work-item.json
+    - .docs/work-items/WI-0296/steps/WI-0296-10000000-test-strategy.yaml
+    - .claude/scripts/sdlc-merge-train.mjs
+    - .claude/scripts/sdlc-orchestrator-lib.mjs
+    - tests/support/orchestrator-merge-train.ts
+    - tests/orchestrator-merge-train.test.ts
+  informational:
+    - .docs/work-items/WI-0274/work-item.json
+    - .docs/work-items/WI-0293/work-item.json
+    - .docs/work-items/WI-0293/steps/WI-0293-20000000-implementation.yaml
+    - tests/orchestrator-merge-train/WI-0293.test.ts
+dependsOn:
+  - WI-0296-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  ownedPaths:
+    - .docs/work-items/WI-0296/steps/WI-0296-20000000-implementation.yaml
+    - .claude/scripts/sdlc-merge-train.mjs
+    - tests/orchestrator-merge-train/WI-0296.test.ts
+  commitSubject: "WI-0296: feat(orchestrator): the merge train remembers unmergeable branches"
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - .claude/scripts/sdlc-orchestrator-state.mjs
+        - validate
+        - --work-item
+        - WI-0296
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: |-
+      The change has three parts, all in .claude/scripts/sdlc-merge-train.mjs:
+      - the train records conflicts with the primary branch as it records ejections, and leaves an item whose record holds at its current tip;
+      - each record names its entry session and is cleared when that session has ended or the record is older than N minutes;
+      - the option `--clear-state-every-n-minutes <n>` sets N, 4320 by default.
+      It adds five marked tests in one new file.
+    changeTypes:
+      - production-code
+      - test-code
+    changeIntent: feature
+    inputs:
+      - id: WI-0296-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0296#work-item.json#requirement/WI-0296_REQ_001
+        purpose: Remember ejections and conflicts with the primary branch per branch tip, and do not check a remembered item again.
+        required: true
+      - id: WI-0296-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0296#work-item.json#requirement/WI-0296_REQ_002
+        purpose: Clear a record once the entry session it was written in has ended.
+        required: true
+      - id: WI-0296-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0296#work-item.json#requirement/WI-0296_REQ_003
+        purpose: Clear a record at the latest N minutes after it was written, with the option that sets N.
+        required: true
+      - id: WI-0296-20000000_INPUT-REQ-004
+        kind: requirement
+        ref: WI-0296#work-item.json#requirement/WI-0296_REQ_004
+        purpose: Everything else stays as it is, and the gates pass.
+        required: true
+    objectives:
+      - id: WI-0296-20000000_OBJ-001
+        statement: The train records every ejection and every conflict with the primary branch at the branch tip, leaves a remembered item at that tip without checking it again and lists it as left, and checks every other item again.
+        inputRefs:
+          - WI-0296-20000000_INPUT-REQ-001
+        testCaseRefs:
+          - WI-0296-10000000#test-case/WI-0296-10000000_TC-REMEMBERED
+      - id: WI-0296-20000000_OBJ-002
+        statement: A record is cleared when its entry session has ended and at the latest N minutes after it was written, N being 4320 or the valid value of `--clear-state-every-n-minutes`, which rejects an invalid value before any pass.
+        inputRefs:
+          - WI-0296-20000000_INPUT-REQ-002
+          - WI-0296-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0296-10000000#test-case/WI-0296-10000000_TC-SESSION-END
+          - WI-0296-10000000#test-case/WI-0296-10000000_TC-DEFAULT-INTERVAL
+          - WI-0296-10000000#test-case/WI-0296-10000000_TC-OPTION-INTERVAL
+          - WI-0296-10000000#test-case/WI-0296-10000000_TC-OPTION-INVALID
+      - id: WI-0296-20000000_OBJ-003
+        statement: Only the owned paths change, the existing tests keep their assertions, and the gates pass.
+        inputRefs:
+          - WI-0296-20000000_INPUT-REQ-004
+        testCaseRefs:
+          - WI-0296-10000000#test-case/WI-0296-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+      - .claude/scripts/sdlc-merge-train.mjs
+      - tests/orchestrator-merge-train/WI-0296.test.ts
+    nonGoals:
+      - Do not change the dispatch classification, the shape of `merge-train.json`, the dispatcher or integrator definitions, SKILL.md, the orchestrator configuration or .claude/scripts/sdlc-orchestrator-lib.mjs.
+      - Do not change how the train selects, ranks, rebases, gates, merges, ejects, restarts or lands plans, apart from leaving an item whose record holds. Never remember a plan, or an item left for a conflict with another item of the train, a precondition, a worktree that is not clean, a lock or a restart.
+      - Do not change a schema, a Git hook or the agent guard. Tests do not read this repository's .docs data or orchestrator state, the user's HOME or configuration, or the network.
+    steps:
+      - "Precondition: rebase the context branch onto master first if master has moved; never merge master into it. Ordering: no other non-complete work item owns .claude/scripts/sdlc-merge-train.mjs or the new test file. WI-0291 only reads the script for its inventory. If a work item has landed first that moved the train's selection or ejection code into another file, request the paths where it now lives with `STATE scope-request`, and request the wording of each criterion and test case that names the old place with `STATE amend-request`."
+      - |-
+        Records (WI-0296_REQ_001). The records live in the item's orchestrator state, written and read with `updateItemState` and `readItemState`:
+        - `mergeTrainEjection`, as today, `{ tip, reason, at }` plus `entryPid`;
+        - `mergeTrainConflict`, new, `{ tip, primaryTip, reason, at, entryPid }`, written for an `integrate` item that `git merge-tree --write-tree` finds in conflict with the primary branch (`conflict`, not `error`).
+        `at` is the ISO time the record was written, and `entryPid` is `entryOwner(root)?.pid ?? null`, as claims and locks record it. Keep the conflict a separate key so that no conflict is ever recorded or reported as an ejection. Write and clear records only in a pass that has passed the lock and claim checks of `trainPass`, which returns before the selection while the integrator lock or a claim is held, so such a pass still changes nothing (WI-0274_REQ_003_AC_002).
+      - |-
+        Leaving a remembered item (WI-0296_REQ_001). In `select`, where the ejection at the current tip is checked today, leave an `integrate` item whose `mergeTrainEjection` or `mergeTrainConflict` holds and names its current branch tip, before the precondition and merge-tree checks: no merge-tree check, rebase, gate run or merge. Keep the ejection reason `an earlier train ejected it at this tip: <reason>`, and for a conflict use `an earlier pass found that it conflicts with <primary> at <short primary tip>`. The item is listed in `merge-train.json` as left at its current tip, as every left item is. A pass that leaves an item on its record does not rewrite the record. A record whose tip is not the current tip does not hold: the item is checked as before.
+      - |-
+        Clearing (WI-0296_REQ_002, WI-0296_REQ_003). A record holds only when both are true:
+        - its entry session has not ended: `isStale(record, entryOwner(root))` of .claude/scripts/sdlc-orchestrator-lib.mjs is false. A record with a null `entryPid` is not stale, so only the interval clears it;
+        - it was written no more than N minutes ago.
+        A record that does not hold is removed from the item state when the selection finds it, and the item is then checked as any other item. Treat a record whose `at` cannot be read as one that does not hold. Clear each record on its own: never remove another record because one expired.
+      - |-
+        Option (WI-0296_REQ_003). Parse `--clear-state-every-n-minutes <n>` in the command-line entry, with and without `--once`, before the first pass: `<n>` is a positive whole number in decimal digits, and N is 4320 when the option is not given. A missing value, or any other value, prints one line on stderr that names `--clear-state-every-n-minutes` and exits with status 1 before anything else runs. Pass N to `trainPass` (for example as an option with the default 4320), so that tests that call it keep their behavior. Add the option to the usage line and describe the records and their clearing in the header comment.
+      - |-
+        Tests.
+        - Add one test per executable case to the new file tests/orchestrator-merge-train/WI-0296.test.ts, with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it and the id at the start of its title: WI-0296-10000000_TC-REMEMBERED, WI-0296-10000000_TC-SESSION-END, WI-0296-10000000_TC-DEFAULT-INTERVAL, WI-0296-10000000_TC-OPTION-INTERVAL and WI-0296-10000000_TC-OPTION-INVALID.
+        - Use the helpers that tests/support/orchestrator-merge-train.ts exports; a helper only these tests use stays in the new file. The operational case gets no marker.
+        - Stop every process a test starts, also when the test fails.
+        - Change no existing test. The tests of WI-0274 and WI-0293 must pass unchanged: a pass without an entry session honors an ejection at its tip as before, and a conflicting item never gets a `mergeTrainEjection`.
+      - Record fail-before evidence for WI-0296-10000000_TC-REMEMBERED and WI-0296-10000000_TC-OPTION-INVALID against the unchanged script. Run the gates after the final edit and record a verification.tests entry for WI-0296-10000000_TC-SCOPE-AND-GATES.
+  result: null
