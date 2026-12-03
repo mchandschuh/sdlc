@@ -82,7 +82,8 @@ uses (`sdlc.version`, `hash`, `id`, `source`, `archives`, `lockfileSha256`,
 reads and writes it, reads a repository that has only the legacy
 `.sdlc/version.json` as `legacy` with a warning, and rejects a bundle id that
 contains `/` or `..` or is not `<semVer>-<12 hex>` before any path is built from
-it. Nothing writes or reads a binding to choose a bundle yet.
+it. Nothing writes a binding outside the library yet; `scripts/sdlc-shim.mjs` (section "Version-independent shim")
+reads it to choose a bundle.
 
 The schema set currently covers:
 
@@ -166,7 +167,7 @@ those of the new source commit, reapply the listed differences, record the new c
 
 `scripts/build-bundle.mjs` builds the bundle: a relocatable, content-addressed copy of everything sdlc needs at runtime.
 It is a build step only: the script changes no file of the checkout it belongs to, `sdlc bundle install` (next section)
-installs a built bundle, and nothing else reads its files yet.
+installs a built bundle, and only the shim (`scripts/sdlc-shim.mjs`, last section) reads the files of an installed one yet.
 
 ```bash
 node scripts/build-bundle.mjs --out <directory> [--final-path <absolute path>]
@@ -266,3 +267,50 @@ as the closed schemas `sdlc-cli-bundle-install/v1` and `sdlc-cli-bundle-list/v1`
 and `schemas/sdlc-cli-bundle-list/v1`). Nothing prunes installed bundles, binds a repository to one or links a shim to
 it yet. `tests/bundle-install.test.ts` proves both commands on fixture bundles; the install of a bundle built with the
 real `yarn` is recorded in the work item's implementation result.
+
+## Version-independent shim
+
+`scripts/sdlc-shim.mjs` is the file that `sdlc` on `PATH` is meant to run; a later item of the installer series installs
+it as `<home>/bin/sdlc.mjs` and links it, and nothing installs it yet. It is one Node.js script that imports only
+`node:` built-in modules and holds no sdlc logic: it chooses an installed bundle `<home>/<id>`, verifies it, and runs the
+bundle's `bin/cli.js`. `<home>` is `$SDLC_HOME` when that variable is set and not empty, otherwise `~/.sdlc`, as for
+`bundle install`; the shim takes it from the environment and never from the place its own file is in, so it never
+resolves into an sdlc source checkout, and it writes no file.
+
+- **Resolution order.** The first of these that applies chooses the bundle, and no later one is consulted:
+  1. `SDLC_BUNDLE`, the id of an installed bundle (source `env`);
+  2. a first argument `--repository <name>`, the `.sdlc/binding.json` of the repository registered under that id or
+     directory name in `~/.sdlc/registry.json`, the file `sdlc --repository` reads (source `pin`); a name that matches
+     no root, more than one root or a root without a binding file is refused and the binding of the working directory
+     is not used instead;
+  3. the nearest `.sdlc/binding.json` found walking up from the working directory (source `pin`); the legacy
+     `.sdlc/version.json` is not a source;
+  4. `<home>/current.json` (source `current`), a closed document of the schema `sdlc-current/v1`
+     (`schemas/sdlc-current/v1`) with the `schema` and the `id` of an installed bundle. The shim writes one warning line
+     on standard error, naming `current.json`, and runs the bundle; with `SDLC_STRICT=1` it exits 1 with one line that
+     names `SDLC_STRICT` and runs nothing. With a binding file or `SDLC_BUNDLE`, `SDLC_STRICT` changes nothing.
+  When nothing resolves the shim exits 1 with one line and runs nothing; it never falls back to a default bundle.
+- **Verification.** Before the bundle runs, its `bundle.json` must be valid JSON whose `id` is the id chosen, with a
+  binding its `hash` must equal the binding's `sdlc.hash`, the hash must follow from the manifest by the formula of the
+  build (the `sha256` entries of `files` and `lockfileSha256`), and every listed file, `bin/cli.js` included, must be a
+  regular file with the bytes of its `installedSha256`. A bundle named by `SDLC_BUNDLE` or `current.json` has no binding
+  and is checked against its own manifest alone. A file edited together with its `installedSha256` entry is not
+  detected, and `node_modules` is not hashed.
+- **Forwarding.** The bundle runs as `node <home>/<id>/bin/cli.js` with the arguments exactly as given (a leading
+  `--repository <name>` included), the working directory, the standard streams and the environment of the shim. The
+  shim exits with the bundle's status, forwards `SIGINT`, `SIGTERM` and `SIGHUP` to it, and ends because of the same
+  signal when the bundle does. It writes nothing of its own on a successful run, apart from the `current.json` warning.
+- **Refusals.** A bundle that the resolution names and that is not installed, a binding file, `current.json` or
+  registry that is unreadable, is not valid JSON or names no valid id (`<semVer>-<12 lowercase hex>`, so `../outside`
+  is refused before a path is built), and a bundle that fails the verification each exit 1 with one line on standard
+  error and run nothing. The line for a missing bundle names the binding file, `SDLC_BUNDLE` or `current.json` that
+  named it, the bundle id and the fix: the repository's setup script, or `bundle install`.
+- **`sdlc version [--json]`.** With `version` as the first argument (after an optional leading `--repository <name>`)
+  the shim answers itself and does not run the bundle: it resolves and verifies the bundle as for any other run and
+  prints one line with the bundle's `id`, its `version` and the source of the resolution (`env`, `pin` or `current`), or
+  with `--json` one line of the closed schema `sdlc-cli-version/v1` (`schemas/sdlc-cli-version/v1`) with `schema`, `id`,
+  `version` and `source`. `--version` and every other command are forwarded to the bundle.
+
+Two repositories pinned to different bundles run their own bundle at the same time against one home: the shim keeps no
+state. `tests/sdlc-shim.test.ts` proves the shim on copies run against hand-written fixture bundles with stub CLIs; the
+end-to-end run against a built bundle belongs to a later item of the series.
