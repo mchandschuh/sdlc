@@ -52,11 +52,9 @@ describe('Git repository-root resolution', () => {
     const application = await mkdtemp(join(tmpdir(), 'sdlc-config-application-'));
     const home = await mkdtemp(join(tmpdir(), 'sdlc-config-home-'));
     temporaryDirectories.push(application, home);
-    await mkdir(join(application, '.config'), { recursive: true });
-    await writeFile(join(application, '.config', 'config.json'), JSON.stringify({
-      schema: 'https://schemas.handschuh.dev/sdlc/config/v1',
-      repositoryRoot: stale,
-    }));
+    await mkdir(join(application, 'config'), { recursive: true });
+    const defaults = JSON.parse(await readFile(join(process.cwd(), 'config', 'defaults.json'), 'utf8')) as Record<string, unknown>;
+    await writeFile(join(application, 'config', 'defaults.json'), JSON.stringify({ ...defaults, repositoryRoot: stale }));
 
     const originalCwd = process.cwd();
     try {

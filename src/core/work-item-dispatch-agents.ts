@@ -1409,26 +1409,15 @@ export interface AgentsClassificationOptions {
 
 /**
  * The effective configuration of `root` as a running session sees it, and what makes it invalid: what
- * `reloadConfig` of sdlc-orchestrator-lib.mjs returns, without its two writes. A session that recorded the
- * configuration files it started from is recomputed from them: defaults, the sdlc file, the repository file, the
- * recorded overrides. The result is never stored and no `config-changed` event is logged; the adapter that replaces
- * the script's classification calls `reloadConfig` before it delegates here, so a change is stored once.
+ * `reloadConfig` of sdlc-orchestrator-lib.mjs returns, without its two writes (`sessionConfiguration` of the library
+ * decides both). A session recorded in the shape of schemas/sdlc-orchestrator-session/v1 is recomputed by the one
+ * configuration function from the repository's layers and the recorded launch options. The result is never stored and
+ * no `config-changed` event is logged; the adapter that replaces the script's classification calls `reloadConfig`
+ * before it delegates here, so a change is stored once.
  */
 function currentConfiguration(root: string): { config: Json; invalid?: Json } {
-  const library = lib();
-  const isObject = (value: Json): boolean => typeof value === 'object' && value !== null && !Array.isArray(value);
-  const directory = library.stateDirectory(root) as string;
-  const session = library.readJsonFile(join(directory, 'session.json'));
-  if (!isObject(session) || typeof session.configFile !== 'string') return { config: library.loadConfig(root) };
-  const stored = library.readJsonFile(join(directory, 'config.json'));
-  const overrides = isObject(session.overrides) ? session.overrides : {};
-  const repositoryFile = typeof session.repositoryFile === 'string' ? session.repositoryFile : undefined;
-  const { config, problems, file } = library.resolveConfig(session.configFile, overrides, repositoryFile);
-  if (!config) {
-    const kept = isObject(stored) ? stored : overrides;
-    return { config: library.mergeConfig(library.DEFAULT_CONFIG, kept), invalid: { file, problems } };
-  }
-  return { config };
+  const { config, invalid } = lib().sessionConfiguration(root);
+  return invalid ? { config, invalid } : { config };
 }
 
 /**

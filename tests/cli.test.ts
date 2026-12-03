@@ -40,6 +40,11 @@ const temporaryDirectories: string[] = [];
 // 12.6 s at a load average of about 90.
 const CLI_TEST_TIME_LIMIT_MS = 300_000;
 
+/** The shipped config/defaults.json of this checkout: a defaults layer must be complete (WI-0283). */
+async function shippedDefaults(): Promise<Record<string, unknown>> {
+  return JSON.parse(await readFile(join(packageRoot, 'config', 'defaults.json'), 'utf8')) as Record<string, unknown>;
+}
+
 /**
  * Copy the stored WI-0026 fixture work item and the package sources into a temporary root,
  * defining the test cases WI-0026 references so the copy validates as a complete work item.
@@ -294,7 +299,7 @@ describe('CLI interface', { timeout: CLI_TEST_TIME_LIMIT_MS }, () => {
     const homeRepository = join(root, 'home-repository');
     const environmentRepository = join(root, 'environment-repository');
     await Promise.all([
-      mkdir(join(application, '.config'), { recursive: true }),
+      mkdir(join(application, 'config'), { recursive: true }),
       mkdir(join(home, '.sdlc'), { recursive: true }),
       mkdir(environmentRoot, { recursive: true }),
       mkdir(applicationRepository, { recursive: true }),
@@ -302,7 +307,8 @@ describe('CLI interface', { timeout: CLI_TEST_TIME_LIMIT_MS }, () => {
       mkdir(environmentRepository, { recursive: true }),
     ]);
     const config = (repositoryRoot: string) => JSON.stringify({ schema: 'https://schemas.handschuh.dev/sdlc/config/v1', repositoryRoot });
-    await writeFile(join(application, '.config', 'config.json'), config(applicationRepository));
+    // Since WI-0283 the application layer is the shipped config/defaults.json of the application source directory.
+    await writeFile(join(application, 'config', 'defaults.json'), JSON.stringify({ ...await shippedDefaults(), repositoryRoot: applicationRepository }));
     await writeFile(join(home, '.sdlc', 'config.json'), config(homeRepository));
     await writeFile(join(environmentRoot, 'config.json'), config(environmentRepository));
     const options = { applicationSourceDirectory: application, homeDirectory: home, environment: { SDLC_CONFIG: environmentRoot } };
@@ -326,8 +332,8 @@ describe('CLI interface', { timeout: CLI_TEST_TIME_LIMIT_MS }, () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-invalid-config-'));
     temporaryDirectories.push(root);
     const application = join(root, 'application');
-    await mkdir(join(application, '.config'), { recursive: true });
-    await writeFile(join(application, '.config', 'config.json'), JSON.stringify({ schema: 'https://schemas.handschuh.dev/sdlc/config/v1', repositoryRoot: '../outside' }));
+    await mkdir(join(application, 'config'), { recursive: true });
+    await writeFile(join(application, 'config', 'defaults.json'), JSON.stringify({ ...await shippedDefaults(), repositoryRoot: '../outside' }));
     await expect(resolveSdlcConfig({ applicationSourceDirectory: application, homeDirectory: join(root, 'home'), environment: {} })).rejects.toThrow('repositoryRoot must be an absolute path without parent traversal.');
   });
 

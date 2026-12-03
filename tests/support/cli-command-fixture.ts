@@ -39,7 +39,7 @@ const USAGE_PREFIX = 'Usage: sdlc ';
 /** Facade groups at the implementation base: modules that run no operation and only report usage when run bare. */
 export const FACADE_GROUPS: readonly string[] = ['hook', 'hook precommit'];
 /** Informational groups whose bare invocation changes from printing nothing to printing group help. */
-export const INFORMATIONAL_GROUPS: readonly string[] = ['bundle', 'guidelines', 'task', 'work-item', 'ref', 'repository', 'question'];
+export const INFORMATIONAL_GROUPS: readonly string[] = ['bundle', 'config', 'guidelines', 'task', 'work-item', 'ref', 'repository', 'question'];
 
 const WORK_ITEM_SCHEMA = 'https://schemas.handschuh.dev/sdlc/work-item/v3';
 const TASK_ENVELOPE_SCHEMA = 'https://schemas.handschuh.dev/sdlc/task-envelope/v1';

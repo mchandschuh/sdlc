@@ -63,9 +63,9 @@ function listJson(run: { stdout: string[] }): ListedJson {
   return JSON.parse(run.stdout.join('\n')) as ListedJson;
 }
 
-async function writeConfig(home: string, repositories: Record<string, string>): Promise<void> {
-  await mkdir(join(home, '.sdlc'), { recursive: true });
-  await writeFile(join(home, '.sdlc', 'config.json'), JSON.stringify({ schema: 'https://schemas.handschuh.dev/sdlc/config/v1', repositories }));
+async function writeConfig(sdlcHome: string, repositories: Record<string, string>): Promise<void> {
+  await mkdir(sdlcHome, { recursive: true });
+  await writeFile(join(sdlcHome, 'config.json'), JSON.stringify({ schema: 'https://schemas.handschuh.dev/sdlc/config/v1', repositories }));
 }
 
 describe('bundle install and bundle list (WI-0280)', () => {
@@ -310,7 +310,7 @@ describe('bundle install and bundle list (WI-0280)', () => {
 
   // SDLC-TEST-CASE: WI-0280-10000000_TC-LIST-REFERENCES
   it('WI-0280-10000000_TC-LIST-REFERENCES names the registered repositories whose pin references a bundle', async () => {
-    const { parent, home, environment } = await sandbox();
+    const { parent, home, sdlcHome, environment } = await sandbox();
     const first = await bundleIn(parent, 'first', { version: '0.1.0', variant: 'a' });
     const second = await bundleIn(parent, 'second', { version: '0.2.0', variant: 'b' });
     for (const bundle of [first, second]) expect((await runCli(['bundle', 'install', '--bundle', bundle.directory], environment)).code).toBe(0);
@@ -342,7 +342,7 @@ describe('bundle install and bundle list (WI-0280)', () => {
     const uncommitted = await repository('uncommitted-repo', {});
     await mkdir(join(uncommitted, '.sdlc'));
     await writeFile(join(uncommitted, '.sdlc', 'version.json'), `${JSON.stringify({ version: second.version })}\n`);
-    await writeConfig(home, {
+    await writeConfig(sdlcHome, {
       'pinned-repo': pinned, 'main-branch-repo': mainBranch, 'not-json-repo': notJson, 'no-pin-repo': noPin, 'not-a-string-repo': notAString,
       'other-version-repo': otherVersion, 'uncommitted-repo': uncommitted, 'missing-repo': join(parent, 'does-not-exist'),
     });
