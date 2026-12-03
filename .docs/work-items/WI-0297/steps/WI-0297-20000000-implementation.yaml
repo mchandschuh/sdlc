@@ -68,7 +68,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -144,4 +144,76 @@ task:
       - "Add one test per executable case (4): WI-0297-10000000_TC-PLANNED-ABANDONED, WI-0297-10000000_TC-OTHER-STATUSES-ABANDONED, WI-0297-10000000_TC-NOT-ABANDONABLE-REFUSED, WI-0297-10000000_TC-PLANNED-PRECONDITIONS, in the new tests/work-item-abandon-planned.test.ts, each with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it and the id at the start of its title. The file builds its own temporary repository with helpers of its own in the style of tests/work-item-abandon.test.ts (whose helpers are not exported, so they are not shared), from the stored WI-0055 fixture record, and uses `startWorkItem` or plain Git for a context branch and worktree."
       - "Record fail-before evidence for the four tests against the unchanged code (the refused and precondition cases may pass already in part: record which variants fail), and that every executable WI-0297 case passes after the change."
       - Run the gates after the final edit and record verification.tests entries for WI-0297-10000000_TC-EXISTING-AND-GATES (diff scope, yarn typecheck, yarn build, yarn test, work-item validate) and the inspection of WI-0297-10000000_TC-HELP-AND-SKILL.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "`abandonWorkItem` now abandons a work item whose status on the merge target is anything but `complete`, `withdrawn` or `abandoned` (a never-started `planned` one included) by the same commit, and removes the worktree and context branch only when they exist; the help, both golden help files and SKILL.md state the new precondition. Four marked tests were added; every gate exits 0."
+      changes:
+        - id: WI-0297-20000000_CHANGE-001
+          type: production-code
+          summary: "src/core/work-item-abandon.ts: the refusal of every status other than `active` is replaced by a refusal of the statuses in the new constant CLOSED_STATUSES (`complete`, `withdrawn`, `abandoned`), naming the status: 'Cannot abandon <id>: its status on <target> is <status>; a complete, withdrawn or abandoned work item is already closed.'. The sentence 'only an active work item can be abandoned' is removed from the three refusal messages (missing local record, record missing on the merge target, status) and the doc comment of abandonWorkItem states the new precondition. Every other precondition, the commit, the removal of the worktree and branch where they exist, the report and its schema are unchanged."
+          objectiveRefs: [WI-0297-20000000_OBJ-001]
+          paths: [src/core/work-item-abandon.ts]
+        - id: WI-0297-20000000_CHANGE-002
+          type: production-code
+          summary: "src/cli/commands/work-item/abandon.command.ts: the HELP summary, description and exit-status text say that a planned work item and every other work item that is not complete, withdrawn or abandoned is abandoned, that a never-started work item is abandoned by the commit alone, and that a request-only or missing work item is refused. No option changed."
+          objectiveRefs: [WI-0297-20000000_OBJ-002]
+          paths: [src/cli/commands/work-item/abandon.command.ts]
+        - id: WI-0297-20000000_CHANGE-003
+          type: documentation
+          summary: "tests/fixtures/cli-help/work-item-abandon.txt and tests/fixtures/cli-help/work-item.txt regenerated from the rendered help (`node ./bin/cli.js work-item abandon --help`, `node ./bin/cli.js work-item --help`); re-pins, no marker. SKILL.md: the `work-item abandon` row of the section 2 table and the section 4 description (opening sentence, step 1, the worktree precondition, step 4, and the sentence on an item without branch and worktree) state the new precondition; nothing else in the file changed."
+          objectiveRefs: [WI-0297-20000000_OBJ-002]
+          paths: [tests/fixtures/cli-help/work-item-abandon.txt, tests/fixtures/cli-help/work-item.txt, SKILL.md]
+        - id: WI-0297-20000000_CHANGE-004
+          type: test-code
+          summary: "tests/work-item-abandon.test.ts: the `WI-0005`/planned variant of WI-0135-10000000_TC-NOT-ACTIVE and the `workItemId !== 'WI-0005'` argument that went with it are removed; no marker, title or other assertion changed. tests/support/cli-command-fixtures/work-item-abandon.json: the `not-active` row is retargeted from planned WI-0901 to the request-only WI-0904 and the captured literals (key and stderr) of that row and of the `not-found` row are re-pinned to the new messages; no other row changed (re-pins, no marker)."
+          objectiveRefs: [WI-0297-20000000_OBJ-003]
+          paths: [tests/work-item-abandon.test.ts, tests/support/cli-command-fixtures/work-item-abandon.json]
+        - id: WI-0297-20000000_CHANGE-005
+          type: test-code
+          summary: "tests/work-item-abandon-planned.test.ts (new): helpers of its own (statusRepository builds FIX-ABANDON-STATUSES from the stored WI-0055 fixture record: planned WI-0001 and WI-0002, accepted WI-0003, deferred WI-0004, implemented WI-0005 and WI-0006 with a context branch, a commit of their own and a worktree made with plain Git, complete WI-0007, withdrawn WI-0008, abandoned WI-0009 and request-only WI-0010; snapshot, abandon, abandonAndCheckCommit) and four marked tests, one per executable case of the strategy."
+          objectiveRefs: [WI-0297-20000000_OBJ-001]
+          paths: [tests/work-item-abandon-planned.test.ts]
+      testImplementations:
+        - testCaseRef: WI-0297-10000000#test-case/WI-0297-10000000_TC-PLANNED-ABANDONED
+          path: tests/work-item-abandon-planned.test.ts
+          selector: "WI-0297-10000000_TC-PLANNED-ABANDONED abandons a planned work item that was never started by one commit that changes only its status"
+          traceMarker: "SDLC-TEST-CASE: WI-0297-10000000_TC-PLANNED-ABANDONED"
+        - testCaseRef: WI-0297-10000000#test-case/WI-0297-10000000_TC-OTHER-STATUSES-ABANDONED
+          path: tests/work-item-abandon-planned.test.ts
+          selector: "WI-0297-10000000_TC-OTHER-STATUSES-ABANDONED abandons work items of the other open statuses, removing the worktree and context branch of one that has them"
+          traceMarker: "SDLC-TEST-CASE: WI-0297-10000000_TC-OTHER-STATUSES-ABANDONED"
+        - testCaseRef: WI-0297-10000000#test-case/WI-0297-10000000_TC-NOT-ABANDONABLE-REFUSED
+          path: tests/work-item-abandon-planned.test.ts
+          selector: "WI-0297-10000000_TC-NOT-ABANDONABLE-REFUSED refuses complete, withdrawn, abandoned, request-only and missing work items without the old message, changing nothing"
+          traceMarker: "SDLC-TEST-CASE: WI-0297-10000000_TC-NOT-ABANDONABLE-REFUSED"
+        - testCaseRef: WI-0297-10000000#test-case/WI-0297-10000000_TC-PLANNED-PRECONDITIONS
+          path: tests/work-item-abandon-planned.test.ts
+          selector: "WI-0297-10000000_TC-PLANNED-PRECONDITIONS refuses a planned work item from a checkout off the merge target or with an uncommitted record, and an implemented one whose worktree is dirty, changing nothing"
+          traceMarker: "SDLC-TEST-CASE: WI-0297-10000000_TC-PLANNED-PRECONDITIONS"
+    verification:
+      status: passed
+      objectiveRefs: [WI-0297-20000000_OBJ-001, WI-0297-20000000_OBJ-002, WI-0297-20000000_OBJ-003]
+      tests:
+        - id: WI-0297-20000000_EXEC-001
+          type: integration
+          testCaseRefs: [WI-0297-10000000#test-case/WI-0297-10000000_TC-PLANNED-ABANDONED, WI-0297-10000000#test-case/WI-0297-10000000_TC-OTHER-STATUSES-ABANDONED, WI-0297-10000000#test-case/WI-0297-10000000_TC-NOT-ABANDONABLE-REFUSED, WI-0297-10000000#test-case/WI-0297-10000000_TC-PLANNED-PRECONDITIONS]
+          command: "yarn vitest run tests/work-item-abandon-planned.test.ts tests/work-item-abandon.test.ts"
+          status: passed
+          result: "After the change both files pass: 13 tests (4 new, 9 existing; scratch file implementer-new-tests.txt), also within the full yarn test run. Fail-without-change proof (scratch file implementer-fail-before.txt): with src/core/work-item-abandon.ts restored to its unchanged version, all four new tests fail. TC-PLANNED-ABANDONED: abandon of planned WI-0001 exits 1 with 'its status on master is planned; only an active work item can be abandoned.'. TC-OTHER-STATUSES-ABANDONED: abandon of accepted WI-0003 exits 1 with the same message. TC-NOT-ABANDONABLE-REFUSED: the first variant (complete WI-0007) is refused as before but its stderr contains 'only an active', so the not-contain assertion fails; the withdrawn variant is not reached on the old code, and on a code that refused only complete and abandoned the withdrawn WI-0008 would be abandoned and the test fail. TC-PLANNED-PRECONDITIONS: the branch variant fails because the old status refusal comes before the checkout check and its message names the status, not the merge target; the dirty record and dirty worktree variants were not reached on the unchanged code (the loop stops at the first failing assertion), and for them the old code refuses the planned or implemented item by status with a message that matches neither expected cause, so by reading they fail too (not run separately). No test passes on the unchanged code."
+        - id: WI-0297-20000000_EXEC-002
+          type: inspection
+          testCaseRefs: [WI-0297-10000000#test-case/WI-0297-10000000_TC-HELP-AND-SKILL]
+          command: "node ./bin/cli.js work-item abandon --help; node ./bin/cli.js work-item --help; read the `work-item abandon` row of the SKILL.md section 2 table and the section 4 description"
+          status: passed
+          result: "The rendered help of the command, tests/fixtures/cli-help/work-item-abandon.txt, the `work-item abandon` entry of tests/fixtures/cli-help/work-item.txt (regenerated from that output, so they are byte-equal; tests/cli-help.test.ts passes inside yarn test), and the SKILL.md row and section 4 all say that a planned work item or any other work item that is not complete, withdrawn or abandoned is abandoned. None says that the work item must be active (the remaining `active` occurrences describe a started work item whose branch and worktree are gone)."
+        - id: WI-0297-20000000_EXEC-003
+          type: operational
+          testCaseRefs: [WI-0297-10000000#test-case/WI-0297-10000000_TC-EXISTING-AND-GATES]
+          command: "git diff --name-only master...HEAD; git diff master...HEAD -- tests/work-item-abandon.test.ts tests/support/cli-command-fixtures/work-item-abandon.json; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0297 --json"
+          status: passed
+          result: "Run through STATE gate-run after the final edit to the source, test and documentation files (scratch files implementer-gate-typecheck.txt, implementer-gate-build.txt, implementer-gate-test.txt). yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (80 test files passed, 1450 tests passed, 1 skipped, 1451 in all); work-item validate WI-0297 exit 0 (STATE validate, run after the records were written). The diff against master lists only paths in the task's ownedPaths and under .docs/work-items/WI-0297/, so no forbiddenFileWrites path. The diff of tests/work-item-abandon.test.ts removes only the planned WI-0005 variant line and the argument that went with it, with no marker; the diff of the characterization file changes only the retargeted `not-active` row and the `not-active` and `not-found` captured literals."
+    limitations:
+      - "The refusal message for the three closed statuses is new text ('is already closed'); the strategy pins only that it names the work item and the status and does not contain 'only an active'."
+      - "For a work item that was never started the commit body keeps its existing wording for a context branch that no longer existed ('The context branch <name> no longer existed; no worktree had it checked out.'), as the task steps direct, although the branch never existed."
+      - "The accepted, deferred and implemented statuses are fixture values: the work-item schema is not checked here for them, because the abandoned record that is validated carries status abandoned."
