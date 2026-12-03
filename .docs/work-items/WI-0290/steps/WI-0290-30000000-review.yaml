@@ -1,0 +1,112 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0290
+taskUid: WI-0290-30000000
+orderKey: '30000000'
+parentTaskUid: WI-0290-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the migration, its rollback, the documentation and the acceptance suite
+objective: Independently review the WI-0290 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+  - .docs/work-items/WI-0290/work-item.json
+  - .docs/work-items/WI-0290/steps/WI-0290-10000000-test-strategy.yaml
+  - .docs/work-items/WI-0290/steps/WI-0290-20000000-implementation.yaml
+  - README.md
+  - SKILL.md
+  informational:
+  - src/cli/help.ts
+dependsOn:
+- WI-0290-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0290/steps/WI-0290-30000000-review.yaml
+  commitSubject: 'WI-0290: review(installer): inspect migration and acceptance suite'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0290
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the migration rule and its record, the rollback and its composition with --link-source, the schema, the acceptance tests (scan coverage, whole-list tracked check, overlapping clones), the documentation, the changed paths and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0290-20000000
+      result:
+        ref: WI-0290-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+    - id: CRIT-001
+      statement: The migration removes only a symbolic link into an sdlc source checkout at `~/.claude/agents` or as `sdlc` on PATH, writes the record before removing, refuses outside an installed bundle, never touches a regular file, directory or other link, and changes no PATH, startup file, repository or hook; --dry-run writes nothing.
+      purpose: Verify the migration.
+      required: true
+      evidenceRefs:
+      - WI-0290-20000000#result/implementation
+    - id: CRIT-002
+      statement: The rollback checks every recorded path before it recreates any link, restores exact target text, accepts a link already in place so that it combines with `install.mjs --link-source` in either order, and refuses without changing anything.
+      purpose: Verify the rollback.
+      required: true
+      evidenceRefs:
+      - WI-0290-20000000#result/implementation
+    - id: CRIT-003
+      statement: 'The acceptance tests cannot pass vacuously: the scan reaches node_modules, binary files and link targets, the tracked-file check compares the whole `git ls-files`, and the two-clone test overlaps the clones; the tests use only temporary homes and fixture checkouts.'
+      purpose: Verify the acceptance suite.
+      required: true
+      evidenceRefs:
+      - WI-0290-20000000#result/implementation
+    - id: CRIT-004
+      statement: README.md and SKILL.md describe the implemented behavior, README.md has no seed text, neither file has a /home/<user> path; the schema passes the schema gate; only owned paths change, none a non-goal forbids; no tag is created; the gates pass.
+      purpose: Verify documentation, schema, scope and gates.
+      required: true
+      evidenceRefs:
+      - WI-0290-20000000#result/implementation
+    evidenceRequirements:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0290-20000000#result/implementation
+      purpose: Inspect the module, the command, the schema, the tests and the recorded runs.
+      required: true
+      minimumTier: inspection
+    context:
+    - id: CTX-001
+      kind: other
+      ref: .docs/work-items/WI-0290/steps/WI-0290-10000000-test-strategy.yaml
+      purpose: Check each test case against its implementation and evidence.
+      required: true
+    nonGoals:
+    - id: NON-001
+      statement: This review does not approve a release, deployment, remote publication, or production readiness.
+  result: null
