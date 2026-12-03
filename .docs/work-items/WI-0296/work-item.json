@@ -1,0 +1,197 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0296",
+  "status": "planned",
+  "title": "merge-train needs to track already checked branches",
+  "type": "feature",
+  "priority": "medium",
+  "authoredBy": "michael",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "high",
+    "implementation": "moderate",
+    "testing": "high"
+  },
+  "objective": "Let the merge train, .claude/scripts/sdlc-merge-train.mjs, stop checking again a branch it has already found it cannot safely merge. When a pass ejects an `integrate` item (its rebase, a gate, a check or its merge failed) or finds with `git merge-tree` that it conflicts with the primary branch, the train records that finding with the branch tip in the item's orchestrator state, and later passes leave the item for the integrator agent without checking it again while its branch stays at that tip. Each record belongs to the orchestrator entry session it was written in and is cleared once that session has ended, and every record is cleared at the latest 3 days after it was written; the new script option `--clear-state-every-n-minutes <n>` replaces the 3-day default.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0296-train-remembers-checked-branches",
+      "created": false,
+      "rationale": "Isolates the merge-train change and its tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n# Details\n\nIf merge-train has determined that it cannot safely merge a branch, it doesn't need to\nkeep checking on each invocation. Let's track some temp terminal session state so it can\nauto clear, and also require auto-clearing once every 3 days by default (provide --clear-state-every-n-minutes option)\nso we can override the 3 day default.",
+    "sha256": "6b0946e22fac87a3d857e6beb6e42a14da66f1206a45572c34381a9b9317f3b9"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "remember-unsafe-branches",
+      "description": "In .claude/scripts/sdlc-merge-train.mjs, a pass records each `integrate` item it ejects (as today) and each `integrate` item that `git merge-tree --write-tree` finds in conflict with the primary branch, with the branch tip, in the item's orchestrator state. A later pass leaves an item whose record holds at its current tip without a merge-tree check, rebase, gate run or merge, and lists it in `merge-train.json` as left with a reason that names the earlier finding. The header comment describes this.",
+      "reason": "Request: \"If merge-train has determined that it cannot safely merge a branch, it doesn't need to keep checking on each invocation.\""
+    },
+    {
+      "name": "session-and-interval-clearing",
+      "description": "In the same script, each record names the entry session it was written in. A pass clears a record whose entry session has ended, and a record written more than N minutes ago, N being 4320 by default and the value of the new option `--clear-state-every-n-minutes <n>` when given; an invalid value ends the script with exit status 1 before any pass. The usage comment names the option.",
+      "reason": "Request: \"Let's track some temp terminal session state so it can auto clear, and also require auto-clearing once every 3 days by default (provide --clear-state-every-n-minutes option) so we can override the 3 day default.\""
+    },
+    {
+      "name": "tests",
+      "description": "Marked tests in the new file tests/orchestrator-merge-train/WI-0296.test.ts, which runs the merge-train script as a child process on temporary repositories with the helpers of tests/support/orchestrator-merge-train.ts.",
+      "reason": "Repository test policy: every work item adds its own test file."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "classification-record-and-definitions-unchanged",
+      "description": "Do not change the dispatch classification, the shape of the train record `merge-train.json`, the dispatcher or integrator definitions, SKILL.md or the orchestrator configuration. A remembered item is still listed in the record as left at its current tip, so the integrator agent is offered it as before, and the dispatcher starts the train without the new option, so the 3-day default applies.",
+      "reason": "The request asks for the train to remember its findings and for a script option; nothing else needs to know about the records.",
+      "forbiddenFileWrites": [
+        "src/core/work-item-dispatch-agents.ts",
+        ".claude/scripts/sdlc-dispatch-preview.mjs",
+        ".claude/agents/",
+        "SKILL.md",
+        "config/defaults.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "train-steps-unchanged",
+      "description": "Do not change how the train selects, ranks, rebases, gates, merges, ejects, restarts or lands plans, apart from leaving an item whose record holds. Plans (`plan-integrate`) are never remembered, and an item left because it conflicts with another item of the train, a precondition does not hold, its worktree is not clean, a lock is held or the train restarts is not remembered and is checked again in the next pass.",
+      "reason": "The request concerns branches the train has found it cannot safely merge; the other leaves depend on state that changes without the branch tip moving.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-schema-hook-or-guard-change",
+      "description": "Do not change a schema, a Git hook or the agent guard.",
+      "reason": "The records live in the orchestrator's runtime state, which no schema, hook or guard reads.",
+      "forbiddenFileWrites": [
+        "schemas/",
+        "scripts/git_hooks.mjs",
+        ".claude/hooks/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data",
+      "description": "Tests do not read, copy or write the repository's own .docs data or orchestrator state, the user's HOME or configuration, or the network. They use temporary repositories.",
+      "reason": "Repository test policy.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0296_REQ_001",
+        "name": "remember-unsafe-branches",
+        "description": "When a pass of the merge train finds that it cannot safely merge the branch of an `integrate` item, it must record that finding with the branch tip, and a later pass must not check that branch again while the record holds and the branch is at that tip. Two findings are recorded: every ejection the train records today (for example a rebase that stopped, a failing gate or check, or a failing merge), and a conflict with the primary branch that `git merge-tree --write-tree` finds. The record is kept in the item's orchestrator state (`sdlc-orchestrator/items/<ID>.json` in the Git common directory): an ejection as `mergeTrainEjection`, as today, and a conflict as `mergeTrainConflict`, each with the branch tip (`tip`) and the time it was written (`at`). A later pass leaves such an item without a merge-tree check, rebase, gate run or merge, and lists it in the train record `merge-train.json` as left at its current tip with a reason that names the earlier finding, so that the integrator agent is still offered it. An item left for any other reason is not recorded and is checked again in the next pass.",
+        "reason": "Request: \"If merge-train has determined that it cannot safely merge a branch, it doesn't need to keep checking on each invocation.\"",
+        "amends": [
+          {
+            "ref": "WI-0293_REQ_001",
+            "kind": "amends",
+            "reason": "An `integrate` item whose conflict with the primary branch an earlier pass recorded at its current branch tip is left without a new `git merge-tree` check while the record holds (WI-0296_REQ_002, WI-0296_REQ_003), also after the primary branch has moved. The rest of the merge-tree selection of WI-0274_REQ_001, which WI-0293_REQ_001 keeps for `integrate` items, is unchanged."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0296_REQ_001_AC_001",
+            "description": "Pass 1 runs over four `integrate` items: D and C conflict with each other and D ranks higher; a configured gate fails for D while a marker outside the repository exists; B conflicts with the primary branch; E depends on a work item that is not complete. Pass 1 ejects D and leaves C, B and E. Then the marker is removed, a commit on the primary branch undoes the change B conflicts with, and E's dependency is completed on the primary branch; the branch tips of D and B do not move. Pass 2 runs no gate for D, merges neither D nor B, and lists each in `merge-train.json` as left at its current tip, D with a reason that names the earlier ejection and B with a reason that names the primary branch and the earlier finding, in a record whose primary tip is the current tip. Pass 2 records no ejection and prints no `ejected` line for B, and leaves the orchestrator state of D and B unchanged."
+          },
+          {
+            "id": "WI-0296_REQ_001_AC_002",
+            "description": "In the passes of WI-0296_REQ_001_AC_001, pass 2 merges C and E, which pass 1 left because of the conflict with D and the incomplete dependency. After a commit on B's branch moves its tip, pass 3 checks B again and merges it, while D, still at the tip it was ejected at, stays left."
+          }
+        ]
+      },
+      {
+        "id": "WI-0296_REQ_002",
+        "name": "records-belong-to-the-entry-session",
+        "description": "A record of WI-0296_REQ_001 must belong to the orchestrator entry session (the session whose `launch.mjs` process holds the entry lock) under which it was written. Once that session has ended, because its process is gone or another entry session holds the entry lock, the next pass of the merge train must clear the record, removing it from the item's orchestrator state, and check the item again. A record written while no entry session runs is cleared by WI-0296_REQ_003 only.",
+        "reason": "Request: \"Let's track some temp terminal session state so it can auto clear\"",
+        "amends": [
+          {
+            "ref": "WI-0293_REQ_002",
+            "kind": "amends",
+            "reason": "The ejection WI-0274_REQ_005 records so that no later train takes the item at that tip, which WI-0293_REQ_002 keeps for `integrate` items, now keeps the item out of later trains only while the entry session that recorded it runs."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0296_REQ_002_AC_001",
+            "description": "Under a running entry session S, pass 1 ejects an item D whose configured gate fails while a marker outside the repository exists and leaves an item B that conflicts with the primary branch; the marker is then removed and the conflicting change is undone on the primary branch, while the tips of D and B do not move. A pass while S still holds the entry lock leaves D and B. After S's process has ended, the next pass gates and merges D and merges B, and afterwards neither item's orchestrator state holds a merge-train record. The same holds when S's process still runs but another running entry session holds the entry lock."
+          }
+        ]
+      },
+      {
+        "id": "WI-0296_REQ_003",
+        "name": "clear-records-after-an-interval",
+        "description": "The merge train must clear every record of WI-0296_REQ_001 at the latest N minutes after it was written: the first pass after that time removes it from the item's orchestrator state and checks the item again. A pass that leaves an item on its record does not renew the record. N is 4320 (3 days) by default, and the option `--clear-state-every-n-minutes <n>` of the merge-train script sets it, with and without `--once`. A value that is not a positive whole number makes the script exit with status 1 and one line on stderr that names the option, before any pass.",
+        "reason": "Request: \"and also require auto-clearing once every 3 days by default (provide --clear-state-every-n-minutes option) so we can override the 3 day default.\"",
+        "amends": [
+          {
+            "ref": "WI-0293_REQ_002",
+            "kind": "amends",
+            "reason": "The ejection WI-0274_REQ_005 records so that no later train takes the item at that tip, which WI-0293_REQ_002 keeps for `integrate` items, keeps the item out of later trains for at most N minutes, 3 days by default."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0296_REQ_003_AC_001",
+            "description": "Without the option, an ejection record and a conflict record written 4300 minutes ago are honored, and the pass that honors them leaves them byte for byte. Once each was written more than 4320 minutes ago, the next pass removes it and checks and merges its item."
+          },
+          {
+            "id": "WI-0296_REQ_003_AC_002",
+            "description": "With `--clear-state-every-n-minutes 60`, a record written 30 minutes ago is honored and a record written 90 minutes ago is removed and its item checked again and merged, for an ejection record and for a conflict record, and the option takes effect in the first pass of the running script (without `--once`) as in a `--once` pass."
+          },
+          {
+            "id": "WI-0296_REQ_003_AC_003",
+            "description": "With `--clear-state-every-n-minutes` given a value that is not a positive whole number, for example `0` or `abc`, or no value, the script exits with status 1, prints one line on stderr that names `--clear-state-every-n-minutes` and nothing on stdout, and runs no pass: a ready `integrate` item is not merged, the primary branch does not move, and no train record or item state is written. This holds with and without `--once`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0296_REQ_004",
+        "name": "nothing-else-changes",
+        "description": "Apart from these changes, the merge train, the dispatch classification and the train record must stay as they are, and the gates must pass.",
+        "reason": "Every work item keeps existing behavior unchanged; the request asks for no other change.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0296_REQ_004_AC_001",
+            "description": "`git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0296/; no existing test is removed or has an assertion changed; and `yarn typecheck`, `yarn build`, `yarn test` and `node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0296` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0296/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Extends an orchestrator script: the merge train remembers the branches it cannot safely merge for the entry session and at most a configurable interval, and gains the option `--clear-state-every-n-minutes`. No CLI command, schema or configuration key changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
