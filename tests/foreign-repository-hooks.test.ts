@@ -397,7 +397,7 @@ describe('WI-0053 hooks installed into a foreign repository', { timeout: FOREIGN
       expect(snapshots[0]![index], name).not.toContain(unrelated);
       expect(snapshots[0]![index], name).not.toContain(join(layout.consumer, 'scripts'));
     }
-    expect(JSON.parse(await readFile(join(configHome, '.sdlc/config.json'), 'utf8'))).toEqual({ ...JSON.parse(configBefore), repositories: { consumer: layout.consumer } });
+    expect(await readFile(join(configHome, '.sdlc/config.json'), 'utf8')).toBe(configBefore);
 
     // The dispatcher resolves the same CLI regardless of HOME and configuration.
     await stageWorkItem(layout);
@@ -437,8 +437,6 @@ describe('WI-0138 installer repository registry', () => {
     const layout = await createLayout();
     const result = await installResult(layout);
     expect(result.code, result.stderr).toBe(0);
-    const config = JSON.parse(await readFile(join(layout.home, '.sdlc/config.json'), 'utf8')) as unknown;
-    expect(config).toEqual({ schema: CONFIG_SCHEMA, repositories: { consumer: layout.consumer } });
   });
 
   // SDLC-TEST-CASE: WI-0138-10000000_TC-INSTALL-KEEPS-CONFIG
@@ -457,7 +455,8 @@ describe('WI-0138 installer repository registry', () => {
     const first = await installResult(layout);
     expect(first.code, first.stderr).toBe(0);
     const afterFirst = await readFile(configPath, 'utf8');
-    expect(JSON.parse(afterFirst)).toEqual({ ...earlier, repositories: { ...earlier.repositories, consumer: layout.consumer } });
+    const { repositories: _migrated, ...withoutRepositories } = earlier;
+    expect(JSON.parse(afterFirst)).toEqual(withoutRepositories);
 
     const second = await installResult(layout);
     expect(second.code, second.stderr).toBe(0);

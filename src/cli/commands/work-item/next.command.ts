@@ -2,6 +2,7 @@ import type { CommandHelp, SdlcCommandContext, SdlcCommandModule } from '../../c
 import { registerDocumentedOptions } from '../../help.js';
 import { resolveCommandContext } from '../../../core/operative-root.js';
 import { nextWorkItem, type SkippedWorkItem, type WorkItemBlocker } from '../../../core/work-item-next.js';
+import { registeredRepositories } from '../../../core/repository-registry.js';
 
 /** A blocker as declared, followed by its status, or by why it has none. */
 function blockerText(blocker: WorkItemBlocker): string {
@@ -42,8 +43,8 @@ export default function createWorkItemNextCommand(_context: SdlcCommandContext):
     builder: (argv) => registerDocumentedOptions(argv, HELP.options),
     handler: async (argv) => {
       const context = await resolveCommandContext();
-      // The registry of the configuration lets next read dependencies on other repositories' work items.
-      const report = await nextWorkItem(context.repositoryRoot, { repositories: context.config?.repositories });
+      // The repository registry (the configuration's map while the registry file does not exist) lets next read dependencies on other repositories' work items.
+      const report = await nextWorkItem(context.repositoryRoot, { repositories: await registeredRepositories(context.config?.repositories) });
       if (argv.json === true) console.log(JSON.stringify(report, null, 2));
       else {
         for (const item of report.skipped) console.log(skippedLine(item));

@@ -2,6 +2,7 @@ import type { CommandHelp, SdlcCommandContext, SdlcCommandModule } from '../../c
 import { registerDocumentedOptions } from '../../help.js';
 import { resolveCommandContext } from '../../../core/operative-root.js';
 import { classifyWorkItems, formatDispatchReport, recordedAcceptance } from '../../../core/work-item-dispatch.js';
+import { registeredRepositories } from '../../../core/repository-registry.js';
 
 export const HELP: CommandHelp = {
   kind: 'command',
@@ -31,8 +32,8 @@ export default function createWorkItemDispatchCommand(_context: SdlcCommandConte
     builder: (argv) => registerDocumentedOptions(argv, HELP.options),
     handler: async (argv) => {
       const context = await resolveCommandContext();
-      // The registry of the configuration lets dispatch read dependencies on other repositories' work items.
-      const report = await classifyWorkItems(context.repositoryRoot, { repositories: context.config?.repositories, acceptance: await recordedAcceptance(context.repositoryRoot) });
+      // The repository registry (the configuration's map while the registry file does not exist) lets dispatch read dependencies on other repositories' work items.
+      const report = await classifyWorkItems(context.repositoryRoot, { repositories: await registeredRepositories(context.config?.repositories), acceptance: await recordedAcceptance(context.repositoryRoot) });
       if (argv.json === true) console.log(JSON.stringify(report, null, 2));
       else console.log(formatDispatchReport(report).join('\n'));
       return 0;
