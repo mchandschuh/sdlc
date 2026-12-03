@@ -124,19 +124,20 @@ task:
   result:
     status: complete
     decision: accepted
-    summary: 'Re-review of branch WI-0273-primary-background-verification at tip 524f58a0, after the integrator''s rebase stopped
-      on a conflict in .claude/scripts/sdlc-dispatch-preview.mjs (WI-0119, complete on master, moved the dispatch classification
-      into src/core/work-item-dispatch-agents.ts and made the preview a thin wrapper). Resolution: the preview is master''s
-      file unchanged (git diff master...HEAD lists no change to it), and holdIntegrationsWhilePrimaryFails was ported into
-      src/core/work-item-dispatch-agents.ts, a path granted by the approved scope request 613d5b73 that names the forbidden
-      src/ entry and its non-goal. The port reads the master-broken signal first, holds the branch at the signal''s tip
-      whatever the current tip, pushes one primary-gates-failed entry with firstBadMerge, skips the per-tip WI-0097 hold for
-      that branch, keeps the admission comparison and never holds plan-integrate; without a signal the WI-0097 path is as before.
-      TC-HOLD-PERSISTS failed before the port (implementer-suite-run-1.txt) and passes now. Gates through STATE gate-run: typecheck
-      0, build 0, test 0 (1311 tests, 1310 passed, 0 failed, 1 skipped; all 16 WI-0273 tests passed), validate 0, trace 73 rows,
-      0 gaps. Every requirement is in force (work-item amendments). No high finding. The implementation task, left at implemented
-      by the rebase rework, is set to complete with the work item. The earlier round 2 acceptance (tip a0804786, FIND-001
-      resolved by TC-PROBE-HOLDS-TURN) is unchanged by the rebase for every other file.'
+    summary: 'Re-review (round 3) of branch WI-0273-primary-background-verification at tip a0a4fe1a, after the integrator''s second
+      rebase, onto 68c57fbc (merge of WI-0231, complete on master), stopped on a conflict in .claude/scripts/sdlc-orchestrator-lib.mjs,
+      .claude/scripts/sdlc-orchestrator-state.mjs and src/core/work-item-dispatch-agents.ts. WI-0231 (pause and resume dispatching
+      of a stage; WI-0231_REQ_001 to _004) added the pause and resume commands and the pauses.json helpers (readPauses, writePauses,
+      pausesPath) to the library and the state script, and the pause filter and the pauses report to the dispatch agents module.
+      The competing demands do not collide: git diff 68c57fbc HEAD for the three files is purely additive (the primary-gates-verify
+      and primary-gates-check commands, the master-broken and primary-gates-passed state helpers, and the signal read at the head of
+      holdIntegrationsWhilePrimaryFails); every WI-0231 line is present and unchanged, the pause commands still exist in the state
+      script, and the pause filters the start list after the classification, where the hold only changes item stages and attention
+      entries. Against the previously accepted tip 524f58a0, the code diff of the three files is exactly what WI-0231 brought. Gates
+      through STATE gate-run: typecheck 0, build 0, test 0 (1327 tests, 1326 passed, 0 failed, 1 skipped; all 16 WI-0273 tests and
+      the WI-0231 tests passed), validate 0, trace 73 rows, 0 gaps. A mutant outside the worktree that disables the signal branch in
+      src/core/work-item-dispatch-agents.ts fails TC-HOLD-PERSISTS. Every requirement is in force (work-item amendments). No high
+      finding; FIND-002 and FIND-003 stay waived. The work item and tasks remain complete.'
     actor:
       id: sdlc-reviewer
       role: code-reviewer
@@ -330,24 +331,32 @@ task:
     - id: EVID-007
       kind: command
       ref: .claude/.scratch/WI-0273/reviewer-r3-test.json
-      claim: 'Re-review at tip 524f58a0 through STATE gate-run --agent sdlc-reviewer: yarn typecheck exit 0, yarn build exit 0, yarn test
-        --reporter=json exit 0 (1311 tests, 1310 passed, 0 failed, 1 skipped; all 16 WI-0273 tests passed). STATE validate --work-item
-        WI-0273 exit 0. sdlc work-item trace exit 0: 73 rows, 0 gaps, 0 unresolved references. Changed paths against master are all
-        in the implementation task ownedPaths (src/core/work-item-dispatch-agents.ts by scope request 613d5b73) or under
-        .docs/work-items/WI-0273/; the preview script is unchanged.'
+      claim: 'Re-review at tip a0a4fe1a through STATE gate-run --agent sdlc-reviewer: yarn typecheck exit 0, yarn build exit 0, yarn test
+        --reporter=json exit 0 (1327 tests, 1326 passed, 0 failed, 1 skipped; all 16 WI-0273 tests passed). STATE validate --work-item
+        WI-0273 exit 0. sdlc work-item trace exit 0: 73 rows, 0 gaps, 0 unresolved references. Every path changed against 68c57fbc is
+        in the implementation task ownedPaths (src/core/work-item-dispatch-agents.ts by the scope request 04bc9bc1, which names the
+        forbidden src/ entry and its non-goal) or under .docs/work-items/WI-0273/; no existing test changed a line (numstat: 0 deletions).'
       tier: cli-audit
       source: host
+    - id: EVID-008
+      kind: test
+      ref: tests/claude-entry-dispatch/WI-0273.test.ts
+      claim: 'Mutant in a copy of the HEAD tree outside the worktree (scratchpad, removed afterwards): the signal branch of
+        holdIntegrationsWhilePrimaryFails in src/core/work-item-dispatch-agents.ts disabled with `if (signal && false)`, rebuilt;
+        vitest run tests/claude-entry-dispatch/WI-0273.test.ts fails TC-HOLD-PERSISTS (1 failed, 10 passed).'
+      tier: integration
+      source: agent
     limitations:
     - This build does not register work-item merge-check (Unknown arguments), so no merge-check result exists.
     - The tests prove commands, records, classification and definition text in temporary repositories with fixture gates; nothing
       shows that the detached process survives the end of an agent's tool call in a live session, or the load it adds there.
     - Bisection assumes a failure that persists once introduced; a flaky gate can name another merge.
-    - The branch tip 524f58a0 is behind the current master tip (later work items WI-0192 and WI-0208 changed SKILL.md, tests/work-item-new-edit.test.ts
-      and their own records; none of them touches a path of this branch); it was not rebased, which the integrator handles.
+    - The branch tip a0a4fe1a is behind the current master tip (55 commits since 68c57fbc, none of which changes the state script,
+      the library or the dispatch agents module); it was not rebased again, which the integrator handles.
     - TC-PROBE-HOLDS-TURN depends on a HOLD_MS sleep to show absence of a start; a mutant is caught deterministically, but the
       absence check is time-bounded.
     nonClaims:
     - This review does not approve deployment, remote publication, or production readiness.
     executionReceipt:
-      executionId: WI-0273-30000000_EXEC-REVIEW-R2-REREVIEW
+      executionId: WI-0273-30000000_EXEC-REVIEW-R3-REREVIEW
       status: succeeded
