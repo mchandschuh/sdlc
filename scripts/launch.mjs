@@ -232,7 +232,7 @@ const LOCKFILES = { npm: 'package-lock.json', yarn: 'yarn.lock', pnpm: 'pnpm-loc
  * WI-0148: the dispatching hooks of the hooks directory Git uses for `root` (as install.mjs resolves it) must hold
  * the sdlc managed block. A missing block is an error naming the install command; a block that calls a dispatcher
  * other than this checkout's scripts/git_hooks.mjs (compared after resolving symbolic links, or as written when the
- * path cannot be resolved) is a warning.
+ * path cannot be resolved) is a warning. A block that calls the shim (WI-0285) is neither.
  */
 function checkManagedHooks(root, errors, warnings) {
   const installer = `node ${join(SDLC_ROOT, 'scripts', 'install.mjs')} --hooks`;
@@ -257,7 +257,10 @@ function checkManagedHooks(root, errors, warnings) {
       errors.push(`the ${name} hook (${path}) has no sdlc managed block; run in the repository: ${installer}`);
       continue;
     }
-    const dispatcher = /^node "([^"]*)" dispatch /mu.exec(content.slice(start, end))?.[1];
+    const block = content.slice(start, end);
+    // WI-0285: a block that calls the shim `${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs hook <name>` is installed and current.
+    if (new RegExp(`^\\s*node "\\$\\{SDLC_HOME:-\\$HOME/\\.sdlc\\}/bin/sdlc\\.mjs" hook ${name}(?: |$)`, 'mu').test(block)) continue;
+    const dispatcher = /^node "([^"]*)" dispatch /mu.exec(block)?.[1];
     const matches = dispatcher !== undefined && (realpath(dispatcher) ?? dispatcher) === (realpath(expected) ?? expected);
     if (!matches) {
       warnings.push(`the sdlc managed block of the ${name} hook calls ${dispatcher ?? 'no dispatcher'}, not this checkout's ${expected}; to use this checkout, run in the repository: ${installer}`);

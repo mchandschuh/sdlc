@@ -2174,9 +2174,54 @@ today: remove the link first. It passes `SDLC_HOME` to the claude session: the v
 `<HOME>/.sdlc`. The paths of the guard hook and the script commands in the copies are the absolute paths the bundle build
 bakes in, so they work with the checkout renamed away. README.md describes it in full.
 
-Hook behavior is centralized in `scripts/git_hooks.mjs`. The installer derives
-its complete hook list from `ALL_GIT_HOOKS`, preserves unmanaged hook content, and
-is idempotent. Do not edit individual installed hook files to implement policy.
+Hook behavior is centralized in `scripts/git_hooks.mjs`. The installer preserves
+unmanaged hook content and is idempotent, and it installs into the hooks
+directory Git uses for the repository (`git rev-parse --git-path hooks`,
+`core.hooksPath` included). Do not edit individual installed hook files to
+implement policy. What it installs depends on the repository:
+
+- **In the sdlc repository itself** (the repository whose Git common directory
+  is that of the checkout holding the installer, linked worktrees included) it
+  derives its complete hook list from `ALL_GIT_HOOKS`: pre-commit, post-merge and
+  pre-push call `node <checkout>/scripts/git_hooks.mjs dispatch <name>`, and the
+  other hooks hold a block that does nothing. This installation is unchanged.
+- **In every other repository** it installs exactly four hooks, `pre-commit`,
+  `pre-push`, `post-merge` and `post-checkout` (`SHIM_GIT_HOOKS`), and the
+  managed blocks hold no path into an sdlc checkout or a bundle. Each block runs
+  `"${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs" hook <name> "$@"`, the shim, with the
+  arguments Git passes and its standard input, only when `.sdlc/binding.json`
+  exists in the work tree. The shim runs the `sdlc hook <name>` command of the
+  bundle the binding pins, so a bound repository runs the checks of that bundle
+  and teammates bound to different versions run their own validators. In a
+  repository without `.sdlc/binding.json` all four hooks pass silently: they
+  exit 0, print nothing and run no Node process, and hook content outside the
+  managed block still runs. With a binding, pre-commit and pre-push fail closed:
+  the shim's non-zero status blocks the commit or push, with the shim's line
+  that names the binding file, the bundle id and `bundle install` when the bundle
+  is not installed, and with one line that names the shim when
+  `${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs` itself is missing; post-merge and
+  post-checkout never fail, so the merge or checkout is never turned into an
+  error.
+- **The `hook` commands.** `sdlc hook pre-commit`, `sdlc hook pre-push`,
+  `sdlc hook post-merge` and `sdlc hook post-checkout` run the handler of that
+  hook in the `scripts/git_hooks.mjs` of the installation they belong to (a
+  bundle, or a checkout), resolved from the CLI's own location, with the
+  arguments Git passes and, for pre-push, the ref lines on standard input; they
+  relay the handler's output and exit with its status.
+- **Reinstall.** A rerun in a repository other than the sdlc repository replaces
+  the blocks of earlier installers: the dispatching blocks with an absolute
+  dispatcher path, the no-op blocks of the other hooks and the legacy blocks are
+  removed, the four hooks get the shim block, a hook file left with nothing but
+  its `#!/bin/sh` line is removed, every other line is kept, and the hooks stay
+  byte-identical on a further run.
+- **`core.hooksPath`.** When the hooks directory holds a file the repository
+  tracks (a committed hooks directory), the installer writes nothing there,
+  prints one warning line on standard error that names the directory and says
+  that its hooks must call `${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs hook <name>`,
+  reports no hooks, and completes its other steps with exit status 0.
+- **Preflight.** The `launch.mjs` preflight accepts a block that calls the shim
+  as installed and current; a missing block is still an error and a block that
+  calls the dispatcher of another checkout is still a warning.
 
 The important active handlers are:
 
@@ -2267,7 +2312,13 @@ The important active handlers are:
   no notice.
 - **post-merge** prints the post-merge reminder notice: verify completed work
   items, calculate the release impact, create the annotated release tag only on
-  `main`/`master`, and push the primary branch and tag when a remote exists.
+  `main`/`master`, and push the primary branch and tag when a remote exists. It
+  also prints the binding-change notice when `.sdlc/binding.json` differs between
+  the commit before the merge (`ORIG_HEAD`) and the commit after it.
+- **post-checkout** prints the binding-change notice when `.sdlc/binding.json`
+  differs between the previous and the new commit that Git passes to it, and
+  nothing otherwise; it never fails. The notice is one line that names
+  `.sdlc/binding.json` and the bundle ids before and after.
 - **pre-push** forbids SemVer release tags from non-primary branches. On the
   primary branch it checks completed work-item impact, package version, annotated
   tag type, tag target, and tag ref updates. It does not rewrite `package.json` or
@@ -2321,6 +2372,8 @@ removed in both lists together, as a deliberate decision:
 | Tree-schemas notice (`Validating staged work items with the schemas of the tree being committed ...`, WI-0187) | pre-commit | When staged work items are validated with the schemas in the index because they differ from the main checkout's; after the findings when the commit is refused. |
 | Release-policy notice (`sdlc.releasePolicy is false in the local Git configuration of this clone; ...`, WI-0146) | pre-push | On a push from `main` or `master` in a clone with `sdlc.releasePolicy` set to `false`. |
 | Missing `package.json` notice (`package.json does not exist in this repository; ...`, WI-0146) | pre-push | On a push from `main` or `master` that needs the release version check in a repository without `package.json`; after the finding when the push is refused. |
+| Binding-change notice, merge (`.sdlc/binding.json changed: this repository was bound to ...`, WI-0285) | post-merge | After a merge that changed `.sdlc/binding.json` between the commit before the merge and the commit after it. |
+| Binding-change notice, checkout (`.sdlc/binding.json changed: this repository was bound to ...`, WI-0285) | post-checkout | After a checkout that changed `.sdlc/binding.json` between the previous and the new commit. |
 
 Local hooks are client-side controls, not server-side security. A hook result is
 repository-local evidence and does not prove that a hosted remote accepted,
