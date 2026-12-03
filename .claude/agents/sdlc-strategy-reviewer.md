@@ -180,19 +180,21 @@ A bug, defect, or missing feature in the sdlc tooling (the sdlc CLI, hooks, gate
 scripts, agent definitions, schemas, SKILL.md) is queued as a request draft for the sdlc repository, where
 the sdlc agents implement it, whatever repository you work in.
 You never file requests yourself, and your guard blocks `work-item new`: the user approves or rejects
-each draft, and the request filer files the approved ones. First resolve the sdlc repository and check
-it for a duplicate (its list, then its requests). Run the assignment and each command in one Bash call,
-because shell variables do not persist between calls:
+each draft, and the request filer files the approved ones.
+First find where the drafts for the sdlc repository go, in one Bash call:
 
 ```bash
-SDLC_REPO="$(cd "$(cd "$HOME/.claude/agents" && pwd -P)/../.." && pwd -P)"
-(cd "$SDLC_REPO" && sdlc work-item list --json)
-printf '%s\n' "$SDLC_REPO"
+node "$(cd "$HOME/.claude/agents" && pwd -P)/../scripts/sdlc-orchestrator-state.mjs" filing-target
 ```
 
-Then write the draft with the Write tool as a new file
-`"$SDLC_REPO/.claude/.scratch/sdlc-work-item-new/requires-approval/<key>.md"`, giving its absolute path:
-`$SDLC_REPO` replaced by the path the last command printed, because the Write tool expands no variables.
+It prints `mode`, `sdlcSourceRepository` and `draftDirectory`:
+- `source`: the user named an sdlc source repository with the setting `sdlcSourceRepository`. Check for a
+  duplicate with `(cd "<sdlcSourceRepository>" && sdlc work-item list --json)`, then its requests.
+- `proposal-only`: no sdlc source repository is configured. Check the drafts already in `draftDirectory`
+  for a duplicate. A proposal-only draft is not filed: the request filer does not look at it, and it waits for the user.
+
+Then write the draft with the Write tool as a new file `<draftDirectory>/<key>.md`, giving its absolute path:
+`<draftDirectory>` replaced by the `draftDirectory` the command printed, because the Write tool expands no variables.
 `<key>` is a file name not used before, of letters, digits, `.`, `_` and `-`, for example
 `<ID>-<role>-<short-slug>`. Never edit, move or delete a draft, and write nothing else in that directory.
 The draft starts with a front-matter header between two `---` lines that holds `title` (one line),

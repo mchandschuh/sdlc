@@ -19,6 +19,15 @@
 // `.claude/.scratch/sdlc-work-item-new/requires-approval/<key>.md` of a repository's main checkout, and nothing
 // else new. No role runs `sdlc work-item new`: the request filer (sdlc-request-filer.mjs) files the drafts the
 // user approved. Only the dispatcher runs `request approve` and `request reject` of the state script.
+// Local drafts (WI-0286): every role may also write a new draft with the Write tool directly into
+// `<sdlc home>/repositories/<name>/drafts/<key>.md`, where drafts for the sdlc tooling go while the user setting
+// `sdlcSourceRepository` is not set (`filing-target` of the state script); the request filer does not file them.
+// Nothing else under the sdlc home is written by any role.
+//
+// The steward (WI-0286): its writes outside the temporary directory are limited to `.claude/agents`, `.claude/hooks`,
+// `.claude/scripts` and `.docs/process-reviews` of the repository the setting `sdlcSourceRepository` names, read
+// through the one configuration resolution only when the steward writes a file; without the setting it writes
+// request drafts only (proposal-only mode).
 //
 // Pauses (WI-0231): only the dispatcher runs `pause` and `resume` of the state script, and only on the user's
 // instruction; no other role pauses or resumes dispatching.
@@ -29,8 +38,9 @@
 
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
+import { resolveConfiguration, sdlcHome as configuredSdlcHome } from '../scripts/sdlc-configuration.mjs';
 
 export const SCRATCH = join('.claude', '.scratch');
 export const ROLES = ['read-only', 'dispatcher', 'strategy-reviewer', 'planner', 'implementer', 'reviewer', 'scope-request-reviewer', 'integrator', 'steward', 'stability-improver'];
@@ -531,6 +541,41 @@ function isRequestDraft(path) {
   return target !== undefined && !target.linkedWorktree && canonical(dirname(path)) === canonical(join(target.root, REQUEST_DRAFTS));
 }
 
+/** The sdlc home: SDLC_HOME when it is set and not empty, otherwise `<home directory>/.sdlc`, read at each call. */
+function sdlcHome() {
+  return configuredSdlcHome(process.env, homedir());
+}
+
+/**
+ * A new local request draft: a `.md` file directly in `<sdlc home>/repositories/<name>/drafts/`, `<name>` one directory
+ * of the per-user repository directories (WI-0286).
+ */
+function isLocalRequestDraft(path) {
+  if (!REQUEST_DRAFT_FILE.test(basename(path))) return false;
+  const repositories = canonical(join(sdlcHome(), 'repositories'));
+  const drafts = canonical(dirname(path));
+  if (!drafts.startsWith(repositories + sep)) return false;
+  const [name, directory, ...rest] = drafts.slice(repositories.length + 1).split(sep);
+  return name !== undefined && name.length > 0 && directory === 'drafts' && rest.length === 0;
+}
+
+/**
+ * The root of the sdlc repository the user setting `sdlcSourceRepository` names for the repository of `cwd`, read through
+ * the one resolution function of sdlc-configuration.mjs at the call (the committed file cannot set it): { root } or
+ * { problem } (no setting, an unusable one, or a configuration that does not resolve).
+ */
+function sourceRepositoryRoot(cwd) {
+  const target = repository(cwd);
+  const resolved = resolveConfiguration({
+    sdlcRoot: SDLC_ROOT, ...(target === undefined ? {} : { repository: target.root }), committed: false, sourceRepository: true,
+  });
+  if (!resolved.config) return { problem: resolved.problems.join('; ') };
+  const path = resolved.config.sdlcSourceRepository;
+  if (typeof path !== 'string') return { problem: 'sdlcSourceRepository is not set' };
+  const named = existsSync(path) ? repository(path) : undefined;
+  return named === undefined ? { problem: `sdlcSourceRepository names ${path}, which is not a directory of a Git repository` } : { root: named.root };
+}
+
 function isTagWrite(args) {
   if (args.length === 0) return false;
   if (args.some((arg) => TAG_READ_FLAGS.has(arg.split('=')[0]))) return false;
@@ -779,7 +824,7 @@ function checkBash(role, command, cwd) {
   for (const call of calls) {
     const subcommand = call.subcommand;
     if (call.tool === 'sdlc' && sdlcAction(call) === 'work-item new') {
-      return 'no agent files work-item requests: write the request as a draft into .claude/.scratch/sdlc-work-item-new/requires-approval/ of the main checkout; the request filer files the drafts the user approves';
+      return 'no agent files work-item requests: write the request as a draft with the Write tool into the draft directory that `filing-target` of the state script prints (requires-approval/ of the sdlc main checkout, or the local drafts/ directory of the sdlc home); the request filer files the drafts the user approves';
     }
     if (call.tool === 'state') {
       if (role !== 'dispatcher' && isRequestDecision(call)) return 'only the dispatcher approves or rejects request drafts, and only on the user\'s answer';
@@ -797,7 +842,7 @@ function checkBash(role, command, cwd) {
     if (role === 'dispatcher' && isReadOnlyViolation(call)) return 'the dispatcher starts agents; it never changes repository state itself';
     // It changes no repository: its remedies are request drafts, which only the Write tool creates.
     if (role === 'stability-improver' && isReadOnlyViolation(call)) {
-      return 'the stability improver changes no repository; it queues each remedy as a request draft in requires-approval/ of the sdlc main checkout';
+      return 'the stability improver changes no repository; it queues each remedy as a request draft in the draft directory that `filing-target` of the state script prints';
     }
     if (role === 'scope-request-reviewer' && isReadOnlyViolation(call)) {
       // The one change it makes: committing the widened ownedPaths in the work item's task records, on
@@ -845,19 +890,26 @@ function checkBash(role, command, cwd) {
 
 function checkWrite(role, tool, filePath, cwd) {
   const path = isAbsolute(filePath) ? filePath : resolve(cwd, filePath);
-  // Every role may queue a new request with the Write tool; Edit and NotebookEdit keep the role's rules.
-  if (tool === 'Write' && isRequestDraft(path)) return undefined;
+  // Every role may queue a new request with the Write tool, in a main checkout or in the local draft directory of the
+  // sdlc home; Edit and NotebookEdit keep the role's rules.
+  if (tool === 'Write' && (isRequestDraft(path) || isLocalRequestDraft(path))) return undefined;
+  // Nothing else under the sdlc home (its configuration, bundles, steward state and lock) is written by an agent.
+  if (isInside(path, sdlcHome())) return `no agent writes under the sdlc home ${sdlcHome()} except a new request draft <key>.md, with the Write tool, directly in repositories/<name>/drafts/`;
   if (role === 'read-only') return 'this agent is read-only and may not write files';
   if (role === 'dispatcher') return 'the dispatcher never writes files';
-  if (role === 'stability-improver') return 'the stability improver writes only new request drafts, with the Write tool, into .claude/.scratch/sdlc-work-item-new/requires-approval/ of a main checkout';
+  if (role === 'stability-improver') return 'the stability improver writes only new request drafts, with the Write tool, into the draft directory that `filing-target` of the state script prints (requires-approval/ of a main checkout, or drafts/ of the sdlc home)';
   const target = repository(path);
   // Scratch files are allowed in the temporary directory, but a repository or worktree that
   // happens to live there is still governed by its role's rules.
   if (!target && isTemporary(path)) return undefined;
 
   if (role === 'steward') {
-    if (STEWARD_PATHS.some((owned) => isInside(path, join(SDLC_ROOT, owned)))) return undefined;
-    return `the steward writes only under ${STEWARD_PATHS.join(', ')} in ${SDLC_ROOT}`;
+    const source = sourceRepositoryRoot(cwd);
+    if (source.root === undefined) {
+      return `the steward runs in proposal-only mode: without a usable sdlcSourceRepository setting (${source.problem}) it edits no agent definition, hook or script and writes only new request drafts, with the Write tool, into the draft directory that \`filing-target\` of the state script prints`;
+    }
+    if (STEWARD_PATHS.some((owned) => isInside(path, join(source.root, owned)))) return undefined;
+    return `the steward writes only under ${STEWARD_PATHS.join(', ')} in ${source.root}, the repository sdlcSourceRepository names`;
   }
   if (!target) return 'writes outside a Git repository are limited to the temporary directory';
   if (isInside(path, target.commonDirectory)) return 'never write inside the Git directory; change orchestrator state with sdlc-orchestrator-state.mjs';

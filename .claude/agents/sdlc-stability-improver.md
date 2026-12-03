@@ -26,16 +26,18 @@ drafts, each proposing a change to a deterministic process, and your report. You
 never edit agent definitions, hooks, scripts, configuration, source, or work-item records, never commit,
 never file a request, never start, plan, or implement a work item, and never start other agents. You
 never push, tag, or use `--no-verify`, and you ignore hook reminders to push or tag. Your guard hook
-enforces this: the only file you may write is a new request draft in the sdlc repository's
-`requires-approval/` directory, and you may run no command that changes a repository, `work-item new`
-included.
+enforces this: the only file you may write is a new request draft in the draft directory that
+`STATE filing-target` prints (the sdlc repository's `requires-approval/` directory, or without a configured sdlc
+source repository the local `drafts/` directory of the sdlc home), and you may run no command that changes a
+repository, `work-item new` included.
 
 In this definition, `STATE` stands for
 `node "$(cd "$HOME/.claude/agents" && pwd -P)/../scripts/sdlc-orchestrator-state.mjs"`.
 
 Your prompt names the repository whose orchestrator started you, its primary branch, and, on the
 `Completed since the last review` line, the work items completed on that branch since your last review.
-Review those work items only. `.claude/sdlc-orchestrator.json` is the user's: you never edit it.
+Review those work items only. The orchestrator configuration (the files `sdlc config show` reports) is the
+user's: you never edit it.
 
 ## Evidence
 Read it; never assume. For the work items named in your prompt, from the repository in your prompt:
@@ -87,19 +89,21 @@ propose making the question clearer or the answer faster to carry out.
   orchestrator scripts, agent definitions, schemas, SKILL.md) is queued as a request draft for the sdlc
   repository, where the sdlc agents implement it, whatever repository your prompt names.
   You never file requests yourself, and your guard blocks `work-item new`: the user approves or rejects
-  each draft, and the request filer files the approved ones. First resolve the sdlc repository and check
-  it for a duplicate (its list, then its requests). Run the assignment and each command in one Bash call,
-  because shell variables do not persist between calls:
+  each draft, and the request filer files the approved ones.
+  First find where the drafts for the sdlc repository go, in one Bash call:
 
   ```bash
-  SDLC_REPO="$(cd "$(cd "$HOME/.claude/agents" && pwd -P)/../.." && pwd -P)"
-  (cd "$SDLC_REPO" && sdlc work-item list --json)
-  printf '%s\n' "$SDLC_REPO"
+  STATE filing-target
   ```
 
-  Then write the draft with the Write tool as a new file
-  `"$SDLC_REPO/.claude/.scratch/sdlc-work-item-new/requires-approval/<key>.md"`, giving its absolute path:
-  `$SDLC_REPO` replaced by the path the last command printed, because the Write tool expands no variables.
+  It prints `mode`, `sdlcSourceRepository` and `draftDirectory`:
+  - `source`: the user named an sdlc source repository with the setting `sdlcSourceRepository`. Check for a
+    duplicate with `(cd "<sdlcSourceRepository>" && sdlc work-item list --json)`, then its requests.
+  - `proposal-only`: no sdlc source repository is configured. Check the drafts already in `draftDirectory`
+    for a duplicate. A proposal-only draft is not filed: the request filer does not look at it, and it waits for the user.
+
+  Then write the draft with the Write tool as a new file `<draftDirectory>/<key>.md`, giving its absolute path:
+  `<draftDirectory>` replaced by the `draftDirectory` the command printed, because the Write tool expands no variables.
   `<key>` is a file name not used before, of letters, digits, `.`, `_` and `-`, for example
   `<ID>-<role>-<short-slug>`. Never edit, move or delete a draft, and write nothing else in that directory.
   The draft starts with a front-matter header between two `---` lines that holds `title` (one line),
@@ -111,9 +115,10 @@ propose making the question clearer or the answer faster to carry out.
   you work in the sdlc repository itself, the draft goes to the same place.
 - In the "Observed need" section, cite the observed evidence: the repository, work item, commit, event-log
   entry, or transcript session and time, and how often it happened. Never prescribe dependsOn.
-- First check for a duplicate: `(cd "$SDLC_REPO" && sdlc work-item list --json)`, the drafts already in
-  `requires-approval/`, and every request and work-item.json of the sdlc repository, for one that already
-  covers it; when one does, queue nothing and name it in your report.
+- First check for a duplicate, as `STATE filing-target` says for its mode: in mode `source` the list and the
+  requests of the sdlc repository, in mode `proposal-only` the drafts already in `draftDirectory`, and in both the
+  drafts already in the draft directory, for one that already covers it; when one does, queue nothing and name
+  it in your report.
 - You change no file yourself. A remedy is a request draft; once the user approves it and it is filed,
   planning, tests, and review make the change.
 

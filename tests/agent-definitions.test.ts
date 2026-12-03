@@ -662,7 +662,7 @@ describe('sdlc agent definitions', () => {
     const record = markdownSection(body, '## Record');
     expect(record, 'runs steward-reviewed for the repository in the prompt').toContain('`STATE steward-reviewed --repository <the repository in your prompt> --work-item <ID>');
     expect(record, 'with the work items in the prompt').toContain('with every work item named in your prompt');
-    expect(record, 'commits in the sdlc repository').toContain(flat('Commit the process review in the sdlc repository.'));
+    expect(record, 'commits in the sdlc repository').toContain(flat('commit the process review in the sdlc repository.'));
     expect(record, 'commits nothing in a consumer repository').toContain('Commit nothing in a consumer repository (the repository in your prompt, when it is not sdlc)');
     expect(record, 'no list keyed by an absolute root').not.toContain('<absolute repository root>');
   });
@@ -676,7 +676,7 @@ describe('sdlc agent definitions', () => {
     for (const agent of filing) {
       const rule = sdlcFilingSection(agent);
       if (rule === '') {
-        problems.push(`${agent.file}: no section with the SDLC_REPO assignment`);
+        problems.push(`${agent.file}: no section with the filing-target command`);
         continue;
       }
       const statements: Array<[string, RegExp | string]> = [
@@ -684,9 +684,9 @@ describe('sdlc agent definitions', () => {
         ...SDLC_TOOLING.map((part): [string, string] => [`names ${part}`, part]),
         ['queued for the sdlc repository', 'is queued as a request draft for the sdlc repository, where the sdlc agents implement it'],
         ['no filing', 'You never file requests yourself'],
-        ['the resolution', SDLC_REPO_ASSIGNMENT],
-        ['the duplicate check', '(cd "$SDLC_REPO" && sdlc work-item list'],
-        ['the draft', 'write the draft with the Write tool as a new file `"$SDLC_REPO/.claude/.scratch/sdlc-work-item-new/requires-approval/<key>.md"`'],
+        ['the target', 'First find where the drafts for the sdlc repository go'],
+        ['the duplicate check', '(cd "<sdlcSourceRepository>" && sdlc work-item list'],
+        ['the draft', 'write the draft with the Write tool as a new file `<draftDirectory>/<key>.md`'],
         ['absolute draft path', /\bgiving its absolute path\b/u],
         ['one Bash call', /\bin one Bash call\b/u],
         ['the sdlc repository itself', /\bWhen you work in the sdlc repository itself, the draft goes to the same place\b/u],
@@ -700,7 +700,7 @@ describe('sdlc agent definitions', () => {
     for (const agent of agents) {
       const body = flat(agent.body);
       for (const match of body.matchAll(/sdlc work-item list/gu)) {
-        if (!body.slice(0, match.index).endsWith('(cd "$SDLC_REPO" && ')) problems.push(`${agent.file}: bare \`sdlc work-item list\` at ${body.slice(Math.max(0, match.index - 60), match.index + 20)}`);
+        if (!body.slice(0, match.index).endsWith('(cd "<sdlcSourceRepository>" && ')) problems.push(`${agent.file}: bare \`sdlc work-item list\` at ${body.slice(Math.max(0, match.index - 60), match.index + 20)}`);
       }
     }
     expect(problems).toEqual([]);
@@ -766,7 +766,7 @@ describe('sdlc agent definitions', () => {
     const body = flat(dispatcher?.body ?? '');
     // WI-0232: the dispatcher writes its own requests as drafts, and relays no request text.
     expect(body, 'no relay rule').not.toMatch(/\brequest texts?\b/iu);
-    expect(dispatcher && sdlcFilingSection(dispatcher), 'its own requests are drafts').toContain('"$SDLC_REPO/.claude/.scratch/sdlc-work-item-new/requires-approval/<key>.md"');
+    expect(dispatcher && sdlcFilingSection(dispatcher), 'its own requests are drafts').toContain('write the draft with the Write tool as a new file `<draftDirectory>/<key>.md`');
     expect(markdownSection(dispatcher?.body ?? '', '## Dispatch cycle'), 'one-line outcome').toContain('c. Report its outcome in one line; then run a cycle.');
   });
 
@@ -793,11 +793,11 @@ describe('sdlc agent definitions', () => {
     for (const agent of writers) {
       const rule = sdlcFilingSection(agent);
       if (rule === '') {
-        problems.push(`${agent.file}: no sdlc request section with the SDLC_REPO assignment`);
+        problems.push(`${agent.file}: no sdlc request section with the filing-target command`);
         continue;
       }
       const statements = [
-        '"$SDLC_REPO/.claude/.scratch/sdlc-work-item-new/requires-approval/<key>.md"',
+        'write the draft with the Write tool as a new file `<draftDirectory>/<key>.md`',
         '`title`', '`priority`', '`requestedBy`', '`fromRepository`', '`key`',
         '"Observed need"', '"Required behavior"', '"Scope limits"',
         'cites the repository and work item where the problem was observed',
@@ -853,12 +853,12 @@ describe('sdlc agent definitions', () => {
   it('WI-0170-10000000_TC-STEWARD-HOME-DEFINITION tells the steward that its review state is in ~/.sdlc/steward/state.json, written only by steward-reviewed, and that only the process review is committed', async () => {
     const body = await agentBody('sdlc-steward.md');
     const evidence = markdownSection(body, '## Evidence (read it; never assume)');
-    expect(evidence, 'evidence since the last review recorded in the home file').toContain(flat('Gather evidence since the last review recorded in `~/.sdlc/steward/state.json`'));
+    expect(evidence, 'evidence since the last review recorded in the home file').toContain(flat('Gather evidence since the last review recorded in `<sdlc home>/steward/state.json`'));
     const record = markdownSection(body, '## Record');
     expect(record, 'runs steward-reviewed for the repository in the prompt').toContain('`STATE steward-reviewed --repository <the repository in your prompt> --work-item <ID>');
-    expect(record, 'the script records reviewedAt in the home file').toContain(flat('The script also records `reviewedAt`, the time of this review, in `~/.sdlc/steward/state.json`.'));
+    expect(record, 'the script records reviewedAt in the home file').toContain(flat('The script also records `reviewedAt`, the time of this review, in `<sdlc home>/steward/state.json`'));
     expect(record, 'the steward never edits the home file').toContain(flat('You never edit that file:'));
-    expect(record, 'commits the process review in the sdlc repository').toContain(flat('Commit the process review in the sdlc repository.'));
+    expect(record, 'commits the process review in the sdlc repository').toContain(flat('commit the process review in the sdlc repository.'));
     expect(body, 'no reference to the removed state.json').not.toContain('.docs/process-reviews/state.json');
   });
 
@@ -1292,11 +1292,11 @@ describe('sdlc agent definitions', () => {
     expect(section, 'agent-definition change last, with the reason').toMatch(/Propose an agent-definition change only when no deterministic change is possible, and say why/u);
     // WI-0232: a remedy is a request draft the user approves, never a request the agent files itself.
     expect(section, 'one draft per change for the sdlc repository').toMatch(/Queue each proposed change as one request draft for the sdlc repository/u);
-    expect(section, 'the draft in requires-approval/').toContain('write the draft with the Write tool as a new file `"$SDLC_REPO/.claude/.scratch/sdlc-work-item-new/requires-approval/<key>.md"`');
+    expect(section, 'the draft in the draft directory').toContain('write the draft with the Write tool as a new file `<draftDirectory>/<key>.md`');
     expect(section, 'never files').toContain('You never file requests yourself');
     expect(section, 'no filing command').not.toContain('work-item new --');
     expect(section, 'observed evidence').toMatch(/cite the observed evidence/u);
-    expect(section, 'duplicate check first').toContain('First check for a duplicate: `(cd "$SDLC_REPO" && sdlc work-item list --json)`, the drafts already in `requires-approval/`, and every request and work-item.json of the sdlc repository, for one that already covers it');
+    expect(section, 'duplicate check first').toContain('First check for a duplicate, as `STATE filing-target` says for its mode: in mode `source` the list and the requests of the sdlc repository, in mode `proposal-only` the drafts already in `draftDirectory`');
     expect(section, 'changes no file itself').toMatch(/You change no file yourself/u);
   });
 
@@ -1435,8 +1435,6 @@ const HELP_CALL_ROLES = ['read-only', 'dispatcher', 'strategy-reviewer', 'planne
 const GUARDED_PATHS = ['work-item new', 'work-item new edit', 'work-item start', 'ref migrate-task-local-up', 'ref migrate-work-item-up'];
 /** What the definitions name as the sdlc tooling. */
 const SDLC_TOOLING = ['the sdlc CLI', 'hooks', 'gate handling', 'orchestrator scripts', 'agent definitions', 'schemas', 'SKILL.md'];
-/** The sdlc root, resolved through the ~/.claude/agents symlink before `..` is applied. */
-const SDLC_REPO_ASSIGNMENT = 'SDLC_REPO="$(cd "$(cd "$HOME/.claude/agents" && pwd -P)/../.." && pwd -P)"';
 
 /** The guard role named in a definition's hook command; every definition has one of the two role sets. */
 function guardRole(agent: AgentDefinition): string {
@@ -1459,9 +1457,9 @@ function sectionWith(agent: AgentDefinition, statement: string): string {
   return sections[0] ?? '';
 }
 
-/** A filing role's sdlc request rule: the section with its SDLC_REPO assignment. */
+/** A filing role's sdlc request rule: the section that finds where the drafts go with the state script's `filing-target` command (WI-0286). */
 function sdlcFilingSection(agent: AgentDefinition): string {
-  return sectionWith(agent, 'SDLC_REPO="');
+  return sectionWith(agent, 'First find where the drafts for the sdlc repository go');
 }
 
 /** A read-only role's sdlc filing rule: the section that puts the complete request text in the report. */
@@ -1601,32 +1599,14 @@ describe('sdlc agent guard', () => {
 
   // SDLC-TEST-CASE: WI-0141-10000000_TC-SDLC-ROOT-RESOLUTION
   it('WI-0141-10000000_TC-SDLC-ROOT-RESOLUTION resolves SDLC_REPO to the sdlc checkout from another repository and from its own worktree', async () => {
-    const assignments = new Set<string>();
-    for (const agent of (await loadAgents()).filter((definition) => FILING_ROLES.has(guardRole(definition)))) {
-      const assignment = /^[ \t]*(SDLC_REPO=[^`\n]*?)[ \t]*$/mu.exec(agent.body)?.[1];
-      expect(assignment, `${agent.file} SDLC_REPO assignment`).toBeDefined();
-      assignments.add(assignment ?? '');
+    // WI-0286: the sdlc repository is the one the user setting `sdlcSourceRepository` names, found with the state script's
+    // `filing-target`; no definition derives a root from `~/.claude/agents` or holds an assignment of `SDLC_REPO`.
+    const offenders: string[] = [];
+    for (const agent of await loadAgents()) {
+      if (/\bSDLC_REPO\b/u.test(agent.body)) offenders.push(`${agent.file}: SDLC_REPO`);
+      if (agent.body.includes('$HOME/.claude/agents" && pwd -P)/../.." && pwd -P)')) offenders.push(`${agent.file}: the root derived from ~/.claude/agents`);
     }
-    expect([...assignments], 'one assignment in every filing-role definition').toEqual([SDLC_REPO_ASSIGNMENT]);
-    const [assignment] = assignments;
-    // A checkout with its own .claude/agents, a linked worktree of it, another repository, and a HOME whose
-    // .claude/agents links to the checkout's agents directory, as the installer links it.
-    const { main: checkout, worktree } = await fixtureRepository();
-    await mkdir(join(checkout, '.claude', 'agents'), { recursive: true });
-    await writeFile(join(checkout, '.claude', 'agents', 'sdlc-fixture.md'), 'fixture\n');
-    await mkdir(join(worktree, '.claude', 'agents'), { recursive: true });
-    await writeFile(join(worktree, '.claude', 'agents', 'sdlc-fixture.md'), 'worktree copy\n');
-    const { main: other } = await fixtureRepository();
-    const home = await mkdtemp(join(tmpdir(), 'sdlc-agent-root-home-'));
-    temporaryDirectories.push(home);
-    await mkdir(join(home, '.claude'));
-    await symlink(join(checkout, '.claude', 'agents'), join(home, '.claude', 'agents'), 'dir');
-    const resolveIn = async (script: string, cwd: string) => (await execFileAsync('sh', ['-c', `${script}; printf '%s' "$SDLC_REPO"`], { cwd, env: { ...process.env, HOME: home } })).stdout;
-    const expected = await realpath(checkout);
-    expect(await resolveIn(assignment, other), 'from another repository').toBe(expected);
-    expect(await resolveIn(assignment, worktree), 'from a linked worktree of the checkout').toBe(expected);
-    // The fixture tells the two apart: a logical `..` before the symlink is resolved lands in HOME.
-    expect(await resolveIn('SDLC_REPO="$(cd "$HOME/.claude/agents/../.." && pwd -P)"', other), 'logical resolution').toBe(await realpath(home));
+    expect(offenders).toEqual([]);
   });
 
   // SDLC-TEST-CASE: WI-0141-10000000_TC-GUARD-NOT-WIDENED
@@ -2074,11 +2054,23 @@ describe('sdlc agent guard', () => {
   });
 
   it('limits the steward to agent definitions, hooks, and process reviews in the sdlc repository', async () => {
-    const write = (path: string) => runGuard('steward', { tool_name: 'Edit', tool_input: { file_path: path }, cwd: repositoryRoot });
-    expect((await write(join(agentsDirectory, 'sdlc-planner.md'))).status).toBe(0);
-    expect((await write(join(repositoryRoot, '.docs', 'process-reviews', 'state.json'))).status).toBe(0);
-    expect((await write(join(repositoryRoot, 'src', 'cli', 'main.ts'))).status).toBe(2);
-    expect((await write(join(repositoryRoot, 'SKILL.md'))).status).toBe(2);
+    // WI-0286: the sdlc repository is the one the user setting `sdlcSourceRepository` names, here in the user file of a
+    // temporary sdlc home that names this checkout.
+    const home = await mkdtemp(join(tmpdir(), 'sdlc-steward-guard-home-'));
+    temporaryDirectories.push(home);
+    await writeFile(join(home, 'config.json'), `${JSON.stringify({ sdlcSourceRepository: repositoryRoot })}\n`);
+    const saved = process.env.SDLC_HOME;
+    process.env.SDLC_HOME = home;
+    try {
+      const write = (path: string) => runGuard('steward', { tool_name: 'Edit', tool_input: { file_path: path }, cwd: repositoryRoot });
+      expect((await write(join(agentsDirectory, 'sdlc-planner.md'))).status).toBe(0);
+      expect((await write(join(repositoryRoot, '.docs', 'process-reviews', 'state.json'))).status).toBe(0);
+      expect((await write(join(repositoryRoot, 'src', 'cli', 'main.ts'))).status).toBe(2);
+      expect((await write(join(repositoryRoot, 'SKILL.md'))).status).toBe(2);
+    } finally {
+      if (saved === undefined) delete process.env.SDLC_HOME;
+      else process.env.SDLC_HOME = saved;
+    }
   });
 
   /**

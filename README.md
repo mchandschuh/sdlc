@@ -233,7 +233,7 @@ Its `package.json` is the commit's without `devDependencies`, written as two-spa
 In the bundle's text files of `.claude/agents`, `.claude/hooks`, `.claude/scripts` and `scripts`, the build replaces
 the placeholder `{{SDLC_HOME}}` with the final path. In the agent definitions it also replaces the text
 `$(cd "$HOME/.claude/agents" && pwd -P)` with `<final path>/.claude/agents`, so the guard, state-script, CLI and
-`SDLC_REPO` expressions of the agents resolve to the bundle and no agent derives the sdlc root from `~/.claude/agents`.
+and CLI expressions of the agents resolve to the bundle and no agent derives the sdlc root from `~/.claude/agents`.
 Nothing reads the placeholder at runtime yet, and the source files keep it.
 
 The content hash is the sha256 over one line for each file of the bundle except `node_modules` and `bundle.json`,
@@ -406,13 +406,20 @@ directory name of the repository's main checkout and `<id8>` the first 8 charact
 - **Team policy and machine scope.** The committed `.sdlc/config.json` holds the team policy keys only: `gates`,
   `reviewRounds`, `strategyRounds`, `stewardEvery`, `stabilityImproverEvery`, `staleLock` and `acceptance`. Every other
   key (`caps`, `urgentCaps`, `planner`, `advisor`, `gateConcurrency`, `commitTrailer`, `schemaRegistryRoot`,
-  `repositoryRoot`, `repositories`) is machine scope: it is rejected in the committed file, with a message that names the
+  `repositoryRoot`, `repositories`, `sdlcSourceRepository`) is machine scope: it is rejected in the committed file, with a message that names the
   file and the key, and accepted in the user files. A developer keeps their own caps, models and commit trailer in
   `<sdlc home>/repositories/<slug>-<id8>/config.json`, and a repository that uses npm can set `gates` there (or commit
   them in `.sdlc/config.json`) instead of repeating `--gate` at every launch.
 - **Precedence.** The committed file is read from the primary branch (`master`, otherwise `main`), never from a working
   tree or another branch, and it wins over the per-user repository file: the team's policy holds on every machine. Only
   `sdlc config show` reads it among the CLI commands, so a broken team file never fails `work-item validate` in a Git hook.
+- **Dev-only roles.** `sdlcSourceRepository` (an absolute path, `null` by default, user files only) names the sdlc
+  source repository. With it, the roles that file sdlc requests (`mode` `source`) queue their drafts in that
+  repository's `.claude/.scratch/sdlc-work-item-new/requires-approval/`, and the steward edits there. Without it
+  (`proposal-only`) they write drafts to `<sdlc home>/repositories/<slug>-<id8>/drafts/`, which the request filer does
+  not file, and the steward edits nothing. `STATE filing-target` prints the mode and the directory and exits 1 for a
+  setting that names no Git repository. The steward lock is `<sdlc home>/steward/sdlc-steward.lock/` and the sdlc
+  repository's steward state is `<sdlc home>/steward/state.json`; no sdlc checkout is needed.
 - **The old file.** `.claude/sdlc-orchestrator.json` is no longer read. `scripts/launch.mjs` refuses to launch a
   repository whose main checkout still holds it while the resolved `gates` are empty, and names the two files to move
   its values to: the policy to `.sdlc/config.json`, the caps, models and trailer to the per-user repository file.
