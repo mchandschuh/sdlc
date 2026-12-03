@@ -426,6 +426,9 @@ describe('unified Git hook dispatcher', { timeout: HOOK_TEST_TIME_LIMIT_MS }, ()
       await cp(distSource, join(root, 'dist'), { recursive: true });
       await cp(schemasSource, join(root, 'schemas'), { recursive: true });
       await cp(packageSource, join(root, 'package.json'));
+      await mkdir(join(root, '.claude/scripts'), { recursive: true });
+      await cp(join(process.cwd(), '.claude/scripts/sdlc-configuration.mjs'), join(root, '.claude/scripts/sdlc-configuration.mjs'));
+      await cp(join(process.cwd(), 'config'), join(root, 'config'), { recursive: true });
       await symlink(join(process.cwd(), 'node_modules'), join(root, 'node_modules'), 'dir');
       await writeFile(join(root, '.gitignore'), 'node_modules\nhome/\n');
       await mkdir(join(root, '.docs/work-items'), { recursive: true });
@@ -450,7 +453,7 @@ describe('unified Git hook dispatcher', { timeout: HOOK_TEST_TIME_LIMIT_MS }, ()
       await git(root, ['add', '--', 'README.md']);
       await git(root, ['commit', '--quiet', '-m', 'fixture baseline']);
       await execFileAsync(process.execPath, [join(root, 'scripts/install.mjs'), '--hooks'], { cwd: root, env: { ...process.env, HOME: home } });
-      await git(root, ['add', '--', '.docs/work-items/WI-0032', '.gitignore', 'bin/cli.js', 'dist', 'package.json', 'schemas', 'scripts']);
+      await git(root, ['add', '--', '.docs/work-items/WI-0032', '.gitignore', 'bin/cli.js', 'dist', 'package.json', 'schemas', 'scripts', '.claude', 'config']);
       await git(root, ['commit', '--quiet', '-m', 'baseline WI-0032 fixture']);
 
       const start = await runProcess(process.execPath, [join(root, 'bin/cli.js'), 'work-item', 'start', '--work-item', 'WI-0032', '--json'], { cwd: root, env: { HOME: home } });
@@ -791,6 +794,9 @@ async function createRealCliRepository(): Promise<{ root: string; home: string }
   await cp(distSource, join(root, 'dist'), { recursive: true });
   await cp(schemasSource, join(root, 'schemas'), { recursive: true });
   await cp(packageSource, join(root, 'package.json'));
+  await mkdir(join(root, '.claude/scripts'), { recursive: true });
+  await cp(join(process.cwd(), '.claude/scripts/sdlc-configuration.mjs'), join(root, '.claude/scripts/sdlc-configuration.mjs'));
+  await cp(join(process.cwd(), 'config'), join(root, 'config'), { recursive: true });
   await symlink(join(process.cwd(), 'node_modules'), join(root, 'node_modules'), 'dir');
   await writeFile(join(root, '.gitignore'), 'node_modules\nhome/\n');
   await mkdir(join(root, 'scripts'), { recursive: true });
@@ -800,7 +806,7 @@ async function createRealCliRepository(): Promise<{ root: string; home: string }
   await git(root, ['config', 'user.email', 'sdlc-tests@example.invalid']);
   await git(root, ['config', 'user.name', 'sdlc tests']);
   await execFileAsync(process.execPath, [join(root, 'scripts/install.mjs'), '--hooks'], { cwd: root, env: { ...process.env, HOME: home } });
-  await commitFixture(root, ['.gitignore', 'bin/cli.js', 'dist', 'package.json', 'schemas', 'scripts'], 'real CLI fixture baseline');
+  await commitFixture(root, ['.gitignore', 'bin/cli.js', 'dist', 'package.json', 'schemas', 'scripts', '.claude', 'config'], 'real CLI fixture baseline');
   await mkdir(join(root, '.docs/work-items/WI-0001'), { recursive: true });
   await writeFile(join(root, requestPath('WI-0001')), requestContent('WI-0001'));
   await commitFixture(root, [requestPath('WI-0001')], 'request-only WI-0001');
@@ -1157,6 +1163,9 @@ async function createTreeSchemasRepository(): Promise<TreeSchemasRepository> {
   await cp(distSource, join(root, 'dist'), { recursive: true });
   await cp(schemasSource, join(root, 'schemas'), { recursive: true });
   await cp(packageSource, join(root, 'package.json'));
+  await mkdir(join(root, '.claude/scripts'), { recursive: true });
+  await cp(join(process.cwd(), '.claude/scripts/sdlc-configuration.mjs'), join(root, '.claude/scripts/sdlc-configuration.mjs'));
+  await cp(join(process.cwd(), 'config'), join(root, 'config'), { recursive: true });
   await symlink(join(process.cwd(), 'node_modules'), join(root, 'node_modules'), 'dir');
   await writeFile(join(root, '.gitignore'), 'node_modules\nhome/\n');
   await copyStoredWorkItemFixture(root, TREE_SCHEMAS_WORK_ITEM);
@@ -1174,7 +1183,7 @@ async function createTreeSchemasRepository(): Promise<TreeSchemasRepository> {
   await git(root, ['config', 'user.email', 'sdlc-tests@example.invalid']);
   await git(root, ['config', 'user.name', 'sdlc tests']);
   await execFileAsync(process.execPath, [join(root, 'scripts/install.mjs'), '--hooks'], { cwd: root, env: { ...process.env, HOME: home, SDLC_CONFIG: undefined } });
-  await commitFixture(root, ['.docs/work-items/WI-0032', '.gitignore', 'bin/cli.js', 'dist', 'package.json', 'schemas', 'scripts'], 'tree schemas fixture baseline');
+  await commitFixture(root, ['.docs/work-items/WI-0032', '.gitignore', 'bin/cli.js', 'dist', 'package.json', 'schemas', 'scripts', '.claude', 'config'], 'tree schemas fixture baseline');
   const start = await runProcess(process.execPath, [join(root, 'bin/cli.js'), 'work-item', 'start', '--work-item', TREE_SCHEMAS_WORK_ITEM, '--json'], { cwd: root, env: { HOME: home, SDLC_CONFIG: undefined } });
   expect(start.code, start.output).toBe(0);
   expect(JSON.parse(start.output).worktreePath).toBe(worktree);

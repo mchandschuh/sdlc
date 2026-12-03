@@ -18,7 +18,7 @@ const TIME_LIMIT_MS = 300_000;
 const WORK_ITEM = 'WI-0032';
 const REQUEST_PATH = `.docs/work-items/${WORK_ITEM}/work-item-request.md`;
 const RECORD_PATH = `.docs/work-items/${WORK_ITEM}/work-item.json`;
-const BASELINE_PATHS = ['.gitignore', 'bin/cli.js', 'dist', 'package.json', 'schemas', 'scripts'];
+const BASELINE_PATHS = ['.gitignore', 'bin/cli.js', 'dist', 'package.json', 'schemas', 'scripts', '.claude', 'config'];
 
 const temporaryDirectories: string[] = [];
 
@@ -72,6 +72,9 @@ async function hookRepository(committed: string): Promise<HookRepository> {
   await cp(join(process.cwd(), 'dist'), join(root, 'dist'), { recursive: true });
   await cp(join(process.cwd(), 'schemas'), join(root, 'schemas'), { recursive: true });
   await cp(join(process.cwd(), 'package.json'), join(root, 'package.json'));
+  await mkdir(join(root, '.claude/scripts'), { recursive: true });
+  await cp(join(process.cwd(), '.claude/scripts/sdlc-configuration.mjs'), join(root, '.claude/scripts/sdlc-configuration.mjs'));
+  await cp(join(process.cwd(), 'config'), join(root, 'config'), { recursive: true });
   await symlink(join(process.cwd(), 'node_modules'), join(root, 'node_modules'), 'dir');
   await writeFile(join(root, '.gitignore'), 'node_modules\nhome/\n');
   await mkdir(join(root, 'scripts'), { recursive: true });

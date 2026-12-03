@@ -126,7 +126,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: active
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -323,12 +323,12 @@ task:
         src/core), request the paths where it now lives with `STATE scope-request` and the wording of each criterion and test case that names the old place with `STATE amend-request`; neither is a
         reason to flag the work item."
   result:
-    status: partially-implemented
+    status: implemented
     implementation:
       summary: One resolution function (.claude/scripts/sdlc-configuration.mjs) with six layers serves the CLI, launch.mjs, the orchestrator library and the dispatch classification; the
         closed schemas sdlc-config/v2, sdlc-cli-config-show/v1 and sdlc-orchestrator-session/v1; complete neutral defaults; sdlc config show and --print-config with origins; session.json
         with the options only; this repository's .sdlc/config.json in place of .claude/sdlc-orchestrator.json and the launch refusal for a repository that still holds the old file; eleven
-        marked tests, adapted existing tests and the documents. A scope request for six test files outside the owned paths follows.
+        marked tests, adapted existing tests and the documents. Five test files outside the original owned paths (approved scope request) are re-pinned to the new layering.
       changes:
       - id: WI-0283-20000000_CHANGE-001
         type: production-code
@@ -475,6 +475,22 @@ task:
           of machine-scope keys, the old file and the launch refusal, config show, --print-config, session.json) and the section 2 command-table row for `config show`; README.md has the
           level-two section "Configuration layers" with the same content and how a developer keeps caps, models and the trailer in the per-user repository file; the usage comment of scripts/launch.mjs
           states the six layers. Two sentences that said SDLC_HOME leaves the configuration lookup unchanged are corrected. No added line contains a /home/ path.'
+      - id: WI-0283-20000000_CHANGE-011
+        type: test-code
+        objectiveRefs:
+        - WI-0283-20000000_OBJ-002
+        - WI-0283-20000000_OBJ-003
+        paths:
+        - tests/support/build-bundle.ts
+        - tests/bundle-install.test.ts
+        - tests/git-hooks.test.ts
+        - tests/git-hooks/WI-0267.test.ts
+        - tests/repository-root.test.ts
+        summary: 'Five existing files of the approved scope request, changed only in fixture setup and expected values, with no marker, title or assertion added, moved or renamed: tests/support/build-bundle.ts
+          plants a literal .claude/sdlc-orchestrator.json and a .sdlc/config.json (both excluded from a bundle) instead of reading the deleted file; tests/bundle-install.test.ts writes
+          the repositories map of TC-LIST-REFERENCES to <SDLC_HOME>/config.json, the user layer; tests/git-hooks.test.ts and tests/git-hooks/WI-0267.test.ts copy .claude/scripts/sdlc-configuration.mjs
+          and config/ into the miniature sdlc checkouts and commit them, because the built CLI now loads them; tests/repository-root.test.ts writes a complete config/defaults.json (with
+          the stale repositoryRoot) into its temporary application directory in place of the application .config/config.json layer.'
       testImplementations:
       - path: tests/configuration-layers.test.ts
         selector: WI-0283-10000000_TC-SCHEMA keeps sdlc-config/v2 closed, describes every key and accepts only policy keys in the committed-file definition
@@ -521,7 +537,7 @@ task:
         testCaseRef: WI-0283-10000000#test-case/WI-0283-10000000_TC-SESSION
         traceMarker: 'SDLC-TEST-CASE: WI-0283-10000000_TC-SESSION'
     verification:
-      status: partial
+      status: passed
       objectiveRefs:
       - WI-0283-20000000_OBJ-001
       - WI-0283-20000000_OBJ-002
@@ -565,24 +581,40 @@ task:
           commandContext and resolveSdlcConfig (src/core/configuration.ts), resolveRepositoryConfiguration, recordSession, loadConfig (through mergeConfig, an alias of mergeConfigurations),
           sessionConfiguration and reloadConfig of the library, scripts/launch.mjs and currentConfiguration (through sessionConfiguration) each end in resolveConfiguration or mergeConfigurations
           of that module. scripts/git_hooks.mjs writes its own SDLC_CONFIG layer and is not a caller, as the strategy says.
+      - id: WI-0283-20000000_EXEC-003
+        type: inspection
+        testCaseRefs:
+        - WI-0283-10000000#test-case/WI-0283-10000000_TC-DOCS
+        status: passed
+        target: SKILL.md, README.md and the usage comment of scripts/launch.mjs on the context branch after the final edit
+        command: Read the orchestrator configuration passage of SKILL.md section 7, the section 2 command table, the README.md section "Configuration layers" and the usage comment of scripts/launch.mjs;
+          git diff master...HEAD -U0 -- SKILL.md README.md scripts/launch.mjs | grep "^+" | grep -c "/home/"
+        result: 'Each item of WI-0283_REQ_008_AC_001 is stated. SKILL.md section 7: the six layers in order with their paths (config/defaults.json, <sdlc home>/config.json, <sdlc home>/repositories/<slug>-<id8>/config.json,
+          the committed .sdlc/config.json, SDLC_CONFIG, the launch options), SDLC_HOME, the precedence of the committed file over the per-user repository file, the seven policy keys and
+          the rejection of machine-scope keys (named file and key), that .claude/sdlc-orchestrator.json is not read and launch refuses a repository holding it while no gates are set, config
+          show --origin, --print-config and what session.json records; SKILL.md section 2 has the `config show` row (line 163). README.md has the level-two section "Configuration layers"
+          (layer table, SDLC_HOME, team policy and machine scope, precedence, the old file, seeing the result, the session). The usage comment of scripts/launch.mjs lists the layers 1
+          to 6, the committed file, the old file and the session record. The count of added lines containing /home/ is 0.'
+      - id: WI-0283-20000000_EXEC-004
+        type: operational
+        testCaseRefs:
+        - WI-0283-10000000#test-case/WI-0283-10000000_TC-SCOPE-AND-GATES
+        status: passed
+        target: the WI-0283 context branch after the final edit (the five approved test files are applied in the working tree and committed with this record)
+        command: git diff --name-only master...HEAD (plus the working tree); yarn typecheck; yarn build; yarn test; HOME="$PWD/.schema-validate-home" env -u SDLC_CONFIG schema-validate
+          --root schemas $(find schemas -type f -name "*.schema.json" -print | sort); node ./bin/cli.js work-item validate --work-item WI-0283 --json (through STATE validate); sdlc hook
+          precommit testCase
+        result: 'The name-only diff lists only owned paths (the 36 files of the first commit, the five approved test files and the task record) and none of scripts/git_hooks.mjs, scripts/install.mjs,
+          scripts/repository-entry.mjs, scripts/build-bundle.mjs, src/core/bundle-install.ts, src/core/repository-binding.ts, src/core/repository-identity.ts, src/core/repository-registry.ts,
+          .claude/agents, .claude/hooks, package.json and yarn.lock. After the last edit of code or tests, each through STATE gate-run: yarn typecheck exit 0; yarn build exit 0; yarn test
+          exit 0 with 72 test files passed, 1404 tests passed, 1 skipped (.claude/.scratch/WI-0283/implementer-gate-test-1.txt); the schema gate exit 0 (.claude/.scratch/WI-0283/implementer-gate-schema.txt);
+          STATE validate reports valid (4 of 4 objects) and sdlc hook precommit testCase reports no findings. The orchestrator state stays under <git-common-dir>/sdlc-orchestrator.'
     limitations:
-    - 'This result is interim: the work needs paths outside the implementation task ownedPaths, so a scope request follows this commit and the task stays active; TC-DOCS and TC-SCOPE-AND-GATES
-      are recorded after the final edit.'
-    - 'Ten tests outside the owned paths fail until the scope request is approved and applied: tests/build-bundle.test.ts (load error, because tests/support/build-bundle.ts reads the deleted
-      .claude/sdlc-orchestrator.json; with that file restored temporarily the 12 tests of the file pass with the adapted assertions), tests/bundle-install.test.ts TC-LIST-REFERENCES (the
-      registry map is written to ~/.sdlc/config.json while SDLC_HOME names another directory, and the user layer is now <sdlc home>/config.json), tests/git-hooks.test.ts (7) and tests/git-hooks/WI-0267.test.ts
-      (1) (the miniature sdlc checkouts copy bin, dist, schemas and package.json but not .claude/scripts/sdlc-configuration.mjs and config/defaults.json, which the built CLI now loads)
-      and tests/repository-root.test.ts (the temporary application directory has no config/defaults.json). The output of the complete suite is in .claude/.scratch/WI-0283/implementer-suite-run-2.txt:
-      10 failed, 1382 passed, 13 skipped.'
-    - 'The edits the scope request asks for were applied in a scratch copy of the committed tree (git archive of the commit, built there; the diff is .claude/.scratch/WI-0283/implementer-scope-patches.diff):
-      tests/bundle-install.test.ts, tests/repository-root.test.ts and tests/git-hooks/WI-0267.test.ts pass, tests/build-bundle.test.ts passes 12 of 12 (once the copy, which is no Git repository,
-      had config/defaults.json added to its index, because the test asks Git whether the file is tracked), and tests/git-hooks.test.ts passes 47 of 47 (.claude/.scratch/WI-0283/implementer-trial-run-1.txt
-      to -3.txt). The edits: tests/support/build-bundle.ts plants a literal .claude/sdlc-orchestrator.json and a .sdlc/config.json instead of reading the deleted file; tests/bundle-install.test.ts
-      writes the repositories map to <SDLC_HOME>/config.json; tests/git-hooks.test.ts and tests/git-hooks/WI-0267.test.ts copy .claude/scripts/sdlc-configuration.mjs and config/ into the
-      miniature sdlc checkout and commit them; tests/repository-root.test.ts writes a complete config/defaults.json into its temporary application directory.'
     - Agent definitions (.claude/agents/sdlc-steward.md and sdlc-stability-improver.md) still name .claude/sdlc-orchestrator.json as the user's configuration; .claude/agents is a non-goal
       of this work item, so a later work item must change those two sentences.
     - src/core/repository-registry.ts (WI-0281, a non-goal of this item) still reads <HOME>/.sdlc/registry.json while the user layer is <sdlc home>/config.json, so with SDLC_HOME set the
       registry and the configuration are in different directories; a later work item that makes the registry follow SDLC_HOME resolves it.
     - After the merge this repository's caps, models and commit trailer, which the deleted .claude/sdlc-orchestrator.json held, must live in the developer's per-user repository file under
       <sdlc home>/repositories/<slug>-<id8>/config.json; this change does not create that file (it is per user and never committed).
+    - The five test files of the approved scope request were patched from .claude/.scratch/WI-0283/implementer-scope-patches.diff, which had been tried in a scratch copy; the complete
+      suite now passes (1404 passed, 1 skipped).
