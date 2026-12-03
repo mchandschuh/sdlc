@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.handschuh.dev/sdlc/cli-config-show/v1",
+  "title": "SDLC CLI Config Show v1",
+  "description": "Closed JSON response of `sdlc config show --json` and of `scripts/launch.mjs --print-config`: the effective configuration of one repository, the layers it was resolved from in precedence order (lowest first), and, when requested, the layer that supplied each value.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "repository", "layers", "config"],
+  "properties": {
+    "schema": {"const": "https://schemas.handschuh.dev/sdlc/cli-config-show/v1", "description": "The response schema identifier.", "examples": ["https://schemas.handschuh.dev/sdlc/cli-config-show/v1"]},
+    "repository": {"type": ["string", "null"], "description": "The root of the repository the configuration was resolved for, or null when the command ran outside a Git repository.", "examples": ["/path/to/repository", null]},
+    "layers": {
+      "type": "array",
+      "description": "Every layer in precedence order, lowest first: defaults, user, user-repository, repository, environment, and, for launch.mjs --print-config, flags.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["layer", "location", "present"],
+        "description": "One configuration layer.",
+        "properties": {
+          "layer": {"enum": ["defaults", "user", "user-repository", "repository", "environment", "flags"], "description": "The name of the layer, as `origins` reports it.", "examples": ["user-repository"]},
+          "location": {"type": ["string", "null"], "description": "Where the layer is read from: a file path, `<branch>:.sdlc/config.json` for the committed file; null when the layer has no location (the launch options; a repository layer outside a repository; the environment layer while SDLC_CONFIG is not set).", "examples": ["/path/to/sdlc/config/defaults.json", "master:.sdlc/config.json", null]},
+          "present": {"type": "boolean", "description": "Whether the layer exists and contributed its values.", "examples": [true, false]}
+        },
+        "examples": [{"layer": "defaults", "location": "/path/to/sdlc/config/defaults.json", "present": true}]
+      },
+      "examples": [[{"layer": "defaults", "location": "/path/to/sdlc/config/defaults.json", "present": true}, {"layer": "user", "location": "/path/to/home/config.json", "present": false}]]
+    },
+    "config": {"$ref": "https://schemas.handschuh.dev/sdlc/config/v2", "description": "The effective configuration: the merged layers, without `schema`.", "examples": [{"gates": ["npm test"], "reviewRounds": 3}]},
+    "origins": {
+      "type": "object",
+      "description": "Present only when origins were requested (`--origin`, and always for launch.mjs --print-config): the layer that supplied each value, by JSON Pointer to the value (an object by member; an array or a scalar whole).",
+      "propertyNames": {"pattern": "^(/([^/~]|~0|~1)*)+$"},
+      "additionalProperties": {"enum": ["defaults", "user", "user-repository", "repository", "environment", "flags"], "description": "The layer that supplied the value."},
+      "examples": [{"/gates": "user-repository", "/reviewRounds": "defaults"}]
+    }
+  },
+  "examples": [
+    {"schema": "https://schemas.handschuh.dev/sdlc/cli-config-show/v1", "repository": "/path/to/repository", "layers": [{"layer": "defaults", "location": "/path/to/sdlc/config/defaults.json", "present": true}], "config": {"gates": []}, "origins": {"/gates": "defaults"}}
+  ]
+}

@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
+import { repositoryIdentity } from '../src/core/repository-identity.js';
 import { chmod, cp, symlink } from 'node:fs/promises';
 
 const execFileAsync = promisify(execFile);
@@ -3517,6 +3518,8 @@ async function disposableSdlc(files: Record<string, string> = {}): Promise<strin
   // steward state and lock of the disposable checkout, not of this one.
   await cp(resolve(import.meta.dirname, '..', 'package.json'), join(sdlc, 'package.json'));
   await cp(resolve(import.meta.dirname, '..', 'dist'), join(sdlc, 'dist'), { recursive: true });
+  // The orchestrator library reads the shipped defaults of its own checkout (WI-0283).
+  await cp(resolve(import.meta.dirname, '..', 'config'), join(sdlc, 'config'), { recursive: true });
   return sdlc;
 }
 
@@ -4974,7 +4977,7 @@ interface ReloadReport {
 }
 
 interface SessionLib {
-  recordSession(root: string, session: { configFile: string; overrides?: Record<string, unknown> }): Record<string, unknown>;
+  recordSession(root: string, session: { overrides?: Record<string, unknown> }): Record<string, unknown>;
 }
 
 const RELOAD_TIMEOUT = DISPATCH_TEST_TIME_LIMIT_MS;
@@ -4997,19 +5000,28 @@ function withChanges(changes: Record<string, unknown>): Record<string, unknown> 
   return { ...structuredClone(BASE_CONFIG), ...changes };
 }
 
-/** Writes the fixture configuration file in its own temporary directory and returns its path. */
+/**
+ * Writes the fixture configuration file as the config.json of its own temporary directory, which SDLC_CONFIG names
+ * until the test ends (the environment layer, the one configuration layer that needs no repository identity), and
+ * returns its path.
+ */
 async function configFile(content: Record<string, unknown>): Promise<string> {
   const directory = await mkdtemp(join(tmpdir(), 'sdlc-orchestrator-config-'));
   temporaryDirectories.push(directory);
-  const path = join(directory, 'sdlc-orchestrator.json');
+  const path = join(directory, 'config.json');
   await writeFile(path, `${JSON.stringify(content, null, 2)}\n`);
+  process.env.SDLC_CONFIG = directory;
   return path;
 }
 
-/** Records the session as scripts/launch.mjs does, with the fixture file and launch overrides. */
-async function recordSession(root: string, file: string, overrides: Record<string, unknown> = {}): Promise<void> {
+afterEach(() => {
+  delete process.env.SDLC_CONFIG;
+});
+
+/** Records the session as scripts/launch.mjs does, with the launch overrides (the layer files are read at every classification). */
+async function recordSession(root: string, _file: string, overrides: Record<string, unknown> = {}): Promise<void> {
   const { recordSession: record } = await import(join(scripts, 'sdlc-orchestrator-lib.mjs')) as SessionLib;
-  record(root, { configFile: file, overrides });
+  record(root, { overrides });
 }
 
 async function reclassify(root: string): Promise<ReloadReport> {
@@ -5251,16 +5263,16 @@ describe('sdlc-claude-entry configuration reload (WI-0099)', () => {
   }, RELOAD_TIMEOUT);
 });
 
-// WI-0149: a repository's own .claude/sdlc-orchestrator.json is a configuration layer between the sdlc file
-// and the launch options. The launch tests run scripts/launch.mjs as a process against temporary repositories,
-// with a temporary HOME and a stub `claude` first on PATH; they assert only keys the repository file sets, the
-// `files` list, or comparisons between two runs, never values of the sdlc checkout's own configuration file.
+// WI-0149: a repository's own configuration file is a layer between the shared files and the launch options.
+// WI-0283 moved that file: it is now the per-user repository file `<sdlc home>/repositories/<slug>-<id8>/config.json`
+// (every key), and `.claude/sdlc-orchestrator.json` is no layer any more. The launch tests run scripts/launch.mjs as
+// a process against temporary repositories, with a temporary HOME and a stub `claude` first on PATH; they assert only
+// keys the repository file sets, the layers read, or comparisons between two runs, never values of a file of the
+// sdlc checkout.
 
 const WI0149_TIMEOUT = 60_000;
 const sdlcCheckout = resolve(import.meta.dirname, '..');
 const launcher = join(sdlcCheckout, 'scripts', 'launch.mjs');
-const sdlcConfigFile = join(sdlcCheckout, '.claude', 'sdlc-orchestrator.json');
-const REPOSITORY_CONFIG = '.claude/sdlc-orchestrator.json';
 
 interface LaunchRepository {
   readonly root: string;
@@ -5275,7 +5287,8 @@ interface LaunchRun {
 }
 
 interface PrintedConfig {
-  readonly files: string[];
+  readonly layers: Array<{ readonly layer: string; readonly location: string | null; readonly present: boolean }>;
+  readonly origins: Record<string, string>;
   readonly config: Record<string, unknown> & { caps: Record<string, number>; planner: Record<string, unknown>; reviewRounds: number; gates: string[] };
 }
 
@@ -5295,11 +5308,24 @@ async function launchRepository(): Promise<LaunchRepository> {
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(process.env)) if (!key.startsWith('GIT_')) env[key] = value;
   Object.assign(env, { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', HOME: join(parent, 'home'), PATH: `${bin}:${process.env.PATH ?? ''}` });
-  return { root, file: join(root, REPOSITORY_CONFIG), env };
+  delete env.SDLC_HOME;
+  return { root, file: await perUserRepositoryFile(join(parent, 'home', '.sdlc'), root), env };
+}
+
+/** `<sdlc home>/repositories/<slug>-<id8>/config.json` of the repository at `root`, by the identity function of WI-0281. */
+async function perUserRepositoryFile(sdlcHome: string, root: string): Promise<string> {
+  const identity = await repositoryIdentity(root);
+  return join(sdlcHome, 'repositories', `${identity.slug}-${identity.id.slice(0, 8)}`, 'config.json');
 }
 
 async function writeRepositoryConfig(repository: LaunchRepository, content: unknown): Promise<void> {
-  await write(repository.root, REPOSITORY_CONFIG, typeof content === 'string' ? content : `${JSON.stringify(content, null, 2)}\n`);
+  await mkdir(dirname(repository.file), { recursive: true });
+  await writeFile(repository.file, typeof content === 'string' ? content : `${JSON.stringify(content, null, 2)}\n`);
+}
+
+/** The names of the layers a printed configuration read. */
+function presentLayers(printed: PrintedConfig): string[] {
+  return printed.layers.filter((layer) => layer.present).map((layer) => layer.layer);
 }
 
 function launch(repository: LaunchRepository, args: readonly string[], target = repository.root): LaunchRun {
@@ -5311,7 +5337,7 @@ function printConfig(repository: LaunchRepository, args: readonly string[] = [],
   const run = launch(repository, ['--print-config', ...args], target);
   expect(run.status, run.stderr).toBe(0);
   const printed = JSON.parse(run.stdout) as PrintedConfig;
-  expect(Object.keys(printed).sort(), 'one object with files and config').toEqual(['config', 'files']);
+  expect(Object.keys(printed).sort(), 'one cli-config-show/v1 document').toEqual(['config', 'layers', 'origins', 'repository', 'schema']);
   return printed;
 }
 
@@ -5346,7 +5372,8 @@ describe('sdlc-claude-entry repository orchestrator configuration (WI-0149)', ()
     await writeRepositoryConfig(repository, layer);
 
     const layered = printConfig(repository);
-    expect(layered.files, 'the sdlc file, then the repository file').toEqual([sdlcConfigFile, repository.file]);
+    expect(presentLayers(layered), 'the defaults, then the repository file').toEqual(['defaults', 'user-repository']);
+    expect(layered.layers.find((entry) => entry.layer === 'user-repository')?.location, 'read from the per-user repository file').toBe(repository.file);
     const expected = structuredClone(base.config);
     expected.caps.implementer = layer.caps.implementer;
     expected.planner.upgradeAfterFailedRounds = layer.planner.upgradeAfterFailedRounds;
@@ -5355,7 +5382,7 @@ describe('sdlc-claude-entry repository orchestrator configuration (WI-0149)', ()
 
     const implementers = layer.caps.implementer + 1;
     const withOption = printConfig(repository, ['--implementers', String(implementers)]);
-    expect(withOption.files).toEqual([sdlcConfigFile, repository.file]);
+    expect(presentLayers(withOption)).toEqual(['defaults', 'user-repository', 'flags']);
     expect(withOption.config, 'the option over the file; the file\'s other keys kept').toEqual({ ...expected, caps: { ...expected.caps, implementer: implementers } });
   }, WI0149_TIMEOUT);
 
@@ -5397,10 +5424,11 @@ describe('sdlc-claude-entry repository orchestrator configuration (WI-0149)', ()
     const texts = { 'SKILL.md': await readFile(join(sdlcCheckout, 'SKILL.md'), 'utf8'), 'launch.mjs --help': help.stdout };
     for (const [name, text] of Object.entries(texts)) {
       const flat = text.replace(/\s+/gu, ' ');
-      expect(flat, `${name}: the four layers in order, the repository file its own layer`).toMatch(
-        /built-in defaults, then the sdlc file \(`?<sdlc>\/\.claude\/sdlc-orchestrator\.json`?\), then the repository file \(`?<repository>\/\.claude\/sdlc-orchestrator\.json`?\), then the command-line options/u,
-      );
-      expect(flat, `${name}: the gates rule`).toMatch(/the repository file's gates replace the sdlc file's gates/iu);
+      // WI-0283 replaced the four layers by six: the layers in order, each with its path, and the gates rule.
+      expect(flat, `${name}: the six layers in order`).toMatch(/defaults\W.*\buser\W.*user-repository\W.*\brepository\W.*\benvironment\W.*\bflags\b/u);
+      expect(flat, `${name}: the per-user repository file`).toContain('<sdlc home>/repositories/<slug>-<id8>/config.json');
+      expect(flat, `${name}: the committed file`).toContain('.sdlc/config.json');
+      expect(flat, `${name}: the gates rule`).toMatch(/gates?\b.*replace|replace.*\bgates?\b/iu);
     }
   }, WI0149_TIMEOUT);
 
@@ -5409,14 +5437,17 @@ describe('sdlc-claude-entry repository orchestrator configuration (WI-0149)', ()
     const root = await fixture();
     const defaults = await defaultConfig();
     const defaultCaps = defaults.caps as Record<string, number>;
-    // The sdlc file sets stewardEvery (the repository file sets it too) and reviewRounds (it does not); the
-    // launch option sets caps.implementer, which the repository file sets too.
-    const file = await configFile({ stewardEvery: 6, reviewRounds: 4 });
-    const repositoryFile = join(root, REPOSITORY_CONFIG);
-    await write(root, REPOSITORY_CONFIG, `${JSON.stringify({ stewardEvery: 8, caps: { implementer: 3 }, gates: ['repository gate'] })}\n`);
-    await recordSession(root, file, { caps: { implementer: 2 } });
+    // The user file (<sdlc home>/config.json) sets stewardEvery (the repository file sets it too) and reviewRounds (it
+    // does not); the launch option sets caps.implementer, which the repository file sets too.
+    const userFile = join(process.env.HOME!, '.sdlc', 'config.json');
+    await mkdir(dirname(userFile), { recursive: true });
+    await writeFile(userFile, `${JSON.stringify({ stewardEvery: 6, reviewRounds: 4 })}\n`);
+    const repositoryFile = await perUserRepositoryFile(join(process.env.HOME!, '.sdlc'), root);
+    await mkdir(dirname(repositoryFile), { recursive: true });
+    await writeFile(repositoryFile, `${JSON.stringify({ stewardEvery: 8, caps: { implementer: 3 }, gates: ['repository gate'] })}\n`);
+    await recordSession(root, '', { caps: { implementer: 2 } });
     const recorded = { ...defaults, stewardEvery: 8, reviewRounds: 4, caps: { ...defaultCaps, implementer: 2 }, gates: ['repository gate'] };
-    expect(JSON.parse(await storedConfig(root)), 'recorded: defaults, sdlc file, repository file, option').toEqual(recorded);
+    expect(JSON.parse(await storedConfig(root)), 'recorded: defaults, user file, repository file, option').toEqual(recorded);
 
     await writeFile(repositoryFile, `${JSON.stringify({ stewardEvery: 9, caps: { implementer: 5 }, gates: ['repository gate two'] })}\n`);
     const report = await reclassify(root);
@@ -5431,10 +5462,13 @@ describe('sdlc-claude-entry repository orchestrator configuration (WI-0149)', ()
   // SDLC-TEST-CASE: WI-0149-10000000_TC-SESSION-INVALID-REPOSITORY-FILE
   it('WI-0149-10000000_TC-SESSION-INVALID-REPOSITORY-FILE keeps the last valid layered configuration when the repository file becomes invalid in a session', async () => {
     const root = await fixture();
-    const file = await configFile({ stewardEvery: 6 });
-    const repositoryFile = join(root, REPOSITORY_CONFIG);
-    await write(root, REPOSITORY_CONFIG, `${JSON.stringify({ caps: { reviewer: 2 } })}\n`);
-    await recordSession(root, file);
+    const userFile = join(process.env.HOME!, '.sdlc', 'config.json');
+    await mkdir(dirname(userFile), { recursive: true });
+    await writeFile(userFile, `${JSON.stringify({ stewardEvery: 6 })}\n`);
+    const repositoryFile = await perUserRepositoryFile(join(process.env.HOME!, '.sdlc'), root);
+    await mkdir(dirname(repositoryFile), { recursive: true });
+    await writeFile(repositoryFile, `${JSON.stringify({ caps: { reviewer: 2 } })}\n`);
+    await recordSession(root, '');
     const lastValid = await storedConfig(root);
     expect((JSON.parse(lastValid) as { caps: Record<string, number> }).caps.reviewer, 'the repository file is in the recorded configuration').toBe(2);
 
@@ -5460,7 +5494,9 @@ describe('sdlc-claude-entry repository orchestrator configuration (WI-0149)', ()
     await write(root, '.git/sdlc-orchestrator/session.json', `${JSON.stringify({ configFile: file, overrides: { reviewRounds: 2 } }, null, 2)}\n`);
     await write(root, '.git/sdlc-orchestrator/config.json', `${JSON.stringify(stored, null, 2)}\n`);
     const bytes = await storedConfig(root);
-    await write(root, REPOSITORY_CONFIG, `${JSON.stringify({ stewardEvery: 9, caps: { implementer: 5 } })}\n`);
+    const repositoryFile = await perUserRepositoryFile(join(process.env.HOME!, '.sdlc'), root);
+    await mkdir(dirname(repositoryFile), { recursive: true });
+    await writeFile(repositoryFile, `${JSON.stringify({ stewardEvery: 9, caps: { implementer: 5 } })}\n`);
 
     for (const run of [1, 2]) {
       const report = await reclassify(root);
@@ -5475,19 +5511,18 @@ describe('sdlc-claude-entry repository orchestrator configuration (WI-0149)', ()
   // SDLC-TEST-CASE: WI-0149-10000000_TC-WITHOUT-REPOSITORY-FILE
   it('WI-0149-10000000_TC-WITHOUT-REPOSITORY-FILE gives the sdlc file\'s configuration without a repository file and in the sdlc repository', async () => {
     const repository = await launchRepository();
-    const sdlcFile = JSON.parse(await readFile(sdlcConfigFile, 'utf8')) as unknown;
     const without = printConfig(repository);
-    expect(without.files, 'only the sdlc file').toEqual([sdlcConfigFile]);
-    expect(without.config, 'the defaults overlaid with the sdlc file').toEqual(overlay(await defaultConfig(), sdlcFile));
+    expect(presentLayers(without), 'only the shipped defaults').toEqual(['defaults']);
+    expect(without.config, 'the defaults').toEqual(await defaultConfig());
 
     const reviewers = without.config.caps.reviewer + 1;
     const withOption = printConfig(repository, ['--reviewers', String(reviewers)]);
-    expect(withOption.files).toEqual([sdlcConfigFile]);
+    expect(presentLayers(withOption)).toEqual(['defaults', 'flags']);
     expect(withOption.config, 'only caps.reviewer changes').toEqual({ ...without.config, caps: { ...without.config.caps, reviewer: reviewers } });
 
     const sdlc = printConfig(repository, [], sdlcCheckout);
-    expect(sdlc.files, 'the sdlc repository lists its file once').toEqual([sdlcConfigFile]);
-    expect(sdlc.config, 'the same configuration as without a repository file').toEqual(without.config);
+    expect(sdlc.layers.map((layer) => layer.layer), 'the sdlc repository lists each layer once').toEqual(['defaults', 'user', 'user-repository', 'repository', 'environment', 'flags']);
+    expect(sdlc.layers.find((layer) => layer.layer === 'defaults')?.location).toBe(join(sdlcCheckout, 'config', 'defaults.json'));
   }, WI0149_TIMEOUT);
 });
 
@@ -7661,15 +7696,14 @@ describe('one integrator per merge target (WI-0262)', () => {
     interface ConfigLib {
       readonly DEFAULT_CONFIG: { readonly caps: Record<string, number> } & Record<string, unknown>;
       validateConfig(config: unknown): string[];
-      resolveConfig(file: string): { readonly config?: { readonly caps: Record<string, number> }; readonly problems: readonly string[] };
     }
     const lib = await import(join(scripts, 'sdlc-orchestrator-lib.mjs')) as ConfigLib;
     expect(lib.DEFAULT_CONFIG.caps.integratorPerTarget, 'the default cap').toBe(1);
     expect(lib.DEFAULT_CONFIG.caps, 'no integrator key').not.toHaveProperty('integrator');
-    const file = JSON.parse(await readFile(join(scripts, '..', 'sdlc-orchestrator.json'), 'utf8')) as { caps: Record<string, number> };
-    expect(file.caps.integratorPerTarget, 'the sdlc file\'s cap').toBe(1);
-    expect(file.caps, 'no integrator key in the sdlc file').not.toHaveProperty('integrator');
-    expect(lib.resolveConfig(join(scripts, '..', 'sdlc-orchestrator.json')).problems, 'the sdlc file resolves').toEqual([]);
+    // The shipped defaults file is the one source of the defaults since WI-0283.
+    const file = JSON.parse(await readFile(join(scripts, '..', '..', 'config', 'defaults.json'), 'utf8')) as { caps: Record<string, number> };
+    expect(file.caps.integratorPerTarget, 'the defaults file\'s cap').toBe(1);
+    expect(file.caps, 'no integrator key in the defaults file').not.toHaveProperty('integrator');
 
     const withCaps = (caps: Record<string, number>) => ({ ...structuredClone(lib.DEFAULT_CONFIG), caps });
     const base = lib.DEFAULT_CONFIG.caps;
