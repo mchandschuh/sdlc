@@ -143,8 +143,8 @@ those of the new source commit, reapply the listed differences, record the new c
 ## Bundle build
 
 `scripts/build-bundle.mjs` builds the bundle: a relocatable, content-addressed copy of everything sdlc needs at runtime.
-It is a build step only: nothing installs the bundle, links it into a home directory or reads its files yet, and the
-script changes no file of the checkout it belongs to.
+It is a build step only: the script changes no file of the checkout it belongs to, `sdlc bundle install` (next section)
+installs a built bundle, and nothing else reads its files yet.
 
 ```bash
 node scripts/build-bundle.mjs --out <directory> [--final-path <absolute path>]
@@ -198,3 +198,49 @@ A bundle can be moved or its source checkout renamed or deleted: its `bin/cli.js
 `scripts/launch.mjs` run from the bundle's own files. `tests/build-bundle.test.ts` proves this on a fixture repository
 with a fake `yarn`; the real `yarn` build, which needs the network or a yarn cache, is recorded in the work item's
 implementation result.
+
+## Bundle install and list
+
+`sdlc bundle install --bundle <directory> [--json]` installs a built bundle (a directory that holds the manifest
+`bundle.json`, as `scripts/build-bundle.mjs` writes it) into `<home>/<id>`, where `<id>` is the `id` of its manifest,
+`<semVer>-<hash12>`. `<home>` is `$SDLC_HOME` when that variable is set and not empty, otherwise `~/.sdlc`, so a bundle
+lands in `~/.sdlc/<semVer>-<hash12>`. `SDLC_HOME` replaces `~/.sdlc` for the bundle directory only: the lookup of the
+sdlc configuration file, which also lives under `~/.sdlc`, is unchanged. The command reports `created`, or `unchanged`
+when the id is already installed.
+
+- **Verification.** Before it installs, and before it reports `unchanged`, the command checks the bundle it works on:
+  `bundle.json` validates against the schema `sdlc-bundle/v1`, its `id` is the version, a hyphen and the first 12 hex
+  characters of its `hash`, the `hash` is recomputed by the formula of the build from the `sha256` entries of `files` and
+  `lockfileSha256`, and every listed file is a regular file (never a symbolic link) with the bytes of its
+  `installedSha256` and the execute bit its `mode` states. `node_modules` is not hashed and is copied as it is. A source
+  bundle or an installed directory that fails the check makes the command exit 1 with one line on standard error that
+  names the id and the first disagreement, and nothing changes.
+- **Staging and atomicity.** A new id is copied into a unique directory under `<home>/.staging` (symbolic links are
+  copied as links and never followed, `bundle.json` last), verified again, made read-only (the write bits of every file
+  and subdirectory are removed, the execute bits stay), and renamed to `<home>/<id>` in one step. The root directory of
+  the bundle is made read-only after the rename, because a directory that cannot be written cannot be renamed. A crash
+  leaves no `<home>/<id>`, only an unreferenced directory under `.staging`. Concurrent installs of one id converge: the
+  one whose rename finds the directory removes its own staging directory, verifies the installed bundle and reports
+  `unchanged`, so exactly one reports `created`.
+- **Immutability.** An installed bundle cannot be written: nothing can be changed, created or deleted in it, and every
+  file stays readable. To remove one, make it writable first (`chmod -R u+w <home>/<id>`). The command never modifies an
+  installed directory, and `unchanged` writes nothing.
+- **Paths.** `bundle install` does not rewrite the paths a bundle was built with: the `--final-path` of its build stays
+  as built.
+
+`sdlc bundle list [--json]` lists the bundles installed in `<home>`: the directories named `<semVer>-<hash12>` that hold
+a `bundle.json`, in ascending order of id, each with its size in bytes (the sum of the sizes of the regular files below
+it, symbolic links not followed) and the registered repositories that reference it. `.staging`, plain files and other
+directories are ignored, and an empty or absent home lists nothing. A bundle is referenced by a registered repository
+(an entry of `repositories` in the sdlc configuration, see `sdlc --repository`) when `.sdlc/version.json` in the
+committed tree of that repository's primary branch has a `version` equal to the `version` of the bundle; this is the
+version pin that exists today. A bundle that no registered repository references is printed as `unreferenced`, and a
+repository whose path does not exist, or whose pin is absent or not valid, references nothing and does not fail the
+command.
+
+With `--json`, `bundle install` prints `schema`, `status` (`created` or `unchanged`), `id`, `version` and `path`, and
+`bundle list` prints `schema`, `home` and `bundles` (each with `id`, `version`, `path`, `sizeBytes` and `referencedBy`),
+as the closed schemas `sdlc-cli-bundle-install/v1` and `sdlc-cli-bundle-list/v1` (`schemas/sdlc-cli-bundle-install/v1`
+and `schemas/sdlc-cli-bundle-list/v1`). Nothing prunes installed bundles, binds a repository to one or links a shim to
+it yet. `tests/bundle-install.test.ts` proves both commands on fixture bundles; the install of a bundle built with the
+real `yarn` is recorded in the work item's implementation result.

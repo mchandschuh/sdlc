@@ -21,6 +21,7 @@ import { main } from '../../src/cli/main.js';
 import { discoverCommands } from '../../src/cli/command-discovery.js';
 import type { SdlcCommandModule } from '../../src/cli/command-types.js';
 import { loadFixtureRegistry } from './cli-command-fixtures/registry.js';
+import { makeTreeWritable, writeFixtureBundle } from './bundle-install.js';
 import { defineReferencedTestCases } from './test-strategy-fixture.js';
 import { storedWorkItemFixtures } from './work-item-fixture-repository.js';
 
@@ -38,7 +39,7 @@ const USAGE_PREFIX = 'Usage: sdlc ';
 /** Facade groups at the implementation base: modules that run no operation and only report usage when run bare. */
 export const FACADE_GROUPS: readonly string[] = ['hook', 'hook precommit'];
 /** Informational groups whose bare invocation changes from printing nothing to printing group help. */
-export const INFORMATIONAL_GROUPS: readonly string[] = ['guidelines', 'task', 'work-item', 'ref', 'repository', 'question'];
+export const INFORMATIONAL_GROUPS: readonly string[] = ['bundle', 'guidelines', 'task', 'work-item', 'ref', 'repository', 'question'];
 
 const WORK_ITEM_SCHEMA = 'https://schemas.handschuh.dev/sdlc/work-item/v3';
 const TASK_ENVELOPE_SCHEMA = 'https://schemas.handschuh.dev/sdlc/task-envelope/v1';
@@ -104,7 +105,7 @@ export async function fixtureGit(fixture: CliFixture, args: readonly string[]): 
   return result.stdout;
 }
 
-const REMOVED_ENVIRONMENT = ['SDLC_CONFIG', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_COMMON_DIR', 'GIT_PREFIX'] as const;
+const REMOVED_ENVIRONMENT = ['SDLC_CONFIG', 'SDLC_HOME', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_COMMON_DIR', 'GIT_PREFIX'] as const;
 
 function isolationEnvironment(fixture: CliFixture): Record<string, string> {
   return {
@@ -352,6 +353,18 @@ export async function createGuidelinesRepository(fixture: CliFixture): Promise<C
   return copy;
 }
 
+/**
+ * FIX-BUNDLE (added by WI-0280 for `bundle install`, whose success row needs a bundle to install): a copy with a fixture
+ * bundle in `<parent>/bundle-source`, written by tests/support/bundle-install.ts, which a row names as `../bundle-source`.
+ * Nothing in the repository of the copy changes; the install writes under the HOME of the copy, which removeCliFixture
+ * makes writable before it removes it.
+ */
+export async function createBundleRepository(fixture: CliFixture): Promise<CliFixture> {
+  const copy = await copyCliRepository(fixture, 'sdlc-wi0280-bundle-');
+  await writeFixtureBundle(join(copy.parent, 'bundle-source'));
+  return copy;
+}
+
 /** The active work item of FIX-ABANDONABLE, with its context branch and worktree. */
 export const ABANDONABLE_WORK_ITEM = 'WI-0907';
 
@@ -386,6 +399,8 @@ export async function removeCliFixture(fixture: CliFixture | undefined): Promise
     const path = line.startsWith('worktree ') ? line.slice('worktree '.length) : '';
     if (path && path !== fixture.root) await fixtureGit(fixture, ['worktree', 'remove', '--force', path]).catch(() => '');
   }
+  // An installed bundle is read-only, and its directory cannot be removed until it is writable.
+  await makeTreeWritable(join(fixture.home, '.sdlc'));
   await rm(fixture.parent, { recursive: true, force: true });
 }
 
@@ -566,7 +581,7 @@ export function commandGroups(modules: readonly string[]): string[] {
 // Row table
 
 /** Which fixture a row runs in. `fresh` rows get a clean copy of FIX-CLI-REPO. */
-export type RowFixture = 'cli' | 'fresh' | 'staged' | 'staged-undefined' | 'traced' | 'prioritized' | 'abandonable' | 'inbox' | 'guidelines';
+export type RowFixture = 'cli' | 'fresh' | 'staged' | 'staged-undefined' | 'traced' | 'prioritized' | 'abandonable' | 'inbox' | 'guidelines' | 'bundle';
 
 export type RowKind =
   | 'success' | 'json' | 'missing' | 'invalid' | 'unknown' | 'bare'
@@ -754,6 +769,7 @@ export async function fixtureForRow(row: CliRow, fixtures: RowFixtures): Promise
   if (row.fixture === 'prioritized') return { fixture: await createPrioritizedRepository(fixtures.cli), owned: true };
   if (row.fixture === 'inbox') return { fixture: await createInboxRepository(fixtures.cli), owned: true };
   if (row.fixture === 'guidelines') return { fixture: await createGuidelinesRepository(fixtures.cli), owned: true };
+  if (row.fixture === 'bundle') return { fixture: await createBundleRepository(fixtures.cli), owned: true };
   if (row.fixture === 'abandonable') return { fixture: await createAbandonableRepository(fixtures.cli), owned: true };
   return { fixture: await createStagedMarkerRepository(fixtures.cli, `${WI_0902_TEST_STRATEGY}_TC-NOT-DEFINED`), owned: true };
 }
