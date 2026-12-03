@@ -1,11 +1,12 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { validateAgainstSchema } from '../src/core/work-item-validation.js';
 import {
   BINDING_SCHEMA_PATH,
   BUNDLE_SCHEMA_PATH,
   CURRENT_SCHEMA_PATH,
+  REGISTRY_SCHEMA_PATH,
   SHIM_SOURCE,
   VERSION_SCHEMA_PATH,
   alive,
@@ -35,6 +36,9 @@ import {
 // a child process against hand-written fixture bundles in a temporary SDLC_HOME, with a temporary HOME and no inherited
 // SDLC_* variable (tests/support/sdlc-shim.ts); the shim is never run against a real bundle, and nothing here reads the
 // real ~/.sdlc or ~/.claude, the network or the repository's own .docs data.
+
+// Several cases start many child processes; a loaded machine (concurrent gate runs) must not turn that into a timeout.
+vi.setConfig({ testTimeout: 60000 });
 
 afterEach(removeTemporaryDirectories);
 
@@ -148,8 +152,8 @@ describe('WI-0282 the version-independent shim', () => {
     const below = join(sub, 'below', 'again');
     await mkdir(below, { recursive: true });
     await writeCurrent(box.home, currentDocument(C!.id));
-    const outside = join(box.repos, 'nobody');
-    await mkdir(outside, { recursive: true });
+    // The sixth working directory lies above the repository A and has no binding of its own.
+    const outside = box.repos;
     const roots = [box.home, box.userHome, box.repos];
     const before = await snapshot(...roots);
 
@@ -220,7 +224,8 @@ describe('WI-0282 the version-independent shim', () => {
     const rMain = await repository(join(box.repos, 'one'), 'r-main', B);
     const rOther = await repository(join(box.repos, 'two'), 'r-other', P2);
     const cwd = await repository(box.repos, 'cwd', P);
-    await writeRegistry(box.userHome, { [idR]: [rMain], [idS]: [rOther] });
+    const registryPath = await writeRegistry(box.userHome, { [idR]: [rMain], [idS]: [rOther] });
+    expect(await validateAgainstSchema(REGISTRY_SCHEMA_PATH, JSON.parse(await readFile(registryPath, 'utf8')))).toEqual([]);
 
     for (const [name, rest] of [[idR, ['work-item', 'list']], ['r-main', ['--json', 'two words']]] as const) {
       const result = await run(box, cwd, ['--repository', name, ...rest], env);
@@ -278,20 +283,20 @@ describe('WI-0282 the version-independent shim', () => {
 
     type Tamper = (bundle: FixtureBundle, box: Sandbox) => Promise<void>;
     const other = 'f'.repeat(64);
-    const variants: [string, Tamper][] = [
-      ['a listed file has other bytes', (bundle) => writeFile(join(bundle.directory, 'lib', 'data.txt'), 'tampered\n')],
-      ['bin/cli.js has other bytes', (bundle) => writeFile(join(bundle.directory, 'bin', 'cli.js'), 'process.exit(0);\n')],
-      ['a listed file is missing', (bundle) => rm(join(bundle.directory, 'lib', 'data.txt'))],
-      ['the manifest hash differs from the binding', (bundle) => rewriteManifest(bundle, (manifest) => (manifest.hash = other))],
-      ['the manifest id differs from the binding', (bundle) => rewriteManifest(bundle, (manifest) => (manifest.id = `9.9.9-${bundle.hash.slice(0, 12)}`))],
-      ['a files sha256 entry was altered', (bundle) => rewriteManifest(bundle, (manifest) => (manifest.files[1].sha256 = other))],
-      ['bundle.json is not JSON', (bundle) => writeFile(join(bundle.directory, 'bundle.json'), 'this is not json')],
+    const variants: [string, Tamper, string][] = [
+      ['a listed file has other bytes', (bundle) => writeFile(join(bundle.directory, 'lib', 'data.txt'), 'tampered\n'), 'lib/data.txt was modified'],
+      ['bin/cli.js has other bytes', (bundle) => writeFile(join(bundle.directory, 'bin', 'cli.js'), 'process.exit(0);\n'), 'bin/cli.js was modified'],
+      ['a listed file is missing', (bundle) => rm(join(bundle.directory, 'lib', 'data.txt')), 'lib/data.txt is missing'],
+      ['the manifest hash differs from the binding', (bundle) => rewriteManifest(bundle, (manifest) => (manifest.hash = other)), `bundle.json has the hash ${other}`],
+      ['the manifest id differs from the binding', (bundle) => rewriteManifest(bundle, (manifest) => (manifest.id = `9.9.9-${bundle.hash.slice(0, 12)}`)), 'bundle.json has the id 9.9.9-'],
+      ['a files sha256 entry was altered', (bundle) => rewriteManifest(bundle, (manifest) => (manifest.files[1].sha256 = other)), 'does not follow from the manifest'],
+      ['bundle.json is not JSON', (bundle) => writeFile(join(bundle.directory, 'bundle.json'), 'this is not json'), 'bundle.json is not valid JSON'],
       ['the binding hash differs from the manifest', async (bundle, box) => {
         const document = bindingDocument({ id: bundle.id, version: bundle.version, hash: other });
         await writeBindingFile(join(box.repos, 'bound'), document);
-      }],
+      }, `the binding the hash ${other}`],
     ];
-    for (const [name, tamper] of variants) {
+    for (const [name, tamper, disagreement] of variants) {
       const box = await sandbox();
       const bundle = await installBundle(box.home, { variant: 'consistent' });
       const repo = await repository(box.repos, 'bound', bundle);
@@ -299,6 +304,7 @@ describe('WI-0282 the version-independent shim', () => {
       const env = { STUB_MARKER: marker(box) };
       const line = expectRefusal(await run(box, repo, ['x'], env));
       expect(line, name).toContain(bundle.id);
+      expect(line, name).toContain(disagreement);
       expect(await exists(marker(box)), name).toBe(false);
     }
 
@@ -311,7 +317,9 @@ describe('WI-0282 the version-independent shim', () => {
       await writeFile(join(bundle.directory, 'lib', 'data.txt'), 'tampered\n');
       if (through === 'current') await writeCurrent(box.home, currentDocument(bundle.id));
       const result = await run(box, free, ['x'], { STUB_MARKER: marker(box), ...(through === 'env' ? { SDLC_BUNDLE: bundle.id } : {}) });
-      expect(expectRefusal(result), through).toContain(bundle.id);
+      const line = expectRefusal(result);
+      expect(line, through).toContain(bundle.id);
+      expect(line, through).toContain('lib/data.txt was modified');
       expect(await exists(marker(box)), through).toBe(false);
     }
   });
@@ -488,9 +496,10 @@ describe('WI-0282 the version-independent shim', () => {
 
     await writeFile(join(P.directory, 'lib', 'data.txt'), 'tampered\n');
     const altered = await run(box, pinned, ['version'], env);
-    expect(expectRefusal(altered)).toContain(P.id);
-    const alteredJson = await run(box, pinned, ['version', '--json'], env);
-    expect(expectRefusal(alteredJson)).toContain(P.id);
+    for (const line of [expectRefusal(altered), expectRefusal(await run(box, pinned, ['version', '--json'], env))]) {
+      expect(line).toContain(P.id);
+      expect(line).toContain('lib/data.txt was modified');
+    }
     expect(await exists(marker)).toBe(false);
   });
 
