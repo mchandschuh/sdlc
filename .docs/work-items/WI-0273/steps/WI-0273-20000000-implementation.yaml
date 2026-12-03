@@ -42,6 +42,10 @@ governance:
     - tests/claude-entry-dispatch.test.ts
     - tests/orchestrator-gate-run.test.ts
     - tests/agent-definitions.test.ts
+    - tests/claude-entry-dispatch/WI-0273.test.ts
+    - tests/agent-definitions/WI-0273.test.ts
+    - tests/support/primary-gates.ts
+    - src/core/work-item-dispatch-agents.ts
   commitSubject: "WI-0273: feat(orchestrator): verify master in the background, signal a break"
   commitBody:
     requiredSections:
@@ -79,7 +83,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -139,6 +143,7 @@ task:
         testCaseRefs:
           - WI-0273-10000000#test-case/WI-0273-10000000_TC-VERIFY-RETURNS-AT-ONCE
           - WI-0273-10000000#test-case/WI-0273-10000000_TC-VERIFY-GATE-TURNS
+          - WI-0273-10000000#test-case/WI-0273-10000000_TC-PROBE-HOLDS-TURN
           - WI-0273-10000000#test-case/WI-0273-10000000_TC-MISSING-BRANCH
       - id: WI-0273-20000000_OBJ-002
         statement: A failing verification records the signal with its bisected first bad merge, updates it on a later failure, and ignores an earlier tip's late failure.
@@ -185,6 +190,10 @@ task:
       - tests/claude-entry-dispatch.test.ts
       - tests/orchestrator-gate-run.test.ts
       - tests/agent-definitions.test.ts
+      - tests/claude-entry-dispatch/WI-0273.test.ts
+      - tests/agent-definitions/WI-0273.test.ts
+      - tests/support/primary-gates.ts
+      - src/core/work-item-dispatch-agents.ts
     nonGoals:
       - The verification files no work item, writes no request draft, and approves, fixes, reverts or skips nothing.
       - Do not change the gate list, its order, gateConcurrency, .claude/sdlc-orchestrator.json or scripts/launch.mjs.
@@ -204,4 +213,179 @@ task:
       - "Add one test per executable case (15), each with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it and the id at the start of its title: eleven in a new describe block of tests/claude-entry-dispatch.test.ts built on the WI-0097 and WI-0144 gate helpers (TC-VERIFY-RETURNS-AT-ONCE, TC-MISSING-BRANCH, TC-BISECT-FIRST-BAD-MERGE, TC-NO-LAST-GOOD, TC-LATER-FAILURE, TC-EARLIER-TIP-FAILURE, TC-HOLD-PERSISTS, TC-HOLD-ADMITTED, TC-CLEAR-LATER-TIP, TC-CLEAR-RERUN, TC-CHECK-COMMAND); TC-VERIFY-GATE-TURNS in the WI-0228 describe block of tests/orchestrator-gate-run.test.ts; TC-INTEGRATOR-PRECONDITION, TC-IMPLEMENTER-REBASE-CHECK and TC-INTEGRATOR-OFFLOAD in tests/agent-definitions.test.ts. Every test waits for the verifications it started to end before its fixture is removed. The WI-0097, WI-0144, WI-0108 and WI-0228 tests keep their markers, titles and assertions."
       - Record fail-before evidence for every executable WI-0273 case against the unchanged code and definitions (the new commands do not exist there), and that each passes after the change.
       - Run the gates through `STATE gate-run` after the final edit and record a verification.tests entry for WI-0273-10000000_TC-UNCHANGED-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "primary-gates-verify starts a detached process of the state script that runs the configured gates on the tip it was started on, in a temporary checkout, within a gate-run turn (as primary-gates does), records the result and the primary-gates event as primary-gates does, and sets, updates or clears a master-broken signal per primary branch. A failing verification sets the signal at once (so the hold does not wait for the bisect) and then bisects the first-parent merges after the last passing tip with probes that take a gate-run turn and record no result; a later failing tip updates the signal's tip and gates and keeps the first bad merge; a failure of a tip that a recorded passing result contains sets nothing; a passing result at the signal's tip or a commit that contains it clears it. primary-gates-check is the read-only command that exits 3 while the signal holds a work item. holdIntegrationsWhilePrimaryFails lists every would-be integrate item of a branch with a signal blocked whatever the tip, except an item admitted for the signal's tip, with one primary-gates-failed entry that gains firstBadMerge. The integrator definition starts the verification after the merge of both stages and checks the signal in its integrate preconditions; the implementer definition checks it before it rebases. Fifteen marked tests prove it."
+      changes:
+        - id: WI-0273-20000000_CHANGE-001
+          type: production-code
+          summary: ".claude/scripts/sdlc-orchestrator-state.mjs: the commands primary-gates-verify (detached child, returns at once), the internal primary-gates-verify-run, and the read-only primary-gates-check; runPrimaryGates is split into gateLimit, withGateTurn, checkGatesAt and recordPrimaryResult so that the verification, its bisect probes and primary-gates share one code path and the same gate-run turns; a short per-branch mutex (primary-gates-locks/) orders the result, last-good and signal files. The usage header documents both commands. .claude/scripts/sdlc-orchestrator-lib.mjs: readMasterBroken, readPrimaryGatesPassed and their paths, and the state-directory layout comment (master-broken/, primary-gates-passed/, primary-gates-locks/)."
+          objectiveRefs:
+            - WI-0273-20000000_OBJ-001
+            - WI-0273-20000000_OBJ-002
+            - WI-0273-20000000_OBJ-003
+          paths:
+            - .claude/scripts/sdlc-orchestrator-state.mjs
+            - .claude/scripts/sdlc-orchestrator-lib.mjs
+        - id: WI-0273-20000000_CHANGE-002
+          type: production-code
+          summary: "src/core/work-item-dispatch-agents.ts (WI-0119 moved the classification there; the preview is a thin wrapper and is unchanged by this work item; the path was added by an approved scope request): holdIntegrationsWhilePrimaryFails reads the signal of each branch; while it is set the branch's hold uses the signal's tip, gates and first bad merge whatever the current tip, and its one primary-gates-failed entry gains firstBadMerge. Without a signal the WI-0097 per-tip hold and its entry are as before; plan-integrate is never held."
+          objectiveRefs:
+            - WI-0273-20000000_OBJ-003
+          paths:
+            - src/core/work-item-dispatch-agents.ts
+        - id: WI-0273-20000000_CHANGE-003
+          type: documentation
+          summary: ".claude/agents/sdlc-integrator.md: both stage sections start `STATE primary-gates-verify --primary <primary>` once the merge commit is on the primary branch and do not wait for it; the stage integrate Preconditions gain the primary-gates-check bullet (exit 3: neither rebase nor merge, release the integrator lock, report the broken primary branch, flag nothing). .claude/agents/sdlc-implementer.md: Keeping the branch current runs the check before the rebase. The `### Gate` section is byte for byte unchanged, and the Merge subsection keeps the WI-0276 skip, run and failure rules and the rebuild (see the deviation in the limitations)."
+          objectiveRefs:
+            - WI-0273-20000000_OBJ-004
+          paths:
+            - .claude/agents/sdlc-integrator.md
+            - .claude/agents/sdlc-implementer.md
+        - id: WI-0273-20000000_CHANGE-004
+          type: test-code
+          summary: "Sixteen marked tests (fifteen, and TC-PROBE-HOLDS-TURN added in round 2 after review finding FIND-001): eleven in tests/claude-entry-dispatch/WI-0273.test.ts (a new file, as the approved scope request moved them from tests/claude-entry-dispatch.test.ts), built on tests/support/primary-gates.ts (new; copies of the file-local WI-0097 gate fixture helpers plus committed gate scripts that hold, flag and set their status, merge helpers and waiting for the detached verifications); three in tests/agent-definitions/WI-0273.test.ts; two at the end of the STATE primary-gates describe block of tests/orchestrator-gate-run.test.ts (added tests and nothing else; no existing line changed). Every test waits for the verifications it started to end before its fixture is removed."
+          objectiveRefs:
+            - WI-0273-20000000_OBJ-001
+            - WI-0273-20000000_OBJ-002
+            - WI-0273-20000000_OBJ-003
+            - WI-0273-20000000_OBJ-004
+          paths:
+            - tests/claude-entry-dispatch/WI-0273.test.ts
+            - tests/agent-definitions/WI-0273.test.ts
+            - tests/support/primary-gates.ts
+            - tests/orchestrator-gate-run.test.ts
+        - id: WI-0273-20000000_CHANGE-005
+          type: documentation
+          summary: "Lifecycle records: the test strategy WI-0273-10000000 moves from defined to awaiting-review, and this task from active to implemented with this result. The work item was already active."
+          objectiveRefs:
+            - WI-0273-20000000_OBJ-005
+          paths:
+            - .docs/work-items/WI-0273/steps/WI-0273-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0273/steps/WI-0273-20000000-implementation.yaml
+      testImplementations:
+        - testCaseRef: WI-0273-10000000#test-case/WI-0273-10000000_TC-VERIFY-RETURNS-AT-ONCE
+          path: tests/claude-entry-dispatch/WI-0273.test.ts
+          selector: "WI-0273-10000000_TC-VERIFY-RETURNS-AT-ONCE primary-gates-verify returns while its gate still runs, holds nothing meanwhile, then records the tip's result and changes nothing in the checkout"
+          traceMarker: "SDLC-TEST-CASE: WI-0273-10000000_TC-VERIFY-RETURNS-AT-ONCE"
+        - testCaseRef: WI-0273-10000000#test-case/WI-0273-10000000_TC-VERIFY-GATE-TURNS
+          path: tests/orchestrator-gate-run.test.ts
+          selector: "WI-0273-10000000_TC-VERIFY-GATE-TURNS with gateConcurrency 1 a verification, bisect probes included, starts no gate while a gate-run holds the turn"
+          traceMarker: "SDLC-TEST-CASE: WI-0273-10000000_TC-VERIFY-GATE-TURNS"
+        - testCaseRef: WI-0273-10000000#test-case/WI-0273-10000000_TC-PROBE-HOLDS-TURN
+          path: tests/orchestrator-gate-run.test.ts
+          selector: "WI-0273-10000000_TC-PROBE-HOLDS-TURN with gateConcurrency 1 a bisect probe holds the turn while its gate runs, so a gate-run waits until the probe ends"
+          traceMarker: "SDLC-TEST-CASE: WI-0273-10000000_TC-PROBE-HOLDS-TURN"
+        - testCaseRef: WI-0273-10000000#test-case/WI-0273-10000000_TC-MISSING-BRANCH
+          path: tests/claude-entry-dispatch/WI-0273.test.ts
+          selector: "WI-0273-10000000_TC-MISSING-BRANCH primary-gates-verify and primary-gates-check exit 1 for a missing branch and record nothing"
+          traceMarker: "SDLC-TEST-CASE: WI-0273-10000000_TC-MISSING-BRANCH"
+        - testCaseRef: WI-0273-10000000#test-case/WI-0273-10000000_TC-BISECT-FIRST-BAD-MERGE
+          path: tests/claude-entry-dispatch/WI-0273.test.ts
+          selector: "WI-0273-10000000_TC-BISECT-FIRST-BAD-MERGE a failing verification bisects the merges since the last passing tip and names the first bad merge"
+          traceMarker: "SDLC-TEST-CASE: WI-0273-10000000_TC-BISECT-FIRST-BAD-MERGE"
+        - testCaseRef: WI-0273-10000000#test-case/WI-0273-10000000_TC-NO-LAST-GOOD
+          path: tests/claude-entry-dispatch/WI-0273.test.ts
+          selector: "WI-0273-10000000_TC-NO-LAST-GOOD without an earlier passing result the signal has no first bad merge and no probe runs"
+          traceMarker: "SDLC-TEST-CASE: WI-0273-10000000_TC-NO-LAST-GOOD"
+        - testCaseRef: WI-0273-10000000#test-case/WI-0273-10000000_TC-LATER-FAILURE
+          path: tests/claude-entry-dispatch/WI-0273.test.ts
+          selector: "WI-0273-10000000_TC-LATER-FAILURE a failing verification of a later tip updates the signal, keeps the first bad merge, and runs no probe"
+          traceMarker: "SDLC-TEST-CASE: WI-0273-10000000_TC-LATER-FAILURE"
+        - testCaseRef: WI-0273-10000000#test-case/WI-0273-10000000_TC-EARLIER-TIP-FAILURE
+          path: tests/claude-entry-dispatch/WI-0273.test.ts
+          selector: "WI-0273-10000000_TC-EARLIER-TIP-FAILURE a failing verification of an earlier tip that ends after a later tip passed records no signal"
+          traceMarker: "SDLC-TEST-CASE: WI-0273-10000000_TC-EARLIER-TIP-FAILURE"
+        - testCaseRef: WI-0273-10000000#test-case/WI-0273-10000000_TC-HOLD-PERSISTS
+          path: tests/claude-entry-dispatch/WI-0273.test.ts
+          selector: "WI-0273-10000000_TC-HOLD-PERSISTS the signal holds every integration after the tip moves, lets plan-integrate proceed, and is reported once with its first bad merge"
+          traceMarker: "SDLC-TEST-CASE: WI-0273-10000000_TC-HOLD-PERSISTS"
+        - testCaseRef: WI-0273-10000000#test-case/WI-0273-10000000_TC-HOLD-ADMITTED
+          path: tests/claude-entry-dispatch/WI-0273.test.ts
+          selector: "WI-0273-10000000_TC-HOLD-ADMITTED a work item admitted for the signal's tip integrates while the other stays held"
+          traceMarker: "SDLC-TEST-CASE: WI-0273-10000000_TC-HOLD-ADMITTED"
+        - testCaseRef: WI-0273-10000000#test-case/WI-0273-10000000_TC-CLEAR-LATER-TIP
+          path: tests/claude-entry-dispatch/WI-0273.test.ts
+          selector: "WI-0273-10000000_TC-CLEAR-LATER-TIP a passing verification of a later tip clears the signal and releases the held integrations"
+          traceMarker: "SDLC-TEST-CASE: WI-0273-10000000_TC-CLEAR-LATER-TIP"
+        - testCaseRef: WI-0273-10000000#test-case/WI-0273-10000000_TC-CLEAR-RERUN
+          path: tests/claude-entry-dispatch/WI-0273.test.ts
+          selector: "WI-0273-10000000_TC-CLEAR-RERUN a passing primary-gates-rerun at the signal's own tip clears the signal"
+          traceMarker: "SDLC-TEST-CASE: WI-0273-10000000_TC-CLEAR-RERUN"
+        - testCaseRef: WI-0273-10000000#test-case/WI-0273-10000000_TC-CHECK-COMMAND
+          path: tests/claude-entry-dispatch/WI-0273.test.ts
+          selector: "WI-0273-10000000_TC-CHECK-COMMAND primary-gates-check exits 3 only while the signal holds the work item, and writes nothing"
+          traceMarker: "SDLC-TEST-CASE: WI-0273-10000000_TC-CHECK-COMMAND"
+        - testCaseRef: WI-0273-10000000#test-case/WI-0273-10000000_TC-INTEGRATOR-PRECONDITION
+          path: tests/agent-definitions/WI-0273.test.ts
+          selector: "WI-0273-10000000_TC-INTEGRATOR-PRECONDITION the integrator's integrate preconditions run primary-gates-check and stop without a rebase or merge on exit 3"
+          traceMarker: "SDLC-TEST-CASE: WI-0273-10000000_TC-INTEGRATOR-PRECONDITION"
+        - testCaseRef: WI-0273-10000000#test-case/WI-0273-10000000_TC-IMPLEMENTER-REBASE-CHECK
+          path: tests/agent-definitions/WI-0273.test.ts
+          selector: "WI-0273-10000000_TC-IMPLEMENTER-REBASE-CHECK the implementer runs primary-gates-check before rebasing and does not rebase onto a broken primary branch"
+          traceMarker: "SDLC-TEST-CASE: WI-0273-10000000_TC-IMPLEMENTER-REBASE-CHECK"
+        - testCaseRef: WI-0273-10000000#test-case/WI-0273-10000000_TC-INTEGRATOR-OFFLOAD
+          path: tests/agent-definitions/WI-0273.test.ts
+          selector: "WI-0273-10000000_TC-INTEGRATOR-OFFLOAD the integrator starts primary-gates-verify after both kinds of merge without waiting, and the suite-run rules of WI-0276 and the rebuild stay"
+          traceMarker: "SDLC-TEST-CASE: WI-0273-10000000_TC-INTEGRATOR-OFFLOAD"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0273-20000000_OBJ-001
+        - WI-0273-20000000_OBJ-002
+        - WI-0273-20000000_OBJ-003
+        - WI-0273-20000000_OBJ-004
+        - WI-0273-20000000_OBJ-005
+      tests:
+        - id: WI-0273-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0273-10000000#test-case/WI-0273-10000000_TC-VERIFY-RETURNS-AT-ONCE
+            - WI-0273-10000000#test-case/WI-0273-10000000_TC-MISSING-BRANCH
+            - WI-0273-10000000#test-case/WI-0273-10000000_TC-BISECT-FIRST-BAD-MERGE
+            - WI-0273-10000000#test-case/WI-0273-10000000_TC-NO-LAST-GOOD
+            - WI-0273-10000000#test-case/WI-0273-10000000_TC-LATER-FAILURE
+            - WI-0273-10000000#test-case/WI-0273-10000000_TC-EARLIER-TIP-FAILURE
+            - WI-0273-10000000#test-case/WI-0273-10000000_TC-HOLD-PERSISTS
+            - WI-0273-10000000#test-case/WI-0273-10000000_TC-HOLD-ADMITTED
+            - WI-0273-10000000#test-case/WI-0273-10000000_TC-CLEAR-LATER-TIP
+            - WI-0273-10000000#test-case/WI-0273-10000000_TC-CLEAR-RERUN
+            - WI-0273-10000000#test-case/WI-0273-10000000_TC-CHECK-COMMAND
+          target: tests/claude-entry-dispatch/WI-0273.test.ts in the WI-0273 worktree
+          command: yarn vitest run tests/claude-entry-dispatch/WI-0273.test.ts
+          status: passed
+          result: "After the change: 1 file, 11 tests passed. Fail-without-change proof: the final tests, tests/support/primary-gates.ts and tests/orchestrator-gate-run.test.ts were copied into an export of the primary branch tip at the time (master 9dfcd2c5, which lacks the commands; not the branch base), and `vitest run` of the three WI-0273-bearing files failed all 11 of these cases (the commands primary-gates-verify and primary-gates-check do not exist there) and the 3 definition cases and TC-VERIFY-GATE-TURNS: 15 failed, 13 passed (the 13 are the unchanged WI-0108, WI-0177 and WI-0228 tests of tests/orchestrator-gate-run.test.ts, which pass either way); output in .claude/.scratch/WI-0273/implementer-fail-before.txt. No new test passes either way."
+        - id: WI-0273-20000000_EXEC-002
+          type: integration
+          testCaseRefs:
+            - WI-0273-10000000#test-case/WI-0273-10000000_TC-VERIFY-GATE-TURNS
+            - WI-0273-10000000#test-case/WI-0273-10000000_TC-PROBE-HOLDS-TURN
+          target: tests/orchestrator-gate-run.test.ts in the WI-0273 worktree
+          command: yarn vitest run tests/orchestrator-gate-run.test.ts
+          status: passed
+          result: "After the change: 1 file, 15 tests passed (13 earlier tests unchanged, plus TC-VERIFY-GATE-TURNS and TC-PROBE-HOLDS-TURN). Both fail on the primary branch tip without the change (see EXEC-001; the new commands do not exist there). Round 2 (review finding FIND-001): TC-VERIFY-GATE-TURNS passes either way for a probe without a turn, because it starts the verification behind a gate-run; TC-PROBE-HOLDS-TURN fails against a mutant in which bisectFirstBadMerge calls checkGatesAt without withGateTurn (1 failed, 14 passed; output in .claude/.scratch/WI-0273/implementer-probe-mutant.txt; the mutant was reverted and is not committed) and passes against the branch."
+        - id: WI-0273-20000000_EXEC-003
+          type: unit
+          testCaseRefs:
+            - WI-0273-10000000#test-case/WI-0273-10000000_TC-INTEGRATOR-PRECONDITION
+            - WI-0273-10000000#test-case/WI-0273-10000000_TC-IMPLEMENTER-REBASE-CHECK
+            - WI-0273-10000000#test-case/WI-0273-10000000_TC-INTEGRATOR-OFFLOAD
+          target: tests/agent-definitions/WI-0273.test.ts in the WI-0273 worktree
+          command: yarn vitest run tests/agent-definitions/WI-0273.test.ts
+          status: passed
+          result: "After the change: 1 file, 3 tests passed. They fail on the unchanged definitions (see EXEC-001)."
+        - id: WI-0273-20000000_EXEC-004
+          type: operational
+          testCaseRefs:
+            - WI-0273-10000000#test-case/WI-0273-10000000_TC-UNCHANGED-AND-GATES
+          target: the WI-0273 context branch worktree after the final edit to code and tests
+          command: "git diff --name-only master...HEAD; git diff --numstat master...HEAD -- tests; diff of the `### Gate` section of .claude/agents/sdlc-integrator.md on master and on the branch; yarn typecheck; yarn build; yarn test (each through STATE gate-run); node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0273; node ./bin/cli.js hook precommit testCase"
+          status: passed
+          result: "Only owned paths change: the diff against the merge base lists the two agent definitions, the three .claude/scripts files, tests/orchestrator-gate-run.test.ts (two added tests only; no line removed or changed) and the records under .docs/work-items/WI-0273/; the three new test files are the approved scope request's paths; tests/claude-entry-dispatch.test.ts and tests/agent-definitions.test.ts are untouched, so no WI-0097, WI-0144, WI-0108 or WI-0228 assertion, title or marker changed; no forbiddenFileWrites path of a non-goal changed. The `### Gate` section extracted from master and from the branch is identical (47 lines, `diff` exits 0). After the final edit: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (56 files; 1232 tests: 1231 passed, 1 skipped, a pre-existing conditional skip in unchanged tests); output of the final run after the round 2 edit in .claude/.scratch/WI-0273/implementer-r2-*.txt. Rework round 3 (after the port of the hold into src/core/work-item-dispatch-agents.ts and the rebase onto master b4f471df, which replayed ten commits without a conflict): yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (63 files; 1311 tests: 1310 passed, 1 skipped, the pre-existing conditional skip), including tests/claude-entry-dispatch/WI-0273.test.ts and TC-HOLD-PERSISTS; STATE validate --work-item WI-0273 exit 0; hook precommit testCase exit 0; output in .claude/.scratch/WI-0273/implementer-r3-final-*.txt. Sixteen WI-0273 markers, one each. The guard (master's and the branch's copy) allows both new commands for the integrator and implementer roles."
+    limitations:
+      - "Rework round 2 (handoff after the rebase conflict): WI-0119 moved the classification out of .claude/scripts/sdlc-dispatch-preview.mjs into src/core/work-item-dispatch-agents.ts, which the preview loads from dist/. The master-broken hold was ported into holdIntegrationsWhilePrimaryFails there (readMasterBroken imported through the library wrapper as readPrimaryGates is); the preview script is master's thin wrapper and not changed by this branch. The summary and intent texts that name the preview script as the place of the hold predate the move."
+      - "Deviation from the task text, caused by the approved amendment (commit fd29398b, conflicting with WI-0276_REQ_001): the task intent and steps still say the integrator no longer runs the suite on the primary branch after an integrate merge and that one WI-0108 assertion is re-pinned. After the amendment the Merge subsection keeps the WI-0276 skip, run and failure rules and the rebuild unchanged, so no suite run was removed and no existing test was re-pinned or changed. The integrator definition only adds the verification start after the merge. The objective and scope text of work-item.json still describe the removed run; the residual foreground suite run (when the merge tree differs in a path other than the landed records) only partly serves the request's offload purpose, which the reviewer or user may judge."
+      - "The test files differ from the task steps as the approved scope request (commit b1203ce9) moved them: tests/claude-entry-dispatch/WI-0273.test.ts, tests/agent-definitions/WI-0273.test.ts and tests/support/primary-gates.ts, not new blocks in the two shared files; the fail-without-change base was the master tip 9dfcd2c5 at the time, not the branch base."
+      - "The tests prove commands, records and classification in temporary repositories with fixture gates, and the text of the two definitions, not that an agent follows it. Nothing shows that the detached process survives the end of an agent's tool call in a live session, or the load it adds there."
+      - "Bisection assumes a failure that persists once introduced; a flaky gate can name another merge. A probe that cannot run leaves the first bad merge null."

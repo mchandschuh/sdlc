@@ -60,6 +60,7 @@ const loadConfig = (root: Json): Json => lib().loadConfig(root);
 const lockOwner = (root: Json, name: Json): Json => lib().lockOwner(root, name);
 const readItemState = (root: Json, workItemId: Json): Json => lib().readItemState(root, workItemId);
 const readJsonFile = (path: Json): Json => lib().readJsonFile(path);
+const readMasterBroken = (root: Json, branch: Json): Json => lib().readMasterBroken(root, branch);
 const readPrimaryGates = (root: Json, branch: Json): Json => lib().readPrimaryGates(root, branch);
 const readRequestDraft = (path: Json): Json => lib().readRequestDraft(path);
 const readPauses = (root: Json): Json => lib().readPauses(root);
@@ -1197,15 +1198,30 @@ export function fallbackPrimaryBranch(root: Json) {
  * recorded result is read; no gate is run. A passing result, a result for an earlier commit, or no result
  * holds nothing. No other stage changes.
  *
+ * While the master-broken signal of a branch is set (WI-0273: a failing `primary-gates-verify` sets it, a passing
+ * result for its tip or a later commit clears it), the same hold applies whatever the branch's current tip is, and
+ * the one entry names the signal's tip as `commit`, its failing `gates` and its `firstBadMerge`; the per-tip hold
+ * above then adds nothing for that branch, so a branch has at most one entry. `plan-integrate` is never held.
+ *
  * An item the user admitted with `primary-gates-admit` for that branch and that failing tip stays
  * `integrate`, unchanged, so it gets the ordinary integrator start entry: the integrator's own gate run on
- * the rebased branch decides its merge. An admission for another branch or commit holds as before.
+ * the rebased branch decides its merge. An admission for another branch or commit holds as before; with a
+ * signal set, the tip is the signal's.
  */
 function holdIntegrationsWhilePrimaryFails(root: Json, fallbackPrimary: Json, items: Json, attention: Json) {
   const failing = new Map();
   const branches = new Set([fallbackPrimary]);
   for (const item of items) if (item.stage === 'integrate') branches.add(item.primaryBranch ?? fallbackPrimary);
   for (const branch of branches) {
+    const signal = readMasterBroken(root, branch);
+    if (signal) {
+      const gates = signal.gates.map((gate: Json) => String(gate));
+      const firstBadMerge = typeof signal.firstBadMerge === 'string' ? signal.firstBadMerge : null;
+      const reason = `the master-broken signal is set for the primary branch ${branch}: the gates fail on ${signal.tip}: ${gates.join(', ')}; first bad merge: ${firstBadMerge ?? 'not found'}; every integration waits until that branch passes them`;
+      failing.set(branch, { tip: signal.tip, reason });
+      attention.push({ kind: 'primary-gates-failed', stage: 'needs-user', branch, commit: signal.tip, gates, firstBadMerge, reason });
+      continue;
+    }
     const result = readPrimaryGates(root, branch);
     if (!result || result.passed) continue;
     const tip = git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`])?.trim();
