@@ -1,0 +1,236 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0288",
+  "status": "planned",
+  "title": "[installer] Bootstrap for teammates: a repository script that fetches, verifies and installs the pinned sdlc",
+  "type": "feature",
+  "priority": "high",
+  "authoredBy": "claude-code",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "moderate",
+    "testing": "high"
+  },
+  "objective": "Give a repository a setup script that a teammate runs once on a fresh clone: `sdlc bootstrap` writes the script (default `scripts/install.mjs`, Node built-ins only, no sdlc code), and the script reads `.sdlc/binding.json`, does nothing to a bundle already installed with the pinned hash, and otherwise, after a one-time trust decision, obtains sdlc from `--sdlc <path>`, a sha256-verified archive or a git clone at the pinned commit with a build into a temporary directory, compares the content hash with the pin, installs the bundle atomically, runs the per-clone setup (shim, registry, hooks, `info/exclude`) through a new `--from-bundle` mode of the installed bundle's `scripts/install.mjs`, and removes the temporary directory on success, failure and signals. Exit codes 2, 10 to 16 and the flags `--offline`, `--ci`, `--yes` and `--print-id` are defined; the allow-list has a closed schema; README.md and SKILL.md describe it.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0288-bootstrap-script",
+      "created": false,
+      "rationale": "Isolates the generator command, the bootstrap template, the installer mode, the schema, the tests and the documentation from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\nA generator writes the repository's own setup script (default `scripts/install.mjs`, containing no sdlc code). Given a fresh clone it reads `.sdlc/binding.json`; if the bundle already exists with a matching hash it does nothing (works offline); otherwise, after a one-time trust decision (allow-list, prompt or `--yes`), it obtains sdlc from `--sdlc <path>`, a sha256-verified archive, or a git clone at the exact pinned commit followed by the build, into a temporary directory; compares the content hash with the pin before an atomic install; runs the per-clone setup (registry, hooks, exclude); removes the temporary directory on success, failure and signals.\nExit codes: 2 invalid binding, 10 missing bundle while offline, 11 authentication failure, 12 commit mismatch, 13 hash or integrity mismatch, 14 build failure, 15 untrusted source, 16 unsupported Node. Flags `--offline`, `--ci`, `--yes`, `--print-id`. Private sdlc repositories use the user's own git/ssh credentials; `--ci` never prompts.\nAcceptance: fresh clone plus one script ends with the bundle installed, hooks present, temp directory gone; rerun is a no-op with the network blocked; wrong commit or tampered archive installs nothing.\nDepends on: installer rewrite item.\n\nSeries constraints (installer series, stage 0 of the versioned-install effort):\n- Non-negotiable goal: after `scripts/install.mjs` has installed sdlc for a repository, nothing at runtime (CLI, git hooks, agents, launch, orchestrator, schema validation) may reference or require the sdlc source checkout. The installed copy lives under `~/.sdlc/<semVer>-<hash12>/` (several versions coexist).\n- Tests never touch the real `~/.sdlc` or `~/.claude`: use `SDLC_HOME` (or a temp HOME) pointing at a temporary directory; no network in tests.\n- Every new persisted or emitted shape gets a versioned JSON Schema under `schemas/`.\n- SKILL.md section 7 and README describe the behavior as implemented, updated in the same work item, with no `/home/<user>` paths.\n- The installer, shim and hooks never modify the sdlc repository itself.\n- Hot shared files (agent definitions, SKILL.md, tests/agent-definitions.test.ts): keep changes minimal and add new tests in new files to limit rebase conflicts.\n",
+    "sha256": "38e4ae553f04561ffce1b8c84a330d3280654b6e4c75e0c3a576e91d6f5d2e89"
+  },
+  "dependsOn": [
+    "WI-0279",
+    "WI-0280",
+    "WI-0281",
+    "WI-0282",
+    "WI-0285",
+    "WI-0287"
+  ],
+  "scope": [
+    {
+      "name": "generator",
+      "description": "The command `sdlc bootstrap` writes the repository's own setup script from the template `scripts/bootstrap-template.mjs`.",
+      "reason": "Request: \"A generator writes the repository's own setup script (default `scripts/install.mjs`, containing no sdlc code).\""
+    },
+    {
+      "name": "bootstrap-flow",
+      "description": "The generated script reads the binding, does nothing to an installed bundle with a matching hash, otherwise decides trust, obtains sdlc from `--sdlc`, an archive or a clone, verifies the hash against the pin, installs atomically, and removes its temporary directory; with its flags and exit codes.",
+      "reason": "Request: \"Given a fresh clone it reads `.sdlc/binding.json`; if the bundle already exists with a matching hash it does nothing (works offline); otherwise ... it obtains sdlc ... compares the content hash with the pin before an atomic install ... removes the temporary directory on success, failure and signals.\" and the exit codes and flags of the request."
+    },
+    {
+      "name": "per-clone-setup-mode",
+      "description": "A `--from-bundle` mode of `scripts/install.mjs` that does the shim, registry, hooks and `info/exclude` steps from an installed bundle, which the script runs after the install.",
+      "reason": "Request: \"runs the per-clone setup (registry, hooks, exclude)\"; the installer of WI-0287 offers these steps only to a run from a checkout."
+    },
+    {
+      "name": "schema-documentation-and-tests",
+      "description": "The closed schema sdlc-trusted-sources/v1, the help of the command and the script, README.md and SKILL.md as implemented, and the new tests in tests/install/WI-0288.test.ts.",
+      "reason": "Series constraints of the request: a versioned schema for every new persisted shape, documentation as implemented, new tests in new files."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "archive-packing-and-relocation",
+      "description": "Do not add `bundle pack`, `bundle install <archive>`, `bundle prune`, uninstall, a CI cache key or PATH setup for CI, and do not relocate a bundle built for another home: WI-0289 owns them. The script consumes an archive as a copy of one bundle and does not define the format others pack.",
+      "reason": "Request: \"Depends on: installer rewrite item.\"; WI-0289 \"bundle prune, uninstall, and pack/install archives for CI\".",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "migration-and-the-rewritten-installer",
+      "description": "Do not migrate the legacy layout, bind or unbind a repository, change `--bind`, `--link-source`, `--dry-run` or the default run of `scripts/install.mjs`, or change the shim, the Git hook handlers, the bundle build or install, or the binding, identity and registry libraries and the schemas of WI-0279 to WI-0282: the new mode only adds to the installer WI-0287 delivers.",
+      "reason": "Request: \"Depends on: installer rewrite item.\"; WI-0290 owns migration; WI-0279 to WI-0282 and WI-0285 are complete and define those contracts.",
+      "forbiddenFileWrites": [
+        "scripts/sdlc-shim.mjs",
+        "scripts/git_hooks.mjs",
+        "scripts/build-bundle.mjs",
+        "src/core/bundle-install.ts",
+        "src/core/repository-binding.ts",
+        "schemas/sdlc-binding/",
+        "schemas/sdlc-bundle/",
+        "schemas/sdlc-current/",
+        "schemas/sdlc-registry/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "agents-configuration-dependencies-and-release",
+      "description": "Do not change the agent definitions, the agent guard, the orchestrator scripts, the configuration layers or shipped defaults, package.json or yarn.lock, the package version or any tag, and do not publish or push.",
+      "reason": "Request series constraint: \"Hot shared files (agent definitions, SKILL.md, tests/agent-definitions.test.ts): keep changes minimal\"; the change adds no dependency, and releases are outside the request.",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/hooks/",
+        ".claude/scripts/",
+        "tests/agent-definitions.test.ts",
+        "config/defaults.json",
+        "package.json",
+        "yarn.lock"
+      ],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0288_REQ_001",
+        "name": "bootstrap-generator",
+        "description": "The new command `sdlc bootstrap [--path <file>]` writes the repository's own setup script into the repository that holds the working directory: a single Node.js file that uses Node built-ins only and holds no sdlc code, at `scripts/install.mjs` by default or at the repository-relative `--path`, executable, with the bytes of the template `scripts/bootstrap-template.mjs` of the sdlc installation that runs the command; it makes no commit. A file already at the path with other bytes is never replaced. A working directory outside a Git repository, a `--path` that is absolute or leaves the repository, and a refused overwrite exit 1 with one line on standard error and write nothing.",
+        "reason": "Request: \"A generator writes the repository's own setup script (default `scripts/install.mjs`, containing no sdlc code).\" The refusal to replace a file keeps the sdlc repository's own `scripts/install.mjs` (the series constraint: \"The installer, shim and hooks never modify the sdlc repository itself.\") safe from the default path.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0288_REQ_001_AC_001",
+            "description": "In a temporary consumer repository, `sdlc bootstrap` exits 0 and creates `scripts/install.mjs`, executable, with the bytes of the template; every import specifier of the file starts with `node:`, and its text holds neither a path into the sdlc installation that generated it nor the text `{{SDLC_HOME}}`; `--path tools/setup.mjs` writes the same bytes there; a repeated run exits 0 and leaves the bytes as they were; no commit is made and no file other than the generated ones changes."
+          },
+          {
+            "id": "WI-0288_REQ_001_AC_002",
+            "description": "Each of these exits 1 with one line on standard error and leaves every file as it was: `--path` naming an absolute path, `--path` naming `../x`, a run outside a Git repository, and a run where the path holds a file with other bytes, which keeps its bytes."
+          }
+        ]
+      },
+      {
+        "id": "WI-0288_REQ_002",
+        "name": "binding-and-installed-bundle",
+        "description": "The generated script reads `.sdlc/binding.json` of the repository that holds it. A binding that is missing, is not valid JSON, or lacks or malforms a value the script needs exits 2 with one line on standard error that names the file and writes nothing. A running Node.js that does not satisfy the binding's `sdlc.node`, the `>=X[.Y[.Z]]` range that `package.json` `engines.node` gives it, exits 16 before anything is written. `--print-id` prints the bound bundle id alone and exits 0 without fetching, building or writing. When `<home>/<id>` (`SDLC_HOME` when it is set and not empty, otherwise `~/.sdlc`) is an installed bundle whose `bundle.json` `hash` equals the binding's, the script fetches, builds and installs nothing, uses no network, and goes on to the per-clone setup.",
+        "reason": "Request: \"Given a fresh clone it reads `.sdlc/binding.json`; if the bundle already exists with a matching hash it does nothing (works offline)\"; \"Exit codes: 2 invalid binding ... 16 unsupported Node\"; \"Flags ... `--print-id`\". Reading of \"does nothing\": it does nothing to the bundle and the network; the per-clone setup still runs, because the first acceptance sentence needs a fresh clone on a machine that already holds the bundle to end with the hooks present, and the setup is idempotent. The Node.js rule is the one WI-0287_REQ_008 gives `doctor` (the running Node satisfies the binding's `sdlc.node`), which sdlc-binding/v1 fills from `package.json` `engines.node` through the bundle manifest.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0288_REQ_002_AC_001",
+            "description": "For each binding that is missing, is not valid JSON, has an `sdlc.hash` that is not 64 hex characters, or has no `sdlc.source.commit`, the script, with or without `--print-id`, exits 2, prints one line on standard error that names `.sdlc/binding.json` and nothing on standard output, and changes nothing: no file under the sdlc home, and no hook, registry entry or `info/exclude` line of the repository. A valid binding whose `sdlc.node` is `>=999` exits 16 with one line that names the running Node and the range, and changes nothing."
+          },
+          {
+            "id": "WI-0288_REQ_002_AC_002",
+            "description": "With the bundle installed in the home and its hash equal to the binding's, and every network stand-in (the clone and the archive download) and the build made to fail the test if used: `--print-id` prints exactly the bundle id and a newline and exits 0, writing nothing; the script, run with and without `--offline`, exits 0, fetches, builds and installs nothing, and leaves every file of `<home>/<id>` as it was; the run ends with the clone's setup as in WI-0288_REQ_005_AC_001 (the shim `<home>/bin/sdlc.mjs`, the registry entry, the four hooks and the `info/exclude` line); a second run changes no file under the home or in the clone."
+          }
+        ]
+      },
+      {
+        "id": "WI-0288_REQ_003",
+        "name": "trust-and-offline",
+        "description": "Before the script fetches from a network source (an archive URL or the source URL of the binding) it needs a one-time trust decision for that URL. A URL listed in `<home>/trusted-sources.json` (schema sdlc-trusted-sources/v1) is trusted. Otherwise `--yes` trusts it; without `--yes` and without `--ci` the script asks on standard error and reads one answer line from standard input, where `y` or `yes` in any case trusts and anything else, including no input, does not; `--ci` never prompts. An untrusted source exits 15 before anything is fetched or written. A URL trusted by `--yes` or by an answer is added to the allow-list once the bundle is installed. `--sdlc <path>` names a local sdlc checkout and needs no decision. `--offline` forbids every network access: with no installed bundle the script exits 10 unless `--sdlc` is given, which works offline.",
+        "reason": "Request: \"after a one-time trust decision (allow-list, prompt or `--yes`)\"; \"`--ci` never prompts\"; \"Exit codes: ... 10 missing bundle while offline ... 15 untrusted source\"; \"Flags `--offline`, `--ci`, `--yes`\"; \"obtains sdlc from `--sdlc <path>`\". Interpretation: the allow-list is a user-level file in the sdlc home (the script runs before any sdlc exists, so it cannot use the configuration layers), keyed by the exact URL of the binding; a decision is recorded only once the bundle is installed, so a failed fetch leaves nothing behind; `--sdlc` is a local path the user names and is not a network source.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0288_REQ_003_AC_001",
+            "description": "For a binding whose only source is an archive URL that is not in the allow-list: `--ci` without `--yes` exits 15 with one line that names the URL; without `--ci` and with the answer `n`, or with no input, it exits 15, and its standard error names the URL; each of these fetches nothing and writes nothing. With the answer `y`, with `--yes`, and with `--ci --yes`, the bundle is installed and `<home>/trusted-sources.json`, which validates against sdlc-trusted-sources/v1, lists the URL. With the URL already listed, `--ci` without `--yes` installs the bundle without asking. With `--sdlc <checkout>` and `--ci`, the bundle is installed and the allow-list is not written."
+          },
+          {
+            "id": "WI-0288_REQ_003_AC_002",
+            "description": "With no installed bundle, `--offline` exits 10 with one line, fetches nothing and writes nothing under the home or in the clone; with `--offline --sdlc <checkout>` the bundle is installed and no network stand-in is used."
+          }
+        ]
+      },
+      {
+        "id": "WI-0288_REQ_004",
+        "name": "obtain-verify-install",
+        "description": "When the bundle is not installed, the script obtains sdlc from `--sdlc <path>` (an sdlc checkout) when that is given; otherwise from the first archive of the binding's `sdlc.archives`, a download whose sha256 must equal the pinned one, extracted into a temporary directory (a copy of the bundle); otherwise by a `git clone` of the binding's `sdlc.source.url` that is checked out at the exact pinned `sdlc.source.commit`, with the user's own git and ssh credentials. A checkout (`--sdlc` or clone) must be at the pinned commit and is built by its `scripts/build-bundle.mjs` into the temporary directory with the final path `<home>/<id>`. The script compares the content hash of the built or extracted bundle with the pinned one and installs it into the home with `bundle install` (atomic) only when they are equal; otherwise it installs nothing. Exit codes: 11 authentication failure of the clone or download, 12 the checkout is not at the pinned commit, 13 archive sha256, bundle hash or integrity mismatch, 14 build failure, and 1 for any other failure. The temporary directory is removed on success, on failure and on SIGINT, SIGTERM and SIGHUP.",
+        "reason": "Request: \"it obtains sdlc from `--sdlc <path>`, a sha256-verified archive, or a git clone at the exact pinned commit followed by the build, into a temporary directory; compares the content hash with the pin before an atomic install ... removes the temporary directory on success, failure and signals\"; \"Exit codes: ... 11 authentication failure, 12 commit mismatch, 13 hash or integrity mismatch, 14 build failure\"; \"Private sdlc repositories use the user's own git/ssh credentials\"; \"Acceptance: ... wrong commit or tampered archive installs nothing\". Interpretations recorded in Decisions: an archive is the binding schema's \"copy of the bundle\" (a gzip tar whose top level holds `bundle.json` and the bundle's files), not a source tarball; the order of sources is `--sdlc`, the first archive, the clone; the pack format and the relocation of a bundle built for another home belong to WI-0289; the build uses the sdlc checkout's own build-bundle script and the install uses the bundle's own CLI, so the script holds no sdlc code.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0288_REQ_004_AC_001",
+            "description": "From a fresh clone with an empty home and `--sdlc <fixture checkout>` at the pinned commit, the script exits 0 and `<home>/<id>` is an installed bundle whose `bundle.json` hash equals the pin and whose files verify; the temporary directory the script used (the test points TMPDIR at an empty directory) is empty afterwards."
+          },
+          {
+            "id": "WI-0288_REQ_004_AC_002",
+            "description": "With a pinned `https` source URL that the test redirects to a local repository whose default branch is later than the pinned commit, and no archive listed, `--yes` installs a bundle whose `bundle.json` `sourceCommit` is the pinned commit; with a listed archive (a gzip tar of a bundle built with the final path `<home>/<id>`) whose sha256 is the pin, `--yes` installs the bundle without a clone and without a build, and a second archive listed after it is not requested."
+          },
+          {
+            "id": "WI-0288_REQ_004_AC_003",
+            "description": "Each failure exits with its own code, one line on standard error that names the cause, installs nothing (the home as it was, with no `.staging` leftover, no shim and no allow-list entry; the clone's hooks, registry entry and `info/exclude` as they were) and leaves the temporary directory empty: a clone or download that fails authentication (git's authentication error; HTTP 401 and 403) exits 11; an `--sdlc` checkout at another commit than the pinned one, and a clone that lacks the pinned commit, exit 12; an archive with one byte changed (its sha256 is not the pin), an archive whose sha256 is the pin but whose `bundle.json` hash is not the binding's, and a build whose hash is not the binding's exit 13; a failing build exits 14."
+          },
+          {
+            "id": "WI-0288_REQ_004_AC_004",
+            "description": "When the script receives SIGINT, SIGTERM or SIGHUP while it waits for a fetch, it exits non-zero, installs nothing and leaves the temporary directory empty."
+          }
+        ]
+      },
+      {
+        "id": "WI-0288_REQ_005",
+        "name": "per-clone-setup",
+        "description": "After the bundle is installed or was already installed, the script runs `scripts/install.mjs --from-bundle` of `<home>/<id>` in the repository, so that a fresh clone, whatever the source, ends with the shim in the home, the repository registered, the Git hooks installed and `.claude/.scratch/` in `info/exclude`. The new `--from-bundle` mode of `scripts/install.mjs` runs from an installed bundle, with no sdlc checkout and no build: it installs the bundle's `scripts/sdlc-shim.mjs` as the executable `<home>/bin/sdlc.mjs` with `<home>/bin/sdlc` and `<home>/bin/init.mjs` as the default run does, writes `<home>/current.json` naming the bundle only when none exists, registers the repository, installs the Git hooks and adds the `info/exclude` line, as the default run of WI-0287 does after its bundle install; it installs no bundle, builds nothing and commits nothing, prints one line on standard output and no install report (the closed sdlc-install-report/v1 of WI-0287 describes the runs of the default mode), and it refuses `--bind`, `--link-source` and a run whose own directory is not an installed `<home>/<id>`, with one line on standard error and nothing changed.",
+        "reason": "Request: \"runs the per-clone setup (registry, hooks, exclude)\" and \"Acceptance: fresh clone plus one script ends with the bundle installed, hooks present, temp directory gone\". WI-0287 gives these steps only to a run that builds the bundle of a checkout, and a teammate has no checkout (an archive route has none at all), so the installed bundle's own installer needs a mode that does the steps after the bundle install; the shim must exist because the bound hooks call it and fail closed without it (SKILL.md section 7). The mode is a new option of WI-0287's installer, so this requirement amends WI-0287_REQ_001, and WI-0287_REQ_013 for the help.",
+        "amends": [
+          {
+            "ref": "WI-0287_REQ_001",
+            "kind": "amends",
+            "reason": "WI-0287_REQ_001 says that every run of scripts/install.mjs that is not `--help`, `--dry-run` or `--link-source` builds the bundle of the checkout's HEAD and installs it; the `--from-bundle` run of this requirement is such a run that builds and installs no bundle, because it runs from an installed bundle. Every other run is as WI-0287_REQ_001 states."
+          },
+          {
+            "ref": "WI-0287_REQ_013",
+            "kind": "amends",
+            "reason": "WI-0287_REQ_013 has `install.mjs --help` name every option, and its acceptance criterion lists the options of the rewritten installer; the help also names `--from-bundle`."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0288_REQ_005_AC_001",
+            "description": "From a fresh clone with an empty home, the script (any source) ends with: `<home>/bin/sdlc.mjs` executable with the bytes of the bundle's `scripts/sdlc-shim.mjs`, `<home>/bin/sdlc`, `<home>/bin/init.mjs`, `<home>/current.json` naming the bundle, the clone's root registered under the binding's `repositoryId`, the four managed hooks of WI-0285_REQ_001 in the clone's hooks directory, `.claude/.scratch/` once in `info/exclude`, no commit, no new tracked or untracked file in the clone, and no file under the home or the hooks directory that contains the path of the sdlc checkout; with the checkout renamed away, `<home>/bin/sdlc.mjs version` succeeds and a commit in the clone passes through the hooks."
+          },
+          {
+            "id": "WI-0288_REQ_005_AC_002",
+            "description": "Run as `node <home>/<id>/scripts/install.mjs --from-bundle` in a fresh clone, with a `current.json` that names another installed bundle, it exits 0 printing one line and no JSON report, leaves that `current.json` as it was, performs the steps of AC_001 for the clone, makes no commit and starts no build (the fake yarn records no call); `--from-bundle --bind`, `--from-bundle --link-source` and a copy of the bundle run from outside `<home>/<id>` each exit non-zero with one line on standard error and change nothing under the home or in the clone."
+          }
+        ]
+      },
+      {
+        "id": "WI-0288_REQ_006",
+        "name": "schema-help-documentation-and-scope",
+        "description": "The allow-list has the closed versioned schema sdlc-trusted-sources/v1; `sdlc bootstrap --help`, `install.mjs --help` (which names `--from-bundle`) and the script's `--help` name every option, and the script's help names every exit code; README.md and SKILL.md (section 7 and the command table of section 2) describe the generator, the script's flow, its flags, its exit codes, the allow-list and `install.mjs --from-bundle` as implemented, with no `/home/<user>` path; the change stays inside the implementation task's owned paths, and every other behavior of the command line and of `scripts/install.mjs` is unchanged.",
+        "reason": "Series constraints of the request: \"Every new persisted or emitted shape gets a versioned JSON Schema under `schemas/`\"; \"SKILL.md section 7 and README describe the behavior as implemented, updated in the same work item, with no `/home/<user>` paths\"; \"Hot shared files ... keep changes minimal and add new tests in new files\". The command and the script follow the help standard of SKILL.md section 2.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0288_REQ_006_AC_001",
+            "description": "`schemas/sdlc-trusted-sources/v1/sdlc-trusted-sources.schema.json` is a closed schema that accepts a document with `schema` and a list of URLs and rejects an extra property; `sdlc bootstrap --help` equals its golden file; `install.mjs --help` names `--from-bundle`; the script's `--help` exits 0 and its output names `--sdlc`, `--offline`, `--ci`, `--yes`, `--print-id`, `--help` and each of the exit codes 2, 10, 11, 12, 13, 14, 15 and 16."
+          },
+          {
+            "id": "WI-0288_REQ_006_AC_002",
+            "description": "README.md (its Installation section) and SKILL.md (section 7, and the command table of section 2) name the generator command, the generated script and its default path, the sources and their order, the flags, the exit codes, the allow-list file and `install.mjs --from-bundle`, and add no `/home/` path."
+          },
+          {
+            "id": "WI-0288_REQ_006_AC_003",
+            "description": "The diff of the context branch against master changes only the owned paths of the implementation task and none that a non-goal forbids; `yarn typecheck`, `yarn build`, `yarn test`, the documented schema gate and `work-item validate --work-item WI-0288` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0288/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds the `sdlc bootstrap` command, the generated setup script with its flags and exit codes, a `--from-bundle` mode of scripts/install.mjs and the sdlc-trusted-sources/v1 schema; no existing command, option or schema changes, so the impact is minor; the package is below 1.0.0.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
