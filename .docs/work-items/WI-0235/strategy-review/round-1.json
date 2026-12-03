@@ -1,0 +1,40 @@
+{
+  "workItemId": "WI-0235",
+  "round": 1,
+  "commit": "134190a9f1152d42c6e05d1177c1071e3940d3cc",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 4,
+      "subject": "WI-0235_REQ_001_AC_001, WI-0235_REQ_004_AC_001, WI-0235-10000000_TC-MESSAGE-LINES, WI-0235-20000000 steps 1-2 and 5",
+      "problem": "The plan was written against the code before WI-0150 (`--authored-by`/`--from-repository`) was merged; it calls WI-0150 'active', but master merged it at ed54ac0c (2026-11-30 15:57, after the planning commit 134190a9 at 14:10), and implementation step 1 rebases onto that master. On master, `work-item new --title` without `--authored-by` and `--from-repository` exits 1 with `Missing required arguments: authored-by, from-repository` (master:src/cli/commands/work-item/new.command.ts, ORIGIN_OPTIONS check). So WI-0235_REQ_001_AC_001 (`work-item new --title <title> --request <text> --message-line <first> --message-line <second> --json` exits 0), the positive half of WI-0235_REQ_004_AC_001 (`work-item new --title <title>` without `--message-line` commits a request) and steps 1 and 3 of TC-MESSAGE-LINES specify invocations that must fail; they cannot pass as written. Also, master's HELP now has a `synopsis` field that decides the usage line (master:src/cli/help.ts, 'its declared synopsis, or one token per documented option'), so step 2's 'add `--message-line <text>` to the help metadata after `--file` (so the existing usage prefixes ... stay as they are)' no longer puts the option in the usage that WI-0235_REQ_002_AC_001 requires. The filer on master also already passes `--authored-by <requestedBy> --from-repository <fromRepository>` (scope filer-one-commit and step 5 describe the older call). The tests/cli-parse-failure.test.ts usage constant is now three lines (WI-0150's).",
+      "fix": "Merge master into WI-0235-planning (`git merge master`; planning branches are not rebased) and revise against it: (1) add `--authored-by <author> --from-repository <repository>` to the `--title` invocations of WI-0235_REQ_001_AC_001, WI-0235_REQ_004_AC_001, the REQ-001-AC-001/REQ-004-AC-001 statements of the strategy, and steps 1 and 3 of TC-MESSAGE-LINES (the missing-title refusal of TC-MESSAGE-LINE-REFUSED still holds: master checks the title before the origin options); (2) replace step 2's placement note with: add `[--message-line <text>]...` to `HELP.synopsis` after `[--depends-on <work-item-id>]...` (keeping the first usage line, pinned as NEW_USAGE in the unowned tests/work-item-new-edit.test.ts and in tests/work-item-new.test.ts, unchanged) and add the option to `HELP.options`, `repeatable: true`, `global: false`; (3) in scope filer-one-commit and step 5, describe the filer's current call (with the origin options) gaining the `--message-line` values; (4) in Decisions and step 1, drop the 'WI-0150 (active)' ordering note."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0235-10000000_TC-FILER-ONE-COMMIT",
+      "problem": "passCriteria says the test fails when the filer 'passes an empty trailer as a line', but the expected outcome compares the message with trailing newlines trimmed, so an empty last `--message-line` (an extra trailing newline) is indistinguishable from none. The assertion as specified cannot detect it; WI-0235_REQ_003_AC_001 itself is still proven.",
+      "fix": "Delete 'or passes an empty trailer as a line' from passCriteria."
+    }
+  ],
+  "checklist": {
+    "1": "pass",
+    "2": "pass",
+    "3": "pass",
+    "4": ["SR-1"],
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": "pass",
+    "9": "pass",
+    "10": "pass"
+  },
+  "unverified": [
+    "That `git update-ref -m` accepts a multi-line reflog message (the planner's commit says it was checked in a scratch repository); the reviewer's guard blocked creating a scratch Git repository, so commitToBranch passing the multi-line message to update-ref was not reproduced. If it failed, the implementation would need a change in src/git/git.ts, which is not an owned path.",
+    "Whether WI-0150's changes on master to tests/orchestrator-request-drafts.test.ts and tests/work-item-new.test.ts alter the fixture helpers the plan reuses beyond the origin options; only the diffs of the command, filer, help pins and usage constants were read."
+  ]
+}

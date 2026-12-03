@@ -1,0 +1,123 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0235
+taskUid: WI-0235-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0235-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review work-item new --message-line and the one-commit filer
+objective: Independently review the WI-0235 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0235/work-item.json
+    - .docs/work-items/WI-0235/steps/WI-0235-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0235/steps/WI-0235-20000000-implementation.yaml
+    - src/cli/commands/work-item/new.command.ts
+    - src/core/work-item-new.ts
+    - .claude/scripts/sdlc-request-filer.mjs
+    - tests/work-item-new.test.ts
+    - tests/orchestrator-request-drafts.test.ts
+  informational:
+    - tests/fixtures/cli-help/work-item-new.txt
+    - tests/support/cli-command-fixture.ts
+    - tests/cli-parse-failure.test.ts
+dependsOn:
+  - WI-0235-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0235/steps/WI-0235-30000000-review.yaml
+  commitSubject: "WI-0235: review(work-item): inspect --message-line and the filer"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0235
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the option, its help pins, the filer change, the tests, the non-goals, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0235-20000000
+      result:
+        ref: WI-0235-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: "`sdlc work-item new` must accept a repeatable `--message-line <text>`, with `--title` and with `--file`, and write the values into its one request commit after the unchanged subject and a blank line, one per line in the given order; the request document and the report's `message` are unchanged."
+        purpose: Verify WI-0235_REQ_001.
+        required: true
+        evidenceRefs:
+          - WI-0235-20000000#result/implementation
+      - id: CRIT-002
+        statement: The help metadata, the golden help file and the `work-item new` characterization rows must describe `--message-line`.
+        purpose: Verify WI-0235_REQ_002.
+        required: true
+        evidenceRefs:
+          - WI-0235-20000000#result/implementation
+      - id: CRIT-003
+        statement: "The filer must pass `Request-Draft: <key>` and, when set, the trailer through `--message-line` and must not rewrite the request commit, so every commit master points to while filing carries the `Request-Draft` line."
+        purpose: Verify WI-0235_REQ_003.
+        required: true
+        evidenceRefs:
+          - WI-0235-20000000#result/implementation
+      - id: CRIT-004
+        statement: Apart from these changes, `work-item new`, `work-item new edit` and the filer's lock, idempotency and failure rules must behave as before, and the gates must pass.
+        purpose: Verify WI-0235_REQ_004.
+        required: true
+        evidenceRefs:
+          - WI-0235-20000000#result/implementation
+      - id: CRIT-005
+        statement: The diff changes only the implementation task's ownedPaths and .docs/work-items/WI-0235/, and no forbidden path; each executable WI-0235 test case has exactly one marker; the re-pinned existing tests keep their markers; the gates pass.
+        purpose: Verify the non-goals and traceability.
+        required: true
+        evidenceRefs:
+          - WI-0235-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0235-20000000#result/implementation
+        purpose: Inspect the command, core, filer and test changes.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0235/steps/WI-0235-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
