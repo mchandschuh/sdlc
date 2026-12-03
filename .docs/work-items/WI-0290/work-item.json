@@ -1,0 +1,245 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0290",
+  "status": "planned",
+  "title": "[installer] Gate: migration, documentation and the no-checkout end-to-end acceptance suite",
+  "type": "feature",
+  "priority": "urgent",
+  "authoredBy": "claude-code",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "moderate",
+    "testing": "high"
+  },
+  "objective": "Gate the installer series: add `sdlc migrate [--dry-run]`, which removes the legacy machine layout (`~/.claude/agents` linked into an sdlc source checkout, an `sdlc` on PATH linked into one) after recording it in a closed migration record, and `sdlc migrate --rollback`, which restores it and combines with `install.mjs --link-source`; rewrite README.md (without the stale seed text) and SKILL.md section 7 to describe the installed model, the binding file, the bootstrap flow, the migration and the recovery messages with no /home/<user> path; and add the acceptance suite that renames the checkout away and finds sdlc working with no path into it, finds no installation artifact tracked in a bound repository, and runs two clones bound to two versions at the same time with their own agents and hooks.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0290-legacy-migration-gate",
+      "created": false,
+      "rationale": "Isolates the migration module and command, its schema, the acceptance tests and the documentation from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\nGate work item for the installer series. It depends on every other `[installer]` item, and nothing is tagged or released until it completes.\n- Migration from the legacy layout (v1 pin plus six entry scripts, global `~/.claude/agents` link, PATH `sdlc` linked to a checkout) with rollback.\n- README (remove stale \"seed\" text) and SKILL.md section 7 describe the installed model, the binding file, the bootstrap flow and recovery messages, with no `/home/<user>` paths.\n- Acceptance suite (test files): no-checkout run (rename the checkout away; CLI, hooks, launch dry-run, agent snippets, schema validation all work, and a scan of `~/.sdlc/<id>` finds no path into the checkout); no installation artifacts tracked in a bound repository (only the binding file, optional team config, optional setup script); two clones bound to two versions run concurrently with their own agents and hooks.\nDepends on: all `[installer]` items.\n\nSeries constraints (installer series, stage 0 of the versioned-install effort):\n- Non-negotiable goal: after `scripts/install.mjs` has installed sdlc for a repository, nothing at runtime (CLI, git hooks, agents, launch, orchestrator, schema validation) may reference or require the sdlc source checkout. The installed copy lives under `~/.sdlc/<semVer>-<hash12>/` (several versions coexist).\n- Tests never touch the real `~/.sdlc` or `~/.claude`: use `SDLC_HOME` (or a temp HOME) pointing at a temporary directory; no network in tests.\n- Every new persisted or emitted shape gets a versioned JSON Schema under `schemas/`.\n- SKILL.md section 7 and README describe the behavior as implemented, updated in the same work item, with no `/home/<user>` paths.\n- The installer, shim and hooks never modify the sdlc repository itself.\n- Hot shared files (agent definitions, SKILL.md, tests/agent-definitions.test.ts): keep changes minimal and add new tests in new files to limit rebase conflicts.\n",
+    "sha256": "cb3c88c622c00d1aedf61c11d6e4bb318f5b7dc4161f4c09a518263e6bffabe6"
+  },
+  "dependsOn": [
+    "WI-0278",
+    "WI-0279",
+    "WI-0280",
+    "WI-0281",
+    "WI-0282",
+    "WI-0283",
+    "WI-0284",
+    "WI-0285",
+    "WI-0286",
+    "WI-0287",
+    "WI-0288",
+    "WI-0289"
+  ],
+  "scope": [
+    {
+      "name": "migrate-command",
+      "description": "Add the top-level command `sdlc migrate [--dry-run | --rollback]`, backed by a new src/core/legacy-migration.ts, with help metadata, a golden help file and characterization rows.",
+      "reason": "Request: \"Migration from the legacy layout (v1 pin plus six entry scripts, global `~/.claude/agents` link, PATH `sdlc` linked to a checkout) with rollback.\" WI-0287 and WI-0289 name WI-0290 as the owner of the machine migration; the CLI is where WI-0289 puts the command that removes PATH links (`uninstall`) and where WI-0287 puts `bind`, `unbind`, `use` and `doctor`."
+    },
+    {
+      "name": "migration-record-schema",
+      "description": "Add the closed schema sdlc-migration-record/v1 for the record `migrate` writes and `migrate --rollback` reads.",
+      "reason": "Series constraint: \"Every new persisted or emitted shape gets a versioned JSON Schema under `schemas/`.\""
+    },
+    {
+      "name": "documentation",
+      "description": "Rewrite README.md (remove the `Current seed` text, add the installed model, the bootstrap flow, the migration and the recovery messages) and the matching passages of SKILL.md section 7 and the command table of section 2, with no `/home/<user>` path in either file.",
+      "reason": "Request: \"README (remove stale \\\"seed\\\" text) and SKILL.md section 7 describe the installed model, the binding file, the bootstrap flow and recovery messages, with no `/home/<user>` paths.\""
+    },
+    {
+      "name": "acceptance-suite",
+      "description": "Add the test files tests/install/WI-0290.test.ts (the migration) and tests/install/WI-0290-acceptance.test.ts (the no-checkout run, the tracked files and the two clones) that run installed bundles of fixture checkouts in temporary homes.",
+      "reason": "Request: \"Acceptance suite (test files): no-checkout run (...); no installation artifacts tracked in a bound repository (...); two clones bound to two versions run concurrently with their own agents and hooks.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "sdlc-repository-own-operation",
+      "description": "Do not decide or implement how the sdlc repository itself is developed against an installed sdlc (the bundle it is bound to, the per-user configuration file for it, rebuilding on a moving master): WI-0295 does. `migrate` runs only when a user runs it and never as part of another command.",
+      "reason": "WI-0295 (request-only) owns that decision; the acceptance suite uses fixture checkouts and never the sdlc repository.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "global-path-and-other-machine-state",
+      "description": "Do not create or change an `sdlc` in a directory on PATH, a shell startup file or any user-wide PATH setting, and do not prune or remove bundles, pack or install archives, uninstall, or write the teammates' bootstrap script: `migrate` only removes legacy links and `migrate --rollback` only recreates them.",
+      "reason": "WI-0287 forbids a global PATH change in every mode; WI-0289 owns prune, uninstall and archives and WI-0288 the bootstrap.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "installer-shim-hooks-bundle-and-binding-code",
+      "description": "Do not change the installer and the terminal registration script, the shim, the Git hook handlers and their blocks, the launch script, the entry scripts, the bundle build, the bind and doctor code, the binding, identity, registry and bundle install libraries, the agent definitions, the agent guard, the orchestrator scripts, the shipped defaults, package.json or yarn.lock; the migration and the tests use them as they are.",
+      "reason": "Request: \"Depends on: all `[installer]` items.\"; those items define these contracts, and WI-0287 keeps `--bind` and `--link-source` for the repository layout.",
+      "forbiddenFileWrites": [
+        "scripts/install.mjs",
+        "scripts/init.mjs",
+        "scripts/sdlc-shim.mjs",
+        "scripts/git_hooks.mjs",
+        "scripts/launch.mjs",
+        "scripts/repository-entry.mjs",
+        "scripts/build-bundle.mjs",
+        "src/core/repository-bind.ts",
+        "src/core/doctor.ts",
+        "src/core/bundle-install.ts",
+        "src/core/repository-binding.ts",
+        "src/core/repository-identity.ts",
+        "src/core/repository-registry.ts",
+        "schemas/sdlc-binding/",
+        "schemas/sdlc-bundle/",
+        "schemas/sdlc-current/",
+        "schemas/sdlc-registry/",
+        "schemas/sdlc-install-report/",
+        "schemas/sdlc-bundle-source/",
+        ".claude/agents/",
+        ".claude/hooks/",
+        ".claude/scripts/",
+        "config/defaults.json",
+        "package.json",
+        "yarn.lock"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "real-machine-state-and-release",
+      "description": "Tests never read or write the user's HOME, SDLC_HOME or SDLC_CONFIG, a real ~/.sdlc or ~/.claude, the network, or the repository's own `.docs/work-items` data; create no tag, publish nothing and push nothing.",
+      "reason": "Series constraint: \"Tests never touch the real `~/.sdlc` or `~/.claude`: use `SDLC_HOME` (or a temp HOME) pointing at a temporary directory; no network in tests.\" and \"nothing is tagged or released until it completes\".",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0290_REQ_001",
+        "name": "migrate-legacy-machine-layout",
+        "description": "`sdlc migrate [--dry-run]` migrates the machine from the legacy layout to the installed one. It runs only from an installed bundle (the sdlc root of the running CLI holds bundle.json, and `<home>/bin/init.mjs` exists, `<home>` being `SDLC_HOME` when set and not empty, otherwise `~/.sdlc`) and refuses otherwise. It removes `~/.claude/agents` when that is a symbolic link into an sdlc source checkout, and each `sdlc` entry in a directory of PATH that is a symbolic link whose target resolves into an sdlc source checkout; a source checkout is a directory that holds `.claude/scripts/sdlc-orchestrator-lib.mjs` and no bundle.json. Before it removes anything it writes the record `<home>/migrations/<UTC timestamp>.json`, a closed document of the schema sdlc-migration-record/v1 that holds each link's path and the target text the link held; it prints one line for each removal and the line `eval \"$(node \"${SDLC_HOME:-$HOME/.sdlc}/bin/init.mjs\")\"` that puts the bound shim on a terminal's PATH. It removes nothing else: never a regular file, a directory, or a link that points elsewhere (a link into `<home>` included), and it changes no PATH, shell startup file, repository, Git hook or `<home>/bin`. `--dry-run` prints what it would remove and writes nothing; a machine without a legacy link gets one line and no record. The legacy repository layout (`.sdlc/version.json` and the six entry scripts) is migrated by `install.mjs --bind` or `sdlc bind` (WI-0287); how the sdlc repository itself is developed is outside this command.",
+        "reason": "Request: \"Migration from the legacy layout (v1 pin plus six entry scripts, global `~/.claude/agents` link, PATH `sdlc` linked to a checkout) with rollback.\" WI-0287 and WI-0289 leave to this item the migration of the `~/.claude/agents` link and of an `sdlc` on PATH that is not a link into the sdlc home; the pin and entry scripts are migrated by WI-0287 `--bind`.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0290_REQ_001_AC_001",
+            "description": "In a temporary HOME and SDLC_HOME with an installed bundle and a fixture sdlc source checkout, with `~/.claude/agents` a symbolic link to the checkout's `.claude/agents` and an `sdlc` symbolic link to the checkout's `bin/cli.js` in each of two PATH directories (one with a relative target), `migrate` run through the installed bundle exits 0 and the three links are gone; exactly one record in `<home>/migrations/` validates against sdlc-migration-record/v1 and lists exactly those three paths with their targets as the links held them (a relative target stays its relative text); the output has one line per removal and the `eval` line; and the checkout, `<home>/bin`, the hooks and every other entry of HOME are byte-identical."
+          },
+          {
+            "id": "WI-0290_REQ_001_AC_002",
+            "description": "`migrate` removes only a legacy link: it leaves a regular file `sdlc` on PATH, a directory at `~/.claude/agents`, an `sdlc` link into `<home>`, an `sdlc` link to a directory that is not a source checkout, and an `~/.claude/agents` link to a directory without the orchestrator library or with a bundle.json, each byte-identical and unreported as removed (exit 0, one line saying there is nothing to migrate when none is legacy); next to a legacy link it removes only that link."
+          },
+          {
+            "id": "WI-0290_REQ_001_AC_003",
+            "description": "`migrate` run by the CLI of a source checkout (no bundle.json in its root) exits 1 with one line that names the cause and the command that runs it from the installed bundle, `${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc migrate`, and from an installed bundle whose home has no `bin/init.mjs` exits 1 with one line that names the cause and `install.mjs`; both change nothing; `migrate --dry-run` with legacy links exits 0, prints the removals it would make and leaves every file under HOME and every PATH directory byte-identical with no record written; a machine without a legacy link exits 0 with one line and writes no record."
+          },
+          {
+            "id": "WI-0290_REQ_001_AC_004",
+            "description": "From a machine in the legacy layout (a consumer repository on main whose HEAD holds `.sdlc/version.json` and the six entry scripts, `~/.claude/agents` and an `sdlc` PATH entry linked to a checkout), `install.mjs --bind` run from that checkout and then `migrate` leave: one binding commit in the repository that adds `.sdlc/binding.json` and deletes the pin and the six entry scripts, no link at `~/.claude/agents` and none on PATH into the checkout, and `sdlc doctor`, run through the shim in a `sh` that evaluated the `init.mjs` output, exit 0 with `ok` on every line."
+          },
+          {
+            "id": "WI-0290_REQ_001_AC_005",
+            "description": "The schema schemas/sdlc-migration-record/v1/sdlc-migration-record.schema.json is closed (`schema`, `id`, `createdAt`, `links` of `path` and `target`, and `rolledBackAt`, a timestamp or null), accepts the record the command writes and rejects a record with another property, a missing property or a link without a target, and passes the schema gate."
+          },
+          {
+            "id": "WI-0290_REQ_001_AC_006",
+            "description": "Existing behavior is otherwise unchanged: the diff of the context branch against master changes only the owned paths of the implementation task and none of the paths the non-goals forbid, and typecheck, build, the complete test suite, the schema gate and `work-item validate` pass after the final edit."
+          }
+        ]
+      },
+      {
+        "id": "WI-0290_REQ_002",
+        "name": "rollback-of-the-migration",
+        "description": "`sdlc migrate --rollback` undoes the newest record of `<home>/migrations/` that is not rolled back yet (its `rolledBackAt` is null): it recreates each recorded link at its path with its recorded target text and sets `rolledBackAt` in that record. A path that already is a symbolic link with the recorded target text counts as restored, so the rollback combines in either order with `install.mjs --link-source` (WI-0287), which links `~/.claude/agents` again and restores the legacy repository layout, and a `migrate` after a rollback works again. When no record is left to undo, or a recorded path is occupied by anything else, it exits 1 with one line naming the path or the missing record and changes nothing (no link recreated, no record changed); a directory at `~/.claude/agents` that a launch from an installed bundle filled with agent copies is such an occupant, and the line says to remove it and run the rollback again.",
+        "reason": "Request: \"Migration from the legacy layout (...) with rollback.\" WI-0287 `--link-source` restores the legacy repository layout and the `~/.claude/agents` link but no PATH entry, so this requirement restores what the migration removed.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0290_REQ_002_AC_001",
+            "description": "After `migrate` removed the three links of the legacy machine, `migrate --rollback` exits 0 and recreates each link with exactly its recorded target text (the relative one stays relative), sets `rolledBackAt` in the record (which still validates against sdlc-migration-record/v1), and leaves every other file under HOME byte-identical; when `install.mjs --link-source` had already linked `~/.claude/agents` again, the rollback exits 0 and restores the other two; and a `migrate` run afterwards removes the three links again and writes a second record."
+          },
+          {
+            "id": "WI-0290_REQ_002_AC_002",
+            "description": "`migrate --rollback` exits 1 with one line and changes nothing, so no link is recreated and no record changes, when there is no record, when every record is already rolled back, and when one of two recorded paths is occupied, by a regular file or by a directory that holds agent copies written by a launch from an installed bundle (the other recorded link is not recreated); the line names the occupied path."
+          },
+          {
+            "id": "WI-0290_REQ_002_AC_003",
+            "description": "On the legacy fixture machine of the migration, `install.mjs --link-source` and `migrate --rollback`, run in either order after `install.mjs --bind` and `migrate`, restore the legacy layout: the repository commits `.sdlc/version.json` and the six entry scripts again, and `~/.claude/agents` and the PATH `sdlc` are links with the targets they had before the migration."
+          }
+        ]
+      },
+      {
+        "id": "WI-0290_REQ_003",
+        "name": "documentation-installed-model",
+        "description": "README.md and SKILL.md describe the installed model as implemented: the bundles in `<home>/<id>`, the shim and `current.json`, the binding file `.sdlc/binding.json`, the bootstrap flow of a fresh clone, the migration from the legacy layout with its rollback, and the recovery messages, that is the cause of each message the shim, the Git hooks, `launch.mjs`, `doctor` and the bootstrap script print when a bundle or a binding or a link is missing or does not verify, and the command that fixes it. README.md no longer has the stale `Current seed` text, and neither file holds a `/home/<user>` path.",
+        "reason": "Request: \"README (remove stale \\\"seed\\\" text) and SKILL.md section 7 describe the installed model, the binding file, the bootstrap flow and recovery messages, with no `/home/<user>` paths.\" and the series constraint \"SKILL.md section 7 and README describe the behavior as implemented, updated in the same work item, with no `/home/<user>` paths.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0290_REQ_003_AC_001",
+            "description": "README.md and SKILL.md (section 7, and the command table of section 2 for `migrate`) name each of: the installed layout under `<home>`, the shim and `current.json`, the binding file and its repository identity, the bootstrap flow (the generated setup script, the one-time trust decision and its exit codes), `migrate` with `--dry-run` and `--rollback`, the repository migration (`install.mjs --bind`) and the rollback (`install.mjs --link-source`), and a list of the recovery messages with, for each, its cause and the command that fixes it; every statement agrees with the code and the help text of the commands of WI-0278 to WI-0289 and this item."
+          },
+          {
+            "id": "WI-0290_REQ_003_AC_002",
+            "description": "README.md has no heading `Current seed` and does not contain the word `seed`, and neither README.md nor SKILL.md holds a path that starts with `/home/` followed by a name."
+          }
+        ]
+      },
+      {
+        "id": "WI-0290_REQ_004",
+        "name": "acceptance-no-checkout-run",
+        "description": "A no-checkout acceptance suite proves that, after `install.mjs --bind` from a fixture sdlc checkout in a clone, with a temporary HOME that holds nothing, renaming the checkout directory away leaves sdlc working: the CLI through the shim (`sdlc version`, `sdlc work-item list`, `sdlc work-item validate`), a commit through the installed Git hooks, `launch.mjs --dry-run` of the installed bundle, the guard hook and state-script commands of the bundle's agent definitions, and schema validation of the bundle's schemas; and that no file, file name or link of the sdlc home, the shim and the clone's hooks refers to the checkout.",
+        "reason": "Request: \"no-checkout run (rename the checkout away; CLI, hooks, launch dry-run, agent snippets, schema validation all work, and a scan of `~/.sdlc/<id>` finds no path into the checkout).\" and the series goal \"nothing at runtime ... may reference or require the sdlc source checkout\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0290_REQ_004_AC_001",
+            "description": "With the checkout renamed away and a `sh` that evaluated the `init.mjs` output, in the bound clone: `sdlc version --json` reports the bound id with the source `pin`; `sdlc work-item list` and `sdlc work-item validate` of a valid work item exit 0; a commit exits 0 through the installed hooks while a commit that the pre-commit hook must refuse is refused (so the hook ran); the installed bundle's `launch.mjs --dry-run` exits 0; the guard hook command and a state-script command taken from an agent definition of the bundle run and give the guard's decision and the state script's output; and schema validation of the bundle's `schemas/` exits 0."
+          },
+          {
+            "id": "WI-0290_REQ_004_AC_002",
+            "description": "A scan of every file name, every file content (`node_modules` and binary files included) and every symbolic link target text of the sdlc home (the bundle, the shim and the source record included), of `~/.claude` and of the clone's Git hooks finds neither the checkout's path as the build saw it nor its path after the rename."
+          }
+        ]
+      },
+      {
+        "id": "WI-0290_REQ_005",
+        "name": "acceptance-no-tracked-artifacts",
+        "description": "The acceptance suite proves that no installation artifact is tracked in a bound repository: after the install, `--bind`, the Git hooks, a `launch.mjs --dry-run` and a commit, the paths Git tracks differ from those the repository tracked before sdlc touched it only by `.sdlc/binding.json`, an optional `.sdlc/config.json` and an optional setup script (`scripts/install.mjs`) added, and the legacy pin and the six entry scripts removed; the working tree has no untracked file that Git does not ignore.",
+        "reason": "Request: \"no installation artifacts tracked in a bound repository (only the binding file, optional team config, optional setup script).\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0290_REQ_005_AC_001",
+            "description": "In a consumer repository that tracked the legacy pin and entry scripts and its own files, and in a second one that also tracks its own `scripts/install.mjs` and `.sdlc/config.json`, the whole output of `git ls-files` after install, bind, hooks, a launch dry-run and a commit that modifies an existing tracked file equals the output before, minus the pin and the six entry scripts, plus `.sdlc/binding.json`, and no tracked path outside `.sdlc/` is added; `git status --porcelain` lists nothing, with `.claude/.scratch/` ignored through `info/exclude`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0290_REQ_006",
+        "name": "acceptance-two-clones-two-versions",
+        "description": "The acceptance suite proves that two clones bound to two bundles of different versions run at the same time with their own agents and hooks: while both run, `sdlc version` in each clone reports that clone's bundle, a commit in each runs the hook handler of that clone's bundle, a launch of each bundle with a stub `claude` starts it with that bundle's own agent definitions, and neither run changes the other's bundle, binding or registry entry.",
+        "reason": "Request: \"two clones bound to two versions run concurrently with their own agents and hooks.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0290_REQ_006_AC_001",
+            "description": "Two bound clones, each bound by `install.mjs --bind` from its own fixture checkout of another package version, with a launch of each bundle's stub `claude` that stays alive until the other clone's stub is alive, so that both sessions run at the same time while the commands below run: `sdlc version --json` in each reports its own bundle id; a commit in each runs the hook handler of its own bundle, shown by a difference the two fixture bundles carry; each stub `claude` records its own bundle's agent definitions, and the agent copies of both bundles are present in `~/.claude/agents` afterwards; both bundles, both bindings and both registry entries are unchanged by the other clone's run."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0290/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds the command `sdlc migrate` with `--dry-run` and `--rollback`, and the migration record schema; every other command and the installed layout behave as before.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
