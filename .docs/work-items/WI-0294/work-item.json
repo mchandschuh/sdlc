@@ -1,0 +1,328 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0294",
+  "status": "planned",
+  "title": "Use haiku planner/implementator when complexity/level-of-effort is low",
+  "priority": "urgent",
+  "authoredBy": "michael",
+  "fromRepository": "michael",
+  "type": "feature",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "moderate"
+  },
+  "objective": "Add a scoring step that runs on the work item's `<ID>-planning` branch before the planner: a new agent, `sdlc-work-item-scorer`, scores the request under the named keys of a key-value score record, `.docs/work-items/<ID>/work-item-score.json` (new schema work-item-score/v1, with the documented default keys `complexity`, `risk` and `levelOfEffort` and room for custom keys), and commits only that record on the planning branch. The dispatch classification gains the stage `score` (behind the orchestrator setting `scoring`, off by default and turned on for the sdlc repository), which starts the scorer under the planner caps before any planner; the pre-commit hook admits the scorer's commit; and the start entries of the planner and the implementer carry the model `haiku` when the score record rates `complexity` and `levelOfEffort` `routine`, while the strategy reviewer and every other agent keep their declared model. A new document, `.docs/work-item-scoring.md`, records the research on software complexity scoring, how the scorer scores each default key, and how the score aligns with the existing complexity ratings (WI-0098), the planner tier and the scoping proposal of `.docs/llm-modularization.md` (WI-0113); SKILL.md describes the stage, the record, the setting and the model rule.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0294-work-item-scorer",
+      "created": false,
+      "rationale": "Isolates the scorer agent, the score record schema, the `score` dispatch stage and its setting, the model selection, the pre-commit change, the documentation and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n# Details\n\nIf the work item is simple we can use simpler agents. We'll use haiku. We'll keep the strategy-reviewer as sonnet.\nThis requires a pre-planning step in the <work-item>-planning branch where we run sdlc-work-item-scorer agent that\nscores the complexity. Research software complexity scoring and include documentation as part of this work item\nregarding how sdlc-work-item-scorer scores a work item's complexity/risk/level-of-effort. There may be another\nscoring work item in this repository. Ensure we're not duplicating work, and also ensure we're in alignment.\nIf there's a conflict, raise a question to the human operator. This work item is considered complete when we\nhave a step on the work-item planning branch that runs before sdlc-planner via sdlc-work-item-scorer, and its\njob is to provide scoring of the work item. If necessary we can modify work-item.schema.json to a new version\nto support persisting the score. It needs to be a complex scoring system capable of custom named keys for\nfuture growth and we can document default score keys, such as a complexity/risk/levelOfEffort, but by keeping\nit as a kvp object, other repositories can add their own scoring to influence how we process the work item",
+    "sha256": "ad0a444efc53dcf6b09319047faaafb99b12d066f755b1c6d3e5e59557996c37"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "scorer-agent",
+      "description": "Add .claude/agents/sdlc-work-item-scorer.md: for one work item in stage `score`, it creates or reuses the planning worktree on `<ID>-planning`, reads the request and the code it touches, scores each default key with a level and a rationale by the criteria of .docs/work-item-scoring.md, writes `.docs/work-items/<ID>/work-item-score.json`, and commits only that record on the planning branch. It runs under the existing `planner` guard role and declares the model `sonnet`.",
+      "reason": "Request: \"This requires a pre-planning step in the <work-item>-planning branch where we run sdlc-work-item-scorer agent that scores the complexity.\""
+    },
+    {
+      "name": "score-record",
+      "description": "Add schemas/work-item-score/v1/work-item-score.schema.json: the score record, whose `scores` member is a key-value object of named scores with the required default keys `complexity`, `risk` and `levelOfEffort` and any further custom key, each a level (`routine`, `moderate`, `high`, the planner tier scale) and a rationale.",
+      "reason": "Request: \"If necessary we can modify work-item.schema.json to a new version to support persisting the score. It needs to be a complex scoring system capable of custom named keys for future growth and we can document default score keys, such as a complexity/risk/levelOfEffort, but by keeping it as a kvp object, other repositories can add their own scoring\""
+    },
+    {
+      "name": "score-stage",
+      "description": "In src/core/work-item-dispatch-agents.ts (run by `sdlc work-item dispatch agents` and the preview adapter): the orchestrator setting `scoring` (`\"off\"` by default, or `\"on\"`) in .claude/scripts/sdlc-orchestrator-lib.mjs; with it on, a request-only work item that would be `plan` and whose planning branch holds neither the score record nor planning records is `score`, started as `sdlc-work-item-scorer` under the planner caps; a planning branch holding only the score record is `plan`. The stage, the agent and the prompt are added to the dispatch-agents response schema, the dispatcher's Agent list and the run-usage agent list. The sdlc repository turns the setting on in its own .claude/sdlc-orchestrator.json.",
+      "reason": "Request: \"This work item is considered complete when we have a step on the work-item planning branch that runs before sdlc-planner via sdlc-work-item-scorer, and its job is to provide scoring of the work item.\""
+    },
+    {
+      "name": "scorer-commit-hook",
+      "description": "In scripts/git_hooks.mjs: a work item whose index lists exactly its request and its score record is request-only, so the scorer's commit on the planning branch is not sent to `work-item validate`, which requires a work-item.json.",
+      "reason": "The scorer's commit is the step the request asks for; today the pre-commit hook validates every work-item directory that holds more than its request, and `work-item validate` refuses one without work-item.json."
+    },
+    {
+      "name": "model-selection",
+      "description": "The start entries of `sdlc-planner` (stages `plan`, `plan-revise`) and `sdlc-implementer` (stages `implement`, `rework`, `resume`) carry `model: \"haiku\"` when the work item's score record validates and rates `complexity` and `levelOfEffort` `routine`; the upgrade model still replaces it for an upgraded planner; no other start entry takes a model from the score.",
+      "reason": "Request: \"If the work item is simple we can use simpler agents. We'll use haiku. We'll keep the strategy-reviewer as sonnet.\""
+    },
+    {
+      "name": "planner-definition",
+      "description": "Tell sdlc-planner that its planning branch may start with the scorer's commit, whose score record it keeps unchanged and commits with its plan.",
+      "reason": "Request: \"a step on the work-item planning branch that runs before sdlc-planner\""
+    },
+    {
+      "name": "documentation",
+      "description": "Add .docs/work-item-scoring.md (research, the scoring of each default key, the record and custom keys, the model rule, alignment with the other scoring in this repository) and describe the stage, the record, the setting, the model rule, the hook change and the agent in SKILL.md.",
+      "reason": "Request: \"Research software complexity scoring and include documentation as part of this work item regarding how sdlc-work-item-scorer scores a work item's complexity/risk/level-of-effort. There may be another scoring work item in this repository. Ensure we're not duplicating work, and also ensure we're in alignment.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-work-item-schema-change",
+      "description": "Do not add the score to work-item.json or change the work-item schemas: the score lives in its own record, and the `complexity` ratings of WI-0098 stay as they are and select no model.",
+      "reason": "The request makes a new work-item schema version conditional (\"If necessary\"); a separate record needs none, and a work-item/v5 would change every reader of work-item/v4.",
+      "forbiddenFileWrites": [
+        "schemas/work-item/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-work-item-dispatch-command",
+      "description": "Do not change `sdlc work-item dispatch`, its schema or its help: it reports planning-branch stages as `plan` and gets no `score` stage.",
+      "reason": "The dispatcher reads only `sdlc work-item dispatch agents`; the coarser command already reports `strategy-review` and `plan-revise` as `plan`.",
+      "forbiddenFileWrites": [
+        "src/core/work-item-dispatch.ts",
+        "src/cli/commands/work-item/dispatch.command.ts",
+        "schemas/sdlc-cli-work-item-dispatch/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-guard-or-other-agent-change",
+      "description": "Add no guard role, and change no agent definition other than the new scorer, the dispatcher's Agent list and the planner's planning-branch text: the strategy reviewer, the reviewer and the implementer keep their declared models and text.",
+      "reason": "Request: \"We'll keep the strategy-reviewer as sonnet.\"; the scorer runs under the existing planner guard role, which already limits it to its planning worktree.",
+      "forbiddenFileWrites": [
+        ".claude/hooks/sdlc-agent-guard.mjs",
+        ".claude/agents/sdlc-strategy-reviewer.md",
+        ".claude/agents/sdlc-reviewer.md",
+        ".claude/agents/sdlc-implementer.md",
+        ".claude/agents/sdlc-integrator.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-custom-key-configuration",
+      "description": "Add no configuration through which a repository names its own score keys, and let no custom key change a stage or a model; the schema only admits custom keys, and readers ignore keys they do not know.",
+      "reason": "The request asks for a key-value record \"for future growth\"; how a repository declares its own keys and how they influence processing is left to a later work item.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-launch-option-or-status-change",
+      "description": "Add no launch.mjs option for the setting or for the models, no new cap, and no change to sdlc-status or the dispatch watcher.",
+      "reason": "The setting is a configuration key like `acceptance` (WI-0267); the scorer shares the planner caps.",
+      "forbiddenFileWrites": [
+        ".claude/scripts/sdlc-status.mjs",
+        ".claude/scripts/sdlc-dispatch-watch.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-work-item-data-in-tests",
+      "description": "Tests do not read or copy the repository's own .docs/work-items data, the user's HOME or configuration, or the network; they use temporary repositories and the package's own files.",
+      "reason": "Repository test policy (WI-0056).",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0294_REQ_001",
+        "name": "scorer-agent",
+        "description": "`.claude/agents/sdlc-work-item-scorer.md` must define the `sdlc-work-item-scorer` agent, which, for one work item in stage `score`, works in the work item's planning worktree on `<ID>-planning`, scores the request under the default keys `complexity`, `risk` and `levelOfEffort` by the criteria of `.docs/work-item-scoring.md`, writes the score record `.docs/work-items/<ID>/work-item-score.json`, and commits only that record on the planning branch, before any planner runs.",
+        "reason": "Request: \"This requires a pre-planning step in the <work-item>-planning branch where we run sdlc-work-item-scorer agent that scores the complexity.\" and \"This work item is considered complete when we have a step on the work-item planning branch that runs before sdlc-planner via sdlc-work-item-scorer, and its job is to provide scoring of the work item.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0294_REQ_001_AC_001",
+            "description": "The definition `.claude/agents/sdlc-work-item-scorer.md` exists with `name` `sdlc-work-item-scorer` and `model` `sonnet`; its `tools` include Read, Grep, Glob, Bash and Write and none of Edit, NotebookEdit and Agent; and its one PreToolUse hook runs the agent guard as `planner --agent sdlc-work-item-scorer`."
+          },
+          {
+            "id": "WI-0294_REQ_001_AC_002",
+            "description": "The body tells the agent to: stop and report unless its prompt names stage `score` and the planning branch holds neither `.docs/work-items/<ID>/work-item-score.json` nor a `work-item.json`; create the planning worktree with `git worktree add -b <ID>-planning ../<repo>-<ID>-planning <primary>`, or reuse the branch and worktree that exist; read the request and the code it touches; give each of `complexity`, `risk` and `levelOfEffort` a level `routine`, `moderate` or `high` and a rationale by the criteria of `.docs/work-item-scoring.md`; write the record in the form of work-item-score/v1; and commit only that path with the subject `<ID>: docs(scoring): score the work item` and the commit trailer. It says that the agent writes no other repository file (no work-item.json and no task record), does not plan, runs no `STATE planning`, and never pushes, tags or uses `--no-verify`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0294_REQ_002",
+        "name": "score-stage",
+        "description": "With the orchestrator setting `scoring` on, the dispatch classification (`sdlc work-item dispatch agents`, and the dispatch preview that adapts it) must classify a request-only work item that it would classify `plan`, and whose planning branch holds neither the score record nor planning records, as stage `score` and start `sdlc-work-item-scorer` for it under the planner caps, so that the scorer runs before the planner; once the planning branch holds the score record, the work item is `plan` again. The sdlc repository turns the setting on.",
+        "reason": "Request: \"This work item is considered complete when we have a step on the work-item planning branch that runs before sdlc-planner via sdlc-work-item-scorer, and its job is to provide scoring of the work item.\" The setting, off by default, keeps other repositories and every existing classification unchanged until a repository turns the step on, as the `acceptance` setting does (WI-0267); the request's \"other repositories can add their own scoring\" makes scoring a per-repository choice. The agent is registered in the dispatcher's Agent list and the run-usage report's list of dispatched agents, so that it can be started and its runs are recorded as WI-0096 requires. The sdlc repository turns the setting on in its own orchestrator file, so that the step runs here, as the request's completion sentence asks.",
+        "amends": [
+          {
+            "ref": "WI-0267_REQ_002",
+            "kind": "amends",
+            "reason": "WI-0267 classifies an accepted request, and a request without a decision while the acceptance setting is off, \"as today\": `plan`. With the scoring setting on, the dispatch classification of the agents gives such a request `score` while its planning branch holds neither the score record nor planning records; `sdlc work-item dispatch` still gives it `plan`."
+          },
+          {
+            "ref": "WI-0267_REQ_003_AC_001",
+            "kind": "amends",
+            "reason": "`accept` stays directly before `plan`; the start order gains `score`, directly after `plan`, and every other stage keeps its place. The WI-0267 test that pins the order without `accept` is re-pinned to include `score`."
+          },
+          {
+            "ref": "WI-0099_REQ_002_AC_001",
+            "kind": "amends",
+            "reason": "The behavior is unchanged; the configuration printed for a stored session gains the default key `scoring: \"off\"`, so the WI-0099 test that compares the printed configuration is re-pinned, as WI-0267 re-pinned it for `acceptance`."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0294_REQ_002_AC_001",
+            "description": "`DEFAULT_CONFIG.scoring` of .claude/scripts/sdlc-orchestrator-lib.mjs is `\"off\"`: the configuration resolved from an sdlc file and a repository file that do not set `scoring` has `scoring` `\"off\"`; it is `\"on\"` when either file sets `scoring` to `\"on\"`, the repository file's value winning over the sdlc file's, and `launch.mjs --print-config` prints the effective value, every other key being equal; a repository file or sdlc file that sets it to any other value (for example `true`, `\"yes\"`, `\"ON\"`) makes the resolution fail with a problem that names that file and `scoring`."
+          },
+          {
+            "id": "WI-0294_REQ_002_AC_002",
+            "description": "With `scoring` `\"on\"`, a request-only work item that the classification would give `plan` today, with no planning branch or with a planning branch that has no commit beyond the primary branch, has stage `score`, and the start list holds for it an entry with `agent` `sdlc-work-item-scorer`, `stage` `score`, no `model`, and the prompt `Repository: <root>`, `Primary branch: <primary>`, `Work item: <ID>`, `Stage: score`, `Planning branch: <ID>-planning`, one line each. The entry takes a slot of the planner role: with `caps.planner` 1, one `score` item and one `plan` item of the same priority start one agent between them, no `score` entry starts while one `plan` claim runs, and no `plan` entry starts while one `score` claim runs. A request that waits on a front-matter `dependsOn` without work-item.json, or on a recorded planning wait, stays `blocked` with the reason of today, and a request whose planner requested the upgrade stays `plan` with the upgrade model."
+          },
+          {
+            "id": "WI-0294_REQ_002_AC_003",
+            "description": "With `scoring` `\"on\"` and with it `\"off\"`, a request-only work item whose planning branch's only commit beyond the primary branch adds `.docs/work-items/<ID>/work-item-score.json` has stage `plan` with a `sdlc-planner` start entry, not `score` and not `strategy-review`; a request-only work item whose planning branch holds planning records (a work-item.json) and no score record is classified as today (for example `strategy-review` round 1), not `score`."
+          },
+          {
+            "id": "WI-0294_REQ_002_AC_004",
+            "description": "With `scoring` `\"off\"`, or not set, no work item has stage `score`, and every work item without a score record has the stage, reason and start entry it has today."
+          },
+          {
+            "id": "WI-0294_REQ_002_AC_005",
+            "description": "`START_ORDER` of src/core/work-item-dispatch-agents.ts lists `score` directly after `plan`, with `accept` still directly before `plan` and every other stage in its place; the sdlc-cli-work-item-dispatch-agents/v1 schema lists `score` in the stage enum of `items` and of `start` and `sdlc-work-item-scorer` in the `agent` enum of `start`, and a report with a `score` item and its start entry validates against it."
+          },
+          {
+            "id": "WI-0294_REQ_002_AC_006",
+            "description": "The `tools` of .claude/agents/sdlc-claude-entry.md list `sdlc-work-item-scorer` in `Agent(...)`, and `DISPATCHED_AGENTS` of .claude/scripts/sdlc-run-usage.mjs includes `sdlc-work-item-scorer`, so the run-usage report gives a record for a finished `sdlc-work-item-scorer` transcript with work item and stage `score` from its prompt header."
+          },
+          {
+            "id": "WI-0294_REQ_002_AC_007",
+            "description": "The sdlc repository's own orchestrator file, `.claude/sdlc-orchestrator.json`, sets `scoring` to `\"on\"` and is otherwise unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0294_REQ_003",
+        "name": "scorer-commit-hook",
+        "description": "The pre-commit hook must let the scorer's commit through: a work item whose index lists exactly its `work-item-request.md` and its `work-item-score.json` under its directory is request-only, so it is not sent to `work-item validate`; every other staged work item is classified and validated as before.",
+        "reason": "Request: \"a step on the work-item planning branch that runs before sdlc-planner via sdlc-work-item-scorer\": the scorer commits its record on the planning branch before a work-item.json exists, and today the hook validates every work-item directory that holds more than its request, which `work-item validate` refuses without a work-item.json.",
+        "amends": [
+          {
+            "ref": "WI-0049_REQ_001",
+            "kind": "amends",
+            "reason": "Request-only meant that the index lists exactly the request under the work-item directory; it now also covers a directory that lists exactly the request and the score record `work-item-score.json`, the state the scorer commits before planning."
+          },
+          {
+            "ref": "WI-0049_REQ_003",
+            "kind": "amends",
+            "reason": "A directory with other files but no work-item.json stays validated, except a directory whose only other file is the score record, which is request-only. A directory with the score record and any further file is validated as before."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0294_REQ_003_AC_001",
+            "description": "In a temporary repository with the hooks installed and the real CLI built from the checkout, on a branch `<ID>-planning` whose work-item directory holds only its committed request, a commit that adds `.docs/work-items/<ID>/work-item-score.json` exits 0, the commit contains the record, and the hook prints nothing; with a stub CLI that fails every validation, the same commit exits 0 and the stub's invocation log has no `work-item validate` for that work item."
+          },
+          {
+            "id": "WI-0294_REQ_003_AC_002",
+            "description": "A commit whose index lists, under a work-item directory without work-item.json, the request, the score record and one more file (for example a task record under `steps/`) is still validated and is blocked with the record-not-found finding, nothing committed; a commit of a work item whose index holds its work-item.json and the score record is validated as before; and a directory that lists only its request stays request-only."
+          }
+        ]
+      },
+      {
+        "id": "WI-0294_REQ_004",
+        "name": "score-record",
+        "description": "The schema `schemas/work-item-score/v1/work-item-score.schema.json` (`https://schemas.handschuh.dev/sdlc/work-item-score/v1`) must define the score record: a closed object with `schema`, `workItemId`, `scoredBy`, `scoredAt` and `scores`, where `scores` is a key-value object of named scores that requires the default keys `complexity`, `risk` and `levelOfEffort` and admits any further key whose name matches `^[a-z][A-Za-z0-9]*$`, and each score is a closed object of `level` (`routine`, `moderate` or `high`) and a non-empty `rationale`.",
+        "reason": "Request: \"If necessary we can modify work-item.schema.json to a new version to support persisting the score. It needs to be a complex scoring system capable of custom named keys for future growth and we can document default score keys, such as a complexity/risk/levelOfEffort, but by keeping it as a kvp object, other repositories can add their own scoring to influence how we process the work item\". The levels are the planner tier scale that the WI-0098 complexity ratings use, so the two scorings align.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0294_REQ_004_AC_001",
+            "description": "The schema validates with the repository's schema gate, its examples validate against it, and it accepts a record with the three default keys and one with a further custom key (for example `securityImpact`), each score with every one of the three levels."
+          },
+          {
+            "id": "WI-0294_REQ_004_AC_002",
+            "description": "The schema rejects a record without one of `complexity`, `risk` and `levelOfEffort`; a level outside the three (for example `low`, `Routine`, or a number); an empty or missing rationale; a score with another property; a key that does not match the name pattern (for example `Risk Score`); a `scores` that is not an object; a missing top-level member; a further top-level member; and a `workItemId` that is not a work-item identifier."
+          }
+        ]
+      },
+      {
+        "id": "WI-0294_REQ_005",
+        "name": "model-selection",
+        "description": "The start entries of `sdlc-planner` (stages `plan` and `plan-revise`) and of `sdlc-implementer` (stages `implement`, `rework` and `resume`) must carry `model` `haiku` when the work item's score record validates against work-item-score/v1 and rates both `complexity` and `levelOfEffort` `routine`, reading the record from the planning branch for the planner stages and from the primary branch for the implementer stages; the upgrade model still replaces it for an upgraded planner, and no other start entry, the strategy reviewer's included, takes a model from the score.",
+        "reason": "Request title: \"Use haiku planner/implementator when complexity/level-of-effort is low\", and \"If the work item is simple we can use simpler agents. We'll use haiku. We'll keep the strategy-reviewer as sonnet.\" `routine` is the lowest level of the scale. The dispatcher already passes a start entry's `model` to the Agent tool and passes none otherwise, so every agent without a model keeps its declared model.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0294_REQ_005_AC_001",
+            "description": "For a request-only work item whose planning branch holds a valid score record with `complexity` and `levelOfEffort` `routine`: the `plan` start entry has `model` `haiku`; after a planning commit and a strategy round that returns revise, the `plan-revise` start entry for round 2 has `model` `haiku`; the `strategy-review` start entry has no `model`; when the planner recorded `upgrade-requested`, the `plan` entry has the configured upgrade model and `Scope: upgraded`; and a `plan-revise` entry at or past `planner.upgradeAfterFailedRounds` has the upgrade model."
+          },
+          {
+            "id": "WI-0294_REQ_005_AC_002",
+            "description": "For a planned work item whose primary branch holds a valid score record with `complexity` and `levelOfEffort` `routine` beside its work-item.json: the `implement` start entry has `model` `haiku`; the `resume` start entry after an approved scope request has `model` `haiku`; the `rework` start entry after a review that requests changes has `model` `haiku`; and the `review` start entry has no `model`."
+          },
+          {
+            "id": "WI-0294_REQ_005_AC_003",
+            "description": "A planner or implementer start entry has no `model`, as today, when the work item has no score record, when the record rates `complexity` or `levelOfEffort` `moderate` or `high`, and when the record does not validate (for example a level `low`, or a file that is not JSON); a planning branch holding such a record is still `plan`, not `score`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0294_REQ_006",
+        "name": "planner-definition",
+        "description": "The planner definition must account for the scorer's commit: the planning branch may already hold the scorer's commit with `.docs/work-items/<ID>/work-item-score.json`, which the planner keeps unchanged in every planning commit it makes; planning is the scorer's commit, if any, plus one planner commit and the strategy reviewer's findings commits, and a revision that replaces the planning commit folds the scorer's commit into it with the record unchanged.",
+        "reason": "Request: \"a step on the work-item planning branch that runs before sdlc-planner via sdlc-work-item-scorer\": the planner resumes a planning branch the scorer created and must not treat or remove the scorer's record as its own draft.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0294_REQ_006_AC_001",
+            "description": ".claude/agents/sdlc-planner.md states, in section 2 (planning worktree), that the planning branch may hold the scorer's commit with `.docs/work-items/<ID>/work-item-score.json`, that a branch whose only commits are the scorer's counts as one without commits of the planner's own, and that the planner never changes or deletes that record; in section 4, that planning is the scorer's commit, when there is one, plus exactly one planner commit and the strategy reviewer's findings commits; and in the Revise section, that replacing the planning commit folds the scorer's commit into it and keeps the record unchanged in the tree. The existing clauses of these places are kept."
+          }
+        ]
+      },
+      {
+        "id": "WI-0294_REQ_007",
+        "name": "documentation",
+        "description": "`.docs/work-item-scoring.md` must document the research on software complexity scoring, how `sdlc-work-item-scorer` scores a work item's complexity, risk and level of effort, the score record and its custom keys, the model rule, and how this scoring aligns with the other scoring in the repository; SKILL.md must describe the stage, the record, the setting, the model rule, the hook change and the agent.",
+        "reason": "Request: \"Research software complexity scoring and include documentation as part of this work item regarding how sdlc-work-item-scorer scores a work item's complexity/risk/level-of-effort. There may be another scoring work item in this repository. Ensure we're not duplicating work, and also ensure we're in alignment.\" SKILL.md is where the repository documents every stage, setting and agent (section 2 rule: the guide is updated in the work item that changed the process).",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0294_REQ_007_AC_001",
+            "description": ".docs/work-item-scoring.md has: a research section that names established ways to score software size, complexity, risk and effort (at least relative estimation such as story points or t-shirt sizes, function points, COCOMO, code metrics such as cyclomatic or cognitive complexity, and a likelihood-and-impact risk matrix), each with what it measures and what the scorer takes from it; for each of `complexity`, `risk` and `levelOfEffort`, what it rates and the criteria for `routine`, `moderate` and `high`; the record, its schema and how a custom key is added and ignored by readers that do not know it; the model rule (`haiku` for the planner and the implementer when `complexity` and `levelOfEffort` are `routine`, the strategy reviewer unchanged) and the `scoring` setting; and an alignment section that compares the score with the `complexity` ratings of work-item.json (WI-0098), the planner tier, the scoping step proposed in .docs/llm-modularization.md (WI-0113) and the unused work-item-assessment/v1 schema, and states what each is for, that none is duplicated, and that no conflict was found."
+          },
+          {
+            "id": "WI-0294_REQ_007_AC_002",
+            "description": "SKILL.md describes: the `scoring` key, its values and its default under \"Orchestrator configuration\"; in section 5, the `score` stage, when a request is classified `score` and when `plan`, its place after `plan` in the start order, the planner caps and the `sdlc-work-item-scorer` agent; the score record, its path and schema; the model rule; in the pre-commit description of section 7, the request-only rule with the score record; and the scorer in the list of agent definitions that the installer links. No sentence contradicts the implementation."
+          }
+        ]
+      },
+      {
+        "id": "WI-0294_REQ_008",
+        "name": "unchanged-behavior-and-gates",
+        "description": "Apart from the scorer, the record schema, the `score` stage and its setting, the model rule, the hook change and the documentation, existing behavior must stay unchanged, and the gates must pass.",
+        "reason": "Scope bound of the request: it adds a scoring step and a model choice; nothing else the orchestrator does changes.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0294_REQ_008_AC_001",
+            "description": "On the context branch, `git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0294/, and none of the non-goals' forbiddenFileWrites; existing test files change only by the pinned-list entries and re-pins named in the implementation result; and `yarn typecheck`, `yarn build`, `yarn test`, schema-validate of schemas/work-item-score/v1/work-item-score.schema.json and schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json, and `node ./bin/cli.js work-item validate --work-item WI-0294 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0294/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds an agent definition, a record schema, an orchestrator configuration key (off by default), a dispatch stage and its agent in the dispatch-agents response schema, a model on planner and implementer start entries for low-scored work items, and a widened request-only rule in the pre-commit hook. With the setting off and no score record, every work item is dispatched as before.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
