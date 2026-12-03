@@ -107,9 +107,15 @@ sdlc --repository sdlc work-item new --title "<title>" --authored-by "<author>" 
   --from-repository "<repository>" --request ./bug.md --priority high --json
 ```
 
-- `<name>` is a key of the `repositories` map in `~/.sdlc/config.json`, which
-  `scripts/install.mjs` maintains (section 7); it is the directory name of the
-  registered repository's root. The option takes a name, never a path.
+- `<name>` is a repository id of the registry `~/.sdlc/registry.json`, which
+  `scripts/install.mjs` maintains (section 7), or the directory name of a root
+  registered there. The option takes a name, never a path. A name that matches
+  more than one registered root (two clones, or two repositories with one
+  directory name) is ambiguous: the command is not run, and the one stderr line
+  names every candidate as `<id> <root>`; name the repository by its id (a
+  repository with several clones is then still ambiguous) or run the command in
+  its directory. While the registry file does not exist, `<name>` is a name of the
+  `repositories` map of the sdlc configuration (`~/.sdlc/config.json`), as before.
 - The command runs as if sdlc had been started in the registered root: every
   repository lookup that would start from the working directory starts there.
   The working directory itself does not change, so path-valued arguments such
@@ -169,6 +175,7 @@ The current command registry exposes these families:
 | `ref migrate-task-local-up` | Mutating migration under one path or work-item scope; inspect the report before committing. |
 | `ref migrate-work-item-up` | Mutating migration for one complete work-item directory. |
 | `repository info` | Find the nearest Git repository from a supplied path. |
+| `repository list` | Read-only: list every root registered in `~/.sdlc/registry.json` with its repository id and its directory name as display slug, one line each ordered by directory name, then id, then the registry's order of the roots, or `No repositories registered.`; while the registry file does not exist, the `repositories` map of the sdlc configuration is listed instead and `--json` (`cli-repository-list/v1`) reports `legacy: true`. An invalid registry file is one stderr line and exit 1 (section 7). |
 | `stat` | Inspect one repository-tracked file and its object metadata. |
 
 The former `work-item <collection> list` and `task <collection> list` commands
@@ -1372,6 +1379,13 @@ whether dependencies are complete, and `work-item start`, merges, and hooks do
 not enforce dependency completion. The CLI does not yet compute an order across
 work items: there is no `work-item linearize` command.
 
+The registered checkouts that `work-item validate`, `work-item next`, `work-item
+dispatch` and the interim classifier read are the roots of `~/.sdlc/registry.json`
+(section 7), in registry order, when that file exists, and only then: each root is
+one candidate checkout, so two clones with one directory name are two candidates.
+While the file does not exist they read the `repositories` map of the sdlc
+configuration as described above. No reader writes either file.
+
 Dependency resolution keeps its own function: `ref resolve` does not resolve
 other repositories, whatever the registry holds. It reports a global reference
 to another repository as belonging to that repository, and every reference
@@ -1947,14 +1961,58 @@ symlink elsewhere is replaced; an existing real `~/.claude/agents` directory is
 never replaced and is reported as `skipped`.
 
 Every installer run also registers the Git repository it runs in, for
-`sdlc --repository <name>` (section 2): it sets
-`repositories["<basename of the repository root>"]` to the absolute repository
-root in `~/.sdlc/config.json`. A missing file is created with `schema` and
-`repositories`; an existing file keeps every other property and entry, and is
-rewritten only when the entry changes, so a rerun leaves it byte-identical. A file
-that is not valid JSON, or not a JSON object, makes the installer exit 1 with one
-line naming it, and the file is left unchanged. Two repositories with the same
-directory name share one entry: the last one installed wins.
+`sdlc --repository <name>` (section 2) and the dependency resolution (section 5),
+in the registry `~/.sdlc/registry.json` (schema `sdlc-registry/v1`,
+`schemas/sdlc-registry/v1/`), which maps each repository id to its clone roots:
+
+- The id is the identity of the repository: the `repositoryId` of the
+  `.sdlc/binding.json` committed on its primary branch (`master`, otherwise
+  `main`), read from the committed tree and never from a working tree; otherwise
+  the first 32 hex characters of the sha256 of its normalized origin URL (the
+  normalization `repositoryIdentifier` applies, so `git@<host>:<owner>/<name>.git`
+  and `https://<host>/<owner>/<name>` agree); otherwise of its root path. The
+  directory name is only a display slug. A path outside any repository gets the
+  hash of the path as given. A committed binding that is not valid JSON or has no
+  `repositoryId` of 32 lowercase hex characters stops the run before anything else
+  changes, with one stderr line naming the file and the branch.
+- The registered root is the main checkout: a linked worktree resolves to its
+  repository, so the worktree's path is never registered.
+- The run adds the root to its id and removes it from every other entry, drops an
+  entry left without roots, and writes the file (through a temporary file and a
+  rename) only when its content changes. No run removes another root, so two
+  repositories named `llm` in different directories, or several clones of one
+  origin, all stay registered. The JSON report's `registry` entry gives `path`,
+  `id`, `root` and `status`, `registered` or `present`.
+- When the registry file does not exist, the `repositories` map of
+  `~/.sdlc/config.json` that earlier installers wrote is migrated: each mapped
+  path is registered under its identity (a worktree as its main checkout, a path
+  that does not exist under its path hash), and `~/.sdlc/config.json` is then
+  rewritten without `repositories`, keeping every other property. The installer
+  never creates `~/.sdlc/config.json`. A registry that is not valid JSON or breaks
+  sdlc-registry/v1, or a `config.json` it must migrate that is not valid JSON,
+  makes the installer exit 1 with one line naming the file, and both files are
+  left unchanged.
+
+`sdlc repository list [--json]` lists the registered roots read-only (section 2),
+and `sdlc --repository <name>` reports an ambiguous name. The readers use the
+registry when the file exists and, only while it does not, the `repositories` map
+of the sdlc configuration, which they never write.
+
+`.sdlc/binding.json` (schema `sdlc-binding/v1`,
+`schemas/sdlc-binding/v1/sdlc-binding.schema.json`) is the file a repository
+commits to be bound to an sdlc bundle: `schema`, the random `repositoryId` (32
+lowercase hex characters, committed once and kept), and `sdlc` with `version`,
+`hash`, `id` (`<semVer>-<first 12 hex characters of the hash>`), `source`
+(`name`, optional `url`, `commit`, `tree`, `tag`), `archives` (`url`, `sha256`),
+`lockfileSha256` and `node`. It holds no machine path, token or sdlc code, and a URL has
+no user part (an ssh URL only the user `git`) and no query string. The library
+`src/core/repository-binding.ts` reads and writes it: a directory with only the
+legacy `.sdlc/version.json` reads as `legacy` with one warning line, one with
+neither as `unbound`, and a binding file that is not valid is an error naming it.
+A bundle id that contains `/` or `..`, or does not match `<semVer>-<12 hex>`, is
+rejected before any path is built from it. Nothing writes or commits
+`.sdlc/binding.json` outside the library yet, and nothing reads it to choose a
+bundle.
 
 Every installer run also binds the repository it runs in to the version of the
 sdlc checkout holding the installer, and reports the outcome in the `binding`

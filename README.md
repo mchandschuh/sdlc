@@ -54,13 +54,35 @@ this repository's `SKILL.md`; see `SKILL.md` §7 for details.
 Every run also links `~/.claude/agents` to this repository's `.claude/agents/`
 (the sdlc agent definitions) unless `--no-agents` is given.
 
-Every run also registers the Git repository it runs in, in the `repositories`
-map of `~/.sdlc/config.json`, as `<directory name of the repository root>` =>
-`<absolute repository root>`, keeping the rest of the file. A registered
-repository can then be used from anywhere with `--repository <name>` as the first
-argument, for example `sdlc --repository sdlc work-item new --title <title>
---authored-by <author> --from-repository <repository> --request <file>`; see
+Every run also registers the Git repository it runs in in the registry
+`~/.sdlc/registry.json` (schema `sdlc-registry/v1`), which maps each repository id
+to the roots of its clones. The id is the `repositoryId` of the
+`.sdlc/binding.json` committed on the primary branch (`master`, otherwise `main`);
+a repository without one gets a hash of its normalized origin URL, otherwise of
+its root path. The directory name of a root is only its display slug, so two
+repositories named `llm` in different directories both stay registered, and a
+linked worktree is registered as its main checkout. When there is no registry yet,
+the `repositories` map that older installers wrote to `~/.sdlc/config.json` is
+migrated into it and removed from that file, which keeps every other property.
+`sdlc repository list` lists every registered root with its id and slug.
+
+A registered repository can be used from anywhere with `--repository <name>` as
+the first argument, where `<name>` is a repository id or the directory name of a
+registered root, for example `sdlc --repository sdlc work-item list --json`. A
+name that matches more than one registered root is reported as ambiguous and no
+command runs; name the repository by its id or run the command in its directory.
+While `~/.sdlc/registry.json` does not exist, `--repository` and the dependency
+resolution read the `repositories` map of the sdlc configuration as before. See
 `SKILL.md` §2 and §7.
+
+`.sdlc/binding.json` (schema `sdlc-binding/v1`) is the only file a repository
+commits to be bound to an sdlc version: a random `repositoryId` and the bundle it
+uses (`sdlc.version`, `hash`, `id`, `source`, `archives`, `lockfileSha256`,
+`node`), with no machine path, token or sdlc code. `src/core/repository-binding.ts`
+reads and writes it, reads a repository that has only the legacy
+`.sdlc/version.json` as `legacy` with a warning, and rejects a bundle id that
+contains `/` or `..` or is not `<semVer>-<12 hex>` before any path is built from
+it. Nothing writes or reads a binding to choose a bundle yet.
 
 The schema set currently covers:
 
