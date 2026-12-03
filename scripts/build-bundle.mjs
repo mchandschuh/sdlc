@@ -2,7 +2,7 @@
 // Builds a relocatable, content-addressed bundle of everything sdlc needs at runtime from the tracked files of
 // the HEAD commit of the sdlc checkout this script belongs to. The checkout is only read.
 //
-// Usage: node scripts/build-bundle.mjs --out <directory> [--final-path <absolute path>]
+// Usage: node scripts/build-bundle.mjs --out <directory> [--final-path <absolute path> | --final-home <absolute path>]
 //
 //   --out <directory>         The directory the bundle is written to. It is created, or must exist and be empty,
 //                             and must not lie inside the checkout. Required.
@@ -11,6 +11,9 @@
 //                             stands in the rewritten derivation of the sdlc root in the bundle's agent
 //                             definitions, hooks and scripts, so it may not contain a quote, a backtick, a `$`,
 //                             a backslash or a line break.
+//   --final-home <path>       The sdlc home the bundle will be installed into: the final path is `<path>/<id>`,
+//                             with the id this build computes (the id does not depend on the final path), so one
+//                             build yields a bundle for `<home>/<id>`. Another form of --final-path; give one of the two.
 //
 // The bundle holds bin, dist (a production compile of the commit), scripts, schemas, SKILL.md, a package.json
 // without devDependencies, .claude/agents, .claude/hooks, .claude/scripts, config/defaults.json, a production
@@ -63,7 +66,7 @@ function childEnvironment(extra = {}) {
 }
 
 function usage() {
-  return 'usage: node scripts/build-bundle.mjs --out <directory> [--final-path <absolute path>]';
+  return 'usage: node scripts/build-bundle.mjs --out <directory> [--final-path <absolute path> | --final-home <absolute path>]';
 }
 
 function parseArguments(argv) {
@@ -74,7 +77,7 @@ function parseArguments(argv) {
       options.help = true;
       continue;
     }
-    const match = /^--(out|final-path)(?:=(.*))?$/su.exec(token);
+    const match = /^--(out|final-path|final-home)(?:=(.*))?$/su.exec(token);
     if (!match) fail(`unknown argument "${token}"; ${usage()}`);
     const value = match[2] ?? argv[++index];
     if (value === undefined || value === '' || (match[2] === undefined && value.startsWith('--'))) fail(`option --${match[1]} needs a value; ${usage()}`);
@@ -122,7 +125,7 @@ function checkedOutputDirectory(out) {
 }
 
 function checkedFinalPath(path, option = '--final-path') {
-  const subject = option === '--out' ? `the output directory ${JSON.stringify(path)}, which is the default final path (give --final-path to use another),` : `--final-path ${JSON.stringify(path)}`;
+  const subject = option === '--out' ? `the output directory ${JSON.stringify(path)}, which is the default final path (give --final-path to use another),` : `${option} ${JSON.stringify(path)}`;
   if (!isAbsolute(path)) fail(`${subject} must be an absolute path`);
   if (/["'`$\\\n\r]/u.test(path)) fail(`${subject} may not contain a quote, a backtick, a $, a backslash or a line break`);
   return resolve(path);
@@ -171,9 +174,12 @@ function main() {
   }
   if (options.out === undefined) fail(`option --out is required; ${usage()}`);
   const outputDirectory = checkedOutputDirectory(options.out);
+  if (options['final-path'] !== undefined && options['final-home'] !== undefined) fail(`give --final-path or --final-home, not both; ${usage()}`);
   const requestedFinal = options['final-path'] === undefined ? undefined : checkedFinalPath(options['final-path']);
+  // The home is checked as a final path is, because `<home>/<id>` stands in the same expressions; `<id>` has no such character.
+  const finalHome = options['final-home'] === undefined ? undefined : checkedFinalPath(options['final-home'], '--final-home');
   // The default final path is the output directory, which stands in the same expressions, so it is checked too.
-  if (requestedFinal === undefined) checkedFinalPath(outputDirectory, '--out');
+  if (requestedFinal === undefined && finalHome === undefined) checkedFinalPath(outputDirectory, '--out');
 
   const commit = git(['rev-parse', '--verify', 'HEAD^{commit}'], { encoding: 'utf8' }).trim();
   const tracked = trackedFiles();
@@ -227,7 +233,7 @@ function main() {
 
     // The bundle: the bytes with the placeholder and the derivation replaced, then node_modules, then the manifest.
     mkdirSync(outputDirectory, { recursive: true });
-    const finalPath = requestedFinal ?? checkedFinalPath(realpathSync(outputDirectory), '--out');
+    const finalPath = finalHome === undefined ? requestedFinal ?? checkedFinalPath(realpathSync(outputDirectory), '--out') : join(finalHome, id);
     const entries = [];
     for (const path of paths) {
       const { bytes, mode } = files.get(path);

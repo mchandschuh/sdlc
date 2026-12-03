@@ -157,7 +157,7 @@ async function createConsumer(layout: Layout, name: string, options: { readonly 
 }
 
 async function install(layout: Layout, cwd: string, args: readonly string[] = [], installer = layout.installer): Promise<Report> {
-  const result = await run(process.execPath, [installer, ...args], cwd, { HOME: layout.home });
+  const result = await run(process.execPath, [installer, '--link-source', ...args], cwd, { HOME: layout.home });
   expect(result.stderr).toBe('');
   expect(result.code).toBe(0);
   return JSON.parse(result.stdout) as Report;

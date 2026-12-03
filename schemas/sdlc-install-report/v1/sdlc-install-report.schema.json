@@ -1,0 +1,696 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.handschuh.dev/sdlc/install-report/v1",
+  "title": "SDLC Installer Report v1",
+  "description": "Closed document that scripts/install.mjs prints on standard output when a run completes (also with --dry-run): what each step did, or would do. A default run (`mode` bundle) reports the global step (`home`, `bundle`, `source`, `shim`, `init`, `current`) and the per-repository steps (`registry`, `hooks`, `exclude`, `binding`); a `--link-source` run reports the legacy steps (`agents`, `gitignore`, `binding`). `steps` is present only on a dry run. A refusal prints one line on standard error and no report.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "mode",
+    "dryRun",
+    "repositoryRoot",
+    "registry",
+    "hooks",
+    "skill",
+    "binding"
+  ],
+  "properties": {
+    "schema": {
+      "const": "https://schemas.handschuh.dev/sdlc/install-report/v1",
+      "description": "The install-report schema identifier.",
+      "examples": [
+        "https://schemas.handschuh.dev/sdlc/install-report/v1"
+      ]
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "bundle",
+        "link-source"
+      ],
+      "description": "`bundle` for the default run, `link-source` for the rollback run.",
+      "examples": [
+        "bundle"
+      ]
+    },
+    "dryRun": {
+      "type": "boolean",
+      "description": "True when the run was --dry-run: nothing was written, and every status says what the run would do.",
+      "examples": [
+        false
+      ]
+    },
+    "repositoryRoot": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The root of the repository the installer ran in.",
+      "examples": [
+        "/work/example"
+      ]
+    },
+    "registry": {
+      "$ref": "#/$defs/Registry",
+      "description": "The registry entry of the repository.",
+      "examples": [
+        {
+          "path": "/home/user/.sdlc/registry.json",
+          "id": "0123456789abcdef0123456789abcdef",
+          "root": "/work/example",
+          "status": "registered"
+        }
+      ]
+    },
+    "hooks": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "The Git hook files the run wrote; empty without --hooks in a --link-source run, and when the hooks directory holds files the repository tracks.",
+      "examples": [
+        [
+          "/work/example/.git/hooks/pre-commit"
+        ]
+      ]
+    },
+    "skill": {
+      "$ref": "#/$defs/Skill",
+      "description": "The SKILL.md link made for --skill, or null.",
+      "examples": [
+        {
+          "path": "/home/user/.claude/skills/sdlc/SKILL.md",
+          "target": "/home/user/.sdlc/0.16.0-0123456789ab/SKILL.md",
+          "status": "created"
+        },
+        null
+      ]
+    },
+    "binding": {
+      "$ref": "#/$defs/Binding",
+      "description": "The binding step.",
+      "examples": [
+        {
+          "status": "committed",
+          "id": "0.16.0-0123456789ab",
+          "version": "0.16.0",
+          "commit": "0123456789abcdef0123456789abcdef01234567"
+        }
+      ]
+    },
+    "home": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The sdlc home the run installed into: SDLC_HOME, otherwise ~/.sdlc. Only a default run has it.",
+      "examples": [
+        "/home/user/.sdlc"
+      ]
+    },
+    "bundle": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The bundle of the checkout's HEAD, as bundle install reports it.",
+      "examples": [
+        {
+          "id": "0.16.0-0123456789ab",
+          "version": "0.16.0",
+          "path": "/home/user/.sdlc/0.16.0-0123456789ab",
+          "status": "created"
+        }
+      ],
+      "required": [
+        "id",
+        "version",
+        "path",
+        "status"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The bundle id <semVer>-<hash12>.",
+          "examples": [
+            "0.16.0-0123456789ab"
+          ]
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The package version of the bundle.",
+          "examples": [
+            "0.16.0"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "<home>/<id>.",
+          "examples": [
+            "/home/user/.sdlc/0.16.0-0123456789ab"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "description": "`created`, or `unchanged` for an id already installed; `would-create` on a dry run.",
+          "examples": [
+            "created"
+          ]
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The source record of the bundle (sdlc-bundle-source/v1).",
+      "examples": [
+        {
+          "path": "/home/user/.sdlc/sources/0.16.0-0123456789ab.json",
+          "status": "created"
+        }
+      ],
+      "required": [
+        "path",
+        "status"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "<home>/sources/<id>.json.",
+          "examples": [
+            "/home/user/.sdlc/sources/0.16.0-0123456789ab.json"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "description": "`created`, `replaced` or `unchanged`.",
+          "examples": [
+            "created"
+          ]
+        }
+      }
+    },
+    "shim": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The shim and the `sdlc` executable in <home>/bin.",
+      "examples": [
+        {
+          "path": "/home/user/.sdlc/bin/sdlc.mjs",
+          "link": "/home/user/.sdlc/bin/sdlc",
+          "status": "created"
+        }
+      ],
+      "required": [
+        "path",
+        "link",
+        "status"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "<home>/bin/sdlc.mjs, the executable copy of the bundle's shim.",
+          "examples": [
+            "/home/user/.sdlc/bin/sdlc.mjs"
+          ]
+        },
+        "link": {
+          "type": "string",
+          "minLength": 1,
+          "description": "<home>/bin/sdlc, the executable that runs it.",
+          "examples": [
+            "/home/user/.sdlc/bin/sdlc"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "description": "`created`, `replaced` or `unchanged`.",
+          "examples": [
+            "created"
+          ]
+        }
+      }
+    },
+    "init": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The terminal registration script.",
+      "examples": [
+        {
+          "path": "/home/user/.sdlc/bin/init.mjs",
+          "status": "created"
+        }
+      ],
+      "required": [
+        "path",
+        "status"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "<home>/bin/init.mjs.",
+          "examples": [
+            "/home/user/.sdlc/bin/init.mjs"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "description": "`created`, `replaced` or `unchanged`.",
+          "examples": [
+            "created"
+          ]
+        }
+      }
+    },
+    "current": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The current bundle, which the shim runs when nothing else chooses one.",
+      "examples": [
+        {
+          "path": "/home/user/.sdlc/current.json",
+          "id": "0.16.0-0123456789ab",
+          "status": "created"
+        }
+      ],
+      "required": [
+        "path",
+        "id",
+        "status"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "<home>/current.json (sdlc-current/v1).",
+          "examples": [
+            "/home/user/.sdlc/current.json"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The bundle id current.json names after the run.",
+          "examples": [
+            "0.16.0-0123456789ab"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "description": "`created` when the run wrote it, `present` when one existed and was left as it was.",
+          "examples": [
+            "created"
+          ]
+        }
+      }
+    },
+    "exclude": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The ignore rule for the agents' scratch files.",
+      "examples": [
+        {
+          "path": "/work/example/.git/info/exclude",
+          "status": "added"
+        }
+      ],
+      "required": [
+        "path",
+        "status"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The info/exclude of the repository's common Git directory.",
+          "examples": [
+            "/work/example/.git/info/exclude"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "description": "`added` when the run appended `.claude/.scratch/`, `present` when the line was there.",
+          "examples": [
+            "added"
+          ]
+        }
+      }
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "With dryRun true, one line for each step that says what it would do. Absent otherwise.",
+      "examples": [
+        [
+          "build the bundle of HEAD into a temporary directory and remove it"
+        ]
+      ]
+    },
+    "agents": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The ~/.claude/agents link of a --link-source run.",
+      "examples": [
+        {
+          "path": "/home/user/.claude/agents",
+          "target": "/work/example/.claude/agents",
+          "status": "created"
+        }
+      ],
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "~/.claude/agents.",
+          "examples": [
+            "/home/user/.claude/agents"
+          ]
+        },
+        "target": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The checkout's .claude/agents.",
+          "examples": [
+            "/work/example/.claude/agents"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "description": "`created`, `replaced`, `unchanged`, `skipped` or `disabled`.",
+          "examples": [
+            "created"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Why the link was skipped.",
+          "examples": [
+            "Refusing to replace non-symlink /home/user/.claude/agents."
+          ]
+        }
+      }
+    },
+    "gitignore": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The .gitignore step of a --link-source run.",
+      "examples": [
+        {
+          "path": "/work/example/.gitignore",
+          "status": "committed",
+          "commit": "0123456789abcdef0123456789abcdef01234567"
+        }
+      ],
+      "required": [
+        "path",
+        "status"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The repository's .gitignore.",
+          "examples": [
+            "/work/example/.gitignore"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "description": "`committed`, `present`, `refused` or `would-commit`.",
+          "examples": [
+            "present"
+          ]
+        },
+        "commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$",
+          "description": "The commit that holds the rule.",
+          "examples": [
+            "0123456789abcdef0123456789abcdef01234567"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Why the step was refused.",
+          "examples": [
+            "HEAD is detached."
+          ]
+        }
+      }
+    }
+  },
+  "$defs": {
+    "Status": {
+      "type": "string",
+      "enum": [
+        "created",
+        "replaced",
+        "unchanged",
+        "present",
+        "registered",
+        "added",
+        "committed",
+        "refused",
+        "self",
+        "skipped",
+        "disabled",
+        "would-create",
+        "would-replace",
+        "would-register",
+        "would-add",
+        "would-commit"
+      ],
+      "description": "What a step did, or with `dryRun` true what it would do: `created`, `replaced` or `unchanged` for a file, link or bundle; `present` or `registered` for the registry entry; `added` for the exclude line; `committed` for a commit; `refused` for a step of a `--link-source` run that could not run (its `reason` says why); `self` for the sdlc repository itself; `skipped` for a step the options turned off; `would-...` for the same on a dry run.",
+      "examples": [
+        "created"
+      ]
+    },
+    "Registry": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The registry entry of the repository the installer ran in (sdlc-registry/v1).",
+      "examples": [
+        {
+          "path": "/home/user/.sdlc/registry.json",
+          "id": "0123456789abcdef0123456789abcdef",
+          "root": "/work/example",
+          "status": "registered"
+        }
+      ],
+      "required": [
+        "path",
+        "id",
+        "root",
+        "status"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The registry file ~/.sdlc/registry.json.",
+          "examples": [
+            "/home/user/.sdlc/registry.json"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$",
+          "description": "The repository id the root is registered under.",
+          "examples": [
+            "0123456789abcdef0123456789abcdef"
+          ]
+        },
+        "root": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The root of the main checkout.",
+          "examples": [
+            "/work/example"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "description": "`registered` or `present`, `would-register` on a dry run.",
+          "examples": [
+            "registered"
+          ]
+        }
+      }
+    },
+    "Skill": {
+      "description": "The SKILL.md link made for --skill, or null without --skill.",
+      "examples": [
+        {
+          "path": "/home/user/.claude/skills/sdlc/SKILL.md",
+          "target": "/home/user/.sdlc/0.16.0-0123456789ab/SKILL.md",
+          "status": "created"
+        },
+        null
+      ],
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The SKILL.md link made for --skill.",
+          "examples": [
+            {
+              "path": "/home/user/.claude/skills/sdlc/SKILL.md",
+              "target": "/home/user/.sdlc/0.16.0-0123456789ab/SKILL.md",
+              "status": "created"
+            }
+          ],
+          "required": [
+            "path",
+            "target",
+            "status"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The link <dir>/SKILL.md.",
+              "examples": [
+                "/home/user/.claude/skills/sdlc/SKILL.md"
+              ]
+            },
+            "target": {
+              "type": "string",
+              "minLength": 1,
+              "description": "What the link points to: the bundle's SKILL.md, or with --link-source the checkout's.",
+              "examples": [
+                "/home/user/.sdlc/0.16.0-0123456789ab/SKILL.md"
+              ]
+            },
+            "status": {
+              "$ref": "#/$defs/Status",
+              "description": "`created`, `replaced` or `unchanged`.",
+              "examples": [
+                "created"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "Binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The binding step: `.sdlc/binding.json` with --bind, the legacy pin and entry scripts with --link-source.",
+      "examples": [
+        {
+          "status": "committed",
+          "id": "0.16.0-0123456789ab",
+          "version": "0.16.0",
+          "commit": "0123456789abcdef0123456789abcdef01234567"
+        }
+      ],
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "$ref": "#/$defs/Status",
+          "description": "`committed`, `unchanged`, `self`, `skipped` (no --bind), `refused` (--link-source only) or `would-commit`.",
+          "examples": [
+            "committed"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The bundle id the binding names, with --bind.",
+          "examples": [
+            "0.16.0-0123456789ab"
+          ]
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The sdlc version the binding names.",
+          "examples": [
+            "0.16.0"
+          ]
+        },
+        "commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$",
+          "description": "The commit that holds the binding, when committed.",
+          "examples": [
+            "0123456789abcdef0123456789abcdef01234567"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Why the step was refused, one line.",
+          "examples": [
+            "The current branch is feature; the binding is committed only on main or master."
+          ]
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "schema": "https://schemas.handschuh.dev/sdlc/install-report/v1",
+      "mode": "bundle",
+      "dryRun": false,
+      "repositoryRoot": "/work/example",
+      "registry": {
+        "path": "/home/user/.sdlc/registry.json",
+        "id": "0123456789abcdef0123456789abcdef",
+        "root": "/work/example",
+        "status": "registered"
+      },
+      "hooks": [
+        "/work/example/.git/hooks/pre-commit"
+      ],
+      "skill": null,
+      "binding": {
+        "status": "skipped"
+      },
+      "home": "/home/user/.sdlc",
+      "bundle": {
+        "id": "0.16.0-0123456789ab",
+        "version": "0.16.0",
+        "path": "/home/user/.sdlc/0.16.0-0123456789ab",
+        "status": "created"
+      },
+      "source": {
+        "path": "/home/user/.sdlc/sources/0.16.0-0123456789ab.json",
+        "status": "created"
+      },
+      "shim": {
+        "path": "/home/user/.sdlc/bin/sdlc.mjs",
+        "link": "/home/user/.sdlc/bin/sdlc",
+        "status": "created"
+      },
+      "init": {
+        "path": "/home/user/.sdlc/bin/init.mjs",
+        "status": "created"
+      },
+      "current": {
+        "path": "/home/user/.sdlc/current.json",
+        "id": "0.16.0-0123456789ab",
+        "status": "created"
+      },
+      "exclude": {
+        "path": "/work/example/.git/info/exclude",
+        "status": "added"
+      }
+    }
+  ]
+}

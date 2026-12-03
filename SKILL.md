@@ -163,6 +163,10 @@ The current command registry exposes these families:
 | `config show` | Read-only: `[--origin] [--json]`: print the effective sdlc configuration of the repository the command runs in, resolved from the six layers of section 7 (the shipped defaults, `<sdlc home>/config.json`, the per-user repository file, the committed `.sdlc/config.json`, `SDLC_CONFIG`), one `<JSON Pointer> = <value>` line per value, with `--origin` the layer that supplied it; `--json` emits `cli-config-show/v1` with the layers read and, with `--origin`, the origins. A layer that cannot be resolved, or a machine-scope key in the committed file, is one line on stderr naming the file and the key, exit 1, nothing on stdout. |
 | `bundle install` | `--bundle <directory> [--json]`: install a bundle built by `scripts/build-bundle.mjs` into `~/.sdlc/<semVer>-<hash12>` (or `$SDLC_HOME/<semVer>-<hash12>` when `SDLC_HOME` is set and not empty): verify the source against its `bundle.json`, copy it under `.staging`, verify and make it read-only, rename it atomically, and report `created`, or `unchanged` for an installed id (verified, nothing modified); a source or installed directory that disagrees with its manifest is one line on stderr and exit 1, changing nothing; `--json` emits `cli-bundle-install/v1` (section 7). |
 | `bundle list` | Read-only: list the installed bundles of `<home>` in ascending order of id with their size in bytes and the registered repositories whose committed `.sdlc/version.json` pin names the bundle's version, `unreferenced` when none does; `--json` emits `cli-bundle-list/v1` (section 7). |
+| `bind` | `<id> [--allow-downgrade]`: bind the repository to the installed bundle `<id>` in one commit on `main` or `master` that adds `.sdlc/binding.json` (`source` from `<home>/sources/<id>.json`) and removes the legacy `.sdlc/version.json` and the six entry scripts; a repository already bound to the bundle gets no commit; refuses (exit 1, nothing changed) an id that is not installed or has no source record, another branch, a detached HEAD, uncommitted changes to those paths, and a lower version than the bound one without `--allow-downgrade`. |
+| `unbind` | Commit the removal of `.sdlc/binding.json` and nothing else, on `main` or `master`; no commit without a binding; changes no shim, PATH or terminal. |
+| `use` | `<id>`: write `<home>/current.json` (`sdlc-current/v1`) naming an installed bundle, the one the shim runs when neither `SDLC_BUNDLE` nor a binding chooses one; refuses an id that is not installed. |
+| `doctor` | `[--verify]`: read-only, one line each for binding, bundle, hooks, agents, registry, PATH and node, `ok` or the problem and its fix; exit 1 when a check fails; `--verify` also checks the bytes of every listed bundle file. |
 | `work-item trace` | Read-only matrix of one work item's acceptance criteria against its test cases, testImplementations entries, `SDLC-TEST-CASE` markers in the committed tree (HEAD), and recorded executions; prints each gap with remediation and exits 1 when any gap or unresolved reference remains. |
 | `question list` | Read-only: list the valid entries of the human-questions inbox, `open` ones by default (`--state open\|answered\|resolved\|withdrawn\|all`, `--work-item <ID>`), ordered by priority, asked-at time, and question id; an invalid entry is a finding and exits 1 (section 2, "The human-questions inbox"). |
 | `question show` | Read-only: print one inbox entry whole, with its options, who carries each out, the answer, the resolution, and the withdrawal; `--json` emits `cli-question-show/v1`. |
@@ -1230,8 +1234,8 @@ Agents keep their temporary files in the worktree they work in, under
 `.claude/.scratch/<id>/`: scripts, captured output, measurements. A request
 for a new work item is not a temporary file: it is a draft in the main
 checkout (section 3.8). The repository ignores `.claude/.scratch/`: commit it to `.gitignore` (the
-installer, `scripts/install.mjs`, commits the rule to the `.gitignore` of the
-repository it runs in, section 7), and
+installer, `scripts/install.mjs`, adds the rule to the shared `info/exclude` of the repository it runs in, and
+`install.mjs --link-source` commits it to the `.gitignore`, section 7), and
 `scripts/launch.mjs` also adds it to the shared `info/exclude`, which covers
 worktrees whose branch predates the `.gitignore` rule. The files are never staged, and `git worktree remove` deletes them with the
 worktree. Agents sharing a worktree can read each other's scratch files, named
@@ -1956,6 +1960,19 @@ plan.
 
 ## 7. Git hooks and delivery boundaries
 
+Developer setup. `node ./scripts/install.mjs` builds the bundle of the checkout's `HEAD`, installs it into
+`~/.sdlc/<id>` (`$SDLC_HOME` when set and not empty), writes `~/.sdlc/sources/<id>.json`, the shim `~/.sdlc/bin/sdlc.mjs`
+(also `~/.sdlc/bin/sdlc`) and `~/.sdlc/bin/init.mjs`, writes `current.json` only when it is absent, and registers the
+repository it runs in, installs its hooks and adds `.claude/.scratch/` to `info/exclude`; it makes no commit.
+`install.mjs --bind` makes the one commit on `main` or `master` that adds `.sdlc/binding.json` and removes the legacy pin
+and entry scripts, and refuses a downgrade without `--allow-downgrade`; `--dry-run` writes nothing and `--link-source` is
+the layout before bundles (the pin, the entry scripts and the `~/.claude/agents` link). In a terminal, in a bound
+repository, `eval "$(node "${SDLC_HOME:-$HOME/.sdlc}/bin/init.mjs")"` puts `~/.sdlc/bin` first on that terminal's PATH,
+so `sdlc` runs the bundle that repository is bound to; a session started by a bundle's `launch.mjs` has it on its PATH
+already. The commands `sdlc bind <id>`, `sdlc unbind`, `sdlc use <id>` and `sdlc doctor [--verify]` bind, unbind, choose
+the default bundle and check the installation. README.md "Installation" describes them in full. The sections below describe
+the layout `--link-source` restores and the hooks.
+
 Install or refresh the repository-managed wrappers with the one supported
 installer:
 
@@ -1970,11 +1987,11 @@ directory (created if missing; combinable with `--hooks`):
 node ./scripts/install.mjs --skill ~/.claude/skills/sdlc
 ```
 
-The link points at this repository's `SKILL.md`, so it always tracks the current
-guide. Rerunning is idempotent, an existing symlink elsewhere is replaced, and a
+The link points at the `SKILL.md` of the bundle the run installed (with `--link-source`, at this
+checkout's `SKILL.md`, so it tracks the checkout). Rerunning is idempotent, an existing symlink elsewhere is replaced, and a
 regular `SKILL.md` file at the destination is never overwritten.
 
-Every installer run also links `~/.claude/agents` to this repository's
+With `--link-source`, every installer run also links `~/.claude/agents` to this repository's
 `.claude/agents/` directory, which holds the sdlc agent definitions (planner,
 strategy reviewer, implementer, reviewer, integrator, advisor, steward, stability
 improver), so they
@@ -2032,11 +2049,12 @@ no user part (an ssh URL only the user `git`) and no query string. The library
 legacy `.sdlc/version.json` reads as `legacy` with one warning line, one with
 neither as `unbound`, and a binding file that is not valid is an error naming it.
 A bundle id that contains `/` or `..`, or does not match `<semVer>-<12 hex>`, is
-rejected before any path is built from it. Nothing writes or commits
-`.sdlc/binding.json` outside the library yet; `scripts/sdlc-shim.mjs` reads it to
-choose a bundle.
+rejected before any path is built from it. `install.mjs --bind` and `sdlc bind <id>`
+write and commit `.sdlc/binding.json`, and refuse in the sdlc repository itself (a
+repository whose committed `package.json` is the sdlc package and that commits
+`schemas/`), and `scripts/sdlc-shim.mjs` reads it to choose a bundle.
 
-Every installer run also binds the repository it runs in to the version of the
+With `--link-source`, every installer run also binds the repository it runs in to the version of the
 sdlc checkout holding the installer, and reports the outcome in the `binding`
 entry of its JSON report. The binding is seven committed files:
 
@@ -2076,8 +2094,8 @@ checkout's `package.json` version and the output of `node <sdlc>/bin/cli.js
 line on standard error naming the pinned version, what it found instead (another
 version, a failing CLI, or a missing pin or `~/.claude/agents` link) and the
 `install.mjs` command that rebinds the repository. To rebind a repository to
-another version, run `install.mjs` from a checkout of that version in the
-repository, on `main` or `master`: it commits the new pin.
+another version, run `install.mjs --link-source` from a checkout of that version in the
+repository, on `main` or `master`: it commits the new pin (a bundle binding is rebound with `install.mjs --bind` or `sdlc bind <id>`).
 
 The sdlc scripts themselves are not copied into the repository, only the pin and
 the entry scripts:
@@ -2089,15 +2107,15 @@ the entry scripts:
 - every sdlc change would have to be recommitted in every bound repository, and
   the copies would drift from the source they duplicate; and
 - the committed files hold no absolute or machine-specific path, so the binding
-  works on every machine where `install.mjs` has linked `~/.claude/agents` into a
+  works on every machine where `install.mjs --link-source` has linked `~/.claude/agents` into a
   checkout of the pinned version.
 
 The pin binds to a `package.json` version, which does not change with every
 merge, and `bin/cli.js --version` shows that the built CLI runs and reports that
 version, not which sources it was built from.
 
-Every installer run also makes sure the repository it runs in ignores
-`.claude/.scratch/`, where the agents keep their temporary files (section 4), and
+With `--link-source`, every installer run also makes sure the repository it runs in ignores
+`.claude/.scratch/` (a default run adds the rule to `info/exclude` instead), where the agents keep their temporary files (section 4), and
 reports the outcome in the `gitignore` entry of its JSON report. The step reads
 the `.gitignore` committed at HEAD, not the working tree:
 
@@ -2120,7 +2138,7 @@ with a `reason`; the entry also gives the `path` of the `.gitignore`.
 
 `node scripts/build-bundle.mjs --out <directory> [--final-path <absolute path>]` builds the bundle, a relocatable,
 content-addressed copy of everything sdlc needs at runtime, from the tracked files of the checkout's HEAD commit,
-without writing into the checkout; only `sdlc bundle install` and the shim read it yet. The bundle holds `bin`, `dist` (a production
+without writing into the checkout (`--final-home <directory>` gives the final path `<directory>/<id>`, as `install.mjs` uses it); only `sdlc bundle install`, the shim and the installed commands read it. The bundle holds `bin`, `dist` (a production
 compile), `scripts`, `schemas`, `SKILL.md`, a `package.json` without `devDependencies`, `.claude/agents`,
 `.claude/hooks`, `.claude/scripts`, `config/defaults.json`, a production `node_modules` from `yarn install
 --frozen-lockfile --production`, and the manifest `bundle.json` (schema `sdlc-bundle/v1`), written last. Its id is
@@ -2145,8 +2163,8 @@ the installed bundles with their size and the registered repositories (`reposito
 committed `.sdlc/version.json` on the primary branch pins the bundle's version, the binding that exists today. Neither
 command prunes bundles, binds a repository or writes a shim. README.md describes both in full.
 
-`scripts/sdlc-shim.mjs` is the version-independent shim that `sdlc` on PATH is meant to run, installed later as
-`<home>/bin/sdlc.mjs` (nothing installs it yet): one Node.js script that imports only `node:` modules, holds no sdlc
+`scripts/sdlc-shim.mjs` is the version-independent shim that `sdlc` on PATH is meant to run, installed as
+`<home>/bin/sdlc.mjs` and `<home>/bin/sdlc` by `install.mjs`: one Node.js script that imports only `node:` modules, holds no sdlc
 logic, never resolves into a checkout and writes nothing. The sdlc home is `SDLC_HOME` when that is set and not empty,
 otherwise `~/.sdlc`. It chooses the bundle `<home>/<id>` by the first of these that applies: `SDLC_BUNDLE` (a bundle id,
 source `env`); a first argument `--repository <name>`, the `.sdlc/binding.json` of the repository registered under that
@@ -2176,8 +2194,7 @@ and starts the suffixed entry agent. The suffix goes only on the `name:` value, 
 `Agent(...)` list and on the guard hook's `--agent` value, and the entry agent's copy has one added instruction to append
 it to the `agent` of a start entry; every other agent name (`--by`, `authoredBy`, claim records, schema enums) stays plain.
 Copies of two bundles coexist, and two repositories launched at once from two bundles each use their own. The launch
-refuses, writing nothing, while `~/.claude/agents` is still a link into a source checkout, as the installer leaves it
-today: remove the link first. It passes `SDLC_HOME` to the claude session: the variable when set and not empty, otherwise
+refuses, writing nothing, while `~/.claude/agents` is still a link into a source checkout (`install.mjs --link-source` makes it): remove the link first. It also puts `<home>/bin` first on the session's PATH, once; a launch from a checkout leaves PATH alone. It passes `SDLC_HOME` to the claude session: the variable when set and not empty, otherwise
 `<HOME>/.sdlc`. The paths of the guard hook and the script commands in the copies are the absolute paths the bundle build
 bakes in, so they work with the checkout renamed away. README.md describes it in full.
 

@@ -1,0 +1,380 @@
+import { execFile } from 'node:child_process';
+import { access, mkdir, readFile, rename, rm, rmdir, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { verifyBundleDirectory, resolveBundleHome, BUNDLE_MANIFEST } from './bundle-install.js';
+import { DiscoveryError } from './discovery.js';
+import {
+  BINDING_PATH,
+  LEGACY_PIN_PATH,
+  bindingFromManifest,
+  bundleDirectory,
+  generateRepositoryId,
+  isBundleId,
+  parseBinding,
+  writeBinding,
+  type BindingSource,
+  type RepositoryBinding,
+} from './repository-binding.js';
+import { repositoryIdentity } from './repository-identity.js';
+import { REGISTRY_SCHEMA, readRegistryFile, registryPath } from './repository-registry.js';
+import { validateAgainstSchema } from './work-item-validation.js';
+
+const execFileAsync = promisify(execFile);
+
+/** `sdlc bind`, `sdlc unbind` and the binding step of `scripts/install.mjs --bind` (WI-0287). See README.md, section "Installer". */
+
+/** The schema of the source record `<home>/sources/<id>.json`, relative to the schema registry root. */
+export const BUNDLE_SOURCE_SCHEMA_PATH = 'sdlc-bundle-source/v1/sdlc-bundle-source.schema.json';
+
+/** The six entry scripts the legacy layout committed beside the pin. */
+export const LEGACY_ENTRY_SCRIPTS = [
+  'launch.mjs',
+  'sdlc-status.mjs',
+  'sdlc-dispatch-watch.mjs',
+  'sdlc-dispatch-preview.mjs',
+  'sdlc-orchestrator-state.mjs',
+  'sdlc-run-usage.mjs',
+] as const;
+
+/** The paths of the legacy layout, which a binding commit removes where they are committed. */
+export const LEGACY_PATHS: readonly string[] = [LEGACY_PIN_PATH, ...LEGACY_ENTRY_SCRIPTS.map((name) => `.sdlc/scripts/${name}`)];
+
+/** Every path a bind or unbind commit may change. */
+const CHANGED_PATHS: readonly string[] = [BINDING_PATH, ...LEGACY_PATHS];
+
+const PRIMARY_BRANCHES = ['main', 'master'];
+
+export interface BindOptions {
+  /** The sdlc home; defaults to SDLC_HOME, otherwise `~/.sdlc`. */
+  readonly home?: string;
+  /** The home directory that holds `.sdlc/registry.json`; defaults to os.homedir(). */
+  readonly homeDirectory?: string;
+  readonly allowDowngrade?: boolean;
+}
+
+export interface BindResult {
+  readonly status: 'committed' | 'unchanged';
+  readonly id: string;
+  readonly version: string;
+  readonly repositoryId: string;
+  /** The commit that holds the binding, when committed. */
+  readonly commit?: string;
+}
+
+export interface UnbindResult {
+  readonly status: 'committed' | 'unchanged';
+  readonly commit?: string;
+}
+
+interface GitResult {
+  readonly ok: boolean;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+const LOCATING_VARIABLES = [
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_CONFIG', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_PARAMETERS', 'GIT_DIR',
+  'GIT_GRAFT_FILE', 'GIT_IMPLICIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_INTERNAL_SUPER_PREFIX', 'GIT_NAMESPACE', 'GIT_NO_REPLACE_OBJECTS',
+  'GIT_OBJECT_DIRECTORY', 'GIT_PREFIX', 'GIT_REPLACE_REF_BASE', 'GIT_SHALLOW_FILE', 'GIT_WORK_TREE',
+] as const;
+
+function gitEnvironment(): NodeJS.ProcessEnv {
+  const environment: NodeJS.ProcessEnv = { ...process.env };
+  for (const name of LOCATING_VARIABLES) delete environment[name];
+  return environment;
+}
+
+async function git(root: string, args: readonly string[]): Promise<GitResult> {
+  try {
+    const result = await execFileAsync('git', ['-C', root, ...args], { encoding: 'utf8', env: gitEnvironment(), maxBuffer: 64 * 1024 * 1024 });
+    return { ok: true, stdout: result.stdout, stderr: result.stderr };
+  } catch (error) {
+    const failed = error as { stdout?: string; stderr?: string; message?: string };
+    return { ok: false, stdout: failed.stdout ?? '', stderr: failed.stderr ?? failed.message ?? '' };
+  }
+}
+
+async function pathExists(path: string): Promise<boolean> {
+  try {
+    await access(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function oneLine(text: string): string {
+  return text.replace(/\s+/gu, ' ').trim();
+}
+
+/** Compare two semantic versions by the rules of semver.org: the numbers, then a version without a prerelease is higher. */
+export function compareVersions(left: string, right: string): number {
+  const parse = (version: string): { numbers: number[]; pre: string[] } => {
+    const dash = version.indexOf('-');
+    const core = dash < 0 ? version : version.slice(0, dash);
+    return { numbers: core.split('.').map((part) => Number.parseInt(part, 10)), pre: dash < 0 ? [] : version.slice(dash + 1).split('.') };
+  };
+  const a = parse(left);
+  const b = parse(right);
+  for (let index = 0; index < 3; index += 1) {
+    const difference = (a.numbers[index] ?? 0) - (b.numbers[index] ?? 0);
+    if (difference !== 0) return difference < 0 ? -1 : 1;
+  }
+  if (a.pre.length === 0 && b.pre.length === 0) return 0;
+  if (a.pre.length === 0) return 1;
+  if (b.pre.length === 0) return -1;
+  for (let index = 0; index < Math.max(a.pre.length, b.pre.length); index += 1) {
+    const x = a.pre[index];
+    const y = b.pre[index];
+    if (x === undefined) return -1;
+    if (y === undefined) return 1;
+    const numericX = /^[0-9]+$/u.test(x);
+    const numericY = /^[0-9]+$/u.test(y);
+    if (numericX && numericY) {
+      const difference = Number.parseInt(x, 10) - Number.parseInt(y, 10);
+      if (difference !== 0) return difference < 0 ? -1 : 1;
+    } else if (numericX !== numericY) return numericX ? -1 : 1;
+    else if (x !== y) return x < y ? -1 : 1;
+  }
+  return 0;
+}
+
+/** The fields of an installed bundle that a binding takes over, with where it was built from. */
+export interface InstalledBundle {
+  readonly id: string;
+  readonly version: string;
+  readonly hash: string;
+  readonly lockfileSha256: string;
+  readonly node: string;
+  readonly source: BindingSource;
+}
+
+/**
+ * Read the installed bundle `id` of `home`: the id is checked before a path is built, the bundle is verified against its own
+ * manifest, and its source record `<home>/sources/<id>.json` must validate against sdlc-bundle-source/v1. Nothing is written.
+ */
+export async function readInstalledBundle(home: string, id: string): Promise<InstalledBundle> {
+  if (!isBundleId(id)) throw new DiscoveryError(`${JSON.stringify(id)} is not a bundle id (<semVer>-<12 lowercase hex characters>, without "/" or ".."); list the installed bundles with: sdlc bundle list`);
+  const directory = bundleDirectory(home, id);
+  let text: string;
+  try {
+    text = await readFile(join(directory, BUNDLE_MANIFEST), 'utf8');
+  } catch {
+    throw new DiscoveryError(`bundle ${id} is not installed in ${home}; install it with scripts/install.mjs from a checkout of that version, or list the installed bundles with: sdlc bundle list`);
+  }
+  const verification = await verifyBundleDirectory(directory);
+  if (verification.findings.length > 0) throw new DiscoveryError(`bundle ${id} in ${directory} is not intact: ${verification.findings[0]}; reinstall it with scripts/install.mjs`);
+  const manifest = JSON.parse(text) as { id: string; version: string; hash: string; lockfileSha256: string; node: string };
+  const sourcePath = join(home, 'sources', `${id}.json`);
+  let sourceText: string;
+  try {
+    sourceText = await readFile(sourcePath, 'utf8');
+  } catch {
+    throw new DiscoveryError(`bundle ${id} has no source record ${sourcePath}, so a binding cannot say where it was built from; install it again with scripts/install.mjs from the sdlc checkout it was built from`);
+  }
+  let record: unknown;
+  try {
+    record = JSON.parse(sourceText);
+  } catch {
+    throw new DiscoveryError(`the source record ${sourcePath} is not valid JSON; install the bundle again with scripts/install.mjs`);
+  }
+  const findings = await validateAgainstSchema(BUNDLE_SOURCE_SCHEMA_PATH, record);
+  if (findings.length > 0) throw new DiscoveryError(`the source record ${sourcePath} does not validate against sdlc-bundle-source/v1; install the bundle again with scripts/install.mjs`);
+  const typed = record as { id: string; source: BindingSource };
+  if (typed.id !== id) throw new DiscoveryError(`the source record ${sourcePath} names the bundle ${typed.id}, not ${id}; install the bundle again with scripts/install.mjs`);
+  return { id: manifest.id, version: manifest.version, hash: manifest.hash, lockfileSha256: manifest.lockfileSha256, node: manifest.node, source: typed.source };
+}
+
+/** The root of the working tree that holds `directory`. */
+async function workingTreeRoot(directory: string): Promise<string> {
+  const result = await git(directory, ['rev-parse', '--show-toplevel']);
+  const root = result.stdout.trim();
+  if (!result.ok || root === '') throw new DiscoveryError(`${directory} is not inside a Git repository; run the command in the repository to bind`);
+  return root;
+}
+
+async function committedBytes(root: string, path: string): Promise<string | undefined> {
+  const result = await git(root, ['cat-file', 'blob', `HEAD:${path}`]);
+  return result.ok ? result.stdout : undefined;
+}
+
+/** The `name` of the package this bundle (or checkout) was built from. */
+async function ownPackageName(): Promise<string | undefined> {
+  try {
+    const name = (JSON.parse(await readFile(resolve(dirname(fileURLToPath(import.meta.url)), '../../package.json'), 'utf8')) as { name?: unknown }).name;
+    return typeof name === 'string' ? name : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Whether the repository at `root` is the sdlc repository itself, which is never bound to a bundle: its committed package.json
+ * has the name of this package and it commits files under schemas/, the test the pre-commit hook uses to tell the sdlc
+ * repository from a consumer (a clone or a linked worktree alike).
+ */
+async function isSdlcRepository(root: string): Promise<boolean> {
+  const own = await ownPackageName();
+  if (own === undefined) return false;
+  const committed = await committedBytes(root, 'package.json');
+  if (committed === undefined) return false;
+  let name: unknown;
+  try {
+    name = (JSON.parse(committed) as { name?: unknown }).name;
+  } catch {
+    return false;
+  }
+  if (name !== own) return false;
+  const schemas = await git(root, ['ls-tree', '-r', '--name-only', 'HEAD', '--', 'schemas/']);
+  return schemas.ok && schemas.stdout.trim() !== '';
+}
+
+/** The refusals that need only Git: the branch, a commit to build on, and no uncommitted change to a path the commit would change. Returns the root and the tip. */
+async function checkRepository(directory: string, action: string): Promise<{ root: string; tip: string }> {
+  const root = await workingTreeRoot(directory);
+  const branch = await git(root, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
+  if (!branch.ok) throw new DiscoveryError(`HEAD is detached; check out main or master to ${action} this repository`);
+  const name = branch.stdout.trim();
+  if (!PRIMARY_BRANCHES.includes(name)) throw new DiscoveryError(`the current branch is ${name}; a binding is committed only on main or master, so check one out to ${action} this repository`);
+  const head = await git(root, ['rev-parse', '--verify', '--quiet', 'HEAD']);
+  if (!head.ok) throw new DiscoveryError(`the branch ${name} has no commit yet; commit once before you ${action} this repository`);
+  const status = await git(root, ['status', '--porcelain=v1', '--untracked-files=all', '--ignored=matching', '--', ...CHANGED_PATHS]);
+  if (!status.ok) throw new DiscoveryError(`git status failed: ${oneLine(status.stderr)}`);
+  const dirty = status.stdout.split('\n').filter(Boolean).map((line) => line.slice(3));
+  if (dirty.length > 0) throw new DiscoveryError(`uncommitted changes to ${dirty.join(', ')}; commit or discard them before you ${action} this repository`);
+  return { root, tip: head.stdout.trim() };
+}
+
+/** Put the paths of a commit that failed back as HEAD found them, and remove the directories this run created. */
+async function restore(root: string, paths: readonly string[], created: readonly string[]): Promise<string[]> {
+  const problems: string[] = [];
+  for (const path of paths) {
+    const inHead = (await git(root, ['cat-file', '-e', `HEAD:${path}`])).ok;
+    if (inHead) {
+      const restored = await git(root, ['checkout', 'HEAD', '--', path]);
+      if (!restored.ok) problems.push(`${path}: ${oneLine(restored.stderr)}`);
+    } else {
+      const unstaged = await git(root, ['rm', '--cached', '--quiet', '--ignore-unmatch', '--', path]);
+      if (!unstaged.ok) problems.push(`${path}: ${oneLine(unstaged.stderr)}`);
+      await rm(join(root, path), { force: true });
+    }
+  }
+  for (const directory of [...created].reverse()) await rmdir(directory).catch(() => undefined);
+  return problems;
+}
+
+/** Commit exactly `paths` (already staged or removed) with `message`; on a failure restore them and throw one line. Returns the commit. */
+async function commitPaths(root: string, tip: string, paths: readonly string[], message: string, created: readonly string[]): Promise<string> {
+  const committed = await git(root, ['commit', '--quiet', '--only', '-m', message, '--', ...paths]);
+  let failure: string | undefined = committed.ok ? undefined : `git commit failed: ${oneLine(committed.stderr) || oneLine(committed.stdout) || 'no reason given'}`;
+  if (failure === undefined) {
+    const newTip = (await git(root, ['rev-parse', 'HEAD'])).stdout.trim();
+    const parent = (await git(root, ['rev-parse', 'HEAD^'])).stdout.trim();
+    if (newTip !== tip && parent === tip) return newTip;
+    failure = 'git commit did not create a commit on top of the previous tip';
+  }
+  const problems = await restore(root, paths, created);
+  throw new DiscoveryError(`${failure}${problems.length === 0 ? '; the repository is as it was' : `; restoring ${problems.join('; ')} also failed`}`);
+}
+
+/** The registry document with `root` placed under `id` only, as a map from repository id to roots. */
+function placeRoot(repositories: Map<string, string[]>, id: string, root: string): void {
+  for (const [other, roots] of repositories) if (other !== id && roots.includes(root)) repositories.set(other, roots.filter((candidate) => candidate !== root));
+  if (!repositories.has(id)) repositories.set(id, []);
+  if (!repositories.get(id)!.includes(root)) repositories.get(id)!.push(root);
+  for (const [other, roots] of [...repositories]) if (roots.length === 0) repositories.delete(other);
+}
+
+/** Register `root` under `id` in the registry of `homeDirectory`, writing only when the content changes. An invalid registry throws. */
+export async function registerRoot(id: string, root: string, homeDirectory?: string): Promise<void> {
+  const options = homeDirectory === undefined ? {} : { homeDirectory };
+  const existing = await readRegistryFile(options);
+  const repositories = new Map<string, string[]>();
+  if (existing !== undefined) for (const [key, entry] of Object.entries(existing.repositories)) repositories.set(key, [...entry.roots]);
+  const before = JSON.stringify([...repositories]);
+  placeRoot(repositories, id, root);
+  if (existing !== undefined && before === JSON.stringify([...repositories])) return;
+  const path = registryPath(options);
+  await mkdir(dirname(path), { recursive: true });
+  const document = { schema: REGISTRY_SCHEMA, repositories: Object.fromEntries([...repositories].map(([key, roots]) => [key, { roots }])) };
+  const temporary = `${path}.${process.pid}.tmp`;
+  await writeFile(temporary, `${JSON.stringify(document, null, 2)}\n`, 'utf8');
+  await rename(temporary, path);
+}
+
+/**
+ * Bind the repository that holds `directory` to the installed bundle `id`, as `install.mjs --bind` binds it: the binding takes
+ * `sdlc` from the bundle's manifest and `source` from its source record, keeps the `repositoryId` of the binding it replaces (or
+ * generates one), and one commit on main or master adds it and removes the legacy pin and entry scripts where they are committed.
+ * A repository already bound to that bundle, with no legacy path committed, gets no commit. Every refusal throws one line before
+ * anything is written; a commit that fails restores the paths.
+ */
+export async function bindRepository(directory: string, id: string, options: BindOptions = {}): Promise<BindResult> {
+  const home = options.home ?? resolveBundleHome();
+  const bundle = await readInstalledBundle(home, id);
+  const top = await workingTreeRoot(directory);
+  if (await isSdlcRepository(top)) throw new DiscoveryError(`${top} is the sdlc repository itself, which is never bound to a bundle; run the command in the repository to bind`);
+  const { root, tip } = await checkRepository(directory, 'bind');
+  const identity = await repositoryIdentity(root);
+  await readRegistryFile(options.homeDirectory === undefined ? {} : { homeDirectory: options.homeDirectory });
+
+  const committed = await committedBytes(root, BINDING_PATH);
+  const existing: RepositoryBinding | undefined = committed === undefined ? undefined : parseBinding(committed, `${BINDING_PATH} at HEAD of ${root}`);
+  if (existing !== undefined && options.allowDowngrade !== true && compareVersions(bundle.version, existing.sdlc.version) < 0) {
+    throw new DiscoveryError(`sdlc ${bundle.version} is lower than the version ${existing.sdlc.version} (bundle ${existing.sdlc.id}) this repository is bound to; add --allow-downgrade to bind it anyway`);
+  }
+  const legacy = (await git(root, ['ls-tree', '-r', '--name-only', '-z', 'HEAD', '--', ...LEGACY_PATHS])).stdout.split('\0').filter(Boolean);
+  const current = existing !== undefined && existing.sdlc.id === bundle.id && existing.sdlc.hash === bundle.hash;
+  const repositoryId = existing?.repositoryId ?? generateRepositoryId();
+  if (current && legacy.length === 0) {
+    await registerRoot(repositoryId, identity.root, options.homeDirectory);
+    return { status: 'unchanged', id: bundle.id, version: bundle.version, repositoryId };
+  }
+
+  const created: string[] = [];
+  if (!(await pathExists(join(root, '.sdlc')))) created.push(join(root, '.sdlc'));
+  const changed: string[] = [...legacy];
+  try {
+    if (!current) {
+      await writeBinding(root, bindingFromManifest(bundle, { repositoryId, source: bundle.source }));
+      const added = await git(root, ['add', '--', BINDING_PATH]);
+      if (!added.ok) throw new DiscoveryError(`git add failed: ${oneLine(added.stderr)}`);
+      changed.push(BINDING_PATH);
+    }
+    if (legacy.length > 0) {
+      const removed = await git(root, ['rm', '--quiet', '--', ...legacy]);
+      if (!removed.ok) throw new DiscoveryError(`git rm failed: ${oneLine(removed.stderr)}`);
+    }
+  } catch (error) {
+    await restore(root, changed, created);
+    throw error;
+  }
+  const message = `chore(sdlc): bind this repository to sdlc ${bundle.version}\n\nWritten by sdlc bind (or scripts/install.mjs --bind): ${BINDING_PATH} names the bundle ${bundle.id}${legacy.length > 0 ? `, and the legacy version pin and entry scripts are removed` : ''}.\n`;
+  const commit = await commitPaths(root, tip, changed, message, created);
+  await registerRoot(repositoryId, identity.root, options.homeDirectory);
+  return { status: 'committed', id: bundle.id, version: bundle.version, repositoryId, commit };
+}
+
+/**
+ * Remove `.sdlc/binding.json` of the repository that holds `directory` in one commit on main or master. Nothing committed to
+ * remove is `unchanged`. The registry then lists the repository under the identity it has without a binding.
+ */
+export async function unbindRepository(directory: string, options: BindOptions = {}): Promise<UnbindResult> {
+  const { root, tip } = await checkRepository(directory, 'unbind');
+  if ((await committedBytes(root, BINDING_PATH)) === undefined) return { status: 'unchanged' };
+  await readRegistryFile(options.homeDirectory === undefined ? {} : { homeDirectory: options.homeDirectory });
+  const removed = await git(root, ['rm', '--quiet', '--', BINDING_PATH]);
+  if (!removed.ok) throw new DiscoveryError(`git rm failed: ${oneLine(removed.stderr)}`);
+  const commit = await commitPaths(root, tip, [BINDING_PATH], `chore(sdlc): unbind this repository from sdlc\n\nWritten by sdlc unbind: ${BINDING_PATH} is removed.\n`, []);
+  const identity = await repositoryIdentity(root);
+  await registerRoot(identity.id, identity.root, options.homeDirectory);
+  return { status: 'committed', commit };
+}
+
+/** The home directory used for the registry when the caller gives none. */
+export function defaultHomeDirectory(): string {
+  return resolve(homedir());
+}

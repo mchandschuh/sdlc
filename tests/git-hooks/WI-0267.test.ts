@@ -83,7 +83,7 @@ async function hookRepository(committed: string): Promise<HookRepository> {
   await git(root, ['init', '--quiet', '--initial-branch=master']);
   await git(root, ['config', 'user.email', 'sdlc-tests@example.invalid']);
   await git(root, ['config', 'user.name', 'sdlc tests']);
-  await execFileAsync(process.execPath, [join(root, 'scripts/install.mjs'), '--hooks'], { cwd: root, env: { ...process.env, HOME: home } });
+  await execFileAsync(process.execPath, [join(root, 'scripts/install.mjs'), '--link-source', '--hooks'], { cwd: root, env: { ...process.env, HOME: home } });
   await mkdir(join(root, '.docs/work-items', WORK_ITEM), { recursive: true });
   await writeFile(join(root, REQUEST_PATH), committed);
   await commitWithoutHooks(root, [...BASELINE_PATHS, REQUEST_PATH], 'baseline with the request');

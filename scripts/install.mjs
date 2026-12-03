@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 
-import { chmod, lstat, mkdir, readFile, readlink, rename, rm, rmdir, symlink, unlink, writeFile } from 'node:fs/promises';
-import { existsSync, realpathSync } from 'node:fs';
+import { chmod, copyFile, lstat, mkdir, mkdtemp, readFile, readlink, rename, rm, rmdir, symlink, unlink, writeFile } from 'node:fs/promises';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { basename, dirname, relative, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { ALL_GIT_HOOKS, DISPATCHING_GIT_HOOKS, SHIM_GIT_HOOKS } from './git_hooks.mjs';
 
 const START = '# >>> sdlc managed hook >>>';
@@ -236,13 +237,14 @@ function placeRoot(repositories, id, root) {
  * a temporary file and a rename) only when its content changes. After writing a registry it migrated, config.json is
  * rewritten without `repositories`, keeping every other property; no config.json is ever created.
  */
-async function installRegistration(directoryOfRun) {
+async function installRegistration(directoryOfRun, { idOverride, dryRun = false } = {}) {
   const home = process.env.HOME;
   if (!home) throw new Error('HOME is required to install ~/.sdlc/registry.json.');
   const directory = resolve(home, '.sdlc');
   const registryPath = resolve(directory, 'registry.json');
   const configPath = resolve(directory, 'config.json');
   const identity = repositoryIdentity(directoryOfRun);
+  if (idOverride !== undefined) identity.id = idOverride;
 
   const repositories = new Map();
   let existing;
@@ -281,6 +283,7 @@ async function installRegistration(directoryOfRun) {
   const preexisting = startedFromRegistry && registered;
   placeRoot(repositories, identity.id, identity.root);
   const document = { schema: REGISTRY_SCHEMA, repositories: Object.fromEntries([...repositories].map(([id, roots]) => [id, { roots }])) };
+  if (dryRun) return { path: registryPath, id: identity.id, root: identity.root, status: preexisting ? 'present' : 'would-register' };
   if (before === undefined || before !== JSON.stringify(document.repositories)) {
     await mkdir(directory, { recursive: true });
     await writeAtomically(registryPath, document);
@@ -346,8 +349,14 @@ async function installShimHooks(root, directory) {
   return written;
 }
 
-async function installHooks(root) {
+async function installHooks(root, dryRun = false) {
   const directory = hooksDirectory(root);
+  if (dryRun) {
+    if (isSelfRepository(root)) return ALL_GIT_HOOKS.map((name) => resolve(directory, name));
+    const tracked = runGit(root, ['ls-files', '-z', '--', directory]);
+    if (tracked.ok && tracked.stdout.split('\0').some(Boolean)) return [];
+    return SHIM_GIT_HOOKS.map((name) => resolve(directory, name));
+  }
   return isSelfRepository(root) ? installSelfHooks(directory) : installShimHooks(root, directory);
 }
 
@@ -356,62 +365,74 @@ const SDLC_ROOT = resolve(import.meta.dirname, '..');
 
 const USAGE = `Usage: node <sdlc>/scripts/install.mjs [options]
 
-Installs sdlc for the Git repository that contains the current directory. <sdlc> is the sdlc checkout
-this installer belongs to: ${SDLC_ROOT}
+The developer setup step. <sdlc> is the sdlc checkout this installer belongs to: ${SDLC_ROOT}
+A run builds the bundle of the checkout's HEAD commit, installs it into the sdlc home (SDLC_HOME when that is set
+and not empty, otherwise ~/.sdlc) and sets up the Git repository that contains the current directory. Nothing it
+writes refers to the checkout, so the checkout can be renamed or removed afterwards.
 
 Options:
-  -h, --help       Print this help and exit. Changes nothing.
-  --hooks          Install the sdlc managed block into the Git hooks of the repository, in the hooks
-                   directory Git uses for it (git rev-parse --git-path hooks, core.hooksPath included).
-                   In a repository other than the sdlc repository the hooks are pre-commit, pre-push,
-                   post-merge and post-checkout, each running \`\${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs hook
-                   <name>\` when .sdlc/binding.json exists and nothing otherwise, with no path into a
-                   checkout or a bundle; the blocks of earlier installers are replaced, and a hooks
-                   directory the repository tracks is left unchanged with one warning. In the sdlc
-                   repository itself pre-commit, post-merge and pre-push call node
-                   <sdlc>/scripts/git_hooks.mjs dispatch and the other hooks get a block that does
-                   nothing. Content outside the block is kept. Requires <sdlc>/dist (run \`yarn build\`)
-                   and a runnable <sdlc>/bin/cli.js; without them nothing is changed.
-  --skill <dir>    Also --skill=<dir>. Link <dir>/SKILL.md to <sdlc>/SKILL.md, creating <dir>; ~ expands
-                   to HOME. Replaces a link that points elsewhere, never a regular file.
-  --no-agents      Do not link ~/.claude/agents.
+  -h, --help         Print this help and exit. Changes nothing.
+  --bind             Also bind the repository: write .sdlc/binding.json for the bundle and commit it on main or
+                     master in one commit that also removes the legacy pin .sdlc/version.json and the six
+                     .sdlc/scripts/*.mjs entry scripts where they are committed, and no other path. A repository
+                     already bound to that bundle gets no commit. Refused, changing nothing, on another branch, on
+                     a detached HEAD, with uncommitted changes to a path the commit would change, in the sdlc
+                     repository itself, and for a bundle of a lower version than the bound one without
+                     --allow-downgrade. Equivalent to running \`sdlc bind <id>\` afterwards.
+  --allow-downgrade  With --bind, bind a bundle of a lower version than the one the repository is bound to.
+  --dry-run          Make every check of the run it stands for, including the build (into a temporary directory
+                     that is removed), print that run's report marked as a dry run with what each step would do,
+                     exit as that run would, and write nothing.
+  --link-source      The rollback to the legacy layout: build and install nothing and write nothing in the sdlc
+                     home; link ~/.claude/agents to <sdlc>/.claude/agents; and otherwise run the installer as it
+                     was before the bundle layout: the Git hooks with --hooks, the --skill link to
+                     <sdlc>/SKILL.md, the commit of the pin .sdlc/version.json and the entry scripts
+                     .sdlc/scripts/*.mjs, and the .gitignore step. Cannot be combined with --bind.
+  --hooks            Install the Git hooks (accepted for compatibility: a default run always installs them). In a
+                     repository other than the sdlc repository they are pre-commit, pre-push, post-merge and
+                     post-checkout, each running \`\${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs hook <name>\` when
+                     .sdlc/binding.json exists and nothing otherwise, with no path into a checkout or a bundle;
+                     the blocks of earlier installers are replaced, and a hooks directory the repository tracks is
+                     left unchanged with one warning. In the sdlc repository itself pre-commit, post-merge and
+                     pre-push call node <sdlc>/scripts/git_hooks.mjs dispatch and the other hooks get a block that
+                     does nothing; that needs <sdlc>/dist (run \`yarn build\`) and a runnable <sdlc>/bin/cli.js.
+                     Content outside the block is kept.
+  --skill <dir>      Also --skill=<dir>. Link <dir>/SKILL.md to the SKILL.md of the installed bundle (with
+                     --link-source: of <sdlc>), creating <dir>; ~ expands to HOME. Replaces a link that points
+                     elsewhere, never a regular file.
+  --no-agents        Accepted for compatibility. A default run never links ~/.claude/agents; --link-source does,
+                     unless --no-agents is given.
 
-Every run except --help:
-  - registers the repository in ~/.sdlc/registry.json (schema sdlc-registry/v1), which maps each repository
-    id to the roots of its clones: the id is the repositoryId committed in .sdlc/binding.json on the primary
-    branch, otherwise a hash of the normalized origin URL, otherwise of the root path, and the root is the
-    main checkout, also when the installer runs in a linked worktree. The file is created when it does not
-    exist and rewritten only when its content changes; the root is added to its id and removed from every
-    other entry, so two repositories with one directory name both stay registered. When there is no registry
-    yet, the repositories map of ~/.sdlc/config.json that older installers wrote is migrated into it (each
-    mapped path under its identity) and removed from ~/.sdlc/config.json, which keeps every other property
-    and is never created. An invalid registry, an invalid ~/.sdlc/config.json to migrate, or an invalid
-    committed binding fails the run before anything else changes, naming the file. The registry entry of the
-    JSON report gives path, id, root and status (registered or present);
-  - links ~/.claude/agents to <sdlc>/.claude/agents, replacing a link that points elsewhere and never
-    a real directory, unless --no-agents is given;
-  - binds the repository to the version of <sdlc>: on main or master it commits the pin
-    .sdlc/version.json and the entry scripts .sdlc/scripts/*.mjs, and only those paths, when they
-    differ from HEAD. It changes nothing when they already match or in the sdlc repository itself, and
-    refuses without changes on another branch, on a detached HEAD, or when those paths have uncommitted
-    changes. The binding entry of the JSON report gives the outcome;
-  - adds the ignore rule .claude/.scratch/, where sdlc agents keep their temporary files, to the
-    repository's .gitignore: when the .gitignore committed at HEAD has no such line, on main or master
-    it appends the line (creating .gitignore) and commits only .gitignore. It changes nothing when the
-    rule is already there, and refuses without changes on another branch, on a detached HEAD, on a
-    branch with no commit, or when .gitignore has uncommitted changes. The gitignore entry of the JSON
-    report gives the outcome.
-Without --hooks the Git hooks are not changed; without --skill no SKILL.md link is made.
-An unknown option or an extra argument changes nothing and fails.`;
+A default run (not --help, --dry-run or --link-source):
+  - builds the bundle of HEAD with the final path <home>/<id> and installs it (created, or unchanged for an id
+    already installed), and records where it was built from in <home>/sources/<id>.json (sdlc-bundle-source/v1);
+  - installs the bundle's shim as the executable <home>/bin/sdlc.mjs, an executable <home>/bin/sdlc that runs it,
+    and the bundle's scripts/init.mjs as <home>/bin/init.mjs;
+  - writes <home>/current.json (sdlc-current/v1) naming the bundle only when none exists;
+  - registers the repository in ~/.sdlc/registry.json (schema sdlc-registry/v1; when there is no registry yet, the
+    repositories map of ~/.sdlc/config.json that older installers wrote is migrated into it), installs the Git
+    hooks, and adds the line .claude/.scratch/ to the info/exclude of the repository's common Git directory when it
+    has none (no .gitignore commit); without --bind it makes no commit.
+  It changes no PATH, no shell startup file and no directory on PATH. To put the shim on the PATH of one terminal,
+  evaluate in that terminal, in a directory of a bound repository:
+      eval "$(node "\${SDLC_HOME:-$HOME/.sdlc}/bin/init.mjs")"
+  Without --bind a run refuses, changing nothing, when the repository is bound (its committed
+  .sdlc/binding.json) to another bundle than the one this checkout builds: add --bind to rebind it.
+Every refusal is one line on standard error and a non-zero exit. The JSON report on standard output has the schema
+sdlc-install-report/v1. An unknown option or an extra argument changes nothing and fails.`;
 
 /** Parse every argument before anything changes; an argument error is thrown as one line. */
 function parseArguments(argv) {
-  const options = { help: false, hooks: false, agents: true, skill: undefined };
+  const options = { help: false, hooks: false, agents: true, skill: undefined, bind: false, allowDowngrade: false, dryRun: false, linkSource: false };
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
     if (argument === '-h' || argument === '--help') options.help = true;
     else if (argument === '--hooks') options.hooks = true;
     else if (argument === '--no-agents') options.agents = false;
+    else if (argument === '--bind') options.bind = true;
+    else if (argument === '--allow-downgrade') options.allowDowngrade = true;
+    else if (argument === '--dry-run') options.dryRun = true;
+    else if (argument === '--link-source') options.linkSource = true;
     else if (argument === '--skill' || argument.startsWith('--skill=')) {
       const value = argument === '--skill' ? argv[index + 1] : argument.slice('--skill='.length);
       if (!value || (argument === '--skill' && value.startsWith('-'))) throw new Error('--skill requires a directory argument.');
@@ -423,6 +444,8 @@ function parseArguments(argv) {
       throw new Error(`Unexpected argument ${JSON.stringify(argument)}; install.mjs takes options only (run install.mjs --help). Nothing was changed.`);
     }
   }
+  if (options.bind && options.linkSource) throw new Error('--bind cannot be combined with --link-source: the rollback binds nothing to a bundle. Nothing was changed.');
+  if (options.allowDowngrade && !options.bind) throw new Error('--allow-downgrade is only meaningful with --bind. Nothing was changed.');
   return options;
 }
 
@@ -459,24 +482,24 @@ async function lstatOrNull(path) {
   }
 }
 
-async function installSkill(directory) {
-  // Resolve from this script's own directory (scripts/) up to the sdlc repository
-  // root, independent of cwd, so the installer works when run from other repositories.
-  const source = resolve(import.meta.dirname, '..', 'SKILL.md');
-  if (!existsSync(source)) throw new Error(`Skill source ${source} does not exist.`);
+async function installSkill(directory, source = resolve(import.meta.dirname, '..', 'SKILL.md'), dryRun = false) {
+  // The legacy source is resolved from this script's own directory (scripts/) up to the sdlc repository
+  // root, independent of cwd, so the installer works when run from other repositories. A default run links the
+  // SKILL.md of the bundle it installed.
+  if (!dryRun && !existsSync(source)) throw new Error(`Skill source ${source} does not exist.`);
   const target = resolve(process.cwd(), expandHome(directory));
-  await mkdir(target, { recursive: true });
   const path = resolve(target, 'SKILL.md');
+  if (!dryRun) await mkdir(target, { recursive: true });
   const existing = await lstatOrNull(path);
-  let status = 'created';
+  let status = dryRun ? 'would-create' : 'created';
   if (existing) {
     if (!existing.isSymbolicLink()) throw new Error(`Refusing to overwrite non-symlink ${path}.`);
     const current = resolve(dirname(path), await readlink(path));
     if (current === source) return { path, target: source, status: 'unchanged' };
-    await unlink(path);
-    status = 'replaced';
+    if (!dryRun) await unlink(path);
+    status = dryRun ? 'would-replace' : 'replaced';
   }
-  await symlink(source, path, 'file');
+  if (!dryRun) await symlink(source, path, 'file');
   return { path, target: source, status };
 }
 
@@ -485,7 +508,7 @@ async function installSkill(directory) {
  * available in every repository. Runs by default; --no-agents disables it. An existing real
  * directory or file is never replaced: it is reported as skipped so the install still succeeds.
  */
-async function installAgents(enabled) {
+async function installAgents(enabled, dryRun = false) {
   if (!enabled) return { status: 'disabled' };
   const source = resolve(import.meta.dirname, '..', '.claude', 'agents');
   if (!existsSync(source)) return { status: 'skipped', reason: `Agent definitions ${source} do not exist.` };
@@ -493,14 +516,15 @@ async function installAgents(enabled) {
   if (!home) throw new Error('HOME is required to install ~/.claude/agents.');
   const path = resolve(home, '.claude', 'agents');
   const existing = await lstatOrNull(path);
-  let status = 'created';
+  let status = dryRun ? 'would-create' : 'created';
   if (existing) {
     if (!existing.isSymbolicLink()) return { path, target: source, status: 'skipped', reason: `Refusing to replace non-symlink ${path}.` };
     const current = resolve(dirname(path), await readlink(path));
     if (current === source) return { path, target: source, status: 'unchanged' };
-    await unlink(path);
-    status = 'replaced';
+    if (!dryRun) await unlink(path);
+    status = dryRun ? 'would-replace' : 'replaced';
   }
+  if (dryRun) return { path, target: source, status };
   await mkdir(dirname(path), { recursive: true });
   await symlink(source, path, 'dir');
   return { path, target: source, status };
@@ -589,7 +613,7 @@ async function restoreBinding(root, createdDirectories) {
   return problems;
 }
 
-async function installBinding(root) {
+async function installBinding(root, dryRun = false) {
   if (isSelfRepository(root)) return { status: 'self' };
 
   const expected = await expectedBinding();
@@ -618,6 +642,8 @@ async function installBinding(root) {
   if (dirty.length > 0) {
     return { status: 'refused', reason: `Uncommitted changes to ${dirty.join(', ')}; commit or discard them before binding this repository.` };
   }
+
+  if (dryRun) return { status: 'would-commit', version };
 
   const createdDirectories = [];
   for (const directory of [resolve(root, '.sdlc'), resolve(root, '.sdlc', 'scripts')]) {
@@ -667,7 +693,7 @@ async function restoreGitignore(root, inHead) {
   return problems;
 }
 
-async function installGitignore(root) {
+async function installGitignore(root, dryRun = false) {
   const path = resolve(root, GITIGNORE);
   const committed = committedBytes(root, GITIGNORE);
   const content = committed === null ? '' : committed.toString('utf8');
@@ -689,6 +715,7 @@ async function installGitignore(root) {
     return { path, status: 'refused', reason: `Uncommitted changes to ${GITIGNORE}; commit or discard them before the ${SCRATCH_RULE} rule can be committed.` };
   }
 
+  if (dryRun) return { path, status: 'would-commit' };
   const separator = content === '' || content.endsWith('\n') ? '' : '\n';
   let failure;
   try {
@@ -714,30 +741,337 @@ async function installGitignore(root) {
   return { path, status: 'refused', reason: `${failure}${restored}` };
 }
 
+// WI-0287: the default run, the developer setup step. It builds the bundle of the checkout's HEAD, installs it with the shim
+// and init.mjs into the sdlc home, and sets up the repository it runs in; nothing it writes refers to the checkout. Every
+// refusal is decided before the first write and thrown as one line.
+const REPORT_SCHEMA = 'https://schemas.handschuh.dev/sdlc/install-report/v1';
+const SOURCE_SCHEMA = 'https://schemas.handschuh.dev/sdlc/bundle-source/v1';
+const CURRENT_SCHEMA = 'https://schemas.handschuh.dev/sdlc/current/v1';
+const BUNDLE_ID = /^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?-[0-9a-f]{12}$/u;
+const SEMANTIC_VERSION = /^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u;
+const URL_HOST = '[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?';
+const SOURCE_URL = [
+  new RegExp(`^https://${URL_HOST}(?::[0-9]+)?/[^\\s?#]+$`, 'u'),
+  new RegExp(`^ssh://git@${URL_HOST}(?::[0-9]+)?/[^\\s?#]+$`, 'u'),
+  new RegExp(`^git@${URL_HOST}:[^\\s?#]+$`, 'u'),
+];
+const BIND_CHANGED_PATHS = [BINDING_FILE, ...BINDING_PATHS];
+
+/** The sdlc home: SDLC_HOME when it is set and not empty, otherwise ~/.sdlc. */
+function sdlcHome() {
+  const configured = process.env.SDLC_HOME;
+  if (configured !== undefined && configured !== '') return resolve(configured);
+  const home = process.env.HOME;
+  if (!home) throw new Error('HOME is required to find the sdlc home ~/.sdlc (or set SDLC_HOME). Nothing was changed.');
+  return resolve(home, '.sdlc');
+}
+
+/** Compare two semantic versions by the rules of semver.org. */
+function compareVersions(left, right) {
+  const parse = (version) => {
+    const dash = version.indexOf('-');
+    return { numbers: (dash < 0 ? version : version.slice(0, dash)).split('.').map(Number), pre: dash < 0 ? [] : version.slice(dash + 1).split('.') };
+  };
+  const a = parse(left);
+  const b = parse(right);
+  for (let index = 0; index < 3; index += 1) {
+    const difference = (a.numbers[index] ?? 0) - (b.numbers[index] ?? 0);
+    if (difference !== 0) return difference < 0 ? -1 : 1;
+  }
+  if (a.pre.length === 0 || b.pre.length === 0) return a.pre.length === b.pre.length ? 0 : a.pre.length === 0 ? 1 : -1;
+  for (let index = 0; index < Math.max(a.pre.length, b.pre.length); index += 1) {
+    const x = a.pre[index];
+    const y = b.pre[index];
+    if (x === undefined) return -1;
+    if (y === undefined) return 1;
+    const numericX = /^[0-9]+$/u.test(x);
+    const numericY = /^[0-9]+$/u.test(y);
+    if (numericX && numericY && Number(x) !== Number(y)) return Number(x) < Number(y) ? -1 : 1;
+    if (numericX !== numericY) return numericX ? -1 : 1;
+    if (!numericX && x !== y) return x < y ? -1 : 1;
+  }
+  return 0;
+}
+
+/** The binding committed at HEAD of `root`: undefined without one, a thrown line when it is not a usable binding. */
+function committedBinding(root) {
+  const bytes = committedBytes(root, BINDING_FILE);
+  if (bytes === null) return undefined;
+  let value;
+  try {
+    value = JSON.parse(bytes.toString('utf8'));
+  } catch {
+    value = undefined;
+  }
+  const sdlc = jsonObject(value) ? value.sdlc : undefined;
+  if (!jsonObject(value) || !REPOSITORY_ID.test(value.repositoryId ?? '') || !jsonObject(sdlc) || typeof sdlc.id !== 'string' || !BUNDLE_ID.test(sdlc.id)
+    || typeof sdlc.version !== 'string' || !SEMANTIC_VERSION.test(sdlc.version) || typeof sdlc.hash !== 'string') {
+    throw new Error(`${BINDING_FILE} at HEAD of ${root} is not a valid sdlc binding; repair it with git, or remove it and run install.mjs --bind. Nothing was changed.`);
+  }
+  return { repositoryId: value.repositoryId, id: sdlc.id, version: sdlc.version, hash: sdlc.hash };
+}
+
+/** Where the checkout's HEAD commit comes from, in the form sdlc-bundle-source/v1 and sdlc-binding/v1 take. */
+function checkoutSource() {
+  const rev = (...args) => runGit(SDLC_ROOT, ['rev-parse', '--verify', '--quiet', ...args]);
+  const commit = rev('HEAD^{commit}');
+  const tree = rev('HEAD^{tree}');
+  if (!commit.ok || !tree.ok) throw new Error(`The sdlc checkout ${SDLC_ROOT} has no commit to build a bundle from. Nothing was changed.`);
+  const manifest = runGit(SDLC_ROOT, ['show', 'HEAD:package.json']);
+  let name = basename(SDLC_ROOT);
+  let version;
+  try {
+    const parsed = JSON.parse(manifest.stdout);
+    if (typeof parsed.name === 'string' && /^[^\r\n]+$/u.test(parsed.name)) name = parsed.name;
+    version = parsed.version;
+  } catch {
+    version = undefined;
+  }
+  if (typeof version !== 'string' || !SEMANTIC_VERSION.test(version)) throw new Error(`The package.json of HEAD in the sdlc checkout ${SDLC_ROOT} has no semantic version. Nothing was changed.`);
+  const tags = runGit(SDLC_ROOT, ['tag', '--points-at', 'HEAD']).stdout.split('\n').filter(Boolean).sort();
+  const origin = runGit(SDLC_ROOT, ['config', '--get', 'remote.origin.url']);
+  const url = origin.ok ? origin.stdout.trim() : '';
+  return {
+    version,
+    source: { name, ...(SOURCE_URL.some((pattern) => pattern.test(url)) ? { url } : {}), commit: commit.stdout.trim(), tree: tree.stdout.trim(), tag: tags[0] ?? null },
+  };
+}
+
+/** Build the bundle of HEAD into `out` with the final path `<home>/<id>`, and return its manifest. */
+function buildBundle(out, home) {
+  const build = spawnSync(process.execPath, [resolve(SDLC_ROOT, 'scripts', 'build-bundle.mjs'), '--out', out, '--final-home', home], {
+    cwd: SDLC_ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 28,
+  });
+  if (build.error || build.status !== 0) {
+    const detail = build.error ? build.error.message : `${build.stderr ?? ''}`.trim().split('\n').filter(Boolean).slice(-1)[0] ?? `exit status ${build.status}`;
+    throw new Error(`Building the bundle of ${SDLC_ROOT} failed: ${oneLine(detail)}. Nothing was changed.`);
+  }
+  return JSON.parse(readFileSync(resolve(out, 'bundle.json'), 'utf8'));
+}
+
+/** Run the CLI of the bundle in `directory`, with SDLC_HOME set to `home`; throws one line for a non-zero exit. */
+function runBundleCli(directory, home, args, cwd = directory) {
+  const result = spawnSync(process.execPath, [resolve(directory, 'bin', 'cli.js'), ...args], {
+    cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 28, env: { ...process.env, SDLC_HOME: home },
+  });
+  if (result.error || result.status !== 0) {
+    const detail = result.error ? result.error.message : oneLine(`${result.stderr ?? ''}`.trim().split('\n').filter(Boolean).slice(-1)[0] ?? `exit status ${result.status}`);
+    throw new Error(`sdlc ${args.slice(0, 2).join(' ')} failed: ${detail}`);
+  }
+  return result.stdout;
+}
+
+/** Write `bytes` to `path` through a temporary file and a rename, with `mode`; returns the status. */
+async function placeFile(path, bytes, mode, dryRun) {
+  const existing = await lstatOrNull(path);
+  let same = false;
+  if (existing && existing.isFile() && (existing.mode & 0o111) === (mode & 0o111)) same = (await readFile(path)).equals(bytes);
+  if (same) return 'unchanged';
+  if (dryRun) return existing ? 'would-replace' : 'would-create';
+  await mkdir(dirname(path), { recursive: true });
+  const temporary = `${path}.${process.pid}.tmp`;
+  await writeFile(temporary, bytes);
+  await chmod(temporary, mode);
+  await rename(temporary, path);
+  return existing ? 'replaced' : 'created';
+}
+
+/** Make `path` a symbolic link to the relative `target`; returns the status. */
+async function placeLink(path, target, dryRun) {
+  const existing = await lstatOrNull(path);
+  if (existing && existing.isSymbolicLink() && (await readlink(path)) === target) return 'unchanged';
+  if (dryRun) return existing ? 'would-replace' : 'would-create';
+  await mkdir(dirname(path), { recursive: true });
+  if (existing) await rm(path, { force: true });
+  await symlink(target, path);
+  return existing ? 'replaced' : 'created';
+}
+
+function combineStatus(...statuses) {
+  for (const status of ['created', 'would-create', 'replaced', 'would-replace']) if (statuses.includes(status)) return status;
+  return 'unchanged';
+}
+
+/** The file `git rev-parse --git-path info/exclude` names, shared by every worktree. */
+function excludeFile(root) {
+  const result = runGit(root, ['rev-parse', '--git-path', 'info/exclude']);
+  if (!result.ok) throw new Error(`Cannot find the info/exclude of ${root}: ${oneLine(result.stderr)}. Nothing was changed.`);
+  return resolve(root, result.stdout.trim());
+}
+
+async function installExclude(root, dryRun) {
+  const path = excludeFile(root);
+  const content = existsSync(path) ? await readFile(path, 'utf8') : '';
+  if (content.split(/\r?\n/u).some((line) => line.trim() === SCRATCH_RULE)) return { path, status: 'present' };
+  if (dryRun) return { path, status: 'would-add' };
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, `${content}${content === '' || content.endsWith('\n') ? '' : '\n'}${SCRATCH_RULE}\n`, 'utf8');
+  return { path, status: 'added' };
+}
+
+/** Every refusal that needs only Git, decided before the build: the sdlc repository itself, the branch, a commit to build on, and uncommitted changes to the paths a binding commit changes. */
+function checkBindRepository(root, self) {
+  if (self) throw new Error(`--bind is refused in the sdlc repository itself (${root} shares its Git directory with the checkout this installer belongs to): it is never bound to a bundle; run install.mjs without --bind. Nothing was changed.`);
+  const branchResult = runGit(root, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
+  if (!branchResult.ok) throw new Error('--bind is refused: HEAD is detached; check out main or master and rerun. Nothing was changed.');
+  const branch = branchResult.stdout.trim();
+  if (!PRIMARY_BRANCHES.includes(branch)) throw new Error(`--bind is refused: the current branch is ${branch}, and the binding is committed only on main or master; check one out and rerun. Nothing was changed.`);
+  if (!runGit(root, ['rev-parse', '--verify', '--quiet', 'HEAD']).ok) throw new Error(`--bind is refused: the branch ${branch} has no commit yet; commit once and rerun. Nothing was changed.`);
+  const status = runGit(root, ['status', '--porcelain=v1', '--untracked-files=all', '--ignored=matching', '--', ...BIND_CHANGED_PATHS]);
+  if (!status.ok) throw new Error(`--bind is refused: git status failed: ${oneLine(status.stderr)}. Nothing was changed.`);
+  const dirty = status.stdout.split('\n').filter(Boolean).map((line) => line.slice(3));
+  if (dirty.length > 0) throw new Error(`--bind is refused: uncommitted changes to ${dirty.join(', ')}; commit or discard them and rerun. Nothing was changed.`);
+  return branch;
+}
+
+/** The default run. Returns the report. */
+async function runBundleInstall(options) {
+  const root = repositoryRoot();
+  const home = sdlcHome();
+  const dryRun = options.dryRun;
+  const self = isSelfRepository(root);
+  const steps = [];
+
+  // 1. Every refusal that needs no build.
+  const branch = options.bind ? checkBindRepository(root, self) : undefined;
+  if (self) checkHookPrerequisites();
+  await installRegistration(root, { dryRun: true });
+  if (options.skill) await installSkill(options.skill, resolve(home, 'SKILL.md'), true);
+  const checkout = checkoutSource();
+  const existing = committedBinding(root);
+  if (options.bind) {
+    if (existing && !options.allowDowngrade && compareVersions(checkout.version, existing.version) < 0) {
+      throw new Error(`--bind would downgrade this repository from sdlc ${existing.version} (bundle ${existing.id}) to ${checkout.version}; add --allow-downgrade to bind it anyway. Nothing was changed.`);
+    }
+  }
+
+  // 2. The build, in a temporary directory outside HOME and the sdlc home, and the refusal that needs the id.
+  const temporary = await mkdtemp(join(tmpdir(), 'sdlc-install-'));
+  try {
+    const out = join(temporary, 'bundle');
+    const manifest = buildBundle(out, home);
+    const { id } = manifest;
+    if (existing && existing.id !== id && !options.bind) {
+      throw new Error(`This repository is bound to sdlc ${existing.version} (bundle ${existing.id}), but this checkout builds ${manifest.version} (bundle ${id}); nothing was changed. Run install.mjs --bind from this checkout to rebind the repository to it, or run the installer from a checkout of ${existing.version}.`);
+    }
+    steps.push(`build the bundle ${id} of HEAD ${checkout.source.commit} with the final path ${join(home, id)} in a temporary directory${dryRun ? ' and remove it' : ''}`);
+
+    const bundlePath = join(home, id);
+    const sourcePath = join(home, 'sources', `${id}.json`);
+    const sourceBytes = Buffer.from(`${JSON.stringify({ schema: SOURCE_SCHEMA, id, source: checkout.source }, null, 2)}\n`, 'utf8');
+    const shimPath = join(home, 'bin', 'sdlc.mjs');
+    const initPath = join(home, 'bin', 'init.mjs');
+    const currentPath = join(home, 'current.json');
+
+    // 3. The global step.
+    let bundleStatus;
+    if (dryRun) bundleStatus = existsSync(join(bundlePath, 'bundle.json')) ? 'unchanged' : 'would-create';
+    else bundleStatus = JSON.parse(runBundleCli(out, home, ['bundle', 'install', '--bundle', out, '--json'])).status;
+    steps.push(`install the bundle into ${bundlePath} (${bundleStatus})`);
+    const source = { path: sourcePath, status: await placeFile(sourcePath, sourceBytes, 0o644, dryRun) };
+    steps.push(`record where it was built from in ${sourcePath} (${source.status})`);
+    const shimBytes = await readFile(join(out, 'scripts', 'sdlc-shim.mjs'));
+    const initBytes = await readFile(join(out, 'scripts', 'init.mjs'));
+    const shimFile = await placeFile(shimPath, shimBytes, 0o755, dryRun);
+    const linkPath = join(home, 'bin', 'sdlc');
+    const shim = { path: shimPath, link: linkPath, status: combineStatus(shimFile, await placeLink(linkPath, 'sdlc.mjs', dryRun)) };
+    const init = { path: initPath, status: await placeFile(initPath, initBytes, 0o755, dryRun) };
+    steps.push(`install the shim as ${shimPath} and ${linkPath} (${shim.status}) and the terminal registration script as ${initPath} (${init.status})`);
+    let current;
+    if (existsSync(currentPath)) {
+      let currentId = id;
+      try {
+        currentId = JSON.parse(await readFile(currentPath, 'utf8')).id ?? id;
+      } catch {
+        // A current.json that is not readable is left as it is.
+      }
+      current = { path: currentPath, id: String(currentId), status: 'present' };
+    } else {
+      if (!dryRun) await placeFile(currentPath, Buffer.from(`${JSON.stringify({ schema: CURRENT_SCHEMA, id }, null, 2)}\n`, 'utf8'), 0o644, false);
+      current = { path: currentPath, id, status: dryRun ? 'would-create' : 'created' };
+    }
+    steps.push(current.status === 'present' ? `leave ${currentPath} as it is (it names ${current.id})` : `write ${currentPath} naming ${id}`);
+    const skill = options.skill ? await installSkill(options.skill, join(bundlePath, 'SKILL.md'), dryRun) : null;
+    if (skill) steps.push(`link ${skill.path} to ${skill.target} (${skill.status})`);
+
+    // 4. The per-repository steps.
+    const hooks = await installHooks(root, dryRun);
+    steps.push(`install ${hooks.length} Git hook${hooks.length === 1 ? '' : 's'}`);
+    const exclude = await installExclude(root, dryRun);
+    steps.push(`${exclude.status === 'present' ? 'keep' : 'add'} the line ${SCRATCH_RULE} in ${exclude.path}`);
+    let binding = { status: self ? 'self' : 'skipped' };
+    let repositoryId;
+    if (options.bind) {
+      const legacy = BINDING_PATHS.filter((path) => committedBytes(root, path) !== null);
+      const bound = existing && existing.id === id && existing.hash === manifest.hash;
+      if (bound && legacy.length === 0) binding = { status: 'unchanged', id, version: manifest.version };
+      else if (dryRun) {
+        binding = { status: 'would-commit', id, version: manifest.version };
+        steps.push(`commit a binding that names the bundle ${id} on ${branch}${legacy.length > 0 ? `, removing ${legacy.length} legacy path${legacy.length === 1 ? '' : 's'}` : ''}`);
+      } else {
+        const before = runGit(root, ['rev-parse', 'HEAD']).stdout.trim();
+        runBundleCli(bundlePath, home, ['bind', id, ...(options.allowDowngrade ? ['--allow-downgrade'] : [])], root);
+        const after = runGit(root, ['rev-parse', 'HEAD']).stdout.trim();
+        binding = after !== before ? { status: 'committed', id, version: manifest.version, commit: after } : { status: 'unchanged', id, version: manifest.version };
+      }
+      if (!dryRun) repositoryId = JSON.parse(await readFile(resolve(root, BINDING_FILE), 'utf8')).repositoryId;
+    }
+    const registry = await installRegistration(root, { idOverride: repositoryId, dryRun });
+    steps.push(`register ${registry.root} under ${registry.id} (${registry.status})`);
+
+    const report = {
+      schema: REPORT_SCHEMA, mode: 'bundle', dryRun, repositoryRoot: root, registry, hooks, skill, binding,
+      home, bundle: { id, version: manifest.version, path: bundlePath, status: bundleStatus }, source, shim, init, current, exclude,
+    };
+    if (dryRun) report.steps = steps;
+    return report;
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+}
+
+/** The legacy run (`--link-source`), as the installer ran before the bundle layout, with the report marked and a dry run that writes nothing. */
+async function runLinkSource(options) {
+  const dryRun = options.dryRun;
+  if (options.hooks) checkHookPrerequisites();
+  const root = repositoryRoot();
+  const registry = await installRegistration(root, { dryRun });
+  const hooks = options.hooks ? await installHooks(root, dryRun) : [];
+  const skill = options.skill ? await installSkill(options.skill, undefined, dryRun) : null;
+  const agents = await installAgents(options.agents, dryRun);
+  let binding;
+  try {
+    binding = await installBinding(root, dryRun);
+  } catch (error) {
+    binding = { status: 'refused', reason: error instanceof Error ? error.message : String(error) };
+  }
+  let gitignore;
+  try {
+    gitignore = await installGitignore(root, dryRun);
+  } catch (error) {
+    gitignore = { path: resolve(root, GITIGNORE), status: 'refused', reason: error instanceof Error ? error.message : String(error) };
+  }
+  const report = { schema: REPORT_SCHEMA, mode: 'link-source', dryRun, repositoryRoot: root, registry, hooks, skill, agents, binding, gitignore };
+  if (dryRun) {
+    report.steps = [
+      `register ${registry.root} under ${registry.id} (${registry.status})`,
+      `install ${hooks.length} Git hook${hooks.length === 1 ? '' : 's'}`,
+      ...(skill ? [`link ${skill.path} to ${skill.target} (${skill.status})`] : []),
+      `link ~/.claude/agents (${agents.status})`,
+      `bind the repository to the pin and entry scripts (${binding.status})`,
+      `commit the .gitignore rule (${gitignore.status})`,
+    ];
+  }
+  return report;
+}
+
 try {
   const options = parseArguments(process.argv.slice(2));
   if (options.help) {
     console.log(USAGE);
   } else {
-    if (options.hooks) checkHookPrerequisites();
-    const root = repositoryRoot();
-    const registry = await installRegistration(root);
-    const hooks = options.hooks ? await installHooks(root) : [];
-    const skill = options.skill ? await installSkill(options.skill) : null;
-    const agents = await installAgents(options.agents);
-    let binding;
-    try {
-      binding = await installBinding(root);
-    } catch (error) {
-      binding = { status: 'refused', reason: error instanceof Error ? error.message : String(error) };
-    }
-    let gitignore;
-    try {
-      gitignore = await installGitignore(root);
-    } catch (error) {
-      gitignore = { path: resolve(root, GITIGNORE), status: 'refused', reason: error instanceof Error ? error.message : String(error) };
-    }
-    console.log(JSON.stringify({ repositoryRoot: root, registry, hooks, skill, agents, binding, gitignore }, null, 2));
+    const report = options.linkSource ? await runLinkSource(options) : await runBundleInstall(options);
+    console.log(JSON.stringify(report, null, 2));
   }
 } catch (error) {
   console.error(error instanceof Error ? error.message : 'SDLC installation failed');

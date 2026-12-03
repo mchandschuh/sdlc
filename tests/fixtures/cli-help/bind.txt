@@ -1,0 +1,31 @@
+Usage: sdlc bind <id> [--allow-downgrade]
+
+Bind the repository to an installed sdlc bundle.
+
+Binds the repository that holds the working directory to the installed bundle <id> (<semVer>-<hash12>) as
+`scripts/install.mjs --bind` does: .sdlc/binding.json is written with the sdlc fields of the bundle's manifest and the
+source of its source record <home>/sources/<id>.json, keeping the repositoryId of the binding it replaces (a new random
+one otherwise), and one commit on main or master adds it and removes the legacy pin .sdlc/version.json and the six
+.sdlc/scripts/*.mjs entry scripts where they are committed. The registry then lists the repository under the binding's
+repositoryId. <home> is $SDLC_HOME when that is set and not empty, otherwise ~/.sdlc.
+
+A repository already bound to that bundle, with no legacy path committed, gets no commit. The command refuses with one
+line on standard error, and changes nothing, for an id that is not a bundle id or not installed, an installed bundle
+without a source record, the sdlc repository itself (a repository whose committed package.json is the sdlc package and
+that commits schemas/), a branch other than main or master, a detached HEAD, uncommitted changes to .sdlc/binding.json
+or a legacy path, and a bundle of a lower version than the bound one unless --allow-downgrade is given. A commit the
+hooks reject leaves the repository as it was. It changes no PATH, no shim in <home>/bin and no terminal.
+
+Options:
+  --allow-downgrade  Bind a bundle of a lower version than the one the repository is bound to. Default: false.
+  -h, --help         Show this help.
+  -v, --version      Show the sdlc version.
+
+Examples:
+  sdlc bind 0.16.0-0123456789ab
+  sdlc bind 0.15.0-0123456789ab --allow-downgrade
+
+Exit status:
+  0  The repository was bound (one commit) or was already bound to that bundle.
+  1  The id is missing, malformed or not installed, a refusal listed above applies, or an option or argument is not
+     recognized.
