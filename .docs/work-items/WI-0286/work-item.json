@@ -1,0 +1,302 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0286",
+  "status": "planned",
+  "title": "[installer] Steward, stability-improver and defect filing as dev-only roles",
+  "type": "feature",
+  "priority": "medium",
+  "authoredBy": "claude-code",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "high"
+  },
+  "objective": "Make the roles that need the sdlc source checkout (defect filing by the agents, the steward's edits of the agent definitions, and the steward's and stability improver's request drafts) depend on an explicit user setting, `sdlcSourceRepository`, instead of the checkout the scripts or agent definitions run from: a repository is the sdlc repository only when it shares the Git common directory of the repository that setting names; the new state command `filing-target` tells agents where sdlc request drafts go, the sdlc repository's `requires-approval/` with the setting and `<sdlc home>/repositories/<slug>-<id8>/drafts/` without it (proposal-only mode, in which the steward edits and commits nothing); the steward lock and state move to `<sdlc home>/steward/`; the agent guard allows the local drafts and takes the steward's write boundary from the setting; so that with the checkout absent and no setting no agent errors and filing produces local drafts, and with the setting the behavior is today's.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0286-dev-only-roles",
+      "created": false,
+      "rationale": "Isolates the setting, the sdlc-repository rule, the steward lock and state location, the filing-target command and its schema, the agent guard, the agent definitions, the tests and the documents from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\nNine agents file sdlc defects by writing into `$SDLC_REPO` (the checkout); the steward edits agent definitions there and holds its lock in the checkout's `.git`; `isSdlcRepository` compares git common dirs.\nMake these roles require an explicit user-level `sdlcSourceRepository` setting; move the steward lock and state to `~/.sdlc/steward/`; with no source repository configured, run in proposal-only mode writing drafts under `~/.sdlc/repositories/<slug>-<id8>/drafts/`.\nAcceptance: with the checkout absent and no setting, no agent errors, filing produces local drafts; with the setting, behavior matches today.\nDepends on: configuration item.\n\nSeries constraints (installer series, stage 0 of the versioned-install effort):\n- Non-negotiable goal: after `scripts/install.mjs` has installed sdlc for a repository, nothing at runtime (CLI, git hooks, agents, launch, orchestrator, schema validation) may reference or require the sdlc source checkout. The installed copy lives under `~/.sdlc/<semVer>-<hash12>/` (several versions coexist).\n- Tests never touch the real `~/.sdlc` or `~/.claude`: use `SDLC_HOME` (or a temp HOME) pointing at a temporary directory; no network in tests.\n- Every new persisted or emitted shape gets a versioned JSON Schema under `schemas/`.\n- SKILL.md section 7 and README describe the behavior as implemented, updated in the same work item, with no `/home/<user>` paths.\n- The installer, shim and hooks never modify the sdlc repository itself.\n- Hot shared files (agent definitions, SKILL.md, tests/agent-definitions.test.ts): keep changes minimal and add new tests in new files to limit rebase conflicts.\n",
+    "sha256": "f32d9eaf0af4962f59c5dc7d80d38abc59752edfb591ed15f7694b3c87be4116"
+  },
+  "dependsOn": [
+    "WI-0279",
+    "WI-0280",
+    "WI-0281",
+    "WI-0283"
+  ],
+  "scope": [
+    {
+      "name": "source-repository-setting",
+      "description": "Add the machine-scope configuration key `sdlcSourceRepository` (an absolute path, or null) to sdlc-config/v2 and its rules, null in config/defaults.json, read through the one resolution function of WI-0283 at every use.",
+      "reason": "Request: \"Make these roles require an explicit user-level `sdlcSourceRepository` setting\"."
+    },
+    {
+      "name": "sdlc-repository-from-setting",
+      "description": "Decide which repository is the sdlc repository (steward state, the steward-baseline carry-over, `validate` with the tree's schemas) from the setting instead of the Git common directory of the checkout the scripts run from.",
+      "reason": "Request: \"`isSdlcRepository` compares git common dirs.\" and \"with the setting, behavior matches today\"."
+    },
+    {
+      "name": "steward-lock-and-state",
+      "description": "Keep the steward lock and the steward state in `<sdlc home>/steward/`.",
+      "reason": "Request: \"the steward ... holds its lock in the checkout's `.git`\" and \"move the steward lock and state to `~/.sdlc/steward/`\"."
+    },
+    {
+      "name": "filing-target-and-proposal-only-mode",
+      "description": "Add the state command `filing-target` with the closed schema sdlc-orchestrator-filing-target/v1; make every agent definition that queues sdlc request drafts use it, with the steward and stability improver in proposal-only mode when no source repository is configured; let the agent guard allow drafts in the local draft directory and take the steward's write boundary from the setting.",
+      "reason": "Request: \"Nine agents file sdlc defects by writing into `$SDLC_REPO` (the checkout); the steward edits agent definitions there\" and \"with no source repository configured, run in proposal-only mode writing drafts under `~/.sdlc/repositories/<slug>-<id8>/drafts/`\"; series constraint: \"Every new persisted or emitted shape gets a versioned JSON Schema under `schemas/`.\""
+    },
+    {
+      "name": "tests-and-documentation",
+      "description": "Add marked tests in new files of this work item, adapt the existing tests whose fixtures relied on the checkout the scripts run from or that pin the removed `SDLC_REPO` text, and describe the behavior in SKILL.md section 7 and README.md.",
+      "reason": "Request: \"Acceptance: with the checkout absent and no setting, no agent errors, filing produces local drafts; with the setting, behavior matches today.\"; series constraints: \"Tests never touch the real `~/.sdlc` or `~/.claude`\", \"SKILL.md section 7 and README describe the behavior as implemented, updated in the same work item, with no `/home/<user>` paths.\" and \"add new tests in new files to limit rebase conflicts\"."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "per-clone-state",
+      "description": "Do not move a consumer repository's steward covered list, the stability improver's coverage record or any other per-clone orchestrator state out of `<git-common-dir>/sdlc-orchestrator`; the integrator and main-checkout locks stay where they are.",
+      "reason": "The request moves the steward lock and the steward state the checkout held; WI-0283's request keeps per-clone runtime state in `.git/sdlc-orchestrator`.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "filing-local-drafts",
+      "description": "Do not file, list, approve, reject or move proposal-only drafts: the request filer, `request approve` and `request reject`, and the dispatch classification's `requests` stay as they are; a proposal-only draft waits for the user.",
+      "reason": "The request asks that filing produce local drafts, not that they be filed.",
+      "forbiddenFileWrites": [
+        ".claude/scripts/sdlc-request-filer.mjs",
+        ".claude/scripts/sdlc-dispatch-preview.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "installer-launch-and-hooks",
+      "description": "Do not change the installer, launch, the Git hooks, the entry scripts or the bundle build, and set `sdlcSourceRepository` in no user's configuration: the user sets it, and the installer series decides whether its rewrite offers to.",
+      "reason": "WI-0284, WI-0285 and WI-0287 own launch, the hooks and the installer; series constraint: \"The installer, shim and hooks never modify the sdlc repository itself.\"",
+      "forbiddenFileWrites": [
+        "scripts/install.mjs",
+        "scripts/launch.mjs",
+        "scripts/git_hooks.mjs",
+        "scripts/repository-entry.mjs",
+        "scripts/build-bundle.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "dependencies-and-release",
+      "description": "Do not change package.json or yarn.lock, add a dependency, change the package version, create a tag, publish or push.",
+      "reason": "The change uses the code and dependencies the repository already has.",
+      "forbiddenFileWrites": [
+        "package.json",
+        "yarn.lock"
+      ],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0286_REQ_001",
+        "name": "source-repository-setting",
+        "description": "`sdlcSourceRepository` names the sdlc source checkout: an absolute path, or null for none. It is a machine-scope key of sdlc-config/v2 that config/defaults.json sets to null, so a role uses a source checkout only when the user sets the key explicitly in a user layer (`<sdlc home>/config.json`, or another layer below the launch options except the committed `.sdlc/config.json`, which rejects it as a machine-scope key). The orchestrator scripts and the agent guard read it through the one resolution function of WI-0283 over the layers of the repository concerned, at every use, so it applies without a launched session.",
+        "reason": "Request: \"Make these roles require an explicit user-level `sdlcSourceRepository` setting\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0286_REQ_001_AC_001",
+            "description": "schemas/sdlc-config/v2/sdlc-config.schema.json accepts `sdlcSourceRepository` as a string or null and its committed-file definition rejects the key; config/defaults.json sets it to null. Set to an absolute directory in `<sdlc home>/config.json`, `sdlc config show --origin --json` reports that value with the origin `user`, and `sdlc-orchestrator-state.mjs filing-target` uses it in a repository for which no session was launched; set there to a relative path or an empty string, both commands exit 1 with a message naming that file and `sdlcSourceRepository`; committed in `.sdlc/config.json` on the primary branch, `sdlc config show` exits 1 with a message naming `.sdlc/config.json` and `sdlcSourceRepository`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0286_REQ_002",
+        "name": "sdlc-repository-from-setting",
+        "description": "A repository is the sdlc repository only when `sdlcSourceRepository` names a directory of a Git repository and the repository shares that repository's Git common directory; without the setting no repository is, whatever checkout or bundle the scripts run from. As before, this decides where the repository's steward state lives, that `steward-baseline` carries an old state over from the history of that repository's HEAD, and that `validate --work-item` validates with the schemas of the repository's own tree.",
+        "reason": "Request: \"`isSdlcRepository` compares git common dirs.\", \"Make these roles require an explicit user-level `sdlcSourceRepository` setting\" and \"with the setting, behavior matches today\".",
+        "amends": [
+          {
+            "ref": "WI-0197_REQ_001",
+            "kind": "amends",
+            "reason": "The sdlc repository is the repository sharing the Git common directory of the repository `sdlcSourceRepository` names, not of the checkout the state script belongs to; without the setting `validate` validates with the installed CLI's schemas everywhere."
+          },
+          {
+            "ref": "WI-0170_REQ_004",
+            "kind": "amends",
+            "reason": "steward-baseline carries the state over from the history of the HEAD of the repository `sdlcSourceRepository` names, not of the checkout the scripts run from."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0286_REQ_002_AC_001",
+            "description": "For a disposable sdlc checkout whose own copy of the scripts runs, with a linked worktree on a branch whose schemas accept a record that the checkout's master schemas reject: with `sdlcSourceRepository` naming the checkout, `steward-baseline --repository <checkout>` writes `<sdlc home>/steward/state.json` and no `<git-common-dir>/sdlc-orchestrator/steward.json`, and `validate --work-item <ID>` in the worktree exits 0; with no setting, `steward-baseline` writes `<git-common-dir>/sdlc-orchestrator/steward.json` and no `<sdlc home>/steward/state.json`, and the same `validate` exits 1."
+          }
+        ]
+      },
+      {
+        "id": "WI-0286_REQ_003",
+        "name": "steward-lock-and-state-in-sdlc-home",
+        "description": "The steward lock and the steward state live in `<sdlc home>/steward/` (`<sdlc home>` is SDLC_HOME when it is set and not empty, otherwise `~/.sdlc`): the lock `lock --name steward` takes is `<sdlc home>/steward/sdlc-steward.lock/`, one lock across every repository whatever sdlc root the scripts run from, and the sdlc repository's steward state, with the `reviewedAt` that `steward-reviewed` records for every repository, is `<sdlc home>/steward/state.json`.",
+        "reason": "Request: \"the steward edits agent definitions there and holds its lock in the checkout's `.git`\" and \"move the steward lock and state to `~/.sdlc/steward/`\".",
+        "amends": [
+          {
+            "ref": "WI-0170_REQ_001",
+            "kind": "amends",
+            "reason": "The sdlc repository's steward state is `<sdlc home>/steward/state.json`: `$SDLC_HOME/steward/state.json` when SDLC_HOME is set and not empty, `<HOME>/.sdlc/steward/state.json` otherwise; the sdlc repository is the one `sdlcSourceRepository` names (WI-0286_REQ_002)."
+          },
+          {
+            "ref": "WI-0170_REQ_003",
+            "kind": "amends",
+            "reason": "steward-reviewed records `reviewedAt` in `<sdlc home>/steward/state.json`, which honors SDLC_HOME."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0286_REQ_003_AC_001",
+            "description": "With the scripts run from an sdlc root outside every Git repository and SDLC_HOME set: `lock --name steward --owner sdlc-steward` for a first consumer repository exits 0 and creates `<SDLC_HOME>/steward/sdlc-steward.lock/` holding its owner record, and no steward lock directory or owner record (`sdlc-steward.lock`) in either repository's Git common directory or working tree or in the sdlc root (the per-clone event log is unchanged); for a second consumer repository it exits 2 naming the holder; the dispatch classification of the second repository reports that owner under `locks.steward`; `unlock --name steward --owner sdlc-steward` releases it. With SDLC_HOME unset the lock is `<HOME>/.sdlc/steward/sdlc-steward.lock/`."
+          },
+          {
+            "id": "WI-0286_REQ_003_AC_002",
+            "description": "With SDLC_HOME set and `sdlcSourceRepository` naming a disposable sdlc repository, `steward-baseline` and `steward-reviewed` for that repository create and update `<SDLC_HOME>/steward/state.json`, and `steward-reviewed` for a consumer repository sets `reviewedAt` there, while no `<HOME>/.sdlc/steward/state.json` is created."
+          }
+        ]
+      },
+      {
+        "id": "WI-0286_REQ_004",
+        "name": "filing-target",
+        "description": "`sdlc-orchestrator-state.mjs filing-target [--repository <path>]` prints where sdlc request drafts go, and writes nothing: with `sdlcSourceRepository` set, mode `source`, the main checkout of the repository it names and that checkout's `.claude/.scratch/sdlc-work-item-new/requires-approval` directory, where agents queue sdlc drafts today; without it, mode `proposal-only` and the directory `<sdlc home>/repositories/<slug>-<id8>/drafts` of the repository the command runs for, named from the WI-0281 identity as WI-0283 names the per-user repository directory. Its output has the closed versioned schema sdlc-orchestrator-filing-target/v1.",
+        "reason": "Request: \"with no source repository configured, run in proposal-only mode writing drafts under `~/.sdlc/repositories/<slug>-<id8>/drafts/`\" and \"with the setting, behavior matches today\"; series constraint: \"Every new persisted or emitted shape gets a versioned JSON Schema under `schemas/`.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0286_REQ_004_AC_001",
+            "description": "With `sdlcSourceRepository` naming the main checkout or a linked worktree of a disposable sdlc repository, `filing-target` run in a consumer repository and in a linked worktree of the sdlc repository exits 0 and prints `schema`, `mode` `source`, `sdlcSourceRepository` the real path of the sdlc repository's main checkout and `draftDirectory` `<that path>/.claude/.scratch/sdlc-work-item-new/requires-approval`, which validates against schemas/sdlc-orchestrator-filing-target/v1/sdlc-orchestrator-filing-target.schema.json; it creates and changes no file."
+          },
+          {
+            "id": "WI-0286_REQ_004_AC_002",
+            "description": "With no setting, `filing-target` run in the main checkout and in a linked worktree of a consumer repository exits 0 and prints `mode` `proposal-only`, `sdlcSourceRepository` null and `draftDirectory` `<SDLC_HOME>/repositories/<slug>-<id8>/drafts`, the directory that holds that repository's per-user configuration file, or `<HOME>/.sdlc/repositories/<slug>-<id8>/drafts` with SDLC_HOME unset; the output validates against the schema, and the command creates no file."
+          },
+          {
+            "id": "WI-0286_REQ_004_AC_003",
+            "description": "With `sdlcSourceRepository` naming a directory that does not exist, or a directory outside every Git repository, `filing-target` exits 1, prints nothing on standard output and one line on standard error naming `sdlcSourceRepository` and the path, and writes no file."
+          }
+        ]
+      },
+      {
+        "id": "WI-0286_REQ_005",
+        "name": "agent-definitions",
+        "description": "Every agent definition that queues sdlc request drafts (today the dispatcher, planner, strategy reviewer, implementer, reviewer, scope-request reviewer, integrator, steward and stability improver) finds where they go by running the state script's `filing-target` command, in the form the definition uses for the state script (`STATE filing-target` where it defines `STATE`), instead of deriving `SDLC_REPO` from `~/.claude/agents`: in mode `source` it checks the sdlc repository for a duplicate, in mode `proposal-only` the drafts already in the draft directory, and it writes each draft as a new file in the printed draft directory. In mode `proposal-only` the steward edits no definition and commits nothing: every change it would make is a draft, and its process review is in its report. A proposal-only draft is not filed by the request filer; it waits for the user.",
+        "reason": "Request: \"Nine agents file sdlc defects by writing into `$SDLC_REPO` (the checkout); the steward edits agent definitions there\", \"Make these roles require an explicit user-level `sdlcSourceRepository` setting\" and \"with no source repository configured, run in proposal-only mode writing drafts under `~/.sdlc/repositories/<slug>-<id8>/drafts/`\".",
+        "amends": [
+          {
+            "ref": "WI-0141_REQ_001",
+            "kind": "amends",
+            "reason": "A filing role finds the sdlc repository with `STATE filing-target` from `sdlcSourceRepository`, not with an `SDLC_REPO` assignment derived from `~/.claude/agents`; without the setting the draft goes to the local draft directory."
+          },
+          {
+            "ref": "WI-0232_REQ_001",
+            "kind": "amends",
+            "reason": "Without `sdlcSourceRepository`, an sdlc draft lives in `<sdlc home>/repositories/<slug>-<id8>/drafts/`, outside the queue of a main checkout, and is not filed."
+          },
+          {
+            "ref": "WI-0232_REQ_003",
+            "kind": "amends",
+            "reason": "A request for the sdlc tooling is written as a draft into the `draftDirectory` that `STATE filing-target` prints, not into `\"$SDLC_REPO/.claude/.scratch/sdlc-work-item-new/requires-approval/\"`."
+          },
+          {
+            "ref": "WI-0110_REQ_005",
+            "kind": "amends",
+            "reason": "The stability improver queues its drafts in the `draftDirectory` that `STATE filing-target` prints, and its guard also allows a new draft in the local draft directory."
+          },
+          {
+            "ref": "WI-0284_REQ_005",
+            "kind": "amends",
+            "reason": "The agent definitions hold no `SDLC_REPO` line; their filing step is the state-script expression `STATE filing-target`."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0286_REQ_005_AC_001",
+            "description": "No definition under .claude/agents/ contains `SDLC_REPO` or derives the sdlc repository from `$HOME/.claude/agents`; every definition that queues sdlc request drafts runs the state script's `filing-target` command in the form the definition gives for the state script (`STATE filing-target` where it defines `STATE`), names mode `source` with the duplicate check `(cd \"<sdlcSourceRepository>\" && sdlc work-item list --json)` and mode `proposal-only` with the check of the drafts already in `draftDirectory`, says that the draft is written with the Write tool as a new file `<draftDirectory>/<key>.md` with the absolute path printed and that a proposal-only draft is not filed, and keeps the draft format (the header keys and the three body sections)."
+          },
+          {
+            "id": "WI-0286_REQ_005_AC_002",
+            "description": "The steward definition runs `STATE filing-target` before it edits anything and says that in mode `proposal-only` it edits no agent definition, hook or script and commits nothing, queues every change it would make, agent-definition edits included, as a draft in `draftDirectory`, and gives its process review in its report; it still takes and releases the steward lock and runs `steward-reviewed`; its Evidence and Record sections name `<sdlc home>/steward/state.json`. The stability-improver definition queues its remedies in `draftDirectory`. Neither definition names `.claude/sdlc-orchestrator.json`, which WI-0283 stops reading."
+          }
+        ]
+      },
+      {
+        "id": "WI-0286_REQ_006",
+        "name": "agent-guard",
+        "description": "The agent guard lets every role write a new request draft with the Write tool directly into the `drafts/` directory of a per-user repository directory of the sdlc home (`<sdlc home>/repositories/<name>/drafts/<key>.md`), as it lets them write one into `requires-approval/` of a main checkout, and nothing else there. It limits the steward's other writes to `.claude/agents`, `.claude/hooks`, `.claude/scripts` and `.docs/process-reviews` of the repository `sdlcSourceRepository` names, and without the setting refuses every steward write but a draft, naming proposal-only mode and `sdlcSourceRepository`.",
+        "reason": "Request: \"with no source repository configured, run in proposal-only mode writing drafts under `~/.sdlc/repositories/<slug>-<id8>/drafts/`\" and \"Acceptance: with the checkout absent and no setting, no agent errors, filing produces local drafts; with the setting, behavior matches today.\"",
+        "amends": [
+          {
+            "ref": "WI-0232_REQ_002",
+            "kind": "amends",
+            "reason": "Every role may also write a new draft into `<sdlc home>/repositories/<name>/drafts/`; the steward's write boundary is taken from `sdlcSourceRepository`."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0286_REQ_006_AC_001",
+            "description": "For every role in the guard's `ROLES`, a Write of a new `<key>.md` into `<SDLC_HOME>/repositories/<name>/drafts/` is allowed, from a consumer repository and from a linked worktree; an Edit of that file and a Write into a subdirectory of `drafts/`, of a file there that does not end in `.md`, of `<SDLC_HOME>/config.json`, of `<SDLC_HOME>/repositories/<name>/config.json` and of `<SDLC_HOME>/steward/state.json` are blocked (exit 2)."
+          },
+          {
+            "id": "WI-0286_REQ_006_AC_002",
+            "description": "With `sdlcSourceRepository` naming a disposable sdlc repository, the steward's Edit of a file under its `.claude/agents` and `.docs/process-reviews` is allowed, and of a file under its `src/` and of a definition under `.claude/agents` of the sdlc root the guard runs from is blocked; with no setting, the steward's Edit of a file under `.claude/agents` of either is blocked with a message naming proposal-only mode and `sdlcSourceRepository`, and its Write of a new draft into its draft directory is allowed."
+          }
+        ]
+      },
+      {
+        "id": "WI-0286_REQ_007",
+        "name": "acceptance-without-checkout",
+        "description": "With the sdlc source checkout absent (the scripts, the guard and the agent definitions run from an sdlc root outside every Git repository) and no setting, no agent's filing or steward step fails and filing produces drafts in the local draft directory; with the setting, the steward state, `validate` and the drafts behave as they did with the scripts run from the sdlc checkout.",
+        "reason": "Request: \"Acceptance: with the checkout absent and no setting, no agent errors, filing produces local drafts; with the setting, behavior matches today.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0286_REQ_007_AC_001",
+            "description": "From an sdlc root outside every Git repository, with a temporary HOME and SDLC_HOME and no setting: for every definition that queues sdlc request drafts, the state script's `filing-target` command expanded with the form that definition gives for the state script, run in a consumer repository, exits 0 with mode `proposal-only`, and the guard of that definition's role allows a Write of a new draft into the printed directory; `lock --name steward`, `steward-baseline`, `steward-reviewed` and `unlock --name steward` exit 0; nothing is written in the consumer repository's working tree or index or below the sdlc root."
+          },
+          {
+            "id": "WI-0286_REQ_007_AC_002",
+            "description": "With `sdlcSourceRepository` naming the disposable sdlc checkout whose scripts run, set in the temporary home of the fixture they share, the existing WI-0147, WI-0170 and WI-0197 tests of the steward state and of `validate` pass with their assertions unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0286_REQ_008",
+        "name": "documentation-and-scope",
+        "description": "SKILL.md section 7 and README.md describe `sdlcSourceRepository`, proposal-only mode, where drafts go in each mode, `filing-target`, and the steward lock and state in `<sdlc home>/steward/`, as implemented and with no `/home/<user>` path; no test touches a real `~/.sdlc` or `~/.claude`; the change stays inside the implementation task's owned paths and the gates pass.",
+        "reason": "Series constraints: \"SKILL.md section 7 and README describe the behavior as implemented, updated in the same work item, with no `/home/<user>` paths.\", \"Tests never touch the real `~/.sdlc` or `~/.claude`: use `SDLC_HOME` (or a temp HOME) pointing at a temporary directory; no network in tests.\" and \"Hot shared files (agent definitions, SKILL.md, tests/agent-definitions.test.ts): keep changes minimal and add new tests in new files to limit rebase conflicts.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0286_REQ_008_AC_001",
+            "description": "SKILL.md section 7 and README.md name `sdlcSourceRepository` and the layers that may set it, that without it the steward and the stability improver run in proposal-only mode and every sdlc draft goes to `<sdlc home>/repositories/<slug>-<id8>/drafts/` and is not filed, that with it drafts go to the sdlc repository's `requires-approval/` as before, `STATE filing-target`, and the steward lock and state in `<sdlc home>/steward/`; the added text contains no `/home/` path."
+          },
+          {
+            "id": "WI-0286_REQ_008_AC_002",
+            "description": "The diff of the context branch against master changes only the owned paths of the implementation task and none of the non-goals' forbidden files; the new tests set their own HOME and SDLC_HOME, and every other test runs with SDLC_HOME set to a temporary directory unless it sets its own, so no test reads or writes the steward lock or state of a real sdlc home; typecheck, build, the complete test suite, the schema gate and `work-item validate` pass after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0286/steps/",
+  "versionSuggestion": {
+    "impact": "major",
+    "rationale": "Without the new `sdlcSourceRepository` setting, the sdlc repository is no longer recognized from the checkout the scripts run from: sdlc request drafts go to a local directory, the steward edits and commits nothing, and `validate` uses the installed schemas; the steward lock and state follow SDLC_HOME. A developer of sdlc must set the key to keep today's behavior.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
