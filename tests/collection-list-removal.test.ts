@@ -804,6 +804,8 @@ describe('remaining commands', () => {
     const files = await enumerateCommandFiles(mainModuleUrl);
     // The list on master minus the two collection-list command files.
     expect(files.map((file) => file.replaceAll('\\', '/').split('/src/').at(-1))).toEqual([
+      'cli/commands/bundle/install.command.ts',
+      'cli/commands/bundle/list.command.ts',
       'cli/commands/guidelines/show.command.ts',
       'cli/commands/guidelines/validate.command.ts',
       'cli/commands/hook.command.ts',
