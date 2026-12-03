@@ -818,6 +818,7 @@ describe('remaining commands', () => {
       'cli/commands/ref/resolve.command.ts',
       'cli/commands/ref/validate.command.ts',
       'cli/commands/repository/info.command.ts',
+      'cli/commands/repository/list.command.ts',
       'cli/commands/stat.command.ts',
       'cli/commands/task/data.command.ts',
       'cli/commands/task/linearize.command.ts',
