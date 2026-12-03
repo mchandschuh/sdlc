@@ -53,11 +53,13 @@ function git(directory: Json, args: Json): string | undefined {
 const effectiveUrgentCaps = (config: Json): Json => lib().effectiveUrgentCaps(config);
 const entryOwner = (root: Json): Json => lib().entryOwner(root);
 const integratorLocks = (root: Json): Json => lib().integratorLocks(root);
+const isAlive = (pid: Json): boolean => lib().isAlive(pid);
 const isStale = (record: Json, entry: Json): boolean => lib().isStale(record, entry);
 const listClaims = (root: Json): Json[] => lib().listClaims(root);
 const listRequestDrafts = (directory: Json): Json[] => lib().listRequestDrafts(directory);
 const loadConfig = (root: Json): Json => lib().loadConfig(root);
 const lockOwner = (root: Json, name: Json): Json => lib().lockOwner(root, name);
+const mergeTrainRecordPath = (root: Json): string => lib().mergeTrainRecordPath(root);
 const readItemState = (root: Json, workItemId: Json): Json => lib().readItemState(root, workItemId);
 const readJsonFile = (path: Json): Json => lib().readJsonFile(path);
 const readMasterBroken = (root: Json, branch: Json): Json => lib().readMasterBroken(root, branch);
@@ -98,6 +100,11 @@ const GLOBAL_WORK_ITEM = /^sdlc:\/\/repo\/((?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+)
 //    branch the integrator lands (the planning branch for `plan-integrate`, the context branch for
 //    `integrate`);
 // 6. the work-item id.
+// While the merge train (sdlc-merge-train.mjs, WI-0274) runs, that is while the process its record names is alive, the
+// start list gives the integrator only the `integrate` items of the primary branch the train's latest pass left, at their
+// current branch tips and the primary tip it recorded; the train merges the rest. Those items keep their stage and still
+// count as integrations that can start, so no `plan-integrate` entry starts while one waits. An integrator lock the train
+// holds is reported stale when its process is gone, not for lack of an integrator claim. Without a live train, nothing here applies.
 // One integrator per merge target serves both integrator stages of that target, and an integration is what
 // completes a work item, so the keys above do not decide between the two stages (WI-0251): the start list gives
 // the integrator slot of a merge target to an `integrate` candidate of it whenever one can start, whatever the
@@ -625,6 +632,40 @@ function tipAuthorTime(objects: Json, branch: Json) {
 function compareNumbers(left: Json, right: Json) {
   if (left < right) return -1;
   return left > right ? 1 : 0;
+}
+
+/**
+ * The order of the start list's candidates (see "Start order" above): effective priority, unblocks weight, unblocks
+ * count, stage place, the waiting time of two integrator candidates, stage order, work-item id. `effectiveRank(item)` is
+ * the rank of the item's effective priority and `waited(item)` its waiting time. The merge train (WI-0274) ranks the
+ * `integrate` items with this same comparison (`rankIntegrationCandidates`).
+ */
+function compareStartCandidates(effectiveRank: (item: Json) => number, waited: (item: Json) => number) {
+  const integrators = (left: Json, right: Json) => INTEGRATOR_STAGES.includes(left.stage) && INTEGRATOR_STAGES.includes(right.stage);
+  return (left: Json, right: Json) => effectiveRank(left) - effectiveRank(right)
+    || right.unblocksWeight - left.unblocksWeight
+    || right.unblocksCount - left.unblocksCount
+    || startPlace(left.stage) - startPlace(right.stage)
+    || (integrators(left, right) ? compareNumbers(waited(left), waited(right)) : 0)
+    || START_ORDER.indexOf(left.stage) - START_ORDER.indexOf(right.stage)
+    || compareIds(left.workItemId, right.workItemId);
+}
+
+/**
+ * `items` (the `integrate` items of a classification of `root`, with their `effectivePriority`, `unblocksWeight`,
+ * `unblocksCount` and `branch`) in the order the start list ranks `integrate` candidates, as a new array. Reads only
+ * the tip author date of each branch.
+ */
+export function rankIntegrationCandidates(root: Json, items: Json[]): Json[] {
+  return withCommonDirectoryMemo(() => {
+    const objects = new CommittedObjects(root);
+    const times = new Map();
+    const waited = (item: Json) => {
+      if (!times.has(item.workItemId)) times.set(item.workItemId, tipAuthorTime(objects, item.branch));
+      return times.get(item.workItemId);
+    };
+    return [...items].sort(compareStartCandidates((item: Json) => priorityRank(item.effectivePriority), waited));
+  });
 }
 
 /**
@@ -1374,6 +1415,59 @@ function currentConfiguration(root: string): { config: Json; invalid?: Json } {
   return { config };
 }
 
+/**
+ * The merge train's record (`mergeTrainRecordPath`) while the process it names is alive; undefined without a record, with
+ * one that is not readable, or once that process is gone. The train writes it at the end of each pass.
+ */
+function liveMergeTrain(root: Json): Json {
+  const record = readJsonFile(mergeTrainRecordPath(root));
+  return typeof record === 'object' && record !== null && !Array.isArray(record) && isAlive(record.pid) ? record : undefined;
+}
+
+/**
+ * Why the integrator's stage-`integrate` preconditions do not hold for `workItemId`, as one sentence each; empty when
+ * they hold. They are read from committed objects as the classification reads them (the merge train, WI-0274, takes an
+ * item only when this list is empty): on the context branch the work item, every implementation task, every
+ * test-strategy task and the latest review task are `complete`, the latest review requests no changes and has no open
+ * `blocker` or `required` finding (the findings the reviewer's `high` priority records), and every `dependsOn` entry is
+ * complete on the primary branch of its own repository.
+ */
+export function integrationPreconditionProblems(root: Json, workItemId: Json, options: Json = {}): string[] {
+  return withCommonDirectoryMemo(() => {
+    const objects = new CommittedObjects(root);
+    const fallbackPrimary = options.primary ?? fallbackPrimaryBranch(root);
+    const record = readJson(objects, fallbackPrimary, `${WORK_ITEMS}/${workItemId}/work-item.json`);
+    if (!record) return [`${workItemId} has no valid work-item.json on ${fallbackPrimary}`];
+    const primary = options.primary ?? record.context?.mergeTarget?.branch ?? fallbackPrimary;
+    const branch = record.context?.branch?.name;
+    const ref = typeof branch === 'string' ? `refs/heads/${branch}` : undefined;
+    if (!ref || !refExists(objects, ref)) return [`its context branch ${branch ?? '(none declared)'} does not exist`];
+    const problems: string[] = [];
+    const onBranch = readJson(objects, ref, `${WORK_ITEMS}/${workItemId}/work-item.json`);
+    if (onBranch?.status !== 'complete') problems.push(`the work item is ${onBranch?.status ?? 'missing'} on its context branch, not complete`);
+    const tasks = tasksAt(objects, ref, workItemId);
+    const incomplete = (task: Json) => task.envelope?.task?.status !== 'complete';
+    const named = (task: Json) => `${task.envelope?.taskUid ?? task.path} is ${task.envelope?.task?.status ?? 'without a status'}, not complete`;
+    for (const type of ['implementation', 'test-strategy']) {
+      const list: Json[] = tasks.get(type) ?? [];
+      if (list.length === 0) problems.push(`it has no ${type} task`);
+      for (const task of list.filter(incomplete)) problems.push(`its ${type} task ${named(task)}`);
+    }
+    const { review, decision } = reviewState(objects, primary, workItemId, ref);
+    if (!review) {
+      problems.push('it has no review task');
+    } else {
+      if (incomplete(review)) problems.push(`its review task ${named(review)}`);
+      const { blocking } = openFindings(review);
+      if (blocking.length > 0) problems.push(`its latest review ${review.path} has open high findings: ${blocking.join(', ')}`);
+      if (decision === 'changes_requested') problems.push(`its latest review ${review.path} requests changes`);
+    }
+    const context = dependencyContext(root, [record]);
+    for (const dependency of incompleteDependencies(objects, primary, record, context)) problems.push(`its dependency ${dependency.text} is not complete on ${primary}`);
+    return problems;
+  });
+}
+
 /** Classify every work item of `root` and decide what to start. */
 export function classifyRepositoryAgents(root: string, options: AgentsClassificationOptions = {}): Json {
   return withCommonDirectoryMemo(() => classify(root, options));
@@ -1616,7 +1710,15 @@ function classify(root: Json, options: Json) {
   };
   const integratorClaims = claims.filter((claim: Json) => ROLE_OF_STAGE[claim.stage] === 'integrator').map((claim: Json) => ({ claim, target: claimTarget(claim) }));
   const staleLock = (name: Json, owner: Json, reason: Json, target?: Json) => attention.push({ kind: 'stale-lock', stage: 'needs-user', lock: name, ...(target !== undefined ? { target } : {}), owner, reason });
-  for (const [target, owner] of Object.entries(locks.integrator)) {
+  for (const [target, owner] of Object.entries(locks.integrator) as [string, Json][]) {
+    // The merge train (WI-0274) holds the integrator lock for the whole train and runs no integrator agent: its lock is
+    // stale when its process is gone, and not stale for lack of a claim.
+    if (owner.owner === lib().MERGE_TRAIN_OWNER) {
+      if (isStale(owner, entry) || !isAlive(owner.pid)) {
+        staleLock('integrator', owner, 'the integrator lock is held by the merge train, whose process is gone', target);
+      }
+      continue;
+    }
     const running = integratorClaims.some((entryClaim: Json) => !entryClaim.claim.stale && entryClaim.target === target);
     if (isStale(owner, entry) || (entry !== null && !running)) {
       staleLock('integrator', owner, 'the integrator lock is held but no integrator is running in this session', target);
@@ -1668,7 +1770,6 @@ function classify(root: Json, options: Json) {
     if (!waitingSince.has(item.workItemId)) waitingSince.set(item.workItemId, tipAuthorTime(objects, item.branch));
     return waitingSince.get(item.workItemId);
   };
-  const integrators = (left: Json, right: Json) => INTEGRATOR_STAGES.includes(left.stage) && INTEGRATOR_STAGES.includes(right.stage);
   const effectiveRank = (item: Json) => ranking.get(item.workItemId).effectiveRank;
   // WI-0231: the user's pauses of dispatching. A paused stage, or every stage while `all` is paused, is left out of
   // `start` before the caps apply, so its candidates take no slot and, for `integrate`, do not hold the planning
@@ -1678,13 +1779,7 @@ function classify(root: Json, options: Json) {
   const paused = (stage: string): boolean => pauses.some((pause: Json) => pause.stage === 'all' || pause.stage === stage);
   const candidates = items
     .filter((item: Json) => START_ORDER.includes(item.stage) && ROLE_OF_STAGE[item.stage] !== undefined && !claimOf.has(item.workItemId))
-    .sort((left: Json, right: Json) => effectiveRank(left) - effectiveRank(right)
-      || right.unblocksWeight - left.unblocksWeight
-      || right.unblocksCount - left.unblocksCount
-      || startPlace(left.stage) - startPlace(right.stage)
-      || (integrators(left, right) ? compareNumbers(waited(left), waited(right)) : 0)
-      || START_ORDER.indexOf(left.stage) - START_ORDER.indexOf(right.stage)
-      || compareIds(left.workItemId, right.workItemId));
+    .sort(compareStartCandidates(effectiveRank, waited));
   // The cap of a role: the integrator's is per merge target.
   const capOf = (role: Json) => (role === 'integrator' ? config.caps.integratorPerTarget : config.caps[role]);
   // The merge target of an integrator candidate: its work item's merge target, the primary branch for a planning merge.
@@ -1699,6 +1794,16 @@ function classify(root: Json, options: Json) {
   const integrationCanStart = new Set(startable
     .filter((item: Json) => item.stage === 'integrate' && capAllows(item, 'integrator', runningOf(item, 'integrator')) && locksAllow(item, 'integrator'))
     .map(targetOf));
+  // WI-0274: while the merge train runs, an `integrate` item of the primary branch starts the integrator only when the
+  // train's latest pass left it at its current branch tip and the primary branch is at the tip that pass recorded; the
+  // train merges every other one. Such an item keeps its stage and still counts above as an integration that can start.
+  const train = liveMergeTrain(root);
+  const trainPrimaryTip = train === undefined ? undefined : objects.run(['rev-parse', '--verify', '--quiet', `refs/heads/${fallbackPrimary}`])?.trim();
+  const trainLeft = (item: Json) => {
+    if (train.primaryBranch !== fallbackPrimary || train.primaryTip !== trainPrimaryTip || !Array.isArray(train.left)) return false;
+    const tip = objects.run(['rev-parse', '--verify', '--quiet', `refs/heads/${item.branch}`])?.trim();
+    return tip !== undefined && train.left.some((entry: Json) => entry?.workItemId === item.workItemId && entry.tip === tip);
+  };
   for (const item of startable) {
     const role = ROLE_OF_STAGE[item.stage];
     const count = runningOf(item, role);
@@ -1708,6 +1813,7 @@ function classify(root: Json, options: Json) {
       continue;
     }
     if (!locksAllow(item, role)) continue;
+    if (train !== undefined && item.stage === 'integrate' && targetOf(item) === fallbackPrimary && !trainLeft(item)) continue;
     if (item.stage === 'plan-integrate' && integrationCanStart.has(targetOf(item))) continue;
     if (role === 'integrator') integratorsRunning.set(targetOf(item), count + 1);
     else running[role] = count + 1;

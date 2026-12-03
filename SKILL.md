@@ -1465,7 +1465,15 @@ the one whose branch the integrator lands (the planning branch or the context
 branch) has the oldest tip author date, and equal author dates keep the lower
 work-item id. The classification reports these values on every item and start entry, and
 `counts.byEffectivePriority` breaks the startable and blocked items down by
-effective priority; none of it is written into a record.
+effective priority; none of it is written into a record. The merge train
+(`.claude/scripts/sdlc-merge-train.mjs`, which the dispatcher starts as a Monitor)
+rebases, gates and merges the `integrate` work items that merge without a conflict,
+judged by `git merge-tree --write-tree` between each pair of them and between each of them and the
+primary branch, under the integrator lock, and ejects an item whose rebase, gates or merge fail,
+which stays `integrate`. While the merge train runs, the dispatch start list gives the integrator
+only the `integrate` work items the train left, at their current branch tips and the primary tip
+the train's record `merge-train.json` names; an integrator lock the train holds is reported stale
+only when the train's process is gone.
 
 `work-item next` reads a dependency on another repository's work item through the
 `repositories` registry of the sdlc configuration, finding the checkout as
@@ -2257,7 +2265,9 @@ planning commit it accepted, and rewriting it would orphan that record. To bring
 into it (`git merge <primary>`); the planner then replaces its planning commit.
 
 Only implementers (rebasing their context branch), planners (merging the
-primary branch into their planning branch), and the integrator change branch
+primary branch into their planning branch), the integrator, and the merge train
+(`sdlc-merge-train.mjs`, which rebases and merges the `integrate` work items that need
+no conflict resolution under the integrator lock) change branch
 history. Reviewers, including the strategy and scope-request reviewers, never
 merge, rebase, or cherry-pick: they review and commit only their own records.
 
