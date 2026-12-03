@@ -108,6 +108,29 @@ describe('WI-0287 sdlc bind, unbind, use and doctor', { timeout: 300_000 }, () =
     await refuse(['unbind'], lower, idOne, 'feature');
   });
 
+  // SDLC-TEST-CASE: WI-0287-10000000_TC-BIND-COMMAND-SELF
+  it('WI-0287-10000000_TC-BIND-COMMAND-SELF sdlc bind refuses in the sdlc repository itself and changes nothing', async () => {
+    const world = await createWorld();
+    const consumer = await createConsumer(world, 'consumer');
+    const id = await installed(world, one, consumer);
+    // `two.source` is a committed sdlc repository (package.json named sdlc, schemas/ committed), on the branch bind would otherwise accept.
+    const branch = await git(world, two.source, ['symbolic-ref', '--short', 'HEAD']);
+    expect(['main', 'master']).toContain(branch);
+
+    const before = await everything(world, two.source);
+    const commits = await commitCount(world, two.source);
+    const refused = await bundleCli(world, id, ['bind', id], two.source);
+    expect(refused.code, refused.stdout).toBe(1);
+    expect(refused.stderr.trim().split('\n')).toHaveLength(1);
+    expect(refused.stderr).toContain('sdlc repository itself');
+    expect(await everything(world, two.source)).toEqual(before);
+    expect(await commitCount(world, two.source)).toBe(commits);
+
+    // The refusal is about the sdlc repository, not about a repository that merely has a package.json: a consumer binds.
+    const bound = await bundleCli(world, id, ['bind', id], consumer);
+    expect(bound.code, bound.stderr).toBe(0);
+  });
+
   // SDLC-TEST-CASE: WI-0287-10000000_TC-USE
   it('WI-0287-10000000_TC-USE sdlc use repoints current.json and refuses an id that is not installed', async () => {
     const world = await createWorld();
