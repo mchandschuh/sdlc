@@ -160,6 +160,7 @@ The current command registry exposes these families:
 | `work-item abandon` | Abandon a started (`active`) work item: commit `status: abandoned` to the merge target, then remove the worktree that has its context branch checked out and delete the branch, naming the branch tip in the commit (section 4). |
 | `guidelines validate` | Validate `.docs/repository-guidelines.md` in the committed tree of the primary branch, or the file given with `--file`, against the repository guidelines format (section 3.6): exit 0 when it validates, exit 1 with each finding as `Finding: <finding>` on stderr when it does not; `--json` emits `cli-guidelines-validate/v1`. Read-only. |
 | `guidelines show` | Read-only: print, from the committed tree of the primary branch, the current vision and roadmap with the scope, bounds and constraints clauses (default), the future vision and roadmap (`--future`), everything the file holds (`--all`), or the change log and the commits that changed the file (`--history`); a missing or invalid file is one line on stderr and exit 1; `--json` emits `cli-guidelines-show/v1`; works with `sdlc --repository <name>` (section 3.6). |
+| `config show` | Read-only: `[--origin] [--json]`: print the effective sdlc configuration of the repository the command runs in, resolved from the six layers of section 7 (the shipped defaults, `<sdlc home>/config.json`, the per-user repository file, the committed `.sdlc/config.json`, `SDLC_CONFIG`), one `<JSON Pointer> = <value>` line per value, with `--origin` the layer that supplied it; `--json` emits `cli-config-show/v1` with the layers read and, with `--origin`, the origins. A layer that cannot be resolved, or a machine-scope key in the committed file, is one line on stderr naming the file and the key, exit 1, nothing on stdout. |
 | `bundle install` | `--bundle <directory> [--json]`: install a bundle built by `scripts/build-bundle.mjs` into `~/.sdlc/<semVer>-<hash12>` (or `$SDLC_HOME/<semVer>-<hash12>` when `SDLC_HOME` is set and not empty): verify the source against its `bundle.json`, copy it under `.staging`, verify and make it read-only, rename it atomically, and report `created`, or `unchanged` for an installed id (verified, nothing modified); a source or installed directory that disagrees with its manifest is one line on stderr and exit 1, changing nothing; `--json` emits `cli-bundle-install/v1` (section 7). |
 | `bundle list` | Read-only: list the installed bundles of `<home>` in ascending order of id with their size in bytes and the registered repositories whose committed `.sdlc/version.json` pin names the bundle's version, `unreferenced` when none does; `--json` emits `cli-bundle-list/v1` (section 7). |
 | `work-item trace` | Read-only matrix of one work item's acceptance criteria against its test cases, testImplementations entries, `SDLC-TEST-CASE` markers in the committed tree (HEAD), and recorded executions; prints each gap with remediation and exits 1 when any gap or unresolved reference remains. |
@@ -2124,7 +2125,7 @@ README.md describes the build in full.
 
 `sdlc bundle install --bundle <directory> [--json]` installs a built bundle into `~/.sdlc/<semVer>-<hash12>`, or
 `$SDLC_HOME/<semVer>-<hash12>` when the variable `SDLC_HOME` is set and not empty; `SDLC_HOME` replaces `~/.sdlc` for
-the bundle directory only, and the configuration file lookup is unchanged. It verifies the bundle it works on (the
+the bundle directory and for the user configuration files of the orchestrator configuration above. It verifies the bundle it works on (the
 schema `sdlc-bundle/v1`, the id, the recomputed hash and the bytes of every listed file), copies it into a unique
 directory under `<home>/.staging` with `bundle.json` last, verifies the copy, removes the write bits of its files and
 subdirectories, renames the directory to `<home>/<id>` atomically and then makes its root directory read-only. It reports
@@ -2403,44 +2404,75 @@ or publish from a context branch.
 ### Orchestrator configuration
 
 `scripts/launch.mjs` (`.sdlc/scripts/launch.mjs` in a bound repository) starts
-the sdlc agent orchestrator for one repository. Its settings (concurrency caps,
-planner models, the advisor, round limits, the gates, the commit trailer) come
-from four layers, each merged over the one before: built-in defaults, then the
-sdlc file (`<sdlc>/.claude/sdlc-orchestrator.json`), then the repository file
-(`<repository>/.claude/sdlc-orchestrator.json`), then the command-line options
-of `launch.mjs`.
+the sdlc agent orchestrator for one repository, and the CLI reads its own keys
+(`schemaRegistryRoot`, `repositories`) the same way. One function resolves the
+configuration from six layers, lowest first, each merged over the one before
+(schema `sdlc-config/v2`; the identifier `sdlc-config/v1` is accepted in a
+layer file):
 
-- The repository file is the target repository's own
-  `.claude/sdlc-orchestrator.json`, committed at its root and read from the
-  working tree of the checkout `launch.mjs` is given. It is optional and may
-  set any subset of the keys the sdlc file accepts; for example, a repository
-  that uses npm sets its own gates there instead of repeating `--gate` at every
-  launch. In the sdlc repository the repository file is the sdlc file itself:
-  it is read once and is not a second layer.
-- Objects merge key by key, so a repository file that sets `caps.implementer`
-  keeps the other caps of the sdlc file. Arrays and single values replace the
-  lower layers' values: the repository file's gates replace the sdlc file's
-  gates, and `--gate` replaces both.
-- Both files are checked with the same rules. A file that is not valid JSON, an
+1. `defaults`: `<sdlc>/config/defaults.json`, the neutral and complete values
+   shipped with sdlc (no gate, no trailer);
+2. `user`: `<sdlc home>/config.json`;
+3. `user-repository`: `<sdlc home>/repositories/<slug>-<id8>/config.json`, per
+   user and never committed, where `<slug>` is the directory name of the
+   repository's main checkout and `<id8>` the first 8 characters of its
+   repository id (the identity of section 7's binding and registry);
+4. `repository`: `.sdlc/config.json` as committed on the repository's primary
+   branch (`master`, otherwise `main`);
+5. `environment`: the `config.json` of the directory `SDLC_CONFIG` names;
+6. `flags`: the command-line options of `launch.mjs`.
+
+`<sdlc home>` is `SDLC_HOME` when it is set and not empty, otherwise
+`~/.sdlc`.
+
+- Objects merge member by member, so a layer that sets `caps.implementer`
+  keeps the other caps of the layers below. Arrays and single values replace
+  the lower layers' values: the committed file's `gates` replace the user
+  files' `gates`, and `--gate` replaces them all.
+- The committed `.sdlc/config.json` holds the team policy keys only: `gates`,
+  `reviewRounds`, `strategyRounds`, `stewardEvery`, `stabilityImproverEvery`,
+  `staleLock` and `acceptance`. A machine-scope key there (`caps`, `urgentCaps`,
+  `planner`, `advisor`, `gateConcurrency`, `commitTrailer`, `schemaRegistryRoot`,
+  `repositoryRoot`, `repositories`) is rejected with a message naming the file
+  and the key; the same key is accepted in the per-user files. It is read from
+  the primary branch's commit, never from a working tree or another branch, so
+  a linked worktree resolves as the main checkout does, and it wins over the
+  per-user repository file. Of the CLI commands only `sdlc config show` reads
+  it, so a broken team file never fails `work-item validate` in a Git hook.
+- Every layer is checked with the same rules. A file that is not valid JSON, an
   unknown key, or a rejected value makes `launch.mjs` exit 1, also with
   `--print-config` and `--dry-run`, with a message naming the file (or the
   options) that introduced the problem and the key.
-- `launch.mjs --print-config` prints one JSON object: `files`, the absolute
-  paths of the configuration files read, in precedence order (a missing file
-  is not listed), and `config`, the effective configuration.
-- `acceptance` is `"off"` by default and `"on"` in either file; any other value
-  (`true`, `"yes"`, `"ON"`) is a rejected value that names the file and the key.
-  With `"on"`, a request without an acceptance decision is classified `accept`
-  (or `blocked` while the repository guidelines are missing or invalid) instead
-  of `plan`; with `"off"` it is planned as before. A rejected request is never
-  planned whatever the setting says (section 5). There is no `launch.mjs`
-  option for it, and no agent is started for `accept` yet.
+- `.claude/sdlc-orchestrator.json`, the sdlc file and the repository file of
+  earlier builds, is no longer read. `launch.mjs` refuses a repository whose
+  main checkout still holds it while the resolved `gates` are empty (an empty
+  list would let every gate run pass), naming the file to move its values to:
+  the policy to `.sdlc/config.json`, the rest to the per-user repository file.
+  With gates set in the layers above, the old file may stay.
+- `sdlc config show [--origin] [--json]` prints, read-only, the effective
+  configuration of the repository the command runs in, one `<JSON Pointer> =
+  <value>` line per value, with the layer that supplied it after `--origin`;
+  `--json` prints the `cli-config-show/v1` document with the layers read (each
+  with its location and whether it is present) and, with `--origin`, the
+  origin of each value. `launch.mjs --print-config` prints the same document,
+  with `origins` always, and `flags` as the origin of the options given.
+- `acceptance` is `"off"` by default and `"on"` in any layer that may set it;
+  any other value (`true`, `"yes"`, `"ON"`) is a rejected value that names the
+  file and the key. With `"on"`, a request without an acceptance decision is
+  classified `accept` (or `blocked` while the repository guidelines are missing
+  or invalid) instead of `plan`; with `"off"` it is planned as before. A
+  rejected request is never planned whatever the setting says (section 5).
+  There is no `launch.mjs` option for it, and no agent is started for `accept`
+  yet.
 - The effective configuration is recorded in
-  `<git-common-dir>/sdlc-orchestrator/config.json`, and both files and the
-  options in `session.json` next to it. An edit to either file applies at the
-  next dispatch classification of a running session, under the options; an
-  edit that makes a file invalid keeps the last valid configuration and is
-  reported as a `config-invalid` attention entry naming that file.
+  `<git-common-dir>/sdlc-orchestrator/config.json`. `session.json` next to it
+  records only the launch options, as `{ "schema": ".../orchestrator-session/v1",
+  "overrides": {...} }`, with no path of a layer. An edit to a layer file
+  applies at the next dispatch classification of a running session, under the
+  options; an edit that makes a layer invalid keeps the last valid
+  configuration and is reported as a `config-invalid` attention entry naming
+  the file. A session recorded by an earlier build (without that schema) keeps
+  its stored configuration unchanged.
 
 ## 8. Validation and review
 

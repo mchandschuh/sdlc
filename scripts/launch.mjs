@@ -19,8 +19,9 @@
 //   --gate <command>             Gate command; repeat for several. Replaces the configured list.
 //   --permission-mode <mode>     Claude Code permission mode (default: acceptEdits).
 //   --take-over                  Replace an entry lock whose process is no longer running.
-//   --print-config               Print { "files": [...], "config": {...} }, the configuration files read and
-//                                the effective configuration, and exit.
+//   --print-config               Print the effective configuration as one JSON document (schema
+//                                cli-config-show/v1): the layers read, the configuration, and the layer that
+//                                supplied each value (`flags` for these options), and exit.
 //   --dry-run                    Run every check, print the command, and exit without launching.
 //
 // A launch from an installed bundle (WI-0284): when the sdlc root holds bundle.json, this script was started from a
@@ -35,19 +36,26 @@
 // It also passes SDLC_HOME (the variable when set and not empty, otherwise `<HOME>/.sdlc`) to the claude session. A
 // launch from a source checkout is unchanged.
 //
-// Configuration precedence: built-in defaults, then the sdlc file (<sdlc>/.claude/sdlc-orchestrator.json),
-// then the repository file (<repository>/.claude/sdlc-orchestrator.json), then the command-line options.
-// The repository file is the target repository's own committed configuration; it is optional, and in the
-// sdlc repository it is the sdlc file itself, which is read once. Each layer is merged over the one before:
-// objects key by key, and arrays and single values replaced, so the repository file's gates replace the sdlc
-// file's gates, and --gate replaces both. Both files are checked with the same rules, and a problem names
-// the file (or the options) that introduced it and the key.
-// The effective configuration is written to the repository's Git common directory
-// (sdlc-orchestrator/config.json), where the dispatch classifier and the agents read it, and both files and
-// these options are recorded next to it (sdlc-orchestrator/session.json). An edit to either file applies to
-// the running session at its next dispatch classification, and these options keep their precedence over
-// them; agents already running keep the values they were started with. The advisor model is fixed when the
-// session starts.
+// Configuration, from six layers merged lowest first (objects member by member; arrays and single values
+// replaced, so a higher layer's gates replace the gates below, and --gate replaces them all):
+//   1. defaults         <sdlc>/config/defaults.json, the neutral values shipped with sdlc (no gates, no trailer)
+//   2. user             <sdlc home>/config.json
+//   3. user-repository  <sdlc home>/repositories/<slug>-<id8>/config.json, per user and never committed;
+//                       <slug> is the directory name of the repository and <id8> the first 8 characters of its id
+//   4. repository       .sdlc/config.json as committed on the primary branch (master, otherwise main): the team
+//                       policy keys only (gates, reviewRounds, strategyRounds, stewardEvery, stabilityImproverEvery,
+//                       staleLock, acceptance); a machine-scope key (caps, models, commitTrailer, paths) is rejected
+//   5. environment      <SDLC_CONFIG>/config.json
+//   6. flags            the command-line options above
+// <sdlc home> is $SDLC_HOME when it is set and not empty, otherwise ~/.sdlc. A problem names the file (or the
+// options) that introduced it and the key. `.claude/sdlc-orchestrator.json` is no longer read; a launch for a
+// repository that still holds it is refused while no gates are configured in the layers above.
+// The effective configuration is written to the repository's Git common directory (sdlc-orchestrator/config.json),
+// where the dispatch classifier and the agents read it, and these options are recorded next to it
+// (sdlc-orchestrator/session.json, which holds no path of a layer). An edit to a layer applies to the running
+// session at its next dispatch classification, and these options keep their precedence over every layer; agents
+// already running keep the values they were started with. The advisor model is fixed when the session starts.
+// `sdlc config show --origin` prints the same information without launching.
 
 import { spawn, spawnSync } from 'node:child_process';
 import { accessSync, constants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -55,7 +63,7 @@ import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { basename, delimiter, join, resolve } from 'node:path';
 import {
-  CONFIG_FILE, ensureScratchIgnored, entryOwner, git, isAlive, logEvent, recordSession, repositoryConfigFile, repositoryRoot, resolveConfig,
+  ensureScratchIgnored, entryOwner, git, isAlive, logEvent, recordSession, repositoryRoot, resolveRepositoryConfiguration,
   SCRATCH_DIRECTORY, SDLC_ROOT, stateDirectory, writeJsonFile,
 } from '../.claude/scripts/sdlc-orchestrator-lib.mjs';
 import { DISPATCHING_GIT_HOOKS } from './git_hooks.mjs';
@@ -330,8 +338,26 @@ function checkGates(root, gates, warnings) {
   }
 }
 
+/** The file that earlier sdlc builds read as the repository's orchestrator configuration. */
+const LEGACY_CONFIG_PATH = join('.claude', 'sdlc-orchestrator.json');
+
+/**
+ * WI-0283: `.claude/sdlc-orchestrator.json` is not a configuration layer any more. A repository whose main checkout
+ * still holds it, with no gates in the layers that replace it, would run every gate run vacuously (an empty list
+ * passes), so the launch is refused and names the files to move its values to. With gates set the old file may
+ * stay, for teammates bound to an older sdlc.
+ */
+function checkLegacyConfigFile(root, config, layers, errors) {
+  const legacy = join(root, LEGACY_CONFIG_PATH);
+  if (config.gates.length > 0 || !existsSync(legacy)) return;
+  const perUser = layers.find((layer) => layer.layer === 'user-repository')?.location ?? '<sdlc home>/repositories/<slug>-<id8>/config.json';
+  errors.push(`${legacy} is no longer read, and no gates are configured, so every gate run would pass without running a command; ` +
+    `move its team policy (gates and round limits) to ${join(root, '.sdlc', 'config.json')}, committed on the primary branch, ` +
+    `and its other values (caps, models, trailer) to the per-user repository file ${perUser}`);
+}
+
 /** Problems that would make the session fail or misbehave; warnings are things worth knowing. */
-function preflight(root, config) {
+function preflight(root, config, layers) {
   const errors = [];
   const warnings = [];
   const version = spawnSync('claude', ['--version'], { encoding: 'utf8' });
@@ -380,6 +406,7 @@ function preflight(root, config) {
     warnings.push(`the main checkout has ${dirty.length} modified tracked file(s); the integrator refuses to merge until they are committed or reverted`);
   }
   checkManagedHooks(root, errors, warnings);
+  checkLegacyConfigFile(root, config, layers, errors);
   checkGates(root, config.gates, warnings);
   if (config.commitTrailer.length === 0) warnings.push('commitTrailer is empty; agents fall back to the Co-Authored-By trailer in their session instructions');
   return { errors, warnings, primary };
@@ -419,27 +446,21 @@ const root = repositoryRoot(resolve(options.repository ?? process.cwd()));
 if (!root) fail(`not inside a Git repository: ${options.repository ?? process.cwd()}; run this from the repository to orchestrate, or pass it with --repository <path>`);
 
 const launchOverrides = overrides(options);
-const repositoryFile = repositoryConfigFile(root);
-const CONFIG_REMEDY = 'Correct the file or option each problem names (--print-config shows the files read), then launch again.';
-let resolution;
-try {
-  resolution = resolveConfig(CONFIG_FILE, launchOverrides, repositoryFile);
-} catch (error) {
-  fail(`${error instanceof Error ? error.message : String(error)}\n        ${CONFIG_REMEDY}`);
-}
-const { config: resolved, problems: configErrors, files: configFiles } = resolution;
+const CONFIG_REMEDY = 'Correct the file or option each problem names (--print-config shows the layers read), then launch again.';
+const resolution = resolveRepositoryConfiguration(root, { flags: launchOverrides, locations: true });
+const { config: resolved, problems: configErrors, layers: resolvedLayers, origins } = resolution;
 if (!resolved) fail(`invalid configuration:\n  - ${configErrors.join('\n  - ')}\n        ${CONFIG_REMEDY}`);
 let config = resolved;
 
 if (options['print-config']) {
-  console.log(JSON.stringify({ files: configFiles, config }, null, 2));
+  console.log(JSON.stringify({ schema: 'https://schemas.handschuh.dev/sdlc/cli-config-show/v1', repository: root, layers: resolvedLayers, config, origins }, null, 2));
   process.exit(0);
 }
 
 BUNDLE = readBundle();
 const entryAgent = BUNDLE === undefined ? ENTRY_AGENT : `${ENTRY_AGENT}${BUNDLE.suffix}`;
 const name = options.name ?? basename(root);
-const { errors, warnings } = preflight(root, config);
+const { errors, warnings } = preflight(root, config, resolvedLayers);
 for (const warning of warnings) console.error(`launch: warning: ${warning}`);
 if (errors.length > 0) fail(`cannot launch:\n  - ${errors.join('\n  - ')}\n        Resolve each problem above as it says, then launch again; --dry-run repeats these checks without launching.`);
 
@@ -468,7 +489,7 @@ const release = () => {
 process.on('exit', release);
 
 try {
-  config = recordSession(root, { configFile: CONFIG_FILE, repositoryFile, overrides: launchOverrides });
+  config = recordSession(root, { overrides: launchOverrides });
 } catch (error) {
   release();
   fail(`${error instanceof Error ? error.message : String(error)}\n        ${CONFIG_REMEDY}`);

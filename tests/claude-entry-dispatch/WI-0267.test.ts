@@ -7,9 +7,11 @@
 import { spawnSync } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { resolveConfiguration } from '../../.claude/scripts/sdlc-configuration.mjs';
 import { main } from '../../src/cli/main.js';
+import { repositoryIdentity } from '../../src/core/repository-identity.js';
 import { START_ORDER } from '../../src/core/work-item-dispatch-agents.js';
 import { validateAgainstSchema } from '../../src/core/work-item-validation.js';
 import {
@@ -19,7 +21,6 @@ import {
 const TIMEOUT = 120_000;
 const GUIDELINES = '.docs/repository-guidelines.md';
 const DISPATCH_SCHEMA_PATH = 'sdlc-cli-work-item-dispatch/v1/sdlc-cli-work-item-dispatch.schema.json';
-const REPOSITORY_CONFIG = '.claude/sdlc-orchestrator.json';
 const sdlcCheckout = resolve(import.meta.dirname, '..', '..');
 const launcher = join(sdlcCheckout, 'scripts', 'launch.mjs');
 
@@ -169,7 +170,10 @@ async function launchRepository(): Promise<LaunchRepository> {
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(process.env)) if (!key.startsWith('GIT_')) env[key] = value;
   Object.assign(env, { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', HOME: join(parent, 'home'), PATH: `${bin}:${process.env.PATH ?? ''}` });
-  return { root, file: join(root, REPOSITORY_CONFIG), env };
+  delete env.SDLC_HOME;
+  // Since WI-0283 the repository's own configuration file is the per-user repository file of its sdlc home.
+  const identity = await repositoryIdentity(root);
+  return { root, file: join(parent, 'home', '.sdlc', 'repositories', `${identity.slug}-${identity.id.slice(0, 8)}`, 'config.json'), env };
 }
 
 function printConfig(repository: LaunchRepository): { readonly status: number | null; readonly stdout: string; readonly stderr: string } {
@@ -177,16 +181,21 @@ function printConfig(repository: LaunchRepository): { readonly status: number | 
   return { status: run.status, stdout: run.stdout, stderr: run.stderr };
 }
 
-interface ConfigLibrary {
-  resolveConfig(configFile: string, overrides?: Record<string, unknown>, repositoryFile?: string): {
-    readonly config?: Record<string, unknown>;
-    readonly problems: readonly string[];
-    readonly file?: string;
-  };
+interface Resolution {
+  readonly config?: Record<string, unknown>;
+  readonly problems: readonly string[];
+  readonly file?: string;
 }
 
-async function configLibrary(): Promise<ConfigLibrary> {
-  return await import(join(scripts, 'sdlc-orchestrator-lib.mjs')) as unknown as ConfigLibrary;
+/**
+ * The resolution of WI-0283 with an sdlc home of its own: `<home>/config.json` is the user layer and the per-user
+ * repository file of a repository named `repository` (identity 0123456789abcdef...) is the layer above it.
+ */
+function resolveWithFiles(home: string): Resolution {
+  return resolveConfiguration({
+    sdlcRoot: sdlcCheckout, repository: join(home, 'repository'), environment: { SDLC_HOME: home }, homeDirectory: home,
+    identity: () => ({ id: '0123456789abcdef0123456789abcdef', slug: 'repository' }),
+  }) as Resolution;
 }
 
 async function jsonFile(directory: string, name: string, content: unknown): Promise<string> {
@@ -204,32 +213,32 @@ describe('the acceptance setting of the orchestrator configuration (WI-0267)', (
     const base = JSON.parse(first.stdout) as { config: Record<string, unknown> };
     expect(base.config.acceptance, 'off without a file that sets it').toBe('off');
 
-    await mkdir(join(repository.root, '.claude'), { recursive: true });
-    await jsonFile(repository.root, REPOSITORY_CONFIG, { acceptance: 'on' });
+    await mkdir(dirname(repository.file), { recursive: true });
+    await jsonFile(dirname(repository.file), 'config.json', { acceptance: 'on' });
     const second = printConfig(repository);
     expect(second.status, second.stderr).toBe(0);
     const layered = JSON.parse(second.stdout) as { config: Record<string, unknown> };
     expect(layered.config.acceptance).toBe('on');
     expect(layered.config, 'every other key as without the setting').toEqual({ ...base.config, acceptance: 'on' });
 
-    const { resolveConfig } = await configLibrary();
     const directory = trackTemporaryDirectory(await mkdtemp(join(tmpdir(), 'sdlc-wi0267-files-')));
-    const sdlcFile = await jsonFile(directory, 'sdlc.json', { acceptance: 'on' });
-    const repositoryFile = await jsonFile(directory, 'repository.json', { acceptance: 'off' });
-    const fromSdlcFile = resolveConfig(sdlcFile, {}, join(directory, 'missing.json'));
+    await jsonFile(directory, 'config.json', { acceptance: 'on' });
+    const fromSdlcFile = resolveWithFiles(directory);
     expect(fromSdlcFile.problems).toEqual([]);
-    expect(fromSdlcFile.config?.acceptance, 'on set only in the sdlc file').toBe('on');
-    const overridden = resolveConfig(sdlcFile, {}, repositoryFile);
+    expect(fromSdlcFile.config?.acceptance, 'on set only in the user file').toBe('on');
+    await mkdir(join(directory, 'repositories', 'repository-01234567'), { recursive: true });
+    await jsonFile(join(directory, 'repositories', 'repository-01234567'), 'config.json', { acceptance: 'off' });
+    const overridden = resolveWithFiles(directory);
     expect(overridden.problems).toEqual([]);
-    expect(overridden.config?.acceptance, 'the repository file wins over the sdlc file').toBe('off');
+    expect(overridden.config?.acceptance, 'the per-user repository file wins over the user file').toBe('off');
   }, TIMEOUT);
 
   // SDLC-TEST-CASE: WI-0267-10000000_TC-CONFIG-REFUSED
   it('WI-0267-10000000_TC-CONFIG-REFUSED refuses every acceptance value other than on and off, naming the file and the key', async () => {
     const repository = await launchRepository();
-    await mkdir(join(repository.root, '.claude'), { recursive: true });
+    await mkdir(dirname(repository.file), { recursive: true });
     for (const value of ['yes', true, 'ON']) {
-      await jsonFile(repository.root, REPOSITORY_CONFIG, { acceptance: value });
+      await jsonFile(dirname(repository.file), 'config.json', { acceptance: value });
       const run = printConfig(repository);
       const label = JSON.stringify(value);
       expect(run.status, `${label}: exit 1`).toBe(1);
@@ -238,15 +247,14 @@ describe('the acceptance setting of the orchestrator configuration (WI-0267)', (
       expect(run.stderr, `${label}: names the key`).toContain('acceptance');
     }
 
-    const { resolveConfig } = await configLibrary();
     const directory = trackTemporaryDirectory(await mkdtemp(join(tmpdir(), 'sdlc-wi0267-files-')));
-    const sdlcFile = await jsonFile(directory, 'sdlc.json', { acceptance: 'yes' });
-    const resolved = resolveConfig(sdlcFile, {}, join(directory, 'missing.json'));
+    const userFile = await jsonFile(directory, 'config.json', { acceptance: 'yes' });
+    const resolved = resolveWithFiles(directory);
     expect(resolved.config, 'no configuration').toBeUndefined();
     expect(resolved.problems.length).toBeGreaterThan(0);
-    expect(resolved.problems.join('\n')).toContain(sdlcFile);
+    expect(resolved.problems.join('\n')).toContain(userFile);
     expect(resolved.problems.join('\n')).toContain('acceptance');
-    expect(resolved.file).toBe(sdlcFile);
+    expect(resolved.file).toBe(userFile);
   }, TIMEOUT);
 });
 
