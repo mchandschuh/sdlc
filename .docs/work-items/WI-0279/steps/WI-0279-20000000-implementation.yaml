@@ -80,7 +80,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -176,4 +176,164 @@ task:
       - Write the README section (its own level-two heading) and the SKILL.md section 7 paragraph as REQ_006 AC_001 states; keep the SKILL.md change to one paragraph, put no fenced `schema-validate` line in README's `## Schema validation` or in SKILL.md section 8 (tests/schema-gate.test.ts reads them), and use no `/home/` path.
       - After the final commit record the README and SKILL.md inspection (TC-DOCS), run TC-REAL-BUILD with the real yarn from two clean clones of the context branch tip in new directories under the scratch directory, then TC-SCOPE-AND-GATES after the final edit, and record a verification entry for each. The install needs the network or a yarn cache; if neither is available, record that and flag the work item.
       - If another work item that changed README.md, SKILL.md or the file layout has landed first, rebase onto master and keep both changes; if one moved or replaced code this task changes, request the paths where it now lives with `STATE scope-request` and the wording of each criterion and test case that names the old place with `STATE amend-request`.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: 'scripts/build-bundle.mjs builds the bundle from the tracked files of the HEAD commit of the checkout it belongs to: git archive into a temporary directory outside the checkout, `yarn install --frozen-lockfile` and `yarn build --sourceMap false` there, then `yarn install --frozen-lockfile --production` in a second temporary directory that holds the commit''s package.json and yarn.lock, whose node_modules is shipped. The file set is bin, dist, scripts, schemas, SKILL.md, a package.json without devDependencies, .claude/agents, .claude/hooks, .claude/scripts, config/defaults.json, node_modules and bundle.json (written last). The placeholder is replaced in the text files of .claude/agents, .claude/hooks, .claude/scripts and scripts, and the derivation of the sdlc root from ~/.claude/agents in the agent definitions, with the final path; the hash covers the bytes before the replacements, the modes and the lockfile digest, and the id is <version>-<first 12 hex>. The schema sdlc-bundle/v1 is closed and requires every property. README.md and SKILL.md section 7 describe the build. Twelve marked tests run it on a fixture source repository with a fake yarn.'
+      changes:
+      - id: WI-0279-20000000_CHANGE-001
+        type: production-code
+        summary: 'scripts/build-bundle.mjs (executable): --out (required, new or empty, outside the checkout) and --final-path (absolute, default the output directory with links resolved, no quote, backtick, $, backslash or line break). It reads the tracked files with git archive and git ls-tree (modes from the tree), runs the two frozen-lockfile installs and the compile through yarn found on PATH, copies the file set, trims package.json (devDependencies removed, two-space JSON, final LF), computes the hash and id, replaces the placeholder and the derivation only in the bundle''s copies, copies node_modules with verbatim symbolic links, and writes bundle.json last. Any failure exits 1 with one message on standard error and removes what the build wrote; the build also refuses to finish when a placeholder or a home-derived root remains. The placeholder and the derivation are written from parts so that the bundled copy of the script is not altered. It never writes into the checkout and removes GIT_* variables from the environment of git.'
+        objectiveRefs:
+        - WI-0279-20000000_OBJ-001
+        - WI-0279-20000000_OBJ-002
+        paths:
+        - scripts/build-bundle.mjs
+      - id: WI-0279-20000000_CHANGE-002
+        type: schema
+        summary: 'schemas/sdlc-bundle/v1/sdlc-bundle.schema.json: the closed schema https://schemas.handschuh.dev/sdlc/bundle/v1 with every property required (schema, id, version, hash, lockfileSha256, node, platform, sourceCommit, builtAt, files of path, mode, sha256, installedSha256), a description and examples for each, and a complete document example; it passes the documented schema gate.'
+        objectiveRefs:
+        - WI-0279-20000000_OBJ-002
+        paths:
+        - schemas/sdlc-bundle/v1/sdlc-bundle.schema.json
+      - id: WI-0279-20000000_CHANGE-003
+        type: configuration
+        summary: 'config/defaults.json: {"commitTrailer": "", "gates": []}, tracked and shipped in the bundle; resolveConfig accepts it as the sdlc configuration file with no problem. Nothing reads it yet.'
+        objectiveRefs:
+        - WI-0279-20000000_OBJ-001
+        paths:
+        - config/defaults.json
+      - id: WI-0279-20000000_CHANGE-004
+        type: documentation
+        summary: 'README.md: new level-two section Bundle build (script, options, file set, frozen installs, placeholder and derivation, hash formula, the choice of the two digests, the final-path default, the platform string, bundle.json and its schema). SKILL.md section 7: one paragraph naming the script, its options, the file set, bundle.json, the <semVer>-<hash12> id and the placeholder. Neither addition holds a /home/ path.'
+        objectiveRefs:
+        - WI-0279-20000000_OBJ-003
+        paths:
+        - README.md
+        - SKILL.md
+      - id: WI-0279-20000000_CHANGE-005
+        type: test-code
+        summary: 'tests/build-bundle.test.ts and tests/support/build-bundle.ts (new): twelve marked tests on a fixture source repository (an allow-list copy of this checkout''s runtime files plus every excluded path), with a fake yarn that records each invocation and plants node_modules and dist; the renamed-away test uses this checkout''s dist and the runtime closure of its dependencies. No existing test is changed.'
+        objectiveRefs:
+        - WI-0279-20000000_OBJ-001
+        - WI-0279-20000000_OBJ-002
+        - WI-0279-20000000_OBJ-003
+        paths:
+        - tests/build-bundle.test.ts
+        - tests/support/build-bundle.ts
+      - id: WI-0279-20000000_CHANGE-006
+        type: documentation
+        summary: 'Task records: this implementation result (task implemented); test strategy WI-0279-10000000 moved from defined to awaiting-review. No test case was added to or changed in the strategy.'
+        objectiveRefs:
+        - WI-0279-20000000_OBJ-003
+        paths:
+        - .docs/work-items/WI-0279/steps/WI-0279-20000000-implementation.yaml
+        - .docs/work-items/WI-0279/steps/WI-0279-10000000-test-strategy.yaml
+      testImplementations:
+      - testCaseRef: WI-0279-10000000#test-case/WI-0279-10000000_TC-FILE-SET
+        path: tests/build-bundle.test.ts
+        selector: WI-0279-10000000_TC-FILE-SET writes the stated file set from the tracked files of HEAD and leaves out every excluded path
+        traceMarker: 'SDLC-TEST-CASE: WI-0279-10000000_TC-FILE-SET'
+      - testCaseRef: WI-0279-10000000#test-case/WI-0279-10000000_TC-DEFAULTS-NEUTRAL
+        path: tests/build-bundle.test.ts
+        selector: WI-0279-10000000_TC-DEFAULTS-NEUTRAL ships a neutral config/defaults.json that the orchestrator configuration rules accept
+        traceMarker: 'SDLC-TEST-CASE: WI-0279-10000000_TC-DEFAULTS-NEUTRAL'
+      - testCaseRef: WI-0279-10000000#test-case/WI-0279-10000000_TC-FROZEN-INSTALL
+        path: tests/build-bundle.test.ts
+        selector: WI-0279-10000000_TC-FROZEN-INSTALL installs with a frozen lockfile outside the checkout, ships the production install and writes nothing into the source
+        traceMarker: 'SDLC-TEST-CASE: WI-0279-10000000_TC-FROZEN-INSTALL'
+      - testCaseRef: WI-0279-10000000#test-case/WI-0279-10000000_TC-BUILD-FAILURES
+        path: tests/build-bundle.test.ts
+        selector: WI-0279-10000000_TC-BUILD-FAILURES exits 1 with a message and no bundle.json when the install fails or the options are wrong
+        traceMarker: 'SDLC-TEST-CASE: WI-0279-10000000_TC-BUILD-FAILURES'
+      - testCaseRef: WI-0279-10000000#test-case/WI-0279-10000000_TC-PLACEHOLDER
+        path: tests/build-bundle.test.ts
+        selector: WI-0279-10000000_TC-PLACEHOLDER replaces the placeholder and the home-derived root with the final path in the bundle only
+        traceMarker: 'SDLC-TEST-CASE: WI-0279-10000000_TC-PLACEHOLDER'
+      - testCaseRef: WI-0279-10000000#test-case/WI-0279-10000000_TC-HASH-FORMULA
+        path: tests/build-bundle.test.ts
+        selector: WI-0279-10000000_TC-HASH-FORMULA computes the hash and id from the sorted lines of the pre-replacement bytes, the modes and the lockfile
+        traceMarker: 'SDLC-TEST-CASE: WI-0279-10000000_TC-HASH-FORMULA'
+      - testCaseRef: WI-0279-10000000#test-case/WI-0279-10000000_TC-HASH-SENSITIVITY
+        path: tests/build-bundle.test.ts
+        selector: WI-0279-10000000_TC-HASH-SENSITIVITY changes the hash with a byte of a script, an agent definition or a schema, an execute bit and the lockfile
+        traceMarker: 'SDLC-TEST-CASE: WI-0279-10000000_TC-HASH-SENSITIVITY'
+      - testCaseRef: WI-0279-10000000#test-case/WI-0279-10000000_TC-HASH-REPRODUCIBLE
+        path: tests/build-bundle.test.ts
+        selector: WI-0279-10000000_TC-HASH-REPRODUCIBLE gives the same hash and id for two copies of one commit in different directories at different times
+        traceMarker: 'SDLC-TEST-CASE: WI-0279-10000000_TC-HASH-REPRODUCIBLE'
+      - testCaseRef: WI-0279-10000000#test-case/WI-0279-10000000_TC-MANIFEST
+        path: tests/build-bundle.test.ts
+        selector: WI-0279-10000000_TC-MANIFEST lists every file of the bundle with the digests, and records the version, the commit, the platform and the build time
+        traceMarker: 'SDLC-TEST-CASE: WI-0279-10000000_TC-MANIFEST'
+      - testCaseRef: WI-0279-10000000#test-case/WI-0279-10000000_TC-MANIFEST-SCHEMA
+        path: tests/build-bundle.test.ts
+        selector: WI-0279-10000000_TC-MANIFEST-SCHEMA accepts the generated manifest and rejects a missing or unknown property and each malformed value
+        traceMarker: 'SDLC-TEST-CASE: WI-0279-10000000_TC-MANIFEST-SCHEMA'
+      - testCaseRef: WI-0279-10000000#test-case/WI-0279-10000000_TC-NO-CHECKOUT-PATHS
+        path: tests/build-bundle.test.ts
+        selector: WI-0279-10000000_TC-NO-CHECKOUT-PATHS holds no path of the checkout it was built from, as given or with its symbolic links resolved
+        traceMarker: 'SDLC-TEST-CASE: WI-0279-10000000_TC-NO-CHECKOUT-PATHS'
+      - testCaseRef: WI-0279-10000000#test-case/WI-0279-10000000_TC-RENAMED-AWAY
+        path: tests/build-bundle.test.ts
+        selector: WI-0279-10000000_TC-RENAMED-AWAY runs the CLI, the hook dispatcher and the launcher of the bundle after the checkout it was built from is renamed
+        traceMarker: 'SDLC-TEST-CASE: WI-0279-10000000_TC-RENAMED-AWAY'
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0279-20000000_OBJ-001
+      - WI-0279-20000000_OBJ-002
+      - WI-0279-20000000_OBJ-003
+      tests:
+      - id: WI-0279-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0279-10000000#test-case/WI-0279-10000000_TC-FILE-SET
+        - WI-0279-10000000#test-case/WI-0279-10000000_TC-DEFAULTS-NEUTRAL
+        - WI-0279-10000000#test-case/WI-0279-10000000_TC-FROZEN-INSTALL
+        - WI-0279-10000000#test-case/WI-0279-10000000_TC-BUILD-FAILURES
+        - WI-0279-10000000#test-case/WI-0279-10000000_TC-PLACEHOLDER
+        - WI-0279-10000000#test-case/WI-0279-10000000_TC-HASH-FORMULA
+        - WI-0279-10000000#test-case/WI-0279-10000000_TC-HASH-SENSITIVITY
+        - WI-0279-10000000#test-case/WI-0279-10000000_TC-HASH-REPRODUCIBLE
+        - WI-0279-10000000#test-case/WI-0279-10000000_TC-MANIFEST
+        - WI-0279-10000000#test-case/WI-0279-10000000_TC-MANIFEST-SCHEMA
+        - WI-0279-10000000#test-case/WI-0279-10000000_TC-NO-CHECKOUT-PATHS
+        - WI-0279-10000000#test-case/WI-0279-10000000_TC-RENAMED-AWAY
+        target: tests/build-bundle.test.ts
+        command: yarn vitest run tests/build-bundle.test.ts (and the complete suite through STATE gate-run)
+        status: passed
+        result: 'All 12 tests pass (about 6.5 seconds in all when run alone; at most 1.9 seconds for one test in the complete suite, so the 120 second time limit of the tests and of the shared build is well over ten times). Fail-before (.claude/.scratch/WI-0279/implementer-fail-before.txt): with scripts/build-bundle.mjs, config/defaults.json and the schema moved away, the file fails with ENOENT in its fixture setup and no test passes. Fail-under-mutation, each run of the file against a changed copy of the script (output of the final code in .claude/.scratch/WI-0279/implementer-mutation-runs.txt): hashing without the mode failed TC-HASH-FORMULA and TC-HASH-SENSITIVITY; leaving the lockfile line out failed the same two; adding the output directory to the hash input failed TC-HASH-FORMULA and TC-HASH-REPRODUCIBLE; a plain `yarn install --production` without --frozen-lockfile failed TC-FROZEN-INSTALL; shipping the node_modules of the development install failed TC-FROZEN-INSTALL; writing a file into the source checkout failed TC-FROZEN-INSTALL, TC-BUILD-FAILURES and TC-PLACEHOLDER; copying the working-tree files instead of the commit''s failed TC-FILE-SET; leaving the placeholder or the derivation unreplaced made the build refuse to finish, so every test failed in the shared build. Tests that pass either way: none that the strategy requires to fail; TC-DEFAULTS-NEUTRAL and TC-MANIFEST-SCHEMA read tracked files and the schema, so they fail only through the shared build or a missing file, not through a changed hash formula.'
+      - id: WI-0279-20000000_EXEC-002
+        type: inspection
+        testCaseRefs:
+        - WI-0279-10000000#test-case/WI-0279-10000000_TC-DOCS
+        target: README.md and SKILL.md of the context branch after the final edit, and scripts/build-bundle.mjs
+        command: Read the README section "## Bundle build" and the SKILL.md section 7 paragraph against scripts/build-bundle.mjs; grep the added text of both for `/home/` and for a fenced schema-validate line; run yarn vitest run tests/schema-gate.test.ts (part of the complete suite)
+        status: passed
+        result: 'The README section has its own level-two heading and names scripts/build-bundle.mjs, --out (required, new or empty, outside the checkout, as the script checks) and --final-path (absolute, default the output directory with links resolved, no quote, backtick, $, backslash or line break, as the script checks), the file set, bundle.json and its fields and schema, the <semVer>-<hash12> id and the formula, the {{SDLC_HOME}} placeholder and the derivation replaced in the agent definitions, the digests sha256 and installedSha256, and the platform string. The SKILL.md paragraph in section 7 names the script, both options, the file set, bundle.json, the id and the placeholder, and sends the reader to the README. `git diff -U0 master...HEAD -- README.md SKILL.md | grep ''^+'' | grep -c /home/` is 0. Neither README''s ## Schema validation nor SKILL.md section 8 changed, and tests/schema-gate.test.ts passes in the complete suite.'
+      - id: WI-0279-20000000_EXEC-003
+        type: operational
+        testCaseRefs:
+        - WI-0279-10000000#test-case/WI-0279-10000000_TC-REAL-BUILD
+        target: two fresh clones of the context branch tip 569954f3874bf9354180af20c10a10b252ea8c6c (the code after the last change to a bundled file), built with the real yarn
+        command: 'git clone --branch WI-0279-bundle-build --single-branch <worktree> .claude/.scratch/WI-0279/real-clone-alpha and real-clone-beta; node real-clone-alpha/scripts/build-bundle.mjs --out real-bundle-alpha; node real-clone-beta/scripts/build-bundle.mjs --out real-bundle-beta --final-path /opt/sdlc/real-final (two seconds later); node bin/schema-validate.js --root schemas --schema schemas/sdlc-bundle/v1/sdlc-bundle.schema.json --document <each bundle.json>; grep -rF of each clone path (as given and resolved) in its bundle; rename real-clone-alpha away; with a temporary HOME (agents linked to the bundle) and a stub claude: bin/cli.js --version, bin/cli.js work-item list --json in a fixture repository, scripts/git_hooks.mjs dispatch pre-commit with a conforming and with a violating staged work item, scripts/launch.mjs --dry-run'
+        status: passed
+        result: 'Both builds exited 0 in about 3.5 seconds each (the clones had no node_modules or dist; yarn install ran with the machine''s yarn cache, offline, so it proves that the lockfile installs from a cache, not a cold network install) and gave the same hash fb918399835a07573c278015bce31822538bb5565dd165d6aa8e19ab71a225e5 and id 0.16.0-fb918399835a (235 files, platform linux-arm64, sourceCommit 569954f3874bf9354180af20c10a10b252ea8c6c) with different builtAt values, directories and final paths. Both bundle.json files pass the schema. The shipped node_modules of a bundle holds the 24 runtime packages (ajv, simple-git, yaml, yargs and their dependencies) and .bin, and none of typescript, vitest, tsx, esbuild or @types. No file of either bundle, node_modules included, holds the path of its clone; the one symbolic link of a bundle is node_modules/.bin/yaml, relative. With the first clone renamed away: --version printed 0.16.0 (exit 0); work-item list listed WI-0001 (exit 0); dispatch pre-commit exited 0 with a conforming work item staged and 1 with the schema finding `[additionalProperties]` for a violating one; launch.mjs --dry-run exited 0 and printed the repository and the claude command. The record of the run is .claude/.scratch/WI-0279/implementer-real-build-relocation.txt. The final tip differs from the cloned tip only in a comment of tests/build-bundle.test.ts and the two step records, none of which a bundle holds, so the bundle of the final tip has the same hash. Note: git_hooks.mjs dispatch reads its standard input to the end, so a manual run needs `< /dev/null`; the tests run it with no input.'
+      - id: WI-0279-20000000_EXEC-004
+        type: operational
+        testCaseRefs:
+        - WI-0279-10000000#test-case/WI-0279-10000000_TC-SCOPE-AND-GATES
+        target: the WI-0279 context branch after the final edit
+        command: git diff --name-only master...HEAD; STATE gate-run for yarn typecheck, yarn build and yarn test; the documented schema gate (HOME="$PWD/.schema-validate-home" env -u SDLC_CONFIG schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort)); node ./bin/cli.js work-item validate --work-item WI-0279 --json; STATE validate; sdlc hook precommit testCase
+        status: passed
+        result: 'The changed paths are README.md, SKILL.md, config/defaults.json, schemas/sdlc-bundle/v1/sdlc-bundle.schema.json, scripts/build-bundle.mjs, tests/build-bundle.test.ts, tests/support/build-bundle.ts and the two step records; none of scripts/install.mjs, scripts/launch.mjs, scripts/git_hooks.mjs, scripts/repository-entry.mjs, .claude/agents, .claude/hooks, .claude/scripts, .claude/sdlc-orchestrator.json, package.json, yarn.lock or src/ is touched. Gates after the final code edit, each through STATE gate-run: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (63 files, 1336 tests passed, 1 skipped; .claude/.scratch/WI-0279/implementer-gate-yarn-test.txt); the schema gate exit 0 with all 93 schema files PASS and none FAIL, schemas/sdlc-bundle/v1 included (.claude/.scratch/WI-0279/implementer-schema-gate.txt, run through a launcher of bin/schema-validate.js on PATH as tests/schema-gate.test.ts does); node ./bin/cli.js work-item validate --work-item WI-0279 --json exit 0 (valid: true, 4 objects), STATE validate exit 0 and sdlc hook precommit testCase exit 0 with no findings, each run after the last record edit.'
+    limitations:
+    - The real-yarn build used the machine's yarn cache offline; a cold network install is not proven. The build runs the same yarn commands either way.
+    - The marked tests replace yarn with a fake that plants node_modules and dist, so they prove the build's use of yarn (arguments, directories, which install is shipped) and not what the real install produces; TC-REAL-BUILD covers that once, on one platform (linux-arm64).
+    - The hash covers sdlc-owned files and the lockfile digest, not node_modules, so a different platform or a registry that serves different bytes for a locked version is not detected by the hash; the manifest records the platform.
+    - Nothing reads {{SDLC_HOME}}, config/defaults.json or bundle.json at runtime yet, and the source agent definitions still derive the sdlc root from ~/.claude/agents; the later items of the installer series change those.
+    - The tar and git archive commands are required on PATH besides yarn and git; `git archive` honors export-ignore and export-subst attributes, which this repository does not use.
+    - git_hooks.mjs dispatch reads standard input to the end (unchanged by this work item), so running it by hand from a terminal needs `< /dev/null`.
+    - The bundle ships scripts/repository-entry.mjs and scripts/launch.mjs unchanged. The entry script still finds sdlc through the ~/.claude/agents link, and the launch.mjs preflight still requires that link to point at the bundle's .claude/agents; both files are non-goal paths of this work item, and REQ_002 asks for the placeholder only in the agent definitions, hooks and scripts it names, so the later items of the installer series have to replace them.
+    - The strategy record .docs/work-items/WI-0279/steps/WI-0279-10000000-test-strategy.yaml is in the diff only for its lifecycle status (defined to awaiting-review), as in WI-0278; it is not in the task's ownedPaths.

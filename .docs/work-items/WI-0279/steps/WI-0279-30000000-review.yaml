@@ -55,7 +55,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -113,4 +113,86 @@ task:
         ref: .docs/work-items/WI-0279/steps/WI-0279-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: |-
+      Round 1 review of tip 4c607d87 (one implementation commit on WI-0279-bundle-build, branched from master after the WI-0279 planning merge). Decision: accepted, with no high finding.
+      scripts/build-bundle.mjs builds the bundle from the tracked files of HEAD (git archive outside the checkout, two `yarn install --frozen-lockfile` runs, the second with --production in a directory holding only the commit's package.json and yarn.lock), copies the stated file set, hashes the pre-replacement bytes with their modes plus the lockfile digest, replaces the placeholder and the ~/.claude/agents derivation only in the bundle's copies, copies node_modules, and writes bundle.json last; any failure removes what was written. Gates through STATE gate-run on the tip: yarn typecheck 0, yarn build 0, yarn test 0 (1337 tests, 1336 passed, 0 failed, 1 skipped), STATE validate 0. `sdlc work-item trace`: 45 rows, 0 gaps, 0 unresolved. An independent real-yarn build from two fresh clones of the tip gave the same hash fb918399835a07573c278015bce31822538bb5565dd165d6aa8e19ab71a225e5 and id 0.16.0-fb918399835a, with no clone path in either bundle, and the renamed-away bundle ran --version, work-item list and the pre-commit dispatch.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: |-
+          Met in the code and by tests. The file set comes from `git ls-tree`/`git archive` of HEAD, so uncommitted and untracked files are absent; only the listed directories and files are copied, so src, tests, .docs, .git, worktrees, settings files and the dev orchestrator configuration never enter. package.json is the commit's minus devDependencies. The production install runs in a separate temporary directory with --frozen-lockfile --production; a failing step or a missing --out exits 1 and removes the output. The output directory must be outside the checkout, and git runs read-only, so the checkout is not written. TC-FILE-SET, TC-FROZEN-INSTALL, TC-BUILD-FAILURES and TC-DEFAULTS-NEUTRAL pass; my own bundle holds exactly bin, dist, scripts, schemas, SKILL.md, package.json, .claude (agents, hooks, scripts), config, node_modules and bundle.json, and node_modules holds the 24 runtime packages only.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-004
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: |-
+          Met. The placeholder is replaced in the text files of .claude/agents, .claude/hooks, .claude/scripts and scripts, the derivation `$(cd "$HOME/.claude/agents" && pwd -P)` only in the agent definitions, both in the bundle's copies after the hash; the build refuses to finish when either remains. In my build with --final-path /opt/final/x the reviewer agent's guard command, state-script path and SDLC_REPO line resolve through /opt/final/x/.claude/agents. The hash lines use the pre-replacement bytes, mode 755/644, bytewise path order and the commit's yarn.lock digest, with no directory, time or host input; TC-HASH-FORMULA recomputes it independently and TC-HASH-SENSITIVITY and TC-HASH-REPRODUCIBLE cover the changes and the invariance. The script writes its own placeholder and derivation from parts so the bundled copy is unaltered.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-004
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: |-
+          Met. bundle.json carries schema, id, version, hash, lockfileSha256, node, platform, sourceCommit, builtAt and files (path, mode, sha256, installedSha256); the closed schema sdlc-bundle/v1 requires them all, and TC-MANIFEST and TC-MANIFEST-SCHEMA (accepts the generated manifest, rejects each missing, unknown or malformed value) pass; the schema gate test inside the suite passes. The implementer's recorded real build and my own agree: two clones of the tip at different paths and times, one with --final-path, give the same hash and id (235 files, 0.16.0-fb918399835a), no checkout path in either bundle, and with the clone renamed away bin/cli.js --version printed 0.16.0, work-item list listed the fixture work item, and git_hooks.mjs dispatch pre-commit exited 0 on a conforming repository.
+        evidenceRefs:
+          - EVID-002
+          - EVID-004
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: |-
+          Met. The changed paths are README.md, SKILL.md, config/defaults.json, schemas/sdlc-bundle/v1/sdlc-bundle.schema.json, scripts/build-bundle.mjs, tests/build-bundle.test.ts, tests/support/build-bundle.ts and the two step records (the strategy record only moves defined to awaiting-review, as in WI-0278). None of scripts/install.mjs, launch.mjs, git_hooks.mjs, repository-entry.mjs, .claude/agents, hooks, scripts, .claude/sdlc-orchestrator.json, package.json, yarn.lock or src/ is touched, and no existing test is changed. The README section and the SKILL.md section 7 paragraph describe the implemented build, name the script, both options, the file set, bundle.json, the id and the placeholder, and add no /home/ path. Each of the 12 executable cases has exactly one implementation entry and one marker directly above a test whose title holds the id; the other four cases (docs, real build, scope and gates) are operational or inspection cases with passed verification entries. No tag was created. The three gates of `STATE gates` and STATE validate pass.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+    findings: []
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0279-20000000#result/implementation
+        tier: inspection
+        source: agent
+        claim: "The reviewer read work-item.json, every task record, the amendments (all requirements and criteria in force, none amended or conflicting), the full `git diff master...HEAD`, scripts/build-bundle.mjs and the schema in full, the README and SKILL.md additions, and the renamed-away and no-checkout-path tests."
+      - id: EVID-002
+        kind: test
+        ref: tests/build-bundle.test.ts
+        tier: integration
+        source: host
+        claim: "Run through `STATE gate-run --work-item WI-0279 --agent sdlc-reviewer` on the tip: yarn typecheck exit 0 (.claude/.scratch/WI-0279/reviewer-typecheck.txt); yarn build exit 0 (reviewer-build.txt); `yarn test --reporter=json`: exit 0, 1337 tests, 1336 passed, 0 failed, 1 skipped (reviewer-test.json, reviewer-test-out.txt), all 12 WI-0279 tests passed (the slowest 2.0 seconds); STATE validate --work-item WI-0279 exit 0. `STATE gates` prints yarn typecheck, yarn build and yarn test."
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0279/work-item.json
+        tier: cli-audit
+        source: host
+        claim: "`sdlc work-item trace --work-item WI-0279`: 45 rows, 0 gaps, 0 unresolved references; each executable case has 1 implementation, 1 marker and a passed execution; the docs, real-build and scope-and-gates cases have a passed verification entry. `sdlc work-item merge-check` is not registered in this build (`Unknown arguments`)."
+      - id: EVID-004
+        kind: command
+        ref: WI-0279-10000000#test-case/WI-0279-10000000_TC-REAL-BUILD
+        tier: integration
+        source: agent
+        claim: "Two fresh `git clone --branch WI-0279-bundle-build --single-branch` copies of the tip under .claude/.scratch/WI-0279/rv, real yarn: build A (default final path) and build B (--final-path /opt/final/x, four seconds later) both exit 0 and give hash fb918399835a07573c278015bce31822538bb5565dd165d6aa8e19ab71a225e5, id 0.16.0-fb918399835a, 235 files, different builtAt; grep -rlF of each clone path in its bundle finds nothing; with both clones renamed and a temporary HOME, outA/bin/cli.js --version printed 0.16.0, work-item list on a fixture repository listed WI-0001 (exit 0), git_hooks.mjs dispatch pre-commit exited 0."
+    limitations:
+      - "`work-item merge-check` is not registered in this build, so there is no merge-check result."
+      - The real-yarn builds used the machine's yarn cache offline, so they prove the lockfile installs from a cache, not a cold network install; the hash does not cover node_modules, and only linux-arm64 was built.
+      - The reviewer did not re-run the implementer's mutation runs (.claude/.scratch/WI-0279/implementer-mutation-runs.txt, implementer-fail-before.txt); it relied on the record and on reading each test against the code it pins. The reviewer's own relocation run covered --version, work-item list and the pre-commit dispatch on the conforming case; the violating-hook case and launch.mjs --dry-run rest on TC-RENAMED-AWAY (passed in the suite) and the implementer's record.
+      - TC-RENAMED-AWAY requires dist to exist (yarn build before yarn test, as the gates order them) and says so in its assertion message.
+      - "Lesser, not pursued: `git archive` honors export-ignore and export-subst attributes (the repository uses none, and the implementer records it as a limitation); the bundled scripts/repository-entry.mjs and launch.mjs still find sdlc through ~/.claude/agents, which is a non-goal path here and belongs to the later items of the installer series."
+    nonClaims:
+      - This review is not an approval to deploy or publish; integration into master is the integrator's step.
+    executionReceipt:
+      executionId: WI-0279-30000000_EXEC-REVIEW-R1
+      status: succeeded
