@@ -52,7 +52,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -115,4 +115,98 @@ task:
         ref: .docs/work-items/WI-0284/steps/WI-0284-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: |-
+      Round 1 review of tip 1662eab2 (three commits on WI-0284-bundle-agents, merge base 8caeb0c6; master has moved on, including README.md and SKILL.md, so the integrator rebases and reruns the gates). Decision: accepted, with no high finding.
+      The recorded spike (EXEC-001) was run with the real Claude Code 2.1.335 before the launch change. I read its raw logs in the scratch directory (spike/summary.txt, logs/run1-3.hooks.jsonl, run-spike.sh): check 5 fails because a same-named definition in the repository's own .claude/agents wins against a definition loaded through --add-dir (run2: REPO-ENTRY, repo-listed-ran), so the rule selects version-suffixed agent files; the listing of ~/.claude/agents is byte-identical before and after (md5 unchanged, I recomputed it). scripts/launch.mjs treats an sdlc root that holds bundle.json as a bundle: it skips the link-to-checkout check, refuses (exit 1, nothing written) while ~/.claude/agents links into a source checkout, writes one suffixed copy of each definition as a regular file (temporary file and rename), suffixes only the name: value, the entry's Agent(...) list and the guard hook's --agent value, adds one instruction to the entry's copy, starts the suffixed entry agent, never passes --agents or --add-dir, and exports SDLC_HOME (variable when set and not empty, otherwise <HOME>/.sdlc). The guard applies role rules only when agent_type equals its --agent value, and the suffixed value matches. A launch from a checkout is unchanged. The one amendment (REQ_002_AC_002 and TC-CONCURRENT) was approved earlier and keeps what the request asks.
+      Gates through STATE gate-run on the tip: yarn typecheck 0, yarn build 0, yarn test (json): 1385 tests, 1384 passed, 0 failed, 1 skipped; all six WI-0284 cases passed; the schema gate 0; work-item validate valid; STATE validate 0. sdlc work-item trace: 14 rows, 0 gaps, 0 unresolved references.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: '#criterion/CRIT-001'
+        status: satisfied
+        summary: |-
+          The spike record names the Claude Code version, the exact commands (run-spike.sh), the evidence of each of the five checks and the selected mechanism, and was run before the launch edit (the first commit changes scripts/launch.mjs after it; the logs are dated earlier in the scratch directory). Raw logs agree with the recorded result. Nothing was written into ~/.claude/agents (listing md5 unchanged), the sdlc checkout (status recorded empty before and after) or a bundle.
+        evidenceRefs:
+          - EVID-001
+          - EVID-003
+        findingRefs: []
+      - criterionRef: '#criterion/CRIT-002'
+        status: satisfied
+        summary: |-
+          Met in the code (readBundle, suffixedDefinition, agentCopies, writeAgentCopies, linkedCheckout, the entry agent name, the SDLC_HOME export; the checkout branch of preflight is the old check) and by tests that would fail without it (the implementer's fail-without-change run shows TC-NO-LINK, TC-MECHANISM, TC-CONCURRENT and TC-SESSION-HOME failing on the old launch.mjs; by reading, TC-MECHANISM compares every line of each copy with its original, so a suffix on any other line fails).
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: '#criterion/CRIT-003'
+        status: satisfied
+        summary: |-
+          The tests install real bundles (built with the WI-0279 helpers, installed with bundle install) under temporary SDLC_HOME and HOME, run two launches overlapping with a stub claude that waits for its peer, run every snippet of every definition from the read-only bundle with the source renamed away, and assert the version-suffixed branch. Each of the six executable cases has one implementation entry and one marker (trace). TC-CHECKOUT-UNCHANGED links the temporary HOME to this checkout's agents but only runs --dry-run and never writes. No real HOME, ~/.claude, ~/.sdlc or network is used.
+        evidenceRefs:
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+      - criterionRef: '#criterion/CRIT-004'
+        status: satisfied
+        summary: |-
+          The diff against the merge base changes only .docs/work-items/WI-0284 records, README.md, SKILL.md, scripts/launch.mjs and the three new test files, all owned; none of the protected files. The added README and SKILL text names the mechanism, says no link is needed and that a checkout launch is unchanged, and holds no /home/ path (grep prints nothing). The gates pass.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+    findings:
+      - id: WI-0284-30000000_FIND-001
+        severity: advisory
+        status: open
+        message: |-
+          Copies of an older bundle's definitions are never removed from ~/.claude/agents, so they accumulate across versions. Not pursued: pruning is a lifecycle matter of the installer rewrite and the migration (WI-0287, WI-0290), and the request says several versions coexist.
+        criterionRefs:
+          - '#criterion/CRIT-002'
+        affectedRefs: []
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0284-30000000_FIND-002
+        severity: advisory
+        status: open
+        message: |-
+          The guard records the calling agent's agent_type in its guard-block events, so a suffixed name reaches events.jsonl (the implementer recorded this too). Not pursued: nothing in the repository reads guard-block events (grep finds no consumer), and the guard is excluded by the work item's non-goals.
+        criterionRefs:
+          - '#criterion/CRIT-002'
+        affectedRefs: []
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0284-20000000#result/implementation
+        tier: inspection
+        source: agent
+        claim: |-
+          The reviewer read work-item.json, every task record, the amendments, the full git diff master...HEAD, scripts/launch.mjs, the three test files, the README and SKILL.md text, the guard's use of agent_type and --agent, and the spike runner and raw logs in .claude/.scratch/WI-0284/spike.
+      - id: EVID-002
+        kind: test
+        ref: tests/launch-bundle.test.ts
+        tier: integration
+        source: host
+        claim: 'Through STATE gate-run --agent sdlc-reviewer on the tip: yarn typecheck exit 0 (.claude/.scratch/WI-0284/reviewer-typecheck.out), yarn build exit 0 (reviewer-build.out), yarn test with the json reporter exit 0, 1385 tests, 1384 passed, 0 failed, 1 skipped (reviewer-test.json), all six WI-0284 cases passed; schema gate exit 0 (reviewer-schema.out); work-item validate and STATE validate exit 0.'
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0284/work-item.json
+        tier: cli-audit
+        source: host
+        claim: 'sdlc work-item trace --work-item WI-0284: 14 rows, 0 gaps, 0 unresolved references; the six executable cases have one implementation entry, one marker and a passed execution; TC-SPIKE (provider), TC-DOCS (inspection) and TC-SCOPE-AND-GATES (operational) have passed verification entries.'
+    limitations:
+      - work-item merge-check is not registered in this build, so there is no merge-check result.
+      - The real Claude Code was not run on suffixed files in the agent directory of HOME (the spike proved the suffix shape through --add-dir); the stub claude stands in for resolution in the marked tests. I did not re-run the spike (it needs the real claude and a model run); I read its logs.
+      - The branch is behind master, which changed README.md and SKILL.md after the merge base; the gates ran on the branch as it is, so the rebase and its gates are the integrator's.
+      - I did not re-run the implementer's fail-without-change run; I relied on the record and on reading the tests against the code.
+    nonClaims:
+      - This review is not an approval to deploy or publish; integration into master is the integrator's step.
+    executionReceipt:
+      executionId: WI-0284-30000000_EXEC-REVIEW-R1
+      status: succeeded
