@@ -1,0 +1,179 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0297",
+  "status": "planned",
+  "title": "Support abandoning any non completed/merged into master work item",
+  "priority": "urgent",
+  "authoredBy": "michael",
+  "fromRepository": "sdlc",
+  "type": "feature",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "routine",
+    "testing": "moderate"
+  },
+  "objective": "`sdlc work-item abandon` (WI-0135) refuses a `planned` work item with \"only an active work item can be abandoned\", so a work item that was planned and is then overtaken by events cannot be abandoned. After this change it abandons a work item whose `work-item.json` on the merge target has any status other than `complete`, `withdrawn` or `abandoned`, `planned` in particular: it commits `status: abandoned` as before and removes the worktree and deletes the context branch only when they exist (a work item that was never started has neither). Complete, withdrawn and abandoned work items, and a work item without work-item.json (request-only or missing), are still refused. The help of the command and SKILL.md say which work items it abandons.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0297-abandon-planned-work-items",
+      "created": false,
+      "rationale": "Isolates the change to the abandon precondition, its help and SKILL.md text, and its tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n# Details\n\nI'm attempting to abandon WI-0219 which is in a 'planned' state but it's rejecting the abandon command.\nThis is a perfect time to abandon the work item. We planned it but now consider it overcome-by-events\nfor whatever reason. The message is 'only an active work item can be abandoned'",
+    "sha256": "91bede855d9d48fbf2f8d0092b17ee158ee9b2914b2316b45da6628ba9374b60"
+  },
+  "dependsOn": [
+    "WI-0135"
+  ],
+  "scope": [
+    {
+      "name": "abandon-any-open-status",
+      "description": "In `abandonWorkItem` of src/core/work-item-abandon.ts, replace the requirement that the status on the merge target is `active` by a refusal of the statuses `complete`, `withdrawn` and `abandoned` only, so that `planned` and every other status is abandoned by the same procedure as an `active` work item: the abandoned record is validated and committed to the merge target, and the worktree that has the context branch checked out and the context branch are removed when they exist. A work item that was never started has neither, so it is abandoned by the commit alone, as an `active` work item whose branch and worktree no longer exist already is. Every other precondition, refusal, the commit, the report and its schema stay as they are, except the refusal messages that say that only an active work item can be abandoned.",
+      "reason": "Request, Details: \"I'm attempting to abandon WI-0219 which is in a 'planned' state but it's rejecting the abandon command. This is a perfect time to abandon the work item.\" and the title \"Support abandoning any non completed/merged into master work item\"."
+    },
+    {
+      "name": "abandon-help-and-skill",
+      "description": "Update the HELP metadata of src/cli/commands/work-item/abandon.command.ts with the golden help files tests/fixtures/cli-help/work-item-abandon.txt and tests/fixtures/cli-help/work-item.txt, and the `work-item abandon` row of the section 2 command table and the section 4 description of SKILL.md, so that they say which work items the command abandons.",
+      "reason": "Request, Details: the message \"only an active work item can be abandoned\" is what the help and SKILL.md state today as the precondition; the guide is updated in the work item that changes the process (SKILL.md, section 1)."
+    },
+    {
+      "name": "abandon-tests",
+      "description": "Add a test file of the work item, tests/work-item-abandon-planned.test.ts, for abandoning a planned work item, a work item of another open status and the statuses that stay refused; remove the planned variant from the existing refusal test of tests/work-item-abandon.test.ts, and re-pin the `not-found` row and retarget the `not-active` row of tests/support/cli-command-fixtures/work-item-abandon.json: the first carries the removed message, and the second names planned WI-0901, which the command now abandons.",
+      "reason": "Request, Details: the behavior that the planned work item is abandoned has to be proven, and the existing tests that pin the refusal of a planned work item change with it."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "request-only-and-withdraw",
+      "description": "Do not abandon a request-only (`written`) work item or add a status to the request front matter; a work item without work-item.json on the merge target stays refused, as `work-item withdraw` (WI-0143) is the command for work items that have no context branch. Do not change `work-item withdraw`.",
+      "reason": "Request, Details: the work item to abandon is a `planned` one, which has a work-item.json. A request-only work item has no work-item.json to hold `status: abandoned`, and the request document rule accepts only `withdrawn` as a status.",
+      "forbiddenFileWrites": [
+        "schemas/work-item-request/",
+        "src/core/work-item-request.ts",
+        "src/core/work-item-withdraw.ts",
+        "src/core/work-item-new.ts",
+        "src/core/work-item-new-edit.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "schemas-and-contract-unchanged",
+      "description": "Do not change the work-item schemas, the cli-work-item-abandon/v1 response schema, or the options of `work-item abandon`; do not change `work-item next`, `work-item list`, dispatch, the agent guard, the Git hooks, the orchestrator or `work-item start`.",
+      "reason": "Request, Details: it asks that the command accept a planned work item, not for a new status, option or response. The description of `abandoned` in the work-item schemas (\"stops a started work item\") is left as it is.",
+      "forbiddenFileWrites": [
+        "schemas/",
+        "src/core/work-item-start.ts",
+        "src/core/work-item-next.ts",
+        "src/core/work-item-list-filter.ts",
+        ".claude/hooks/",
+        ".claude/scripts/",
+        ".claude/agents/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "test-isolation",
+      "description": "Tests build their own temporary repositories; they never read or write this repository's .docs data, branches or worktrees, the user's HOME or configuration, or the network.",
+      "reason": "Planner rule for every test strategy; the tests of tests/work-item-abandon.test.ts already work this way.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0297_REQ_001",
+        "name": "abandon-any-open-work-item",
+        "description": "`sdlc work-item abandon` must abandon a work item whose `work-item.json` on the merge target has any status other than `complete`, `withdrawn` or `abandoned`, `planned` in particular, as it abandons an `active` one: it commits `status: abandoned` to the merge target, removes the worktree that has the context branch checked out and deletes the context branch when they exist, and reports what it did.",
+        "reason": "Request, Details: \"I'm attempting to abandon WI-0219 which is in a 'planned' state but it's rejecting the abandon command. This is a perfect time to abandon the work item.\" and the title \"Support abandoning any non completed/merged into master work item\". Reading: `completed/merged` are the terminal statuses; `withdrawn` and `abandoned` are terminal too (see the Decisions of the planning commit).",
+        "amends": [
+          {
+            "ref": "WI-0135_REQ_002",
+            "kind": "amends",
+            "reason": "WI-0135_REQ_002 abandons only a work item whose status on the merge target is `active`. The command now also abandons a `planned` work item and every other status except `complete`, `withdrawn` and `abandoned`, by the same commit; the removal of the worktree and the context branch applies where they exist."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0297_REQ_001_AC_001",
+            "description": "For a `planned` work item that was never started (its context branch does not exist), `sdlc work-item abandon --work-item <id> --json`, run from the main checkout on the merge target, exits 0. The merge-target tip is one new commit whose parent is the previous tip, whose subject is `<id>: chore(work-item): abandon work item`, and whose diff is only `.docs/work-items/<id>/work-item.json` with `status` changed from `planned` to `abandoned` and every other property unchanged. The report validates against cli-work-item-abandon/v1 and gives `status` `abandoned`, `branchTip` null, `worktreePath` null and `primaryCommit` equal to the new tip. No branch or worktree is created, the checkout stays on the merge target at the new tip with an empty `git status --porcelain`, and `work-item validate --work-item <id>` reports the record valid there."
+          },
+          {
+            "id": "WI-0297_REQ_001_AC_002",
+            "description": "A work item with status `accepted` or `deferred` and no context branch is abandoned in the same way. A work item with status `implemented` whose context branch has a commit of its own and a worktree is abandoned as an `active` one is: the report gives the branch's tip commit as `branchTip` and the removed worktree as `worktreePath`, the context branch no longer exists, and the worktree is gone and no longer listed by `git worktree list`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0297_REQ_002",
+        "name": "terminal-and-recordless-items-stay-refused",
+        "description": "Abandon must keep refusing, with exit status 1 and a message naming the cause, and change nothing, a work item whose status on the merge target is `complete`, `withdrawn` or `abandoned`, and one without work-item.json on the merge target (request-only or missing); its other preconditions apply to every status it abandons. No refusal message says that only an active work item can be abandoned.",
+        "reason": "Request, title: \"any non completed/merged into master work item\" excludes a completed one; the quoted message \"only an active work item can be abandoned\" is the refusal that no longer holds. A `withdrawn` or `abandoned` work item is already closed, and a request-only one is withdrawn with `work-item withdraw`, as the Decisions of the planning commit say.",
+        "amends": [
+          {
+            "ref": "WI-0135_REQ_003_AC_001",
+            "kind": "amends",
+            "reason": "WI-0135_REQ_003_AC_001 refuses a work item whose status is `planned`. A `planned` work item is now abandoned; the refusal of a missing or request-only record and of the statuses `complete` and `abandoned` stays, and `withdrawn` is refused too."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0297_REQ_002_AC_001",
+            "description": "For a work item with status `complete`, `withdrawn` or `abandoned`, a request-only work item and a missing work item, the command exits 1 with empty stdout and a stderr that names the work item and its status or the missing work-item.json and does not contain `only an active`; the merge-target tip, every ref, the worktree list and the files and status of the checkout are as they were."
+          },
+          {
+            "id": "WI-0297_REQ_002_AC_002",
+            "description": "Abandoning a `planned` work item from a checkout that is not on the merge target, or while its work-item.json has an uncommitted change in the checkout, is refused with exit 1 and the cause named, and so is abandoning an `implemented` work item whose worktree has an uncommitted change; the merge-target tip, every ref, the worktree list and the files and status of the checkouts and of that worktree are as they were."
+          }
+        ]
+      },
+      {
+        "id": "WI-0297_REQ_003",
+        "name": "help-and-skill-state-the-precondition",
+        "description": "The help of `work-item abandon` and SKILL.md must state that the command abandons a work item that is not complete, withdrawn or abandoned, and no longer that the work item must be active.",
+        "reason": "Request, Details: the refusal message \"only an active work item can be abandoned\" states the precondition that the help (`abandon.command.ts` and its golden help files) and SKILL.md (section 2 table row and section 4) state the same way today.",
+        "amends": [
+          {
+            "ref": "WI-0135_REQ_006_AC_001",
+            "kind": "amends",
+            "reason": "WI-0135_REQ_006_AC_001 describes the precondition as `active` on the merge target. The documented precondition is now any status other than `complete`, `withdrawn` and `abandoned`; the rest of the description stands."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0297_REQ_003_AC_001",
+            "description": "The HELP metadata of src/cli/commands/work-item/abandon.command.ts and the golden help files tests/fixtures/cli-help/work-item-abandon.txt and tests/fixtures/cli-help/work-item.txt, and the `work-item abandon` row of the SKILL.md section 2 table and the SKILL.md section 4 description of the command, say that a planned work item or any other work item that is not complete, withdrawn or abandoned is abandoned; none of them says that the work item must be active."
+          }
+        ]
+      },
+      {
+        "id": "WI-0297_REQ_004",
+        "name": "existing-behavior-unchanged",
+        "description": "Abandon of an `active` work item, the options and the response schema of the command, and every other command, schema and hook are unchanged, and the gates pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0297_REQ_004_AC_001",
+            "description": "The context branch changes no path outside the implementation task's ownedPaths and .docs/work-items/WI-0297/, so none of the nonGoals' forbiddenFileWrites. Every existing test passes with its assertions unchanged apart from the planned variant removed from WI-0135-10000000_TC-NOT-ACTIVE in tests/work-item-abandon.test.ts, the `not-active` and `not-found` rows of tests/support/cli-command-fixtures/work-item-abandon.json (the first retargeted to a request-only work item) with their captured literals, and the two golden help files of the command. `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0297 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0297/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "A consumer-visible command accepts a status it refused before; no option, response schema or record format changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
