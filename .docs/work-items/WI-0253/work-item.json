@@ -1,0 +1,157 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0253",
+  "status": "planned",
+  "title": "BUG: the agent guard blocks git reset <path> on the primary branch as a replacement of its tip",
+  "type": "bug",
+  "priority": "low",
+  "complexity": {
+    "planning": "high",
+    "implementation": "routine",
+    "testing": "moderate"
+  },
+  "objective": "Stop the primary-branch replacement rule that WI-0133 adds to the agent guard, .claude/hooks/sdlc-agent-guard.mjs, from blocking a `git reset` with one operand and no `--` when Git reads that operand as a path: when it does not resolve to a commit but names an existing path in the call's working tree. Reproduced with the guard of WI-0133's context branch (WI-0133-primary-commit-replacement-guard at 9153fcbd), role integrator with the integrator lock held, in a fixture repository whose main checkout is on master: `git reset README.md`, `git reset sub` and `git -C sub reset x.txt` in the main checkout, and `git -C <main checkout> reset notes.txt` and `cd <main checkout> && git reset notes.txt` from the linked worktree, are each blocked with \"a commit on master is never amended or replaced\", while Git reads each operand as a path, exits 0 and leaves HEAD where it is (.claude/.scratch/WI-0253/planner-repro-wi0133-guard.txt and planner-git-reading-output.txt in the planning worktree). After this work item those calls are allowed, while an operand that resolves to neither a commit nor an existing path, a word with a shell expansion, and a word the command splitter cut short (ending in `@` or `^`) stay blocked as WI-0133 decided. The block reason and the other forms of the rule do not change.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0253-reset-path-operands",
+      "created": false,
+      "rationale": "Isolates the change to the reset form of the guard's primary-branch replacement rule and its tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nRepository: sdlc, work item WI-0133 (branch WI-0133-primary-commit-replacement-guard, commit 6fc76927), review round 1.\n\nWI-0133 adds a rule to `.claude/hooks/sdlc-agent-guard.mjs` (`checkPrimaryReplacement`, `branchMove`, `keepsTip`) that blocks, for every role, a `git reset` that would move a checked-out primary branch of the shared repository to a commit that does not contain its tip. A single operand that the guard cannot resolve to a commit counts as such a target. So `git reset README.md` (unstage one file, with no `--`) in the main checkout on master is blocked with the reason \"a commit on master is never amended or replaced, and master is never deleted: ... amend, reset or update-ref only your own branch\". Git itself reads that operand as a pathspec when it is not a revision and leaves HEAD where it is.\n\nEvidence: the reviewer's probe, `.claude/.scratch/WI-0133/reviewer-probe-output.txt` and `reviewer-probe-output-master.txt` in the WI-0133 worktree: master's guard allows `git reset README.md` for the integrator in the main checkout, and the branch's guard blocks it. `git reset -- README.md` stays allowed. The implementer recorded the behavior as a limitation in WI-0133-20000000 (result.limitations). WI-0133_REQ_002 says an unresolvable target counts as not containing the tip, so the behavior meets that work item's plan; the cost is a misleading block for an agent that only unstages a path in the main checkout (for example the integrator during a conflicted merge), which then needs another turn.\n\n## Required behavior\n\n- A `git reset` with one operand, no `--`, and a checked-out primary branch of the shared repository is not blocked by the primary-branch replacement rule when that operand does not resolve to a commit but names an existing path in the call's working tree, as Git would read it.\n- An operand that resolves to neither a commit nor an existing path, a word with a shell expansion, and a word the command splitter cut short (ending in `@` or `^`) stay blocked, as WI-0133 decided.\n- Alternatively, if the reviewer of this request prefers the guard to stay fail-closed, the block reason for a `git reset` names `git reset -- <path>` as the way to unstage a path.\n\n## Scope limits\n\nThe guard's primary-branch replacement rule and its tests only. Not the other forms of WI-0133 (`commit --amend`, `update-ref`, `branch -f`, `branch -D`), not the repository resolution of WI-0126 (unresolvable `cd` and `-C` values), and not the command splitter (WI-0102, WI-0196, WI-0198).\n",
+    "sha256": "841a030387b006411d91e3b471eb865b7a6764c7d690068e51f78b8200d4644d"
+  },
+  "dependsOn": [
+    "WI-0133",
+    "WI-0203"
+  ],
+  "scope": [
+    {
+      "name": "reset-path-operands",
+      "description": "In .claude/hooks/sdlc-agent-guard.mjs, the reset form of WI-0133's primary-branch replacement rule (the `git reset` case of `branchMove` and the reset path of `replacedPrimaryBranch`) treats a single operand given without `--` as a path, and does not block the call, when the operand is not a word with a shell expansion, does not end in `@` or `^`, does not resolve to a commit, and names an existing path relative to the directory the rule resolves for the call (after `cd` and `-C`), as Git reads it. Every other single operand is judged as WI-0133 judges it.",
+      "reason": "Request, Required behavior: \"A `git reset` with one operand, no `--`, and a checked-out primary branch of the shared repository is not blocked by the primary-branch replacement rule when that operand does not resolve to a commit but names an existing path in the call's working tree, as Git would read it.\" and \"An operand that resolves to neither a commit nor an existing path, a word with a shell expansion, and a word the command splitter cut short (ending in `@` or `^`) stay blocked, as WI-0133 decided.\""
+    },
+    {
+      "name": "guard-tests",
+      "description": "A new test file of this work item, tests/agent-definitions/WI-0253.test.ts, as WI-0203 lays out tests about the agent guard, using the shared helpers of tests/support/agent-definitions.ts (runGuard, git, fixtureRepository, trackTemporaryDirectory, cleanupTemporaryDirectories), holds the marked tests of the test strategy.",
+      "reason": "Request, Scope limits: \"The guard's primary-branch replacement rule and its tests only.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "excluded-by-the-request",
+      "description": "Do not change the other forms of WI-0133's rule (`git commit --amend`, `git update-ref`, `git branch -f`, `git branch -D`), so `keepsTip` keeps judging their targets as it does; the repository resolution of WI-0126 (unresolvable `cd` and `-C` values); or the command splitter (`simpleCommands` and the word splitting of `toolCalls`; WI-0102, WI-0196, WI-0198). Do not change the rule's block reason either: the request's alternative of naming `git reset -- <path>` in it applies only if the guard stays fail-closed, and this plan takes the first reading (see the planning commit's Decisions).",
+      "reason": "Request, Scope limits: \"Not the other forms of WI-0133 (`commit --amend`, `update-ref`, `branch -f`, `branch -D`), not the repository resolution of WI-0126 (unresolvable `cd` and `-C` values), and not the command splitter (WI-0102, WI-0196, WI-0198).\" and Required behavior, third bullet.",
+      "forbiddenFileWrites": [
+        ".claude/settings.json",
+        ".claude/settings.local.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "guard-only",
+      "description": "Change only the agent guard and this work item's own test file: not the agent definitions, SKILL.md, the orchestrator scripts, the CLI, schemas or Git hooks, and not tests/agent-definitions.test.ts, whose WI-0133 tests stay as they are, or the shared helper module tests/support/agent-definitions.ts; a helper only this work item uses stays in its own test file.",
+      "reason": "Request, Scope limits: \"The guard's primary-branch replacement rule and its tests only.\"; WI-0203's test layout.",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/scripts/",
+        "SKILL.md",
+        "src/",
+        "schemas/",
+        "scripts/",
+        "bin/",
+        "tests/agent-definitions.test.ts",
+        "tests/support/agent-definitions.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "test-isolation-and-publication",
+      "description": "Tests decide hook inputs for temporary repositories built from the shared fixtureRepository helper; they never read this repository's .docs data, its orchestrator state or event log, the user's HOME or configuration, or the network. Do not push, tag, or publish.",
+      "reason": "Repository test policy and delivery boundary.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0253_REQ_001",
+        "name": "path-operand-allowed",
+        "description": "A `git reset` with one operand, no `--`, and a checked-out primary branch of the shared repository must not be blocked by the primary-branch replacement rule when that operand does not resolve to a commit but names an existing path in the call's working tree, as Git would read it.",
+        "reason": "Request, Required behavior, first bullet.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0253_REQ_001_AC_001",
+            "description": "For the integrator, with the integrator lock held (`sdlc-integrator.lock` in the fixture repository's Git common directory) and the hook's working directory in the main checkout on master, where README.md is a file, `sub` a directory and `sub/x.txt` a file of the main checkout's working tree: the guard allows (exit status 0) `git reset README.md`, `git reset sub` and `git -C sub reset x.txt`."
+          },
+          {
+            "id": "WI-0253_REQ_001_AC_002",
+            "description": "For the integrator, with the integrator lock held and the hook's working directory in the linked worktree, where `notes.txt` exists in the main checkout's working tree and not in the linked worktree's: the guard allows `git -C <main checkout> reset notes.txt` and `cd <main checkout> && git reset notes.txt`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0253_REQ_002",
+        "name": "unresolved-operands-blocked",
+        "description": "An operand that resolves to neither a commit nor an existing path in the call's working tree, a word with a shell expansion, and a word the command splitter cut short (ending in `@` or `^`) must stay blocked, as WI-0133 decided; so must an operand followed by `--`, which the first bullet's exception does not cover and which Git reads as a revision.",
+        "reason": "Request, Required behavior, second bullet, and the words \"no `--`\" and \"in the call's working tree, as Git would read it\" of the first bullet.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0253_REQ_002_AC_001",
+            "description": "For the integrator, with the integrator lock held and the hook's working directory in the main checkout on master, where files named `@`, `HEAD^` and `$F` exist in the main checkout's working tree (so that each word the guard sees for the last three commands names an existing path) and no `nosuch.md` exists: the guard blocks `git reset nosuch.md`, `git reset \"$F\"`, `git reset @{1}` and `git reset HEAD^{/second}`; each exits 2 with a reason that contains both `master` and `never amended or replaced`."
+          },
+          {
+            "id": "WI-0253_REQ_002_AC_002",
+            "description": "For the integrator, with the integrator lock held, where `x.txt` exists only in the main checkout's `sub` directory and `only-in-worktree.txt` only in the linked worktree: with the hook's working directory in the main checkout the guard blocks `git reset x.txt` and `git reset README.md --`, and with it in the linked worktree `git -C <main checkout> reset only-in-worktree.txt`; each exits 2 with a reason that contains both `master` and `never amended or replaced`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0253_REQ_003",
+        "name": "other-forms-unchanged",
+        "description": "The other forms of WI-0133's rule (`commit --amend`, `update-ref`, `branch -f`, `branch -D`) must not change: a target that names an existing path but no commit still counts for them as one that does not keep the tip.",
+        "reason": "Request, Scope limits: \"Not the other forms of WI-0133 (`commit --amend`, `update-ref`, `branch -f`, `branch -D`)\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0253_REQ_003_AC_001",
+            "description": "For the integrator, with the integrator lock held and README.md a file in both checkouts: with the hook's working directory in the main checkout the guard blocks `git update-ref refs/heads/master README.md`, and with it in the linked worktree `git branch -f master README.md`; each exits 2 with a reason that contains both `master` and `never amended or replaced`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0253_REQ_004",
+        "name": "existing-behavior-unchanged",
+        "description": "Only the reset form of the guard's primary-branch replacement rule and its tests may change; every other guard decision and the block reason stay as they are, and the gates pass.",
+        "reason": "Request, Scope limits: \"The guard's primary-branch replacement rule and its tests only.\", and the one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0253_REQ_004_AC_001",
+            "description": "Every existing test of tests/agent-definitions.test.ts and of tests/agent-definitions/ passes with no change to that file or those tests; `git diff --name-only master...HEAD` on the context branch lists only .claude/hooks/sdlc-agent-guard.mjs, tests/agent-definitions/WI-0253.test.ts and paths under .docs/work-items/WI-0253/; the guard diff changes only the `git reset` handling of the primary-branch replacement rule and its comments, not the reason string, `keepsTip` as the other forms use it, `toolCalls`, `simpleCommands` or `commonDirectory`; and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0253 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0253/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "A bug fix in the agent guard hook: a `git reset` of an existing path without `--` on the primary branch is no longer blocked as a replacement of its tip; no sdlc command, option, schema, Git hook, or report contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
