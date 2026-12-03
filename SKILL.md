@@ -227,15 +227,22 @@ review their JSON reports, inspect the diff, and commit only the intended paths.
 
 `work-item data` and `task data` read one value from one record and change
 nothing. The `--path` of both commands is an absolute JSON Pointer (RFC 6901)
-that selects object properties only:
+that selects object properties and array elements:
 
-- The path starts with `/`, and each segment is a literal property name. Within
-  a segment, `~1` decodes to `/` and `~0` decodes to `~`; a `~` followed by any
+- The path starts with `/`, and each segment is a literal property name or an
+  array index (next bullet). Within a segment, `~1` decodes to `/` and `~0` decodes to `~`; a `~` followed by any
   other character is rejected. `/` alone and empty segments are rejected, so the
   whole document cannot be selected.
-- Array indexing is not supported. A path may end at an array and select the
-  whole array, but an array, like a string, number, boolean, or `null`, cannot be
-  traversed: `/requirements/items/0` is reported as a boundary finding.
+- At an object, a segment is a literal property name, digits included. At an
+  array, a segment that is an array index (`0`, or a digit 1 to 9 followed by
+  digits) selects the element at that zero-based position, and the following
+  segments continue from it: `--path /requirements/items/0/acceptanceCriteria`
+  selects the acceptance criteria of the first requirement. An index past the end
+  of the array is a not-found finding, and any other segment at an array, such as
+  `/requirements/items/acceptanceCriteria`, `length`, `-`, `01`, or `-1`, is a
+  boundary finding that says elements are selected by index; a property is never
+  mapped over the elements. A path may end at an array and select the whole
+  array. A string, number, boolean, or `null` cannot be traversed.
 - JSONPath syntax is not supported. A path that does not start with `/` (such as
   `$.title`), a segment that is `*`, `**`, `.`, or `..`, and a segment containing
   any of `[ ] ? ( ) $ @ *` are rejected, as are the segments `__proto__`,

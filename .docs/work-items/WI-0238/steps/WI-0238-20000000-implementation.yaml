@@ -4,7 +4,7 @@ taskUid: WI-0238-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Select array elements by index in data paths
 objective: Let `selectDataSegments` of src/core/data-path.ts select an array element by an RFC 6901 array-index segment and continue from it, report an index past the end as a missing path and any other segment at an array as a boundary that says elements are selected by index, describe the rule in SKILL.md, and add the tests of the WI-0238 strategy.
 references:
@@ -68,7 +68,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -145,4 +145,99 @@ task:
       - "Re-pin WI-0045-10000000_TC-SCALAR-ARRAY-BOUNDARY in tests/data-path.test.ts, keeping its marker and title: remove `/arr/0`, `/arr/0/x` and `/kinds/array/3/k` from its `boundaries` list, keep `/arr/length` and `/arr/-` there, and move its check that the message mentions the array from `/arr/0` to `/arr/length`. Add no marker and no test case for the re-pin."
       - "Add one test per executable case (6), each preceded by its `// SDLC-TEST-CASE: <id>` marker and titled with the id: WI-0238-10000000_TC-INDEX-SELECT, WI-0238-10000000_TC-INDEX-OUT-OF-RANGE and WI-0238-10000000_TC-NON-INDEX-AT-ARRAY in a new describe block of tests/data-path.test.ts on its `document()` fixture; WI-0238-10000000_TC-CLI-INDEX-SELECT, WI-0238-10000000_TC-CLI-ARRAY-FINDINGS and WI-0238-10000000_TC-SKILL-RULE in a new describe block of tests/data-command.test.ts, as the WI-0098 block there does, on its fixtureRepository, workItemData and taskData helpers (the SKILL.md test reads the checkout's SKILL.md)."
       - Run the gates after the final edit and record a verification.tests entry for WI-0238-10000000_TC-EXISTING-AND-GATES with the test diff.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: '`selectDataSegments` of src/core/data-path.ts now selects an array element by an RFC 6901 array-index segment (`0`, or a digit 1 to 9 followed by digits) and continues traversal from it, in `work-item data` and `task data`, which share it. An index at or past the array''s length is a `missing-path` finding; any other segment at an array is a `boundary` finding that names the path and the array''s location and says elements are selected by a zero-based index. Strings, numbers, booleans and null still end traversal with a boundary; plain objects are traversed as before. SKILL.md describes the rule. Six marked tests were added and the array paths of WI-0045-10000000_TC-SCALAR-ARRAY-BOUNDARY were re-pinned. No command module, help text, golden file, response schema, record-data.ts or parseDataPath changed.'
+      changes:
+      - id: WI-0238-20000000_CHANGE-001
+        type: production-code
+        summary: 'src/core/data-path.ts: a new ARRAY_INDEX pattern and an array branch in `selectDataSegments` placed before the plain-object check. A non-index segment at an array returns a `boundary` finding (`... cannot continue at <location>, which is an array; array elements are selected by a zero-based index such as /0, not by "<segment>".`); an index at or past `current.length` (or an unsafe integer) returns a `missing-path` finding (`Data path not found: "<path>" (no element <n> in the array at <location>, which has <k> elements).`); otherwise the element is selected and the loop continues. The non-plain-object branch no longer adds `; array traversal is not supported`. The module header comment describes the rule. parseDataPath is unchanged.'
+        objectiveRefs:
+        - WI-0238-20000000_OBJ-001
+        - WI-0238-20000000_OBJ-002
+        paths:
+        - src/core/data-path.ts
+      - id: WI-0238-20000000_CHANGE-002
+        type: documentation
+        summary: 'SKILL.md, "Reading record data": "selects object properties only" becomes "selects object properties and array elements", the first bullet says a segment is a property name or an array index, and the "Array indexing is not supported" bullet is replaced by the array-index rule with the example `--path /requirements/items/0/acceptanceCriteria`, the not-found finding for an index past the end, the boundary finding for any other segment at an array (`/requirements/items/acceptanceCriteria`, `length`, `-`, `01`, `-1`), and the statement that scalars and null cannot be traversed.'
+        objectiveRefs:
+        - WI-0238-20000000_OBJ-003
+        paths:
+        - SKILL.md
+      - id: WI-0238-20000000_CHANGE-003
+        type: test-code
+        summary: 'tests/data-path.test.ts gains the describe block `array index selection in data paths` with TC-INDEX-SELECT, TC-INDEX-OUT-OF-RANGE and TC-NON-INDEX-AT-ARRAY on the existing `document()` fixture (the digit-key object case uses a local object). tests/data-command.test.ts gains the describe block `data commands select values through array indexes` with TC-CLI-INDEX-SELECT, TC-CLI-ARRAY-FINDINGS and TC-SKILL-RULE on fixtureRepository, workItemData, taskData and validateAgainstSchema, plus the `fileURLToPath` import. Re-pin: in WI-0045-10000000_TC-SCALAR-ARRAY-BOUNDARY the `boundaries` list no longer holds `/arr/0`, `/arr/0/x` and `/kinds/array/3/k` and its check that the message mentions the array reads `/arr/length` instead of `/arr/0`; its marker, title and every other assertion are unchanged.'
+        objectiveRefs:
+        - WI-0238-20000000_OBJ-001
+        - WI-0238-20000000_OBJ-002
+        - WI-0238-20000000_OBJ-003
+        - WI-0238-20000000_OBJ-004
+        paths:
+        - tests/data-path.test.ts
+        - tests/data-command.test.ts
+      - id: WI-0238-20000000_CHANGE-004
+        type: documentation
+        summary: This implementation task record (status implemented, processingStatus processing_completed) and the test-strategy task status (defined to awaiting-review). work-item.json was already active from `work-item start` and is unchanged.
+        objectiveRefs:
+        - WI-0238-20000000_OBJ-004
+        paths:
+        - .docs/work-items/WI-0238/steps/WI-0238-20000000-implementation.yaml
+        - .docs/work-items/WI-0238/steps/WI-0238-10000000-test-strategy.yaml
+      testImplementations:
+      - testCaseRef: WI-0238-10000000#test-case/WI-0238-10000000_TC-INDEX-SELECT
+        path: tests/data-path.test.ts
+        selector: WI-0238-10000000_TC-INDEX-SELECT selects array elements by index and continues traversal from them
+        traceMarker: 'SDLC-TEST-CASE: WI-0238-10000000_TC-INDEX-SELECT'
+      - testCaseRef: WI-0238-10000000#test-case/WI-0238-10000000_TC-INDEX-OUT-OF-RANGE
+        path: tests/data-path.test.ts
+        selector: WI-0238-10000000_TC-INDEX-OUT-OF-RANGE reports an index past the end of an array as a missing path
+        traceMarker: 'SDLC-TEST-CASE: WI-0238-10000000_TC-INDEX-OUT-OF-RANGE'
+      - testCaseRef: WI-0238-10000000#test-case/WI-0238-10000000_TC-NON-INDEX-AT-ARRAY
+        path: tests/data-path.test.ts
+        selector: WI-0238-10000000_TC-NON-INDEX-AT-ARRAY reports a segment at an array that is not an array index as a boundary that names indexing
+        traceMarker: 'SDLC-TEST-CASE: WI-0238-10000000_TC-NON-INDEX-AT-ARRAY'
+      - testCaseRef: WI-0238-10000000#test-case/WI-0238-10000000_TC-CLI-INDEX-SELECT
+        path: tests/data-command.test.ts
+        selector: WI-0238-10000000_TC-CLI-INDEX-SELECT work-item data and task data print values selected through array indexes
+        traceMarker: 'SDLC-TEST-CASE: WI-0238-10000000_TC-CLI-INDEX-SELECT'
+      - testCaseRef: WI-0238-10000000#test-case/WI-0238-10000000_TC-CLI-ARRAY-FINDINGS
+        path: tests/data-command.test.ts
+        selector: WI-0238-10000000_TC-CLI-ARRAY-FINDINGS work-item data rejects the non-index path and an index past the end
+        traceMarker: 'SDLC-TEST-CASE: WI-0238-10000000_TC-CLI-ARRAY-FINDINGS'
+      - testCaseRef: WI-0238-10000000#test-case/WI-0238-10000000_TC-SKILL-RULE
+        path: tests/data-command.test.ts
+        selector: WI-0238-10000000_TC-SKILL-RULE SKILL.md describes selection by array index in Reading record data
+        traceMarker: 'SDLC-TEST-CASE: WI-0238-10000000_TC-SKILL-RULE'
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0238-20000000_OBJ-001
+      - WI-0238-20000000_OBJ-002
+      - WI-0238-20000000_OBJ-003
+      - WI-0238-20000000_OBJ-004
+      tests:
+      - id: WI-0238-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0238-10000000#test-case/WI-0238-10000000_TC-INDEX-SELECT
+        - WI-0238-10000000#test-case/WI-0238-10000000_TC-INDEX-OUT-OF-RANGE
+        - WI-0238-10000000#test-case/WI-0238-10000000_TC-NON-INDEX-AT-ARRAY
+        - WI-0238-10000000#test-case/WI-0238-10000000_TC-CLI-INDEX-SELECT
+        - WI-0238-10000000#test-case/WI-0238-10000000_TC-CLI-ARRAY-FINDINGS
+        - WI-0238-10000000#test-case/WI-0238-10000000_TC-SKILL-RULE
+        target: tests/data-path.test.ts, tests/data-command.test.ts
+        command: yarn vitest run tests/data-path.test.ts tests/data-command.test.ts -t WI-0238
+        status: passed
+        result: 'With the change all 26 tests of the two files pass (the six WI-0238 tests included). Fail-without-change, run before any production edit (.claude/.scratch/WI-0238/implementer-prefix-fail.txt, whole two files): 6 failed, 20 passed. After the SKILL.md edit and with src/core/data-path.ts restored to the master version (.claude/.scratch/WI-0238/implementer-red-run.txt, -t WI-0238): 5 failed, 1 passed, 20 skipped. The failures are TC-INDEX-SELECT (`/arr/0` was a boundary), TC-INDEX-OUT-OF-RANGE (`/arr/2` was a boundary, not missing-path), TC-NON-INDEX-AT-ARRAY (message lacked `index`), TC-CLI-INDEX-SELECT and TC-CLI-ARRAY-FINDINGS (the commands rejected the indexed path and the finding lacked `index`). TC-SKILL-RULE failed before the SKILL.md edit and passes after it; it passes with the old data-path.ts because it reads SKILL.md only. The re-pinned WI-0045-10000000_TC-SCALAR-ARRAY-BOUNDARY passes with old and new code, because `/arr/length` and `/arr/-` were boundaries before and still are.'
+      - id: WI-0238-20000000_EXEC-002
+        type: operational
+        testCaseRefs:
+        - WI-0238-10000000#test-case/WI-0238-10000000_TC-EXISTING-AND-GATES
+        command: git diff --name-only $(git merge-base master HEAD); git diff $(git merge-base master HEAD) -- tests/; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0238 --json; node ./bin/cli.js hook precommit testCase
+        status: passed
+        result: Run in the WI-0238 worktree after the final edit, through STATE gate-run; logs are under .claude/.scratch/WI-0238/implementer-gate-*.txt. yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (57 test files passed, 1276 tests passed, 1 skipped). The changed paths are src/core/data-path.ts, SKILL.md, tests/data-path.test.ts, tests/data-command.test.ts and the two task records under .docs/work-items/WI-0238/steps/. The only changed expectation of an existing test is the re-pin of WI-0045-10000000_TC-SCALAR-ARRAY-BOUNDARY (removed `/arr/0`, `/arr/0/x` and `/kinds/array/3/k` from `boundaries`; the array-message check moved to `/arr/length`); the rest of the test diff adds lines.
+    limitations:
+    - TC-SKILL-RULE checks the section text with phrase matches; it proves the rule is stated, not that the prose is well written.
+    - WI-0174 (planned) also owns src/core/data-path.ts and WI-0209 (planned) changes time limits in tests/data-command.test.ts; whichever lands second must keep both changes. The branch was not rebased onto a later master.
+    - Local tests are unit and CLI-audit evidence with temporary repositories and in-memory documents; they do not establish anything beyond that.
