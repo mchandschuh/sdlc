@@ -85,13 +85,15 @@ Never infer a stage, a cap, or a prompt from anything else.
    each `filed` and `failed` line to the user. A draft that could not be filed is in `failed/` with its
    reason; one that failed because the main checkout was not on the primary branch or had tracked changes
    stays in `accepted/` and is filed once the main checkout is clean.
-4. Start a third Monitor on `node SCRIPTS/sdlc-merge-train.mjs`. It merges the `integrate` work items that
+4. Start a third Monitor on `node SCRIPTS/sdlc-merge-train.mjs`. It also lands accepted plans
+   (`plan-integrate`) whose preconditions hold, first, and then merges the `integrate` work items that
    merge without a conflict, one after the other, under the integrator lock (taking the main-checkout lock for
    each merge), and prints one line per outcome: `merged <ID> at <sha>`, or `ejected <ID>: <reason>` for a work
    item whose rebase, gates or merge failed. Report each `merged` and `ejected` line to the user. An ejected
    work item stays `integrate` and the classification offers it to the integrator agent: do not act on it
-   yourself. While the train runs, the `start` list gives the integrator only the `integrate` work items the
-   train left.
+   yourself. A plan the train cannot land is left, not ejected: it stays `plan-integrate` for the integrator
+   agent. While the train runs, the `start` list gives the integrator only the work items the train left,
+   plans included.
 5. Create one cron task, every 15 minutes, whose prompt is "Run one sdlc dispatch cycle." It is a safety net
    in case the Monitors stop; if `CronCreate` is unavailable, say so once and continue.
 6. Run one dispatch cycle now.

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// The merge train (WI-0274): merges the `integrate` work items that need no conflict resolution, one after the other,
-// under one integrator lock. The dispatcher (sdlc-claude-entry) starts it as a Monitor, as it does the request filer;
-// it watches one repository, and the integrator agent keeps every `integrate` item the train does not take.
+// The merge train (WI-0274, WI-0293): lands the accepted plans (stage `plan-integrate`) and merges the `integrate` work
+// items that need no conflict resolution, one after the other, under one integrator lock. The dispatcher
+// (sdlc-claude-entry) starts it as a Monitor, as it does the request filer; it watches one repository, and the
+// integrator agent keeps every `integrate` and `plan-integrate` item the train does not take.
 //
 // Usage: node <sdlc>/.claude/scripts/sdlc-merge-train.mjs [--repository <path>] [--interval <seconds>] [--once]
 //   --once   run one pass, print its outcome lines, and exit (used by the tests)
@@ -17,10 +18,29 @@
 //      order a candidate joins the train when `git merge-tree --write-tree` finds that it merges without a conflict
 //      with the tip of the primary branch and with every candidate taken before it. ownedPaths are never read. Every
 //      other `integrate` item is left, with its reason.
+//   3a. (WI-0293) The classification also lists the work items in stage `plan-integrate`. A plan is a candidate when
+//      the preconditions of the integrator's `plan-integrate` step 1 hold: no agent claims it, an accepting strategy
+//      round (or the planner's recorded decline) names the newest planning commit, the work item is still request-only
+//      on the primary branch, the planning worktree is clean, and the planning branch changes nothing outside
+//      `.docs/work-items/<ID>/`. A plan that fails a check is left with the reason, never ejected, and its planning
+//      branch, worktree and orchestrator state are not touched. The candidates are ranked as the `integrate` ones are;
+//      no merge-tree check applies, as a plan changes only its own records.
 //   4. With at least one item taken, the train takes the integrator lock as owner `sdlc-merge-train` and keeps it to
-//      the end of the train; it releases it on every path out, signals included.
-//   5. For each item in turn, in its own worktree (a worktree that is not clean leaves the item, which is not ejected
-//      for it): the branch is rebased onto the current tip of
+//      the end of the train; it releases it on every path out, signals included. In each train every plan taken is
+//      landed before the first `integrate` item is rebased or gated, so those items are rebased onto, and gated at, a
+//      primary tip that contains the landed plans. A plan merge changes only records, so no gate or test suite runs.
+//   4a. A plan is landed as the integrator's `plan-integrate` stage lands it, with the main-checkout lock (owner
+//      `sdlc-merge-train`) around the whole landing: the advisory overlap check; `git merge --no-ff` of the planning
+//      branch tip in the main checkout with one `-m` per paragraph (`Merge branch '<ID>-planning'`, an `Overlaps:`
+//      paragraph when the check finds overlaps, a `Declined findings:` paragraph when the planner declined the round,
+//      and the configured `commitTrailer` last); `work-item validate` of the merged work item; `work-item
+//      update-dependents`, committed on its own as `<ID>: chore(work-item): record dependents` when the map changed;
+//      the removal of the planning worktree and branch; and `clear --key planning`. A merge that fails before it lands
+//      is aborted and leaves the plan. A step after the merge that fails never reverts the merge: the remaining steps
+//      still run and the work item is flagged by `sdlc-merge-train` with the failure. `merged <ID> at <merge commit>`
+//      is printed (with `; flagged: <reason>` appended when a step after the merge failed), and the train goes on with the next item.
+//   5. For each `integrate` item in turn, in its own worktree (a worktree that is not clean leaves the item, which is
+//      not ejected for it): the branch is rebased onto the current tip of
 //      the primary branch when that tip is not its ancestor; every configured gate runs on the rebased tip through
 //      `gate-run` of the state script; then `validate` and `hook precommit testCase`, as the integrator runs them.
 //      A failure ejects the item: the rebase is aborted or the branch is reset to its tip from before the train, the
@@ -41,9 +61,10 @@
 //      re-review request is cleared, the main-checkout lock is released, and `merged <ID> at <merge commit>` is printed.
 //   8. At the end of every pass that classified, the record merge-train.json (mergeTrainRecordPath) is written:
 //      { pid, primaryBranch, primaryTip, left: [{ workItemId, tip, reason }], at }, with the primary tip then and every
-//      `integrate` item of the primary branch the pass did not merge. While the process `pid` is alive, the
-//      classification gives the integrator agent only the items in `left`, at those tips and that primary tip. A pass
-//      that fails after it classified writes the record with every such item left and the failure as the reason.
+//      `integrate` and `plan-integrate` item of the primary branch the pass did not merge (a plan's tip is its
+//      planning-branch tip). While the process `pid` is alive, the classification gives the integrator agent only the
+//      items in `left`, at those tips and that primary tip. A pass that fails after it classified writes the record
+//      with every such item left and the failure as the reason.
 // Running as a Monitor, it prints an `error:` line only when it differs from the previous pass's.
 //
 // Test seam, inert unless set: SDLC_MERGE_TRAIN_TEST_BEFORE_MERGE=<shell command> runs in the main checkout, with
@@ -51,13 +72,13 @@
 
 import { execFileSync, spawn } from 'node:child_process';
 import { rmSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
   acquireLock, defaultPrimaryBranch, isSdlcRepository, listClaims, loadConfig, lockOwner, logEvent, mainCheckout, MERGE_TRAIN_OWNER, mergeTrainRecordPath,
   readItemState, releaseLock, repositoryRoot, SDLC_ROOT, updateItemState, writeJsonFile,
 } from './sdlc-orchestrator-lib.mjs';
-import { classifyRepository, integrationPreconditionProblems, rankIntegrationCandidates } from './sdlc-dispatch-preview.mjs';
+import { classifyRepository, integrationPreconditionProblems, planningOverlap, rankIntegrationCandidates } from './sdlc-dispatch-preview.mjs';
 
 const DEFAULT_INTERVAL_SECONDS = 15;
 const MIN_INTERVAL_SECONDS = 2;
@@ -72,6 +93,7 @@ const STATE_SCRIPT = resolve(SDLC_ROOT, '.claude', 'scripts', 'sdlc-orchestrator
 const CLI = resolve(SDLC_ROOT, 'bin', 'cli.js');
 /** The caller of releaseLock: a lock is released for its holder only. The train's lock records no work item. */
 const TRAIN = { owner: MERGE_TRAIN_OWNER };
+const DEPENDENTS_FILE = '.docs/work-item-dependents.json';
 const RECORD_PATH = /^\.docs\/work-items\/([A-Z]{1,10}-[0-9]+)\/./u;
 
 /** Git variables of the caller would point Git at another repository or index. */
@@ -237,8 +259,9 @@ function mergeTree(main, left, right) {
 }
 
 /**
- * Which of the `integrate` items of the primary branch the train takes, in order, and why it leaves each other one:
- * { primaryTip, integrate, taken, left } with `left` a Map from work-item id to its reason. Writes nothing.
+ * Which of the `integrate` items and `plan-integrate` plans of the primary branch the train takes, in order, and why it
+ * leaves each other one: { primaryTip, integrate, taken, plans, takenPlans, left } with `left` a Map from work-item id to
+ * its reason. Writes nothing.
  */
 function select(root, main, classification) {
   const primary = classification.primaryBranch;
@@ -263,6 +286,15 @@ function select(root, main, classification) {
       else candidates.push({ ...item, tip });
     }
   }
+  const plans = classification.items.filter((item) => item.stage === 'plan-integrate');
+  const planCandidates = [];
+  for (const item of plans) {
+    const tip = branchTip(main, item.branch);
+    const problems = planProblems(main, item, primary, tip).problems;
+    if (problems.length > 0) left.set(item.workItemId, `the integrator's plan-integrate preconditions do not hold: ${problems.join('; ')}`);
+    else planCandidates.push({ ...item, tip });
+  }
+  const takenPlans = rankIntegrationCandidates(root, planCandidates);
   const taken = [];
   for (const item of rankIntegrationCandidates(root, candidates)) {
     const against = mergeTree(main, primaryTip, item.tip);
@@ -277,16 +309,70 @@ function select(root, main, classification) {
     }
     taken.push(item);
   }
-  return { primaryTip, integrate, taken, left };
+  return { primaryTip, integrate, taken, plans, takenPlans, left };
+}
+
+/** The record of a strategy round of a planning branch, or undefined when it is not a readable JSON object. */
+function roundRecord(main, branch, workItemId, round) {
+  try {
+    const record = JSON.parse(git(main, ['show', `refs/heads/${branch}:.docs/work-items/${workItemId}/strategy-review/round-${round}.json`]));
+    return typeof record === 'object' && record !== null ? record : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Why the preconditions of the integrator's `plan-integrate` step 1 do not hold for `item`, as { problems, worktree }:
+ * no agent claims it; the newest commit that changed the planning records is the one the accepting strategy round (or
+ * the planner's recorded decline of the round) names; on the primary branch the work item is still request-only; the
+ * planning worktree exists and is clean; and the planning branch changes nothing outside `.docs/work-items/<ID>/`.
+ * `problems` is empty when they hold. Reads only; the classification already guarantees the stage.
+ */
+function planProblems(main, item, primary, tip) {
+  const id = item.workItemId;
+  const base = `.docs/work-items/${id}`;
+  if (tip === undefined) return { problems: [`its planning branch ${item.branch} does not exist`] };
+  if (item.claimedBy !== undefined) return { problems: [`${item.claimedBy} holds it`] };
+  const problems = [];
+  const newest = gitOptional(main, ['log', '-1', '--format=%H', `${primary}..${item.branch}`, '--', base, `:(exclude)${base}/strategy-review`]);
+  const round = roundRecord(main, item.branch, id, item.round);
+  if (newest === undefined || newest === '' || newest !== item.commit) problems.push(`the newest planning commit is not the reviewed ${item.commit === undefined ? 'one' : short(item.commit)}`);
+  else if (round?.commit !== newest) problems.push(`strategy round ${item.round} does not name the newest planning commit ${short(newest)}`);
+  else if (!(round.verdict === 'accept' || (round.verdict === 'revise' && item.declined !== undefined))) problems.push(`strategy round ${item.round} does not accept the plan`);
+  if (gitOptional(main, ['cat-file', '-e', `refs/heads/${primary}:${base}/work-item.json`]) !== undefined) problems.push(`the work item is no longer request-only on ${primary}`);
+  const worktree = worktreeOf(main, item.branch);
+  if (worktree === undefined) {
+    problems.push(`no worktree has ${item.branch} checked out`);
+  } else {
+    const dirty = gitOptional(worktree, ['status', '--porcelain']);
+    if (dirty === undefined) problems.push(`its planning worktree ${worktree} cannot be read`);
+    else if (dirty.length > 0) problems.push(`its planning worktree ${worktree} has an uncommitted change (${dirty.split('\n')[0].trim()})`);
+  }
+  let outside;
+  try {
+    outside = changedFiles(main, `refs/heads/${primary}...refs/heads/${item.branch}`).filter((file) => !file.startsWith(`${base}/`));
+  } catch (error) {
+    outside = undefined;
+    problems.push(`its changes against ${primary} cannot be read: ${error.message}`);
+  }
+  if (outside !== undefined && outside.length > 0) problems.push(`the planning branch changes ${outside.slice(0, 3).join(', ')}${outside.length > 3 ? ' and more' : ''} outside ${base}/`);
+  return { problems, worktree };
 }
 
 // ---- the record ----------------------------------------------------------------------------------------------------
 
-/** Writes merge-train.json for the pass described by `context`: every `integrate` item not merged, at its current tip. */
+/** Writes merge-train.json for the pass described by `context`: every `integrate` and `plan-integrate` item not merged, at its current tip. */
 function writeRecord(root, main, context) {
   if (context.primaryBranch === undefined) return;
   const left = [];
   for (const item of context.integrate) {
+    if (context.merged.has(item.workItemId)) continue;
+    const tip = branchTip(main, item.branch);
+    if (tip === undefined) continue;
+    left.push({ workItemId: item.workItemId, tip, reason: context.reasons.get(item.workItemId) ?? 'left for the integrator agent' });
+  }
+  for (const item of context.plans) {
     if (context.merged.has(item.workItemId)) continue;
     const tip = branchTip(main, item.branch);
     if (tip === undefined) continue;
@@ -507,6 +593,143 @@ async function processItem(root, main, item, context, config, emit) {
   }
 }
 
+/** The `Overlaps:` paragraph of a merge message: one line for each work item the advisory check found, with its paths. */
+function overlapParagraph(overlaps) {
+  return `Overlaps:\n${overlaps.map(({ workItemId, paths }) => `${workItemId}: ${paths.join(', ')}`).join('\n')}`;
+}
+
+/** Puts the reverse dependency map back as the merge left it, after a failed dependents step. */
+function restoreDependents(main) {
+  if (gitOptional(main, ['cat-file', '-e', `HEAD:${DEPENDENTS_FILE}`]) !== undefined) {
+    gitOptional(main, ['restore', '--source=HEAD', '--staged', '--worktree', '--', DEPENDENTS_FILE]);
+  } else {
+    gitOptional(main, ['rm', '--cached', '--quiet', '--ignore-unmatch', '--', DEPENDENTS_FILE]);
+    rmSync(join(main, DEPENDENTS_FILE), { force: true });
+  }
+}
+
+/**
+ * Lands one accepted plan as the integrator's stage `plan-integrate` does (WI-0293), under the integrator lock the train
+ * holds and the main-checkout lock it takes here: the step-1 checks once more, the advisory overlap check, the merge of
+ * the planning-branch tip with its message, `work-item validate`, the dependents step, the cleanup and the clearing of
+ * the planning state. No gate and no suite run. Returns { kind, reason? }: `merged` (also when a later step failed: the
+ * merge is never reverted and the work item is flagged), `leave` (the plan stays, nothing changed) or `stop`.
+ */
+async function landPlan(root, main, item, context, config, emit) {
+  if (!(await takeMainCheckout(root))) {
+    context.reasons.set(item.workItemId, 'the main-checkout lock stayed held');
+    return { kind: 'stop', reason: 'the main-checkout lock stayed held' };
+  }
+  try {
+    return await landPlanLocked(root, main, item, context, config, emit);
+  } finally {
+    releaseMainCheckout(root);
+  }
+}
+
+async function landPlanLocked(root, main, item, context, config, emit) {
+  const id = item.workItemId;
+  const primary = context.primaryBranch;
+  const primaryRef = `refs/heads/${primary}`;
+  const leave = (reason) => {
+    context.reasons.set(id, oneLine(reason));
+    return { kind: 'leave' };
+  };
+  let mergeCommit;
+  const failures = [];
+  const notes = [];
+  let worktree;
+  try {
+    const problem = checkoutProblem(main, primary);
+    if (problem !== undefined) {
+      context.reasons.set(id, problem);
+      return { kind: 'stop', reason: problem };
+    }
+    const tip = branchTip(main, item.branch);
+    const checked = planProblems(main, item, primary, tip);
+    if (checked.problems.length > 0) return leave(`the integrator's plan-integrate preconditions do not hold: ${checked.problems.join('; ')}`);
+    if (tip !== item.tip) return leave(`its planning branch moved from ${short(item.tip)} to ${short(tip)} since the train was formed`);
+    worktree = checked.worktree;
+    let overlaps;
+    try {
+      const seam = process.env.SDLC_MERGE_TRAIN_TEST_BEFORE_MERGE;
+      if (seam) {
+        const outcome = await run(seam, [], { cwd: main, shell: true, env: { ...environment(), SDLC_MERGE_TRAIN_ITEM: id } });
+        if (outcome.status !== 0) throw new Error(`the test seam SDLC_MERGE_TRAIN_TEST_BEFORE_MERGE failed with exit ${outcome.status}: ${lastLine(outcome.output)}`);
+      }
+      overlaps = planningOverlap(root, primary, id).overlaps ?? [];
+    } catch (error) {
+      return leave(`unexpected failure before the merge: ${error?.message ?? error}`);
+    }
+    const message = [`Merge branch '${item.branch}'`];
+    if (overlaps.length > 0) message.push(overlapParagraph(overlaps));
+    if (item.declined !== undefined) message.push(`Declined findings: round ${item.round}: ${item.declined}`);
+    if (config.commitTrailer) message.push(config.commitTrailer);
+    const before = gitOptional(main, ['rev-parse', '--verify', primaryRef]);
+    try {
+      git(main, ['merge', '--no-ff', ...message.flatMap((paragraph) => ['-m', paragraph]), tip]);
+    } catch (error) {
+      gitOptional(main, ['merge', '--abort']);
+      return leave(`the merge failed: ${error.message}`);
+    }
+    mergeCommit = gitOptional(main, ['rev-parse', 'HEAD']);
+    if (mergeCommit === before || gitOptional(main, ['rev-parse', `${mergeCommit}^2`]) !== tip) {
+      return leave(`git merge made no merge commit of ${short(tip)} on ${primary}`);
+    }
+    context.merged.add(id);
+    logEvent(root, { type: 'merge-train-merged', workItemId: id, commit: mergeCommit, planningTip: tip });
+
+    // Everything below happens after the merge landed: nothing reverts it, and each step runs whatever an earlier one did.
+    const validation = await run(process.execPath, [CLI, 'work-item', 'validate', '--work-item', id, '--json'], { cwd: main });
+    if (validation.status !== 0) {
+      failures.push(`work-item validate failed after the merge with exit ${validation.status}: ${validationDetail(validation.output)}`);
+    } else {
+      const update = await run(process.execPath, [CLI, 'work-item', 'update-dependents'], { cwd: main });
+      let failed;
+      if (update.status !== 0) {
+        failed = `work-item update-dependents failed with exit ${update.status}: ${lastLine(update.output)}`;
+      } else {
+        const changed = gitOptional(main, ['status', '--porcelain', '--', DEPENDENTS_FILE]);
+        if (changed === undefined) {
+          failed = 'git status of the dependents map failed';
+        } else if (changed.length > 0) {
+          try {
+            git(main, ['add', '--', DEPENDENTS_FILE]);
+            git(main, ['commit', '-m', `${id}: chore(work-item): record dependents`, ...(config.commitTrailer ? ['-m', config.commitTrailer] : []), '--', DEPENDENTS_FILE]);
+          } catch (error) {
+            failed = `committing the dependents map failed: ${error.message}`;
+          }
+        }
+      }
+      if (failed !== undefined) {
+        restoreDependents(main);
+        failures.push(failed);
+      }
+    }
+    const leftBehind = cleanUp(main, worktree, item.branch);
+    if (leftBehind !== undefined) notes.push(leftBehind);
+  } catch (error) {
+    // Only a failure after the merge landed gets here (the steps before it return): it is flagged like the other ones.
+    if (mergeCommit === undefined) {
+      return leave(`unexpected failure: ${error?.message ?? error}`);
+    }
+    failures.push(`unexpected failure: ${error?.message ?? error}`);
+    if (worktree !== undefined) {
+      const leftBehind = cleanUp(main, worktree, item.branch);
+      if (leftBehind !== undefined) notes.push(leftBehind);
+    }
+  }
+  if (mergeCommit === undefined) return { kind: 'leave' };
+  await run(process.execPath, [STATE_SCRIPT, 'clear', '--work-item', id, '--key', 'planning'], { cwd: main });
+  if (failures.length > 0) {
+    const reason = oneLine(`${failures.join('; ')}; the merge ${short(mergeCommit)} of ${item.branch} stays on ${primary}`);
+    await run(process.execPath, [STATE_SCRIPT, 'flag', '--work-item', id, '--by', MERGE_TRAIN_OWNER, '--reason', reason], { cwd: main });
+    notes.push(`flagged: ${reason}`);
+  }
+  emit(`merged ${id} at ${mergeCommit}${notes.length > 0 ? `; ${notes.join('; ')}` : ''}`);
+  return { kind: 'merged' };
+}
+
 // ---- a train and a pass ----------------------------------------------------------------------------------------------
 
 function integratorClaims(root) {
@@ -523,9 +746,12 @@ async function runTrain(root, main, context, emit) {
   context.primaryBranch = classification.primaryBranch;
   const plan = select(root, main, classification);
   context.integrate = plan.integrate;
+  context.plans = plan.plans;
   context.reasons = plan.left;
   context.selected = true;
-  if (plan.taken.length === 0) {
+  // The plans are landed first, in rank order, then the `integrate` items.
+  const units = [...plan.takenPlans.map((item) => ({ item, plan: true })), ...plan.taken.map((item) => ({ item, plan: false }))];
+  if (units.length === 0) {
     writeRecord(root, main, context);
     return 'done';
   }
@@ -536,16 +762,16 @@ async function runTrain(root, main, context, emit) {
     if (integratorClaims(root).length > 0) return outcome;
     outcome = 'done';
     const config = loadConfig(root);
-    for (const [index, item] of plan.taken.entries()) {
-      const result = await processItem(root, main, item, context, config, emit);
+    for (const [index, { item, plan: isPlan }] of units.entries()) {
+      const result = isPlan ? await landPlan(root, main, item, context, config, emit) : await processItem(root, main, item, context, config, emit);
       if (result.line !== undefined) emit(result.line);
       if (result.kind === 'restart') {
-        for (const rest of plan.taken.slice(index + 1)) context.reasons.set(rest.workItemId, `${context.primaryBranch} moved after the gates of ${item.workItemId}; a new train forms`);
+        for (const rest of units.slice(index + 1)) context.reasons.set(rest.item.workItemId, `${context.primaryBranch} moved after the gates of ${item.workItemId}; a new train forms`);
         outcome = 'restart';
         return outcome;
       }
       if (result.kind === 'stop') {
-        for (const rest of plan.taken.slice(index + 1)) context.reasons.set(rest.workItemId, `the train stopped: ${result.reason}`);
+        for (const rest of units.slice(index + 1)) context.reasons.set(rest.item.workItemId, `the train stopped: ${result.reason}`);
         return outcome;
       }
     }
@@ -561,13 +787,13 @@ async function runTrain(root, main, context, emit) {
   }
 }
 
-/** One pass over the `integrate` items of `root`'s repository; prints its outcome lines through `emit`. */
+/** One pass over the `plan-integrate` and `integrate` items of `root`'s repository; prints its outcome lines through `emit`. */
 export async function trainPass(root, emit = (line) => console.log(line)) {
   const main = mainCheckout(root);
   if (main === undefined) throw new Error(`no main checkout found for ${root}`);
   if (lockOwner(root, 'integrator') || integratorClaims(root).length > 0) return;
   rootOfPass = root;
-  const context = { primaryBranch: undefined, selected: false, integrate: [], reasons: new Map(), merged: new Set() };
+  const context = { primaryBranch: undefined, selected: false, integrate: [], plans: [], reasons: new Map(), merged: new Set() };
   try {
     let outcome;
     for (let trains = 0; trains < MAX_TRAINS_PER_PASS; trains += 1) {
@@ -581,7 +807,7 @@ export async function trainPass(root, emit = (line) => console.log(line)) {
     // before it selected has no item to list: the record goes, so that the classification applies as without a train.
     if (!context.selected) rmSync(mergeTrainRecordPath(root), { force: true });
     const reason = `the merge train failed: ${oneLine(error?.message ?? error)}`;
-    for (const item of context.integrate) if (!context.merged.has(item.workItemId)) context.reasons.set(item.workItemId, reason);
+    for (const item of [...context.integrate, ...context.plans]) if (!context.merged.has(item.workItemId)) context.reasons.set(item.workItemId, reason);
     try {
       writeRecord(root, main, context);
     } catch {
