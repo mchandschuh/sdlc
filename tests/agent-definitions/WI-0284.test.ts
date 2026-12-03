@@ -121,6 +121,6 @@ describe('WI-0284 agent snippets of an installed bundle', { timeout: TIME_LIMIT_
     }
     expect(entryChecked).toBe(true);
     expect(stateRuns).toBeGreaterThanOrEqual(9);
-    expect(repositoryLines).toBeGreaterThanOrEqual(9);
+    expect(repositoryLines).toBe(0);
   });
 });

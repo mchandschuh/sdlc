@@ -70,6 +70,8 @@ governance:
     - tests/build-bundle.test.ts
     - tests/support/sdlc-home-isolation.ts
     - vitest.config.ts
+    - tests/support/cli-command-fixtures/config-show.json
+    - tests/agent-definitions/WI-0284.test.ts
   commitSubject: "WI-0286: feat(orchestrator): gate dev-only roles on sdlcSourceRepository"
   commitBody:
     requiredSections:
@@ -109,7 +111,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -284,4 +286,200 @@ task:
         master (never merge master into the context branch) and keep both changes. If one of them moved or replaced code this task changes (the steward lock or state functions, `isSdlcRepository`, the
         guard's draft or steward rules, a filing section), request the paths where it now lives with `STATE scope-request` and the wording of each criterion and test case that names the old place with
         `STATE amend-request`; neither is a reason to flag the work item."
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "The user setting `sdlcSourceRepository` (sdlc-config/v2, machine scope, null in config/defaults.json, validated only where used: `config show`, `filing-target`, the guard's steward rule and `isSdlcRepository`) decides the sdlc repository; the steward lock is `<sdlc home>/steward/sdlc-steward.lock/` and the sdlc repository's steward state is `<sdlc home>/steward/state.json`; `STATE filing-target` (schema sdlc-orchestrator-filing-target/v1) prints the mode (`source` or `proposal-only`) and the draft directory; the guard lets every role write a new draft in `<sdlc home>/repositories/<name>/drafts/` and takes the steward's boundary from the setting; the nine filing definitions use `filing-target`, the steward and stability improver with proposal-only mode. Twelve marked tests in two new files, adapted existing tests and the documents. The two re-pins outside the first ownedPaths that a scope request granted (the config-show fixture rows, the WI-0284 snippet test) are made, and the amendment of REQ_008_AC_002, TC-SCOPE-AND-GATES and TC-DEFINITIONS-FILING is applied."
+      changes:
+        - id: WI-0286-20000000_CHANGE-001
+          type: configuration
+          summary: 'sdlc-config/v2 gets the machine-scope property `sdlcSourceRepository` (string with an absolute-path pattern, or null); config/defaults.json gets `"sdlcSourceRepository": null`. The one resolution function (.claude/scripts/sdlc-configuration.mjs) lists the key and, with the option `sourceRepository: true`, refuses a relative, empty or parent-traversing value with a message naming the layer file and the key; src/core/configuration.ts passes the option for `config show`. The commands the Git hooks run do not pass it.'
+          objectiveRefs:
+            - WI-0286-20000000_OBJ-001
+          paths:
+            - schemas/sdlc-config/v2/sdlc-config.schema.json
+            - config/defaults.json
+            - .claude/scripts/sdlc-configuration.mjs
+            - src/core/configuration.ts
+        - id: WI-0286-20000000_CHANGE-002
+          type: production-code
+          summary: "Library: `sdlcHome()`, `sourceRepository(root)` (memoized resolution of the setting to its real path, Git common directory and main checkout, or a problem naming the key and the path), `isSdlcRepository(root)` true only for a repository sharing the Git common directory of the configured one, `sdlcStewardStateFile()`, `filingTarget(root)`, and the steward lock at `<sdlc home>/steward/sdlc-steward.lock/` (the integrator and main-checkout locks stay per clone). State script: `filing-target [--repository]` (writes nothing, logs nothing, exit 1 with one stderr line for an unusable setting), `steward-baseline` carries the committed state over from the configured repository, usage comments."
+          objectiveRefs:
+            - WI-0286-20000000_OBJ-002
+            - WI-0286-20000000_OBJ-003
+          paths:
+            - .claude/scripts/sdlc-orchestrator-lib.mjs
+            - .claude/scripts/sdlc-orchestrator-state.mjs
+        - id: WI-0286-20000000_CHANGE-003
+          type: schema
+          summary: New closed schema sdlc-orchestrator-filing-target/v1 (schema, mode, sdlcSourceRepository, draftDirectory).
+          objectiveRefs:
+            - WI-0286-20000000_OBJ-003
+          paths:
+            - schemas/sdlc-orchestrator-filing-target/v1/sdlc-orchestrator-filing-target.schema.json
+        - id: WI-0286-20000000_CHANGE-004
+          type: production-code
+          summary: "Agent guard: every role may Write a new `<key>.md` directly in `<sdlc home>/repositories/<name>/drafts/`, all other writes under the sdlc home are blocked, the steward's boundary is the configured repository's `.claude/agents`, `.claude/hooks`, `.claude/scripts` and `.docs/process-reviews`, and without a usable setting the steward is blocked with a message naming `proposal-only` and `sdlcSourceRepository`."
+          objectiveRefs:
+            - WI-0286-20000000_OBJ-004
+          paths:
+            - .claude/hooks/sdlc-agent-guard.mjs
+        - id: WI-0286-20000000_CHANGE-005
+          type: production-code
+          summary: 'The nine definitions that queue sdlc drafts replace the SDLC_REPO assignment with the `filing-target` command in the form each already uses for the state script, both modes, and write the draft as a new file `<draftDirectory>/<key>.md`; the steward gets "Where your changes go" (proposal-only: no edit, no commit, drafts only, review in the report), the state in `<sdlc home>/steward/state.json` and the configuration-files sentence; the stability improver queues in `draftDirectory`.'
+          objectiveRefs:
+            - WI-0286-20000000_OBJ-004
+          paths:
+            - .claude/agents/sdlc-claude-entry.md
+            - .claude/agents/sdlc-planner.md
+            - .claude/agents/sdlc-strategy-reviewer.md
+            - .claude/agents/sdlc-implementer.md
+            - .claude/agents/sdlc-reviewer.md
+            - .claude/agents/sdlc-scope-request-reviewer.md
+            - .claude/agents/sdlc-integrator.md
+            - .claude/agents/sdlc-steward.md
+            - .claude/agents/sdlc-stability-improver.md
+        - id: WI-0286-20000000_CHANGE-006
+          type: test-code
+          summary: Two new test files with the twelve marked tests, and shared helpers in tests/support/claude-entry-dispatch.ts (disposable sdlc checkout, sdlc root outside Git, consumer repository with worktree, child environment, state script runner, listings and snapshots).
+          objectiveRefs:
+            - WI-0286-20000000_OBJ-001
+            - WI-0286-20000000_OBJ-002
+            - WI-0286-20000000_OBJ-003
+            - WI-0286-20000000_OBJ-004
+            - WI-0286-20000000_OBJ-005
+          paths:
+            - tests/claude-entry-dispatch/WI-0286.test.ts
+            - tests/agent-definitions/WI-0286.test.ts
+            - tests/support/claude-entry-dispatch.ts
+        - id: WI-0286-20000000_CHANGE-007
+          type: test-code
+          summary: "Existing tests adapted without a marker of this work item and with titles kept. tests/claude-entry-dispatch.test.ts: helper `withSourceRepository` (writes `sdlcSourceRepository` naming the disposable checkout into the temporary `<HOME>/.sdlc/config.json` for the length of a call and removes what it created) used by `sdlcState`, `wi0197Run` and `withHome`; WI-0099 TC-LEGACY-SESSION-KEEPS-CONFIG expected value re-pinned with `sdlcSourceRepository: null`. No line of a WI-0147, WI-0170 or WI-0197 test changed. tests/agent-definitions.test.ts: assertions of the removed `SDLC_REPO` text replaced in WI-0141 TC-FILING-ROLES-COMMANDS, TC-DISPATCHER-RELAYS-REQUESTS, WI-0232 TC-DEFINITIONS-WRITE-DRAFTS and WI-0110 TC-DEFINITION-REMEDIES, and the wording of the steward text in WI-0147 TC-STEWARD-RECORD-DEFINITION and WI-0170 TC-STEWARD-HOME-DEFINITION; WI-0141 TC-REQUEST-SECTIONS changed only through its helper `sdlcFilingSection` (which now finds the section by the filing-target heading; the `SDLC_REPO_ASSIGNMENT` constant is removed); WI-0141 TC-SDLC-ROOT-RESOLUTION keeps marker and title and asserts that no definition holds the assignment; the steward guard test names this checkout in the user file of a temporary SDLC_HOME. tests/build-bundle.test.ts: TC-PLACEHOLDER no longer requires an `SDLC_REPO` line (it asserts there is none) and checks the state-script expression instead."
+          objectiveRefs:
+            - WI-0286-20000000_OBJ-005
+          paths:
+            - tests/claude-entry-dispatch.test.ts
+            - tests/agent-definitions.test.ts
+            - tests/build-bundle.test.ts
+        - id: WI-0286-20000000_CHANGE-008
+          type: documentation
+          summary: 'SKILL.md section 7 (Orchestrator configuration: the key, the sdlc repository, the dev-only roles and `filing-target`, the steward lock and state) and section 3.8 (the guard and local drafts); README.md (configuration layers: machine-scope key list, the "Dev-only roles" bullet, the bundle sentence). No added line holds `/home/`.'
+          objectiveRefs:
+            - WI-0286-20000000_OBJ-006
+          paths:
+            - SKILL.md
+            - README.md
+        - id: WI-0286-20000000_CHANGE-009
+          type: test-code
+          summary: "Re-pins forced by this work item, granted by the scope request: the `config show` rows of the characterization fixture gain the line `/sdlcSourceRepository = null` (and `  (defaults)` with --origin) after `/acceptance`; the expected count of `SDLC_REPO` lines in the WI-0284 snippet test of installed bundles becomes 0, because WI-0286_REQ_005 removes that assignment from every definition (only the expected value changed; marker and title are kept)."
+          objectiveRefs:
+            - WI-0286-20000000_OBJ-005
+          paths:
+            - tests/support/cli-command-fixtures/config-show.json
+            - tests/agent-definitions/WI-0284.test.ts
+      testImplementations:
+        - testCaseRef: WI-0286-10000000#test-case/WI-0286-10000000_TC-SETTING
+          path: tests/claude-entry-dispatch/WI-0286.test.ts
+          selector: WI-0286-10000000_TC-SETTING sdlcSourceRepository is a machine-scope key, null by default, read from the user layer without a session and rejected when relative or committed
+          traceMarker: "SDLC-TEST-CASE: WI-0286-10000000_TC-SETTING"
+        - testCaseRef: WI-0286-10000000#test-case/WI-0286-10000000_TC-SDLC-REPOSITORY
+          path: tests/claude-entry-dispatch/WI-0286.test.ts
+          selector: WI-0286-10000000_TC-SDLC-REPOSITORY the sdlc repository is the one the setting names, not the checkout the scripts run from
+          traceMarker: "SDLC-TEST-CASE: WI-0286-10000000_TC-SDLC-REPOSITORY"
+        - testCaseRef: WI-0286-10000000#test-case/WI-0286-10000000_TC-STEWARD-LOCK
+          path: tests/claude-entry-dispatch/WI-0286.test.ts
+          selector: WI-0286-10000000_TC-STEWARD-LOCK the steward lock is one lock in the sdlc home, also when the sdlc root is outside every Git repository
+          traceMarker: "SDLC-TEST-CASE: WI-0286-10000000_TC-STEWARD-LOCK"
+        - testCaseRef: WI-0286-10000000#test-case/WI-0286-10000000_TC-STEWARD-STATE-HOME
+          path: tests/claude-entry-dispatch/WI-0286.test.ts
+          selector: WI-0286-10000000_TC-STEWARD-STATE-HOME the sdlc repository's steward state and reviewedAt are in SDLC_HOME
+          traceMarker: "SDLC-TEST-CASE: WI-0286-10000000_TC-STEWARD-STATE-HOME"
+        - testCaseRef: WI-0286-10000000#test-case/WI-0286-10000000_TC-FILING-TARGET-SOURCE
+          path: tests/claude-entry-dispatch/WI-0286.test.ts
+          selector: WI-0286-10000000_TC-FILING-TARGET-SOURCE filing-target names the sdlc repository's requires-approval/ when the setting is set
+          traceMarker: "SDLC-TEST-CASE: WI-0286-10000000_TC-FILING-TARGET-SOURCE"
+        - testCaseRef: WI-0286-10000000#test-case/WI-0286-10000000_TC-FILING-TARGET-PROPOSAL
+          path: tests/claude-entry-dispatch/WI-0286.test.ts
+          selector: WI-0286-10000000_TC-FILING-TARGET-PROPOSAL filing-target names the local draft directory of the repository without the setting
+          traceMarker: "SDLC-TEST-CASE: WI-0286-10000000_TC-FILING-TARGET-PROPOSAL"
+        - testCaseRef: WI-0286-10000000#test-case/WI-0286-10000000_TC-FILING-TARGET-INVALID
+          path: tests/claude-entry-dispatch/WI-0286.test.ts
+          selector: WI-0286-10000000_TC-FILING-TARGET-INVALID filing-target refuses a setting that names no Git repository
+          traceMarker: "SDLC-TEST-CASE: WI-0286-10000000_TC-FILING-TARGET-INVALID"
+        - testCaseRef: WI-0286-10000000#test-case/WI-0286-10000000_TC-DEFINITIONS-FILING
+          path: tests/agent-definitions/WI-0286.test.ts
+          selector: WI-0286-10000000_TC-DEFINITIONS-FILING every definition that queues sdlc drafts finds the target with the state script's filing-target command
+          traceMarker: "SDLC-TEST-CASE: WI-0286-10000000_TC-DEFINITIONS-FILING"
+        - testCaseRef: WI-0286-10000000#test-case/WI-0286-10000000_TC-DEFINITIONS-STEWARD
+          path: tests/agent-definitions/WI-0286.test.ts
+          selector: WI-0286-10000000_TC-DEFINITIONS-STEWARD the steward and stability improver definitions describe proposal-only mode and the sdlc home state
+          traceMarker: "SDLC-TEST-CASE: WI-0286-10000000_TC-DEFINITIONS-STEWARD"
+        - testCaseRef: WI-0286-10000000#test-case/WI-0286-10000000_TC-GUARD-LOCAL-DRAFTS
+          path: tests/agent-definitions/WI-0286.test.ts
+          selector: WI-0286-10000000_TC-GUARD-LOCAL-DRAFTS every guard role may write a new draft into a local draft directory, and nothing else in the sdlc home
+          traceMarker: "SDLC-TEST-CASE: WI-0286-10000000_TC-GUARD-LOCAL-DRAFTS"
+        - testCaseRef: WI-0286-10000000#test-case/WI-0286-10000000_TC-GUARD-STEWARD
+          path: tests/agent-definitions/WI-0286.test.ts
+          selector: WI-0286-10000000_TC-GUARD-STEWARD the steward's write boundary is the configured sdlc repository, and only drafts without it
+          traceMarker: "SDLC-TEST-CASE: WI-0286-10000000_TC-GUARD-STEWARD"
+        - testCaseRef: WI-0286-10000000#test-case/WI-0286-10000000_TC-NO-CHECKOUT
+          path: tests/agent-definitions/WI-0286.test.ts
+          selector: WI-0286-10000000_TC-NO-CHECKOUT without the checkout and the setting, every filing and steward step works and drafts are local
+          traceMarker: "SDLC-TEST-CASE: WI-0286-10000000_TC-NO-CHECKOUT"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0286-20000000_OBJ-001
+        - WI-0286-20000000_OBJ-002
+        - WI-0286-20000000_OBJ-003
+        - WI-0286-20000000_OBJ-004
+        - WI-0286-20000000_OBJ-005
+        - WI-0286-20000000_OBJ-006
+      tests:
+        - id: WI-0286-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0286-10000000#test-case/WI-0286-10000000_TC-SETTING
+            - WI-0286-10000000#test-case/WI-0286-10000000_TC-SDLC-REPOSITORY
+            - WI-0286-10000000#test-case/WI-0286-10000000_TC-STEWARD-LOCK
+            - WI-0286-10000000#test-case/WI-0286-10000000_TC-STEWARD-STATE-HOME
+            - WI-0286-10000000#test-case/WI-0286-10000000_TC-FILING-TARGET-SOURCE
+            - WI-0286-10000000#test-case/WI-0286-10000000_TC-FILING-TARGET-PROPOSAL
+            - WI-0286-10000000#test-case/WI-0286-10000000_TC-FILING-TARGET-INVALID
+            - WI-0286-10000000#test-case/WI-0286-10000000_TC-DEFINITIONS-FILING
+            - WI-0286-10000000#test-case/WI-0286-10000000_TC-DEFINITIONS-STEWARD
+            - WI-0286-10000000#test-case/WI-0286-10000000_TC-GUARD-LOCAL-DRAFTS
+            - WI-0286-10000000#test-case/WI-0286-10000000_TC-GUARD-STEWARD
+            - WI-0286-10000000#test-case/WI-0286-10000000_TC-NO-CHECKOUT
+          target: tests/claude-entry-dispatch/WI-0286.test.ts and tests/agent-definitions/WI-0286.test.ts
+          command: yarn vitest run tests/claude-entry-dispatch/WI-0286.test.ts tests/agent-definitions/WI-0286.test.ts (through STATE gate-run)
+          status: passed
+          result: 'All 12 tests pass (7 + 5). Without the production change (the production files of .claude/agents, .claude/hooks, .claude/scripts, config, src and sdlc-config restored from HEAD and the new schema moved away; evidence in .claude/.scratch/WI-0286/implementer-proof-without-change.txt) all 12 fail, each with a behavior failure and none with a fixture or import error: `unknown command "filing-target"` (FILING-TARGET-SOURCE, -PROPOSAL, -INVALID, NO-CHECKOUT), `Not inside a Git repository: <sdlc root>` (STEWARD-LOCK, the old lock in the Git directory of the sdlc root), a missing `<SDLC_HOME>/steward/state.json` (STEWARD-STATE-HOME), the old steward boundary and text (GUARD-STEWARD, GUARD-LOCAL-DRAFTS, DEFINITIONS-FILING, DEFINITIONS-STEWARD), and an old committed-file definition and defaults (SETTING). No test passes either way.'
+        - id: WI-0286-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0286-10000000#test-case/WI-0286-10000000_TC-EXISTING-STEWARD-TESTS
+          target: tests/claude-entry-dispatch.test.ts
+          command: yarn vitest run tests/claude-entry-dispatch.test.ts tests/agent-definitions.test.ts tests/build-bundle.test.ts tests/agent-definitions tests/claude-entry-dispatch (through STATE gate-run, .claude/.scratch/WI-0286/implementer-targeted-run-4.txt); git diff -U0 HEAD -- tests/claude-entry-dispatch.test.ts
+          status: passed
+          result: Every WI-0147, WI-0170 and WI-0197 test of tests/claude-entry-dispatch.test.ts passes (all pass in the final full run). The diff changes the import line, adds `withSourceRepository`, wraps the bodies of the helpers `sdlcState`, `wi0197Run` and `withHome`, and re-pins one expected value of WI-0099 TC-LEGACY-SESSION-KEEPS-CONFIG (the new default key); no line between the marker of a WI-0147, WI-0170 or WI-0197 test and its end changed.
+        - id: WI-0286-20000000_EXEC-003
+          type: inspection
+          testCaseRefs:
+            - WI-0286-10000000#test-case/WI-0286-10000000_TC-DOCS
+          target: SKILL.md section 7 and README.md
+          command: Read the added text of both files against WI-0286_REQ_008_AC_001 and the code; git diff -U0 HEAD -- SKILL.md README.md | grep "^+" | grep /home/
+          status: passed
+          result: Both documents name `sdlcSourceRepository` and the user layers that may set it (never the committed file), proposal-only mode (steward and stability improver edit nothing; drafts in `<sdlc home>/repositories/<slug>-<id8>/drafts/`, not filed), source mode (`requires-approval/` of the sdlc repository as before), `STATE filing-target` and the steward lock and state in `<sdlc home>/steward/`. The grep finds no added line with /home/.
+        - id: WI-0286-20000000_EXEC-004
+          type: operational
+          testCaseRefs:
+            - WI-0286-10000000#test-case/WI-0286-10000000_TC-SCOPE-AND-GATES
+          target: the context branch after the final edit
+          command: git diff --name-only; yarn typecheck; yarn build; yarn test (each through STATE gate-run); the schema gate of SKILL.md section 8; node ./bin/cli.js work-item validate --work-item WI-0286 --json; STATE validate --work-item WI-0286; sdlc hook precommit testCase
+          status: passed
+          result: 'After the final edit, each through STATE gate-run: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (80 files passed, 1447 tests passed, 1 skipped; .claude/.scratch/WI-0286/implementer-final2-test.txt), the schema gate of SKILL.md section 8 exit 0 (.claude/.scratch/WI-0286/implementer-schema-gate2.txt), `node ./bin/cli.js work-item validate --work-item WI-0286 --json` exit 0 and valid (.claude/.scratch/WI-0286/implementer-wi-validate2.json; one earlier run reported a transient `Merge target master is not available on any configured remote` branch-policy finding, the remote check, and the rerun was valid), STATE validate exit 0, `sdlc hook precommit testCase` exit 0. The name-only diff of the branch against its merge base lists only owned paths. The new tests set their own HOME and SDLC_HOME; every other test runs with SDLC_HOME removed and HOME at an empty temporary directory by the Git isolation of the vitest setup (as the amended REQ_008_AC_002 states), so none reads a real sdlc home.'
+    limitations:
+      - "Without the setting no repository is the sdlc repository, including the sdlc source repository itself: its merge train does not run `yarn build` after a merge and `STATE validate` uses the installed schemas there. The user of the sdlc source repository sets `sdlcSourceRepository` in `<sdlc home>/config.json`."
+      - The pass criterion of TC-DEFINITIONS-FILING (amended) names the root expression, not the dispatcher CLI path `.../../../bin/cli.js`; the test forbids SDLC_REPO and the root assignment form accordingly.
+      - The definitions are checked as text and by running the commands they give; no agent session is run.

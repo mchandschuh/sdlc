@@ -41,7 +41,7 @@ export const PLANNER_KEYS = ['model', 'upgradeModel', 'upgradeAfterFailedRounds'
 /** The keys of the orchestrator configuration. */
 export const ORCHESTRATOR_KEYS = [
   'caps', 'urgentCaps', 'planner', 'advisor', 'stewardEvery', 'stabilityImproverEvery', 'reviewRounds', 'strategyRounds', 'staleLock', 'gates',
-  'gateConcurrency', 'commitTrailer', 'acceptance',
+  'gateConcurrency', 'commitTrailer', 'acceptance', 'sdlcSourceRepository',
 ];
 /** Every key a layer may set. */
 export const ALL_KEYS = [...CLI_KEYS, ...ORCHESTRATOR_KEYS];
@@ -83,8 +83,13 @@ function plain(value) {
  * The problems of `config` as the orchestrator configuration (every key of ORCHESTRATOR_KEYS set and valid) and the
  * CLI keys (`repositoryRoot`, `schemaRegistryRoot` and `repositories`, when set) need them. The accepted keys are
  * the lists of this module, so the shipped defaults are checked by them and do not define them.
+ *
+ * `sdlcSourceRepository` (WI-0286) is checked only where it is used: with `sourceRepository` true (`sdlc config show`,
+ * `filing-target`, the agent guard's steward rule and `isSdlcRepository`) it must be null or an absolute path without
+ * parent traversal. Without it any value is accepted, so a bad value in a user file never fails the commands the Git
+ * hooks run (`sdlc work-item list`, `sdlc work-item validate`).
  */
-export function validateConfig(config) {
+export function validateConfig(config, { sourceRepository = false } = {}) {
   const errors = [];
   const positive = (value) => Number.isInteger(value) && value >= 1;
   for (const key of Object.keys(config)) if (!ALL_KEYS.includes(key)) errors.push(`unknown key "${key}"`);
@@ -114,6 +119,9 @@ export function validateConfig(config) {
   if (typeof config.commitTrailer !== 'string') errors.push('commitTrailer must be a string');
   if (config.acceptance !== 'on' && config.acceptance !== 'off') errors.push('acceptance must be "on" or "off"');
   const configPath = (value) => typeof value === 'string' && value.startsWith('/') && !value.split('/').includes('..');
+  if (sourceRepository && config.sdlcSourceRepository !== undefined && config.sdlcSourceRepository !== null && !configPath(config.sdlcSourceRepository)) {
+    errors.push('sdlcSourceRepository must be an absolute path without parent traversal, or null.');
+  }
   for (const key of ['repositoryRoot', 'schemaRegistryRoot']) {
     if (config[key] !== undefined && !configPath(config[key])) errors.push(`${key} must be an absolute path without parent traversal.`);
   }
@@ -336,6 +344,7 @@ function attribute(steps, found) {
  *                 repository file is needed
  *   locations     true to find the repository identity even when <sdlc home>/repositories does not exist, so the
  *                 location of the user-repository layer is reported
+ *   sourceRepository  true to check `sdlcSourceRepository` (null or an absolute path), as validateConfig does
  *
  * Returns { config, layers, origins, problems, file }: `layers` lists every layer in order as { layer, location,
  * present }, `problems` is a list of strings (each naming the file and the key), `file` is the location of the layer
@@ -454,7 +463,7 @@ export function resolveConfiguration(options) {
   let merged = {};
   const found = steps.map(({ content }) => {
     merged = mergeConfigurations(merged, content);
-    return validateConfig(merged);
+    return validateConfig(merged, { sourceRepository: options.sourceRepository === true });
   });
   if (found.at(-1).length > 0) {
     const attributed = attribute(steps, found);
