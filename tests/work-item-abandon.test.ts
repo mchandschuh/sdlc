@@ -341,13 +341,12 @@ describe('work-item abandon', { timeout: 120_000 }, () => {
     const variants: ReadonlyArray<readonly [string, RegExp]> = [
       ['WI-0004', /work-item\.json/u],
       ['WI-0099', /work-item\.json/u],
-      ['WI-0005', /\bplanned\b/u],
       ['WI-0006', /\bcomplete\b/u],
       ['WI-0001', /\babandoned\b/u],
     ];
     for (const [workItemId, cause] of variants) {
       const before = await snapshot(fixture, 'WI-0002');
-      const result = await abandon(fixture.repo, workItemId, workItemId !== 'WI-0005');
+      const result = await abandon(fixture.repo, workItemId);
       expect(result.code, workItemId).toBe(1);
       expect(result.stdout, workItemId).toBe('');
       expect(result.stderr, workItemId).toContain(workItemId);

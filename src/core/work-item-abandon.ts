@@ -35,6 +35,9 @@ export interface WorkItemAbandonSeams {
   readonly beforePrimaryCommit?: () => Promise<void> | void;
 }
 
+/** The statuses of a work item that is already closed: it is not abandoned. Every other status is. */
+const CLOSED_STATUSES: readonly string[] = ['complete', 'withdrawn', 'abandoned'];
+
 interface WorkItemRecord {
   status?: unknown;
   context?: {
@@ -128,14 +131,16 @@ async function listWorktrees(root: string): Promise<Worktree[]> {
 }
 
 /**
- * Abandon a started work item without switching the invoking checkout: read the record from the
- * merge-target tip, require status `active` there and a checkout on the merge target whose record has
- * no uncommitted change, and require the worktree that has the context branch checked out to have no
- * modified tracked file and no untracked file that Git does not ignore, and not to be in the middle of a rebase
- * or bisect of the context branch (such a worktree is listed as detached). Then commit `status: abandoned`
+ * Abandon a work item without switching the invoking checkout: read the record from the merge-target tip,
+ * require a status other than `complete`, `withdrawn` and `abandoned` there (a `planned` work item that was
+ * never started is abandoned too) and a checkout on the merge target whose record has no uncommitted change,
+ * and require the worktree that has the context branch checked out, when there is one, to have no modified
+ * tracked file and no untracked file that Git does not ignore, and not to be in the middle of a rebase or
+ * bisect of the context branch (such a worktree is listed as detached). Then commit `status: abandoned`
  * to the merge target as a compare-and-swap against the tip read here, with a body naming the context
- * branch and its tip, remove that worktree, and delete the context branch. A refusal or a failed commit
- * changes nothing; a failure after the commit leaves the commit in place and names it and what is left.
+ * branch and its tip, remove that worktree, and delete the context branch, each only when it exists. A refusal
+ * or a failed commit changes nothing; a failure after the commit leaves the commit in place and names it and
+ * what is left.
  */
 export async function abandonWorkItem(repositoryRoot: string, workItemId: string, seams: WorkItemAbandonSeams = {}): Promise<WorkItemAbandonReport> {
   const recordRelativePath = `.docs/work-items/${workItemId}/work-item.json`;
@@ -143,7 +148,7 @@ export async function abandonWorkItem(repositoryRoot: string, workItemId: string
   const local = parseRecord(await gitBlob(repositoryRoot, 'HEAD', recordRelativePath))
     ?? parseRecord(existsSync(recordPath) ? await readFile(recordPath) : null);
   if (local === null) {
-    throw new DiscoveryError(`Cannot abandon ${workItemId}: ${recordRelativePath} does not exist, so the work item is missing or request-only (written); only an active work item can be abandoned.`);
+    throw new DiscoveryError(`Cannot abandon ${workItemId}: ${recordRelativePath} does not exist, so the work item is missing or request-only (written).`);
   }
   const mergeTarget = local.context?.mergeTarget?.branch;
   if (typeof mergeTarget !== 'string' || mergeTarget.length === 0) {
@@ -155,13 +160,13 @@ export async function abandonWorkItem(repositoryRoot: string, workItemId: string
   const originalBytes = await gitBlob(repositoryRoot, tip, recordRelativePath);
   const record = parseRecord(originalBytes);
   if (originalBytes === null || record === null) {
-    throw new DiscoveryError(`Cannot abandon ${workItemId}: ${recordRelativePath} does not exist on ${mergeTarget}, so the work item is request-only (written); only an active work item can be abandoned.`);
+    throw new DiscoveryError(`Cannot abandon ${workItemId}: ${recordRelativePath} does not exist on ${mergeTarget}, so the work item is request-only (written).`);
   }
   if (record.context?.mergeTarget?.branch !== mergeTarget) {
     throw new DiscoveryError(`Cannot abandon ${workItemId}: the record on ${mergeTarget} names merge target ${String(record.context?.mergeTarget?.branch)}.`);
   }
-  if (record.status !== 'active') {
-    throw new DiscoveryError(`Cannot abandon ${workItemId}: its status on ${mergeTarget} is ${String(record.status)}; only an active work item can be abandoned.`);
+  if (typeof record.status === 'string' && CLOSED_STATUSES.includes(record.status)) {
+    throw new DiscoveryError(`Cannot abandon ${workItemId}: its status on ${mergeTarget} is ${record.status}; a ${CLOSED_STATUSES.slice(0, -1).join(', ')} or ${CLOSED_STATUSES[CLOSED_STATUSES.length - 1]} work item is already closed.`);
   }
   const branch = record.context?.branch?.name;
   if (typeof branch !== 'string' || branch.length === 0) {
