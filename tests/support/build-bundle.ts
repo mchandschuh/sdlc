@@ -22,7 +22,7 @@ export const SCRIPT_WITH_PLACEHOLDER = 'scripts/planted-script.mjs';
 export const HOOK_WITH_PLACEHOLDER = '.claude/hooks/planted-hook.mjs';
 export const LIBRARY_WITH_PLACEHOLDER = '.claude/scripts/planted-library.mjs';
 /** Paths the fixture source holds and no bundle may. */
-export const EXCLUDED_PATHS = ['src/planted.ts', 'tests/planted.test.ts', '.docs/planted.md', '.claude/settings.json', '.claude/settings.local.json', '.claude/worktrees/planted/file.txt', '.claude/sdlc-orchestrator.json'];
+export const EXCLUDED_PATHS = ['src/planted.ts', 'tests/planted.test.ts', '.docs/planted.md', '.claude/settings.json', '.claude/settings.local.json', '.claude/worktrees/planted/file.txt', '.claude/sdlc-orchestrator.json', '.sdlc/config.json'];
 export const DEVELOPMENT_ONLY_PACKAGE = 'development-only-package';
 
 const temporaryDirectories: string[] = [];
@@ -126,7 +126,8 @@ export async function createFixtureSource(): Promise<FixtureSource> {
     '.claude/settings.json': '{}\n',
     '.claude/settings.local.json': '{}\n',
     '.claude/worktrees/planted/file.txt': 'planted worktree file\n',
-    '.claude/sdlc-orchestrator.json': await readFile(join(packageRoot, '.claude/sdlc-orchestrator.json'), 'utf8'),
+    '.claude/sdlc-orchestrator.json': '{ "gates": ["planted gate"], "commitTrailer": "Planted trailer" }\n',
+    '.sdlc/config.json': '{ "gates": ["planted policy gate"] }\n',
     [SCRIPT_WITH_PLACEHOLDER]: `// planted script\nexport const home = '${PLACEHOLDER}';\n`,
     [HOOK_WITH_PLACEHOLDER]: `// planted hook\nexport const home = '${PLACEHOLDER}/hooks';\n`,
     [LIBRARY_WITH_PLACEHOLDER]: `// planted library\nexport const home = '${PLACEHOLDER}/.claude/scripts';\n`,
