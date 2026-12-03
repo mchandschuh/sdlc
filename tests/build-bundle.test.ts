@@ -224,17 +224,12 @@ describe('WI-0279 bundle build', { timeout: BUILD_TEST_TIME_LIMIT_MS }, () => {
     // The fixture source still holds the placeholder in each of them.
     for (const path of [SCRIPT_WITH_PLACEHOLDER, HOOK_WITH_PLACEHOLDER, LIBRARY_WITH_PLACEHOLDER]) expect(await readFile(join(source, path), 'utf8')).toContain(PLACEHOLDER);
 
-    // With an empty HOME, the SDLC_REPO line and every expression that names the guard, the state script or the CLI
-    // resolve to the bundle and to files that exist in it.
-    let lines = 0;
+    // With an empty HOME, every expression that names the guard, the state script or the CLI resolves to the bundle and
+    // to files that exist in it. (The definitions hold no `SDLC_REPO` line since WI-0286: the sdlc repository is the one
+    // the user setting `sdlcSourceRepository` names, found with the state script's `filing-target`.)
     let expressions = 0;
     for (const agent of agents) {
-      for (const line of agent.text.split('\n').filter((candidate) => /^\s*SDLC_REPO="/u.test(candidate))) {
-        const evaluated = await shell(`${line.trim()}; printf %s "$SDLC_REPO"`, home);
-        expect(evaluated.code, `${agent.path}: ${evaluated.stderr}`).toBe(0);
-        expect(evaluated.stdout, agent.path).toBe(finalPath);
-        lines += 1;
-      }
+      expect(agent.text.includes('SDLC_REPO'), agent.path).toBe(false);
       const found = [...agent.text.matchAll(/"([^"\n]*\/\.claude\/agents\/\.\.[^"\n]*)"/gu)].map((match) => match[1]!);
       expect(found.length, agent.path).toBeGreaterThan(0);
       for (const expression of found) {
@@ -245,7 +240,6 @@ describe('WI-0279 bundle build', { timeout: BUILD_TEST_TIME_LIMIT_MS }, () => {
         expressions += 1;
       }
     }
-    expect(lines).toBeGreaterThanOrEqual(8);
     expect(expressions).toBeGreaterThanOrEqual(10);
 
     // Another final path stands in every rewritten expression, and the output directory's own path in none of them.
@@ -260,7 +254,7 @@ describe('WI-0279 bundle build', { timeout: BUILD_TEST_TIME_LIMIT_MS }, () => {
     }
     expect(await readFile(join(otherOut, SCRIPT_WITH_PLACEHOLDER), 'utf8')).toContain(`export const home = '${ANOTHER_FINAL_PATH}';`);
     const planner = secondFiles.find((file) => file.path === '.claude/agents/sdlc-planner.md')!;
-    expect(planner.text).toContain(`SDLC_REPO="$(cd "${ANOTHER_FINAL_PATH}/.claude/agents/../.." && pwd -P)"`);
+    expect(planner.text).toContain(`node "${ANOTHER_FINAL_PATH}/.claude/agents/../scripts/sdlc-orchestrator-state.mjs"`);
     expect(planner.text).toContain(`command: 'node "${ANOTHER_FINAL_PATH}/.claude/agents/../hooks/sdlc-agent-guard.mjs" planner --agent sdlc-planner'`);
     expect((await readManifest(otherOut)).files.find((file) => file.path === SCRIPT_WITH_PLACEHOLDER)?.installedSha256).toBe(sha256(await readFile(join(otherOut, SCRIPT_WITH_PLACEHOLDER))));
     // The source files are byte-identical after both builds.

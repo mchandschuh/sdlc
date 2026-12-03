@@ -37,6 +37,10 @@
 //   lock    --name <integrator|main-checkout|steward> --owner <agent> [--work-item <ID>] [--target <branch>]
 //   unlock  --name <integrator|main-checkout|steward> --owner <agent> [--work-item <ID>] [--target <branch>]
 //           [--override <reason>]
+//           The integrator and main-checkout locks are directories of the repository's Git common directory. The
+//           steward lock is one lock across every repository, whatever sdlc root the scripts run from: the directory
+//           `<sdlc home>/steward/sdlc-steward.lock/` (<sdlc home> is SDLC_HOME when set and not empty, otherwise
+//           ~/.sdlc).
 //           The integrator lock is one lock per merge target: --target <branch> (integrator only) names the merge
 //           target, and without it the lock is the primary branch's (master when it exists, otherwise main), the
 //           `sdlc-integrator.lock` directory of the Git common directory. lock exits 2 with acquired: false and
@@ -215,8 +219,9 @@
 //   validate --work-item <ID>
 //            Run `<sdlc>/bin/cli.js work-item validate --work-item <ID> --json`, with <sdlc> the checkout these
 //            scripts run from, in the repository root, and exit with its status; its standard output and
-//            standard error are passed through unchanged. In the sdlc repository (the repository sharing that
-//            checkout's Git common directory, such as a context worktree) the run validates against the
+//            standard error are passed through unchanged. In the sdlc repository (the repository sharing the Git
+//            common directory of the repository the setting `sdlcSourceRepository` names, such as a context
+//            worktree of it; without the setting no repository is) the run validates against the
 //            schemas/ of the repository root's own tree, not the checkout's: it gets an SDLC_CONFIG layer, a
 //            temporary directory removed afterwards, whose config.json is the caller's SDLC_CONFIG layer (when
 //            one is set) with schemaRegistryRoot set to the repository root. In any other repository the CLI
@@ -232,6 +237,19 @@
 //            into is created when missing. A key that is not a plain file name, a missing draft, a draft already
 //            in the target directory, or a reject without --reason exits 1 before anything is moved or written.
 //            The dispatcher runs these only on the user's answer; the agent guard blocks them for every other agent.
+//   filing-target [--repository <path>]
+//            Print where this repository's sdlc request drafts go, as { schema, mode, sdlcSourceRepository,
+//            draftDirectory } (schema sdlc-orchestrator-filing-target/v1), and write nothing: no file, no
+//            directory, no event. With the user setting `sdlcSourceRepository` (an absolute path in a user layer of
+//            the configuration, null by default; the one resolution function reads it at each call, so no session is
+//            needed) mode is `source`, `sdlcSourceRepository` the real path of the main checkout of the repository
+//            the setting names, and `draftDirectory` the `requires-approval/` directory of that checkout's request
+//            queue, where agents queue sdlc drafts. Without it mode is `proposal-only`, `sdlcSourceRepository` null
+//            and `draftDirectory` `<sdlc home>/repositories/<slug>-<id8>/drafts` of the repository the command runs
+//            for (the directory of its per-user configuration file): the request filer does not file those drafts,
+//            they wait for the user. A setting that is relative, empty, names a directory that does not exist or one
+//            outside every Git repository exits 1 with one line on standard error naming `sdlcSourceRepository`
+//            and nothing on standard output.
 //   usage [--transcripts <dir>]           Print one usage record per agent run the dispatcher started in this
 //            repository (work item, task, stage, round, agent, model, start and end, duration, finished,
 //            model turns, output and input tokens), built from the Claude Code subagent transcripts under
@@ -240,19 +258,19 @@
 //            path with every character other than an ASCII letter or digit replaced by "-">. Read-only.
 //   steward-baseline                      Record this repository's completed work items as already reviewed,
 //                                         only if it has no steward state yet (used by scripts/launch.mjs).
-//            For the sdlc repository, a missing state is carried over from the most recent version of
-//            .docs/process-reviews/state.json committed in the history of the sdlc checkout's HEAD, where
-//            that state was kept before; only when that history has none is it built from the completed
-//            work items.
+//            For the sdlc repository (the repository sharing the Git common directory of the repository the
+//            setting `sdlcSourceRepository` names), a missing state is carried over from the most recent version
+//            of .docs/process-reviews/state.json committed in the history of that repository's HEAD, where that
+//            state was kept before; only when that history has none is it built from the completed work items.
 //   steward-reviewed --work-item <ID> [--work-item <ID> ...]
 //            Add the work items a process review covered to this repository's steward state, keeping the
-//            entries already there (used by the steward), and set `reviewedAt` in ~/.sdlc/steward/state.json
+//            entries already there (used by the steward), and set `reviewedAt` in <sdlc home>/steward/state.json
 //            to the time of the run when that file exists, whichever repository the review covered; it is
 //            never created here for another repository. Every identifier is checked before anything is
 //            written; the state must exist (steward-baseline creates it).
-//            The steward state of the sdlc repository (the repository sharing the Git common directory of
-//            the checkout these scripts run from) is ~/.sdlc/steward/state.json in the home directory of
-//            this process, { reviewedAt, covered }; any other repository's is
+//            The steward state of the sdlc repository (the repository sharing the Git common directory of the
+//            repository `sdlcSourceRepository` names; without the setting there is none) is
+//            <sdlc home>/steward/state.json, { reviewedAt, covered }; any other repository's is
 //            <git-common-dir>/sdlc-orchestrator/steward.json, { covered }. Both are outside every working
 //            tree, and neither holds a repository path.
 //   stability-baseline                    Record this repository's completed work items as covered by the
@@ -283,11 +301,13 @@ import {
   acquireLock, claimPath, COMMITTED_STEWARD_STATE_PATH, entryOwner, git, isAlive, isStale, itemStatePath, listClaims, loadConfig, LOCK_NAMES,
   lockOwner, logEvent, integratorLocks, isSdlcRepository, mainCheckout, masterBrokenPath, primaryGatesPassedPath, primaryGatesPath, readItemState, readJsonFile, readMasterBroken, readPrimaryGates,
   readPrimaryGatesPassed, readStabilityCoverage, releaseLock,
-  readPauses, repositoryRoot, REQUEST_DRAFT_KEY, requestDraftDirectory, SDLC_ROOT, sdlcStewardStateFile, stabilityCoveragePath, stateDirectory, stewardStateFile,
+  filingTarget, readPauses, repositoryRoot, REQUEST_DRAFT_KEY, requestDraftDirectory, SDLC_ROOT, sdlcStewardStateFile, sourceRepository, stabilityCoveragePath, stateDirectory,
+  stewardStateFile,
   updateItemState, withCommonDirectoryMemo, writeJsonFile, writePauses, writeStabilityCoverage,
 } from './sdlc-orchestrator-lib.mjs';
 
 const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
+const FILING_TARGET_SCHEMA = 'https://schemas.handschuh.dev/sdlc/orchestrator-filing-target/v1';
 const PLANNING_STATUSES = ['drafting', 'upgrade-requested', 'revise-requested', 'findings-declined'];
 const SCOPE_DECISIONS = ['approved', 'rejected'];
 const REPEATABLE = new Set(['path', 'file']);
@@ -361,15 +381,16 @@ function coveredList(file, state) {
 
 /**
  * The most recent version of the sdlc repository's former steward state file committed in the history of
- * the sdlc checkout's HEAD, or undefined when that history has none with a `covered` list. The walk lists
+ * the HEAD of `directory`, the directory `sdlcSourceRepository` names, or undefined when that history has none with
+ * a `covered` list. The walk lists
  * every commit that touched the path, newest first, including those on the side of a merge that deleted
  * it, and takes the first in which the file exists: the deleting commit and the merge that landed it hold
  * no file, so the version before the deletion is found.
  */
-function committedStewardState() {
-  const commits = git(SDLC_ROOT, ['log', '--full-history', '--format=%H', 'HEAD', '--', COMMITTED_STEWARD_STATE_PATH])?.split('\n').filter(Boolean) ?? [];
+function committedStewardState(directory) {
+  const commits = git(directory, ['log', '--full-history', '--format=%H', 'HEAD', '--', COMMITTED_STEWARD_STATE_PATH])?.split('\n').filter(Boolean) ?? [];
   for (const commit of commits) {
-    const text = git(SDLC_ROOT, ['show', `${commit}:${COMMITTED_STEWARD_STATE_PATH}`]);
+    const text = git(directory, ['show', `${commit}:${COMMITTED_STEWARD_STATE_PATH}`]);
     if (text === undefined) continue;
     let state;
     try {
@@ -1458,6 +1479,13 @@ const commands = {
     print(usageReport(repository, runRecords(transcripts, repository), tiers));
   },
 
+  // Read-only: no logEvent, no file and no directory; see the usage above.
+  'filing-target'(root) {
+    const target = filingTarget(root);
+    if (target.problem !== undefined) throw new Error(target.problem);
+    print({ schema: FILING_TARGET_SCHEMA, ...target });
+  },
+
   'steward-baseline'(root) {
     const file = stewardStateFile(root);
     const existing = readJsonFile(file);
@@ -1466,7 +1494,7 @@ const commands = {
       return;
     }
     const sdlc = isSdlcRepository(root);
-    const carried = sdlc ? committedStewardState() : undefined;
+    const carried = sdlc ? committedStewardState(sourceRepository(root).directory) : undefined;
     const covered = carried?.covered ?? [...classifyRepository(root).completed].sort();
     writeJsonFile(file, carried ?? (sdlc ? { reviewedAt: null, covered } : { covered }));
     const source = carried ? { carriedFrom: COMMITTED_STEWARD_STATE_PATH } : {};
