@@ -314,3 +314,36 @@ resolves into an sdlc source checkout, and it writes no file.
 Two repositories pinned to different bundles run their own bundle at the same time against one home: the shim keeps no
 state. `tests/sdlc-shim.test.ts` proves the shim on copies run against hand-written fixture bundles with stub CLIs; the
 end-to-end run against a built bundle belongs to a later item of the series.
+
+## Launch from an installed bundle
+
+`node <home>/<id>/scripts/launch.mjs [--repository <path>]` of an installed bundle (see "Bundle install and list") starts
+the orchestrator for a repository with the agents of that bundle. A sdlc root that holds `bundle.json` is a bundle; a launch
+from a source checkout is unchanged: it still requires `~/.claude/agents` to link to the checkout's `.claude/agents`,
+passes no agent-loading argument and exports no `SDLC_HOME`.
+
+- **Agents.** A launch from a bundle needs no `~/.claude/agents` link and never passes `--agents` (the agent set would
+  exceed the operating system's argument limit). Its agents are loaded by version-suffixed agent files. The choice follows a
+  spike with the real Claude Code, recorded in the implementation result of WI-0284: definitions reachable only through
+  `claude --add-dir <bundle>` start with `--agent`, resolve as subagents, run their PreToolUse hook and keep the entry
+  agent's `Agent(...)` allowlist, and win against a same-named definition in `~/.claude/agents`, but a definition of the
+  repository's own `.claude/agents` with the same name wins against them, so `--add-dir` was not selected.
+- **Copies.** Outside a dry run the launch writes one copy of each definition of the bundle's `.claude/agents` into
+  `~/.claude/agents` as a regular file named `<name>-<suffix>.md`; the suffix is `-` and the bundle id lowercased, with each
+  run of other characters one hyphen (`sdlc-planner-0-12-3-<hash12>`), and starts the suffixed entry agent. Copies of
+  different bundles coexist. A copy differs from the bundle's definition only in the suffix on the `name:` value, on each
+  name of the entry agent's `Agent(...)` list and on the guard hook's `--agent` value (the guard applies its role rules only
+  when the hook input's `agent_type` equals that value), and the entry agent's copy has one added instruction to append the
+  suffix to the `agent` of a start entry. Names that are data (`--by`, `authoredBy`, claim records, schema enums) stay
+  plain. `--dry-run` prints the suffixed `--agent` and writes nothing.
+- **Baked paths.** The guard hook and script commands in a bundle's definitions carry the absolute paths the build bakes
+  in (`--final-path`, which must equal the directory `bundle install` puts the bundle in), so every snippet runs with the
+  source checkout renamed away and without a `~/.claude/agents` link.
+- **Refusal.** The launch exits 1 naming the link, and writes nothing, while `~/.claude/agents` is a link into a source
+  checkout, as `scripts/install.mjs` leaves it today; remove the link first. Any other `~/.claude/agents`, including a
+  link to a directory that is not a checkout, is written to as it is.
+- **`SDLC_HOME`.** The claude session receives `SDLC_HOME`: the value of the variable when it is set and not empty,
+  otherwise `<HOME>/.sdlc`, next to `SDLC_ORCHESTRATOR_REPOSITORY` and `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`.
+
+`tests/launch-bundle.test.ts` and `tests/agent-definitions/WI-0284.test.ts` prove it on bundles built and installed in
+temporary directories with a stub `claude`; the spike is recorded in the work item's implementation result.

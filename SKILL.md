@@ -2141,6 +2141,24 @@ id and the fix (the repository's setup script, or `bundle install`). `sdlc versi
 by a command of the CLI: it reports the bundle's id, version and source (`pin`, `env` or `current`), and `--json` emits
 `sdlc-cli-version/v1` (`schemas/sdlc-cli-version/v1`). README.md describes the shim in full.
 
+A launch from an installed bundle (`node <home>/<id>/scripts/launch.mjs`, WI-0284) starts the orchestrator with that
+bundle's agents. The scripts of a bundle are known to be a bundle's by its `bundle.json` in the sdlc root; a launch from a
+source checkout has none and is unchanged: it still requires `~/.claude/agents` to link to the checkout's agent
+definitions, passes no agent-loading argument and exports no `SDLC_HOME`. A launch from a bundle needs no
+`~/.claude/agents` link, never passes `--agents` and loads the agents by version-suffixed agent files, the mechanism the
+recorded spike selected: Claude Code resolves a definition of `claude --add-dir <bundle>` behind a same-named definition
+in the repository's own `.claude/agents`, so `--add-dir` was not selected. The launch writes, as regular files into
+`~/.claude/agents` (the agent directory of `HOME`), one copy of each definition of the bundle under the name with the
+suffix `-<id>` (the id lowercased, each run of other characters one hyphen, for example `sdlc-planner-0-12-3-<hash12>`),
+and starts the suffixed entry agent. The suffix goes only on the `name:` value, on each name of the entry agent's
+`Agent(...)` list and on the guard hook's `--agent` value, and the entry agent's copy has one added instruction to append
+it to the `agent` of a start entry; every other agent name (`--by`, `authoredBy`, claim records, schema enums) stays plain.
+Copies of two bundles coexist, and two repositories launched at once from two bundles each use their own. The launch
+refuses, writing nothing, while `~/.claude/agents` is still a link into a source checkout, as the installer leaves it
+today: remove the link first. It passes `SDLC_HOME` to the claude session: the variable when set and not empty, otherwise
+`<HOME>/.sdlc`. The paths of the guard hook and the script commands in the copies are the absolute paths the bundle build
+bakes in, so they work with the checkout renamed away. README.md describes it in full.
+
 Hook behavior is centralized in `scripts/git_hooks.mjs`. The installer derives
 its complete hook list from `ALL_GIT_HOOKS`, preserves unmanaged hook content, and
 is idempotent. Do not edit individual installed hook files to implement policy.
