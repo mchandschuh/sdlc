@@ -1,20 +1,21 @@
 // Shared configuration and runtime-state helpers for the sdlc orchestrator
 // (scripts/launch.mjs, sdlc-dispatch-preview.mjs, sdlc-orchestrator-state.mjs, sdlc-agent-guard.mjs).
 //
-// Configuration, in layers, each merged over the one before (objects key by key; arrays, the gates
-// included, and scalars replaced): DEFAULT_CONFIG, then the sdlc file <sdlc>/.claude/sdlc-orchestrator.json,
-// then the repository file <repository>/.claude/sdlc-orchestrator.json of the target repository (when it
-// exists and is not the sdlc file itself), then launch.mjs's command-line overrides. launch.mjs writes the
-// effective result into the target repository's Git common directory, where every script and agent reads
-// it, and records both files and the overrides next to it. The dispatch classification recomputes the
-// effective configuration from that record (reloadConfig), so an edit to either file applies at the next
-// classification of a running session; a claim keeps the configuration in force when it was recorded, for
-// the agent that holds it.
+// Configuration, in six layers resolved by the one function of sdlc-configuration.mjs, lowest first (objects
+// member by member; arrays, the gates included, and scalars replaced): <sdlc>/config/defaults.json, then
+// <sdlc home>/config.json, then <sdlc home>/repositories/<slug>-<id8>/config.json (per user, never committed),
+// then the .sdlc/config.json committed on the primary branch (team policy keys only), then the config.json of the
+// directory SDLC_CONFIG names, then launch.mjs's command-line options. <sdlc home> is SDLC_HOME when set and not
+// empty, otherwise ~/.sdlc. launch.mjs writes the effective result into the target repository's Git common
+// directory, where every script and agent reads it, and records the options next to it. The dispatch
+// classification recomputes the effective configuration from the repository's layers and those options
+// (reloadConfig), so an edit to a layer applies at the next classification of a running session; a claim keeps
+// the configuration in force when it was recorded, for the agent that holds it.
 //
 // Runtime state lives in the target repository's Git common directory, never in a working tree
 // (found with `commonDirectory`, remembered for the length of one operation by `withCommonDirectoryMemo`):
 //   sdlc-orchestrator/config.json       effective configuration for this repository
-//   sdlc-orchestrator/session.json      the configuration files and command-line overrides of the session
+//   sdlc-orchestrator/session.json      the command-line overrides of the session (no path of a configuration layer)
 //   sdlc-orchestrator/entry.lock/       held by launch.mjs for the life of the session (real pid)
 //   sdlc-orchestrator/claims/<ID>.json  one running agent per work item
 //   sdlc-orchestrator/items/<ID>.json   per-item facts Git cannot carry (upgrade and send-back requests,
@@ -69,38 +70,25 @@ import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import {
+  loadDefaults, MODEL_ALIASES, mergeConfigurations, resolveConfiguration, SESSION_SCHEMA, validateConfig,
+} from './sdlc-configuration.mjs';
 
 export const SDLC_ROOT = resolve(import.meta.dirname, '..', '..');
-export const CONFIG_FILE = join(SDLC_ROOT, '.claude', 'sdlc-orchestrator.json');
-/** Where a repository keeps its own orchestrator configuration, relative to its root. */
-export const REPOSITORY_CONFIG_PATH = '.claude/sdlc-orchestrator.json';
 // Where the sdlc repository kept its steward state before it moved to ~/.sdlc/steward/state.json.
 export const COMMITTED_STEWARD_STATE_PATH = '.docs/process-reviews/state.json';
-export const MODEL_ALIASES = ['sonnet', 'opus', 'haiku', 'fable'];
+export { MODEL_ALIASES, validateConfig };
 export const LOCK_NAMES = ['integrator', 'main-checkout', 'steward'];
 export const MAIN_CHECKOUT_LOCK_MAX_AGE_MS = 15 * 60 * 1000;
 /** The owner name the merge train (sdlc-merge-train.mjs) takes the integrator and main-checkout locks under. */
 export const MERGE_TRAIN_OWNER = 'sdlc-merge-train';
 
-export const DEFAULT_CONFIG = {
-  caps: { planner: 2, strategyReviewer: 1, implementer: 2, reviewer: 1, scopeRequestReviewer: 1, integratorPerTarget: 1 },
-  // Agents of a role reserved for urgent work on top of `caps` (WI-0237): a candidate whose effective priority is
-  // urgent may start while the role runs fewer than caps + urgentCaps agents. The integrator has none.
-  urgentCaps: { planner: 3, strategyReviewer: 3, implementer: 3, reviewer: 3, scopeRequestReviewer: 3 },
-  planner: { model: 'sonnet', upgradeModel: 'opus', upgradeAfterFailedRounds: 2 },
-  advisor: 'fable',
-  stewardEvery: 5,
-  stabilityImproverEvery: 5,
-  reviewRounds: 3,
-  strategyRounds: 3,
-  staleLock: 'needs-user',
-  gates: ['yarn typecheck', 'yarn build', 'yarn test'],
-  gateConcurrency: 2,
-  commitTrailer: '',
-  // The request acceptance stage (WI-0267): 'on' classifies a request without a decision `accept` (or `blocked`
-  // while the repository guidelines are missing or invalid); 'off' classifies it as before.
-  acceptance: 'off',
-};
+/**
+ * The shipped defaults: config/defaults.json of this sdlc root, without `schema`. It sets every orchestrator key
+ * (the request acceptance stage `acceptance` included: 'on' classifies a request without a decision `accept`,
+ * or `blocked` while the repository guidelines are missing or invalid; 'off' classifies it as before).
+ */
+export const DEFAULT_CONFIG = loadDefaults(SDLC_ROOT);
 
 export function git(directory, args) {
   try {
@@ -172,48 +160,8 @@ function isObject(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** Merge `override` over `base`: objects merge key by key, everything else (arrays included) is replaced. */
-export function mergeConfig(base, override) {
-  if (!isObject(override)) return structuredClone(base);
-  const result = structuredClone(base);
-  for (const [key, value] of Object.entries(override)) {
-    if (value === undefined) continue;
-    result[key] = isObject(value) && isObject(result[key]) ? mergeConfig(result[key], value) : structuredClone(value);
-  }
-  return result;
-}
-
-export function validateConfig(config) {
-  const errors = [];
-  const positive = (value) => Number.isInteger(value) && value >= 1;
-  for (const key of Object.keys(config)) if (!(key in DEFAULT_CONFIG)) errors.push(`unknown key "${key}"`);
-  for (const key of Object.keys(config.caps ?? {})) if (!(key in DEFAULT_CONFIG.caps)) errors.push(`unknown key "caps.${key}"`);
-  for (const key of Object.keys(config.planner ?? {})) if (!(key in DEFAULT_CONFIG.planner)) errors.push(`unknown key "planner.${key}"`);
-  for (const role of Object.keys(DEFAULT_CONFIG.caps)) {
-    if (!positive(config.caps?.[role])) errors.push(`caps.${role} must be an integer of at least 1`);
-  }
-  if (config.caps?.integratorPerTarget !== 1) errors.push('caps.integratorPerTarget must be 1: one integrator per merge target is an invariant');
-  // urgentCaps: a missing map or role means the default; a role present must be an integer of at least 0.
-  if (config.urgentCaps !== undefined && !isObject(config.urgentCaps)) errors.push('urgentCaps must be an object of integers per role');
-  for (const key of Object.keys(isObject(config.urgentCaps) ? config.urgentCaps : {})) {
-    if (key === 'integrator') errors.push('urgentCaps.integrator is not allowed: the integrator has no urgent cap');
-    else if (!(key in DEFAULT_CONFIG.urgentCaps)) errors.push(`unknown key "urgentCaps.${key}"`);
-    else if (!(Number.isInteger(config.urgentCaps[key]) && config.urgentCaps[key] >= 0)) errors.push(`urgentCaps.${key} must be an integer of at least 0`);
-  }
-  for (const key of ['model', 'upgradeModel']) {
-    if (!MODEL_ALIASES.includes(config.planner?.[key])) errors.push(`planner.${key} must be one of ${MODEL_ALIASES.join(', ')}`);
-  }
-  if (!positive(config.planner?.upgradeAfterFailedRounds)) errors.push('planner.upgradeAfterFailedRounds must be an integer of at least 1');
-  if (config.advisor !== 'off' && (typeof config.advisor !== 'string' || config.advisor.length === 0)) errors.push('advisor must be a model alias, a model id, or "off"');
-  for (const key of ['stewardEvery', 'stabilityImproverEvery', 'reviewRounds', 'strategyRounds', 'gateConcurrency']) {
-    if (!positive(config[key])) errors.push(`${key} must be an integer of at least 1`);
-  }
-  if (config.staleLock !== 'needs-user') errors.push('staleLock supports only "needs-user"');
-  if (!Array.isArray(config.gates) || config.gates.some((gate) => typeof gate !== 'string' || gate.length === 0)) errors.push('gates must be an array of command strings');
-  if (typeof config.commitTrailer !== 'string') errors.push('commitTrailer must be a string');
-  if (config.acceptance !== 'on' && config.acceptance !== 'off') errors.push('acceptance must be "on" or "off"');
-  return errors;
-}
+/** The one merge of sdlc-configuration.mjs: objects merge member by member, everything else (arrays included) is replaced. */
+export const mergeConfig = mergeConfigurations;
 
 /**
  * The urgent cap of every role that has one: `config.urgentCaps` over DEFAULT_CONFIG's, so a missing role, or one whose
@@ -225,70 +173,6 @@ export function effectiveUrgentCaps(config) {
   return Object.fromEntries(Object.keys(DEFAULT_CONFIG.urgentCaps).map((role) => [role, valid(configured[role]) ? configured[role] : DEFAULT_CONFIG.urgentCaps[role]]));
 }
 
-/** DEFAULT_CONFIG overlaid with the configuration file. Throws when the file is not valid JSON. */
-export function loadFileConfig(configFile = CONFIG_FILE) {
-  const file = readJsonFile(configFile);
-  if (file === null) throw new Error(`${configFile} is not valid JSON`);
-  return mergeConfig(DEFAULT_CONFIG, file ?? {});
-}
-
-/** The repository file of the repository whose root is `root`: `<root>/.claude/sdlc-orchestrator.json`. */
-export function repositoryConfigFile(root) {
-  return join(root, ...REPOSITORY_CONFIG_PATH.split('/'));
-}
-
-function sameFile(left, right) {
-  return realDirectory(left) === realDirectory(right);
-}
-
-/**
- * The configuration files layered over DEFAULT_CONFIG, lowest first: the sdlc file, then the repository file
- * unless it is the sdlc file itself (the sdlc repository launching itself), which is not a second layer.
- */
-export function configLayers(configFile, repositoryFile) {
-  return typeof repositoryFile === 'string' && !sameFile(repositoryFile, configFile) ? [configFile, repositoryFile] : [configFile];
-}
-
-/**
- * DEFAULT_CONFIG, then the sdlc file, then the repository file (configLayers; a missing file adds nothing),
- * then `overrides`, with the problems that make the result unusable. Returns { config, problems, files, file }:
- * `files` lists the files that were read, in precedence order; every problem names the file (or the launch
- * options) whose layer introduced it, and `file` is the file that introduced the first problem. A problem of the
- * merged configuration belongs to the lowest layer from which on every merged result has it. Never throws for
- * the files' content and never writes them.
- */
-export function resolveConfig(configFile, overrides = {}, repositoryFile = undefined) {
-  const layers = configLayers(configFile, repositoryFile);
-  const files = [];
-  const contents = [];
-  const unreadable = [];
-  for (const path of layers) {
-    const content = readJsonFile(path);
-    if (content === undefined) continue;
-    files.push(path);
-    if (content === null) unreadable.push({ path, problem: `${path} is not valid JSON` });
-    else if (!isObject(content)) unreadable.push({ path, problem: `${path} does not hold a JSON object` });
-    else contents.push({ source: path, content });
-  }
-  if (unreadable.length > 0) return { problems: unreadable.map(({ problem }) => problem), files, file: unreadable[0].path };
-  const steps = [...contents, { source: 'the launch options', content: overrides }];
-  let merged = DEFAULT_CONFIG;
-  const found = steps.map(({ content }) => {
-    merged = mergeConfig(merged, content);
-    return validateConfig(merged);
-  });
-  const config = merged;
-  const final = found.at(-1);
-  if (final.length === 0) return { config, problems: [], files };
-  const owners = final.map((problem) => {
-    let layer = steps.length - 1;
-    while (layer > 0 && found[layer - 1].includes(problem)) layer -= 1;
-    return steps[layer].source;
-  });
-  const file = owners.find((owner) => layers.includes(owner)) ?? files.at(-1) ?? configFile;
-  return { problems: final.map((problem, index) => `${owners[index]}: ${problem}`), files, file };
-}
-
 function configPath(root) {
   return join(stateDirectory(root), 'config.json');
 }
@@ -298,24 +182,34 @@ function sessionPath(root) {
 }
 
 /**
- * Records a session's configuration for `root`, as scripts/launch.mjs does at every launch: the effective
- * configuration (config.json) and what it is computed from (session.json: the sdlc file, the repository
- * file, and the command-line overrides), so reloadConfig can recompute it. Throws when the result is not
- * valid.
+ * The effective configuration of the repository whose main checkout (or linked worktree) is `root`, resolved by the
+ * one function of sdlc-configuration.mjs from the sdlc root of this library, the process environment and the
+ * repository's layers, with `flags` (the launch options) as the highest layer. Returns { config, layers, origins,
+ * problems, file }; see resolveConfiguration. Writes nothing.
  */
-export function recordSession(root, { configFile = CONFIG_FILE, repositoryFile = repositoryConfigFile(root), overrides = {} } = {}) {
-  const { config, problems } = resolveConfig(configFile, overrides, repositoryFile);
+export function resolveRepositoryConfiguration(root, { flags, locations = false } = {}) {
+  return resolveConfiguration({ sdlcRoot: SDLC_ROOT, repository: root, environment: process.env, flags, locations });
+}
+
+/**
+ * Records a session's configuration for `root`, as scripts/launch.mjs does at every launch: the effective
+ * configuration (config.json) and what it is computed from (session.json: the launch options only, in the shape
+ * of schemas/sdlc-orchestrator-session/v1), so reloadConfig can recompute it from the repository's layers. Throws
+ * when the result is not valid.
+ */
+export function recordSession(root, { overrides = {} } = {}) {
+  const { config, problems } = resolveRepositoryConfiguration(root, { flags: overrides, locations: true });
   if (!config) throw new Error(`invalid configuration:\n  - ${problems.join('\n  - ')}`);
   // JSON drops the options that were not given, so only given options are recorded.
-  writeJsonFile(sessionPath(root), { configFile, repositoryFile, overrides: JSON.parse(JSON.stringify(overrides)) });
+  writeJsonFile(sessionPath(root), { schema: SESSION_SCHEMA, overrides: JSON.parse(JSON.stringify(overrides)) });
   writeJsonFile(configPath(root), config);
   return config;
 }
 
 /**
- * The effective configuration of `root`: what launch.mjs wrote (or the last change reloadConfig stored),
- * else the file configuration. With `workItemId`, the configuration recorded in that work item's claim,
- * so a running agent keeps the values it was started with; without such a claim, the current one.
+ * The effective configuration of `root`: what launch.mjs wrote (or the last change reloadConfig stored), else the
+ * shipped defaults. With `workItemId`, the configuration recorded in that work item's claim, so a running agent
+ * keeps the values it was started with; without such a claim, the current one.
  */
 export function loadConfig(root, workItemId) {
   if (workItemId !== undefined) {
@@ -323,36 +217,45 @@ export function loadConfig(root, workItemId) {
     if (isObject(claimed)) return mergeConfig(DEFAULT_CONFIG, claimed);
   }
   const effective = readJsonFile(configPath(root));
-  return isObject(effective) ? mergeConfig(DEFAULT_CONFIG, effective) : loadFileConfig();
+  return mergeConfig(DEFAULT_CONFIG, isObject(effective) ? effective : {});
 }
 
 /**
- * Applies a change of a configuration file to the session of `root`, for the dispatch classification.
- * Returns { config, invalid? }:
- * - No session record (no session, or one launched before sessions were recorded): the stored
- *   configuration, unchanged; recomputing it would drop command-line options that were never recorded.
- * - Valid files: the defaults, then the sdlc file, then the repository file the session recorded (none for a
- *   session recorded before repository files), then the recorded overrides. When that differs from the stored configuration it is stored and logged once as a
- *   `config-changed` event.
- * - An invalid file: the stored configuration stays in force, and `invalid` names the file that introduced
- *   the first problem, and the problems. Nothing is written.
+ * The configuration of the session of `root` as the dispatch classification sees it. Returns { config, invalid?,
+ * recorded, stored?, layers? } and writes nothing:
+ * - No session record in the shape of schemas/sdlc-orchestrator-session/v1 (no session, or one launched before this
+ *   shape, which names configuration files): the stored configuration, unchanged (`recorded` false); recomputing it
+ *   would drop command-line options that were never recorded.
+ * - A recorded session: the configuration the repository's layers and the recorded options resolve to
+ *   (resolveConfiguration, the options as the highest layer), with the `stored` one for comparison.
+ * - An invalid layer: the stored configuration stays in force, and `invalid` names the file that introduced the
+ *   first problem, and the problems.
  */
-export function reloadConfig(root) {
+export function sessionConfiguration(root) {
   const session = readJsonFile(sessionPath(root));
-  if (!isObject(session) || typeof session.configFile !== 'string') return { config: loadConfig(root) };
+  if (!isObject(session) || session.schema !== SESSION_SCHEMA) return { config: loadConfig(root), recorded: false };
   const stored = readJsonFile(configPath(root));
   const overrides = isObject(session.overrides) ? session.overrides : {};
-  // A session recorded before repository files has none and stays as it was launched: the classified root may
-  // be a linked worktree, whose copy of the repository file is its branch's, not the main checkout's.
-  const repositoryFile = typeof session.repositoryFile === 'string' ? session.repositoryFile : undefined;
-  const { config, problems, files, file } = resolveConfig(session.configFile, overrides, repositoryFile);
+  const { config, problems, file, layers } = resolveRepositoryConfiguration(root, { flags: overrides });
   if (!config) {
     const kept = isObject(stored) ? stored : overrides;
-    return { config: mergeConfig(DEFAULT_CONFIG, kept), invalid: { file, problems } };
+    return { config: mergeConfig(DEFAULT_CONFIG, kept), invalid: { file, problems }, recorded: true, stored };
   }
-  if (!isDeepStrictEqual(stored, config)) {
+  return { config, recorded: true, stored, layers };
+}
+
+/**
+ * Applies a change of a configuration layer to the session of `root`, for the dispatch classification
+ * (sessionConfiguration decides what the configuration is). Returns { config, invalid? }. When the recomputed
+ * configuration differs from the stored one it is stored and logged once as a `config-changed` event; an invalid
+ * layer writes nothing.
+ */
+export function reloadConfig(root) {
+  const { config, invalid, recorded, stored, layers } = sessionConfiguration(root);
+  if (invalid) return { config, invalid };
+  if (recorded && !isDeepStrictEqual(stored, config)) {
     writeJsonFile(configPath(root), config);
-    logEvent(root, { type: 'config-changed', file: session.configFile, files, config });
+    logEvent(root, { type: 'config-changed', layers, config });
   }
   return { config };
 }

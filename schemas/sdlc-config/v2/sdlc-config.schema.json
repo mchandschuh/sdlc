@@ -1,0 +1,436 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.handschuh.dev/sdlc/config/v2",
+  "title": "SDLC Configuration v2",
+  "description": "Closed sdlc configuration document, the shape of every configuration layer: config/defaults.json of the sdlc root (the lowest layer), <sdlc home>/config.json, <sdlc home>/repositories/<slug>-<id8>/config.json, the committed .sdlc/config.json of the primary branch, the config.json of the directory SDLC_CONFIG names, and, as launch options, scripts/launch.mjs. A layer sets any subset of the keys; the layers are merged lowest first, objects member by member, arrays and other values replaced. <sdlc home> is SDLC_HOME when that is set and not empty, otherwise ~/.sdlc. The keys gates, reviewRounds, strategyRounds, stewardEvery, stabilityImproverEvery, staleLock and acceptance are the team policy keys: the committed .sdlc/config.json (the CommittedFile definition) accepts only these and `schema`; every other key is machine-scope and belongs to the user's files. `schema` is optional and names the schema of the file (this identifier, or the config/v1 identifier the pre-commit hook writes); it is not part of the resolved configuration. The CLI reads repositoryRoot, schemaRegistryRoot and repositories; the orchestrator reads the other keys. Every orchestrator key is set in config/defaults.json, so the resolved configuration always has them.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [],
+  "properties": {
+    "schema": {
+      "enum": [
+        "https://schemas.handschuh.dev/sdlc/config/v2",
+        "https://schemas.handschuh.dev/sdlc/config/v1"
+      ],
+      "description": "The schema identifier of the file: config/v2, or config/v1 as the pre-commit hook writes it. It describes the file and is not part of the resolved configuration.",
+      "examples": [
+        "https://schemas.handschuh.dev/sdlc/config/v2"
+      ]
+    },
+    "repositoryRoot": {
+      "type": "string",
+      "pattern": "^/.+$",
+      "description": "Absolute default target repository root (deprecated legacy key; accepted and never selected).",
+      "examples": [
+        "/repository"
+      ]
+    },
+    "schemaRegistryRoot": {
+      "type": "string",
+      "pattern": "^/.+$",
+      "description": "Absolute root that contains the sdlc schemas directory, which the CLI validates with instead of its own.",
+      "examples": [
+        "/opt/sdlc"
+      ]
+    },
+    "repositories": {
+      "type": "object",
+      "description": "Legacy registry of repositories, mapping a name to an absolute repository root. It is read, unchanged, only while ~/.sdlc/registry.json does not exist.",
+      "propertyNames": {
+        "minLength": 1
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^/.+$",
+        "description": "Absolute root of the registered repository."
+      },
+      "examples": [
+        {
+          "sdlc": "/path/to/sdlc"
+        }
+      ]
+    },
+    "caps": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "description": "Machine-scope: agents of a role that run at once. integratorPerTarget is the integrators per merge target and is always 1.",
+      "properties": {
+        "planner": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Concurrent planners.",
+          "examples": [
+            2
+          ]
+        },
+        "strategyReviewer": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Concurrent strategy reviewers.",
+          "examples": [
+            1
+          ]
+        },
+        "implementer": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Concurrent implementers.",
+          "examples": [
+            2
+          ]
+        },
+        "reviewer": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Concurrent reviewers.",
+          "examples": [
+            1
+          ]
+        },
+        "scopeRequestReviewer": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Concurrent scope-request reviewers.",
+          "examples": [
+            1
+          ]
+        },
+        "integratorPerTarget": {
+          "const": 1,
+          "description": "Integrators per merge target: one, an invariant.",
+          "examples": [
+            1
+          ]
+        }
+      },
+      "examples": [
+        {
+          "implementer": 4
+        },
+        {
+          "planner": 2,
+          "strategyReviewer": 1,
+          "implementer": 2,
+          "reviewer": 1,
+          "scopeRequestReviewer": 1,
+          "integratorPerTarget": 1
+        }
+      ]
+    },
+    "urgentCaps": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "description": "Machine-scope: agents of a role reserved for urgent work on top of caps; the integrator has none.",
+      "properties": {
+        "planner": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Urgent planners beyond the cap.",
+          "examples": [
+            3
+          ]
+        },
+        "strategyReviewer": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Urgent strategy reviewers beyond the cap.",
+          "examples": [
+            3
+          ]
+        },
+        "implementer": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Urgent implementers beyond the cap.",
+          "examples": [
+            3
+          ]
+        },
+        "reviewer": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Urgent reviewers beyond the cap.",
+          "examples": [
+            3
+          ]
+        },
+        "scopeRequestReviewer": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Urgent scope-request reviewers beyond the cap.",
+          "examples": [
+            3
+          ]
+        }
+      },
+      "examples": [
+        {
+          "implementer": 1
+        }
+      ]
+    },
+    "planner": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "description": "Machine-scope: the planner models, the model of a planner whose scope analysis asks for an upgrade, and the failed strategy-review rounds after which a planner is upgraded.",
+      "properties": {
+        "model": {
+          "enum": [
+            "sonnet",
+            "opus",
+            "haiku",
+            "fable"
+          ],
+          "description": "Planner model alias.",
+          "examples": [
+            "sonnet"
+          ]
+        },
+        "upgradeModel": {
+          "enum": [
+            "sonnet",
+            "opus",
+            "haiku",
+            "fable"
+          ],
+          "description": "Model alias of an upgraded planner.",
+          "examples": [
+            "opus"
+          ]
+        },
+        "upgradeAfterFailedRounds": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Failed strategy-review rounds after which a planner is upgraded.",
+          "examples": [
+            2
+          ]
+        }
+      },
+      "examples": [
+        {
+          "model": "opus"
+        }
+      ]
+    },
+    "advisor": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Machine-scope: advisor model for the session and its agents, a model alias, a model id, or off.",
+      "examples": [
+        "fable",
+        "off"
+      ]
+    },
+    "gateConcurrency": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Machine-scope: how many gate runs execute at once across the worktrees of a repository.",
+      "examples": [
+        2
+      ]
+    },
+    "commitTrailer": {
+      "type": "string",
+      "description": "Machine-scope: the trailer that ends every commit message an agent writes; an empty string means the Co-Authored-By trailer of the agent's session instructions.",
+      "examples": [
+        "",
+        "Implemented by A Developer"
+      ]
+    },
+    "gates": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "description": "One gate command.",
+        "examples": [
+          "npm test"
+        ]
+      },
+      "description": "Team policy: the gate commands every work item must pass, in order. Empty by default, in which case every gate run passes vacuously.",
+      "examples": [
+        [],
+        [
+          "yarn typecheck",
+          "yarn build",
+          "yarn test"
+        ]
+      ]
+    },
+    "reviewRounds": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Team policy: review rounds before the user is asked.",
+      "examples": [
+        3
+      ]
+    },
+    "strategyRounds": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Team policy: strategy-review rounds before the user is asked.",
+      "examples": [
+        3
+      ]
+    },
+    "stewardEvery": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Team policy: completed work items between process reviews.",
+      "examples": [
+        5
+      ]
+    },
+    "stabilityImproverEvery": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Team policy: completed work items between stability-improver reviews.",
+      "examples": [
+        5
+      ]
+    },
+    "staleLock": {
+      "const": "needs-user",
+      "description": "Team policy: what a stale lock becomes; only needs-user is supported.",
+      "examples": [
+        "needs-user"
+      ]
+    },
+    "acceptance": {
+      "enum": [
+        "on",
+        "off"
+      ],
+      "description": "Team policy: on classifies a request without an acceptance decision accept (or blocked while the repository guidelines are missing or invalid); off plans it as before.",
+      "examples": [
+        "off"
+      ]
+    }
+  },
+  "examples": [
+    {
+      "gates": [
+        "npm run typecheck",
+        "npm test"
+      ]
+    },
+    {
+      "schema": "https://schemas.handschuh.dev/sdlc/config/v2",
+      "caps": {
+        "implementer": 4
+      },
+      "planner": {
+        "model": "opus"
+      },
+      "commitTrailer": "Implemented by A Developer"
+    },
+    {
+      "schema": "https://schemas.handschuh.dev/sdlc/config/v1",
+      "schemaRegistryRoot": "/opt/sdlc"
+    }
+  ],
+  "$defs": {
+    "CommittedFile": {
+      "title": "Committed .sdlc/config.json",
+      "description": "The committed team policy file .sdlc/config.json, read from the primary branch: `schema` and the team policy keys only. A machine-scope key (paths, caps, urgent caps, gate concurrency, models and the advisor, the commit trailer) is rejected; it belongs to the per-user files.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "schema": {
+          "enum": [
+            "https://schemas.handschuh.dev/sdlc/config/v2",
+            "https://schemas.handschuh.dev/sdlc/config/v1"
+          ],
+          "description": "The schema identifier of the file: config/v2, or config/v1 as the pre-commit hook writes it. It describes the file and is not part of the resolved configuration.",
+          "examples": [
+            "https://schemas.handschuh.dev/sdlc/config/v2"
+          ]
+        },
+        "gates": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "description": "One gate command.",
+            "examples": [
+              "npm test"
+            ]
+          },
+          "description": "Team policy: the gate commands every work item must pass, in order. Empty by default, in which case every gate run passes vacuously.",
+          "examples": [
+            [],
+            [
+              "yarn typecheck",
+              "yarn build",
+              "yarn test"
+            ]
+          ]
+        },
+        "reviewRounds": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Team policy: review rounds before the user is asked.",
+          "examples": [
+            3
+          ]
+        },
+        "strategyRounds": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Team policy: strategy-review rounds before the user is asked.",
+          "examples": [
+            3
+          ]
+        },
+        "stewardEvery": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Team policy: completed work items between process reviews.",
+          "examples": [
+            5
+          ]
+        },
+        "stabilityImproverEvery": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Team policy: completed work items between stability-improver reviews.",
+          "examples": [
+            5
+          ]
+        },
+        "staleLock": {
+          "const": "needs-user",
+          "description": "Team policy: what a stale lock becomes; only needs-user is supported.",
+          "examples": [
+            "needs-user"
+          ]
+        },
+        "acceptance": {
+          "enum": [
+            "on",
+            "off"
+          ],
+          "description": "Team policy: on classifies a request without an acceptance decision accept (or blocked while the repository guidelines are missing or invalid); off plans it as before.",
+          "examples": [
+            "off"
+          ]
+        }
+      },
+      "examples": [
+        {
+          "schema": "https://schemas.handschuh.dev/sdlc/config/v2",
+          "gates": [
+            "npm run typecheck",
+            "npm test"
+          ],
+          "reviewRounds": 4
+        }
+      ]
+    }
+  }
+}

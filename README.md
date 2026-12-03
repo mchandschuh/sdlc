@@ -189,7 +189,7 @@ with `yarn build --sourceMap false` (so no source map names the excluded `src` o
 
 The bundle holds exactly `bin`, `dist`, `scripts`, `schemas`, `SKILL.md`, `package.json`, `.claude`, `config`,
 `node_modules` and `bundle.json`. Its `.claude` holds `agents`, `hooks` and `scripts` only, so `src`, `tests`, `.docs`,
-`.git`, worktrees, `.claude/settings*.json` and the dev repository's own `.claude/sdlc-orchestrator.json` are left out.
+`.git`, worktrees, `.claude/settings*.json` and the dev repository's own `.sdlc/config.json` are left out.
 Its `package.json` is the commit's without `devDependencies`, written as two-space JSON with a final line feed, and its
 `node_modules` is the production install. `config/defaults.json` is a neutral orchestrator configuration (an empty
 `commitTrailer` and no `gates`); nothing reads it yet.
@@ -227,8 +227,8 @@ implementation result.
 `sdlc bundle install --bundle <directory> [--json]` installs a built bundle (a directory that holds the manifest
 `bundle.json`, as `scripts/build-bundle.mjs` writes it) into `<home>/<id>`, where `<id>` is the `id` of its manifest,
 `<semVer>-<hash12>`. `<home>` is `$SDLC_HOME` when that variable is set and not empty, otherwise `~/.sdlc`, so a bundle
-lands in `~/.sdlc/<semVer>-<hash12>`. `SDLC_HOME` replaces `~/.sdlc` for the bundle directory only: the lookup of the
-sdlc configuration file, which also lives under `~/.sdlc`, is unchanged. The command reports `created`, or `unchanged`
+lands in `~/.sdlc/<semVer>-<hash12>`. `SDLC_HOME` replaces `~/.sdlc` for the bundle directory and for the user configuration
+files (see Configuration layers). The command reports `created`, or `unchanged`
 when the id is already installed.
 
 - **Verification.** Before it installs, and before it reports `unchanged`, the command checks the bundle it works on:
@@ -347,3 +347,45 @@ passes no agent-loading argument and exports no `SDLC_HOME`.
 
 `tests/launch-bundle.test.ts` and `tests/agent-definitions/WI-0284.test.ts` prove it on bundles built and installed in
 temporary directories with a stub `claude`; the spike is recorded in the work item's implementation result.
+
+## Configuration layers
+
+One function resolves the sdlc configuration for the CLI and for `scripts/launch.mjs` (the orchestrator) alike. It merges
+six layers, lowest first (objects member by member; arrays and single values replace what the lower layers set), and
+every layer is checked against the closed schema `sdlc-config/v2`:
+
+| # | Origin | File |
+| - | ------ | ---- |
+| 1 | `defaults` | `config/defaults.json` of the sdlc root: the neutral, complete values that ship with sdlc (no gate, no trailer) |
+| 2 | `user` | `<sdlc home>/config.json` |
+| 3 | `user-repository` | `<sdlc home>/repositories/<slug>-<id8>/config.json`: per user, never committed |
+| 4 | `repository` | `.sdlc/config.json` as committed on the repository's primary branch |
+| 5 | `environment` | `config.json` in the directory `SDLC_CONFIG` names |
+| 6 | `flags` | the options of `launch.mjs` (`--gate`, `--review-rounds`, ...) |
+
+`<sdlc home>` is `$SDLC_HOME` when that variable is set and not empty, otherwise `~/.sdlc`. In layer 3, `<slug>` is the
+directory name of the repository's main checkout and `<id8>` the first 8 characters of its repository id, the identity
+`sdlc repository list` shows, so every linked worktree of a repository reads the same file.
+
+- **Team policy and machine scope.** The committed `.sdlc/config.json` holds the team policy keys only: `gates`,
+  `reviewRounds`, `strategyRounds`, `stewardEvery`, `stabilityImproverEvery`, `staleLock` and `acceptance`. Every other
+  key (`caps`, `urgentCaps`, `planner`, `advisor`, `gateConcurrency`, `commitTrailer`, `schemaRegistryRoot`,
+  `repositoryRoot`, `repositories`) is machine scope: it is rejected in the committed file, with a message that names the
+  file and the key, and accepted in the user files. A developer keeps their own caps, models and commit trailer in
+  `<sdlc home>/repositories/<slug>-<id8>/config.json`, and a repository that uses npm can set `gates` there (or commit
+  them in `.sdlc/config.json`) instead of repeating `--gate` at every launch.
+- **Precedence.** The committed file is read from the primary branch (`master`, otherwise `main`), never from a working
+  tree or another branch, and it wins over the per-user repository file: the team's policy holds on every machine. Only
+  `sdlc config show` reads it among the CLI commands, so a broken team file never fails `work-item validate` in a Git hook.
+- **The old file.** `.claude/sdlc-orchestrator.json` is no longer read. `scripts/launch.mjs` refuses to launch a
+  repository whose main checkout still holds it while the resolved `gates` are empty, and names the two files to move
+  its values to: the policy to `.sdlc/config.json`, the caps, models and trailer to the per-user repository file.
+- **Seeing the result.** `sdlc config show [--origin] [--json]` prints the effective configuration of the repository the
+  command runs in, one line per value (`<JSON Pointer> = <value>`), with `--origin` the layer that supplied it, or with
+  `--json` the `cli-config-show/v1` document: the layers read, the configuration and the origins. `launch.mjs
+  --print-config` prints the same document, naming `flags` as the origin of the options given. Neither writes anything.
+- **The session.** The effective configuration of a running session is stored in
+  `<git-common-dir>/sdlc-orchestrator/config.json`. `session.json` beside it records only the launch options
+  (schema `orchestrator-session/v1`, no path of a layer), so an edit to a layer file applies at the next dispatch
+  classification under the options; an edit that makes a layer invalid keeps the last valid configuration and is
+  reported as a `config-invalid` attention entry. A session recorded by an earlier build keeps its stored configuration.

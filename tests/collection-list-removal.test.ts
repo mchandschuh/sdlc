@@ -806,6 +806,7 @@ describe('remaining commands', () => {
     expect(files.map((file) => file.replaceAll('\\', '/').split('/src/').at(-1))).toEqual([
       'cli/commands/bundle/install.command.ts',
       'cli/commands/bundle/list.command.ts',
+      'cli/commands/config/show.command.ts',
       'cli/commands/guidelines/show.command.ts',
       'cli/commands/guidelines/validate.command.ts',
       'cli/commands/hook.command.ts',

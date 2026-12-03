@@ -108,24 +108,27 @@ describe('WI-0279 bundle build', { timeout: BUILD_TEST_TIME_LIMIT_MS }, () => {
     const bundledFile = join(shared.out, 'config/defaults.json');
     expect(await readFile(bundledFile, 'utf8')).toBe(repositoryFile);
     const defaults = JSON.parse(repositoryFile) as Record<string, unknown>;
-    expect(defaults).toEqual({ commitTrailer: '', gates: [] });
+    // Since WI-0283 the defaults are complete; they stay neutral: no trailer and no gate.
+    expect(defaults).toMatchObject({ commitTrailer: '', gates: [] });
 
-    // The dev repository's own configuration holds the personal trailer and the yarn gates, and is not shipped.
-    const own = JSON.parse(await readFile(join(packageRoot, '.claude/sdlc-orchestrator.json'), 'utf8')) as { commitTrailer: string; gates: string[] };
-    expect(own.commitTrailer).not.toBe('');
+    // The dev repository's own policy (the yarn gates) is committed in .sdlc/config.json, which is not shipped; its
+    // personal trailer is in the developer's per-user file, and .claude/sdlc-orchestrator.json is gone.
+    const own = JSON.parse(await readFile(join(packageRoot, '.sdlc/config.json'), 'utf8')) as { commitTrailer?: string; gates: string[] };
+    expect(own.commitTrailer).toBeUndefined();
     expect(own.gates.length).toBeGreaterThan(0);
+    expect(existsSync(join(shared.out, '.sdlc'))).toBe(false);
     expect(existsSync(join(shared.out, '.claude/sdlc-orchestrator.json'))).toBe(false);
 
-    // resolveConfig of the bundle's orchestrator library accepts it as the sdlc configuration file.
+    // The resolution of the bundle's own module accepts the shipped defaults as the only layer.
     const home = await temporaryDirectory('sdlc-bb-home-');
     const resolved = await run(process.execPath, ['--input-type=module', '-e', [
       "import { pathToFileURL } from 'node:url';",
       "const library = await import(pathToFileURL(process.env.LIBRARY).href);",
-      'const resolution = library.resolveConfig(process.env.DEFAULTS, {}, undefined);',
-      'console.log(JSON.stringify({ problems: resolution.problems, files: resolution.files, commitTrailer: resolution.config?.commitTrailer, gates: resolution.config?.gates }));',
-    ].join('\n')], home, { HOME: home, LIBRARY: join(shared.out, '.claude/scripts/sdlc-orchestrator-lib.mjs'), DEFAULTS: bundledFile });
+      'const resolution = library.resolveConfiguration({ sdlcRoot: process.env.SDLC_ROOT, environment: { HOME: process.env.HOME }, homeDirectory: process.env.HOME });',
+      "console.log(JSON.stringify({ problems: resolution.problems, present: resolution.layers.filter((layer) => layer.present).map((layer) => layer.layer), commitTrailer: resolution.config?.commitTrailer, gates: resolution.config?.gates }));",
+    ].join('\n')], home, { HOME: home, LIBRARY: join(shared.out, '.claude/scripts/sdlc-configuration.mjs'), SDLC_ROOT: shared.out });
     expect(resolved.code, resolved.stderr).toBe(0);
-    expect(JSON.parse(resolved.stdout)).toEqual({ problems: [], files: [bundledFile], commitTrailer: '', gates: [] });
+    expect(JSON.parse(resolved.stdout)).toEqual({ problems: [], present: ['defaults'], commitTrailer: '', gates: [] });
   });
 
   // SDLC-TEST-CASE: WI-0279-10000000_TC-FROZEN-INSTALL
