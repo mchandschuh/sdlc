@@ -120,7 +120,7 @@ async function createLayout(): Promise<Layout> {
 }
 
 async function install(layout: Layout, options: { cwd?: string; installer?: string; home?: string } = {}): Promise<{ repositoryRoot: string; hooks: string[] }> {
-  const { stdout } = await execFileAsync(process.execPath, [options.installer ?? join(layout.sdlc, 'scripts/install.mjs'), '--hooks'], {
+  const { stdout } = await execFileAsync(process.execPath, [options.installer ?? join(layout.sdlc, 'scripts/install.mjs'), '--link-source', '--hooks'], {
     cwd: options.cwd ?? layout.consumer,
     env: { ...process.env, HOME: options.home ?? layout.home },
   });
@@ -130,7 +130,7 @@ async function install(layout: Layout, options: { cwd?: string; installer?: stri
 // WI-0138: run the installer and report its exit status and output instead of throwing on failure.
 async function installResult(layout: Layout, options: { home?: string } = {}): Promise<{ code: number; stdout: string; stderr: string }> {
   try {
-    const { stdout, stderr } = await execFileAsync(process.execPath, [join(layout.sdlc, 'scripts/install.mjs'), '--hooks'], {
+    const { stdout, stderr } = await execFileAsync(process.execPath, [join(layout.sdlc, 'scripts/install.mjs'), '--link-source', '--hooks'], {
       cwd: layout.consumer,
       env: { ...process.env, HOME: options.home ?? layout.home },
     });
@@ -511,7 +511,7 @@ interface InstallerRun {
 
 async function runInstaller(layout: Layout, args: readonly string[]): Promise<InstallerRun> {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [join(layout.sdlc, 'scripts/install.mjs'), ...args], {
+    const child = spawn(process.execPath, [join(layout.sdlc, 'scripts/install.mjs'), '--link-source', ...args], {
       cwd: layout.consumer,
       env: { ...process.env, HOME: layout.home },
       stdio: ['ignore', 'pipe', 'pipe'],

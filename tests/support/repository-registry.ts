@@ -113,7 +113,7 @@ export interface ProcessRun {
 }
 
 /** Run this checkout's scripts/install.mjs `--no-agents` as a child process in `cwd` with `home` as HOME. */
-export async function runInstaller(cwd: string, home: string, args: readonly string[] = ['--no-agents']): Promise<ProcessRun> {
+export async function runInstaller(cwd: string, home: string, args: readonly string[] = ['--link-source', '--no-agents']): Promise<ProcessRun> {
   try {
     const result = await execFileAsync(process.execPath, [installer, ...args], { cwd, env: { ...homeEnvironment(home), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }, encoding: 'utf8' });
     return { code: 0, stdout: result.stdout, stderr: result.stderr };

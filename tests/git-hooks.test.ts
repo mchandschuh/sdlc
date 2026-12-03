@@ -127,7 +127,7 @@ async function createRepository(options: TestRepositoryOptions = {}): Promise<{ 
     await writeFile(hook, options.existingHook);
     await chmod(hook, 0o755);
   }
-  await execFileAsync(process.execPath, [join(root, 'scripts/install.mjs'), '--hooks'], { cwd: root, env: { ...process.env, HOME: home } });
+  await execFileAsync(process.execPath, [join(root, 'scripts/install.mjs'), '--link-source', '--hooks'], { cwd: root, env: { ...process.env, HOME: home } });
   await git(root, ['add', '--', 'README.md']);
   await git(root, ['commit', '--quiet', '-m', 'fixture baseline']);
   return { root, hook, log };
@@ -187,7 +187,7 @@ describe('unified Git hook dispatcher', { timeout: HOOK_TEST_TIME_LIMIT_MS }, ()
     const first = await Promise.all(HOOKS.map((hook) => readFile(join(repository.root, '.git/hooks', hook), 'utf8')));
     const firstMode = (await stat(repository.hook)).mode & 0o111;
 
-    await execFileAsync(process.execPath, [join(repository.root, 'scripts/install.mjs'), '--hooks'], { cwd: repository.root, env: { ...process.env, HOME: join(repository.root, 'home') } });
+    await execFileAsync(process.execPath, [join(repository.root, 'scripts/install.mjs'), '--link-source', '--hooks'], { cwd: repository.root, env: { ...process.env, HOME: join(repository.root, 'home') } });
 
     const second = await Promise.all(HOOKS.map((hook) => readFile(join(repository.root, '.git/hooks', hook), 'utf8')));
     expect(second).toEqual(first);
@@ -391,7 +391,7 @@ describe('unified Git hook dispatcher', { timeout: HOOK_TEST_TIME_LIMIT_MS }, ()
         await writeFile(join(hooksDirectory, hook), previous.join('\n'));
       }
 
-      await execFileAsync(process.execPath, [join(repository.root, 'scripts/install.mjs'), '--hooks'], { cwd: repository.root, env: { ...process.env, HOME: join(repository.root, 'home') } });
+      await execFileAsync(process.execPath, [join(repository.root, 'scripts/install.mjs'), '--link-source', '--hooks'], { cwd: repository.root, env: { ...process.env, HOME: join(repository.root, 'home') } });
 
       const reinstalled = await Promise.all(HOOKS.map((hook) => readFile(join(hooksDirectory, hook), 'utf8')));
       for (const [index, hook] of HOOKS.entries()) {
@@ -452,7 +452,7 @@ describe('unified Git hook dispatcher', { timeout: HOOK_TEST_TIME_LIMIT_MS }, ()
       await writeFile(join(root, 'README.md'), 'fixture baseline\n');
       await git(root, ['add', '--', 'README.md']);
       await git(root, ['commit', '--quiet', '-m', 'fixture baseline']);
-      await execFileAsync(process.execPath, [join(root, 'scripts/install.mjs'), '--hooks'], { cwd: root, env: { ...process.env, HOME: home } });
+      await execFileAsync(process.execPath, [join(root, 'scripts/install.mjs'), '--link-source', '--hooks'], { cwd: root, env: { ...process.env, HOME: home } });
       await git(root, ['add', '--', '.docs/work-items/WI-0032', '.gitignore', 'bin/cli.js', 'dist', 'package.json', 'schemas', 'scripts', '.claude', 'config']);
       await git(root, ['commit', '--quiet', '-m', 'baseline WI-0032 fixture']);
 
@@ -508,7 +508,7 @@ describe('unified Git hook dispatcher', { timeout: HOOK_TEST_TIME_LIMIT_MS }, ()
     await git(root, ['commit', '--quiet', '-m', 'complete local revision fixture']);
     const head = await git(root, ['rev-parse', 'HEAD']);
     await git(root, ['tag', '--annotate', '0.7.3', '-m', 'Release 0.7.3']);
-    await execFileAsync(process.execPath, [join(root, 'scripts/install.mjs'), '--hooks'], { cwd: root, env: { ...process.env, HOME: join(root, 'home') } });
+    await execFileAsync(process.execPath, [join(root, 'scripts/install.mjs'), '--link-source', '--hooks'], { cwd: root, env: { ...process.env, HOME: join(root, 'home') } });
     const tagObject = await git(root, ['rev-parse', 'refs/tags/0.7.3']);
     const baseline = await git(root, ['rev-parse', 'HEAD~1']);
     const input = [`refs/heads/main ${head} refs/heads/main ${baseline}`, `refs/tags/0.7.3 ${tagObject} refs/tags/0.7.3 ${'0'.repeat(40)}`].join('\n') + '\n';
@@ -805,7 +805,7 @@ async function createRealCliRepository(): Promise<{ root: string; home: string }
   await git(root, ['init', '--quiet', '--initial-branch=master']);
   await git(root, ['config', 'user.email', 'sdlc-tests@example.invalid']);
   await git(root, ['config', 'user.name', 'sdlc tests']);
-  await execFileAsync(process.execPath, [join(root, 'scripts/install.mjs'), '--hooks'], { cwd: root, env: { ...process.env, HOME: home } });
+  await execFileAsync(process.execPath, [join(root, 'scripts/install.mjs'), '--link-source', '--hooks'], { cwd: root, env: { ...process.env, HOME: home } });
   await commitFixture(root, ['.gitignore', 'bin/cli.js', 'dist', 'package.json', 'schemas', 'scripts', '.claude', 'config'], 'real CLI fixture baseline');
   await mkdir(join(root, '.docs/work-items/WI-0001'), { recursive: true });
   await writeFile(join(root, requestPath('WI-0001')), requestContent('WI-0001'));
@@ -1182,7 +1182,7 @@ async function createTreeSchemasRepository(): Promise<TreeSchemasRepository> {
   await git(root, ['init', '--quiet', '--initial-branch=master']);
   await git(root, ['config', 'user.email', 'sdlc-tests@example.invalid']);
   await git(root, ['config', 'user.name', 'sdlc tests']);
-  await execFileAsync(process.execPath, [join(root, 'scripts/install.mjs'), '--hooks'], { cwd: root, env: { ...process.env, HOME: home, SDLC_CONFIG: undefined } });
+  await execFileAsync(process.execPath, [join(root, 'scripts/install.mjs'), '--link-source', '--hooks'], { cwd: root, env: { ...process.env, HOME: home, SDLC_CONFIG: undefined } });
   await commitFixture(root, ['.docs/work-items/WI-0032', '.gitignore', 'bin/cli.js', 'dist', 'package.json', 'schemas', 'scripts', '.claude', 'config'], 'tree schemas fixture baseline');
   const start = await runProcess(process.execPath, [join(root, 'bin/cli.js'), 'work-item', 'start', '--work-item', TREE_SCHEMAS_WORK_ITEM, '--json'], { cwd: root, env: { HOME: home, SDLC_CONFIG: undefined } });
   expect(start.code, start.output).toBe(0);

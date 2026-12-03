@@ -1,0 +1,271 @@
+import { execFile } from 'node:child_process';
+import { lstat, readFile, readlink, realpath, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { delimiter, isAbsolute, join, resolve } from 'node:path';
+import { promisify } from 'node:util';
+import { BUNDLE_MANIFEST, resolveBundleHome, verifyBundleDirectory } from './bundle-install.js';
+import { DiscoveryError } from './discovery.js';
+import { BINDING_PATH, parseBinding, type RepositoryBinding } from './repository-binding.js';
+import { repositoryIdentity } from './repository-identity.js';
+import { readRegistryFile } from './repository-registry.js';
+
+const execFileAsync = promisify(execFile);
+
+/** `sdlc doctor [--verify]` (WI-0287): one line per check of the binding, the bundle, the hooks, the agents, the registry, PATH and node. */
+
+export const DOCTOR_CHECKS = ['binding', 'bundle', 'hooks', 'agents', 'registry', 'PATH', 'node'] as const;
+export type DoctorCheckName = (typeof DOCTOR_CHECKS)[number];
+
+export interface DoctorCheck {
+  readonly name: DoctorCheckName;
+  readonly ok: boolean;
+  /** What was found when ok; otherwise the problem. */
+  readonly message: string;
+  /** How to fix it; present only when not ok. */
+  readonly fix?: string;
+}
+
+export interface DoctorOptions {
+  readonly verify?: boolean;
+  readonly home?: string;
+  readonly homeDirectory?: string;
+  readonly path?: string;
+  readonly nodeVersion?: string;
+}
+
+const MANAGED_START = '# >>> sdlc managed hook >>>';
+const MANAGED_END = '# <<< sdlc managed hook <<<';
+const SHIM_HOOKS = ['pre-commit', 'pre-push', 'post-merge', 'post-checkout'] as const;
+export const INIT_EVAL = 'eval "$(node "${SDLC_HOME:-$HOME/.sdlc}/bin/init.mjs")"';
+
+function fail(name: DoctorCheckName, message: string, fix: string): DoctorCheck {
+  return { name, ok: false, message, fix };
+}
+
+function pass(name: DoctorCheckName, message: string): DoctorCheck {
+  return { name, ok: true, message };
+}
+
+/** One output line of a check: `<name>: ok (<found>)` or `<name>: <problem>; fix: <fix>`. */
+export function checkLine(check: DoctorCheck): string {
+  return check.ok ? `${check.name}: ok (${check.message})` : `${check.name}: ${check.message}; fix: ${check.fix}`;
+}
+
+async function gitOutput(root: string, args: readonly string[]): Promise<string | undefined> {
+  try {
+    const environment = { ...process.env };
+    for (const name of Object.keys(environment)) if (name.startsWith('GIT_') && name !== 'GIT_CONFIG_NOSYSTEM' && name !== 'GIT_CONFIG_GLOBAL') delete environment[name];
+    return (await execFileAsync('git', ['-C', root, ...args], { encoding: 'utf8', env: environment })).stdout;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The root of the working tree that holds the working directory, or the working directory itself outside a repository. */
+async function repositoryRoot(): Promise<string> {
+  const top = (await gitOutput(process.cwd(), ['rev-parse', '--show-toplevel']))?.trim();
+  return top === undefined || top === '' ? process.cwd() : top;
+}
+
+type BindingState = { readonly binding: RepositoryBinding } | { readonly problem: string };
+
+async function readWorkingBinding(root: string): Promise<BindingState> {
+  const path = join(root, BINDING_PATH);
+  let text: string;
+  try {
+    text = await readFile(path, 'utf8');
+  } catch {
+    return { problem: `${path} does not exist, so this repository is bound to no sdlc bundle` };
+  }
+  try {
+    return { binding: parseBinding(text, path) };
+  } catch (error) {
+    return { problem: error instanceof DiscoveryError ? error.message : String(error) };
+  }
+}
+
+/** Whether `version` satisfies the comparators of `range`: `>=`, `>`, `<=`, `<`, `=`, `^`, `~`, partial versions and `x`, joined by spaces (and) and `||` (or). */
+export function satisfiesRange(version: string, range: string): boolean {
+  const parse = (text: string): number[] => text.replace(/^v/u, '').split('-')[0]!.split('.').map((part) => (/^[0-9]+$/u.test(part) ? Number.parseInt(part, 10) : Number.NaN));
+  const actual = parse(version);
+  const compare = (left: number[], right: number[]): number => {
+    for (let index = 0; index < 3; index += 1) {
+      const difference = (left[index] ?? 0) - (right[index] ?? 0);
+      if (difference !== 0) return difference;
+    }
+    return 0;
+  };
+  const comparator = (text: string): boolean => {
+    const match = /^(>=|<=|>|<|=|\^|~)?\s*v?([0-9]+|[xX*])(?:\.([0-9]+|[xX*]))?(?:\.([0-9]+|[xX*]))?(?:-[0-9A-Za-z.-]+)?$/u.exec(text);
+    if (!match) throw new DiscoveryError(`cannot read the range ${JSON.stringify(range)}`);
+    const parts = [match[2], match[3], match[4]].map((part) => (part === undefined || /^[xX*]$/u.test(part) ? undefined : Number.parseInt(part, 10)));
+    const known = parts.filter((part) => part !== undefined).length;
+    const base = parts.map((part) => part ?? 0);
+    const operator = match[1] ?? '=';
+    if (known === 0) return true;
+    const upper = (): number[] => {
+      if (known === 1) return [base[0]! + 1, 0, 0];
+      if (known === 2) return [base[0]!, base[1]! + 1, 0];
+      return [base[0]!, base[1]!, base[2]! + 1];
+    };
+    switch (operator) {
+      case '>=': return compare(actual, base) >= 0;
+      case '>': return known === 3 ? compare(actual, base) > 0 : compare(actual, upper()) >= 0;
+      case '<=': return known === 3 ? compare(actual, base) <= 0 : compare(actual, upper()) < 0;
+      case '<': return compare(actual, base) < 0;
+      case '~': return compare(actual, base) >= 0 && compare(actual, known === 1 ? [base[0]! + 1, 0, 0] : [base[0]!, base[1]! + 1, 0]) < 0;
+      case '^': {
+        const limit = base[0]! > 0 || known === 1 ? [base[0]! + 1, 0, 0] : base[1]! > 0 || known === 2 ? [0, base[1]! + 1, 0] : [0, 0, base[2]! + 1];
+        return compare(actual, base) >= 0 && compare(actual, limit) < 0;
+      }
+      default: return compare(actual, base) >= 0 && compare(actual, upper()) < 0;
+    }
+  };
+  return range.split('||').some((alternative) => {
+    const tokens = alternative.replace(/(>=|<=|>|<|=|\^|~)\s+/gu, '$1').trim().split(/\s+/u).filter(Boolean);
+    return tokens.length === 0 || tokens.every(comparator);
+  });
+}
+
+async function checkBundle(state: BindingState, home: string, verify: boolean): Promise<DoctorCheck> {
+  if ('problem' in state) return fail('bundle', 'there is no valid binding to name the bundle', 'bind the repository first (see the binding line)');
+  const { id, hash } = state.binding.sdlc;
+  const directory = join(home, id);
+  let manifest: { id?: unknown; hash?: unknown };
+  try {
+    manifest = JSON.parse(await readFile(join(directory, BUNDLE_MANIFEST), 'utf8')) as { id?: unknown; hash?: unknown };
+  } catch {
+    return fail('bundle', `the bundle ${id} the binding names is not installed in ${home}`, `install it with scripts/install.mjs from a checkout of sdlc ${state.binding.sdlc.version}, or run doctor through a bundle that is installed`);
+  }
+  if (manifest.id !== id || manifest.hash !== hash) {
+    return fail('bundle', `${directory}/bundle.json has the id ${String(manifest.id)} and hash ${String(manifest.hash)}, not the binding's ${id} and ${hash}`, 'reinstall the bundle with scripts/install.mjs, or rebind the repository with: sdlc bind <id>');
+  }
+  if (verify) {
+    const verification = await verifyBundleDirectory(directory);
+    if (verification.findings.length > 0) {
+      return fail('bundle', `bundle ${id} is not intact: ${verification.findings[0]}${verification.findings.length > 1 ? ` (and ${verification.findings.length - 1} more)` : ''}`, 'reinstall the bundle: make it writable (chmod -R u+w), remove it, and run scripts/install.mjs again');
+    }
+    return pass('bundle', `bundle ${id} is installed and every listed file has the bytes of its manifest`);
+  }
+  return pass('bundle', `bundle ${id} is installed; its manifest has the binding's id and hash`);
+}
+
+async function checkHooks(root: string): Promise<DoctorCheck> {
+  const gitPath = (await gitOutput(root, ['rev-parse', '--git-path', 'hooks']))?.trim();
+  if (gitPath === undefined || gitPath === '') return fail('hooks', `${root} has no Git hooks directory`, 'run the command in a Git repository');
+  const directory = resolve(root, gitPath);
+  const missing: string[] = [];
+  for (const name of SHIM_HOOKS) {
+    let content = '';
+    try {
+      content = await readFile(join(directory, name), 'utf8');
+    } catch {
+      content = '';
+    }
+    const start = content.indexOf(MANAGED_START);
+    const end = start < 0 ? -1 : content.indexOf(MANAGED_END, start);
+    if (end < 0 || !content.slice(start, end).includes(`bin/sdlc.mjs" hook ${name}`)) missing.push(name);
+  }
+  if (missing.length > 0) return fail('hooks', `the ${missing.join(', ')} hook${missing.length > 1 ? 's' : ''} in ${directory} ${missing.length > 1 ? 'have' : 'has'} no managed block that calls the shim`, 'run scripts/install.mjs in the repository to install the hooks');
+  return pass('hooks', `the ${SHIM_HOOKS.join(', ')} hooks call the shim`);
+}
+
+/** The source checkout `~/.claude/agents` links into, or undefined: a link whose target is `<root>/.claude/agents` of a directory that holds the orchestrator library and no bundle.json. */
+async function linkedCheckout(homeDirectory: string): Promise<string | undefined> {
+  const directory = join(homeDirectory, '.claude', 'agents');
+  try {
+    if (!(await lstat(directory)).isSymbolicLink()) return undefined;
+    const target = await realpath(directory);
+    const root = resolve(target, '..', '..');
+    if (!target.endsWith(join('.claude', 'agents'))) return undefined;
+    if (await stat(join(root, BUNDLE_MANIFEST)).then(() => true, () => false)) return undefined;
+    if (!(await stat(join(root, '.claude', 'scripts', 'sdlc-orchestrator-lib.mjs')).then(() => true, () => false))) return undefined;
+    return root;
+  } catch {
+    return undefined;
+  }
+}
+
+async function checkAgents(homeDirectory: string): Promise<DoctorCheck> {
+  const checkout = await linkedCheckout(homeDirectory);
+  if (checkout === undefined) {
+    const link = await readlink(join(homeDirectory, '.claude', 'agents')).catch(() => undefined);
+    return pass('agents', link === undefined ? '~/.claude/agents is not a link into an sdlc source checkout' : `~/.claude/agents links to ${link}, which is not an sdlc source checkout`);
+  }
+  return fail('agents', `~/.claude/agents is a link into the sdlc source checkout ${checkout}`, `remove the link with: rm ${join(homeDirectory, '.claude', 'agents')} (a launch from an installed bundle writes its own agent copies there)`);
+}
+
+async function checkRegistry(root: string, homeDirectory: string): Promise<DoctorCheck> {
+  let identity;
+  try {
+    identity = await repositoryIdentity(root);
+  } catch (error) {
+    return fail('registry', error instanceof Error ? error.message : String(error), 'fix the committed binding, then run scripts/install.mjs in the repository');
+  }
+  let document;
+  try {
+    document = await readRegistryFile({ homeDirectory });
+  } catch (error) {
+    return fail('registry', error instanceof Error ? error.message : String(error), 'fix or remove the registry, then run scripts/install.mjs in the repository');
+  }
+  if (document === undefined) return fail('registry', `the registry ${join(homeDirectory, '.sdlc', 'registry.json')} does not exist`, 'run scripts/install.mjs in the repository to register it');
+  if (!(document.repositories[identity.id]?.roots.includes(identity.root) ?? false)) {
+    return fail('registry', `the root ${identity.root} is not registered under the repository id ${identity.id}`, 'run scripts/install.mjs in the repository to register it');
+  }
+  return pass('registry', `${identity.root} is registered under ${identity.id}`);
+}
+
+async function firstOnPath(path: string): Promise<string | undefined> {
+  for (const entry of path.split(delimiter)) {
+    if (entry === '') continue;
+    const candidate = join(isAbsolute(entry) ? entry : resolve(entry), 'sdlc');
+    try {
+      const found = await stat(candidate);
+      if (found.isFile() && (found.mode & 0o111) !== 0) return candidate;
+    } catch {
+      // Not in this directory.
+    }
+  }
+  return undefined;
+}
+
+async function checkPath(home: string, path: string): Promise<DoctorCheck> {
+  const expected = join(home, 'bin', 'sdlc');
+  const found = await firstOnPath(path);
+  const fix = `evaluate in this terminal: ${INIT_EVAL}`;
+  if (found === undefined) return fail('PATH', `no sdlc is on PATH, so the shim ${expected} is not found`, fix);
+  const same = found === expected || (await realpath(join(found, '..')).catch(() => found)) === (await realpath(join(expected, '..')).catch(() => expected));
+  if (!same) return fail('PATH', `the first sdlc on PATH is ${found}, not the shim ${expected}`, fix);
+  return pass('PATH', `the first sdlc on PATH is ${expected}`);
+}
+
+function checkNode(state: BindingState, version: string): DoctorCheck {
+  if ('problem' in state) return fail('node', 'there is no valid binding to name the Node range', 'bind the repository first (see the binding line)');
+  const range = state.binding.sdlc.node;
+  try {
+    if (satisfiesRange(version, range)) return pass('node', `the running Node satisfies ${range}`);
+  } catch (error) {
+    return fail('node', error instanceof Error ? error.message : String(error), 'rebind the repository to a bundle with a valid node range: sdlc bind <id>');
+  }
+  return fail('node', `Node ${version} does not satisfy ${range}, the range the bound bundle needs`, `run sdlc with a Node that satisfies ${range}`);
+}
+
+/** Run the seven checks, in order. Nothing is written. */
+export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorCheck[]> {
+  const home = options.home ?? resolveBundleHome();
+  const homeDirectory = options.homeDirectory ?? homedir();
+  const root = await repositoryRoot();
+  const state = await readWorkingBinding(root);
+  const binding = 'problem' in state
+    ? fail('binding', state.problem, 'restore the file with git, or bind the repository: sdlc bind <id>')
+    : pass('binding', `${join(root, BINDING_PATH)} names sdlc ${state.binding.sdlc.version} (bundle ${state.binding.sdlc.id})`);
+  return [
+    binding,
+    await checkBundle(state, home, options.verify === true),
+    await checkHooks(root),
+    await checkAgents(homeDirectory),
+    await checkRegistry(root, homeDirectory),
+    await checkPath(home, options.path ?? process.env.PATH ?? ''),
+    checkNode(state, options.nodeVersion ?? process.versions.node),
+  ];
+}

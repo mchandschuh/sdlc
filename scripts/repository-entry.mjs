@@ -30,7 +30,7 @@ function refuse(message) {
 }
 
 function installCommand(sdlc) {
-  return `node ${sdlc ? join(sdlc, 'scripts', 'install.mjs') : '<sdlc checkout>/scripts/install.mjs'}`;
+  return `node ${sdlc ? join(sdlc, 'scripts', 'install.mjs') : '<sdlc checkout>/scripts/install.mjs'} --link-source`;
 }
 
 const self = fileURLToPath(import.meta.url);

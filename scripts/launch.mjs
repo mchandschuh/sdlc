@@ -369,7 +369,7 @@ function preflight(root, config, layers) {
   const agents = join(SDLC_ROOT, '.claude', 'agents');
   if (BUNDLE === undefined) {
     if (realpath(join(homedir(), '.claude', 'agents')) !== realpath(agents)) {
-      errors.push(`~/.claude/agents is not linked to ${agents}; run: node ${join(SDLC_ROOT, 'scripts', 'install.mjs')}`);
+      errors.push(`~/.claude/agents is not linked to ${agents}; run: node ${join(SDLC_ROOT, 'scripts', 'install.mjs')} --link-source`);
     }
   } else {
     // A bundle needs no link; it writes its copies into the agent directory, which must not lead into a checkout.
@@ -522,6 +522,18 @@ const stabilityBaseline = spawnSync(process.execPath, [join(SDLC_ROOT, '.claude'
 if (stabilityBaseline.status !== 0) console.error(`launch: warning: could not record the stability-improver baseline: ${stabilityBaseline.stderr.trim()}`);
 else if (JSON.parse(stabilityBaseline.stdout).created) console.error(`launch: recorded a stability-improver baseline for ${root}`);
 
+/**
+ * WI-0287: the PATH of a session a bundle launch starts: `<home>/bin`, where `sdlc` runs the shim, is the first entry, once, so
+ * the agents of the session and the commands they run find `sdlc` without a global PATH entry. A launch from a source checkout
+ * leaves PATH as it was. Nothing is written.
+ */
+function sessionPath() {
+  const current = process.env.PATH ?? '';
+  if (BUNDLE === undefined) return current;
+  const bin = join(sdlcHome(), 'bin');
+  return [bin, ...current.split(delimiter).filter((entry) => entry !== '' && entry !== bin)].join(delimiter);
+}
+
 const child = spawn('claude', claudeArguments, {
   cwd: root,
   stdio: 'inherit',
@@ -529,7 +541,7 @@ const child = spawn('claude', claudeArguments, {
     ...process.env,
     SDLC_ORCHESTRATOR_REPOSITORY: root,
     // A bundle's agents locate the installed bundles through SDLC_HOME; a launch from a checkout adds nothing.
-    ...(BUNDLE === undefined ? {} : { SDLC_HOME: sdlcHome() }),
+    ...(BUNDLE === undefined ? {} : { SDLC_HOME: sdlcHome(), PATH: sessionPath() }),
     // The dispatcher starts every agent itself; agents never start agents.
     CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH: '1',
   },

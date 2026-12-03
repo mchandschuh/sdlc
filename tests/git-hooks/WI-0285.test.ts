@@ -143,7 +143,7 @@ interface InstallReport {
 }
 
 async function install(world: World, root: string, installer = join(world.sdlc, 'scripts/install.mjs')): Promise<{ run: Run; report: InstallReport }> {
-  const result = await run(process.execPath, [installer, '--hooks'], { cwd: root, env: environmentOf(world) });
+  const result = await run(process.execPath, [installer, '--link-source', '--hooks'], { cwd: root, env: environmentOf(world) });
   return { run: result, report: result.code === 0 ? (JSON.parse(result.stdout) as InstallReport) : ({ hooks: [] } as unknown as InstallReport) };
 }
 

@@ -10,15 +10,17 @@
  */
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { chmod, cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, resolve } from 'node:path';
+import { delimiter, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import yargs from 'yargs/yargs';
 import YAML from 'yaml';
 import { main } from '../../src/cli/main.js';
 import { discoverCommands } from '../../src/cli/command-discovery.js';
+import { registerRoot } from '../../src/core/repository-bind.js';
+import { bindingFromManifest, writeBinding, type BundleManifestFields } from '../../src/core/repository-binding.js';
 import type { SdlcCommandModule } from '../../src/cli/command-types.js';
 import { loadFixtureRegistry } from './cli-command-fixtures/registry.js';
 import { makeTreeWritable, writeFixtureBundle } from './bundle-install.js';
@@ -95,6 +97,8 @@ export interface CliFixture {
   readonly root: string;
   /** The temporary HOME and XDG_CONFIG_HOME. */
   readonly home: string;
+  /** The PATH of the rows that run in this fixture, when it is not the PATH of the test process (FIX-INSTALLED). */
+  readonly path?: string;
 }
 
 /** Run git with the fixture environment (temporary HOME, no system or global configuration). */
@@ -113,6 +117,7 @@ function isolationEnvironment(fixture: CliFixture): Record<string, string> {
     XDG_CONFIG_HOME: fixture.home,
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_CONFIG_GLOBAL: join(fixture.home, '.gitconfig'),
+    ...(fixture.path === undefined ? {} : { PATH: fixture.path }),
   };
 }
 
@@ -365,6 +370,48 @@ export async function createBundleRepository(fixture: CliFixture): Promise<CliFi
   return copy;
 }
 
+/** The bundle FIX-INSTALLED installs: version 0.1.0, variant `a` of tests/support/bundle-install.ts. */
+export const INSTALLED_BUNDLE_ID = '0.1.0-a271d373b254';
+
+/**
+ * FIX-INSTALLED (added by WI-0287 for `bind`, `use` and `doctor`, whose success rows need an installed bundle and a
+ * healthy installation): a copy whose HOME holds the fixture bundle `INSTALLED_BUNDLE_ID` installed by `bundle install`
+ * with a source record, the four shim hooks, `<home>/.sdlc/bin/sdlc` first on the PATH of its rows, and the repository
+ * bound to the bundle by a committed binding and registered, so `doctor` reports every check ok. Nothing outside its parent directory is
+ * written; removeCliFixture makes the installed bundle writable before it removes it.
+ */
+export async function createInstalledRepository(fixture: CliFixture): Promise<CliFixture> {
+  const copy = await copyCliRepository(fixture, 'sdlc-wi0287-installed-');
+  const bundle = await writeFixtureBundle(join(copy.parent, 'bundle-source'));
+  if (bundle.id !== INSTALLED_BUNDLE_ID) throw new Error(`the fixture bundle is ${bundle.id}, not ${INSTALLED_BUNDLE_ID}`);
+  const sdlcHome = join(copy.home, '.sdlc');
+  const installed: CliFixture = { ...copy, path: [join(sdlcHome, 'bin'), process.env.PATH ?? ''].filter(Boolean).join(delimiter) };
+  const install = await runCli(installed, ['bundle', 'install', '--bundle', bundle.directory]);
+  if (install.code !== 0) throw new Error(`bundle install failed: ${install.stderr.join(' ')}`);
+  await writeText(join(sdlcHome, 'sources', `${bundle.id}.json`), `${JSON.stringify({
+    schema: 'https://schemas.handschuh.dev/sdlc/bundle-source/v1',
+    id: bundle.id,
+    source: { name: 'sdlc', commit: '0123456789abcdef0123456789abcdef01234567', tree: '89abcdef0123456789abcdef0123456789abcdef', tag: null },
+  }, null, 2)}\n`);
+  await writeText(join(sdlcHome, 'bin', 'sdlc'), '#!/bin/sh\n');
+  await chmod(join(sdlcHome, 'bin', 'sdlc'), 0o755);
+  // The binding is committed with a constant repository id, so the output that names it is the same in every run.
+  const repositoryId = '00112233445566778899aabbccddeeff';
+  await writeBinding(copy.root, bindingFromManifest(bundle.manifest as unknown as BundleManifestFields, {
+    repositoryId,
+    source: { name: 'sdlc', commit: '0123456789abcdef0123456789abcdef01234567', tree: '89abcdef0123456789abcdef0123456789abcdef', tag: null },
+  }));
+  await fixtureGit(copy, ['add', '--', '.sdlc/binding.json']);
+  await fixtureGit(copy, ['commit', '--quiet', '-m', 'bind the fixture repository']);
+  await registerRoot(repositoryId, copy.root, copy.home);
+  for (const name of ['pre-commit', 'pre-push', 'post-merge', 'post-checkout']) {
+    const block = ['# >>> sdlc managed hook >>>', `"\${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs" hook ${name} "$@"`, '# <<< sdlc managed hook <<<', ''].join('\n');
+    await writeText(join(copy.root, '.git', 'hooks', name), `#!/bin/sh\n${block}`);
+    await chmod(join(copy.root, '.git', 'hooks', name), 0o755);
+  }
+  return installed;
+}
+
 /** The active work item of FIX-ABANDONABLE, with its context branch and worktree. */
 export const ABANDONABLE_WORK_ITEM = 'WI-0907';
 
@@ -581,7 +628,7 @@ export function commandGroups(modules: readonly string[]): string[] {
 // Row table
 
 /** Which fixture a row runs in. `fresh` rows get a clean copy of FIX-CLI-REPO. */
-export type RowFixture = 'cli' | 'fresh' | 'staged' | 'staged-undefined' | 'traced' | 'prioritized' | 'abandonable' | 'inbox' | 'guidelines' | 'bundle';
+export type RowFixture = 'cli' | 'fresh' | 'staged' | 'staged-undefined' | 'traced' | 'prioritized' | 'abandonable' | 'inbox' | 'guidelines' | 'bundle' | 'installed';
 
 export type RowKind =
   | 'success' | 'json' | 'missing' | 'invalid' | 'unknown' | 'bare'
@@ -770,6 +817,7 @@ export async function fixtureForRow(row: CliRow, fixtures: RowFixtures): Promise
   if (row.fixture === 'inbox') return { fixture: await createInboxRepository(fixtures.cli), owned: true };
   if (row.fixture === 'guidelines') return { fixture: await createGuidelinesRepository(fixtures.cli), owned: true };
   if (row.fixture === 'bundle') return { fixture: await createBundleRepository(fixtures.cli), owned: true };
+  if (row.fixture === 'installed') return { fixture: await createInstalledRepository(fixtures.cli), owned: true };
   if (row.fixture === 'abandonable') return { fixture: await createAbandonableRepository(fixtures.cli), owned: true };
   return { fixture: await createStagedMarkerRepository(fixtures.cli, `${WI_0902_TEST_STRATEGY}_TC-NOT-DEFINED`), owned: true };
 }
