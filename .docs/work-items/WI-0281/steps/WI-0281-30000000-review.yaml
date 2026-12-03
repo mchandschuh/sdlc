@@ -57,7 +57,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -115,4 +115,93 @@ task:
         ref: .docs/work-items/WI-0281/steps/WI-0281-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: 'Round 1 review of tip ad0e91c2 (four commits on WI-0281-binding-registry, merge base 598ffb18; master has moved on since, so the integrator rebases). Decision: accepted, with no high finding.
+
+      The branch adds the closed schema sdlc-binding/v1 and src/core/repository-binding.ts (rules in code, reader bound/legacy/unbound, validating writer, generator, bundle-directory function that checks the id first), src/core/repository-identity.ts (committed binding read from the primary branch tree with ls-tree/cat-file, else origin hash, else root hash, linked worktrees folded to the main checkout), src/core/repository-registry.ts and the closed schema sdlc-registry/v1, the installRegistration step of scripts/install.mjs (same identity computed self-contained, add root to its id, remove it from other entries, migrate the old repositories map once, validate every input before the first write), --repository resolution through the registry with a one-line ambiguity error, validate/next/dispatch and the dispatch preview reading the registry roots only when the file exists, and `sdlc repository list` with its help, golden file, characterization rows and closed response schema.
+
+      Gates through STATE gate-run on the tip: yarn typecheck 0, yarn build 0, yarn vitest run (json): 1352 tests, 1351 passed, 0 failed, 1 skipped, all 15 WI-0281 cases passed; the documented schema gate 0; STATE validate 0. `sdlc work-item trace`: 54 rows, 0 gaps, 0 unresolved.'
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: '#criterion/CRIT-001'
+      status: satisfied
+      summary: 'Met in the code and by tests. The schema and bindingFindings are closed at every level, require every stated property and reject a non 32-hex repositoryId, a non-semVer version, a bad id, non 64-hex digests, non 40-hex commit and tree, a file: URL, a path, a query string, any user or token in an https URL, and any ssh/scp user other than git (archive urls are https only). readBinding gives bound, legacy with one warning naming both files, unbound, and an error naming the file for an invalid binding even when the pin exists. writeBinding validates first and writes nothing for an invalid binding; generateRepositoryId is 16 random bytes as hex; bundleDirectory throws on `/`, `..` and a wrong shape before join. TC-BINDING-SCHEMA (which also checks the library rules against the same matrix), TC-BINDING-WRITE-READ, TC-BINDING-LEGACY and TC-MALICIOUS-ID pass.'
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-002'
+      status: satisfied
+      summary: 'Met. repositoryIdentity reads the binding from refs/heads/<primary>:.sdlc/binding.json (never the working tree or the checked-out branch), refuses an invalid committed file with a line naming file and branch, falls back to sha256-32 of the normalized origin (same normalization as repositoryIdentifier, which is unchanged: global-reference.ts is not in the diff), then of the main checkout root, and a missing or non-repository path gets the path hash. The installer repeats the same logic self-contained (read side by side: same primary-branch choice, same worktree folding, same hashes), registers the main checkout, moves a root on an identity change and drops empty entries, migrates the map once and rewrites config.json without repositories (keeping other properties, never creating it), and validates registry, config and binding before the first write. TC-IDENTITY-BINDING, -FALLBACKS, -WORKTREE, TC-INSTALL-REGISTERS, TC-INSTALL-MIGRATES and TC-SAME-NAME-CLONES pass.'
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-003'
+      status: satisfied
+      summary: 'Met. --repository, validate, next and dispatch go through readRegistryFile/registeredRepositories, and the preview through sdlcRepositories in work-item-dispatch-agents.ts (the .claude/scripts preview delegates to it, so .claude/scripts is unchanged): the registry roots when the file exists, the configuration map unchanged otherwise, and nothing is written (TC-LEGACY-CONFIG-READ checks no registry appears and config.json is byte-identical). Ambiguity is one stderr line listing `<id> <root>` of every candidate and no command runs (TC-SAME-NAME-CLONES checks stdout empty and branch tips unchanged in all repositories). repository list is read-only, ordered as required, validates against its closed schema and fails on an invalid registry or unknown option with one line. TC-REGISTRY-DEPENDENCIES, TC-PREVIEW-REGISTRY, TC-REPOSITORY-SELECT and TC-REPOSITORY-LIST pass. Two lesser observations, below.'
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-004'
+      status: satisfied
+      summary: Met. Every changed path is inside the implementation task's ownedPaths (checked by script), including tests/collection-list-removal.test.ts by the approved scope request; scripts/git_hooks.mjs, launch.mjs, repository-entry.mjs, .claude/*, src/core/global-reference.ts, src/core/configuration.ts, package.json and yarn.lock are untouched, and only the descriptions of sdlc-config.schema.json changed. The changed existing tests are re-pins or removals of assertions of behavior this item removes (WI-0053 and WI-0138 foreign-repository-hooks expectations, the config reads of git-hooks.test.ts, the fixture of repository-option.test.ts), with markers and titles kept and one pinned-list entry each in command-discovery and collection-list-removal. README.md and SKILL.md sections 2, 5 and 7 name every item of REQ_008_AC_001 and the added text has no /home/ path (my own grep). The three new schemas pass the schema gate.
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      findingRefs: []
+    findings:
+    - id: WI-0281-30000000_FIND-001
+      severity: advisory
+      status: open
+      message: 'sdlcRepositories in src/core/work-item-dispatch-agents.ts reads the registry with readJsonFile, which returns nothing for a file that is not valid JSON, so the dispatch preview then falls back to the configuration map although the registry file exists; its comment says an invalid registry registers nothing. The CLI commands (validate, next, dispatch, --repository, repository list) are strict and fail on an invalid registry. Not pursued: an edge case of an advisory classifier that only matters while someone has hand-corrupted the file, and the fallback is the pre-existing behavior.'
+      criterionRefs:
+      - '#criterion/CRIT-003'
+      affectedRefs: []
+      evidenceRefs:
+      - EVID-001
+    - id: WI-0281-30000000_FIND-002
+      severity: advisory
+      status: open
+      message: 'The one-line error of a bare `sdlc --repository` still says the name must be registered in the repositories of ~/.sdlc/config.json even when the registry file exists. It names --repository as REQ_006_AC_003 requires. Not pursued: wording only, and a later item of the installer series edits the same message area.'
+      criterionRefs:
+      - '#criterion/CRIT-003'
+      affectedRefs: []
+      evidenceRefs:
+      - EVID-001
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0281-20000000#result/implementation
+      tier: inspection
+      source: agent
+      claim: The reviewer read work-item.json, every task record, the amendments (all requirements and criteria in force, none amended or conflicting), the full git diff master...HEAD, the three new core modules, the installer step, the selection and reader changes, the command, the schemas, the new and changed tests and the README and SKILL.md additions, and checked the changed paths against ownedPaths by script.
+    - id: EVID-002
+      kind: test
+      ref: tests/repository-registry.test.ts
+      tier: integration
+      source: host
+      claim: 'Run through STATE gate-run --work-item WI-0281 --agent sdlc-reviewer on the tip: yarn typecheck exit 0 (.claude/.scratch/WI-0281/reviewer-typecheck.txt), yarn build exit 0 (reviewer-build.txt), yarn vitest run --reporter=json exit 0 with 1352 tests, 1351 passed, 0 failed, 1 skipped (reviewer-test.json, reviewer-test.txt), all 15 WI-0281 cases passed; the documented schema gate exit 0 (reviewer-schema.txt); STATE validate exit 0 (reviewer-validate.txt). STATE gates prints yarn typecheck, yarn build and yarn test.'
+    - id: EVID-003
+      kind: command
+      ref: .docs/work-items/WI-0281/work-item.json
+      tier: cli-audit
+      source: host
+      claim: '`sdlc work-item trace --work-item WI-0281`: 54 rows, 0 gaps, 0 unresolved references; each of the 15 executable cases has 1 implementation, 1 marker and a passed execution; TC-DOCS (inspection) and TC-SCOPE-AND-GATES (operational) have passed verification entries, which I reproduced (docs inspection, ownedPaths script, gates). `sdlc work-item merge-check` is not registered in this build (`Unknown arguments`).'
+    limitations:
+    - '`work-item merge-check` is not registered in this build, so there is no merge-check result.'
+    - The branch is behind master (master touched README.md, SKILL.md and others after merge base 598ffb18); the gates ran on the branch as it is, so the rebase onto the current master and its gates are the integrator's.
+    - I did not re-run the implementer's fail-without-change runs (.claude/.scratch/WI-0281/implementer-base-run.txt, implementer-base-run-2.txt); I relied on the record and on reading the tests against the code they pin (for example the ambiguity, root-move and no-write assertions would fail if those behaviors were dropped).
+    - The installer and the library compute the identity twice (the installer imports no sdlc module); the tests compare the installer's id with the library's and independently computed hashes, but nothing else forces them to stay equal.
+    - TC-DOCS passCriteria asks the verification entry to quote the changed passages; the recorded entry names each item found instead of quoting them. I read the passages myself.
+    nonClaims:
+    - This review is not an approval to deploy or publish; integration into master is the integrator's step.
+    executionReceipt:
+      executionId: WI-0281-30000000_EXEC-REVIEW-R1
+      status: succeeded
