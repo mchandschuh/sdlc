@@ -113,7 +113,26 @@ task:
     status: complete
     decision: accepted
     summary: >-
-      Round 3 review of branch WI-0274-merge-train at tip 6a5b8fda (the only change since the round-2 changes_requested
+      Re-review (round 3, after the rebase of branch WI-0274-merge-train onto master 6d86c4a4 stopped on a conflict), branch
+      tip 0241958d. The decision stays accepted: no high finding. The primary branch and this work item both changed
+      .claude/agents/sdlc-claude-entry.md, .claude/agents/sdlc-integrator.md, .claude/scripts/sdlc-dispatch-preview.mjs,
+      .claude/scripts/sdlc-orchestrator-lib.mjs, SKILL.md and src/core/work-item-dispatch-agents.ts since the merge base 8ba15da0.
+      Why they changed on master: WI-0231 (pause and resume of a stage; entry, preview, lib, core, all complete), WI-0273
+      (background verification of master and the master-broken signal; integrator definition, lib, core), WI-0267 (accept stage
+      and acceptance setting; lib, core, SKILL.md), and documentation only in SKILL.md (WI-0208, WI-0224, WI-0236, WI-0260,
+      WI-0279). git diff master...HEAD on those six files is only the WI-0274 hunks: the pause list, the master-broken hold
+      (holdIntegrationsWhilePrimaryFails, which classifies a held integrate item blocked, so the train never takes it), the
+      accept stage and the other master content are intact; compareStartCandidates is a pure extraction of the sort the start
+      list used, with the same key order. sdlc-merge-train.mjs and tests/orchestrator-merge-train.test.ts are byte-identical to
+      the round-3 tip 6a5b8fda. Competing demands: WI-0273_REQ_006 and REQ_007 bind the integrator definition (check before a
+      rebase or merge, start a background verification after a merge) and the train is a different process that the
+      WI-0274 non-goal excludes from owning a verifier; a break signalled mid-train cannot let a bad tree land because each item
+      is gated on its rebased tip, which holds the primary tip. WI-0231 pauses leave a stage's items classified and the train
+      reads those, so a paused integrate stage does not hold the train; no requirement of either work item is violated by its
+      letter, recorded as FIND-005 (lesser, a draft is filed). Gates on the rebased tip, each through STATE gate-run: yarn
+      typecheck 0, yarn build 0, yarn test with the JSON reporter 0 (1365 tests, 1364 passed, 0 failed, 1 skipped that predates
+      this work item; all twelve WI-0274 tests passed), STATE validate 0, work-item trace 22 rows and 0 gaps. Earlier text,
+      round 3 before the rebase: Round 3 review of branch WI-0274-merge-train at tip 6a5b8fda (the only change since the round-2 changes_requested
       review at 353fa0dc is the test marked WI-0274-10000000_TC-DISPATCH-PRECEDENCE and the implementation result; no
       production file changed). The decision is accepted: FIND-004 is resolved and no high finding remains. The test now has
       the strategy's state 4: the primary branch reset to the recorded tip, the integrator lock of the primary branch written
@@ -332,6 +351,21 @@ task:
       - .docs/work-items/WI-0274/steps/WI-0274-10000000-test-strategy.yaml
       evidenceRefs:
       - EVID-004
+    - id: WI-0274-30000000_FIND-005
+      severity: informational
+      status: waived
+      message: >-
+        Priority lesser; draft filed (WI-0274-sdlc-reviewer-merge-train-ignores-pause). The merge train reads the stage of each
+        work item from the classification and never its `pauses` list (WI-0231), so a user who pauses stage integrate or all
+        stops the integrator agent but not the train. WI-0231 speaks of start entries only, so neither work item's requirement
+        is violated by its letter.
+      requestedChange: None in this work item.
+      criterionRefs:
+      - '#criterion/CRIT-003'
+      affectedRefs:
+      - .claude/scripts/sdlc-merge-train.mjs
+      evidenceRefs:
+      - EVID-007
     evidence:
     - id: EVID-001
       kind: diff
@@ -398,6 +432,16 @@ task:
         (expected [ 'WI-0201:integrate' ] to deeply equal []). sdlc work-item merge-check is not registered in this build.
       tier: cli-audit
       source: host
+    - id: EVID-007
+      kind: command
+      ref: .claude/.scratch/WI-0274/reviewer4-test.json
+      claim: >-
+        Re-review at 0241958d through STATE gate-run --agent sdlc-reviewer: yarn typecheck exit 0, yarn build exit 0, yarn test
+        --reporter=json exit 0 (reviewer4-test.json: 1365 tests, 1364 passed, 0 failed, 1 skipped; the twelve WI-0274 tests
+        passed), STATE validate exit 0 (reviewer4-validate.txt), work-item trace 22 rows, 0 gaps, 0 unresolved references
+        (reviewer4-trace.json). sdlc work-item merge-check is not registered in this build.
+      tier: cli-audit
+      source: host
     limitations:
     - This build does not register work-item merge-check (Unknown arguments), so no merge-check result exists.
     - The tests run single passes (--once) and one running process; the Monitor loop with the dispatcher, an integrator agent starting beside a live train,
@@ -406,5 +450,5 @@ task:
     nonClaims:
     - This review does not approve deployment, remote publication, or production readiness.
     executionReceipt:
-      executionId: WI-0274-30000000_EXEC-REVIEW-R3
+      executionId: WI-0274-30000000_EXEC-REVIEW-R3-REREVIEW
       status: succeeded
