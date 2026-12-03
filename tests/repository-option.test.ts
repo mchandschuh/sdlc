@@ -1,7 +1,6 @@
 import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
-import { basename, dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { basename, dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -10,12 +9,11 @@ import { validateAgainstSchema } from '../src/core/work-item-validation.js';
 import { Git } from '../src/git/index.js';
 
 // WI-0138: `sdlc --repository <name>` selects a repository registered in the `repositories` map of
-// ~/.sdlc/config.json, which scripts/install.mjs maintains. Every fixture is a temporary repository
+// ~/.sdlc/config.json, which installers wrote before WI-0281 replaced it with ~/.sdlc/registry.json and which is read
+// only while that registry does not exist. Every fixture is a temporary repository
 // or a temporary HOME; the user's HOME, SDLC_CONFIG and the repository's own .docs data are never read.
 
 const execFileAsync = promisify(execFile);
-const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const installer = join(packageRoot, 'scripts/install.mjs');
 const CONFIG_SCHEMA = 'sdlc-config/v1/sdlc-config.schema.json';
 const temporaryDirectories: string[] = [];
 
@@ -63,7 +61,7 @@ async function createRepository(parent: string, directory: string, workItemId: s
 
 /**
  * FIX-TWO-REPOSITORIES: repositories A (with WI-0001) and B (with WI-0007) on master, and a HOME whose
- * ~/.sdlc/config.json was written by running this checkout's installer with `--no-agents` in A.
+ * ~/.sdlc/config.json holds the `repositories` map naming A, as the installer wrote it before the registry existed.
  */
 async function createTwoRepositories(): Promise<TwoRepositories> {
   const parent = await realpath(await mkdtemp(join(tmpdir(), 'sdlc-repository-option-')));
@@ -72,10 +70,11 @@ async function createTwoRepositories(): Promise<TwoRepositories> {
   const b = await createRepository(parent, 'repository-b', 'WI-0007');
   const home = join(parent, 'home');
   await mkdir(home, { recursive: true });
-  const environment: NodeJS.ProcessEnv = { ...process.env, HOME: home };
-  delete environment.SDLC_CONFIG;
-  await execFileAsync(process.execPath, [installer, '--no-agents'], { cwd: a, env: environment, encoding: 'utf8' });
-  return { a, b, name: basename(a), home, configPath: join(home, '.sdlc', 'config.json'), parent };
+  // The ~/.sdlc/config.json that installers wrote before the registry (WI-0281) existed: the `repositories` map.
+  const configPath = join(home, '.sdlc', 'config.json');
+  await mkdir(dirname(configPath), { recursive: true });
+  await writeFile(configPath, `${JSON.stringify({ schema: 'https://schemas.handschuh.dev/sdlc/config/v1', repositories: { [basename(a)]: a } }, null, 2)}\n`);
+  return { a, b, name: basename(a), home, configPath, parent };
 }
 
 /** Run `callback` with environment overrides; `undefined` removes a variable. */

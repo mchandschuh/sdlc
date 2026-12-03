@@ -204,8 +204,6 @@ describe('unified Git hook dispatcher', { timeout: HOOK_TEST_TIME_LIMIT_MS }, ()
     expect(new Set(normalized.filter((_, index) => DISPATCHING_HOOKS.includes(HOOKS[index]!))).size).toBe(1);
     expect(new Set(normalized.filter((_, index) => !DISPATCHING_HOOKS.includes(HOOKS[index]!))).size).toBe(1);
     expect(new Set(normalized).size).toBe(2);
-    const installedConfig = JSON.parse(await readFile(join(repository.root, 'home/.sdlc/config.json'), 'utf8')) as Record<string, unknown>;
-    expect(installedConfig.repositoryRoot).toBeUndefined();
   });
 
   it('executes every actual installed hook wrapper and forwards the wrapper boundary', async () => {

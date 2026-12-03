@@ -3,6 +3,7 @@
 import { chmod, lstat, mkdir, readFile, readlink, rename, rm, rmdir, symlink, unlink, writeFile } from 'node:fs/promises';
 import { existsSync, realpathSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { basename, dirname, resolve } from 'node:path';
 import { ALL_GIT_HOOKS, DISPATCHING_GIT_HOOKS } from './git_hooks.mjs';
 
@@ -84,44 +85,176 @@ function withManagedBlock(content, name) {
   return lines.join('\n');
 }
 
-const CONFIG_SCHEMA = 'https://schemas.handschuh.dev/sdlc/config/v1';
-
 function jsonObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+// WI-0281: the registration step. The repository the installer runs in is registered in ~/.sdlc/registry.json
+// (schema sdlc-registry/v1) under its identity, and the `repositories` map that older installers wrote to
+// ~/.sdlc/config.json is migrated into it. The identity is computed as src/core/repository-identity.ts computes it;
+// this script imports no sdlc module because test fixtures copy it alone.
+const REGISTRY_SCHEMA = 'https://schemas.handschuh.dev/sdlc/registry/v1';
+const REPOSITORY_ID = /^[0-9a-f]{32}$/u;
+const BINDING_FILE = '.sdlc/binding.json';
+const IDENTITY_BRANCHES = ['master', 'main'];
+
+function hashIdentity(text) {
+  return createHash('sha256').update(text).digest('hex').slice(0, 32);
+}
+
+function normalizeRemoteUrl(origin) {
+  return origin
+    .replace(/^[a-z]+:\/\//u, '')
+    .replace(/^git@/u, '')
+    .replace(/^[^:]+:/u, (prefix) => prefix.slice(0, -1) + '/')
+    .replace(/\.git$/u, '')
+    .replace(/^\/+|\/+$/gu, '');
+}
+
+/** The root of the main checkout of the repository containing `path`, or undefined when `path` is in no repository. */
+function mainCheckout(path) {
+  const top = runGit(path, ['rev-parse', '--show-toplevel']);
+  const toplevel = top.ok ? top.stdout.trim() : '';
+  if (!toplevel) return undefined;
+  const listing = runGit(toplevel, ['worktree', 'list', '--porcelain']);
+  if (!listing.ok) return toplevel;
+  const first = listing.stdout.split('\n\n')[0].split('\n');
+  const entry = first.find((line) => line.startsWith('worktree '));
+  if (entry === undefined || first.includes('bare')) return toplevel;
+  return resolve(entry.slice('worktree '.length));
+}
+
 /**
- * WI-0138: record the repository the installer runs in, as `repositories[<basename of root>] = root`,
- * in ~/.sdlc/config.json. A missing file is created with `schema` and `repositories`; an existing file
- * keeps every other property and entry, and is rewritten only when the entry changes. A file that is
- * not a JSON object, or whose `repositories` is not one, is refused with one line and left unchanged.
+ * The identity of the repository containing `path`: the repositoryId committed in .sdlc/binding.json on its primary
+ * branch (an invalid committed file throws one line naming the file and the branch), otherwise the hash of its
+ * normalized origin URL, otherwise of its main checkout's root. A path outside any repository gets the hash of the
+ * path as given.
  */
-async function installConfig(root) {
-  const home = process.env.HOME;
-  if (!home) throw new Error('HOME is required to install ~/.sdlc/config.json.');
-  const directory = resolve(home, '.sdlc');
-  const path = resolve(directory, 'config.json');
-  const name = basename(root);
-  if (!existsSync(path)) {
-    await mkdir(directory, { recursive: true });
-    await writeFile(path, `${JSON.stringify({ schema: CONFIG_SCHEMA, repositories: { [name]: root } }, null, 2)}\n`, 'utf8');
-    return { path, created: true };
+function repositoryIdentity(path) {
+  const root = mainCheckout(path);
+  if (root === undefined) return { id: hashIdentity(path), root: path };
+  const branch = IDENTITY_BRANCHES.find((name) => runGit(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${name}^{commit}`]).ok);
+  if (branch !== undefined) {
+    const entry = runGit(root, ['ls-tree', '--name-only', '-z', `refs/heads/${branch}`, '--', BINDING_FILE]);
+    if (entry.ok && entry.stdout.split('\0').includes(BINDING_FILE)) {
+      const content = runGit(root, ['cat-file', 'blob', `refs/heads/${branch}:${BINDING_FILE}`]);
+      let id;
+      try {
+        const value = JSON.parse(content.ok ? content.stdout : '');
+        if (jsonObject(value) && typeof value.repositoryId === 'string' && REPOSITORY_ID.test(value.repositoryId)) id = value.repositoryId;
+      } catch {
+        // Reported below.
+      }
+      if (id === undefined) throw new Error(`${BINDING_FILE} on branch ${branch} of ${root} is not valid JSON with a repositoryId of 32 lowercase hex characters; fix it and rerun the installer. Nothing was changed.`);
+      return { id, root };
+    }
   }
-  let config;
-  try {
-    config = JSON.parse(await readFile(path, 'utf8'));
-  } catch {
-    throw new Error(`Cannot update ${path}: it does not contain valid JSON. Fix or remove it and rerun the installer.`);
+  const origin = runGit(root, ['config', '--get', 'remote.origin.url']);
+  const normalized = origin.ok ? normalizeRemoteUrl(origin.stdout.trim()) : '';
+  return { id: hashIdentity(normalized || root), root };
+}
+
+function registryRoot(value) {
+  return typeof value === 'string' && value.startsWith('/') && value.length > 1 && !value.split('/').includes('..');
+}
+
+/** The problems of a registry document against sdlc-registry/v1; empty when it is valid. */
+function registryProblems(value) {
+  if (!jsonObject(value)) return ['it is not a JSON object'];
+  const problems = Object.keys(value).filter((name) => name !== 'schema' && name !== 'repositories').map((name) => `${name} is not a property of the registry`);
+  if (value.schema !== REGISTRY_SCHEMA) problems.push(`schema must be ${REGISTRY_SCHEMA}`);
+  if (!jsonObject(value.repositories)) return [...problems, 'repositories must be an object'];
+  for (const [id, entry] of Object.entries(value.repositories)) {
+    if (!REPOSITORY_ID.test(id)) problems.push(`repositories key ${JSON.stringify(id)} is not 32 lowercase hex characters`);
+    if (!jsonObject(entry) || Object.keys(entry).some((name) => name !== 'roots')) problems.push(`repositories.${id} must be an object with only roots`);
+    else if (!Array.isArray(entry.roots) || entry.roots.length === 0 || !entry.roots.every(registryRoot) || new Set(entry.roots).size !== entry.roots.length) {
+      problems.push(`repositories.${id}.roots must be a non-empty array of distinct absolute paths without ".." segments`);
+    }
   }
-  if (!jsonObject(config)) throw new Error(`Cannot update ${path}: its content is not a JSON object. Fix or remove it and rerun the installer.`);
-  const repositories = config.repositories ?? {};
-  if (!jsonObject(repositories)) throw new Error(`Cannot update ${path}: its repositories property is not a JSON object. Fix or remove it and rerun the installer.`);
-  if (Object.hasOwn(repositories, name) && repositories[name] === root) return { path, created: false };
-  const updated = { ...config, repositories: { ...repositories, [name]: root } };
+  return problems;
+}
+
+async function writeAtomically(path, value) {
   const temporary = `${path}.${process.pid}.tmp`;
-  await writeFile(temporary, `${JSON.stringify(updated, null, 2)}\n`, 'utf8');
+  await writeFile(temporary, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
   await rename(temporary, path);
-  return { path, created: false };
+}
+
+/** Make `root` a root of `id` only: add it when missing and remove it from every other entry; entries left without roots are dropped. */
+function placeRoot(repositories, id, root) {
+  for (const [other, roots] of repositories) {
+    if (other !== id && roots.includes(root)) repositories.set(other, roots.filter((candidate) => candidate !== root));
+  }
+  if (!repositories.has(id)) repositories.set(id, []);
+  if (!repositories.get(id).includes(root)) repositories.get(id).push(root);
+  for (const [other, roots] of [...repositories]) if (roots.length === 0) repositories.delete(other);
+}
+
+/**
+ * WI-0281: register the repository the installer runs in. Every read and check happens before the first write, so a
+ * refusal leaves both files unchanged:
+ *  - the identity of the repository (an invalid committed binding is refused);
+ *  - ~/.sdlc/registry.json, when it exists, is the only source (an invalid file is refused); otherwise the
+ *    `repositories` map of ~/.sdlc/config.json, when there is one, is migrated: each mapped path is registered under
+ *    its identity's root (a linked worktree as its main checkout), and a config.json that is not a JSON object is refused.
+ * The main checkout's root is then added to its id and removed from every other entry. The registry is written (through
+ * a temporary file and a rename) only when its content changes. After writing a registry it migrated, config.json is
+ * rewritten without `repositories`, keeping every other property; no config.json is ever created.
+ */
+async function installRegistration(directoryOfRun) {
+  const home = process.env.HOME;
+  if (!home) throw new Error('HOME is required to install ~/.sdlc/registry.json.');
+  const directory = resolve(home, '.sdlc');
+  const registryPath = resolve(directory, 'registry.json');
+  const configPath = resolve(directory, 'config.json');
+  const identity = repositoryIdentity(directoryOfRun);
+
+  const repositories = new Map();
+  let existing;
+  let config;
+  let migrate = false;
+  if (existsSync(registryPath)) {
+    try {
+      existing = JSON.parse(await readFile(registryPath, 'utf8'));
+    } catch {
+      throw new Error(`Cannot update ${registryPath}: it does not contain valid JSON. Fix or remove it and rerun the installer.`);
+    }
+    const problems = registryProblems(existing);
+    if (problems.length > 0) throw new Error(`Cannot update ${registryPath}: it is not a valid ${REGISTRY_SCHEMA} registry (${problems.join('; ')}). Fix or remove it and rerun the installer.`);
+    for (const [id, entry] of Object.entries(existing.repositories)) repositories.set(id, [...entry.roots]);
+  } else if (existsSync(configPath)) {
+    try {
+      config = JSON.parse(await readFile(configPath, 'utf8'));
+    } catch {
+      throw new Error(`Cannot migrate ${configPath}: it does not contain valid JSON. Fix or remove it and rerun the installer.`);
+    }
+    if (!jsonObject(config)) throw new Error(`Cannot migrate ${configPath}: its content is not a JSON object. Fix or remove it and rerun the installer.`);
+    if (Object.hasOwn(config, 'repositories')) {
+      if (!jsonObject(config.repositories)) throw new Error(`Cannot migrate ${configPath}: its repositories property is not a JSON object. Fix or remove it and rerun the installer.`);
+      migrate = true;
+      const migrated = [];
+      for (const [name, path] of Object.entries(config.repositories)) {
+        if (!registryRoot(path)) throw new Error(`Cannot migrate ${configPath}: repositories.${name} is not an absolute path without ".." segments. Fix or remove it and rerun the installer.`);
+        migrated.push(repositoryIdentity(path));
+      }
+      for (const { id, root } of migrated) placeRoot(repositories, id, root);
+    }
+  }
+  const registered = repositories.get(identity.id)?.includes(identity.root) ?? false;
+  const before = existing === undefined ? undefined : JSON.stringify(existing.repositories);
+  const startedFromRegistry = existing !== undefined;
+  const preexisting = startedFromRegistry && registered;
+  placeRoot(repositories, identity.id, identity.root);
+  const document = { schema: REGISTRY_SCHEMA, repositories: Object.fromEntries([...repositories].map(([id, roots]) => [id, { roots }])) };
+  if (before === undefined || before !== JSON.stringify(document.repositories)) {
+    await mkdir(directory, { recursive: true });
+    await writeAtomically(registryPath, document);
+  }
+  if (migrate) {
+    const { repositories: _migrated, ...rest } = config;
+    await writeAtomically(configPath, rest);
+  }
+  return { path: registryPath, id: identity.id, root: identity.root, status: preexisting ? 'present' : 'registered' };
 }
 
 async function installHooks(root) {
@@ -156,10 +289,17 @@ Options:
   --no-agents      Do not link ~/.claude/agents.
 
 Every run except --help:
-  - records the repository in the repositories map of ~/.sdlc/config.json, the basename of its root
-    mapped to the absolute root: creates the file when it does not exist, and otherwise rewrites it
-    only to add or update that entry, keeping every other property and entry; a file whose content
-    is not a JSON object, or whose repositories is not one, fails the run before anything else changes;
+  - registers the repository in ~/.sdlc/registry.json (schema sdlc-registry/v1), which maps each repository
+    id to the roots of its clones: the id is the repositoryId committed in .sdlc/binding.json on the primary
+    branch, otherwise a hash of the normalized origin URL, otherwise of the root path, and the root is the
+    main checkout, also when the installer runs in a linked worktree. The file is created when it does not
+    exist and rewritten only when its content changes; the root is added to its id and removed from every
+    other entry, so two repositories with one directory name both stay registered. When there is no registry
+    yet, the repositories map of ~/.sdlc/config.json that older installers wrote is migrated into it (each
+    mapped path under its identity) and removed from ~/.sdlc/config.json, which keeps every other property
+    and is never created. An invalid registry, an invalid ~/.sdlc/config.json to migrate, or an invalid
+    committed binding fails the run before anything else changes, naming the file. The registry entry of the
+    JSON report gives path, id, root and status (registered or present);
   - links ~/.claude/agents to <sdlc>/.claude/agents, replacing a link that points elsewhere and never
     a real directory, unless --no-agents is given;
   - binds the repository to the version of <sdlc>: on main or master it commits the pin
@@ -494,7 +634,7 @@ try {
   } else {
     if (options.hooks) checkHookPrerequisites();
     const root = repositoryRoot();
-    const config = await installConfig(root);
+    const registry = await installRegistration(root);
     const hooks = options.hooks ? await installHooks(root) : [];
     const skill = options.skill ? await installSkill(options.skill) : null;
     const agents = await installAgents(options.agents);
@@ -510,7 +650,7 @@ try {
     } catch (error) {
       gitignore = { path: resolve(root, GITIGNORE), status: 'refused', reason: error instanceof Error ? error.message : String(error) };
     }
-    console.log(JSON.stringify({ repositoryRoot: root, config, hooks, skill, agents, binding, gitignore }, null, 2));
+    console.log(JSON.stringify({ repositoryRoot: root, registry, hooks, skill, agents, binding, gitignore }, null, 2));
   }
 } catch (error) {
   console.error(error instanceof Error ? error.message : 'SDLC installation failed');
