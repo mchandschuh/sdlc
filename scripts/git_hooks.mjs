@@ -43,6 +43,13 @@ export const ALL_GIT_HOOKS = [
  */
 export const DISPATCHING_GIT_HOOKS = ['pre-commit', 'post-merge', 'pre-push'];
 
+/**
+ * WI-0285: the hooks that scripts/install.mjs installs in a repository other than the sdlc repository, each calling
+ * `${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs hook <name>`, and that `sdlc hook <name>` answers. pre-commit, pre-push and
+ * post-merge are the hooks whose handler checks something; post-checkout has the binding-change notice.
+ */
+export const SHIM_GIT_HOOKS = ['pre-commit', 'pre-push', 'post-merge', 'post-checkout'];
+
 const WORK_ITEM_PATH = /^\.docs\/work-items\/([A-Z]{1,10}-[0-9]+)(?:\/|$)/u;
 const PLANNING_BRANCH = /^([A-Z]{1,10}-[0-9]+)-planning$/u;
 const TASK_RECORD_PATH = /^\.docs\/work-items\/[A-Z]{1,10}-[0-9]+\/steps\/[^/]+\.(?:ya?ml|json)$/u;
@@ -65,6 +72,8 @@ const ZERO_SHA = '0'.repeat(40);
 // WI-0263: the repository guidelines file, which pre-commit validates when it is staged (src/core/repository-guidelines.ts).
 const GUIDELINES_PATH = '.docs/repository-guidelines.md';
 const GUIDELINES_CLOSING = 'Repository guidelines validation failed. Commit blocked.';
+// WI-0285: the binding file whose change post-merge and post-checkout report (schema sdlc-binding/v1; only `sdlc.id` is read).
+const BINDING_FILE = '.sdlc/binding.json';
 
 function git(repositoryRoot, args) {
   return execFileSync('git', ['-C', repositoryRoot, ...args], { encoding: 'utf8' }).trim();
@@ -108,7 +117,28 @@ export const HOOK_NOTICES = Object.freeze([
     when: 'on a push from main or master that needs the release version check in a repository without package.json (WI-0146); after the finding of a refused push',
     text: () => 'package.json does not exist in this repository; the primary-branch release version check is skipped.',
   }),
+  Object.freeze({
+    id: 'binding-change-merge',
+    hook: 'post-merge',
+    when: 'after a merge that changed .sdlc/binding.json between the commit before the merge (ORIG_HEAD) and the commit after it (WI-0285)',
+    text: (before, after) => bindingChangeText(before, after),
+  }),
+  Object.freeze({
+    id: 'binding-change-checkout',
+    hook: 'post-checkout',
+    when: 'after a checkout that changed .sdlc/binding.json between the previous and the new commit that Git passes to the hook (WI-0285)',
+    text: (before, after) => bindingChangeText(before, after),
+  }),
 ]);
+
+/** A bound bundle id (or null for no binding) as the notice words it. */
+function boundBundle(id) {
+  return id === null ? 'no bundle' : `bundle ${id}`;
+}
+
+function bindingChangeText(before, after) {
+  return `${BINDING_FILE} changed: this repository was bound to ${boundBundle(before)} and is now bound to ${boundBundle(after)}; its Git hooks now run the bundle the binding pins.`;
+}
 
 /** Print the notice of HOOK_NOTICES with this id, the only way a handler prints on a success path. */
 function printNotice(id, ...values) {
@@ -195,14 +225,52 @@ export function postMerge() {
   const root = repositoryRoot();
   const branch = currentBranch(root);
   printNotice('post-merge-reminder', branch);
+  // WI-0285: Git leaves the commit before the merge in ORIG_HEAD, also for a fast-forward.
+  printBindingChange(root, 'binding-change-merge', 'ORIG_HEAD', 'HEAD');
   return 0;
+}
+
+/** The commit `revision` names, or null when it names none (the all-zero commit of a new worktree, a missing ORIG_HEAD). */
+function commitOf(root, revision) {
+  const result = spawnSync('git', ['-C', root, 'rev-parse', '--verify', '--quiet', `${revision}^{commit}`], { encoding: 'utf8' });
+  return result.status === 0 ? result.stdout.trim() : null;
+}
+
+/** The `.sdlc/binding.json` of a commit: its text (null when the commit has none) and its bundle id, `(unreadable)` when it names none. */
+function bindingAt(root, commit) {
+  const result = spawnSync('git', ['-C', root, 'cat-file', 'blob', `${commit}:${BINDING_FILE}`], { encoding: 'utf8' });
+  if (result.status !== 0) return { text: null, id: null };
+  let id = '(unreadable)';
+  try {
+    const bundleId = JSON.parse(result.stdout)?.sdlc?.id;
+    if (typeof bundleId === 'string' && bundleId !== '') id = bundleId;
+  } catch {
+    // The binding is not JSON: the notice names it as unreadable.
+  }
+  return { text: result.stdout, id };
+}
+
+/** Print the binding-change notice `noticeId` when `.sdlc/binding.json` differs between the commits the two revisions name. */
+function printBindingChange(root, noticeId, beforeRevision, afterRevision) {
+  const before = commitOf(root, beforeRevision);
+  const after = commitOf(root, afterRevision);
+  if (before === null || after === null) return;
+  const previous = bindingAt(root, before);
+  const current = bindingAt(root, after);
+  if (previous.text === current.text) return;
+  printNotice(noticeId, previous.id, current.id);
 }
 
 export function postUpdate() { return 0; }
 export function commitMsg() { return 0; }
 export function postCommit() { return 0; }
 export function preRebase() { return 0; }
-export function postCheckout() { return 0; }
+/** WI-0285: Git passes the previous and the new commit and a flag that is 1 for a branch checkout. */
+export function postCheckout(args = []) {
+  const [previous, next] = args;
+  if (previous && next) printBindingChange(repositoryRoot(), 'binding-change-checkout', previous, next);
+  return 0;
+}
 
 /**
  * On an <ID>-planning branch, every staged path (both sides of a rename or copy) must lie inside

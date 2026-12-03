@@ -136,6 +136,12 @@ idempotent and preserves unmanaged hook content. The former
 validation, post-merge reminders, and primary-branch pre-push release checks
 remain dispatcher handlers.
 
+This section describes the installation in the sdlc repository itself; in a
+repository other than the sdlc repository the installer writes four hooks
+(`pre-commit`, `pre-push`, `post-merge` and `post-checkout`) that call
+`${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs hook <name>` instead, as `SKILL.md`
+section 7 describes.
+
 Every handler follows one output contract. A hook that succeeds prints nothing
 except the notices listed in `HOOK_NOTICES` of `scripts/git_hooks.mjs`, such as
 the post-merge reminder; a hook that fails prints its findings first, one per

@@ -100,7 +100,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -205,4 +205,183 @@ task:
       - "Update README.md (its Installation section) and SKILL.md section 7 minimally, as implemented: the four hooks and the shim call, the silent pass without a binding, the fail-closed pre-commit and pre-push, the binding-change notice (and its row in the list of notices), the `core.hooksPath` rule and its warning, the reinstall, the `hook` commands, and the unchanged installation in the sdlc repository. Keep the phrases existing tests of README.md and SKILL.md assert (search the tests directory for the strings of the passages you touch), and add no `/home/` path. In the \"Git hook installation\" section of .cline/README.md, which describes the installation in the sdlc repository itself (unchanged), add at most one sentence saying that in a repository other than the sdlc repository the installer writes the four shim hooks instead, as SKILL.md section 7 describes."
       - After the final commit record the README and SKILL.md inspection (TC-DOCS), then TC-SCOPE-AND-GATES after the final edit, and record a verification entry for each. Record in the result that the hooks were run against hand-written fixture bundles only.
       - "Ordering: README.md and SKILL.md are also owned by many open items (among them WI-0118, WI-0257, WI-0279, WI-0280, WI-0281, WI-0282, WI-0283 and WI-0284); scripts/git_hooks.mjs by WI-0118, WI-0172 and WI-0218; tests/git-hooks.test.ts by WI-0118, WI-0172, WI-0218 and WI-0281; tests/foreign-repository-hooks.test.ts by WI-0118, WI-0218, WI-0257 and WI-0281; scripts/install.mjs by WI-0257 and WI-0281; tests/precommit-trace-enforcement.test.ts by WI-0118; scripts/launch.mjs by WI-0283 and WI-0284; tests/command-discovery.test.ts by WI-0216, WI-0217, WI-0280, WI-0281 and WI-0283, and tests/collection-list-removal.test.ts by WI-0216, WI-0217, WI-0280 and WI-0283. If any lands first, rebase onto master and keep both changes. If WI-0283 or WI-0284 has moved the preflight check of the managed hooks out of scripts/launch.mjs, or WI-0281 has moved the hook installation or the report entries of scripts/install.mjs, rebase, request the paths where the code then lives with `STATE scope-request`, and request the wording of each criterion and test case that names the old place with `STATE amend-request`. If WI-0118 has removed the post-merge reminder, keep its removal: the binding-change notice is the only output this item adds. WI-0287 installs the shim and writes the binding later; nothing here installs the shim or writes a binding outside the tests."
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: The installer writes four shim hooks in repositories other than the sdlc repository, the CLI has the four `hook` commands, scripts/git_hooks.mjs prints the binding-change notice, the launch preflight accepts the shim block, and README.md, SKILL.md and .cline/README.md describe it; eleven executable test cases are proven by eleven marked tests in tests/git-hooks/WI-0285.test.ts, the documentation and the scope and gates by two recorded verification entries.
+      changes:
+        - id: WI-0285-20000000_CHANGE-001
+          type: production-code
+          summary: 'scripts/install.mjs: in a repository that does not share its Git common directory with the checkout holding the installer, --hooks writes a managed block into pre-commit, pre-push, post-merge and post-checkout only. The block runs `node "${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs" hook <name> "$@"` only when .sdlc/binding.json exists in the work tree and holds no checkout or bundle path; pre-commit and pre-push exit with the shim status and with one line and status 1 when the shim file is missing; post-merge and post-checkout never fail; without a binding the block prints nothing and starts no Node process (pre-push drains its input). Earlier managed, no-op and legacy blocks are removed, a hook file left with only its shebang is removed, unmanaged lines stay, and a rerun is byte-identical. The hooks directory is the one Git resolves (core.hooksPath included); a directory holding a tracked file gets one warning line, no write and hooks: []. The sdlc repository and its worktrees keep the 28-hook dispatcher installation. The USAGE text of --hooks is updated.'
+          paths:
+            - scripts/install.mjs
+          objectiveRefs:
+            - WI-0285-20000000_OBJ-001
+            - WI-0285-20000000_OBJ-002
+            - WI-0285-20000000_OBJ-003
+        - id: WI-0285-20000000_CHANGE-002
+          type: production-code
+          summary: "src/cli/commands/hook/{pre-commit,pre-push,post-merge,post-checkout}.command.ts and src/core/git-hook-run.ts: four commands that run `dispatch <name>` of the scripts/git_hooks.mjs of the installation they belong to (resolved from the module location), with Git's positional arguments (strict(false).strictOptions(), numbers kept as text), the working directory, and the child's output relayed; pre-push passes its ref lines on standard input; the exit status is the handler's."
+          paths:
+            - src/cli/commands/hook/pre-commit.command.ts
+            - src/cli/commands/hook/pre-push.command.ts
+            - src/cli/commands/hook/post-merge.command.ts
+            - src/cli/commands/hook/post-checkout.command.ts
+            - src/core/git-hook-run.ts
+          objectiveRefs:
+            - WI-0285-20000000_OBJ-001
+            - WI-0285-20000000_OBJ-002
+            - WI-0285-20000000_OBJ-003
+        - id: WI-0285-20000000_CHANGE-003
+          type: production-code
+          summary: "scripts/git_hooks.mjs: SHIM_GIT_HOOKS, two HOOK_NOTICES entries (binding-change-merge for post-merge, binding-change-checkout for post-checkout) and the binding-change notice, printed by the post-merge handler (ORIG_HEAD against HEAD, set also by a fast-forward) and the post-checkout handler (its first two arguments) when .sdlc/binding.json differs: one line naming .sdlc/binding.json, the bundle id before (or no bundle) and after. Other handlers and the reminder are unchanged. scripts/launch.mjs: the preflight check of the managed hooks accepts a block that calls the shim with `hook <name>` as installed and current."
+          paths:
+            - scripts/git_hooks.mjs
+            - scripts/launch.mjs
+          objectiveRefs:
+            - WI-0285-20000000_OBJ-001
+            - WI-0285-20000000_OBJ-002
+            - WI-0285-20000000_OBJ-003
+        - id: WI-0285-20000000_CHANGE-004
+          type: test-code
+          summary: tests/git-hooks/WI-0285.test.ts (11 marked tests, fixture bundles with a recording bin/cli.js, committed bindings, local bare remotes, temporary SDLC_HOME and HOME); the golden help files tests/fixtures/cli-help/hook-{pre-commit,pre-push,post-merge,post-checkout}.txt and the updated hook.txt; the four characterization contribution files tests/support/cli-command-fixtures/hook-*.json; the four module entries in the pinned lists of tests/command-discovery.test.ts and tests/collection-list-removal.test.ts (no marker).
+          paths:
+            - tests/git-hooks/WI-0285.test.ts
+            - tests/fixtures/cli-help/hook.txt
+            - tests/fixtures/cli-help/hook-pre-commit.txt
+            - tests/fixtures/cli-help/hook-pre-push.txt
+            - tests/fixtures/cli-help/hook-post-merge.txt
+            - tests/fixtures/cli-help/hook-post-checkout.txt
+            - tests/support/cli-command-fixtures/hook-pre-commit.json
+            - tests/support/cli-command-fixtures/hook-pre-push.json
+            - tests/support/cli-command-fixtures/hook-post-merge.json
+            - tests/support/cli-command-fixtures/hook-post-checkout.json
+            - tests/command-discovery.test.ts
+            - tests/collection-list-removal.test.ts
+          objectiveRefs:
+            - WI-0285-20000000_OBJ-001
+            - WI-0285-20000000_OBJ-002
+            - WI-0285-20000000_OBJ-003
+        - id: WI-0285-20000000_CHANGE-005
+          type: test-code
+          summary: "Existing tests that pin the earlier consumer installation, changed without a marker or a rename: tests/git-hooks.test.ts re-pins WI-0242 TC-NOTICE-LIST to six notices (expected values only); tests/foreign-repository-hooks.test.ts re-pins the installed hooks and blocks of WI-0053 TC-FOREIGN-WRAPPER-PATH, TC-FOREIGN-WRAPPER-EXEC (the unbound post-merge reminder assertion is replaced by the silent pass), TC-REINSTALL-STALE-BLOCK, TC-CWD-CONFIG-INDEPENDENCE and WI-0148 TC-INSTALL-PREREQUISITES-PRESENT, gives the dispatcher-running tests (TC-FOREIGN-PRECOMMIT-CLI, TC-FOREIGN-PREPUSH-DATA, TC-MISSING-CLI-FAILS-CLOSED, the dispatcher part of TC-CWD-CONFIG-INDEPENDENCE, WI-0187 TC-CONSUMER-OWN-SCHEMAS) a fixture-written dispatcher hook (writeDispatchingHooks) with their assertions unchanged, and makes the runProcess helper ignore an error on a closed standard input (a silent hook can exit before the write ends); tests/precommit-trace-enforcement.test.ts writes the dispatcher hooks from its fixture; tests/install-binding.test.ts and tests/install-gitignore.test.ts re-pin the reported hooks to the four. The self-hosted tests are unchanged."
+          paths:
+            - tests/git-hooks.test.ts
+            - tests/foreign-repository-hooks.test.ts
+            - tests/precommit-trace-enforcement.test.ts
+            - tests/install-binding.test.ts
+            - tests/install-gitignore.test.ts
+          objectiveRefs:
+            - WI-0285-20000000_OBJ-001
+            - WI-0285-20000000_OBJ-002
+            - WI-0285-20000000_OBJ-003
+        - id: WI-0285-20000000_CHANGE-006
+          type: documentation
+          summary: "README.md (Installation: the --hooks paragraph and list), SKILL.md section 7 (the four shim hooks and the call, the silent pass without a binding, the fail-closed pre-commit and pre-push, the core.hooksPath rule and warning, the reinstall, the hook commands, the unchanged sdlc repository, the post-merge and post-checkout bullets and two rows of the list of notices) and one paragraph in .cline/README.md. No /home/ path is added."
+          paths:
+            - README.md
+            - SKILL.md
+            - .cline/README.md
+          objectiveRefs:
+            - WI-0285-20000000_OBJ-001
+            - WI-0285-20000000_OBJ-002
+            - WI-0285-20000000_OBJ-003
+        - id: WI-0285-20000000_CHANGE-007
+          type: documentation
+          summary: "Task record: this implementation result and the task status."
+          paths:
+            - .docs/work-items/WI-0285/steps/WI-0285-20000000-implementation.yaml
+          objectiveRefs:
+            - WI-0285-20000000_OBJ-001
+            - WI-0285-20000000_OBJ-002
+            - WI-0285-20000000_OBJ-003
+      testImplementations:
+        - testCaseRef: WI-0285-10000000#test-case/WI-0285-10000000_TC-FOUR-HOOKS
+          path: tests/git-hooks/WI-0285.test.ts
+          selector: WI-0285-10000000_TC-FOUR-HOOKS writes four hooks that call the shim and hold no checkout or bundle path
+          traceMarker: "SDLC-TEST-CASE: WI-0285-10000000_TC-FOUR-HOOKS"
+        - testCaseRef: WI-0285-10000000#test-case/WI-0285-10000000_TC-HOOK-COMMANDS
+          path: tests/git-hooks/WI-0285.test.ts
+          selector: WI-0285-10000000_TC-HOOK-COMMANDS runs the handlers of the pre-commit, pre-push, post-merge and post-checkout commands from their own installation
+          traceMarker: "SDLC-TEST-CASE: WI-0285-10000000_TC-HOOK-COMMANDS"
+        - testCaseRef: WI-0285-10000000#test-case/WI-0285-10000000_TC-OWN-VALIDATORS
+          path: tests/git-hooks/WI-0285.test.ts
+          selector: WI-0285-10000000_TC-OWN-VALIDATORS runs the bundle its binding pins in each of two clones from the hooks
+          traceMarker: "SDLC-TEST-CASE: WI-0285-10000000_TC-OWN-VALIDATORS"
+        - testCaseRef: WI-0285-10000000#test-case/WI-0285-10000000_TC-FAIL-CLOSED
+          path: tests/git-hooks/WI-0285.test.ts
+          selector: WI-0285-10000000_TC-FAIL-CLOSED blocks the commit and the push when the pinned bundle is missing and the commit when the shim is missing
+          traceMarker: "SDLC-TEST-CASE: WI-0285-10000000_TC-FAIL-CLOSED"
+        - testCaseRef: WI-0285-10000000#test-case/WI-0285-10000000_TC-UNBOUND-SILENT
+          path: tests/git-hooks/WI-0285.test.ts
+          selector: WI-0285-10000000_TC-UNBOUND-SILENT passes silently without a binding, runs no shim and still runs the unmanaged content
+          traceMarker: "SDLC-TEST-CASE: WI-0285-10000000_TC-UNBOUND-SILENT"
+        - testCaseRef: WI-0285-10000000#test-case/WI-0285-10000000_TC-BINDING-NOTICE
+          path: tests/git-hooks/WI-0285.test.ts
+          selector: WI-0285-10000000_TC-BINDING-NOTICE prints the binding-change notice for a merge and a checkout that change the binding and for no other
+          traceMarker: "SDLC-TEST-CASE: WI-0285-10000000_TC-BINDING-NOTICE"
+        - testCaseRef: WI-0285-10000000#test-case/WI-0285-10000000_TC-NOTICE-MISSING-BUNDLE
+          path: tests/git-hooks/WI-0285.test.ts
+          selector: WI-0285-10000000_TC-NOTICE-MISSING-BUNDLE lets a merge and a checkout to a binding with no installed bundle succeed and names the fix
+          traceMarker: "SDLC-TEST-CASE: WI-0285-10000000_TC-NOTICE-MISSING-BUNDLE"
+        - testCaseRef: WI-0285-10000000#test-case/WI-0285-10000000_TC-REINSTALL
+          path: tests/git-hooks/WI-0285.test.ts
+          selector: WI-0285-10000000_TC-REINSTALL replaces the blocks of the earlier installer, keeps unmanaged content and reruns byte-identically
+          traceMarker: "SDLC-TEST-CASE: WI-0285-10000000_TC-REINSTALL"
+        - testCaseRef: WI-0285-10000000#test-case/WI-0285-10000000_TC-HOOKS-PATH
+          path: tests/git-hooks/WI-0285.test.ts
+          selector: WI-0285-10000000_TC-HOOKS-PATH writes into the core.hooksPath directory and leaves a committed hooks directory alone with one warning
+          traceMarker: "SDLC-TEST-CASE: WI-0285-10000000_TC-HOOKS-PATH"
+        - testCaseRef: WI-0285-10000000#test-case/WI-0285-10000000_TC-LAUNCH-PREFLIGHT
+          path: tests/git-hooks/WI-0285.test.ts
+          selector: WI-0285-10000000_TC-LAUNCH-PREFLIGHT accepts the shim block and still reports a missing block
+          traceMarker: "SDLC-TEST-CASE: WI-0285-10000000_TC-LAUNCH-PREFLIGHT"
+        - testCaseRef: WI-0285-10000000#test-case/WI-0285-10000000_TC-SELF-UNCHANGED
+          path: tests/git-hooks/WI-0285.test.ts
+          selector: WI-0285-10000000_TC-SELF-UNCHANGED writes the 28 hooks as before in the repository that holds the installer and in its worktree
+          traceMarker: "SDLC-TEST-CASE: WI-0285-10000000_TC-SELF-UNCHANGED"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0285-20000000_OBJ-001
+        - WI-0285-20000000_OBJ-002
+        - WI-0285-20000000_OBJ-003
+      tests:
+        - id: WI-0285-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0285-10000000#test-case/WI-0285-10000000_TC-FOUR-HOOKS
+            - WI-0285-10000000#test-case/WI-0285-10000000_TC-HOOK-COMMANDS
+            - WI-0285-10000000#test-case/WI-0285-10000000_TC-OWN-VALIDATORS
+            - WI-0285-10000000#test-case/WI-0285-10000000_TC-FAIL-CLOSED
+            - WI-0285-10000000#test-case/WI-0285-10000000_TC-UNBOUND-SILENT
+            - WI-0285-10000000#test-case/WI-0285-10000000_TC-BINDING-NOTICE
+            - WI-0285-10000000#test-case/WI-0285-10000000_TC-NOTICE-MISSING-BUNDLE
+            - WI-0285-10000000#test-case/WI-0285-10000000_TC-REINSTALL
+            - WI-0285-10000000#test-case/WI-0285-10000000_TC-HOOKS-PATH
+            - WI-0285-10000000#test-case/WI-0285-10000000_TC-LAUNCH-PREFLIGHT
+            - WI-0285-10000000#test-case/WI-0285-10000000_TC-SELF-UNCHANGED
+          target: tests/git-hooks/WI-0285.test.ts
+          command: npx vitest run tests/git-hooks/WI-0285.test.ts (and the complete suite through STATE gate-run)
+          status: passed
+          result: "All 11 marked tests pass; the complete suite ran 1430 tests in 77 files, 1429 passed and 1 skipped. Fail-without-change (.claude/.scratch/WI-0285/implementer-before-change.txt, run before the source change): 10 of 11 tests fail; TC-SELF-UNCHANGED passes either way because it pins the installation of the sdlc repository, which this item leaves unchanged. The hooks were run against hand-written fixture bundles with a recording bin/cli.js, not against a built bundle."
+        - id: WI-0285-20000000_EXEC-002
+          type: inspection
+          testCaseRefs:
+            - WI-0285-10000000#test-case/WI-0285-10000000_TC-DOCS
+          target: README.md, SKILL.md and .cline/README.md of the context branch after the final edit
+          command: Read the README Installation --hooks paragraph and list, the SKILL.md section 7 hooks passages and notices table, and the .cline/README.md paragraph; git diff -U0 README.md SKILL.md .cline/README.md | grep "^+" | grep -c /home/
+          status: passed
+          result: 'README.md, Installation --hooks paragraph and list: "it installs exactly four hooks, `pre-commit`, `pre-push`, `post-merge` and `post-checkout`, and the blocks hold no path into an sdlc checkout or a bundle"; "**The call.** Each block runs `\"${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs\" hook <name> \"$@\"`, the shim ... only when `.sdlc/binding.json` exists in the work tree"; "**Silent without a binding.** ... all four hooks exit 0, print nothing and start no Node process"; "**Fail closed.** With a binding, `pre-commit` and `pre-push` fail when the shim fails"; "**Binding-change notice.** When a merge or a checkout changes `.sdlc/binding.json`, `post-merge` and `post-checkout` print one notice line that names the file and the bundle ids before and after"; "**`core.hooksPath`.** ... the installer prints one warning line on standard error that names it and says its hooks must call `${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs hook <name>`, reports no hooks"; "**Reinstall.** A rerun replaces the blocks of earlier installers ... and leaves the hooks byte-identical"; "**The `hook` commands.** `sdlc hook pre-commit`, `sdlc hook pre-push`, `sdlc hook post-merge` and `sdlc hook post-checkout` run the handler of that hook"; "**The sdlc repository itself** (and its linked worktrees) keeps the installation it had: 28 hooks". SKILL.md section 7: the paragraph "In every other repository it installs exactly four hooks, `pre-commit`, `pre-push`, `post-merge` and `post-checkout` (`SHIM_GIT_HOOKS`)" with the bullets on the silent pass and fail-closed hooks, "The `hook` commands", "Reinstall", "`core.hooksPath`" and "Preflight", the sdlc repository bullet ("This installation is unchanged"), the post-merge and post-checkout bullets, and two rows of the notices table (binding-change notice, merge, WI-0285; binding-change notice, checkout, WI-0285). .cline/README.md: one paragraph saying the section describes the sdlc repository and that other repositories get the four shim hooks as SKILL.md section 7 describes. The count of added lines with /home/ in the three documents is 0.'
+        - id: WI-0285-20000000_EXEC-003
+          type: operational
+          testCaseRefs:
+            - WI-0285-10000000#test-case/WI-0285-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0285 context branch after the final edit
+          command: git diff --name-only master...HEAD; yarn typecheck; yarn build; yarn test; HOME="$PWD/.schema-validate-home" env -u SDLC_CONFIG schema-validate --root schemas $(find schemas -type f -name "*.schema.json" -print | sort); node ./bin/cli.js work-item validate --work-item WI-0285 --json (each gate through STATE gate-run)
+          status: passed
+          result: git diff --name-only master...HEAD on the committed branch lists the changed and new paths, all owned paths of the implementation task plus the two WI-0285 task records (README.md, SKILL.md, .cline/README.md, scripts/install.mjs, scripts/git_hooks.mjs, scripts/launch.mjs, the four hook command modules, src/core/git-hook-run.ts, the new test and fixture files, the five existing tests listed in CHANGE-005, the two pinned-list tests and the help goldens); none of scripts/sdlc-shim.mjs, repository-entry.mjs, build-bundle.mjs, the schemas, .claude/, package.json and yarn.lock changed. yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (77 files, 1429 passed, 1 skipped), the schema gate exit 0, work-item validate exit 0, STATE validate --work-item WI-0285 exit 0; outputs in .claude/.scratch/WI-0285/implementer-final-*.txt and implementer-schema-gate.txt, run after the last edit of code, tests and documents.
+    limitations:
+      - The hooks were run against hand-written fixture bundles with a recording bin/cli.js only; no case runs them against a built bundle or the real bundle CLI. The end-to-end run belongs to WI-0287.
+      - The shim is not installed and no binding is written by this item (non-goals); a repository without .sdlc/binding.json passes every shim hook silently, so no validation runs there until WI-0287 binds it.
+      - "The shim block does not read pre-push input in a bound repository itself: the shim and the bundle command read it."
