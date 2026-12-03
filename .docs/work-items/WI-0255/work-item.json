@@ -1,0 +1,215 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0255",
+  "status": "planned",
+  "title": "BUG: pre-commit hook blocks commits to work-item directories sdlc did not create in a consumer repository",
+  "type": "bug",
+  "priority": "high",
+  "authoredBy": "claude-code (divorce session)",
+  "fromRepository": "divorce",
+  "complexity": {
+    "planning": "high",
+    "implementation": "moderate",
+    "testing": "moderate"
+  },
+  "objective": "Stop sdlc from refusing commits and reporting findings for directories under .docs/work-items/ that it did not create, such as the earlier Markdown-format work items a consumer repository still works on with another tool. A directory is not an sdlc work item when it holds no sdlc record: no work-item-request.md, no work-item.json and no task record (a .yaml, .yml or .json file directly under steps/), checked in the index and at HEAD, and for the read commands also in the working tree. The pre-commit hook of scripts/git_hooks.mjs does not validate such a directory and prints nothing about it, and the discovery behind `work-item list` and `work-item next` (src/core/discovery.ts) neither lists nor reports it; `work-item summary` keeps answering `Work item not found` for it. A directory that holds or held an sdlc record keeps every check it has today: a staged deletion of work-item.json, a removed request and task records without a work-item.json still block the commit, and discovery still reports a missing work-item.json there. Identifier allocation, the validation of sdlc's own work items, and the consumer's directories are not changed.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0255-foreign-work-item-directories",
+      "created": false,
+      "rationale": "Isolates the hook classification, the discovery change, their tests and the SKILL.md text from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nThe consumer repository `divorce` (`/mnt/c/Users/mhand/Documents/personal/divorce`) already holds five\nwork items of the earlier Markdown format under `.docs/work-items/WI-0001` .. `WI-0005`. Each is a\ndirectory with `README.md`, `steps/*.md`, `prompts/`, `.cline-iterate/prompt.md`; none has\n`work-item-request.md` or `work-item.json`. They are still worked on with `cline-iterate --work-item\nWI-NNNN`, which resolves `.docs/work-items/<id>/steps` and cannot be pointed elsewhere, and many files\ninside them reference that path. sdlc also hard-codes `.docs/work-items/<ID>/`, so both tools share the\ndirectory and the `WI-####` identifiers.\n\nReproduced on 2026-11-30 with sdlc 0.12.0 (f27a70fe) in a throwaway clone of that repository after\n`node scripts/install.mjs --hooks`:\n\n1. A commit that stages only `.docs/work-items/WI-0005/README.md` is refused by the pre-commit hook:\n\n   ```text\n   Work item record not found: .docs/work-items/WI-0005/work-item.json\n   Work-item validation failed for WI-0005. Commit blocked.\n   ```\n\n   The user can therefore no longer commit their existing work items once the hooks are installed.\n   Because of this, sdlc was installed in `divorce` without `--hooks`, and `scripts/launch.mjs` cannot be\n   used there (its preflight requires the managed hook block).\n2. `work-item list` and `work-item next` report one finding per such directory on every run\n   (`Work item record not found: <root>/.docs/work-items/WI-0001/work-item.json`, and so on); `work-item\n   next --json` puts them in `findings`.\n3. Everything else worked: `work-item new` allocated `WI-0006`, the dispatch preview classified only\n   `WI-0006` and ignored the five directories, and an unrelated commit passed.\n\n## Required behavior\n\nA directory under `.docs/work-items/` that sdlc did not create must not make sdlc refuse commits or\nreport findings. Either of these would meet the need; the planner chooses:\n\n- treat a directory that has never held `work-item-request.md` or `work-item.json` (in the index and at\n  HEAD) as not an sdlc work item: the pre-commit hook does not validate it and prints at most one notice\n  line, and `work-item list`, `work-item next` and `work-item summary` do not report it as a finding; or\n- let a consumer repository name such directories (or a pattern) in its committed sdlc configuration,\n  with the same effect.\n\nA directory that did hold an sdlc record and lost it must still block as it does now (a staged deletion\nof `work-item.json`, or task records without a `work-item.json`).\n\n## Scope limits\n\n- No change to identifier allocation: `work-item new` keeps skipping identifiers that are in use by any\n  directory.\n- No migration or rewriting of the consumer repository's existing directories.\n- No change to how sdlc's own complete or request-only work items are validated.\n",
+    "sha256": "d694308ccc1c8b4a1558711469afdcd3bdb2e446fcbefaf9612bb4afdfdce4c9"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "hook-skips-directories-without-sdlc-records",
+      "description": "In the pre-commit handler of scripts/git_hooks.mjs, a staged work-item directory is classified from the index and HEAD: when neither holds its work-item-request.md, its work-item.json or a task record under its steps/, `work-item validate` is not run for it and nothing is printed about it. Every other directory is classified and checked as today, including the staged work-item.json deletion check, the request-only classification and the task-processing branch check.",
+      "reason": "Request, Required behavior: \"A directory under `.docs/work-items/` that sdlc did not create must not make sdlc refuse commits or report findings.\" and \"treat a directory that has never held `work-item-request.md` or `work-item.json` (in the index and at HEAD) as not an sdlc work item: the pre-commit hook does not validate it and prints at most one notice line\"; \"A directory that did hold an sdlc record and lost it must still block as it does now (a staged deletion of `work-item.json`, or task records without a `work-item.json`).\""
+    },
+    {
+      "name": "discovery-skips-directories-without-sdlc-records",
+      "description": "In discoverWorkItems of src/core/discovery.ts, which `work-item list` and `work-item next` use, a directory under .docs/work-items/ that holds no work-item-request.md, no work-item.json and no task record in the working tree, the index or HEAD is passed over without an item or a finding. A directory that holds one of them anywhere keeps today's items and findings. `work-item summary` is not changed: it reads only the work item it names and answers `Work item not found` for such a directory.",
+      "reason": "Request, Required behavior: \"`work-item list`, `work-item next` and `work-item summary` do not report it as a finding\"; Observed need item 2."
+    },
+    {
+      "name": "skill-guide",
+      "description": "SKILL.md section 7 (the pre-commit classification bullets) and the `work-item list` row of the section 2 command table say that a directory without an sdlc record is not an sdlc work item: the hook does not validate it, and discovery neither lists nor reports it.",
+      "reason": "SKILL.md rule 1 of the guide: the work item that changes a process updates the guide; section 7 states today that a directory with other indexed files and no work-item.json is validated and blocked."
+    },
+    {
+      "name": "tests",
+      "description": "Marked tests in tests/git-hooks.test.ts for the hook and in tests/work-item-list-filter.test.ts for `work-item list`, `work-item next` and `work-item summary`, and the re-pin of the WI-0042 list regression test there, whose untracked fixture directory without an sdlc record no longer yields a finding.",
+      "reason": "Repository test policy: every acceptance criterion is proven by a marked test case or a recorded command run."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "identifier-allocation-unchanged",
+      "description": "Do not change identifier allocation: `work-item new` keeps skipping every identifier in use by any directory on master, whether or not the directory holds an sdlc record.",
+      "reason": "Request, Scope limits: \"No change to identifier allocation: `work-item new` keeps skipping identifiers that are in use by any directory.\"",
+      "forbiddenFileWrites": [
+        "src/core/work-item-new.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-migration",
+      "description": "Do not migrate, move, rename or rewrite directories under .docs/work-items/ of any repository; the hook and the commands write nothing there.",
+      "reason": "Request, Scope limits: \"No migration or rewriting of the consumer repository's existing directories.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "validation-unchanged",
+      "description": "Do not change how `work-item validate`, `work-item trace` and the schemas validate a work item, complete or request-only. `work-item validate --work-item <id>` named for a directory without an sdlc record keeps its `Work item record not found` error; only the hook stops calling it for such a directory.",
+      "reason": "Request, Scope limits: \"No change to how sdlc's own complete or request-only work items are validated.\"",
+      "forbiddenFileWrites": [
+        "src/core/work-item-validation.ts",
+        "src/core/work-item-trace.ts",
+        "schemas/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-configuration-setting",
+      "description": "Do not add a configuration setting, pattern or list that names directories to ignore; a directory is classified by the sdlc records it holds.",
+      "reason": "The request offers a content rule or a configuration setting and lets the planner choose; this plan takes the content rule, which needs no change in the consumer repository.",
+      "forbiddenFileWrites": [
+        "src/core/configuration.ts",
+        ".claude/sdlc-orchestrator.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-new-hook-notice",
+      "description": "Add no notice for a directory without an sdlc record: HOOK_NOTICES in scripts/git_hooks.mjs and the notice table of SKILL.md section 7 keep their four entries.",
+      "reason": "Request, Required behavior: \"prints at most one notice line\". A request-only work item is skipped without a notice (WI-0242), and WI-0242-10000000_TC-NOTICE-LIST pins exactly four notices.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "dispatch-and-agents-unchanged",
+      "description": "Do not change the dispatch classification, the orchestrator scripts, the agent definitions or the agent guard.",
+      "reason": "Request, Observed need item 3: the dispatch preview already classifies only sdlc work items and ignores these directories.",
+      "forbiddenFileWrites": [
+        ".claude/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-work-item-data-in-tests",
+      "description": "Tests do not read or copy the repository's own .docs/work-items data, the user's HOME or Git configuration, a caller's SDLC_CONFIG, or the network; they use temporary repositories.",
+      "reason": "Repository test policy; the existing hook, list, next and summary tests already build temporary repositories.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0255_REQ_001",
+        "name": "hook-skips-directories-without-sdlc-records",
+        "description": "The pre-commit hook treats a staged directory under .docs/work-items/ as not an sdlc work item when neither the index nor HEAD holds its work-item-request.md, its work-item.json or a task record (a .yaml, .yml or .json file directly under its steps/): it does not run `work-item validate` for it, prints nothing about it, and does not refuse the commit because of it.",
+        "reason": "Request, Required behavior: \"A directory under `.docs/work-items/` that sdlc did not create must not make sdlc refuse commits or report findings.\" and \"treat a directory that has never held `work-item-request.md` or `work-item.json` (in the index and at HEAD) as not an sdlc work item: the pre-commit hook does not validate it and prints at most one notice line\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0255_REQ_001_AC_001",
+            "description": "In a temporary repository with the hooks installed, a `git commit --quiet` that stages only files of directories without an sdlc record (a changed README.md and a new steps/*.md file in a directory committed at HEAD with README.md, steps/*.md and prompts/ files, and a README.md of a directory new in the commit) exits 0 with empty output, the new commit holds exactly the staged paths, and `work-item validate` is not run for either directory, also when validating them would fail."
+          },
+          {
+            "id": "WI-0255_REQ_001_AC_002",
+            "description": "In a commit that stages files of a directory without an sdlc record together with a work item's work-item.json, `work-item validate` runs for that work item only; when that validation fails the commit is refused with that work item's findings and closing line and nothing naming the other directory."
+          }
+        ]
+      },
+      {
+        "id": "WI-0255_REQ_002",
+        "name": "lost-records-still-block",
+        "description": "A staged directory whose index or HEAD holds its work-item-request.md, its work-item.json or a task record is classified and checked as before: a staged deletion of work-item.json, the removal of a request-only work item's request, and task records without a work-item.json still refuse the commit.",
+        "reason": "Request, Required behavior: \"A directory that did hold an sdlc record and lost it must still block as it does now (a staged deletion of `work-item.json`, or task records without a `work-item.json`).\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0255_REQ_002_AC_001",
+            "description": "A commit that stages the deletion of a work-item.json committed at HEAD, in a directory that keeps only a README.md, is refused with the existing `Staged deletion of <path> is not allowed` finding, and HEAD and the index are unchanged."
+          },
+          {
+            "id": "WI-0255_REQ_002_AC_002",
+            "description": "A commit that stages the deletion of a request-only work item's work-item-request.md committed at HEAD, together with a new README.md in that directory, runs `work-item validate` for that work item and is refused when it fails, and HEAD and the index are unchanged."
+          },
+          {
+            "id": "WI-0255_REQ_002_AC_003",
+            "description": "A commit that stages a change to a task record committed at HEAD in a directory without work-item-request.md and work-item.json is refused with the existing `Task processing for <ID> is staged, but .docs/work-items/<ID>/work-item.json does not exist` finding, and a commit that adds only a task record to a new directory runs `work-item validate` for it and is refused when it fails; HEAD and the index are unchanged after each."
+          }
+        ]
+      },
+      {
+        "id": "WI-0255_REQ_003",
+        "name": "list-next-summary-do-not-report",
+        "description": "`work-item list`, `work-item next` and `work-item summary` do not report a directory under .docs/work-items/ as a finding when neither its working tree, the index nor HEAD holds its work-item-request.md, its work-item.json or a task record; such a directory is not listed, selected or reported as skipped. A directory that holds one of them anywhere and has no work-item.json in the working tree is still reported as today.",
+        "reason": "Request, Required behavior: \"`work-item list`, `work-item next` and `work-item summary` do not report it as a finding\" and \"A directory that did hold an sdlc record and lost it must still block as it does now\"; Observed need item 2.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0255_REQ_003_AC_001",
+            "description": "In a temporary repository holding a request-only work item, a directory committed at HEAD with README.md and steps/*.md files, an untracked directory holding only a notes file, and a directory whose name is not a work-item identifier holding only a README.md, `work-item list --json` exits 0 with the request-only work item as its only item and no findings, and plain `work-item list` exits 0 and writes nothing to stderr."
+          },
+          {
+            "id": "WI-0255_REQ_003_AC_002",
+            "description": "In the same repository `work-item next --json` exits 0, selects the request-only work item, reports no findings, and names none of the other directories in `skipped`."
+          },
+          {
+            "id": "WI-0255_REQ_003_AC_003",
+            "description": "In the same repository `work-item summary` of the request-only work item exits 0 and prints its summary, and `work-item summary --work-item <ID>` for the committed directory without an sdlc record exits 1 with the one line `Work item not found: <ID>`, as for a work item without a directory."
+          },
+          {
+            "id": "WI-0255_REQ_003_AC_004",
+            "description": "When the repository also holds a directory whose work-item.json is committed at HEAD but removed from the working tree, and a directory whose working tree holds only a task record, `work-item list --json` and `work-item next --json` each exit 1 and report exactly the two findings `Work item record not found: <absolute directory>/work-item.json` for these directories, and none for the directories without an sdlc record."
+          }
+        ]
+      },
+      {
+        "id": "WI-0255_REQ_004",
+        "name": "otherwise-unchanged",
+        "description": "Identifier allocation, the validation of sdlc's own work items and every other hook and command behavior stay as they are: only the owned files change, existing tests change only where the implementation task names a re-pin, and the gates pass.",
+        "reason": "Request, Scope limits: \"No change to identifier allocation\", \"No migration or rewriting of the consumer repository's existing directories.\" and \"No change to how sdlc's own complete or request-only work items are validated.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0255_REQ_004_AC_001",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only the implementation task's ownedPaths and the work item's own records, and none of src/core/work-item-new.ts, src/core/work-item-validation.ts, src/core/work-item-trace.ts, schemas/ or .claude/; the only changed existing assertions are the re-pin the implementation task names; `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0255 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0255/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Bug fix: the pre-commit hook stops validating, and `work-item list` and `work-item next` stop reporting, directories under .docs/work-items/ that hold no sdlc record. No command, option, schema, report shape or notice is added or changed, and every directory with an sdlc record keeps its checks.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}

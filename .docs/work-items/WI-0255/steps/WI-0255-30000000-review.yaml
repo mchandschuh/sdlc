@@ -1,0 +1,114 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0255
+taskUid: WI-0255-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0255-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review skipping work-item directories without an sdlc record
+objective: Independently review the WI-0255 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0255/work-item.json
+    - .docs/work-items/WI-0255/steps/WI-0255-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0255/steps/WI-0255-20000000-implementation.yaml
+    - scripts/git_hooks.mjs
+    - src/core/discovery.ts
+    - tests/git-hooks.test.ts
+    - tests/work-item-list-filter.test.ts
+  informational:
+    - SKILL.md
+dependsOn:
+  - WI-0255-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0255/steps/WI-0255-30000000-review.yaml
+  commitSubject: "WI-0255: review(hooks): inspect skipping directories without an sdlc record"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0255
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the pre-commit classification, the discovery change, the SKILL.md text, the tests and the re-pin, scope, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0255-20000000
+      result:
+        ref: WI-0255-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: The pre-commit hook passes over, unvalidated and silently, a staged directory whose index and HEAD hold no work-item-request.md, work-item.json or task record, still validates every other staged work item, and still refuses a staged deletion of work-item.json, a removed request and task records without a work-item.json as before.
+        purpose: Verify WI-0255_REQ_001 and WI-0255_REQ_002.
+        required: true
+        evidenceRefs:
+          - WI-0255-20000000#result/implementation
+      - id: CRIT-002
+        statement: "`work-item list` and `work-item next` neither list nor report a directory whose working tree, index and HEAD hold no sdlc record, still report a directory that holds one but no working-tree work-item.json, and `work-item summary` is unchanged; discovery still works in a root that is not a Git repository."
+        purpose: Verify WI-0255_REQ_003.
+        required: true
+        evidenceRefs:
+          - WI-0255-20000000#result/implementation
+      - id: CRIT-003
+        statement: SKILL.md section 7 and the section 2 `work-item list` row describe the rule and agree with the code; HOOK_NOTICES keeps its four entries.
+        purpose: Verify the skill-guide scope entry and the no-new-hook-notice non-goal.
+        required: true
+        evidenceRefs:
+          - WI-0255-20000000#result/implementation
+      - id: CRIT-004
+        statement: Every executable test case has exactly one marker, the recorded pre-change run shows the new tests failing where their pass criteria say, the only changed existing assertions are the WI-0042 re-pin, WI-0255-10000000_TC-SCOPE-AND-GATES has a verification entry, only the owned files changed, and the gates pass.
+        purpose: Verify WI-0255_REQ_004, traceability, scope, and gates.
+        required: true
+        evidenceRefs:
+          - WI-0255-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0255-20000000#result/implementation
+        purpose: Inspect the hook, discovery, documentation and test changes.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0255/steps/WI-0255-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
