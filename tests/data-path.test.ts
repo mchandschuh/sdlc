@@ -178,11 +178,8 @@ describe('exact data path reader', () => {
       '/scalars/n/x',
       '/scalars/f/x',
       '/scalars/z/x',
-      '/arr/0',
-      '/arr/0/x',
       '/arr/length',
       '/arr/-',
-      '/kinds/array/3/k',
     ];
     for (const path of boundaries) {
       let result: ReturnType<typeof selectDataPath> | undefined;
@@ -194,9 +191,76 @@ describe('exact data path reader', () => {
       expect(result.finding.message, path).toContain(`"${path}"`);
       expect(result).not.toHaveProperty('value');
     }
-    const array = selectDataPath(source, '/arr/0');
+    const array = selectDataPath(source, '/arr/length');
     if (!array.found) expect(array.finding.message).toContain('array');
     // The array itself is still selectable as a whole value.
     expect(selectDataPath(source, '/arr')).toEqual({ found: true, value: [{ x: 1 }, { x: 2 }] });
+  });
+});
+
+describe('array index selection in data paths', () => {
+  // SDLC-TEST-CASE: WI-0238-10000000_TC-INDEX-SELECT
+  it('WI-0238-10000000_TC-INDEX-SELECT selects array elements by index and continues traversal from them', () => {
+    const source = document();
+    const selections: Array<readonly [string, unknown]> = [
+      ['/arr/0', { x: 1 }],
+      ['/arr/1/x', 2],
+      ['/kinds/array/0', 'z'],
+      ['/kinds/array/1', 1],
+      ['/kinds/array/2', null],
+      ['/kinds/array/3', { k: 'v' }],
+      ['/kinds/array/3/k', 'v'],
+      ['/kinds/object/a/list/2', 2],
+      ['/ordered/0/unused/deep/1', 2],
+      ['/ordered/2/extra', null],
+    ];
+    for (const [path, expected] of selections) {
+      expect(selectDataPath(source, path), path).toEqual({ found: true, value: expected });
+    }
+    // A digit segment at an object still selects the object's own property of that name.
+    const withDigits = { ...document(), digits: { 0: 'zero', 10: 'ten', list: ['a', 'b'] } };
+    expect(selectDataPath(withDigits, '/digits/0')).toEqual({ found: true, value: 'zero' });
+    expect(selectDataPath(withDigits, '/digits/10')).toEqual({ found: true, value: 'ten' });
+    expect(selectDataPath(withDigits, '/digits/list/1')).toEqual({ found: true, value: 'b' });
+    // The array itself stays selectable as a whole, and the document is not changed.
+    expect(selectDataPath(source, '/arr')).toEqual({ found: true, value: [{ x: 1 }, { x: 2 }] });
+    expect(source).toEqual(document());
+  });
+
+  // SDLC-TEST-CASE: WI-0238-10000000_TC-INDEX-OUT-OF-RANGE
+  it('WI-0238-10000000_TC-INDEX-OUT-OF-RANGE reports an index past the end of an array as a missing path', () => {
+    const source = document();
+    for (const path of ['/arr/2', '/arr/2/x', '/arr/99', '/empty/0', '/kinds/array/4']) {
+      const result = selectDataPath(source, path);
+      expect(result.found, path).toBe(false);
+      if (result.found) continue;
+      expect(result.finding.kind, path).toBe('missing-path');
+      expect(result.finding.path, path).toBe(path);
+      expect(result.finding.message, path).toContain(`"${path}"`);
+      expect(result, path).not.toHaveProperty('value');
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0238-10000000_TC-NON-INDEX-AT-ARRAY
+  it('WI-0238-10000000_TC-NON-INDEX-AT-ARRAY reports a segment at an array that is not an array index as a boundary that names indexing', () => {
+    const source = document();
+    const paths = ['/arr/acceptanceCriteria', '/arr/length', '/arr/-', '/arr/01', '/arr/-1'];
+    for (const path of paths) {
+      const result = selectDataPath(source, path);
+      expect(result.found, path).toBe(false);
+      if (result.found) continue;
+      expect(result.finding.kind, path).toBe('boundary');
+      expect(result.finding.path, path).toBe(path);
+      expect(result.finding.message, path).toContain(`"${path}"`);
+      expect(result.finding.message, path).toContain('"/arr"');
+      expect(result.finding.message, path).toContain('index');
+      expect(result.finding.message, path).not.toContain('array traversal is not supported');
+      expect(result, path).not.toHaveProperty('value');
+    }
+    // `length` is not the array's length and `01` is not element 1.
+    expect(selectDataPath(source, '/arr/length').found).toBe(false);
+    expect(selectDataPath(source, '/arr/01').found).toBe(false);
+    // Strings, numbers and null still end traversal.
+    expect(selectDataPath(source, '/scalars/s/0').found).toBe(false);
   });
 });
