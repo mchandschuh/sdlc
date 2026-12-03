@@ -52,7 +52,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -104,4 +104,66 @@ task:
         ref: .docs/work-items/WI-0213/steps/WI-0213-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 447b931c (WI-0213-drop-kept-rereview-after-merge). In `clear --key rereview` the state script now computes `merged` from the work-item.json committed on the primary branch (`git show refs/heads/<primary>:.docs/work-items/<ID>/work-item.json`, status `complete`; false when unreadable or unparsable), and for a merged work item deletes `clearedReReview` instead of copying the tip of an open `reReview` into it; every other key stays, so updateItemState removes the state file when nothing else is recorded and `STATE status` stops listing the item. A work item not merged behaves as before. No finding. Gates through STATE gate-run: yarn typecheck 0, yarn build 0, yarn test with the JSON reporter 0 (1256 tests: 1255 passed, 0 failed, 1 opt-in skip); all four WI-0213 tests passed; STATE validate 0; work-item validate 0; work-item trace 0 (14 rows, 0 gaps, 0 unresolved); the four markers sit one each above an it() whose title holds the id. The diff names only the state script, tests/claude-entry-dispatch.test.ts (80 added lines, none removed) and WI-0213 records."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Code read at .claude/scripts/sdlc-orchestrator-state.mjs (mergedOnPrimary, and the clear command). With key rereview and a complete work-item.json on the primary branch, `delete next.clearedReReview` runs and the else-branch that creates the tip from an open reReview is skipped; the loop then deletes `reReview`, other keys are untouched, and `{}` makes updateItemState remove the file. Tests: TC-MERGED-STATE-REMOVED (cleared request, merged: exit 0, empty state, no file, not listed in status), TC-MERGED-OPEN-REQUEST (request still open at merge: empty state, no file, not listed) and TC-MERGED-OTHER-STATE-KEPT (flag recorded: file keeps only needsUser, equal to the flag output, and status lists W with that record only). Fail-before: the implementer's run on the unchanged script (implementer-before.txt: 3 failed, 1 passed) fails the three merged-case tests at the state-content assertions, and I read each assertion against the code: without the change the cleared tip or the open request's tip remains. The tests read the committed primary branch after a real no-ff merge of W's branch, as the integrator does."
+        evidenceRefs:
+          - WI-0213-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "For a work item whose primary-branch record is not complete, `merged` is false and the code path is the old one (copy the tip of an open request, otherwise leave the kept tip). TC-UNMERGED-TIP-KEPT runs a second clear inside W's own branch checkout, where HEAD's work-item.json is already complete, so only a read of the primary branch keeps the tip; it then asserts clearedReReview holds the recorded tip, W is `integrate`, and the higher priority X is held through expectHeld. It passes on master by design (a guard); the implementer's mutation reading HEAD instead of the primary branch fails it at the tip assertion (implementer-mutation-head.txt), which I confirmed by reading the code and the test. A mutation that drops the tip on any clear would fail the same assertion by reasoning."
+        evidenceRefs:
+          - WI-0213-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "The diff against the primary branch lists the state script, tests/claude-entry-dispatch.test.ts and records under .docs/work-items/WI-0213/; no .claude/agents/ or sdlc-dispatch-preview.mjs path is touched (non-goal rereview-rule-hold-and-agent-steps), no sweep or status filter is added, and no schema, src or hook file changes. The test diff adds 80 lines and removes none, so no existing test is changed or re-pinned and the WI-0086 and WI-0201 tests pass unchanged. Tests build temporary repositories with the file's own helpers and their own orchestrator state; no live .docs data, HOME or network. trace shows exactly one marker per executable case and the operational case TC-UNCHANGED-AND-GATES has a passed verification entry, reproduced by my gate runs and the diff check. The usage comment of `clear` states the merged rule."
+        evidenceRefs:
+          - WI-0213-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+    findings: []
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0213-20000000#result/implementation
+        claim: "The reviewer read work-item.json, all three task records and the full diff against the primary branch at 447b931c: the mergedOnPrimary helper, the clear command change, the usage comment, the four tests with their local helpers (mergeW, clearAfterMerge), and the implementation result. It confirmed that `git`, `fallbackPrimaryBranch` and `updateItemState` are the existing imports the code uses."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: command
+        ref: .claude/.scratch/WI-0213/reviewer-test.json
+        claim: "Through STATE gate-run --agent sdlc-reviewer at 447b931c: yarn typecheck exit 0 (reviewer-typecheck.txt), yarn build exit 0 (reviewer-build.txt), yarn test --reporter=json exit 0 (reviewer-test.json: 1256 tests, 1255 passed, 0 failed, 1 skipped, the opt-in guard). The four WI-0213 tests passed. STATE gates lists exactly yarn typecheck, yarn build and yarn test. node ./bin/cli.js work-item validate --work-item WI-0213 --json exit 0 through gate-run; STATE validate --work-item WI-0213 exit 0."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: work-item trace --work-item WI-0213 --json
+        claim: "work-item trace exits 0: valid true, 14 rows, 0 gaps, 0 unresolved references. work-item amendments --work-item WI-0213 shows every requirement and criterion in force, with no amending or conflicting requirement."
+        tier: cli-audit
+        source: host
+    limitations:
+      - This build does not register `work-item merge-check`; no merge-check result exists.
+      - The reviewer ran no mutants of its own; fail-before rests on the implementer's recorded runs (implementer-before.txt, implementer-mutation-head.txt) and on the reviewer's reasoning against the test bodies.
+      - The tests run the state script's commands as the agents do; they do not run the reviewer or integrator agents. State files that earlier merges left behind are not swept, by non-goal.
+    nonClaims:
+      - This review does not approve deployment, remote publication, or production readiness.
+    executionReceipt:
+      executionId: WI-0213-30000000_EXEC-REVIEW-R1
+      status: succeeded

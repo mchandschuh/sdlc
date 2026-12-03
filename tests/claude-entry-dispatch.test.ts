@@ -1353,6 +1353,86 @@ describe('sdlc-claude-entry integrations held after an accepted re-review (WI-02
   }, HOLD_TIMEOUT);
 });
 
+// WI-0213: once a work item is merged, `STATE clear --key rereview` keeps no re-review tip, so the state file of a
+// merged work item with nothing else recorded is removed; before the merge the kept tip stays as WI-0201 reads it.
+
+/** Merges W's branch, whose work-item.json is `complete`, into the primary branch, as the integrator does. */
+async function mergeW(root: string): Promise<void> {
+  await git(root, ['merge', '--quiet', '--no-ff', '-m', `Merge branch 'WI-0007-branch'`, 'WI-0007-branch']);
+}
+
+/** The post-merge `STATE clear --work-item W --key rereview`: its report and W's entry in `STATE status`. */
+async function clearAfterMerge(root: string): Promise<{ status: number; state: unknown; path: string; entry: unknown; listed: boolean }> {
+  const cleared = await state(root, ['clear', '--work-item', W, '--key', 'rereview']);
+  const report = await state(root, ['status']);
+  const items = report.output.items as Record<string, unknown>;
+  return { status: cleared.status, state: cleared.output.state, path: cleared.output.path as string, entry: items[W], listed: W in items };
+}
+
+describe('sdlc-claude-entry the kept re-review tip after a merge (WI-0213)', () => {
+  // SDLC-TEST-CASE: WI-0213-10000000_TC-MERGED-STATE-REMOVED
+  it('WI-0213-10000000_TC-MERGED-STATE-REMOVED removes the state file of a merged work item whose accepted re-review request was cleared, and status no longer lists it', async () => {
+    const root = await rereviewFixture();
+    await acceptAndClearReReview(root);
+    await mergeW(root);
+    const after = await clearAfterMerge(root);
+    expect(after.status, 'the clear exits 0').toBe(0);
+    expect(after.state, 'the printed state is empty').toEqual({});
+    expect(existsSync(after.path), 'W has no state file').toBe(false);
+    expect(after.listed, 'status does not list W').toBe(false);
+  }, HOLD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0213-10000000_TC-MERGED-OPEN-REQUEST
+  it('WI-0213-10000000_TC-MERGED-OPEN-REQUEST keeps no tip from a re-review request that is still open when the work item is merged', async () => {
+    const root = await rereviewFixture();
+    await requestReReview(root);
+    await commitReview(root, 'accepted');
+    await mergeW(root);
+    const after = await clearAfterMerge(root);
+    expect(after.status, 'the clear exits 0').toBe(0);
+    expect(after.state, 'neither reReview nor clearedReReview remains').toEqual({});
+    expect(existsSync(after.path), 'W has no state file').toBe(false);
+    expect(after.listed, 'status does not list W').toBe(false);
+  }, HOLD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0213-10000000_TC-MERGED-OTHER-STATE-KEPT
+  it('WI-0213-10000000_TC-MERGED-OTHER-STATE-KEPT keeps the other recorded state of a merged work item and drops only the re-review tip', async () => {
+    const root = await rereviewFixture();
+    await acceptAndClearReReview(root);
+    await mergeW(root);
+    const flagged = await state(root, ['flag', '--work-item', W, '--by', 'sdlc-integrator', '--reason', 'question for the user']);
+    expect(flagged.status, 'flag recorded').toBe(0);
+    const after = await clearAfterMerge(root);
+    expect(after.status, 'the clear exits 0').toBe(0);
+    expect(existsSync(after.path), 'W keeps its state file').toBe(true);
+    const recorded = JSON.parse(await readFile(after.path, 'utf8')) as Record<string, unknown>;
+    expect(Object.keys(recorded), 'only needsUser remains').toEqual(['needsUser']);
+    expect(recorded.needsUser, 'the flag is unchanged').toEqual(flagged.output);
+    expect(after.entry, 'status lists W with that record only').toEqual({ needsUser: flagged.output });
+  }, HOLD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0213-10000000_TC-UNMERGED-TIP-KEPT
+  it('WI-0213-10000000_TC-UNMERGED-TIP-KEPT keeps the tip on a further clear before the merge, also in W\'s own branch checkout, and the WI-0201 hold still holds', async () => {
+    const root = await rereviewFixture();
+    await commitOnPrimary(root, {
+      [`${ITEMS}/${W}/work-item.json`]: workItem(W, 'planned', { priority: 'medium' }),
+      [`${ITEMS}/${X}/work-item.json`]: workItem(X, 'planned', { priority: 'high' }),
+    }, 'W medium, X high');
+    const tip = await git(root, ['rev-parse', 'WI-0007-branch']);
+    await acceptAndClearReReview(root);
+    // The reviewer clears from W's own worktree, where W's work-item.json is already complete.
+    await git(root, ['switch', '--quiet', 'WI-0007-branch']);
+    const again = await state(root, ['clear', '--work-item', W, '--key', 'rereview']);
+    await git(root, ['switch', '--quiet', 'master']);
+    expect(again.status, 'the second clear exits 0').toBe(0);
+    const { readItemState } = await orchestratorLib();
+    expect(readItemState(root, W).clearedReReview, 'the kept tip is the recorded tip').toMatchObject({ tip });
+    const result = await dispatch(root);
+    expect(result.item(W)?.stage, 'W integrates').toBe('integrate');
+    expectHeld(result);
+  }, HOLD_TIMEOUT);
+});
+
 interface ReReviewItem extends HoldItem {
   readonly sharedFiles?: readonly string[];
 }
