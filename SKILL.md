@@ -154,6 +154,8 @@ The current command registry exposes these families:
 | `work-item abandon` | Abandon a started (`active`) work item: commit `status: abandoned` to the merge target, then remove the worktree that has its context branch checked out and delete the branch, naming the branch tip in the commit (section 4). |
 | `guidelines validate` | Validate `.docs/repository-guidelines.md` in the committed tree of the primary branch, or the file given with `--file`, against the repository guidelines format (section 3.6): exit 0 when it validates, exit 1 with each finding as `Finding: <finding>` on stderr when it does not; `--json` emits `cli-guidelines-validate/v1`. Read-only. |
 | `guidelines show` | Read-only: print, from the committed tree of the primary branch, the current vision and roadmap with the scope, bounds and constraints clauses (default), the future vision and roadmap (`--future`), everything the file holds (`--all`), or the change log and the commits that changed the file (`--history`); a missing or invalid file is one line on stderr and exit 1; `--json` emits `cli-guidelines-show/v1`; works with `sdlc --repository <name>` (section 3.6). |
+| `bundle install` | `--bundle <directory> [--json]`: install a bundle built by `scripts/build-bundle.mjs` into `~/.sdlc/<semVer>-<hash12>` (or `$SDLC_HOME/<semVer>-<hash12>` when `SDLC_HOME` is set and not empty): verify the source against its `bundle.json`, copy it under `.staging`, verify and make it read-only, rename it atomically, and report `created`, or `unchanged` for an installed id (verified, nothing modified); a source or installed directory that disagrees with its manifest is one line on stderr and exit 1, changing nothing; `--json` emits `cli-bundle-install/v1` (section 7). |
+| `bundle list` | Read-only: list the installed bundles of `<home>` in ascending order of id with their size in bytes and the registered repositories whose committed `.sdlc/version.json` pin names the bundle's version, `unreferenced` when none does; `--json` emits `cli-bundle-list/v1` (section 7). |
 | `work-item trace` | Read-only matrix of one work item's acceptance criteria against its test cases, testImplementations entries, `SDLC-TEST-CASE` markers in the committed tree (HEAD), and recorded executions; prints each gap with remediation and exits 1 when any gap or unresolved reference remains. |
 | `question list` | Read-only: list the valid entries of the human-questions inbox, `open` ones by default (`--state open\|answered\|resolved\|withdrawn\|all`, `--work-item <ID>`), ordered by priority, asked-at time, and question id; an invalid entry is a finding and exits 1 (section 2, "The human-questions inbox"). |
 | `question show` | Read-only: print one inbox entry whole, with its options, who carries each out, the answer, the resolution, and the withdrawal; `--json` emits `cli-question-show/v1`. |
@@ -2038,7 +2040,7 @@ with a `reason`; the entry also gives the `path` of the `.gitignore`.
 
 `node scripts/build-bundle.mjs --out <directory> [--final-path <absolute path>]` builds the bundle, a relocatable,
 content-addressed copy of everything sdlc needs at runtime, from the tracked files of the checkout's HEAD commit,
-without writing into the checkout; nothing installs or reads it yet. The bundle holds `bin`, `dist` (a production
+without writing into the checkout; only `sdlc bundle install` reads it yet. The bundle holds `bin`, `dist` (a production
 compile), `scripts`, `schemas`, `SKILL.md`, a `package.json` without `devDependencies`, `.claude/agents`,
 `.claude/hooks`, `.claude/scripts`, `config/defaults.json`, a production `node_modules` from `yarn install
 --frozen-lockfile --production`, and the manifest `bundle.json` (schema `sdlc-bundle/v1`), written last. Its id is
@@ -2047,6 +2049,21 @@ host enters. In the bundle's copies of the agent definitions, hooks and scripts,
 `{{SDLC_HOME}}` placeholder with the final path (the `--final-path` value, by default the output directory) and the
 derivation of the sdlc root from `~/.claude/agents` with that path's `.claude/agents`; the source files are unchanged.
 README.md describes the build in full.
+
+`sdlc bundle install --bundle <directory> [--json]` installs a built bundle into `~/.sdlc/<semVer>-<hash12>`, or
+`$SDLC_HOME/<semVer>-<hash12>` when the variable `SDLC_HOME` is set and not empty; `SDLC_HOME` replaces `~/.sdlc` for
+the bundle directory only, and the configuration file lookup is unchanged. It verifies the bundle it works on (the
+schema `sdlc-bundle/v1`, the id, the recomputed hash and the bytes of every listed file), copies it into a unique
+directory under `<home>/.staging` with `bundle.json` last, verifies the copy, removes the write bits of its files and
+subdirectories, renames the directory to `<home>/<id>` atomically and then makes its root directory read-only. It reports
+`created`, or `unchanged` for an id that is already installed, which it verifies and does not modify. A crash leaves no
+partial `<id>` directory, and concurrent installs of one id converge on one valid directory, one reporting `created` and
+the others `unchanged`. A source bundle or an installed directory that disagrees with its manifest exits 1 with one line
+on standard error and changes nothing. An installed bundle is read-only and is removed by making it writable first
+(`chmod -R u+w`); `bundle install` does not rewrite the paths a bundle was built with. `sdlc bundle list [--json]` lists
+the installed bundles with their size and the registered repositories (`repositories` of the sdlc configuration) whose
+committed `.sdlc/version.json` on the primary branch pins the bundle's version, the binding that exists today. Neither
+command prunes bundles, binds a repository or writes a shim. README.md describes both in full.
 
 Hook behavior is centralized in `scripts/git_hooks.mjs`. The installer derives
 its complete hook list from `ALL_GIT_HOOKS`, preserves unmanaged hook content, and

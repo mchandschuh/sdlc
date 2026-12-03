@@ -103,7 +103,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -235,4 +235,267 @@ task:
       and WI-0257 edit README.md and SKILL.md), rebase onto master and keep both changes. If one moved or replaced code this task changes or uses (src/core/configuration.ts, src/core/work-item-validation.ts),
       request the paths where it now lives with `STATE scope-request` and the wording of each criterion and test case that names the old place with `STATE amend-request`; neither is a reason to flag the
       work item.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: 'The `bundle` command group has `install` and `list`. src/core/bundle-install.ts verifies a bundle directory (bundle.json validates against sdlc-bundle/v1, the id is `<version>-<first 12 hex
+        of hash>`, the hash is recomputed by the formula of WI-0279_REQ_003_AC_001 from the `sha256` entries and `lockfileSha256`, every listed file is a regular file with the bytes of its `installedSha256`)
+        and installs a verified source: an id that exists is verified and reported `unchanged` (nothing written, no staging directory); a new id is copied into a unique directory under `<home>/.staging` (bundle.json
+        last, symbolic links copied as links), verified again, its files and subdirectories made read-only, passed to an optional after-staging function (tests only), and renamed to `<home>/<id>` while the
+        staging root is still writable; the root is made read-only after the rename. A rename that loses to a concurrent install removes the own staging directory and reports `unchanged` after verifying the
+        winner. src/core/bundle-list.ts lists the directories named `<semVer>-<12 hex>` that hold a bundle.json with their size (regular files by lstat, links not followed) and the registered repositories whose
+        committed `.sdlc/version.json` on the primary branch pins the bundle''s version. The two commands have help metadata, closed response schemas, golden help files, characterization rows, README.md and
+        SKILL.md text, and ten marked tests.'
+      changes:
+      - id: WI-0280-20000000_CHANGE-001
+        type: production-code
+        summary: 'src/core/bundle-install.ts (new): resolveBundleHome (SDLC_HOME when set and not empty, otherwise <os.homedir()>/.sdlc, resolved), verifyBundleDirectory (schema, id, recomputed hash, listed
+          files by lstat and bytes of installedSha256; it also refuses an unsafe or duplicate listed path and a listed file whose execute bit disagrees with its `mode`), installBundle (verify the source, then
+          an existing target is verified and reported unchanged; otherwise stage under .staging, verify the copy, make read-only, call the optional afterStaging parameter, rename, make the root read-only; a
+          lost rename removes the own staging directory and verifies the target; any other failure removes the own staging directory). A failed check is one line `bundle <id>: <first disagreement>` with `(and
+          N more)` when there are more.'
+        objectiveRefs:
+        - WI-0280-20000000_OBJ-001
+        - WI-0280-20000000_OBJ-002
+        paths:
+        - src/core/bundle-install.ts
+      - id: WI-0280-20000000_CHANGE-002
+        type: production-code
+        summary: 'src/core/bundle-list.ts (new): listBundles reads the sdlc configuration first (an unreadable one ends the command, installed bundle or not), lists the directories of the home that match `<semVer>-<12
+          hex>` and hold a bundle.json in ascending order of id, sizes them by lstat without following links, and reads each registered repository''s `.sdlc/version.json` once from the committed tree of master
+          (otherwise main) with local read-only git commands (GIT_* variables removed from the environment of git); a repository whose path is missing, that has no primary branch or whose pin is absent, not
+          JSON or without a string `version` references nothing.'
+        objectiveRefs:
+        - WI-0280-20000000_OBJ-003
+        paths:
+        - src/core/bundle-list.ts
+      - id: WI-0280-20000000_CHANGE-003
+        type: production-code
+        summary: 'src/cli/commands/bundle/install.command.ts and list.command.ts (new) with help metadata (summary, description, options, examples, exit statuses): `bundle install --bundle <directory> [--json]`
+          (a missing or repeated --bundle, a missing directory and a failed check exit 1 with one stderr line; human output `<status> <id> <path>`) and `bundle list [--json]` (one line per bundle with the id,
+          the size in bytes and the repository names or `unreferenced`; `No bundles installed in <home>.`). src/cli/help.ts: the `bundle` group summary.'
+        objectiveRefs:
+        - WI-0280-20000000_OBJ-001
+        - WI-0280-20000000_OBJ-002
+        - WI-0280-20000000_OBJ-003
+        - WI-0280-20000000_OBJ-004
+        paths:
+        - src/cli/commands/bundle/install.command.ts
+        - src/cli/commands/bundle/list.command.ts
+        - src/cli/help.ts
+      - id: WI-0280-20000000_CHANGE-004
+        type: schema
+        summary: 'schemas/sdlc-cli-bundle-install/v1/sdlc-cli-bundle-install.schema.json and schemas/sdlc-cli-bundle-list/v1/sdlc-cli-bundle-list.schema.json (new): closed schemas with $id https://schemas.handschuh.dev/sdlc/cli-bundle-install/v1
+          and .../cli-bundle-list/v1, every property required (schema, status, id, version, path; schema, home, bundles of id, version, path, sizeBytes, referencedBy), `status` limited to created and unchanged,
+          a description and examples on each property; both pass the documented schema gate.'
+        objectiveRefs:
+        - WI-0280-20000000_OBJ-004
+        paths:
+        - schemas/sdlc-cli-bundle-install/v1/sdlc-cli-bundle-install.schema.json
+        - schemas/sdlc-cli-bundle-list/v1/sdlc-cli-bundle-list.schema.json
+      - id: WI-0280-20000000_CHANGE-005
+        type: documentation
+        summary: 'README.md: the `## Bundle build` sentence that said nothing installs a bundle now names `sdlc bundle install`; new level-two section `## Bundle install and list` (home, SDLC_HOME replacing
+          ~/.sdlc for the bundle directory only, verification, staging and atomicity, immutability and `chmod -R u+w`, paths not rewritten, list and references, JSON and schemas). SKILL.md: one row each for
+          `bundle install` and `bundle list` in the table of section 2, one paragraph in section 7, and the sentence that said nothing reads a bundle yet. No added text holds a /home/ path and section 8 is
+          unchanged.'
+        objectiveRefs:
+        - WI-0280-20000000_OBJ-004
+        paths:
+        - README.md
+        - SKILL.md
+      - id: WI-0280-20000000_CHANGE-006
+        type: test-code
+        summary: 'tests/bundle-install.test.ts and tests/support/bundle-install.ts (new): ten marked tests on fixture bundles written by the test with a manifest computed by the formula independently of the
+          code under test (an executable file, an agent file whose installedSha256 differs from sha256, nested directories, a node_modules with a file, a relative link and a link to a file outside the bundle).
+          Every command runs with its own temporary HOME and SDLC_HOME and no SDLC_CONFIG, in this process or, for the kill and concurrency cases, in child processes that load the TypeScript sources through
+          tsx. The tests did not use the real ~/.sdlc, ~/.claude or this checkout''s .docs data.'
+        objectiveRefs:
+        - WI-0280-20000000_OBJ-001
+        - WI-0280-20000000_OBJ-002
+        - WI-0280-20000000_OBJ-003
+        - WI-0280-20000000_OBJ-004
+        paths:
+        - tests/bundle-install.test.ts
+        - tests/support/bundle-install.ts
+      - id: WI-0280-20000000_CHANGE-007
+        type: test-code
+        summary: 'Pinned lists and characterization (no marker, no test case): golden help files root.txt (the bundle line), bundle.txt, bundle-install.txt and bundle-list.txt; the top-level group list of tests/cli-help.test.ts;
+          the command module lists of tests/command-discovery.test.ts and tests/collection-list-removal.test.ts; the contribution files bundle-install.json and bundle-list.json (rows, parser entries, captured
+          literals) and the bundle group rows of root-and-groups.json; and tests/support/cli-command-fixture.ts: `bundle` in INFORMATIONAL_GROUPS and SDLC_HOME among the variables the runner removes, as the
+          task step lists, and in addition a new fixture-repository kind `bundle` (createBundleRepository: a copy of the CLI fixture with a fixture bundle in <parent>/bundle-source, from tests/support/bundle-install.ts)
+          and a makeTreeWritable of <home>/.sdlc in removeCliFixture. The task step said no new fixture kind was needed; that was wrong for `bundle install`: tests/cli-help.test.ts (TC-COMMAND-LISTINGS) and
+          tests/cli-command-behavior.test.ts need a success row for every command path, and a success row of `bundle install` needs a bundle to install, which no existing kind holds. An installed bundle is
+          read-only, so the cleanup makes it writable before removing the fixture.'
+        objectiveRefs:
+        - WI-0280-20000000_OBJ-004
+        paths:
+        - tests/fixtures/cli-help/root.txt
+        - tests/fixtures/cli-help/bundle.txt
+        - tests/fixtures/cli-help/bundle-install.txt
+        - tests/fixtures/cli-help/bundle-list.txt
+        - tests/support/cli-command-fixtures/bundle-install.json
+        - tests/support/cli-command-fixtures/bundle-list.json
+        - tests/support/cli-command-fixtures/root-and-groups.json
+        - tests/support/cli-command-fixture.ts
+        - tests/cli-help.test.ts
+        - tests/command-discovery.test.ts
+        - tests/collection-list-removal.test.ts
+      - id: WI-0280-20000000_CHANGE-008
+        type: documentation
+        summary: 'Task records: this implementation result (task implemented); test strategy WI-0280-10000000 moved from defined to awaiting-review. No test case was added to or changed in the strategy.'
+        objectiveRefs:
+        - WI-0280-20000000_OBJ-004
+        paths:
+        - .docs/work-items/WI-0280/steps/WI-0280-20000000-implementation.yaml
+        - .docs/work-items/WI-0280/steps/WI-0280-10000000-test-strategy.yaml
+      testImplementations:
+      - testCaseRef: WI-0280-10000000#test-case/WI-0280-10000000_TC-INSTALL-CREATE
+        path: tests/bundle-install.test.ts
+        selector: WI-0280-10000000_TC-INSTALL-CREATE creates the directory with the source files, and a second install reports unchanged and modifies nothing
+        traceMarker: 'SDLC-TEST-CASE: WI-0280-10000000_TC-INSTALL-CREATE'
+      - testCaseRef: WI-0280-10000000#test-case/WI-0280-10000000_TC-HOME-LOCATION
+        path: tests/bundle-install.test.ts
+        selector: WI-0280-10000000_TC-HOME-LOCATION installs into SDLC_HOME when it is set and into ~/.sdlc otherwise
+        traceMarker: 'SDLC-TEST-CASE: WI-0280-10000000_TC-HOME-LOCATION'
+      - testCaseRef: WI-0280-10000000#test-case/WI-0280-10000000_TC-READ-ONLY
+        path: tests/bundle-install.test.ts
+        selector: WI-0280-10000000_TC-READ-ONLY cannot write to an installed bundle, and its files stay readable and executable
+        traceMarker: 'SDLC-TEST-CASE: WI-0280-10000000_TC-READ-ONLY'
+      - testCaseRef: WI-0280-10000000#test-case/WI-0280-10000000_TC-KILL-AFTER-STAGING
+        path: tests/bundle-install.test.ts
+        selector: WI-0280-10000000_TC-KILL-AFTER-STAGING leaves no installed directory after a kill once staging completed, and the next install succeeds
+        traceMarker: 'SDLC-TEST-CASE: WI-0280-10000000_TC-KILL-AFTER-STAGING'
+      - testCaseRef: WI-0280-10000000#test-case/WI-0280-10000000_TC-CONCURRENT
+        path: tests/bundle-install.test.ts
+        selector: WI-0280-10000000_TC-CONCURRENT converges two concurrent installs of one bundle on one valid directory
+        traceMarker: 'SDLC-TEST-CASE: WI-0280-10000000_TC-CONCURRENT'
+      - testCaseRef: WI-0280-10000000#test-case/WI-0280-10000000_TC-VERIFY-EXISTING
+        path: tests/bundle-install.test.ts
+        selector: WI-0280-10000000_TC-VERIFY-EXISTING fails an install whose installed directory disagrees with its manifest and leaves the home as it is
+        traceMarker: 'SDLC-TEST-CASE: WI-0280-10000000_TC-VERIFY-EXISTING'
+      - testCaseRef: WI-0280-10000000#test-case/WI-0280-10000000_TC-VERIFY-SOURCE
+        path: tests/bundle-install.test.ts
+        selector: WI-0280-10000000_TC-VERIFY-SOURCE installs nothing from a source bundle that disagrees with its manifest
+        traceMarker: 'SDLC-TEST-CASE: WI-0280-10000000_TC-VERIFY-SOURCE'
+      - testCaseRef: WI-0280-10000000#test-case/WI-0280-10000000_TC-LIST-BUNDLES
+        path: tests/bundle-install.test.ts
+        selector: WI-0280-10000000_TC-LIST-BUNDLES lists the installed ids with their sizes and ignores everything else
+        traceMarker: 'SDLC-TEST-CASE: WI-0280-10000000_TC-LIST-BUNDLES'
+      - testCaseRef: WI-0280-10000000#test-case/WI-0280-10000000_TC-LIST-REFERENCES
+        path: tests/bundle-install.test.ts
+        selector: WI-0280-10000000_TC-LIST-REFERENCES names the registered repositories whose pin references a bundle
+        traceMarker: 'SDLC-TEST-CASE: WI-0280-10000000_TC-LIST-REFERENCES'
+      - testCaseRef: WI-0280-10000000#test-case/WI-0280-10000000_TC-REPORT-SCHEMAS
+        path: tests/bundle-install.test.ts
+        selector: WI-0280-10000000_TC-REPORT-SCHEMAS validates the --json responses against closed schemas
+        traceMarker: 'SDLC-TEST-CASE: WI-0280-10000000_TC-REPORT-SCHEMAS'
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0280-20000000_OBJ-001
+      - WI-0280-20000000_OBJ-002
+      - WI-0280-20000000_OBJ-003
+      - WI-0280-20000000_OBJ-004
+      tests:
+      - id: WI-0280-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0280-10000000#test-case/WI-0280-10000000_TC-INSTALL-CREATE
+        - WI-0280-10000000#test-case/WI-0280-10000000_TC-HOME-LOCATION
+        - WI-0280-10000000#test-case/WI-0280-10000000_TC-READ-ONLY
+        - WI-0280-10000000#test-case/WI-0280-10000000_TC-KILL-AFTER-STAGING
+        - WI-0280-10000000#test-case/WI-0280-10000000_TC-CONCURRENT
+        - WI-0280-10000000#test-case/WI-0280-10000000_TC-VERIFY-EXISTING
+        - WI-0280-10000000#test-case/WI-0280-10000000_TC-VERIFY-SOURCE
+        - WI-0280-10000000#test-case/WI-0280-10000000_TC-LIST-BUNDLES
+        - WI-0280-10000000#test-case/WI-0280-10000000_TC-LIST-REFERENCES
+        - WI-0280-10000000#test-case/WI-0280-10000000_TC-REPORT-SCHEMAS
+        target: tests/bundle-install.test.ts
+        command: yarn vitest run tests/bundle-install.test.ts (and the complete suite through STATE gate-run)
+        status: passed
+        result: 'All 10 tests pass (about 4 seconds in all when run alone), and the complete suite passes (see EXEC-004). Fail-before (.claude/.scratch/WI-0280/implementer-fail-before.txt): with src/core/bundle-install.ts,
+          src/core/bundle-list.ts and src/cli/commands/bundle moved away, the file fails to load (`Failed to load url ../src/core/bundle-install.js`), so none of the ten tests ran; that proves only that the
+          tests need the production code. Fail-under-mutation, each run of the file against one changed copy of src/core (output in .claude/.scratch/WI-0280/implementer-mutation-runs.txt, final code restored
+          after each): staged files left writable failed TC-READ-ONLY only; root directory left writable after the rename failed TC-READ-ONLY only; an existing id reported unchanged without verification failed
+          TC-VERIFY-EXISTING only; a lost rename treated as a failure failed TC-CONCURRENT only; the source not verified failed TC-VERIFY-SOURCE only; the staging directory left behind by a lost rename failed
+          TC-CONCURRENT only; the rename done before the after-staging step failed TC-KILL-AFTER-STAGING and TC-CONCURRENT; the hash recomputed without the lockfile line failed all ten (every fixture source
+          is rejected); the bytes of listed files not compared failed TC-VERIFY-EXISTING and TC-VERIFY-SOURCE; the home taken from HOME only failed TC-INSTALL-CREATE, TC-HOME-LOCATION, TC-READ-ONLY, TC-KILL-AFTER-STAGING,
+          TC-CONCURRENT, TC-VERIFY-EXISTING, TC-LIST-BUNDLES and TC-REPORT-SCHEMAS; sizing by following symbolic links failed TC-LIST-BUNDLES only; referencing by id instead of version and marking every bundle
+          unreferenced each failed TC-LIST-REFERENCES only; listing every directory failed TC-LIST-BUNDLES only. In each run the tests not named passed unchanged, because the mutation does not reach their assertions.
+          Not shown by a mutation: TC-CONCURRENT''s two-process pair rarely reaches the rename together (the forced rename loss inside the same test is what fails without the lost-rename handling); TC-READ-ONLY
+          is skipped for the superuser; TC-REPORT-SCHEMAS reads the schemas, so it fails only through a changed schema or a changed response.'
+      - id: WI-0280-20000000_EXEC-002
+        type: inspection
+        testCaseRefs:
+        - WI-0280-10000000#test-case/WI-0280-10000000_TC-DOCS
+        target: README.md and SKILL.md of the context branch after the final edit, and the help of the two commands
+        command: Read the README section `## Bundle install and list`, the SKILL.md table rows and the section 7 paragraph against src/core/bundle-install.ts, src/core/bundle-list.ts and `node bin/cli.js bundle
+          install --help` and `bundle list --help`; grep the added lines of README.md and SKILL.md (git diff master...HEAD) for `/home/` and for `schema-validate`; run yarn vitest run tests/schema-gate.test.ts
+          (part of the complete suite)
+        status: passed
+        result: 'The README heading is `## Bundle install and list`, a level-two heading outside `## Schema validation`. It names `sdlc bundle install --bundle <directory> [--json]` and `sdlc bundle list [--json]`,
+          `SDLC_HOME` (replacing ~/.sdlc for the bundle directory only, with the configuration file lookup unchanged), `~/.sdlc/<semVer>-<hash12>`, `.staging`, `created` and `unchanged`, the verification, the
+          atomic rename and read-only root, `chmod -R u+w`, the unrewritten --final-path, and the version pin of .sdlc/version.json. The SKILL.md rows are `| `bundle install` | `--bundle <directory> [--json]`:
+          install a bundle built by `scripts/build-bundle.mjs` into `~/.sdlc/<semVer>-<hash12>` (or `$SDLC_HOME/<semVer>-<hash12>` when `SDLC_HOME` is set and not empty): verify ... |` and `| `bundle list`
+          | Read-only: list the installed bundles of `<home>` ... |`, and the section 7 paragraph begins `sdlc bundle install --bundle <directory> [--json]` installs a built bundle into `~/.sdlc/<semVer>-<hash12>`,
+          or `$SDLC_HOME/<semVer>-<hash12>` ... and names `bundle list`, `SDLC_HOME`, `.staging`, `created` and `unchanged`. Every documented option (--bundle, --json) is accepted by the commands, as the help
+          and the characterization rows show. The added lines of both documents hold no /home/ path and no schema-validate line, and SKILL.md section 8 is unchanged.'
+      - id: WI-0280-20000000_EXEC-003
+        type: operational
+        testCaseRefs:
+        - WI-0280-10000000#test-case/WI-0280-10000000_TC-REAL-BUNDLE
+        target: a bundle built by `node scripts/build-bundle.mjs --out <dir>` with the real yarn from a clean clone of the context branch tip whose files outside .docs are identical to the final commit (67d0a4276ba97446b8ec86808d5c1e8f58734233,
+          squashed into the final commit), installed with the CLI of the context branch into a temporary SDLC_HOME
+        command: 'git clone --branch WI-0280-bundle-install --single-branch <worktree> .claude/.scratch/WI-0280/real/clone; node real/clone/scripts/build-bundle.mjs --out real/bundle; with SDLC_HOME=real/home
+          and a temporary HOME: node bin/cli.js bundle install --bundle real/bundle --json (twice); node bin/cli.js bundle list --json; node real/home/<id>/bin/cli.js --version; chmod -R u+w the installed directory,
+          append a line to its scripts/git_hooks.mjs, make it read-only again, digest the home (find with path, mode, type, size, mtime and link target, and the sha256 of every file), run node bin/cli.js bundle
+          install --bundle real/bundle --json again, digest the home again, ls -A real/home/.staging. The record is .claude/.scratch/WI-0280/implementer-real-bundle-record.txt'
+        status: passed
+        result: 'The build exited 0 (about 4 seconds; the clone had no node_modules or dist and yarn used the machine''s yarn cache offline) and gave id 0.16.0-7de9fed9d475. The first install exited 0 with
+          status `created`, id 0.16.0-7de9fed9d475, version 0.16.0 and path <SDLC_HOME>/0.16.0-7de9fed9d475; the second exited 0 with `unchanged`; `bundle list --json` exited 0 and listed that id with version
+          0.16.0, its path, sizeBytes 7039776 and referencedBy []; the installed bin/cli.js printed 0.16.0, the package version, with a temporary HOME; the installed directory and bin/cli.js have modes dr-xr-xr-x
+          and -r-xr-xr-x. After the altered copy of scripts/git_hooks.mjs the install exited 1 with the one line `bundle 0.16.0-7de9fed9d475: scripts/git_hooks.mjs does not have the bytes of its installedSha256`,
+          the digests of the home before and after it are identical (paths, modes, sizes, modification times, link targets and file bytes: caf49a94be0c369e289a14b120997bfb579ee080b5087f73194ccded22a8aeb5 and
+          fac7fef844ef28c2107ff4587d27efef576321c4c1820ba1979ed3e6145c0736 both times) and .staging is empty. The real node_modules (with its links and mode bits) installed and verified, so the copy and the
+          verification do not work only for the fixture.'
+      - id: WI-0280-20000000_EXEC-004
+        type: operational
+        testCaseRefs:
+        - WI-0280-10000000#test-case/WI-0280-10000000_TC-SCOPE-AND-GATES
+        target: the WI-0280 context branch after the final edit
+        command: git diff --name-only master...HEAD; STATE gate-run (--work-item WI-0280 --agent sdlc-implementer) for yarn typecheck, yarn build and yarn test; the documented schema gate (HOME="$PWD/.schema-validate-home"
+          env -u SDLC_CONFIG schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort)); node ./bin/cli.js work-item validate --work-item WI-0280 --json; STATE validate --work-item
+          WI-0280; sdlc hook precommit testCase; node ./bin/cli.js work-item trace --work-item WI-0280
+        status: passed
+        result: '`git diff --name-only <merge base with master>` (master has moved on since the branch was cut, so the merge base 79976c23 is used) lists README.md, SKILL.md, schemas/sdlc-cli-bundle-install/v1/sdlc-cli-bundle-install.schema.json,
+          schemas/sdlc-cli-bundle-list/v1/sdlc-cli-bundle-list.schema.json, src/cli/commands/bundle/install.command.ts, src/cli/commands/bundle/list.command.ts, src/cli/help.ts, src/core/bundle-install.ts,
+          src/core/bundle-list.ts, tests/bundle-install.test.ts, tests/cli-help.test.ts, tests/collection-list-removal.test.ts, tests/command-discovery.test.ts, tests/fixtures/cli-help/{bundle,bundle-install,bundle-list,root}.txt,
+          tests/support/bundle-install.ts, tests/support/cli-command-fixture.ts, tests/support/cli-command-fixtures/{bundle-install,bundle-list,root-and-groups}.json and the two step records of WI-0280 (the
+          implementation task and the strategy status); every path but the strategy record is an owned path of the implementation task, and none of scripts/install.mjs, scripts/launch.mjs, scripts/git_hooks.mjs,
+          scripts/repository-entry.mjs, scripts/build-bundle.mjs, schemas/sdlc-bundle, config/defaults.json, .claude/agents, .claude/hooks, .claude/scripts, .claude/sdlc-orchestrator.json, package.json or yarn.lock
+          is touched (list in .claude/.scratch/WI-0280/implementer-diff-names.txt). After the last edit of any file outside the task records, each through STATE gate-run (the record text was edited once more
+          afterwards, and work-item validate, task validate, STATE validate and the hook check were rerun after that edit): yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (64 files, 1346 tests passed,
+          1 skipped, the skipped one being a test that is skipped by design before this work item). The documented schema gate exited 0 (95 schemas PASS, among them the two new ones; the output also holds the
+          validator''s `unknown format uri ignored` notices, which are unchanged); node ./bin/cli.js work-item validate --work-item WI-0280 --json exited 0 (valid true, 0 invalid objects, 0 pending references);
+          STATE validate --work-item WI-0280 exited 0 with no findings; sdlc hook precommit testCase reported no findings. Outputs: .claude/.scratch/WI-0280/implementer-gate-typecheck.txt, -gate-build.txt,
+          -gate-test.txt, -gate-schema.txt, -gate-wi-validate.json.'
+    limitations:
+    - The real-yarn build used the machine's yarn cache offline and ran on one platform (linux-arm64 as `uname -m` aarch64); a cold network install and other platforms are not proven. The marked tests use fixture
+      bundles, so the real node_modules is proven only by the recorded run (TC-REAL-BUNDLE).
+    - TC-READ-ONLY is skipped when the tests run as the superuser, for whom permissions do not apply. TC-CONCURRENT cannot guarantee that the two processes reach the rename together; the lost rename is also
+      forced inside the test by an install that completes in the after-staging step.
+    - The strategy record .docs/work-items/WI-0280/steps/WI-0280-10000000-test-strategy.yaml is in the diff only for its lifecycle status (defined to awaiting-review), as in WI-0279 and WI-0278; it is not in
+      the task's ownedPaths, so a literal reading of WI-0280_REQ_005_AC_003 lists it as a path outside them.
+    - tests/support/cli-command-fixture.ts changes more than the task step lists (a new `bundle` fixture kind and a cleanup that makes the installed home writable); the step's claim that no new fixture kind
+      was needed was a plan defect, see CHANGE-007.
+    - verifyBundleDirectory also checks that a listed path is a safe relative path, that no path is listed twice and that the execute bit of a listed file agrees with its `mode`. REQ_003 does not list these
+      checks and no test case covers them; they are additions that follow from `mode` being part of the hash. A failed check of an installed directory also fails when the directory holds a different bundle
+      than the id it is named by.
+    - The verification does not look for files in a bundle that the manifest does not list outside node_modules (REQ_003 asks only that every listed file exists with its bytes), so an unlisted file in a source
+      bundle is copied and an unlisted file in an installed directory is not reported.
+    - A staging directory left by a killed install stays under .staging (read-only, unreferenced) until something removes it; nothing prunes or cleans it yet, which is a non-goal. `bundle list` ignores it.
+    - '`bundle list` reads `.sdlc/version.json` (the pin that exists today); WI-0281 is planned to amend this in its REQ_005. The registered repositories are read with local git only, and a repository that
+      git refuses to read (for example for ownership) references nothing.'
+    - 'Node.js, git and yarn on PATH are needed for the real-bundle run only; the commands use node:fs, node:crypto and the dependencies the CLI already has. Windows is not supported: the atomic directory rename
+      and the permission bits are those of POSIX file systems.'
