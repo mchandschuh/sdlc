@@ -1097,7 +1097,10 @@ filer files the approved ones. The code is in `.claude/scripts/`:
 - **The guard.** The agent guard blocks `sdlc work-item new` for every agent,
   whatever its role, and blocks `request approve` and `request reject` for
   every agent other than the dispatcher. Every role may write a new draft into
-  `requires-approval/` of a main checkout, and no other new file there.
+  `requires-approval/` of a main checkout, and no other new file there. Every
+  role may also write a new `<key>.md` directly in
+  `<sdlc home>/repositories/<name>/drafts/`, the draft directory of the
+  proposal-only mode of section 7, and no other file under the sdlc home.
 
 ## 4. Branch-safe work-item processing
 
@@ -2490,7 +2493,7 @@ layer file):
   `reviewRounds`, `strategyRounds`, `stewardEvery`, `stabilityImproverEvery`,
   `staleLock` and `acceptance`. A machine-scope key there (`caps`, `urgentCaps`,
   `planner`, `advisor`, `gateConcurrency`, `commitTrailer`, `schemaRegistryRoot`,
-  `repositoryRoot`, `repositories`) is rejected with a message naming the file
+  `repositoryRoot`, `repositories`, `sdlcSourceRepository`) is rejected with a message naming the file
   and the key; the same key is accepted in the per-user files. It is read from
   the primary branch's commit, never from a working tree or another branch, so
   a linked worktree resolves as the main checkout does, and it wins over the
@@ -2500,6 +2503,42 @@ layer file):
   unknown key, or a rejected value makes `launch.mjs` exit 1, also with
   `--print-config` and `--dry-run`, with a message naming the file (or the
   options) that introduced the problem and the key.
+- `sdlcSourceRepository` is the absolute path of the sdlc source repository, or
+  `null` (the default). It is a machine-scope key: set it in
+  `<sdlc home>/config.json` or the per-user repository file, never in the
+  committed file. Only the dev-only roles use it, so it is checked where it is
+  used (`sdlc config show`, `filing-target`, the agent guard's steward rule)
+  and a relative or empty value is refused there with a message naming the
+  file and the key; the commands the Git hooks run do not check it. The sdlc
+  repository is the repository that shares the Git common directory of the one
+  the setting names, whichever checkout the scripts run from; without the
+  setting no repository is, and the steward keeps the state of every
+  repository in its Git common directory.
+- **Dev-only roles and filing.** The roles that queue sdlc requests (the
+  dispatcher, planner, strategy reviewer, implementer, reviewer, scope-request
+  reviewer, integrator, steward and stability improver) run
+  `STATE filing-target [--repository <path>]`, which prints, read-only,
+  `{ schema, mode, sdlcSourceRepository, draftDirectory }`
+  (`orchestrator-filing-target/v1`). In mode `source` the setting names a Git
+  repository, and `draftDirectory` is `<main checkout>/.claude/.scratch/
+  sdlc-work-item-new/requires-approval` of it, which the request filer reads
+  (section 3.8). In mode `proposal-only` there is no setting, and
+  `draftDirectory` is `<sdlc home>/repositories/<slug>-<id8>/drafts`, the
+  directory next to the per-user repository file: such a draft is not filed,
+  the request filer does not look at it, and it waits for the user. The
+  command exits 1 with one line on standard error for a setting that names no
+  Git repository, and creates nothing. Every guard role may write a new
+  `<key>.md` directly in a `drafts/` directory of the sdlc home, and no other
+  file there. In proposal-only mode the steward edits no agent definition,
+  hook or script and commits nothing: its changes are drafts and its process
+  review is in its report.
+- The steward lock is `<sdlc home>/steward/sdlc-steward.lock/` and the sdlc
+  repository's steward state (with `reviewedAt`) is
+  `<sdlc home>/steward/state.json`, so a steward in any repository and the one
+  in the sdlc repository exclude one another without an sdlc checkout. A
+  consumer repository's steward state stays in its Git common directory, and the
+  integrator and main-checkout locks stay in the Git common directory of each
+  clone.
 - `.claude/sdlc-orchestrator.json`, the sdlc file and the repository file of
   earlier builds, is no longer read. `launch.mjs` refuses a repository whose
   main checkout still holds it while the resolved `gates` are empty (an empty

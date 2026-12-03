@@ -1,5 +1,5 @@
 import { execFile, spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -3523,6 +3523,41 @@ async function disposableSdlc(files: Record<string, string> = {}): Promise<strin
   return sdlc;
 }
 
+/**
+ * Runs `action` while the user file `<home>/.sdlc/config.json` of the temporary HOME `home` sets `sdlcSourceRepository` to
+ * `sdlc` (WI-0286): the checkout is the sdlc repository only because that setting names it, not because the scripts
+ * run from it. What the call created is removed when `action` ends, so the tests that assert the home holds no `.sdlc`
+ * directory, or no file but the steward state, keep their assertions. An existing user file is left as it is.
+ */
+function withSourceRepository<T>(home: string, sdlc: string, action: () => T): T {
+  const directory = join(home, '.sdlc');
+  const config = join(directory, 'config.json');
+  if (existsSync(config)) return action();
+  const created = !existsSync(directory);
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(config, `${JSON.stringify({ sdlcSourceRepository: sdlc }, null, 2)}\n`);
+  const restore = (): void => {
+    rmSync(config, { force: true });
+    if (created) {
+      try {
+        rmdirSync(directory);
+      } catch {
+        // The directory holds a file the action wrote: it stays.
+      }
+    }
+  };
+  let result: T;
+  try {
+    result = action();
+  } catch (error) {
+    restore();
+    throw error;
+  }
+  if (result instanceof Promise) return result.finally(restore) as T;
+  restore();
+  return result;
+}
+
 /** A consumer repository on master: WI-0001 to WI-0003 complete, WI-0004 planned. */
 async function consumerRepository(): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), 'sdlc-steward-consumer-'));
@@ -3558,13 +3593,15 @@ function homeStewardFile(home: string): string {
  */
 async function sdlcState(sdlc: string, repository: string, args: readonly string[], home = sdlcHome(sdlc)): Promise<StateResult> {
   await mkdir(home, { recursive: true });
-  try {
-    const { stdout, stderr } = await execFileAsync('node', [join(sdlc, '.claude', 'scripts', 'sdlc-orchestrator-state.mjs'), ...args, '--repository', repository], { encoding: 'utf8', env: { ...gitEnvironment, HOME: home } });
-    return { status: 0, stdout, stderr };
-  } catch (error) {
-    const failed = error as { code?: number; stdout?: string; stderr?: string };
-    return { status: failed.code ?? 1, stdout: failed.stdout ?? '', stderr: failed.stderr ?? '' };
-  }
+  return withSourceRepository(home, sdlc, async () => {
+    try {
+      const { stdout, stderr } = await execFileAsync('node', [join(sdlc, '.claude', 'scripts', 'sdlc-orchestrator-state.mjs'), ...args, '--repository', repository], { encoding: 'utf8', env: { ...gitEnvironment, HOME: home } });
+      return { status: 0, stdout, stderr };
+    } catch (error) {
+      const failed = error as { code?: number; stdout?: string; stderr?: string };
+      return { status: failed.code ?? 1, stdout: failed.stdout ?? '', stderr: failed.stderr ?? '' };
+    }
+  });
 }
 
 /**
@@ -3576,7 +3613,7 @@ function withHome<T>(home: string, operation: () => T): T {
   process.env.HOME = home;
   try {
     expect(homedir(), 'os.homedir() follows HOME').toBe(home);
-    return operation();
+    return withSourceRepository(home, join(dirname(home), 'sdlc'), operation);
   } finally {
     if (original === undefined) delete process.env.HOME;
     else process.env.HOME = original;
@@ -4842,13 +4879,15 @@ function wi0197Environment(home: string, extra: Record<string, string> = {}): No
 async function wi0197Run(sdlc: string, cwd: string, args: readonly string[], extra: Record<string, string> = {}): Promise<StateResult> {
   const home = sdlcHome(sdlc);
   await mkdir(home, { recursive: true });
-  try {
-    const { stdout, stderr } = await execFileAsync('node', args, { cwd, encoding: 'utf8', env: wi0197Environment(home, extra), maxBuffer: 16 * 1024 * 1024 });
-    return { status: 0, stdout, stderr };
-  } catch (error) {
-    const failed = error as { code?: number; stdout?: string; stderr?: string };
-    return { status: typeof failed.code === 'number' ? failed.code : 1, stdout: failed.stdout ?? '', stderr: failed.stderr ?? '' };
-  }
+  return withSourceRepository(home, sdlc, async () => {
+    try {
+      const { stdout, stderr } = await execFileAsync('node', args, { cwd, encoding: 'utf8', env: wi0197Environment(home, extra), maxBuffer: 16 * 1024 * 1024 });
+      return { status: 0, stdout, stderr };
+    } catch (error) {
+      const failed = error as { code?: number; stdout?: string; stderr?: string };
+      return { status: typeof failed.code === 'number' ? failed.code : 1, stdout: failed.stdout ?? '', stderr: failed.stderr ?? '' };
+    }
+  });
 }
 
 /** `STATE validate ...` of the disposable checkout `sdlc`, run in `cwd` as an agent runs it. */
@@ -5148,7 +5187,7 @@ describe('sdlc-claude-entry configuration reload (WI-0099)', () => {
     }
     // WI-0237: a stored configuration without urgentCaps is read with the default urgent caps.
     const urgentCaps = { planner: 3, strategyReviewer: 3, implementer: 3, reviewer: 3, scopeRequestReviewer: 3 };
-    expect(await printedConfig(root), 'config prints the stored configuration').toEqual({ ...stored, urgentCaps, stabilityImproverEvery: 5, acceptance: 'off' });
+    expect(await printedConfig(root), 'config prints the stored configuration').toEqual({ ...stored, urgentCaps, stabilityImproverEvery: 5, acceptance: 'off', sdlcSourceRepository: null });
     expect(await readFile(storedPath, 'utf8'), 'the stored configuration is not rewritten').toBe(bytes);
     expect(await configChangedEvents(root), 'no change is logged').toEqual([]);
   }, RELOAD_TIMEOUT);

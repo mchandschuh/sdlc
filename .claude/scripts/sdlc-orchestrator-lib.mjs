@@ -57,12 +57,20 @@
 //                                       otherwise main): one integrator at a time per merge target
 //   sdlc-integrator.lock.<branch>/      the integrator lock of any other merge target; the branch name is URI-encoded
 //   sdlc-main-checkout.lock/            short mutex for commands that switch the main checkout
-//   sdlc-steward.lock/                  (sdlc repository only) one steward across all repositories
 //
-// The sdlc repository itself (the repository sharing the Git common directory of the checkout whose
-// scripts run) keeps its steward state, { reviewedAt, covered: [IDs] }, in ~/.sdlc/steward/state.json in
-// the home directory of the running process, outside every repository; only the state script writes it.
-// No steward state holds a repository path.
+// The steward lock and the sdlc repository's steward state are not per repository; they live in the sdlc home
+// (WI-0286), `<sdlc home>/steward/` (SDLC_HOME when set and not empty, otherwise ~/.sdlc), outside every repository
+// and whatever sdlc root the scripts run from:
+//   steward/sdlc-steward.lock/          one steward across all repositories
+//   steward/state.json                  the sdlc repository's steward state { reviewedAt, covered: [IDs] }, which
+//                                       only the state script writes; `reviewedAt` is also set there by a review of
+//                                       any repository
+// The sdlc repository is the repository that shares the Git common directory of the repository the user setting
+// `sdlcSourceRepository` names (null by default: then no repository is the sdlc repository, whatever checkout or
+// bundle the scripts run from). Every other repository keeps its steward state in
+// sdlc-orchestrator/steward.json. No steward state holds a repository path. Request drafts for the sdlc repository
+// go to the main checkout of that repository, or without the setting to <sdlc home>/repositories/<slug>-<id8>/drafts/
+// (`filingTarget`).
 
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -71,11 +79,11 @@ import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import {
-  loadDefaults, MODEL_ALIASES, mergeConfigurations, resolveConfiguration, SESSION_SCHEMA, validateConfig,
+  loadDefaults, MODEL_ALIASES, mergeConfigurations, readIdentitySync, resolveConfiguration, SESSION_SCHEMA, sdlcHome as configuredSdlcHome, validateConfig,
 } from './sdlc-configuration.mjs';
 
 export const SDLC_ROOT = resolve(import.meta.dirname, '..', '..');
-// Where the sdlc repository kept its steward state before it moved to ~/.sdlc/steward/state.json.
+// Where the sdlc repository kept its steward state before it moved to <sdlc home>/steward/state.json.
 export const COMMITTED_STEWARD_STATE_PATH = '.docs/process-reviews/state.json';
 export { MODEL_ALIASES, validateConfig };
 export const LOCK_NAMES = ['integrator', 'main-checkout', 'steward'];
@@ -104,6 +112,8 @@ export function repositoryRoot(start) {
 
 // Common directories found while `withCommonDirectoryMemo` runs, by root; undefined outside it.
 let commonDirectoryMemo;
+// The sdlc source repository setting found while `withCommonDirectoryMemo` runs, by root; undefined outside it.
+let sourceRepositoryMemo;
 
 /**
  * Runs `operation` with every common directory it looks up remembered by root, so one classification or
@@ -113,10 +123,12 @@ let commonDirectoryMemo;
 export function withCommonDirectoryMemo(operation) {
   if (commonDirectoryMemo !== undefined) return operation();
   commonDirectoryMemo = new Map();
+  sourceRepositoryMemo = new Map();
   try {
     return operation();
   } finally {
     commonDirectoryMemo = undefined;
+    sourceRepositoryMemo = undefined;
   }
 }
 
@@ -308,10 +320,11 @@ export function integratorLockName(target, primary) {
 function lockDirectory(root, name, target) {
   if (!LOCK_NAMES.includes(name)) throw new Error(`unknown lock "${name}"; expected one of ${LOCK_NAMES.join(', ')}`);
   if (target !== undefined && name !== 'integrator') throw new Error(`only the integrator lock has a merge target; "${name}" has none`);
-  const repository = name === 'steward' ? SDLC_ROOT : root;
-  const common = commonDirectory(repository);
-  if (!common) throw new Error(`Not inside a Git repository: ${repository}`);
-  if (name === 'integrator') return join(common, integratorLockName(target, defaultPrimaryBranch(repository)));
+  // One steward across every repository, whatever sdlc root the scripts run from: the lock is in the sdlc home.
+  if (name === 'steward') return join(sdlcHome(), 'steward', 'sdlc-steward.lock');
+  const common = commonDirectory(root);
+  if (!common) throw new Error(`Not inside a Git repository: ${root}`);
+  if (name === 'integrator') return join(common, integratorLockName(target, defaultPrimaryBranch(root)));
   return join(common, `sdlc-${name}.lock`);
 }
 
@@ -495,19 +508,67 @@ function realDirectory(path) {
   }
 }
 
-/** True when `root` shares the Git common directory of the sdlc checkout whose scripts run. */
-export function isSdlcRepository(root) {
-  const own = commonDirectory(SDLC_ROOT);
-  const common = commonDirectory(root);
-  return own !== undefined && common !== undefined && realDirectory(own) === realDirectory(common);
+/** The sdlc home: SDLC_HOME when it is set and not empty, otherwise `<home directory>/.sdlc`, resolved at each call. */
+export function sdlcHome() {
+  return configuredSdlcHome(process.env, homedir());
 }
 
 /**
- * The sdlc repository's steward state file, `~/.sdlc/steward/state.json`, resolved from the home directory
- * of the running process at each call, so a process started with HOME=<dir> uses `<dir>/.sdlc/steward/state.json`.
+ * The configured sdlc source repository for the repository at `root` (WI-0286), read at each call through the one
+ * resolution function over the layers of that repository (without the committed file, which cannot set it) and
+ * remembered only for the length of one operation (withCommonDirectoryMemo). Returns { configured: false } when
+ * `sdlcSourceRepository` is null, { configured: true, path, directory, commonDirectory, mainCheckout } for a
+ * usable one, and { problem } for a configuration that does not resolve (the message names the file and the key), or
+ * a setting that names a directory that does not exist or is outside every Git repository (the message names the
+ * key and the path). `directory` is the real path of the directory the setting names, `mainCheckout` the real path
+ * of the main checkout of its repository.
+ */
+export function sourceRepository(root) {
+  if (sourceRepositoryMemo?.has(root)) return sourceRepositoryMemo.get(root);
+  const found = findSourceRepository(root);
+  sourceRepositoryMemo?.set(root, found);
+  return found;
+}
+
+function findSourceRepository(root) {
+  const resolved = resolveConfiguration({ sdlcRoot: SDLC_ROOT, repository: root, environment: process.env, committed: false, sourceRepository: true });
+  if (!resolved.config) return { problem: resolved.problems.join('; ') || 'the sdlc configuration does not resolve' };
+  const path = resolved.config.sdlcSourceRepository;
+  if (path === null || path === undefined) return { configured: false };
+  const origin = resolved.origins?.['/sdlcSourceRepository'];
+  const where = resolved.layers.find((layer) => layer.layer === origin)?.location;
+  const named = `sdlcSourceRepository${where ? ` (set in ${where})` : ''} names ${path}`;
+  let directory;
+  try {
+    directory = realpathSync(path);
+  } catch {
+    return { problem: `${named}, which does not exist` };
+  }
+  const common = commonDirectory(directory);
+  const main = common === undefined ? undefined : mainCheckout(directory);
+  if (common === undefined || main === undefined) return { problem: `${named}, which is not inside a Git repository` };
+  return { configured: true, path, directory, commonDirectory: realDirectory(common), mainCheckout: realDirectory(main) };
+}
+
+/**
+ * True when the user setting `sdlcSourceRepository` names a directory of a Git repository and `root` shares that
+ * repository's Git common directory. Without the setting no repository is the sdlc repository, whatever checkout or
+ * bundle the scripts run from; a setting that is not usable makes none either (`filing-target` reports why).
+ */
+export function isSdlcRepository(root) {
+  const source = sourceRepository(root);
+  if (source.configured !== true) return false;
+  const common = commonDirectory(root);
+  return common !== undefined && realDirectory(common) === source.commonDirectory;
+}
+
+/**
+ * The sdlc repository's steward state file, `<sdlc home>/steward/state.json`, resolved from SDLC_HOME and the home
+ * directory of the running process at each call, so a process started with HOME=<dir> and no SDLC_HOME uses
+ * `<dir>/.sdlc/steward/state.json`.
  */
 export function sdlcStewardStateFile() {
-  return join(homedir(), '.sdlc', 'steward', 'state.json');
+  return join(sdlcHome(), 'steward', 'state.json');
 }
 
 /**
@@ -516,6 +577,29 @@ export function sdlcStewardStateFile() {
  */
 export function stewardStateFile(root) {
   return isSdlcRepository(root) ? sdlcStewardStateFile() : join(stateDirectory(root), 'steward.json');
+}
+
+/**
+ * Where the sdlc request drafts of the repository at `root` go (WI-0286): { mode: 'source', sdlcSourceRepository,
+ * draftDirectory } with `sdlcSourceRepository` the real path of the main checkout of the repository the setting names
+ * and the `requires-approval/` directory of its queue, or { mode: 'proposal-only', sdlcSourceRepository: null,
+ * draftDirectory } with `<sdlc home>/repositories/<slug>-<id8>/drafts` of the repository at `root`, named from the
+ * repository identity as the per-user configuration file is. A setting that is not usable is { problem }. Writes
+ * nothing and creates no directory.
+ */
+export function filingTarget(root) {
+  const source = sourceRepository(root);
+  if (source.problem !== undefined) return { problem: source.problem };
+  if (source.configured) {
+    return { mode: 'source', sdlcSourceRepository: source.mainCheckout, draftDirectory: join(source.mainCheckout, REQUEST_DRAFTS_DIRECTORY, 'requires-approval') };
+  }
+  let identity;
+  try {
+    identity = readIdentitySync(root, SDLC_ROOT);
+  } catch (error) {
+    return { problem: `the repository identity of ${root} could not be determined: ${error instanceof Error ? error.message : String(error)}` };
+  }
+  return { mode: 'proposal-only', sdlcSourceRepository: null, draftDirectory: join(sdlcHome(), 'repositories', `${identity.slug}-${identity.id.slice(0, 8)}`, 'drafts') };
 }
 
 /**

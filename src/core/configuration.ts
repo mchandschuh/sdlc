@@ -111,7 +111,8 @@ function baseOptions(options: SdlcConfigResolutionOptions): Record<string, unkno
  * `sdlc config show` command and the launcher report it: the shipped defaults, the user file, the per-user
  * repository file, the committed `.sdlc/config.json` of the primary branch and the SDLC_CONFIG layer. The
  * repository identity (the name of the per-user repository directory) is the one of src/core/repository-identity.ts;
- * a problem with a layer is in `problems`, and nothing is thrown or written.
+ * a problem with a layer is in `problems`, and nothing is thrown or written. `sdlcSourceRepository` is checked
+ * (null or an absolute path); the commands the Git hooks run do not check it.
  */
 export async function resolveRepositoryConfiguration(repository: string | undefined, options: SdlcConfigResolutionOptions = {}): Promise<ConfigurationReport> {
   let identity: { id: string; slug: string } | undefined;
@@ -129,6 +130,8 @@ export async function resolveRepositoryConfiguration(repository: string | undefi
     repository,
     committed: true,
     locations: true,
+    // `sdlcSourceRepository` is checked here and where it is used, not by the commands the Git hooks run (WI-0286).
+    sourceRepository: true,
     identity: () => {
       if (identity === undefined) throw new Error(failure ?? 'no repository');
       return identity;

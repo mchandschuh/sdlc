@@ -9,7 +9,7 @@
  * item's file.
  */
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -160,4 +160,156 @@ export async function state(root: string, args: readonly string[]): Promise<Stat
     const failed = error as { code?: number; stdout?: string };
     return { status: failed.code ?? 1, output: failed.stdout?.trim() ? JSON.parse(failed.stdout) as Record<string, unknown> : {} };
   }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// WI-0286: disposable sdlc checkouts, an sdlc root outside Git, consumer repositories and child environments for the
+// tests of the user setting `sdlcSourceRepository`, `filing-target`, the steward lock and the steward state.
+
+/** The root of the checkout under test (the sdlc root of the scripts, hooks, agent definitions, schemas and build it holds). */
+export const sdlcCheckoutRoot = resolve(import.meta.dirname, '..', '..');
+
+/** The result of a child process: exit status and output. */
+export interface ProcessRun {
+  readonly status: number;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+/**
+ * The environment of a child of a WI-0286 test: the inherited variables without every `GIT_` variable, `SDLC_CONFIG` and
+ * `XDG_CONFIG_HOME`, Git isolated from the user's configuration, `HOME` and `SDLC_HOME` as given (`SDLC_HOME` removed
+ * without one), and `extra` over them (an `undefined` value removes the variable).
+ */
+export function childEnvironment(home: string, sdlcHome: string | undefined, extra: Readonly<Record<string, string | undefined>> = {}): NodeJS.ProcessEnv {
+  const environment: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (key.startsWith('GIT_') || key.startsWith('SDLC_') || key === 'XDG_CONFIG_HOME') continue;
+    environment[key] = value;
+  }
+  Object.assign(environment, { HOME: home, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_DATE: '@1767225600 +0000' });
+  if (sdlcHome !== undefined) environment.SDLC_HOME = sdlcHome;
+  for (const [key, value] of Object.entries(extra)) {
+    if (value === undefined) delete environment[key];
+    else environment[key] = value;
+  }
+  return environment;
+}
+
+/** Runs `node <args>` in `cwd` with `environment`; its exit status and output (a failure is a result, not an exception). */
+export async function runNode(args: readonly string[], cwd: string, environment: NodeJS.ProcessEnv): Promise<ProcessRun> {
+  try {
+    const { stdout, stderr } = await execFileAsync(process.execPath, [...args], { cwd, env: environment, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
+    return { status: 0, stdout, stderr };
+  } catch (error) {
+    const failed = error as { code?: number | string; stdout?: string; stderr?: string };
+    return { status: typeof failed.code === 'number' ? failed.code : 1, stdout: failed.stdout ?? '', stderr: failed.stderr ?? '' };
+  }
+}
+
+/** Runs `<scripts>/sdlc-orchestrator-state.mjs <args> --repository <repository>` in the working directory `cwd`. */
+export function runStateScript(scriptsDirectory: string, repository: string, args: readonly string[], environment: NodeJS.ProcessEnv, cwd = repository): Promise<ProcessRun> {
+  return runNode([join(scriptsDirectory, 'sdlc-orchestrator-state.mjs'), ...args, '--repository', repository], cwd, environment);
+}
+
+async function copyInto(destination: string, paths: readonly string[]): Promise<void> {
+  for (const path of paths) await cp(join(sdlcCheckoutRoot, path), join(destination, path), { recursive: true });
+}
+
+export interface DisposableSdlc {
+  /** The temporary directory that holds everything: `<base>/sdlc`, `<base>/home` and `<base>/sdlc-home` are made by the test. */
+  readonly base: string;
+  /** The disposable sdlc checkout: a Git repository on master, `<base>/sdlc`. */
+  readonly sdlc: string;
+}
+
+/**
+ * A disposable sdlc checkout, `<base>/sdlc`: a Git repository on master with a committed copy of this checkout's
+ * .claude/scripts (and, with `cli`, bin/ and schemas/), plus `files`, and the untracked package.json, build and defaults
+ * the copied scripts need; `<base>/node_modules` links this checkout's node_modules. The scripts of the copy read and write
+ * the state of the copy, never this checkout's. Removed by cleanupTemporaryDirectories().
+ */
+export async function disposableSdlcCheckout(options: { readonly cli?: boolean; readonly files?: Readonly<Record<string, string>> } = {}): Promise<DisposableSdlc> {
+  const base = trackTemporaryDirectory(await realpath(await mkdtemp(join(tmpdir(), 'sdlc-wi0286-sdlc-'))));
+  const sdlc = join(base, 'sdlc');
+  await mkdir(sdlc);
+  await git(sdlc, ['init', '--quiet', '--initial-branch=master']);
+  await cp(join(sdlcCheckoutRoot, '.claude', 'scripts'), join(sdlc, '.claude', 'scripts'), { recursive: true });
+  await symlink(join(sdlcCheckoutRoot, 'node_modules'), join(base, 'node_modules'), 'dir');
+  if (options.cli === true) {
+    await copyInto(sdlc, ['bin', 'schemas']);
+    await write(sdlc, '.gitignore', 'dist/\n');
+  }
+  for (const [path, content] of Object.entries(options.files ?? {})) await write(sdlc, path, content);
+  await commitAll(sdlc, 'disposable sdlc checkout');
+  await copyInto(sdlc, ['package.json', 'dist', 'config']);
+  return { base, sdlc };
+}
+
+/**
+ * An sdlc root outside every Git repository, `<base>/sdlc-root`, holding what the agent definitions, the guard, the state
+ * script and the CLI need at runtime, as an installed bundle holds it: .claude/{agents,hooks,scripts}, bin, dist, config,
+ * schemas and package.json, with a `node_modules` link to this checkout's. `<base>/home` is a HOME whose `.claude/agents`
+ * links to the root's definitions, as the installer links it. Removed by cleanupTemporaryDirectories().
+ */
+export async function detachedSdlcRoot(): Promise<{ readonly base: string; readonly root: string; readonly home: string }> {
+  const base = trackTemporaryDirectory(await realpath(await mkdtemp(join(tmpdir(), 'sdlc-wi0286-detached-'))));
+  const root = join(base, 'sdlc-root');
+  await mkdir(root);
+  await copyInto(root, ['.claude/agents', '.claude/hooks', '.claude/scripts', 'bin', 'dist', 'config', 'schemas', 'package.json']);
+  await symlink(join(sdlcCheckoutRoot, 'node_modules'), join(root, 'node_modules'), 'dir');
+  const home = join(base, 'home');
+  await mkdir(join(home, '.claude'), { recursive: true });
+  await symlink(join(root, '.claude', 'agents'), join(home, '.claude', 'agents'), 'dir');
+  return { base, root, home };
+}
+
+/**
+ * A consumer repository on master (WI-0001 to WI-0003 complete, WI-0004 planned) in a directory of its own, with, when
+ * asked, a linked worktree on branch `WI-0004-work`.
+ */
+export async function consumerRepositoryWithWorktree(options: { readonly worktree?: boolean } = {}): Promise<{ readonly root: string; readonly worktree: string | undefined }> {
+  const parent = trackTemporaryDirectory(await realpath(await mkdtemp(join(tmpdir(), 'sdlc-wi0286-consumer-'))));
+  const root = join(parent, 'consumer');
+  await mkdir(root);
+  await git(root, ['init', '--quiet', '--initial-branch=master']);
+  for (const id of ['WI-0001', 'WI-0002', 'WI-0003']) await write(root, `${ITEMS}/${id}/work-item.json`, workItem(id, 'complete'));
+  await write(root, `${ITEMS}/WI-0004/work-item.json`, workItem('WI-0004', 'planned'));
+  await commitAll(root, 'consumer work items');
+  let worktree: string | undefined;
+  if (options.worktree === true) {
+    worktree = join(parent, 'consumer-worktree');
+    await git(root, ['worktree', 'add', '--quiet', '-b', 'WI-0004-work', worktree, 'master']);
+  }
+  return { root, worktree };
+}
+
+/** Every file below `directory` as sorted relative paths (symbolic links by name), for before and after comparisons; [] for a missing directory. */
+export async function listing(directory: string): Promise<string[]> {
+  const found: string[] = [];
+  const visit = async (current: string): Promise<void> => {
+    let entries;
+    try {
+      entries = await readdir(current, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const path = join(current, entry.name);
+      found.push(path.slice(directory.length + 1) + (entry.isDirectory() ? '/' : ''));
+      if (entry.isDirectory()) await visit(path);
+    }
+  };
+  await visit(directory);
+  return found.sort();
+}
+
+/** The status (untracked and ignored files included) and the index of a repository, to prove that a command left it as it was. */
+export async function repositorySnapshot(root: string): Promise<{ readonly status: string; readonly index: string }> {
+  return { status: await git(root, ['status', '--porcelain', '--ignored', '--untracked-files=all']), index: await git(root, ['ls-files', '--stage']) };
+}
+
+/** Writes `<home>/config.json` (an sdlc home) with `content`. */
+export async function writeUserConfiguration(sdlcHome: string, content: unknown): Promise<void> {
+  await write(sdlcHome, 'config.json', `${JSON.stringify(content, null, 2)}\n`);
 }
