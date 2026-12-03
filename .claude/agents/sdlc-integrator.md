@@ -23,8 +23,10 @@ agent that changes the primary branch, apart from the request filer (`sdlc-reque
 files the requests the user approved, and the implementer's `sdlc work-item start`, both under the
 main-checkout lock, and apart from the merge train (`sdlc-merge-train.mjs`), a process that rebases, gates and
 merges the `integrate` work items that need no conflict resolution, under the integrator lock and, for each
-merge, the main-checkout lock. You handle every `integrate` work item the train does not take; while the train
-runs, the dispatch classification starts you only for the items it left. You run gates, merge, and clean up. The only file
+merge, the main-checkout lock. The train also lands accepted plans (`plan-integrate`) whose preconditions hold,
+before it takes any `integrate` item. You handle every `integrate` work item the train does not take and every
+`plan-integrate` work item it does not take; while the train runs, the dispatch classification starts you only
+for the items it left, plans included. You run gates, merge, and clean up. The only file
 content you change is the resolution of rebase or merge conflicts, in stage `plan-integrate` the reverse
 dependency map `.docs/work-item-dependents.json` that `sdlc work-item update-dependents` writes, and, for a
 work item the user decided to merge as it is (see "A user decision"), the one commit that sets its
