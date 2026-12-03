@@ -1,0 +1,412 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0287",
+  "status": "planned",
+  "title": "[installer] Rewrite scripts/install.mjs as the dev-machine step; bind, unbind, use and doctor",
+  "type": "feature",
+  "priority": "urgent",
+  "authoredBy": "claude-code",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "high"
+  },
+  "objective": "Make `scripts/install.mjs` the developer setup step that leaves nothing needing the sdlc checkout: every run builds the bundle of the checkout's HEAD with the final path `<home>/<id>` and installs it, records its source, installs the shim as `<home>/bin/sdlc.mjs` with an executable `<home>/bin/sdlc` that runs it, and the terminal registration script `<home>/bin/init.mjs`, writes `current.json` only when there is none, and then, in the repository it runs in, registers it, installs the Git hooks and adds `.claude/.scratch/` to `info/exclude` instead of committing `.gitignore`; `--bind` writes and commits `.sdlc/binding.json` on main or master in one commit that also removes the legacy pin and the six entry scripts, refuses a downgrade without `--allow-downgrade`, and a run from a checkout of another bundle refuses without `--bind`; every refusal exits non-zero and changes nothing, `--dry-run` writes nothing, and `--link-source` restores the legacy layout as the rollback. The installer makes no global PATH change: per the user, the new `scripts/init.mjs`, evaluated in a terminal (`eval \"$(node \"${SDLC_HOME:-$HOME/.sdlc}/bin/init.mjs\")\"`), puts the shim on that terminal's PATH for the repository it is run in, and a launch from a bundle puts it on the PATH of the session it starts. Add `sdlc bind <id>`, `sdlc unbind`, `sdlc use <id>` and `sdlc doctor [--verify]`; give the installer report and the source record closed schemas; and describe it all in README.md and SKILL.md.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0287-installer-rewrite",
+      "created": false,
+      "rationale": "Isolates the installer rewrite, the terminal registration, the four commands, the schemas, the new and changed tests and the documentation from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n`scripts/install.mjs` becomes the developer setup step and leaves nothing that needs the checkout.\n- Builds and installs the bundle, installs the shim and the PATH link, then per repository: registry entry, hooks, `.git/info/exclude` (replacing the `.gitignore` commit). `--bind` writes and commits `.sdlc/binding.json` (main/master only; refuses a downgrade without `--allow-downgrade`; no silent rebind when run from a different-version checkout; no repointing of global state); every refusal exits non-zero; `--dry-run`.\n- Commands: `sdlc bind <id>`, `sdlc unbind`, `sdlc use <id>`, `sdlc doctor [--verify]` (checks binding, bundle present and hash, hooks, agents, registry, PATH, node).\n- The six `.sdlc/scripts/*.mjs` copies in bound repositories are removed in one commit by `--bind` migration; rollback flag `--link-source` restores the legacy layout.\nAcceptance: install from a clean HOME, bind a clone, rename the checkout away: `sdlc version`, `work-item list`, `work-item validate`, a commit through the hooks and `launch.mjs --dry-run` succeed; running from another-version checkout changes nothing without `--bind`.\nDepends on: shim, configuration, agents, hooks items. Unblocks: bootstrap, prune/uninstall.\n\nSeries constraints (installer series, stage 0 of the versioned-install effort):\n- Non-negotiable goal: after `scripts/install.mjs` has installed sdlc for a repository, nothing at runtime (CLI, git hooks, agents, launch, orchestrator, schema validation) may reference or require the sdlc source checkout. The installed copy lives under `~/.sdlc/<semVer>-<hash12>/` (several versions coexist).\n- Tests never touch the real `~/.sdlc` or `~/.claude`: use `SDLC_HOME` (or a temp HOME) pointing at a temporary directory; no network in tests.\n- Every new persisted or emitted shape gets a versioned JSON Schema under `schemas/`.\n- SKILL.md section 7 and README describe the behavior as implemented, updated in the same work item, with no `/home/<user>` paths.\n- The installer, shim and hooks never modify the sdlc repository itself.\n- Hot shared files (agent definitions, SKILL.md, tests/agent-definitions.test.ts): keep changes minimal and add new tests in new files to limit rebase conflicts.\n",
+    "sha256": "9c428f2b019157eb3a5954b851f7699d7b29ff2f0e862f259f9be903c7fa50e4"
+  },
+  "dependsOn": [
+    "WI-0279",
+    "WI-0280",
+    "WI-0281",
+    "WI-0282",
+    "WI-0284",
+    "WI-0285"
+  ],
+  "scope": [
+    {
+      "name": "global-step",
+      "description": "Every run that is not `--help`, `--dry-run` or `--link-source` builds the bundle of the sdlc checkout's HEAD with the final path `<home>/<id>` and installs it into `<home>` (`SDLC_HOME`, otherwise `~/.sdlc`), records its source in `<home>/sources/<id>.json`, installs the shim as `<home>/bin/sdlc.mjs` with an executable `<home>/bin/sdlc` that runs it, and the terminal registration script as `<home>/bin/init.mjs`, writes `<home>/current.json` only when none exists, links `--skill` to the bundle's SKILL.md, and writes nothing outside the bundle that refers to the checkout; it changes no PATH, no shell startup file and no directory on PATH.",
+      "reason": "Request: \"`scripts/install.mjs` becomes the developer setup step and leaves nothing that needs the checkout.\" and \"Builds and installs the bundle, installs the shim and the PATH link\"; User requirement relayed by the dispatcher during planning (not in the request file): PATH registration is per repository and per terminal, not global; `scripts/launch.mjs` or a new `scripts/init.mjs` registers the sdlc tool bound to that repository on that terminal's PATH only, with no global or user-wide PATH change."
+    },
+    {
+      "name": "per-repository-steps",
+      "description": "In the repository it runs in, every run that is not `--link-source` registers the repository, installs the Git hooks as WI-0285 defines them (with or without `--hooks`) and adds `.claude/.scratch/` to `info/exclude`; it no longer commits the `.gitignore` rule, and without `--bind` it creates no commit.",
+      "reason": "Request: \"then per repository: registry entry, hooks, `.git/info/exclude` (replacing the `.gitignore` commit)\"."
+    },
+    {
+      "name": "bind-migration-refusals-and-dry-run",
+      "description": "`--bind` writes and commits `.sdlc/binding.json` on main or master, removing the committed legacy pin and six entry scripts in the same commit; a downgrade needs `--allow-downgrade`; a run from a checkout of another bundle than the bound one refuses without `--bind`; no run changes an existing `current.json`; every refusal exits non-zero and changes nothing; `--dry-run` reports and writes nothing.",
+      "reason": "Request: \"`--bind` writes and commits `.sdlc/binding.json` (main/master only; refuses a downgrade without `--allow-downgrade`; no silent rebind when run from a different-version checkout; no repointing of global state); every refusal exits non-zero; `--dry-run`.\" and \"The six `.sdlc/scripts/*.mjs` copies in bound repositories are removed in one commit by `--bind` migration\"."
+    },
+    {
+      "name": "terminal-and-session-path",
+      "description": "The new scripts/init.mjs, installed as `<home>/bin/init.mjs`, prints for a POSIX shell to evaluate the code that puts `<home>/bin` (holding the shim as `sdlc`) on that shell's PATH once, after checking that the repository it is run in is bound to an installed bundle, and with `--remove` the code that takes it off; a launch from an installed bundle puts `<home>/bin` first on the PATH of the claude session it starts. Neither writes a file.",
+      "reason": "User requirement relayed by the dispatcher during planning (not in the request file): PATH registration is per repository and per terminal, not global; `scripts/launch.mjs` or a new `scripts/init.mjs` registers the sdlc tool bound to that repository on that terminal's PATH only, with no global or user-wide PATH change."
+    },
+    {
+      "name": "bind-unbind-use-doctor",
+      "description": "The CLI commands `sdlc bind <id> [--allow-downgrade]`, `sdlc unbind`, `sdlc use <id>` and `sdlc doctor [--verify]`, with their help metadata, golden help files and characterization rows.",
+      "reason": "Request: \"Commands: `sdlc bind <id>`, `sdlc unbind`, `sdlc use <id>`, `sdlc doctor [--verify]` (checks binding, bundle present and hash, hooks, agents, registry, PATH, node).\""
+    },
+    {
+      "name": "link-source-rollback",
+      "description": "`--link-source` restores the legacy layout: no bundle, the `~/.claude/agents` link to the checkout, and the installer's earlier steps (hooks with `--hooks`, the skill link, the pin and entry-script commit, the `.gitignore` step) as they were; the legacy layout's messages name `install.mjs --link-source`.",
+      "reason": "Request: \"rollback flag `--link-source` restores the legacy layout.\""
+    },
+    {
+      "name": "acceptance-schemas-documentation-and-tests",
+      "description": "The no-checkout acceptance run, the closed schemas sdlc-install-report/v1 and sdlc-bundle-source/v1, README.md and SKILL.md as implemented, the new test file tests/install/WI-0287.test.ts, and the existing installer tests moved to `--link-source` without changing their assertions.",
+      "reason": "Request: \"Acceptance: install from a clean HOME, bind a clone, rename the checkout away: `sdlc version`, `work-item list`, `work-item validate`, a commit through the hooks and `launch.mjs --dry-run` succeed; running from another-version checkout changes nothing without `--bind`.\" and the series constraints on schemas, documentation and new test files."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "global-path-and-shell-startup-files",
+      "description": "Do not create or change an `sdlc` in a directory on the user's PATH (such as `~/.local/bin/sdlc`), a shell startup file (`~/.profile`, `~/.bashrc`, `~/.zshrc` and the like) or any other user-wide PATH setting, in any mode; no `sdlc` command is linked to the sdlc checkout.",
+      "reason": "User requirement relayed by the dispatcher during planning (not in the request file): PATH registration is per repository and per terminal, not global; `scripts/launch.mjs` or a new `scripts/init.mjs` registers the sdlc tool bound to that repository on that terminal's PATH only, with no global or user-wide PATH change.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "machine-migration-uninstall-bootstrap-and-ci",
+      "description": "Do not remove or migrate an existing `~/.claude/agents` link, an `sdlc` already on PATH or other machine state, prune or remove bundles, uninstall, pack or install archives, set up PATH for CI jobs, or write the teammates' bootstrap script: WI-0290 owns the migration of the legacy machine layout, WI-0289 prune, uninstall and archives, and WI-0288 the bootstrap.",
+      "reason": "Request: \"Unblocks: bootstrap, prune/uninstall.\"; WI-0290 \"Migration from the legacy layout (v1 pin plus six entry scripts, global `~/.claude/agents` link, PATH `sdlc` linked to a checkout) with rollback\".",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "shim-hook-handlers-bundle-and-binding-library",
+      "description": "Do not change the shim, the Git hook handlers or the hook blocks WI-0285 installs, the bundle install, the binding, identity and registry libraries, or the closed schemas of WI-0279 to WI-0282: the installer and the commands use them as they are.",
+      "reason": "Request: \"Depends on: shim, configuration, agents, hooks items.\"; those items are complete or land before this one and define these contracts.",
+      "forbiddenFileWrites": [
+        "scripts/sdlc-shim.mjs",
+        "scripts/git_hooks.mjs",
+        "src/core/bundle-install.ts",
+        "src/core/repository-binding.ts",
+        "src/core/repository-identity.ts",
+        "src/core/repository-registry.ts",
+        "schemas/sdlc-binding/",
+        "schemas/sdlc-bundle/",
+        "schemas/sdlc-current/",
+        "schemas/sdlc-registry/",
+        "schemas/sdlc-cli-version/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "agents-guard-orchestrator-and-configuration",
+      "description": "Do not change the agent definitions, the agent guard, the orchestrator scripts, the configuration layering or the shipped defaults; in scripts/launch.mjs only the PATH of the session a bundle launch starts and the fix named in the missing `~/.claude/agents` link error of a launch from a source checkout change.",
+      "reason": "Request series constraint: \"Hot shared files (agent definitions, SKILL.md, tests/agent-definitions.test.ts): keep changes minimal\"; the configuration belongs to WI-0283 and launching from a bundle to WI-0284.",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/hooks/",
+        ".claude/scripts/",
+        "tests/agent-definitions.test.ts",
+        "config/defaults.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "dependencies-and-release",
+      "description": "Do not change package.json or yarn.lock, add a dependency, change the package version, create a tag, publish or push.",
+      "reason": "The change adds no dependency; releases are outside the request.",
+      "forbiddenFileWrites": [
+        "package.json",
+        "yarn.lock"
+      ],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0287_REQ_001",
+        "name": "global-step",
+        "description": "A run of `scripts/install.mjs` that is not `--help`, `--dry-run` or `--link-source` builds the bundle of the HEAD commit of the sdlc checkout holding the installer, with the final path `<home>/<id>`, and installs it into `<home>` (`SDLC_HOME` when it is set and not empty, otherwise `~/.sdlc`), reporting `created`, or `unchanged` for an id already installed; it records the bundle's source (the checkout's name, its origin URL when that has a form sdlc-binding/v1 accepts, the HEAD commit and tree, and the tag of HEAD or null) in `<home>/sources/<id>.json`; it installs the bundle's `scripts/sdlc-shim.mjs` as the executable `<home>/bin/sdlc.mjs`, an executable `<home>/bin/sdlc` that runs it, and the bundle's `scripts/init.mjs` as `<home>/bin/init.mjs`; it writes `<home>/current.json` naming the bundle only when no current.json exists; `--skill <dir>` links `<dir>/SKILL.md` to the bundle's SKILL.md; nothing it writes outside the bundle refers to the sdlc checkout; and it creates or changes no `sdlc` in a directory on PATH, no shell startup file and no `~/.local/bin` entry.",
+        "reason": "Request: \"`scripts/install.mjs` becomes the developer setup step and leaves nothing that needs the checkout.\" and \"Builds and installs the bundle, installs the shim and the PATH link\"; User requirement relayed by the dispatcher during planning (not in the request file): PATH registration is per repository and per terminal, not global; `scripts/launch.mjs` or a new `scripts/init.mjs` registers the sdlc tool bound to that repository on that terminal's PATH only, with no global or user-wide PATH change. The PATH link of the request is therefore the shim named `sdlc` in `<home>/bin`, which WI-0287_REQ_010 and WI-0287_REQ_011 put on a terminal's or a session's PATH. `current.json` only when absent: \"no repointing of global state\", with `sdlc use <id>` as the explicit repoint. The source record: `sdlc bind <id>` must write the binding's `source`, which sdlc-bundle/v1 does not hold.",
+        "amends": [
+          {
+            "ref": "WI-0219_REQ_005",
+            "kind": "amends",
+            "reason": "Without `--release`, install.mjs no longer behaves as before WI-0287: it builds and installs the bundle of the checkout and the shim, commits no pin, and reports the entries of sdlc-install-report/v1; the pin and the earlier report entries belong to `--link-source`. WI-0219 plans `--release` on top of this installer."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0287_REQ_001_AC_001",
+            "description": "From a committed fixture sdlc checkout, run in a consumer repository with a temporary HOME that holds no `.sdlc`, `.local` or `.claude` and with SDLC_HOME unset, `install.mjs` exits 0 and: `<HOME>/.sdlc/<id>` is an installed bundle whose bundle.json `sourceCommit` is the checkout's HEAD and whose agent definitions name `<HOME>/.sdlc/<id>`; `<HOME>/.sdlc/bin/sdlc.mjs` is executable with the bytes of the bundle's `scripts/sdlc-shim.mjs`, `<HOME>/.sdlc/bin/sdlc` is executable and, run as `version --json` in the consumer repository, gives the same output as `sdlc.mjs`, and `<HOME>/.sdlc/bin/init.mjs` has the bytes of its `scripts/init.mjs`; `<HOME>/.sdlc/current.json` validates against sdlc-current/v1 and names `<id>`; `<HOME>/.sdlc/sources/<id>.json` validates against sdlc-bundle-source/v1 with the checkout's HEAD commit and tree; HOME holds nothing but `.sdlc` (no `.local`, no `.claude/agents`, no shell startup file); the report on standard output validates against sdlc-install-report/v1; and no file under HOME outside `<HOME>/.sdlc/<id>`, and no file of the consumer's hooks directory or of its `info/exclude`, contains the checkout's path."
+          },
+          {
+            "id": "WI-0287_REQ_001_AC_002",
+            "description": "A second run from the same checkout exits 0, reports the bundle `unchanged`, and leaves every file under HOME byte-identical but the registry; a current.json that names another installed bundle keeps its bytes; with SDLC_HOME naming a temporary directory, the bundle, the shim, init.mjs, the source record and current.json are written under it and nothing under `<HOME>/.sdlc` but the registry; and `--skill <dir>` makes `<dir>/SKILL.md` a symbolic link that resolves to `<home>/<id>/SKILL.md`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0287_REQ_002",
+        "name": "per-repository-steps",
+        "description": "In the repository it runs in, every run that is not `--help`, `--dry-run` or `--link-source` registers the repository in `~/.sdlc/registry.json` as WI-0281 defines, installs the Git hooks as WI-0285 defines (with or without `--hooks`, which stays accepted), and adds the line `.claude/.scratch/` to the repository's `info/exclude` (the file `git rev-parse --git-path info/exclude` names, which every worktree shares) when it has no such line, instead of committing the rule to `.gitignore`; without `--bind` it creates no commit. In the sdlc repository itself a run commits nothing and installs the hooks the sdlc repository gets.",
+        "reason": "Request: \"then per repository: registry entry, hooks, `.git/info/exclude` (replacing the `.gitignore` commit)\"; series constraint: \"The installer, shim and hooks never modify the sdlc repository itself.\"",
+        "amends": [
+          {
+            "ref": "WI-0140_REQ_001",
+            "kind": "amends",
+            "reason": "The default run adds `.claude/.scratch/` to `info/exclude` and commits nothing; the `.gitignore` commit of this requirement is made only with `--link-source`, which restores the legacy installer."
+          },
+          {
+            "ref": "WI-0140_REQ_002",
+            "kind": "amends",
+            "reason": "The `.gitignore` step and its `gitignore` report entry exist only with `--link-source`; the default run reports the `info/exclude` step instead."
+          },
+          {
+            "ref": "WI-0140_REQ_003",
+            "kind": "amends",
+            "reason": "The default run has no `.gitignore` step to refuse; the refusals of this requirement apply with `--link-source` only."
+          },
+          {
+            "ref": "WI-0148_REQ_003",
+            "kind": "amends",
+            "reason": "The default run installs the hooks without `--hooks`, and in a repository other than the sdlc repository they call the shim and the bundle, not the checkout; it checks the checkout's dist/ and bin/cli.js only in the sdlc repository itself, whose hooks call the checkout's dispatcher. With `--link-source --hooks` the checks are made as before."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0287_REQ_002_AC_001",
+            "description": "Run without `--hooks` in a consumer repository checked out on branch `feature`, with a staged change, an unstaged change and an untracked file, `install.mjs` exits 0; the four hooks of WI-0285_REQ_001 hold their managed blocks; the registry lists the repository's root under its identity; after a second run made from a linked worktree, the `info/exclude` of the repository's common Git directory holds the line `.claude/.scratch/` exactly once; HEAD, every branch, the index, the working tree and `.gitignore` are as before the runs, and no commit was made."
+          },
+          {
+            "id": "WI-0287_REQ_002_AC_002",
+            "description": "Run in the repository that holds the installer (the sdlc repository itself), on master and from a linked worktree of it, `install.mjs` exits 0, creates no commit, writes no `.sdlc/` path and installs the hooks of WI-0285_REQ_008_AC_002 (the 28 hooks, three calling the repository's own scripts/git_hooks.mjs)."
+          }
+        ]
+      },
+      {
+        "id": "WI-0287_REQ_003",
+        "name": "bind-and-migration",
+        "description": "With `--bind`, the run writes `.sdlc/binding.json` for the bundle it installed (sdlc-binding/v1, with `sdlc` taken from the bundle's manifest, `source` from the checkout as recorded in the source record, and the `repositoryId` of the binding it replaces or a new random one) and commits it on `main` or `master` in one commit that also removes the legacy pin `.sdlc/version.json` and the six `.sdlc/scripts/*.mjs` entry scripts where they are committed, and stages or commits no other path; the registry then lists the repository under the binding's `repositoryId`. A repository already bound to that bundle gets no commit.",
+        "reason": "Request: \"`--bind` writes and commits `.sdlc/binding.json` (main/master only ...)\" and \"The six `.sdlc/scripts/*.mjs` copies in bound repositories are removed in one commit by `--bind` migration\".",
+        "amends": [
+          {
+            "ref": "WI-0169_REQ_001",
+            "kind": "amends",
+            "reason": "The default run commits neither the pin nor the entry scripts, and `--bind` commits `.sdlc/binding.json` and removes both; the pin and entry-script commit of this requirement is made only with `--link-source`, which restores the legacy layout."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0287_REQ_003_AC_001",
+            "description": "In a consumer repository on main whose HEAD holds `.sdlc/version.json` and the six entry scripts, with another file staged, `install.mjs --bind` exits 0 and makes exactly one commit on main, whose changes are the addition of `.sdlc/binding.json` and the deletion of `.sdlc/version.json` and the six entry scripts; the other file stays staged and uncommitted; the binding validates against sdlc-binding/v1, its `sdlc.id`, `sdlc.hash`, `sdlc.version`, `sdlc.lockfileSha256` and `sdlc.node` equal those of the installed bundle's manifest, and its `source.commit` and `source.tree` are the checkout's HEAD commit and tree; the report gives the binding status `committed` with that commit; and the registry lists the repository's root under the binding's `repositoryId` and under no other id."
+          },
+          {
+            "id": "WI-0287_REQ_003_AC_002",
+            "description": "A second `install.mjs --bind` from the same checkout exits 0, creates no commit and reports the binding `unchanged`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0287_REQ_004",
+        "name": "no-silent-rebind-and-refusals",
+        "description": "The installer never rebinds silently and never repoints global state: in a repository whose committed `.sdlc/binding.json` names another bundle than the one this checkout builds, a run without `--bind` refuses; `--bind` refuses a bundle of a lower version than the bound one unless `--allow-downgrade` is given, and refuses on a branch other than `main` or `master`, on a detached HEAD, with uncommitted changes to a path the binding commit would change, and in the sdlc repository itself; and no run changes an existing current.json. Every refusal exits non-zero with one line on standard error that names the cause and the fix, and is decided before anything is written, so it changes nothing: no bundle is installed, and HOME, the sdlc home and the repository (refs, index, working tree, hooks and `info/exclude`) stay as they were. A binding commit that fails exits non-zero and leaves the repository's refs, index and working tree as they were.",
+        "reason": "Request: \"(main/master only; refuses a downgrade without `--allow-downgrade`; no silent rebind when run from a different-version checkout; no repointing of global state); every refusal exits non-zero\" and \"running from another-version checkout changes nothing without `--bind`\"; series constraint: \"The installer, shim and hooks never modify the sdlc repository itself.\"",
+        "amends": [
+          {
+            "ref": "WI-0169_REQ_003",
+            "kind": "amends",
+            "reason": "In the default run a refusal exits non-zero and changes nothing, and `--bind` in the sdlc repository itself is a refusal; the `self` and `refused` reports with exit status 0 of this requirement belong to `--link-source`, which restores the legacy installer."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0287_REQ_004_AC_001",
+            "description": "In a consumer repository bound by `install.mjs --bind` run from checkout A, `install.mjs` run from a checkout B whose bundle differs (another package version) exits non-zero with one line that names the bound id, B's id and `--bind`, and leaves every file under HOME (the sdlc home, the shim, current.json and the registry) and the repository's refs, index, working tree, hooks and `info/exclude` byte-identical, with no bundle of B installed; `install.mjs --bind` from B then exits 0, commits a binding that names B's bundle and keeps the `repositoryId`, and leaves current.json naming A's bundle."
+          },
+          {
+            "id": "WI-0287_REQ_004_AC_002",
+            "description": "In a consumer repository bound to a bundle of version 2.0.0, `install.mjs --bind` from a checkout of version 1.0.0 exits non-zero with one line that names both versions and `--allow-downgrade` and changes nothing, as in WI-0287_REQ_004_AC_001; with `--allow-downgrade` added it exits 0 and commits the binding of the 1.0.0 bundle."
+          },
+          {
+            "id": "WI-0287_REQ_004_AC_003",
+            "description": "`install.mjs --bind` exits non-zero with one line naming the cause, and changes nothing as in WI-0287_REQ_004_AC_001, on branch `feature`, on a detached HEAD, with an uncommitted change to `.sdlc/binding.json`, and in the sdlc repository itself; and `install.mjs --bind` in a repository whose pre-commit hook rejects every commit exits non-zero with HEAD, the index and the working tree as they were before the run."
+          }
+        ]
+      },
+      {
+        "id": "WI-0287_REQ_005",
+        "name": "dry-run",
+        "description": "`--dry-run` makes every check of the run it stands for, including the build into a temporary directory that it removes, prints that run's report marked as a dry run with what each step would do, exits as that run would, and writes nothing: HOME, the sdlc home and the repository stay as they were.",
+        "reason": "Request: \"`--dry-run`\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0287_REQ_005_AC_001",
+            "description": "In a consumer repository bound to bundle A, `install.mjs --dry-run` and `install.mjs --dry-run --bind`, each run from a checkout of another bundle B, and `install.mjs --dry-run --link-source` each leave every file under HOME and the repository's refs, index, working tree, hooks and `info/exclude` byte-identical; `--dry-run --bind` exits 0 with a report that validates against sdlc-install-report/v1, marks the run as a dry run and says that a binding naming B's id would be committed; and `--dry-run` without `--bind` exits non-zero with the refusal line of WI-0287_REQ_004_AC_001."
+          }
+        ]
+      },
+      {
+        "id": "WI-0287_REQ_006",
+        "name": "bind-and-unbind-commands",
+        "description": "`sdlc bind <id> [--allow-downgrade]` binds the repository that holds the working directory to the installed bundle `<id>` as `install.mjs --bind` binds it, taking `sdlc` from the bundle's manifest and `source` from its source record, with the same commit, migration and refusals; `sdlc unbind` removes `.sdlc/binding.json` in one commit on `main` or `master`. Both print one line, make no commit when there is nothing to change, and on a refusal exit 1 with one line on standard error that names the cause and change nothing. Neither changes PATH, the shim in `<home>/bin` or a terminal: after `unbind`, `init.mjs` refuses in that repository, and a terminal that registered it keeps `<home>/bin` on its PATH until `init.mjs --remove` is evaluated or the terminal ends.",
+        "reason": "Request: \"Commands: `sdlc bind <id>`, `sdlc unbind`\"; User requirement relayed by the dispatcher during planning (not in the request file): PATH registration is per repository and per terminal, not global; `scripts/launch.mjs` or a new `scripts/init.mjs` registers the sdlc tool bound to that repository on that terminal's PATH only, with no global or user-wide PATH change. The user asked how unbind undoes the registration: it leaves the shim for the other repositories bound on the machine.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0287_REQ_006_AC_001",
+            "description": "In a consumer repository on main whose HEAD holds the legacy pin and entry scripts, the CLI built from this checkout run as `bind <id>` for an installed bundle with a source record exits 0 and makes one commit that adds `.sdlc/binding.json` and deletes the pin and the six entry scripts, with the binding's `sdlc` fields equal to the bundle's manifest and its `source` equal to the source record; `bind <id>` again exits 0 without a commit; `unbind` exits 0 and makes one commit that deletes only `.sdlc/binding.json`, and `<home>/bin` keeps its files and bytes; and `unbind` again exits 0 without a commit."
+          },
+          {
+            "id": "WI-0287_REQ_006_AC_002",
+            "description": "`bind` exits 1 with one line and changes nothing for an id that is not installed, for the id `../outside`, for an installed id without a source record, on branch `feature`, and for a bundle of a lower version than the bound one without `--allow-downgrade`; `unbind` exits 1 with one line and changes nothing on branch `feature`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0287_REQ_007",
+        "name": "use-command",
+        "description": "`sdlc use <id>` makes the installed bundle `<id>` the one the shim runs when neither SDLC_BUNDLE nor a binding chooses one, by writing `<home>/current.json` (sdlc-current/v1); an id that is not installed or not a valid bundle id exits 1 with one line and leaves current.json as it was.",
+        "reason": "Request: \"`sdlc use <id>`\"; current.json is the shim's fallback source (WI-0282).",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0287_REQ_007_AC_001",
+            "description": "With two bundles installed and current.json naming the first, the CLI run as `use <second id>` exits 0, current.json validates against sdlc-current/v1 and names the second id, and the shim run as `version --json` in a directory with no binding above it reports that id with the source `current`; `use` of an id that is not installed and of `../outside` each exit 1 with one line, and current.json keeps its bytes."
+          }
+        ]
+      },
+      {
+        "id": "WI-0287_REQ_008",
+        "name": "doctor-command",
+        "description": "`sdlc doctor [--verify]` checks, for the repository that holds the working directory and the user's installation, the binding (a valid `.sdlc/binding.json`), the bundle (installed, with the id and hash of its bundle.json equal to the binding's, and with `--verify` every listed file with the bytes of the manifest), the hooks (the four managed blocks call the shim), the agents (`~/.claude/agents` is not a link into an sdlc source checkout), the registry (the repository's root is registered under its identity), PATH (the first `sdlc` on the PATH of the process is the shim `<home>/bin/sdlc`; otherwise the line names what was found, or that none was, and the `eval \"$(node \"${SDLC_HOME:-$HOME/.sdlc}/bin/init.mjs\")\"` that registers it in the terminal) and node (the running Node satisfies the binding's `sdlc.node`); it prints one line per check that names it and says `ok` or names the problem and its fix, exits 0 when every check passes and 1 otherwise, and writes nothing.",
+        "reason": "Request: \"`sdlc doctor [--verify]` (checks binding, bundle present and hash, hooks, agents, registry, PATH, node)\"; User requirement relayed by the dispatcher during planning (not in the request file): PATH registration is per repository and per terminal, not global; `scripts/launch.mjs` or a new `scripts/init.mjs` registers the sdlc tool bound to that repository on that terminal's PATH only, with no global or user-wide PATH change. The user asked what doctor checks for the terminal registration.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0287_REQ_008_AC_001",
+            "description": "In a consumer repository installed and bound by `install.mjs --bind`, with `<home>/bin` first on PATH as `init.mjs` puts it, the CLI of the bound bundle run as `doctor` and as `doctor --verify` exits 0, prints exactly one line for each of binding, bundle, hooks, agents, registry, PATH and node, each saying `ok`, and changes no file."
+          },
+          {
+            "id": "WI-0287_REQ_008_AC_002",
+            "description": "Each of these, made alone in that installation, makes `doctor` exit 1 with a line for the check concerned that names the problem and a fix: the binding file is not valid JSON; the pinned bundle is not installed (doctor run through another installed bundle's CLI); the managed block of pre-commit is removed; `~/.claude/agents` is a symbolic link into an sdlc source checkout; the repository's root is removed from the registry; no `sdlc` is on PATH (the line names `init.mjs`); the first `sdlc` on PATH is another file (the line names that file); the binding's `sdlc.node` is a range the running Node does not satisfy. A modified file of the pinned bundle makes `doctor --verify` exit 1 with the bundle line naming that file, while `doctor` without `--verify` exits 0."
+          }
+        ]
+      },
+      {
+        "id": "WI-0287_REQ_009",
+        "name": "link-source-rollback",
+        "description": "`--link-source` restores the legacy layout as the rollback of the bundle layout: it builds, installs and writes nothing in the sdlc home, links `~/.claude/agents` to the checkout's `.claude/agents`, and otherwise runs the installer as it was before this work item, with the same reports and exit statuses: the hooks with `--hooks` (in a repository other than the sdlc repository the four shim hooks of WI-0285, which run the bundle of a committed `.sdlc/binding.json` and pass silently without one), the `--skill` link to the checkout's SKILL.md, the commit of `.sdlc/version.json` and the six entry scripts, and the `.gitignore` step; a committed `.sdlc/binding.json` stays, and no PATH or shell startup file is changed. The messages of the legacy layout that name the installer as the fix for a missing `~/.claude/agents` link, those of the entry scripts and of a launch from a source checkout, name `install.mjs --link-source`.",
+        "reason": "Request: \"rollback flag `--link-source` restores the legacy layout.\"; User requirement relayed by the dispatcher during planning (not in the request file): PATH registration is per repository and per terminal, not global; `scripts/launch.mjs` or a new `scripts/init.mjs` registers the sdlc tool bound to that repository on that terminal's PATH only, with no global or user-wide PATH change.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0287_REQ_009_AC_001",
+            "description": "In a consumer repository on main bound by `install.mjs --bind` (so the pin and the entry scripts were removed), `install.mjs --link-source --hooks` exits 0 with a report that validates against sdlc-install-report/v1; its binding commit adds `.sdlc/version.json` and the six entry scripts, byte copies of the checkout's scripts/repository-entry.mjs, and changes no other path; `.sdlc/binding.json` is still committed; `~/.claude/agents` links to the checkout's `.claude/agents`; no file of the sdlc home changes; and HOME has no `.local` entry and no shell startup file."
+          },
+          {
+            "id": "WI-0287_REQ_009_AC_002",
+            "description": "An entry script of the legacy layout run with no `~/.claude/agents`, and this checkout's scripts/launch.mjs run with `--dry-run` from a temporary HOME without `.claude/agents`, each print an error about the missing link that names `install.mjs --link-source`."
+          },
+          {
+            "id": "WI-0287_REQ_009_AC_003",
+            "description": "The existing tests of the installer (tests/install-binding.test.ts, tests/install-gitignore.test.ts, tests/install-agents.test.ts, tests/install-skill.test.ts, and the installer runs of tests/foreign-repository-hooks.test.ts, tests/git-hooks.test.ts, tests/planning-branch-commits.test.ts, tests/git-hooks/WI-0267.test.ts, tests/git-hooks/WI-0285.test.ts, tests/precommit-trace-enforcement.test.ts and tests/support/repository-registry.ts) run the installer with `--link-source`, keep their assertions, and pass."
+          }
+        ]
+      },
+      {
+        "id": "WI-0287_REQ_010",
+        "name": "terminal-registration",
+        "description": "The new scripts/init.mjs, installed as `<home>/bin/init.mjs` and run as `eval \"$(node \"${SDLC_HOME:-$HOME/.sdlc}/bin/init.mjs\")\"` in a POSIX shell (sh, bash, zsh) whose working directory is in a repository, registers the sdlc tool bound to that repository on that shell's PATH only: when the nearest `.sdlc/binding.json` above the working directory is valid and names an installed bundle whose bundle.json has the binding's id and hash, it prints shell code that makes `<home>/bin` (where `sdlc` runs the shim, which runs the bundle each repository is bound to) the first PATH entry, once, removing it from any later position, and one line on standard error naming the repository, the bound version and id; otherwise it prints nothing on standard output and exits 1 with one line on standard error that names the cause and the fix. With `--remove` it prints the code that removes `<home>/bin` from PATH. It writes no file, so the registration lasts for that shell and its children only.",
+        "reason": "User requirement relayed by the dispatcher during planning (not in the request file): PATH registration is per repository and per terminal, not global; `scripts/launch.mjs` or a new `scripts/init.mjs` registers the sdlc tool bound to that repository on that terminal's PATH only, with no global or user-wide PATH change. The user asked which script does it, what it puts on PATH, how it reaches the terminal (a child process cannot change its parent's PATH, so the output is evaluated), which terminals are covered, and how it is undone.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0287_REQ_010_AC_001",
+            "description": "In a temporary HOME installed and bound by `install.mjs --bind`, a `sh` process started with a PATH that holds no `sdlc`, in the bound repository, that evaluates the output of `node <home>/bin/init.mjs` twice, has `<home>/bin` exactly once in PATH, at the front, and its `command -v sdlc` is `<home>/bin/sdlc`; `sdlc version --json` there reports the bound id with the source `pin`; evaluating the output of `init.mjs --remove` leaves PATH without `<home>/bin`; in a `sh` process whose PATH holds a directory with another `sdlc` first and `<home>/bin` last, one evaluation makes `<home>/bin` the first entry, held once, and `command -v sdlc` `<home>/bin/sdlc`; the PATH of the test process is unchanged; and every file under HOME has the bytes it had before the shell started."
+          },
+          {
+            "id": "WI-0287_REQ_010_AC_002",
+            "description": "Two consumer repositories bound to two different bundles, each with its own `sh` process that evaluates the `init.mjs` output in its repository: `sdlc version --json` in each reports its own repository's id; in a repository without a binding, and in one whose bundle is not installed, `init.mjs` exits 1 with one line naming the cause and prints nothing on standard output, so evaluating its output leaves PATH as it was."
+          }
+        ]
+      },
+      {
+        "id": "WI-0287_REQ_011",
+        "name": "session-path",
+        "description": "A launch from an installed bundle (`<home>/<id>/scripts/launch.mjs`) starts the claude session with `<home>/bin` at the front of its PATH, once, so the agents of that session and the commands they run find `sdlc` as the shim without a global PATH entry; a launch from a source checkout leaves PATH as it was.",
+        "reason": "User requirement relayed by the dispatcher during planning (not in the request file): PATH registration is per repository and per terminal, not global; `scripts/launch.mjs` or a new `scripts/init.mjs` registers the sdlc tool bound to that repository on that terminal's PATH only, with no global or user-wide PATH change. \"launch.mjs can only set PATH for the session it starts.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0287_REQ_011_AC_001",
+            "description": "The installed bundle's `scripts/launch.mjs --repository <bound repository>` with a stub `claude` that records its environment starts the stub with a PATH whose first entry is `<home>/bin` and which holds it once, also when the launching PATH already held it, while this checkout's scripts/launch.mjs run from a checkout starts the stub with the launching PATH unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0287_REQ_012",
+        "name": "no-checkout-acceptance",
+        "description": "After `install.mjs --bind` from a clean HOME in a clone, with the sdlc checkout renamed away, `sdlc version`, `sdlc work-item list`, `sdlc work-item validate`, a commit through the hooks and the installed bundle's `launch.mjs --dry-run` succeed in the clone.",
+        "reason": "Request: \"Acceptance: install from a clean HOME, bind a clone, rename the checkout away: `sdlc version`, `work-item list`, `work-item validate`, a commit through the hooks and `launch.mjs --dry-run` succeed\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0287_REQ_012_AC_001",
+            "description": "From a committed fixture sdlc checkout, with a temporary HOME that holds nothing and SDLC_HOME unset, `install.mjs --bind` in a clone of a consumer repository that holds a valid work item exits 0; after the checkout directory is renamed, in a `sh` process in the clone that evaluates the `init.mjs` output: `sdlc version --json` reports the bound id with the source `pin`; `sdlc work-item list` and `sdlc work-item validate --work-item <id>` exit 0; `git commit` of a change exits 0 and a commit that the pre-commit handler refuses exits non-zero; and `node <HOME>/.sdlc/<id>/scripts/launch.mjs --repository <clone> --dry-run` with a stub `claude` on PATH exits 0; no file under HOME outside `<HOME>/.sdlc/<id>`, and no hook of the clone, contains the renamed checkout's path."
+          }
+        ]
+      },
+      {
+        "id": "WI-0287_REQ_013",
+        "name": "schemas-documentation-and-scope",
+        "description": "The installer's report and the source record have the closed versioned schemas sdlc-install-report/v1 and sdlc-bundle-source/v1; `install.mjs --help` and `init.mjs --help` name every option; the four commands have help metadata, golden help files and characterization rows; README.md and SKILL.md (section 7 and the command table of section 2) describe the installer, its options, the terminal and session registration and the four commands as implemented, with no `/home/<user>` path; the change stays inside the implementation task's owned paths and the gates pass.",
+        "reason": "Series constraints: \"Every new persisted or emitted shape gets a versioned JSON Schema under `schemas/`.\" and \"SKILL.md section 7 and README describe the behavior as implemented, updated in the same work item, with no `/home/<user>` paths.\"",
+        "amends": [
+          {
+            "ref": "WI-0169_REQ_004",
+            "kind": "amends",
+            "reason": "SKILL.md section 7 describes the pin and entry scripts as the legacy layout that `--link-source` restores, and `.sdlc/binding.json`, committed by `--bind`, as the binding of the default run."
+          },
+          {
+            "ref": "WI-0208_REQ_001",
+            "kind": "amends",
+            "reason": "SKILL.md section 7 describes the `info/exclude` step of the default run; the `.gitignore` step it describes belongs to `--link-source`."
+          },
+          {
+            "ref": "WI-0208_REQ_002",
+            "kind": "amends",
+            "reason": "SKILL.md section 4 says that the installer adds the `.claude/.scratch/` rule to `info/exclude`; it commits the rule to `.gitignore` only with `--link-source`."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0287_REQ_013_AC_001",
+            "description": "README.md (its Installation section, and the passages of the bundle install, shim and launch sections that say that nothing installs the shim or binds a repository yet) and SKILL.md (section 7, the `.claude/.scratch/` passage of section 4 and the command table of section 2) describe the global step, the per-repository steps with `info/exclude`, `--bind` with its migration and refusals, `--allow-downgrade`, `--dry-run`, `--link-source`, the source record, `init.mjs` with the `eval` line, the shells it covers, `--remove` and the PATH of a bundle launch, that hooks call the shim by its path in the sdlc home and need no PATH, that no global PATH entry is made, and the commands `bind`, `unbind`, `use` and `doctor`, as implemented; the added text contains no `/home/` path."
+          },
+          {
+            "id": "WI-0287_REQ_013_AC_002",
+            "description": "`install.mjs --help` exits 0, changes nothing and names `--bind`, `--allow-downgrade`, `--dry-run`, `--link-source`, `--hooks`, `--skill` and `--no-agents`; `init.mjs --help` exits 0 and names `--remove` and the `eval` line; schemas/sdlc-install-report/v1/sdlc-install-report.schema.json and schemas/sdlc-bundle-source/v1/sdlc-bundle-source.schema.json are closed, accept the documents the installer writes and reject a document with an unknown property."
+          },
+          {
+            "id": "WI-0287_REQ_013_AC_003",
+            "description": "The diff of the context branch against master changes only the owned paths of the implementation task and none of the paths the non-goals forbid, and typecheck, build, the complete test suite, the schema gate and `work-item validate` pass after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0287/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Changes what `scripts/install.mjs` does by default (it builds and installs the bundle and the shim, writes `info/exclude` instead of committing `.gitignore`, and commits a binding only with `--bind`), keeps the earlier behavior behind `--link-source`, and adds scripts/init.mjs, the PATH of a bundle launch, the commands `bind`, `unbind`, `use` and `doctor` and two schemas; the package is below 1.0.0.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
