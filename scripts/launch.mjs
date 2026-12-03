@@ -23,6 +23,18 @@
 //                                the effective configuration, and exit.
 //   --dry-run                    Run every check, print the command, and exit without launching.
 //
+// A launch from an installed bundle (WI-0284): when the sdlc root holds bundle.json, this script was started from a
+// bundle installed under SDLC_HOME (`~/.sdlc/<semVer>-<hash12>`), not from a source checkout. It then loads that
+// bundle's agent definitions without the `~/.claude/agents` link to a checkout and without `--agents`: the spike
+// recorded in WI-0284 showed that definitions loaded through `claude --add-dir` lose to a same-named definition in the
+// repository's own `.claude/agents`, so it writes, as regular files into `<HOME>/.claude/agents`, one copy of each of
+// the bundle's definitions under a name that carries a suffix derived from the bundle id (`sdlc-planner-0-12-3-<hash12>`),
+// and starts the suffixed entry agent. The suffix goes only on the `name:` value, the entry agent's `Agent(...)` list and
+// the guard hook's `--agent` value, with one added instruction for the entry agent to append it to the agent of a start
+// entry; every other agent name stays as it is. It refuses while `~/.claude/agents` is a link into a source checkout.
+// It also passes SDLC_HOME (the variable when set and not empty, otherwise `<HOME>/.sdlc`) to the claude session. A
+// launch from a source checkout is unchanged.
+//
 // Configuration precedence: built-in defaults, then the sdlc file (<sdlc>/.claude/sdlc-orchestrator.json),
 // then the repository file (<repository>/.claude/sdlc-orchestrator.json), then the command-line options.
 // The repository file is the target repository's own committed configuration; it is optional, and in the
@@ -38,7 +50,7 @@
 // session starts.
 
 import { spawn, spawnSync } from 'node:child_process';
-import { accessSync, constants, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { accessSync, constants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { basename, delimiter, join, resolve } from 'node:path';
@@ -53,6 +65,9 @@ const AGENTS = [
   ENTRY_AGENT, 'sdlc-planner', 'sdlc-strategy-reviewer', 'sdlc-implementer', 'sdlc-reviewer', 'sdlc-scope-request-reviewer', 'sdlc-integrator',
   'sdlc-steward', 'sdlc-stability-improver',
 ];
+const BUNDLE_MANIFEST = join(SDLC_ROOT, 'bundle.json');
+const ENTRY_INSTRUCTION = 'The agents of this installation carry the suffix `<suffix>`: when you start an agent with the Agent tool, use the subagent type `<agent><suffix>`, ' +
+  'where `<agent>` is the `agent` of the start entry; every other agent name stays as the entry gives it.';
 const VALUE_OPTIONS = new Set([
   'repository', 'name', 'planners', 'strategy-reviewers', 'implementers', 'reviewers', 'steward-every', 'review-rounds',
   'strategy-rounds', 'planner-model', 'planner-upgrade-model', 'advisor', 'gate', 'permission-mode',
@@ -126,6 +141,81 @@ function realpath(path) {
   }
 }
 
+/** WI-0284: the manifest of the bundle this script runs from, or undefined for a source checkout (no bundle.json). */
+function readBundle() {
+  if (!existsSync(BUNDLE_MANIFEST)) return undefined;
+  let manifest;
+  try {
+    manifest = JSON.parse(readFileSync(BUNDLE_MANIFEST, 'utf8'));
+  } catch (error) {
+    fail(`cannot read ${BUNDLE_MANIFEST}: ${error instanceof Error ? error.message : String(error)}; reinstall the bundle with \`sdlc bundle install\``);
+  }
+  if (typeof manifest?.id !== 'string' || !/^[0-9A-Za-z.+-]+$/u.test(manifest.id)) {
+    fail(`${BUNDLE_MANIFEST} has no valid "id"; reinstall the bundle with \`sdlc bundle install\``);
+  }
+  // A valid agent name uses lowercase letters, digits and hyphens; the id's own characters become hyphens.
+  return { id: manifest.id, suffix: `-${manifest.id.toLowerCase().replace(/[^a-z0-9]+/gu, '-')}` };
+}
+
+let BUNDLE;
+
+/** WI-0284: the home the bundles are installed into, as `sdlc bundle install` resolves it. */
+function sdlcHome() {
+  const value = process.env.SDLC_HOME;
+  return value !== undefined && value !== '' ? value : join(homedir(), '.sdlc');
+}
+
+/** WI-0284: the agent directory the copies of a bundle's definitions are written into. */
+function agentDirectory() {
+  return join(homedir(), '.claude', 'agents');
+}
+
+/**
+ * WI-0284: the source checkout `~/.claude/agents` links into, or undefined. A checkout is the root of a link target
+ * `<root>/.claude/agents` that holds the orchestrator library and no bundle.json.
+ */
+function linkedCheckout() {
+  const directory = agentDirectory();
+  let link;
+  try {
+    link = lstatSync(directory).isSymbolicLink();
+  } catch {
+    return undefined;
+  }
+  if (!link) return undefined;
+  const target = realpath(directory);
+  if (target === undefined || basename(target) !== 'agents' || basename(join(target, '..')) !== '.claude') return undefined;
+  const root = resolve(target, '..', '..');
+  if (existsSync(join(root, 'bundle.json')) || !existsSync(join(root, '.claude', 'scripts', 'sdlc-orchestrator-lib.mjs'))) return undefined;
+  return root;
+}
+
+/**
+ * WI-0284: a bundle definition as the suffixed copy: the suffix is appended to the `name:` value, to each name of the entry
+ * agent's `Agent(...)` list and to the guard hook's `--agent` value, and the entry agent's copy gets one instruction to
+ * append the suffix to the agent of a start entry. Nothing else changes. Returns the copy, or an error text.
+ */
+function suffixedDefinition(text, name, suffix) {
+  const match = /^---\n([\s\S]*?)\n---\n/u.exec(text);
+  if (!match) return { error: 'it has no front matter' };
+  let front = match[1];
+  const named = new RegExp(`^name: ${name}$`, 'mu');
+  if (!named.test(front)) return { error: `its front matter has no \`name: ${name}\` line` };
+  front = front.replace(named, `name: ${name}${suffix}`);
+  const guard = new RegExp(`( --agent )${name}(?=['"\\s]|$)`, 'u');
+  if (!guard.test(front)) return { error: `its guard hook has no \`--agent ${name}\`` };
+  front = front.replace(guard, `$1${name}${suffix}`);
+  let body = text.slice(match[0].length);
+  if (name === ENTRY_AGENT) {
+    const list = /^(tools: .*?Agent\()([^)]*)(\))/mu.exec(front);
+    if (!list) return { error: 'its tools line has no `Agent(...)` list' };
+    const names = list[2].split(',').map((entry) => `${entry.trim()}${suffix}`).join(', ');
+    front = front.replace(list[0], `${list[1]}${names}${list[3]}`);
+    body = `\n${ENTRY_INSTRUCTION.replaceAll('<suffix>', suffix)}\n${body}`;
+  }
+  return { text: `---\n${front}\n---\n${body}` };
+}
+
 const MANAGED_START = '# >>> sdlc managed hook >>>';
 const MANAGED_END = '# <<< sdlc managed hook <<<';
 const LOCKFILES = { npm: 'package-lock.json', yarn: 'yarn.lock', pnpm: 'pnpm-lock.yaml' };
@@ -164,6 +254,41 @@ function checkManagedHooks(root, errors, warnings) {
     if (!matches) {
       warnings.push(`the sdlc managed block of the ${name} hook calls ${dispatcher ?? 'no dispatcher'}, not this checkout's ${expected}; to use this checkout, run in the repository: ${installer}`);
     }
+  }
+}
+
+/** WI-0284: the suffixed copies of every definition of the bundle's `.claude/agents`, or the problems that prevent them. */
+function agentCopies(bundle) {
+  const source = join(SDLC_ROOT, '.claude', 'agents');
+  const copies = [];
+  const problems = [];
+  let files = [];
+  try {
+    files = readdirSync(source).filter((file) => file.endsWith('.md')).sort();
+  } catch {
+    problems.push(`cannot read the agent definitions of the bundle: ${source}; reinstall the bundle with \`sdlc bundle install\``);
+  }
+  for (const file of files) {
+    const name = file.slice(0, -'.md'.length);
+    const copy = suffixedDefinition(readFileSync(join(source, file), 'utf8'), name, bundle.suffix);
+    if (copy.error) problems.push(`cannot write a suffixed copy of ${join(source, file)}: ${copy.error}; reinstall the bundle with \`sdlc bundle install\``);
+    else copies.push({ path: join(agentDirectory(), `${name}${bundle.suffix}.md`), text: copy.text });
+  }
+  return { copies, problems };
+}
+
+/** WI-0284: write each copy as a regular file in the agent directory of HOME, through a temporary file and a rename. */
+function writeAgentCopies(copies) {
+  mkdirSync(agentDirectory(), { recursive: true });
+  for (const { path, text } of copies) {
+    try {
+      if (lstatSync(path).isFile() && readFileSync(path, 'utf8') === text) continue;
+    } catch {
+      // Not there yet: write it.
+    }
+    const temporary = `${path}.${process.pid}.tmp`;
+    writeFileSync(temporary, text);
+    renameSync(temporary, path);
   }
 }
 
@@ -213,8 +338,18 @@ function preflight(root, config) {
   if (version.error || version.status !== 0) errors.push('the `claude` command is not on PATH; install Claude Code, or add its directory to PATH (check with `claude --version`)');
 
   const agents = join(SDLC_ROOT, '.claude', 'agents');
-  if (realpath(join(homedir(), '.claude', 'agents')) !== realpath(agents)) {
-    errors.push(`~/.claude/agents is not linked to ${agents}; run: node ${join(SDLC_ROOT, 'scripts', 'install.mjs')}`);
+  if (BUNDLE === undefined) {
+    if (realpath(join(homedir(), '.claude', 'agents')) !== realpath(agents)) {
+      errors.push(`~/.claude/agents is not linked to ${agents}; run: node ${join(SDLC_ROOT, 'scripts', 'install.mjs')}`);
+    }
+  } else {
+    // A bundle needs no link; it writes its copies into the agent directory, which must not lead into a checkout.
+    const checkout = linkedCheckout();
+    if (checkout !== undefined) {
+      errors.push(`${agentDirectory()} (~/.claude/agents) is a link into the sdlc checkout ${checkout}, and a launch from an installed bundle writes its agent copies there; ` +
+        `remove the link with: rm ${agentDirectory()}`);
+    }
+    errors.push(...agentCopies(BUNDLE).problems);
   }
   for (const agent of AGENTS) if (!existsSync(join(agents, `${agent}.md`))) errors.push(`agent definition missing: ${join(agents, `${agent}.md`)}; restore it with: git -C ${SDLC_ROOT} restore .claude/agents/${agent}.md`);
   if (existsSync(join(agents, 'sdlc-advisor.md'))) {
@@ -301,12 +436,14 @@ if (options['print-config']) {
   process.exit(0);
 }
 
+BUNDLE = readBundle();
+const entryAgent = BUNDLE === undefined ? ENTRY_AGENT : `${ENTRY_AGENT}${BUNDLE.suffix}`;
 const name = options.name ?? basename(root);
 const { errors, warnings } = preflight(root, config);
 for (const warning of warnings) console.error(`launch: warning: ${warning}`);
 if (errors.length > 0) fail(`cannot launch:\n  - ${errors.join('\n  - ')}\n        Resolve each problem above as it says, then launch again; --dry-run repeats these checks without launching.`);
 
-const claudeArguments = ['--agent', ENTRY_AGENT, '--name', name, '--permission-mode', options['permission-mode'] ?? 'acceptEdits'];
+const claudeArguments = ['--agent', entryAgent, '--name', name, '--permission-mode', options['permission-mode'] ?? 'acceptEdits'];
 if (config.advisor !== 'off') claudeArguments.push('--advisor', config.advisor);
 claudeArguments.push(...options.extra);
 
@@ -338,6 +475,15 @@ try {
 }
 logEvent(root, { type: 'entry-started', name, pid: process.pid, config });
 
+if (BUNDLE !== undefined) {
+  try {
+    writeAgentCopies(agentCopies(BUNDLE).copies);
+  } catch (error) {
+    release();
+    fail(`cannot write the agent copies of bundle ${BUNDLE.id} into ${agentDirectory()}: ${error instanceof Error ? error.message : String(error)}; check that the directory is writable, then launch again`);
+  }
+}
+
 // A repository with no steward baseline would otherwise make the first process review cover its whole
 // history. Record what is already complete. A repository other than sdlc keeps its steward state in its
 // own Git common directory (sdlc-orchestrator/steward.json); the sdlc repository keeps its own in
@@ -358,6 +504,8 @@ const child = spawn('claude', claudeArguments, {
   env: {
     ...process.env,
     SDLC_ORCHESTRATOR_REPOSITORY: root,
+    // A bundle's agents locate the installed bundles through SDLC_HOME; a launch from a checkout adds nothing.
+    ...(BUNDLE === undefined ? {} : { SDLC_HOME: sdlcHome() }),
     // The dispatcher starts every agent itself; agents never start agents.
     CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH: '1',
   },
