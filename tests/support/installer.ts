@@ -1,0 +1,353 @@
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, dirname, join } from 'node:path';
+import { createFakeYarn, createFixtureSource, packageRoot, type FakeYarn } from './build-bundle.js';
+import { makeTreeWritable } from './bundle-install.js';
+
+// Helpers of the tests of WI-0287 under tests/install/: the installer, init.mjs, the commands bind, unbind, use and doctor.
+// A world is a temporary parent directory holding a clean HOME, a TMPDIR, a directory of symbolic links to the few tools a
+// run needs (so the PATH holds no `sdlc`) and the fake yarn in mode `real`. A checkout is a committed fixture sdlc source
+// (tests/support/build-bundle.ts `createFixtureSource`) with a chosen package version. Nothing reads the user's HOME, ~/.sdlc,
+// ~/.claude or ~/.local, the real yarn or the network.
+
+export { packageRoot };
+
+const NUL = '\u0000';
+const worlds: string[] = [];
+
+export interface RunResult {
+  readonly code: number | null;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+export interface World {
+  readonly parent: string;
+  readonly home: string;
+  readonly tmp: string;
+  /** The directory of links to node, git, sh and the other tools a run needs. */
+  readonly tools: string;
+  readonly yarn: FakeYarn;
+  /** The PATH of a run: the tools and the fake yarn. */
+  readonly path: string;
+}
+
+const TOOLS = ['git', 'sh', 'tar', 'cat', 'env', 'sed', 'grep', 'ls', 'rm', 'mkdir', 'cp', 'mv', 'chmod', 'dirname', 'basename', 'uname', 'id', 'head', 'tail', 'sort', 'wc', 'tr', 'find', 'readlink', 'date', 'touch', 'ln', 'printf', 'awk', 'xargs', 'bash', 'zsh', 'dash'];
+
+/** A new world. Its directories are made writable and removed by {@link cleanupWorlds}. */
+export async function createWorld(): Promise<World> {
+  const parent = await realpath(await mkdtemp(join(tmpdir(), 'sdlc-wi0287-')));
+  worlds.push(parent);
+  const home = join(parent, 'home');
+  const tmp = join(parent, 'tmp');
+  const tools = join(parent, 'tools');
+  await mkdir(home);
+  await mkdir(tmp);
+  await mkdir(tools);
+  await symlink(process.execPath, join(tools, 'node'));
+  for (const tool of TOOLS) {
+    for (const directory of ['/usr/bin', '/bin', '/usr/local/bin']) {
+      if (existsSync(join(directory, tool))) {
+        await symlink(join(directory, tool), join(tools, tool));
+        break;
+      }
+    }
+  }
+  const yarn = await createFakeYarn(parent);
+  return { parent, home, tmp, tools, yarn, path: [tools, yarn.directory].join(delimiter) };
+}
+
+export async function cleanupWorlds(): Promise<void> {
+  for (const parent of worlds.splice(0)) {
+    await makeTreeWritable(parent);
+    await rm(parent, { recursive: true, force: true });
+  }
+}
+
+/** The environment of every run: HOME of the world, its PATH, a TMPDIR of its own, a Git identity, and no SDLC_* or GIT_DIR-like variable. */
+export function environment(world: World, extra: Readonly<Record<string, string | undefined>> = {}): NodeJS.ProcessEnv {
+  const result: NodeJS.ProcessEnv = {
+    HOME: world.home,
+    PATH: world.path,
+    TMPDIR: world.tmp,
+    LANG: 'C',
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CONFIG_GLOBAL: '/dev/null',
+    GIT_AUTHOR_NAME: 'installer tests',
+    GIT_AUTHOR_EMAIL: 'installer-tests@example.invalid',
+    GIT_COMMITTER_NAME: 'installer tests',
+    GIT_COMMITTER_EMAIL: 'installer-tests@example.invalid',
+    FAKE_YARN_RECORD: world.yarn.record,
+    FAKE_YARN_CHECKOUT: packageRoot,
+    FAKE_YARN_MODE: 'real',
+  };
+  for (const [key, value] of Object.entries(extra)) {
+    if (value === undefined) delete result[key];
+    else result[key] = value;
+  }
+  return result;
+}
+
+export function run(command: string, args: readonly string[], cwd: string, env: NodeJS.ProcessEnv, input?: string): Promise<RunResult> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => { stdout += chunk.toString(); });
+    child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
+    child.on('error', reject);
+    child.on('close', (code) => resolve({ code, stdout, stderr }));
+    child.stdin.on('error', () => undefined);
+    child.stdin.end(input ?? '');
+  });
+}
+
+export async function git(world: World, root: string, args: readonly string[]): Promise<string> {
+  const result = await run('git', ['-C', root, ...args], root, environment(world));
+  if (result.code !== 0) throw new Error(`git ${args.join(' ')} failed in ${root}: ${result.stderr}`);
+  return result.stdout.trim();
+}
+
+export interface Checkout {
+  readonly source: string;
+  readonly version: string;
+}
+
+/** A committed fixture sdlc checkout of the given package version, holding this checkout's scripts, bin, schemas and .claude. */
+export async function createCheckout(world: World, version: string, options: { readonly origin?: string; readonly tag?: string } = {}): Promise<Checkout> {
+  const fixture = await createFixtureSource();
+  worlds.push(fixture.parent);
+  const manifestPath = join(fixture.source, 'package.json');
+  const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as Record<string, unknown>;
+  manifest.version = version;
+  await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+  await git(world, fixture.source, ['add', '--', 'package.json']);
+  await git(world, fixture.source, ['commit', '--quiet', '--no-verify', '-m', `version ${version}`]);
+  if (options.origin !== undefined) await git(world, fixture.source, ['remote', 'add', 'origin', options.origin]);
+  if (options.tag !== undefined) await git(world, fixture.source, ['tag', options.tag]);
+  return { source: fixture.source, version };
+}
+
+/** `dist/` of this checkout must be built for a bundle's CLI to answer the commands under test. */
+export function installerPath(checkout: Checkout): string {
+  return join(checkout.source, 'scripts', 'install.mjs');
+}
+
+export interface InstallOptions {
+  readonly cwd: string;
+  readonly args?: readonly string[];
+  readonly extraEnvironment?: Readonly<Record<string, string | undefined>>;
+}
+
+/** Run the installer of a checkout in `cwd`. */
+export function install(world: World, checkout: Checkout, options: InstallOptions): Promise<RunResult> {
+  return run(process.execPath, [installerPath(checkout), ...(options.args ?? [])], options.cwd, environment(world, options.extraEnvironment));
+}
+
+export interface InstallReport {
+  readonly schema: string;
+  readonly mode: string;
+  readonly dryRun: boolean;
+  readonly repositoryRoot: string;
+  readonly registry: { path: string; id: string; root: string; status: string };
+  readonly hooks: string[];
+  readonly skill: { path: string; target: string; status: string } | null;
+  readonly binding: { status: string; id?: string; version?: string; commit?: string; reason?: string };
+  readonly home?: string;
+  readonly bundle?: { id: string; version: string; path: string; status: string };
+  readonly source?: { path: string; status: string };
+  readonly shim?: { path: string; link: string; status: string };
+  readonly init?: { path: string; status: string };
+  readonly current?: { path: string; id: string; status: string };
+  readonly exclude?: { path: string; status: string };
+  readonly agents?: { status: string; path?: string; target?: string };
+  readonly gitignore?: { path: string; status: string; commit?: string };
+  readonly steps?: string[];
+}
+
+export function parseReport(result: RunResult): InstallReport {
+  return JSON.parse(result.stdout) as InstallReport;
+}
+
+/** The legacy pin and the six entry scripts, as the installer of WI-0169 committed them. */
+export const LEGACY_FILES = ['.sdlc/version.json', ...['launch.mjs', 'sdlc-status.mjs', 'sdlc-dispatch-watch.mjs', 'sdlc-dispatch-preview.mjs', 'sdlc-orchestrator-state.mjs', 'sdlc-run-usage.mjs'].map((name) => `.sdlc/scripts/${name}`)];
+
+export interface ConsumerOptions {
+  /** Commit the legacy pin and the six entry scripts. */
+  readonly legacy?: boolean;
+  /** A valid work item committed under .docs/work-items/. */
+  readonly workItem?: string;
+  readonly origin?: string;
+  /** The initial branch; `main` by default. */
+  readonly branch?: string;
+}
+
+/** A temporary repository on `main` with a first commit. */
+export async function createConsumer(world: World, name: string, options: ConsumerOptions = {}): Promise<string> {
+  const root = join(world.parent, name);
+  await mkdir(root, { recursive: true });
+  await git(world, root, ['init', '--quiet', `--initial-branch=${options.branch ?? 'main'}`]);
+  await writeFile(join(root, 'README.md'), 'consumer fixture\n');
+  const paths = ['README.md'];
+  if (options.legacy === true) {
+    const entry = await readFile(join(packageRoot, 'scripts', 'repository-entry.mjs'));
+    await mkdir(join(root, '.sdlc', 'scripts'), { recursive: true });
+    await writeFile(join(root, '.sdlc', 'version.json'), '{\n  "version": "0.1.0"\n}\n');
+    for (const path of LEGACY_FILES.slice(1)) await writeFile(join(root, path), entry);
+    paths.push(...LEGACY_FILES);
+  }
+  if (options.workItem !== undefined) {
+    const { workItemRecord } = await import('./build-bundle.js');
+    const directory = join(root, '.docs', 'work-items', options.workItem);
+    await mkdir(join(directory, 'steps'), { recursive: true });
+    await writeFile(join(directory, 'work-item.json'), `${JSON.stringify({ ...workItemRecord(root, options.workItem), status: 'planned' }, null, 2)}\n`);
+    paths.push(`.docs/work-items/${options.workItem}/work-item.json`);
+  }
+  await git(world, root, ['add', '--', ...paths]);
+  await git(world, root, ['commit', '--quiet', '--no-verify', '-m', 'consumer fixture']);
+  if (options.origin !== undefined) await git(world, root, ['remote', 'add', 'origin', options.origin]);
+  return root;
+}
+
+function sha256(bytes: Buffer | string): string {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+/** Every path below `root` as `<kind>:<mode>:<digest or link target>`, with `.git` and the given relative paths left out. */
+export async function snapshotTree(root: string, skip: readonly string[] = [], prefix = ''): Promise<Record<string, string>> {
+  const result: Record<string, string> = {};
+  let entries;
+  try {
+    entries = await readdir(join(root, prefix), { withFileTypes: true });
+  } catch {
+    return result;
+  }
+  for (const entry of entries) {
+    const path = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
+    if (skip.includes(path)) continue;
+    const full = join(root, path);
+    const stat = await lstat(full);
+    const mode = (stat.mode & 0o777).toString(8);
+    if (entry.isSymbolicLink()) result[path] = `l:${mode}:${await readlink(full)}`;
+    else if (entry.isDirectory()) {
+      result[path] = `d:${mode}`;
+      Object.assign(result, await snapshotTree(root, skip, path));
+    } else result[path] = `f:${mode}:${sha256(await readFile(full))}`;
+  }
+  return result;
+}
+
+/** The whole HOME of a world, except the given relative paths. */
+export function snapshotHome(world: World, skip: readonly string[] = []): Promise<Record<string, string>> {
+  return snapshotTree(world.home, skip);
+}
+
+export interface RepositorySnapshot {
+  readonly refs: string;
+  readonly head: string;
+  readonly index: string;
+  readonly status: string;
+  readonly files: Record<string, string>;
+  readonly hooks: Record<string, string>;
+  readonly exclude: string | null;
+}
+
+/** Refs, HEAD, index, working tree, hooks directory and `info/exclude` of a repository: what "changes nothing" compares. */
+export async function snapshotRepository(world: World, root: string): Promise<RepositorySnapshot> {
+  const common = await realpath(join(root, await git(world, root, ['rev-parse', '--git-common-dir'])));
+  const hooks = join(common, 'hooks');
+  const exclude = join(common, 'info', 'exclude');
+  const headRef = await run('git', ['-C', root, 'rev-parse', '--verify', '--quiet', 'HEAD'], root, environment(world));
+  return {
+    refs: await git(world, root, ['for-each-ref', '--format=%(refname) %(objectname)']),
+    head: `${await git(world, root, ['symbolic-ref', '--quiet', 'HEAD']).catch(() => 'detached')} ${headRef.stdout.trim()}`,
+    index: await git(world, root, ['ls-files', '--stage']),
+    status: await git(world, root, ['status', '--porcelain=v1', '--untracked-files=all']),
+    files: await snapshotTree(root, ['.git']),
+    hooks: await snapshotTree(hooks),
+    exclude: existsSync(exclude) ? await readFile(exclude, 'utf8') : null,
+  };
+}
+
+/** The paths and the kind of change of one commit: `A path`, `D path`, `M path`. */
+export async function commitChanges(world: World, root: string, commit = 'HEAD'): Promise<string[]> {
+  const out = await git(world, root, ['diff-tree', '--no-commit-id', '--name-status', '-r', '--root', commit]);
+  return out.split('\n').filter(Boolean).map((line) => line.replace(/\s+/u, ' ')).sort();
+}
+
+export async function commitCount(world: World, root: string): Promise<number> {
+  return Number(await git(world, root, ['rev-list', '--count', 'HEAD']));
+}
+
+/** Run `script` in a POSIX `sh` standing for a terminal: `cwd`, the world's HOME and the given PATH. */
+export function terminal(world: World, cwd: string, script: string, options: { readonly path?: string; readonly extraEnvironment?: Readonly<Record<string, string | undefined>> } = {}): Promise<RunResult> {
+  return run('sh', ['-c', script], cwd, environment(world, { PATH: options.path ?? world.path, ...options.extraEnvironment }));
+}
+
+/** The shell line that evaluates the init output of the installed home. */
+export function initLine(home: string): string {
+  return `eval "$(node '${join(home, '.sdlc', 'bin', 'init.mjs')}')"`;
+}
+
+/** Every file below `root`, links not followed, that holds `needle`. */
+export async function filesContaining(root: string, needle: string, skip: readonly string[] = []): Promise<string[]> {
+  const found: string[] = [];
+  const snapshot = await snapshotTree(root, skip);
+  for (const [path, value] of Object.entries(snapshot)) {
+    if (value.startsWith('l:') && value.split(':').slice(2).join(':').includes(needle)) found.push(path);
+    if (!value.startsWith('f:')) continue;
+    const text = await readFile(join(root, path));
+    if (text.includes(needle)) found.push(path);
+  }
+  return found;
+}
+
+export function bundleContentHash(files: readonly { path: string; mode: string; sha256: string }[], lockfileSha256: string): string {
+  const lines = [...files].sort((a, b) => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path))).map((file) => `${file.path}${NUL}${file.mode}${NUL}${file.sha256}\n`);
+  return sha256(`${lines.join('')}yarn.lock${NUL}644${NUL}${lockfileSha256}\n`);
+}
+
+export async function readJson<T>(path: string): Promise<T> {
+  return JSON.parse(await readFile(path, 'utf8')) as T;
+}
+
+export async function mode(path: string): Promise<number> {
+  return (await lstat(path)).mode & 0o777;
+}
+
+export { chmod, dirname, join, mkdir, readFile, writeFile };
+
+/** The refusal of a run: a non-zero exit, nothing on standard output and exactly one line on standard error. */
+export function refusalLine(result: RunResult): string {
+  expectRefusal(result);
+  return result.stderr.trim();
+}
+
+function expectRefusal(result: RunResult): void {
+  if (result.code === 0) throw new Error(`expected a refusal, but the run exited 0: ${result.stdout}`);
+  if (result.stdout.trim() !== '') throw new Error(`a refusal prints nothing on standard output, but it printed: ${result.stdout}`);
+  if (result.stderr.trim().split('\n').length !== 1) throw new Error(`a refusal prints one line on standard error, but it printed: ${result.stderr}`);
+}
+
+/** Give a fixture checkout what the hooks of the sdlc repository itself need: this checkout's dist/ and node_modules (untracked links). */
+export async function makeRunnable(checkout: Checkout): Promise<void> {
+  await symlink(join(packageRoot, 'dist'), join(checkout.source, 'dist'));
+  await symlink(join(packageRoot, 'node_modules'), join(checkout.source, 'node_modules'));
+}
+
+/** Run the CLI of the bundle installed under the sdlc home of the world: `node <home>/.sdlc/<id>/bin/cli.js <args>`. */
+export function bundleCli(world: World, id: string, args: readonly string[], cwd: string, extra: Readonly<Record<string, string | undefined>> = {}): Promise<RunResult> {
+  return run(process.execPath, [join(world.home, '.sdlc', id, 'bin', 'cli.js'), ...args], cwd, environment(world, extra));
+}
+
+/** A directory holding an executable `sdlc` that prints `other`, for a PATH that finds another tool first. */
+export async function otherSdlcDirectory(world: World, name = 'other-bin'): Promise<string> {
+  const directory = join(world.parent, name);
+  await mkdir(directory, { recursive: true });
+  await writeFile(join(directory, 'sdlc'), '#!/bin/sh\necho other\n');
+  await chmod(join(directory, 'sdlc'), 0o755);
+  return directory;
+}

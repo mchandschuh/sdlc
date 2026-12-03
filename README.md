@@ -42,14 +42,72 @@ is available through `yarn dev`.
 
 ## Installation
 
+`scripts/install.mjs` is the developer setup step. A run builds the bundle of the checkout's `HEAD` commit, installs it
+into the sdlc home, and sets up the Git repository that contains the current directory:
+
 ```bash
-node ./scripts/install.mjs --hooks                        # managed git hooks
-node ./scripts/install.mjs --skill ~/.claude/skills/sdlc  # symlink SKILL.md
-node ./scripts/install.mjs --no-agents                    # skip the ~/.claude/agents link
+node ./scripts/install.mjs                 # install the bundle of HEAD and set up this repository
+node ./scripts/install.mjs --bind          # also bind this repository to that bundle: one commit on main or master
+node ./scripts/install.mjs --dry-run       # print what a run would do and write nothing
+node ./scripts/install.mjs --link-source   # the layout before the bundles: the pin, the entry scripts, the agents link
+node ./scripts/install.mjs --hooks         # managed git hooks (with --link-source: the dispatching hooks)
+node ./scripts/install.mjs --skill ~/.claude/skills/sdlc  # symlink SKILL.md of the installed bundle
+node ./scripts/install.mjs --no-agents     # with --link-source: skip the ~/.claude/agents link
 ```
 
-`--skill <dir>` (or `--skill=<dir>`) creates `<dir>/SKILL.md` as a symlink to
-this repository's `SKILL.md`; see `SKILL.md` §7 for details.
+The sdlc home is `$SDLC_HOME` when that is set and not empty, otherwise `~/.sdlc`. A default run does these steps, each
+idempotent, and prints one `sdlc-install-report/v1` document (`schemas/sdlc-install-report`; `--dry-run` adds `steps`):
+
+- **The bundle.** It runs `scripts/build-bundle.mjs --final-home <home>` on the committed `HEAD` (uncommitted changes are
+  not part of the bundle), so the bundle's final path is `<home>/<id>`, and installs it with `sdlc bundle install`. It
+  writes `<home>/sources/<id>.json` (`sdlc-bundle-source/v1`): the commit, tree, tag and remote the bundle was built
+  from, which `sdlc bind` copies into a binding.
+- **The shim.** It installs `<home>/bin/sdlc.mjs` (the shim, executable), `<home>/bin/sdlc` (a link to it) and
+  `<home>/bin/init.mjs` (below), and writes `<home>/current.json` naming the bundle only when it does not exist, so a
+  rerun or a second version never changes which bundle `sdlc` runs outside a bound repository (`sdlc use <id>` does).
+  Nothing it writes holds the path of the checkout, so the checkout can be moved or deleted afterwards.
+- **The repository.** It registers the repository, installs the Git hooks (four shim hooks; in the sdlc repository itself
+  the dispatching hooks), and adds `.claude/.scratch/` to the shared `info/exclude`. It makes no commit and does not touch
+  `.gitignore`. In the sdlc repository itself it never writes a binding.
+- **`--bind`.** It adds `.sdlc/binding.json` and removes the legacy `.sdlc/version.json` and the six scripts of
+  `.sdlc/scripts/` in one commit on `main` or `master`, through `sdlc bind`. It refuses, before writing anything, on any
+  other branch, on a detached `HEAD`, with uncommitted changes to the binding or the legacy paths, in the sdlc repository
+  itself, and for a version lower than the bound one unless `--allow-downgrade` is given. A run from a checkout of another
+  bundle than the one the repository is bound to refuses unless `--bind` is given, and changes nothing.
+
+`--link-source` restores the layout of the installers before bundles: the legacy pin and entry scripts, the
+`.gitignore` commit and the `~/.claude/agents` link into this checkout. The messages of the legacy entry scripts and of a
+source launch name `install.mjs --link-source`.
+
+### One terminal, one repository
+
+`<home>/bin/init.mjs` registers the shim on the PATH of one terminal. In a directory of a bound repository run:
+
+```bash
+eval "$(node "${SDLC_HOME:-$HOME/.sdlc}/bin/init.mjs")"
+```
+
+It reads the nearest `.sdlc/binding.json`, checks that the bundle it names is installed, and prints shell code (sh, bash,
+zsh) that makes `<home>/bin` the first entry of that terminal's PATH, once. `sdlc` then runs the shim, and the shim runs the
+bundle of the repository you are in, so two terminals in two repositories bound to two versions each run their own. It
+writes no file: no startup file, no `~/.local/bin` link, no global PATH. Without a usable binding it prints nothing to
+evaluate and exits 1 with one line that names the cause. `init.mjs --remove` prints the code that takes `<home>/bin` off
+PATH again. A session started by a bundle's `launch.mjs` gets `<home>/bin` first on its PATH, once; a launch from a
+checkout leaves PATH alone.
+
+### Commands
+
+- `sdlc bind <id> [--allow-downgrade]` binds the repository to the installed bundle `<id>`: one commit on `main` or
+  `master` that adds `.sdlc/binding.json` (`source` copied from `<home>/sources/<id>.json`, the repository id kept when
+  there is one) and removes the legacy pin and entry scripts. It commits nothing when the binding already names the bundle.
+- `sdlc unbind` commits the removal of `.sdlc/binding.json` and nothing else, and commits nothing when none exists.
+- `sdlc use <id>` writes `<home>/current.json` for an installed bundle.
+- `sdlc doctor [--verify]` prints one line for each of `binding`, `bundle`, `hooks`, `agents`, `registry`, `PATH` and
+  `node`, each `ok (...)` or the problem with its fix, exits 1 when a check fails and writes nothing; `--verify` also checks
+  the bytes of every listed bundle file.
+
+`--skill <dir>` (or `--skill=<dir>`) creates `<dir>/SKILL.md` as a symlink to the `SKILL.md` of the installed bundle
+(`<home>/<id>/SKILL.md`; with `--link-source`, to this repository's `SKILL.md`); see `SKILL.md` §7 for details.
 
 `--hooks` writes the sdlc managed block into the Git hooks of the repository, in the directory Git uses for its hooks
 (`git rev-parse --git-path hooks`, `core.hooksPath` included). In a repository other than the sdlc repository (one whose
@@ -85,10 +143,11 @@ Git common directory is not that of the checkout holding the installer) it insta
   does nothing.
 
 `tests/git-hooks/WI-0285.test.ts` proves the hooks against hand-written fixture bundles and a copy of the shim; the run
-against a built bundle belongs to a later item of the series.
+against a built bundle is `tests/install/WI-0287-terminal.test.ts` ("Installed and bound from a clean HOME, a clone works with
+the checkout renamed away").
 
-Every run also links `~/.claude/agents` to this repository's `.claude/agents/`
-(the sdlc agent definitions) unless `--no-agents` is given.
+With `--link-source`, every run also links `~/.claude/agents` to this repository's `.claude/agents/`
+(the sdlc agent definitions) unless `--no-agents` is given; a default run never touches `~/.claude/agents`.
 
 Every run also registers the Git repository it runs in in the registry
 `~/.sdlc/registry.json` (schema `sdlc-registry/v1`), which maps each repository id
@@ -118,8 +177,8 @@ uses (`sdlc.version`, `hash`, `id`, `source`, `archives`, `lockfileSha256`,
 reads and writes it, reads a repository that has only the legacy
 `.sdlc/version.json` as `legacy` with a warning, and rejects a bundle id that
 contains `/` or `..` or is not `<semVer>-<12 hex>` before any path is built from
-it. Nothing writes a binding outside the library yet; `scripts/sdlc-shim.mjs` (section "Version-independent shim")
-reads it to choose a bundle.
+it. `install.mjs --bind` and `sdlc bind <id>` (section "Installation") write and commit it, and `scripts/sdlc-shim.mjs`
+(section "Version-independent shim") reads it to choose a bundle.
 
 The schema set currently covers:
 
@@ -203,7 +262,9 @@ those of the new source commit, reapply the listed differences, record the new c
 
 `scripts/build-bundle.mjs` builds the bundle: a relocatable, content-addressed copy of everything sdlc needs at runtime.
 It is a build step only: the script changes no file of the checkout it belongs to, `sdlc bundle install` (next section)
-installs a built bundle, and only the shim (`scripts/sdlc-shim.mjs`, last section) reads the files of an installed one yet.
+installs a built bundle, and only the shim (`scripts/sdlc-shim.mjs`, last section) and the commands of an installed bundle read
+the files of an installed one. `--final-home <directory>` replaces `--final-path` with `<directory>/<id>`, which `install.mjs`
+uses to give the bundle the path it is installed at (the two options are exclusive).
 
 ```bash
 node scripts/build-bundle.mjs --out <directory> [--final-path <absolute path>]
@@ -300,14 +361,14 @@ command.
 With `--json`, `bundle install` prints `schema`, `status` (`created` or `unchanged`), `id`, `version` and `path`, and
 `bundle list` prints `schema`, `home` and `bundles` (each with `id`, `version`, `path`, `sizeBytes` and `referencedBy`),
 as the closed schemas `sdlc-cli-bundle-install/v1` and `sdlc-cli-bundle-list/v1` (`schemas/sdlc-cli-bundle-install/v1`
-and `schemas/sdlc-cli-bundle-list/v1`). Nothing prunes installed bundles, binds a repository to one or links a shim to
-it yet. `tests/bundle-install.test.ts` proves both commands on fixture bundles; the install of a bundle built with the
+and `schemas/sdlc-cli-bundle-list/v1`). Nothing prunes installed bundles; `install.mjs` and `sdlc bind` bind a repository to one and `install.mjs` links the shim
+(section "Installation"). `tests/bundle-install.test.ts` proves both commands on fixture bundles; the install of a bundle built with the
 real `yarn` is recorded in the work item's implementation result.
 
 ## Version-independent shim
 
 `scripts/sdlc-shim.mjs` is the file that `sdlc` on `PATH` is meant to run; a later item of the installer series installs
-it as `<home>/bin/sdlc.mjs` and links it, and nothing installs it yet. It is one Node.js script that imports only
+it as `<home>/bin/sdlc.mjs` and links it as `<home>/bin/sdlc` (`install.mjs`, section "Installation"). It is one Node.js script that imports only
 `node:` built-in modules and holds no sdlc logic: it chooses an installed bundle `<home>/<id>`, verifies it, and runs the
 bundle's `bin/cli.js`. `<home>` is `$SDLC_HOME` when that variable is set and not empty, otherwise `~/.sdlc`, as for
 `bundle install`; the shim takes it from the environment and never from the place its own file is in, so it never
@@ -349,7 +410,7 @@ resolves into an sdlc source checkout, and it writes no file.
 
 Two repositories pinned to different bundles run their own bundle at the same time against one home: the shim keeps no
 state. `tests/sdlc-shim.test.ts` proves the shim on copies run against hand-written fixture bundles with stub CLIs; the
-end-to-end run against a built bundle belongs to a later item of the series.
+end-to-end run against a built bundle is in `tests/install/`.
 
 ## Launch from an installed bundle
 
@@ -376,7 +437,7 @@ passes no agent-loading argument and exports no `SDLC_HOME`.
   in (`--final-path`, which must equal the directory `bundle install` puts the bundle in), so every snippet runs with the
   source checkout renamed away and without a `~/.claude/agents` link.
 - **Refusal.** The launch exits 1 naming the link, and writes nothing, while `~/.claude/agents` is a link into a source
-  checkout, as `scripts/install.mjs` leaves it today; remove the link first. Any other `~/.claude/agents`, including a
+  checkout, as `install.mjs --link-source` leaves it; remove the link first. Any other `~/.claude/agents`, including a
   link to a directory that is not a checkout, is written to as it is.
 - **`SDLC_HOME`.** The claude session receives `SDLC_HOME`: the value of the variable when it is set and not empty,
   otherwise `<HOME>/.sdlc`, next to `SDLC_ORCHESTRATOR_REPOSITORY` and `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`.

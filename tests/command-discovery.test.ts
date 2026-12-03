@@ -13,9 +13,11 @@ afterEach(async () => {
 });
 
 const expectedCommandFiles = [
+  'cli/commands/bind.command.ts',
   'cli/commands/bundle/install.command.ts',
   'cli/commands/bundle/list.command.ts',
   'cli/commands/config/show.command.ts',
+  'cli/commands/doctor.command.ts',
   'cli/commands/guidelines/show.command.ts',
   'cli/commands/guidelines/validate.command.ts',
   'cli/commands/hook.command.ts',
@@ -39,6 +41,8 @@ const expectedCommandFiles = [
   'cli/commands/task/list.command.ts',
   'cli/commands/task/next.command.ts',
   'cli/commands/task/validate.command.ts',
+  'cli/commands/unbind.command.ts',
+  'cli/commands/use.command.ts',
   'cli/commands/work-item/abandon.command.ts',
   'cli/commands/work-item/accept.command.ts',
   'cli/commands/work-item/amendments.command.ts',
