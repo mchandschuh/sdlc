@@ -82,7 +82,8 @@ uses (`sdlc.version`, `hash`, `id`, `source`, `archives`, `lockfileSha256`,
 reads and writes it, reads a repository that has only the legacy
 `.sdlc/version.json` as `legacy` with a warning, and rejects a bundle id that
 contains `/` or `..` or is not `<semVer>-<12 hex>` before any path is built from
-it. Nothing writes or reads a binding to choose a bundle yet.
+it. Nothing writes a binding outside the library yet; `scripts/sdlc-shim.mjs` (section "Version-independent shim")
+reads it to choose a bundle.
 
 The schema set currently covers:
 
@@ -166,7 +167,7 @@ those of the new source commit, reapply the listed differences, record the new c
 
 `scripts/build-bundle.mjs` builds the bundle: a relocatable, content-addressed copy of everything sdlc needs at runtime.
 It is a build step only: the script changes no file of the checkout it belongs to, `sdlc bundle install` (next section)
-installs a built bundle, and nothing else reads its files yet.
+installs a built bundle, and only the shim (`scripts/sdlc-shim.mjs`, last section) reads the files of an installed one yet.
 
 ```bash
 node scripts/build-bundle.mjs --out <directory> [--final-path <absolute path>]

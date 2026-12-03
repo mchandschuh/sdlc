@@ -2011,8 +2011,8 @@ legacy `.sdlc/version.json` reads as `legacy` with one warning line, one with
 neither as `unbound`, and a binding file that is not valid is an error naming it.
 A bundle id that contains `/` or `..`, or does not match `<semVer>-<12 hex>`, is
 rejected before any path is built from it. Nothing writes or commits
-`.sdlc/binding.json` outside the library yet, and nothing reads it to choose a
-bundle.
+`.sdlc/binding.json` outside the library yet; `scripts/sdlc-shim.mjs` reads it to
+choose a bundle.
 
 Every installer run also binds the repository it runs in to the version of the
 sdlc checkout holding the installer, and reports the outcome in the `binding`
@@ -2098,7 +2098,7 @@ with a `reason`; the entry also gives the `path` of the `.gitignore`.
 
 `node scripts/build-bundle.mjs --out <directory> [--final-path <absolute path>]` builds the bundle, a relocatable,
 content-addressed copy of everything sdlc needs at runtime, from the tracked files of the checkout's HEAD commit,
-without writing into the checkout; only `sdlc bundle install` reads it yet. The bundle holds `bin`, `dist` (a production
+without writing into the checkout; only `sdlc bundle install` and the shim read it yet. The bundle holds `bin`, `dist` (a production
 compile), `scripts`, `schemas`, `SKILL.md`, a `package.json` without `devDependencies`, `.claude/agents`,
 `.claude/hooks`, `.claude/scripts`, `config/defaults.json`, a production `node_modules` from `yarn install
 --frozen-lockfile --production`, and the manifest `bundle.json` (schema `sdlc-bundle/v1`), written last. Its id is
