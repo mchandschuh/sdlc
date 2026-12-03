@@ -51,7 +51,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -115,4 +115,79 @@ task:
       ref: .docs/work-items/WI-0280/steps/WI-0280-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: |-
+      Round 1 review of tip acc33527 (one implementation commit on WI-0280-bundle-install, cut from master at 79976c23; master has since moved to 2760567f and only SKILL.md was changed on both sides, which the integrator's rebase handles). Decision: accepted, with no high finding.
+      `sdlc bundle install` verifies the source (bundle.json against sdlc-bundle/v1, id from version and hash, hash recomputed by the WI-0279 formula, bytes of every listed file by lstat), returns `unchanged` for an existing id after verifying it without a write or a staging directory, and otherwise copies into a unique directory under `<home>/.staging` with bundle.json last, verifies the copy, removes the write bits, renames atomically while the staging root is still writable, then removes the write bit of the root; a lost rename removes the own staging directory and verifies the winner. `bundle list` lists the directories named `<semVer>-<12 hex>` with a bundle.json, sizes them by lstat, and reads each registered repository's committed `.sdlc/version.json` from the primary branch with local git. Gates through STATE gate-run on the tip: yarn typecheck 0, yarn build 0, yarn test 0 (64 files, 1346 tests passed, 1 skipped), the documented schema gate 0 (95 schemas PASS), STATE validate 0, `work-item validate` valid true. `sdlc work-item trace`: 37 rows, 0 gaps, 0 unresolved references.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: |-
+          Met in the code and by tests. installBundle never writes inside `<home>/<id>`: an existing id goes through verifyBundleDirectory only. A new id is staged under `.staging` (mkdtemp, bundle.json copied last), verified, made read-only deepest first, passed to the after-staging function, renamed, and only then the root loses its write bit. The kill case runs the install in a child process that SIGKILLs itself in the after-staging step: no `<id>` directory, a complete staged copy left, `bundle list` empty, the next install `created`. The concurrency case forces the lost rename inside one test (an inner install completes in the after-staging step: inner `created`, outer `unchanged`, no staging left) and repeats two real processes three times (exit codes 0 and 0, one `created` and one `unchanged`, no staging left). The implementer's mutation runs (leaving files or the root writable, renaming before the after-staging step, treating a lost rename as a failure, leaving the staging directory) each fail the named tests.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: |-
+          Met. verifyBundleDirectory validates bundle.json with validateAgainstSchema against sdlc-bundle/v1, compares the id with `<version>-<first 12 hex of hash>`, recomputes the hash from the sha256 entries and lockfileSha256 by the formula (bytewise path order, NUL separators, the yarn.lock line), and lstat-reads every listed file against installedSha256 (a symbolic link or a missing file is a finding). A failing source or installed directory is one `bundle <id>: <first disagreement>` line and exit 1. TC-VERIFY-SOURCE covers an altered file, a missing file, a file replaced by a link, an altered hash, an altered files sha256, a missing bundle.json and a missing required property, each with the home absent and present (nothing created, home bytes unchanged); TC-VERIFY-EXISTING covers an altered installed file and an altered manifest sha256 entry with a before and after snapshot of the home. The fixture manifest is computed by the test independently of the code.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: |-
+          Met. The list shows exactly the directories named like an id that hold a bundle.json, in ascending id order, with sizes summed over regular files by lstat; `.staging`, a plain file named like an id, an unrelated directory and an empty id-named directory are ignored; an empty or absent home lists nothing. referencedBy uses the committed pin on master (otherwise main), so an uncommitted pin, a pin that is not JSON or has a non-string version, a repository without a pin and a missing path reference nothing and do not fail the command. Both closed schemas pass the schema gate, and TC-REPORT-SCHEMAS rejects each missing property, an unknown property and a status other than created and unchanged. The recorded real install (EXEC-003) shows created, unchanged, an installed bin/cli.js printing 0.16.0, and a refused altered copy with identical home digests before and after and an empty .staging.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: |-
+          Met. Against the merge base the diff changes README.md, SKILL.md, the two new schemas, the two commands and src/cli/help.ts, the two core modules, the new test and support files, the pinned lists and golden help files, the characterization rows and the two step records; none of scripts/install.mjs, launch.mjs, git_hooks.mjs, repository-entry.mjs, build-bundle.mjs, schemas/sdlc-bundle, config/defaults.json, .claude/agents, hooks, scripts, .claude/sdlc-orchestrator.json, package.json or yarn.lock changes, and no tag was created. The three existing-test edits are re-pins of pinned lists (the top-level group list and the two command-module lists) without markers; tests/support/cli-command-fixture.ts gains the `bundle` fixture kind and a writable cleanup, which the implementer disclosed as a plan defect and which the success row of `bundle install` needs. README.md has the level-two section `## Bundle install and list` and SKILL.md has two table rows and a section 7 paragraph that name the required terms; the added lines of both hold no `/home/` path. Each of the ten executable cases has exactly one implementation entry and one marker above a test whose title holds the id; the docs, real-bundle and scope-and-gates cases are inspection or operational with passed verification entries. The three gates of `STATE gates` pass.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+    findings: []
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0280-20000000#result/implementation
+        tier: inspection
+        source: agent
+        claim: "The reviewer read work-item.json, every task record, the amendments (all requirements and criteria in force; WI-0281, planned, amends WI-0280_REQ_004_AC_002 and does not change what is in force), the full diff against the merge base 79976c23, src/core/bundle-install.ts, src/core/bundle-list.ts, both commands, the schema of the list, tests/bundle-install.test.ts and tests/support/bundle-install.ts in full, the README and SKILL.md additions and the changes to the existing tests and fixtures."
+      - id: EVID-002
+        kind: test
+        ref: tests/bundle-install.test.ts
+        tier: integration
+        source: host
+        claim: "Run through `STATE gate-run --work-item WI-0280 --agent sdlc-reviewer` on the tip: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (64 files, 1346 tests passed, 1 skipped; .claude/.scratch/WI-0280/reviewer-gate-test.txt), the documented schema gate exit 0 with 95 schemas PASS (reviewer-gate-schema.txt); STATE validate --work-item WI-0280 exit 0; node ./bin/cli.js work-item validate --work-item WI-0280 --json valid true. `STATE gates` prints yarn typecheck, yarn build and yarn test. The worktree was clean after the runs."
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0280/work-item.json
+        tier: cli-audit
+        source: host
+        claim: "`sdlc work-item trace --work-item WI-0280`: 37 rows, 0 gaps, 0 unresolved references (.claude/.scratch/WI-0280/reviewer-trace.txt); each executable case has 1 implementation, 1 marker and a passed execution, and the docs, real-bundle and scope-and-gates cases have passed verification entries. `sdlc work-item merge-check` is not registered in this build (`Unknown arguments`)."
+    limitations:
+      - "`work-item merge-check` is not registered in this build, so there is no merge-check result."
+      - The reviewer did not repeat the real-yarn build and install of EXEC-003; it relied on the implementer's record (.claude/.scratch/WI-0280/implementer-real-bundle-record.txt) and on the fixture-bundle tests, and it did not re-run the implementer's mutation runs, relying on the record and on reading each test against the code it pins. The real run used the machine's yarn cache offline on one platform (linux-arm64).
+      - TC-READ-ONLY is skipped for the superuser, and TC-CONCURRENT cannot guarantee that the two processes reach the rename together; the forced lost rename inside the same test covers that path.
+      - SKILL.md was also changed on master after the branch was cut; the integrator's rebase resolves it, and a conflict there needs a re-review.
+      - "Lesser, not pursued: a process killed between the rename and the chmod of the root leaves `<home>/<id>` with a writable root, and a later install reports `unchanged` without making it read-only (the window is two calls wide and the contents stay verified); a killed install leaves a read-only directory under `.staging` that nothing removes, which pruning, a non-goal here, would own. The strategy record is in the diff only for its lifecycle status (defined to awaiting-review then complete), as in WI-0279 and WI-0278, though it is not in the task's ownedPaths."
+    nonClaims:
+      - This review is not an approval to deploy or publish; integration into master is the integrator's step.
+    executionReceipt:
+      executionId: WI-0280-30000000_EXEC-REVIEW-R1
+      status: succeeded
