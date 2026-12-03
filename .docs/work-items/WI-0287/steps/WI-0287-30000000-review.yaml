@@ -54,7 +54,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -106,4 +106,102 @@ task:
         ref: .docs/work-items/WI-0287/steps/WI-0287-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: changes_requested
+    summary: |-
+      Round 1 review of branch WI-0287-installer-rewrite at tip 77559327 (three commits: the implementation, an approved scope extension of ownedPaths for tests/support/cli-command-fixture.ts, and the final result). Decision: changes_requested, one high finding (FIND-001).
+      Met: the default run (bundle built with --final-home, installed through the built bundle, source record, shim, `sdlc` link, init.mjs, current.json only when absent, skill link to the bundle, registry, hooks, info/exclude, no commit without --bind); every installer refusal is decided before the first write (branch, detached HEAD, dirty binding paths, self repository, invalid registry or skill target, downgrade, other bound bundle) and exits 1 with one line; --bind commits the binding and the removal of the pin and six entry scripts in one `commit --only` and restores on a failed commit; --dry-run builds into a temporary directory it removes and writes nothing; --link-source keeps the earlier flow with the report marked; init.mjs prints POSIX code that puts <home>/bin first once, refuses without a usable binding and writes no file; a bundle launch puts <home>/bin first on the session PATH once; use and doctor behave as required; the two schemas are closed. No path outside ownedPaths changed apart from the strategy status `defined` to `awaiting-review`, which the implementer definition prescribes; no forbidden path changed. The existing installer tests change only by `--link-source` (argument arrays and the default of runInstaller); the pinned lists gain the four commands. README.md and SKILL.md describe the implemented behavior and the added lines hold no /home/ path.
+      Unmet: WI-0287_REQ_006 says `sdlc bind <id>` binds "as `install.mjs --bind` binds it ... with the same commit, migration and refusals", and WI-0287_REQ_004 makes `--bind` refuse "in the sdlc repository itself". `bindRepository` (src/core/repository-bind.ts) and the bind help have no such refusal; only install.mjs checks it, before it calls the CLI, so `sdlc bind <id>` in the sdlc repository commits a `.sdlc/binding.json` there (FIND-001).
+      Gates through STATE gate-run on the tip: yarn typecheck 0, yarn build 0, yarn test 0 (84 files, 1471 passed, 1 skipped, 0 failed; all 21 marked WI-0287 tests passed), the documented schema gate 0, `work-item validate --work-item WI-0287 --json` valid, STATE validate 0. `sdlc work-item trace --work-item WI-0287`: 53 rows, 0 gaps, 0 unresolved references. `git merge-tree --write-tree master HEAD` exits 0.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Met by the code, not only by tests: runBundleInstall orders every refusal (checkBindRepository, hook prerequisites for the self repository, dry registration, skill target, downgrade, committedBinding) before the build, and the other-bundle refusal after the build in a temporary directory but before the bundle install; the global step writes only under <home>, nothing written outside the bundle names the checkout (TC-GLOBAL-STEP greps HOME, hooks and info/exclude for the checkout path); current.json is written only when absent (TC-GLOBAL-RERUN, TC-OTHER-VERSION); --bind runs the installed bundle's `bind`, which makes one `commit --only` of the binding and the legacy deletions and restores on a failed commit (TC-BIND-MIGRATE, TC-BIND-REFUSALS with a rejecting pre-commit hook); --dry-run snapshots HOME, the sdlc home and the repository before and after and exits as the real run (TC-DRY-RUN). The tests compare whole-tree snapshots, so a write before a refusal would fail them."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: unsatisfied
+        summary: "init.mjs, the session PATH, `use` and `doctor` are met: the shell code removes every occurrence of <home>/bin and puts it first once (TC-TERMINAL-INIT evaluates it twice, from a PATH with another sdlc first and <home>/bin last, and with --remove, in sh), refuses with empty stdout and one stderr line without a binding or with a missing bundle (TC-TERMINAL-TWO-REPOSITORIES), launch.mjs puts <home>/bin first once only for a bundle launch (TC-SESSION-PATH); TC-DOCTOR-PROBLEMS makes each of the eight problems alone and checks the check line, the fix and the exit status, and the --verify case; nothing creates an `sdlc` on PATH, a ~/.local/bin entry or a shell startup file (the HOME listing is asserted). `bind` does not act and refuse as required: it lacks the sdlc-repository refusal that WI-0287_REQ_006 takes over from REQ_004 (FIND-001)."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs:
+          - "#finding/WI-0287-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "--link-source restores the earlier flow (TC-LINK-SOURCE: pin and entry scripts as byte copies, agents link, binding kept, sdlc home and PATH untouched; TC-LINK-SOURCE-MESSAGES: the entry script and a source launch name `install.mjs --link-source`). The existing installer tests change only the installer argument arrays and the runInstaller default (git diff -U0 shows no assertion, title or marker change); tests/precommit-trace-enforcement.test.ts does not run the installer (it writes its own hook wrapper), so it needs no change. Every changed path is in the implementation task's ownedPaths except the strategy status the implementer definition prescribes; no forbiddenFileWrites path changed (shim, hook handlers, bundle, binding, identity and registry libraries, agents, guard, scripts, config defaults, package.json). The tests build their environment from scratch (no inherited SDLC_*, GIT_* or HOME), use a fake yarn and temporary repositories, and clean up their TMPDIR. README.md and SKILL.md describe the implemented behavior."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+    findings:
+      - id: WI-0287-30000000_FIND-001
+        severity: required
+        status: open
+        message: "HIGH. `sdlc bind <id>` has no refusal for the sdlc repository itself. WI-0287_REQ_006 requires it to bind \"as `install.mjs --bind` binds it ... with the same commit, migration and refusals\", and WI-0287_REQ_004 requires `--bind` to refuse \"in the sdlc repository itself\" (series constraint: the installer, shim and hooks never modify the sdlc repository). install.mjs checks it itself (checkBindRepository/isSelfRepository) before it runs the bundle's `bind`, but `bindRepository` in src/core/repository-bind.ts checks only the branch, a commit, uncommitted binding paths, the downgrade and the bundle, and `grep -n -i \"itself|isSelf|sdlc repository|common\" src/core/repository-bind.ts src/cli/commands/bind.command.ts` finds none. So `sdlc bind <id>` run in the sdlc repository on master commits `.sdlc/binding.json` there; the installer then refuses a plain run (\"bound to another bundle\") and refuses `--bind` (\"sdlc repository itself\"), a dead end until `sdlc unbind`. No test covers it: TC-BIND-COMMAND-REFUSALS lists only the not installed, `../outside`, no source record, branch and downgrade cases."
+        requestedChange: Either (a) make `bindRepository` refuse in the sdlc repository itself with one line naming the cause and the fix, changing nothing, add that case to TC-BIND-COMMAND-REFUSALS (a negative case, run through the bundle CLI in a fixture sdlc repository) and say so in the bind help and README.md and SKILL.md; or (b) if the implementer judges the CLI cannot tell the sdlc repository from another, ask for an amendment of WI-0287_REQ_006 with `STATE amend-request` that limits "the same refusals" to the refusals the command can decide, with the reason. A refusal that needs no checkout can compare the repository with the one `scripts/install.mjs` built from (the source record names the commit) or test for the sdlc package (package.json name and schemas/), as the pre-commit hook does.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - src/core/repository-bind.ts
+          - src/cli/commands/bind.command.ts
+          - tests/install/WI-0287-commands.test.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0287-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; drafted for the sdlc repository, not fixed here. `sdlc bundle list` (src/core/bundle-list.ts, VERSION_PIN_PATH) finds the repositories that reference a bundle only through the legacy pin `.sdlc/version.json`, which a binding commit removes, so a bundle a repository is bound by `.sdlc/binding.json` is listed `unreferenced`; SKILL.md still calls the pin \"the binding that exists today\". WI-0289 plans a prune that must never remove a referenced bundle. The file is outside this work item's ownedPaths. Draft: /home/michael/.sdlc/repositories/sdlc-e02131d8/drafts/WI-0287-sdlc-reviewer-bundle-list-binding-references.md (proposal-only mode, so it waits for the user)."
+        requestedChange: None in this work item.
+        criterionRefs: []
+        affectedRefs:
+          - src/core/bundle-list.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0287-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: Priority lesser; not pursued. install.mjs reads the committed binding with its own looser check (committedBinding) and the bundle's `bind` with parseBinding, so a committed binding that passes the first and fails the second makes `--bind` fail after the bundle, shim and hooks are written, although the repository, index and working tree stay as they were, which is all REQ_004 asks of a failed binding commit. The case needs a hand-edited binding, a rerun of the installer repairs it, and aligning the two would couple the script to the TypeScript library.
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - scripts/install.mjs
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0287-20000000#result/implementation
+        tier: inspection
+        source: agent
+        claim: The reviewer read work-item.json, every task record, the amendments (the WI-0287 requirements amend WI-0140, WI-0148, WI-0169, WI-0208 and WI-0219 as listed by `work-item amendments`; none of them competes with a requirement in force), the full diff against master, scripts/install.mjs, scripts/init.mjs, the launch.mjs, build-bundle.mjs and repository-entry.mjs changes, src/core/repository-bind.ts, src/core/doctor.ts, the four command modules, the schemas, the four new test files, tests/support/installer.ts and the diffs of the adapted existing tests.
+      - id: EVID-002
+        kind: test
+        ref: tests/install/
+        tier: integration
+        source: host
+        claim: "Through `STATE gate-run --work-item WI-0287 --agent sdlc-reviewer` on the tip: yarn typecheck 0 (.claude/.scratch/WI-0287/reviewer-typecheck.txt), yarn build 0 (reviewer-build.txt), yarn test 0 (reviewer-test.txt: 84 files passed, 1471 tests passed, 1 skipped, 0 failed; tests/install/WI-0287.test.ts 5, WI-0287-bind.test.ts 7, WI-0287-commands.test.ts 5 and WI-0287-terminal.test.ts 4 tests passed), the documented schema gate 0 (reviewer-schema-gate.txt, every schema PASS), `work-item validate --work-item WI-0287 --json` valid and STATE validate 0. `STATE gates` prints yarn typecheck, yarn build and yarn test. The recorded fail-without-change proof (implementer-fail-without-proof.txt) shows all 21 marked tests failing on master's production files; by reading, the whole-tree snapshot comparisons would fail a write before a refusal, a second PATH entry, a changed current.json or a commit on a dry run."
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0287/work-item.json
+        tier: cli-audit
+        source: host
+        claim: "`sdlc work-item trace --work-item WI-0287`: 53 rows, 0 gaps, 0 unresolved references (21 executable cases with one implementation entry and one marker each, the inspection and operational cases with passed executions). `sdlc work-item merge-check` is not registered in this build (`Unknown arguments`). `git merge-tree --write-tree master HEAD` exits 0."
+    limitations:
+      - "`work-item merge-check` is not registered in this build, so there is no merge-check result."
+      - FIND-001 was established by reading the code and the test list; I did not run `sdlc bind` in a fixture sdlc repository, and the dead end after it follows from install.mjs (committedBinding, then the other-bundle and self refusals).
+      - The behavior with a real ~/.sdlc, a real network yarn install and zsh was not exercised; the tests use a fake yarn in mode real, temporary repositories and homes, and sh. The implementer records zsh, bash and dash runs of the init.mjs code.
+    nonClaims:
+      - This review is not an approval to deploy or publish; integration is the integrator's step.
+    executionReceipt:
+      executionId: WI-0287-30000000_EXEC-REVIEW-R1
+      status: succeeded
