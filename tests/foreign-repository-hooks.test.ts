@@ -22,8 +22,12 @@ const START = '# >>> sdlc managed hook >>>';
 const END = '# <<< sdlc managed hook <<<';
 const WORK_ITEM_ID = 'WI-0099';
 const WORK_ITEM_PATH = `.docs/work-items/${WORK_ITEM_ID}/work-item.json`;
-// WI-0088: only these hooks' installed wrappers call the dispatcher; the other 25 get a no-op block.
+// WI-0088: only these hooks' wrappers call the dispatcher of a checkout (a repository other than the sdlc repository gets the shim
+// block in four hooks instead, WI-0285; the tests that run the dispatcher through a hook write that wrapper themselves).
 const DISPATCHING_HOOKS: readonly string[] = ['pre-commit', 'post-merge', 'pre-push'];
+// WI-0285: the hooks `install.mjs --hooks` writes in a repository other than the sdlc repository, each calling the shim.
+const SHIM_HOOKS: readonly string[] = ['pre-commit', 'pre-push', 'post-merge', 'post-checkout'];
+const SHIM_CALL = '"${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs"';
 const createdParents: string[] = [];
 
 // Fixture teardown: delete every temporary parent created by a test.
@@ -71,6 +75,8 @@ async function runProcess(command: string, args: readonly string[], options: { c
     child.stderr.on('data', (chunk) => { output += chunk.toString(); });
     child.on('error', reject);
     child.on('close', (code) => resolve({ code, output }));
+    // A hook that passes without reading its input (WI-0285: an unbound repository's hooks) can exit before the write ends.
+    child.stdin.on('error', () => undefined);
     child.stdin.end(options.input ?? '');
   });
 }
@@ -139,8 +145,28 @@ function hookPath(layout: Layout, name: string): string {
   return join(layout.consumer, '.git/hooks', name);
 }
 
+/** The content of every hook of ALL_GIT_HOOKS, in its order, and an empty text for a hook that is not installed. */
 async function readHooks(layout: Layout): Promise<string[]> {
-  return Promise.all(ALL_GIT_HOOKS.map((name) => readFile(hookPath(layout, name), 'utf8')));
+  return Promise.all(ALL_GIT_HOOKS.map((name) => readFile(hookPath(layout, name), 'utf8').catch(() => '')));
+}
+
+/**
+ * The wrapper the installer wrote before WI-0285, written by the test: the three dispatching hooks call the dispatcher beside
+ * the layout's sdlc checkout. The tests that run the dispatcher through a hook of the consumer repository use it instead of
+ * the installed shim hooks, which run a bundle of an sdlc home.
+ */
+async function writeDispatchingHooks(layout: Layout): Promise<void> {
+  const directory = join(layout.consumer, '.git/hooks');
+  await mkdir(directory, { recursive: true });
+  for (const name of DISPATCHING_HOOKS) {
+    await writeFile(hookPath(layout, name), ['#!/bin/sh', START, expectedCommand(layout.sdlc, name), 'status=$?', 'if [ "$status" -ne 0 ]; then exit "$status"; fi', END, ''].join('\n'));
+    await chmod(hookPath(layout, name), 0o755);
+  }
+}
+
+/** The shim call of a hook's managed block, as the installer writes it. */
+function expectedShimCall(name: string): string {
+  return `node ${SHIM_CALL} hook ${name} "$@"`;
 }
 
 function managedBlocks(content: string): string[] {
@@ -172,20 +198,22 @@ describe('WI-0053 hooks installed into a foreign repository', { timeout: FOREIGN
     const layout = await createLayout();
     const result = await install(layout);
     expect(result.repositoryRoot).toBe(layout.consumer);
-    expect(result.hooks).toEqual(ALL_GIT_HOOKS.map((name) => hookPath(layout, name)));
+    expect([...result.hooks].sort()).toEqual(SHIM_HOOKS.map((name) => hookPath(layout, name)).sort());
     await expect(stat(join(layout.consumer, 'scripts'))).rejects.toThrow();
     await expect(stat(join(layout.consumer, 'bin'))).rejects.toThrow();
     const hooks = await readHooks(layout);
     for (const [index, name] of ALL_GIT_HOOKS.entries()) {
       const content = hooks[index]!;
+      if (!SHIM_HOOKS.includes(name)) {
+        await expect(stat(hookPath(layout, name)), name).rejects.toThrow();
+        continue;
+      }
       expect((await stat(hookPath(layout, name))).mode & 0o111, name).not.toBe(0);
       const blocks = managedBlocks(content);
       expect(blocks, name).toHaveLength(1);
-      if (DISPATCHING_HOOKS.includes(name)) expect(blocks[0]!.split('\n')[1], name).toBe(expectedCommand(layout.sdlc, name));
-      else {
-        expect(blocks[0], name).not.toContain('node');
-        expect(blocks[0], name).not.toContain('git_hooks.mjs');
-      }
+      expect(blocks[0], name).toContain(expectedShimCall(name));
+      expect(content, name).not.toContain('git_hooks.mjs');
+      expect(content, name).not.toContain(layout.sdlc);
       expect(content, name).not.toContain(join(layout.consumer, 'scripts'));
     }
   });
@@ -194,15 +222,10 @@ describe('WI-0053 hooks installed into a foreign repository', { timeout: FOREIGN
   it('WI-0053-10000000_TC-FOREIGN-WRAPPER-EXEC runs pass-through hooks and a normal commit in the consumer repository', async () => {
     const layout = await createLayout();
     await install(layout);
-    const messageFile = join(layout.parent, 'COMMIT_MSG');
-    await writeFile(messageFile, 'message\n');
-    const commitMsg = await runProcess(hookPath(layout, 'commit-msg'), [messageFile], { cwd: layout.consumer });
-    expect(commitMsg.code, commitMsg.output).toBe(0);
-    expect(commitMsg.output).not.toContain('MODULE_NOT_FOUND');
+    // The consumer repository has no .sdlc/binding.json, so a hook passes silently and starts no sdlc process.
     const postMerge = await runProcess(hookPath(layout, 'post-merge'), ['0'], { cwd: layout.consumer });
     expect(postMerge.code, postMerge.output).toBe(0);
-    expect(postMerge.output).toContain('Post-merge reminder for main');
-    expect(postMerge.output).not.toContain('MODULE_NOT_FOUND');
+    expect(postMerge.output).toBe('');
 
     const before = await git(layout.consumer, ['rev-list', '--count', 'HEAD']);
     await writeFile(join(layout.consumer, 'README.md'), 'consumer change\n');
@@ -246,7 +269,7 @@ describe('WI-0053 hooks installed into a foreign repository', { timeout: FOREIGN
     const preCommit = first[ALL_GIT_HOOKS.indexOf('pre-commit')]!;
     const blocks = managedBlocks(preCommit);
     expect(blocks).toHaveLength(1);
-    expect(blocks[0]!.split('\n')[1]).toBe(expectedCommand(layout.sdlc, 'pre-commit'));
+    expect(blocks[0]).toContain(expectedShimCall('pre-commit'));
     expect(preCommit).not.toContain(join(layout.consumer, 'scripts'));
     expect(preCommit).not.toContain('old-installer.mjs');
     expect(preCommit).not.toContain('sdlc work-item validation');
@@ -264,7 +287,7 @@ describe('WI-0053 hooks installed into a foreign repository', { timeout: FOREIGN
   // SDLC-TEST-CASE: WI-0053-10000000_TC-FOREIGN-PRECOMMIT-CLI
   it('WI-0053-10000000_TC-FOREIGN-PRECOMMIT-CLI validates staged consumer work items with the CLI beside the dispatcher', async () => {
     const layout = await createLayout();
-    await install(layout);
+    await writeDispatchingHooks(layout);
     const sdlcDataBefore = [await readFile(join(layout.sdlc, 'package.json'), 'utf8'), await readFile(join(layout.sdlc, WORK_ITEM_PATH), 'utf8')];
 
     // A committed consumer work item declares branch main; the sdlc fixture's poison copy declares
@@ -298,7 +321,7 @@ describe('WI-0053 hooks installed into a foreign repository', { timeout: FOREIGN
     const layout = await createLayout();
     await git(layout.consumer, ['tag', '--annotate', '0.7.2', '-m', 'Release 0.7.2']);
     const baseline = await git(layout.consumer, ['rev-parse', 'HEAD']);
-    await install(layout);
+    await writeDispatchingHooks(layout);
     await mkdir(join(layout.consumer, `.docs/work-items/${WORK_ITEM_ID}`), { recursive: true });
     await writeFile(join(layout.consumer, WORK_ITEM_PATH), `${JSON.stringify({ status: 'complete', context: { branch: { name: 'main' } }, versionSuggestion: { impact: 'revision' } })}\n`);
     await writeFile(join(layout.consumer, 'package.json'), `${JSON.stringify({ name: 'consumer', version: '0.7.3', type: 'module' })}\n`);
@@ -335,7 +358,7 @@ describe('WI-0053 hooks installed into a foreign repository', { timeout: FOREIGN
   // SDLC-TEST-CASE: WI-0053-10000000_TC-MISSING-CLI-FAILS-CLOSED
   it('WI-0053-10000000_TC-MISSING-CLI-FAILS-CLOSED blocks the commit when the sdlc CLI is missing or fails', async () => {
     const layout = await createLayout();
-    await install(layout);
+    await writeDispatchingHooks(layout);
     // A decoy consumer CLI that always passes: it must never be used in place of the sdlc CLI.
     await mkdir(join(layout.consumer, 'bin'), { recursive: true });
     await writeFile(join(layout.consumer, 'bin/cli.js'), 'process.exitCode = 0;\n');
@@ -388,18 +411,17 @@ describe('WI-0053 hooks installed into a foreign repository', { timeout: FOREIGN
     }
     for (const snapshot of snapshots) expect(snapshot).toEqual(snapshots[0]);
     for (const [index, name] of ALL_GIT_HOOKS.entries()) {
-      if (DISPATCHING_HOOKS.includes(name)) expect(snapshots[0]![index]!.split('\n')[1], name).toBe(expectedCommand(layout.sdlc, name));
-      else {
-        expect(managedBlocks(snapshots[0]![index]!), name).toHaveLength(1);
-        expect(snapshots[0]![index], name).not.toContain('node');
+      if (SHIM_HOOKS.includes(name)) {
+        expect(snapshots[0]![index], name).toContain(expectedShimCall(name));
         expect(snapshots[0]![index], name).not.toContain('git_hooks.mjs');
-      }
+      } else expect(snapshots[0]![index], name).toBe('');
       expect(snapshots[0]![index], name).not.toContain(unrelated);
       expect(snapshots[0]![index], name).not.toContain(join(layout.consumer, 'scripts'));
     }
     expect(await readFile(join(configHome, '.sdlc/config.json'), 'utf8')).toBe(configBefore);
 
     // The dispatcher resolves the same CLI regardless of HOME and configuration.
+    await writeDispatchingHooks(layout);
     await stageWorkItem(layout);
     const result = await commit(layout.consumer, { HOME: configHome, SDLC_HOOK_CLI_LOG: layout.log });
     expect(result.code, result.output).toBe(0);
@@ -591,11 +613,11 @@ describe('WI-0148 installer help, argument checks, and hook prerequisites', () =
     const run = await runInstaller(layout, ['--hooks']);
     expect(run.code, run.stderr).toBe(0);
     const report = JSON.parse(run.stdout) as { hooks: string[] };
-    expect(report.hooks).toEqual(ALL_GIT_HOOKS.map((name) => hookPath(layout, name)));
-    for (const name of DISPATCHING_HOOKS) {
+    expect([...report.hooks].sort()).toEqual(SHIM_HOOKS.map((name) => hookPath(layout, name)).sort());
+    for (const name of SHIM_HOOKS) {
       const blocks = managedBlocks(await readFile(hookPath(layout, name), 'utf8'));
       expect(blocks, name).toHaveLength(1);
-      expect(blocks[0]!.split('\n')[1], name).toBe(expectedCommand(layout.sdlc, name));
+      expect(blocks[0], name).toContain(expectedShimCall(name));
     }
   });
 });
@@ -617,7 +639,7 @@ describe('WI-0187 consumer repositories keep the installed CLI schemas', () => {
   it('WI-0187-10000000_TC-CONSUMER-OWN-SCHEMAS validates a consumer with a schemas/ directory of its own with the installed CLI and no configuration layer', async () => {
     const layout = await createLayout();
     await writeFile(join(layout.sdlc, 'bin/cli.js'), CONFIG_RECORDING_STUB_CLI);
-    await install(layout);
+    await writeDispatchingHooks(layout);
     // The consumer's committed package.json is named "consumer"; the sdlc fixture's is named "sdlc-fixture".
     await mkdir(join(layout.consumer, 'schemas/work-item/v3'), { recursive: true });
     await writeFile(join(layout.consumer, 'schemas/work-item/v3/work-item.schema.json'), `${JSON.stringify({ type: 'object', required: ['consumer'] })}\n`);

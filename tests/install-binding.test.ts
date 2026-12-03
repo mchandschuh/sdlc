@@ -4,7 +4,6 @@ import { existsSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, describe, expect, it } from 'vitest';
-import { ALL_GIT_HOOKS } from '../scripts/git_hooks.mjs';
 
 // WI-0169: scripts/install.mjs binds a repository other than the sdlc repository to the installing
 // checkout's version by committing `.sdlc/version.json` and six entry scripts, byte copies of
@@ -362,7 +361,7 @@ describe('WI-0169 install.mjs binds a repository to an sdlc version', { timeout:
     expect(hooked.binding.status).toBe('refused');
     expect(hooked.binding.reason).toContain('feature');
     const hooksDirectory = join(feature, await git(feature, ['rev-parse', '--git-path', 'hooks']));
-    expect(hooked.hooks).toEqual(ALL_GIT_HOOKS.map((name) => join(hooksDirectory, name)));
+    expect([...hooked.hooks].sort()).toEqual(['pre-commit', 'pre-push', 'post-merge', 'post-checkout'].map((name) => join(hooksDirectory, name)).sort());
     expect(await readFile(join(hooksDirectory, 'pre-commit'), 'utf8')).toContain('# >>> sdlc managed hook >>>');
     expect(await snapshot(feature)).toEqual(featureBefore);
 

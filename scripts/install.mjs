@@ -4,8 +4,8 @@ import { chmod, lstat, mkdir, readFile, readlink, rename, rm, rmdir, symlink, un
 import { existsSync, realpathSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { basename, dirname, resolve } from 'node:path';
-import { ALL_GIT_HOOKS, DISPATCHING_GIT_HOOKS } from './git_hooks.mjs';
+import { basename, dirname, relative, resolve } from 'node:path';
+import { ALL_GIT_HOOKS, DISPATCHING_GIT_HOOKS, SHIM_GIT_HOOKS } from './git_hooks.mjs';
 
 const START = '# >>> sdlc managed hook >>>';
 const END = '# <<< sdlc managed hook <<<';
@@ -72,15 +72,50 @@ function managedBlock(name) {
   ].join('\n');
 }
 
-function withManagedBlock(content, name) {
+// WI-0285: in a repository other than the sdlc repository a managed block holds no path: it calls the shim of the sdlc home,
+// `${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs hook <name>`, which runs the hook of the bundle the repository's `.sdlc/binding.json`
+// pins. The block runs the shim only when the repository is bound (Git runs a hook in the root of the work tree), so a repository
+// without a binding passes silently and starts no Node process. pre-commit and pre-push fail closed: they return the shim's
+// non-zero status, and one line names the shim when it does not exist. post-merge and post-checkout never end the hook with a
+// non-zero status, so the merge or the checkout the user asked for is never turned into a failure. pre-push, the only one of the
+// four that Git feeds through standard input, drains it when the block runs nothing, as the no-op block does.
+const SHIM_PATH = '"${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs"';
+const SHIM_DISPLAY = '${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs';
+const FAIL_CLOSED_HOOKS = ['pre-commit', 'pre-push'];
+
+function shimBlock(name) {
+  const failClosed = FAIL_CLOSED_HOOKS.includes(name);
+  const missing = `sdlc: ${SHIM_DISPLAY} does not exist, so the ${name} hook cannot run the checks of the sdlc bundle this repository is bound to (.sdlc/binding.json); run the repository's setup script or the sdlc installer to install it.`;
+  return [
+    START,
+    'if [ -f .sdlc/binding.json ]; then',
+    `  if [ -f ${SHIM_PATH} ]; then`,
+    ...(failClosed
+      ? [
+        `    node ${SHIM_PATH} hook ${name} "$@"`,
+        '    sdlc_status=$?',
+        '    if [ "$sdlc_status" -ne 0 ]; then exit "$sdlc_status"; fi',
+      ]
+      : [`    node ${SHIM_PATH} hook ${name} "$@" || :`]),
+    '  else',
+    `    echo "${missing}" >&2`,
+    ...(failClosed ? ['    exit 1'] : []),
+    '  fi',
+    ...(name === 'pre-push' ? ['else', '  IFS= read -r _ && cat >/dev/null', '  :'] : []),
+    'fi',
+    END,
+  ].join('\n');
+}
+
+function withManagedBlock(content, name, block = managedBlock(name)) {
   const base = removeManaged(content, name);
   const lines = base.split('\n');
   const exitIndex = lines.findLastIndex((line) => line.trim() === 'exit 0');
-  const block = managedBlock(name).split('\n');
-  if (exitIndex >= 0) lines.splice(exitIndex, 0, ...block, '');
+  const blockLines = block.split('\n');
+  if (exitIndex >= 0) lines.splice(exitIndex, 0, ...blockLines, '');
   else {
     if (lines.at(-1) !== '') lines.push('');
-    lines.push(...block, '');
+    lines.push(...blockLines, '');
   }
   return lines.join('\n');
 }
@@ -257,8 +292,17 @@ async function installRegistration(directoryOfRun) {
   return { path: registryPath, id: identity.id, root: identity.root, status: preexisting ? 'present' : 'registered' };
 }
 
-async function installHooks(root) {
-  const directory = hooksDirectory(root);
+/**
+ * WI-0285: whether `root` shares its Git common directory with the sdlc checkout holding this installer, the rule the binding
+ * step uses for `self`. The sdlc repository and its linked worktrees keep the hooks that run this checkout's dispatcher.
+ */
+function isSelfRepository(root) {
+  const installerCommon = commonDirectory(resolve(import.meta.dirname, '..'));
+  return installerCommon !== null && installerCommon === commonDirectory(root);
+}
+
+/** The hooks of the sdlc repository itself: every hook of ALL_GIT_HOOKS gets a block, as before WI-0285. */
+async function installSelfHooks(directory) {
   await mkdir(directory, { recursive: true });
   for (const name of ALL_GIT_HOOKS) {
     const path = resolve(directory, name);
@@ -267,6 +311,44 @@ async function installHooks(root) {
     await chmod(path, 0o755);
   }
   return ALL_GIT_HOOKS.map((name) => resolve(directory, name));
+}
+
+/**
+ * WI-0285: the hooks of a repository other than the sdlc repository. The four SHIM_GIT_HOOKS get the shim block; the managed,
+ * no-op and legacy blocks of earlier installers are removed from every other hook, a hook file left with nothing but its
+ * `#!/bin/sh` line is removed, and every other line is kept. The hooks directory is the one Git uses for the repository
+ * (`core.hooksPath` included); a directory that holds a file the repository tracks is left unchanged, with one warning line.
+ */
+async function installShimHooks(root, directory) {
+  const tracked = runGit(root, ['ls-files', '-z', '--', directory]);
+  if (tracked.ok && tracked.stdout.split('\0').some(Boolean)) {
+    const shown = relative(root, directory) || directory;
+    console.error(`sdlc: the hooks directory ${shown} holds files that this repository tracks, so no hook was installed there; make its pre-commit, pre-push, post-merge and post-checkout hooks run \`${SHIM_DISPLAY} hook <name>\` when .sdlc/binding.json exists.`);
+    return [];
+  }
+  await mkdir(directory, { recursive: true });
+  const written = [];
+  for (const name of ALL_GIT_HOOKS) {
+    const path = resolve(directory, name);
+    const existing = existsSync(path) ? await readFile(path, 'utf8') : null;
+    if (SHIM_GIT_HOOKS.includes(name)) {
+      await writeFile(path, withManagedBlock(existing ?? '#!/bin/sh\n', name, shimBlock(name)), 'utf8');
+      await chmod(path, 0o755);
+      written.push(path);
+      continue;
+    }
+    if (existing === null) continue;
+    const remaining = removeManaged(existing, name);
+    if (remaining === existing) continue;
+    if (remaining.trim() === '#!/bin/sh') await rm(path);
+    else await writeFile(path, remaining, 'utf8');
+  }
+  return written;
+}
+
+async function installHooks(root) {
+  const directory = hooksDirectory(root);
+  return isSelfRepository(root) ? installSelfHooks(directory) : installShimHooks(root, directory);
 }
 
 // The sdlc checkout this installer belongs to, resolved from the script's own directory like the dispatcher.
@@ -279,11 +361,17 @@ this installer belongs to: ${SDLC_ROOT}
 
 Options:
   -h, --help       Print this help and exit. Changes nothing.
-  --hooks          Install the sdlc managed block into every Git hook of the repository, in the hooks
-                   directory Git uses for it (git rev-parse --git-path hooks). pre-commit, post-merge and
-                   pre-push call node <sdlc>/scripts/git_hooks.mjs dispatch; the other hooks get a block
-                   that does nothing. Content outside the block is kept. Requires <sdlc>/dist (run
-                   \`yarn build\`) and a runnable <sdlc>/bin/cli.js; without them nothing is changed.
+  --hooks          Install the sdlc managed block into the Git hooks of the repository, in the hooks
+                   directory Git uses for it (git rev-parse --git-path hooks, core.hooksPath included).
+                   In a repository other than the sdlc repository the hooks are pre-commit, pre-push,
+                   post-merge and post-checkout, each running \`\${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs hook
+                   <name>\` when .sdlc/binding.json exists and nothing otherwise, with no path into a
+                   checkout or a bundle; the blocks of earlier installers are replaced, and a hooks
+                   directory the repository tracks is left unchanged with one warning. In the sdlc
+                   repository itself pre-commit, post-merge and pre-push call node
+                   <sdlc>/scripts/git_hooks.mjs dispatch and the other hooks get a block that does
+                   nothing. Content outside the block is kept. Requires <sdlc>/dist (run \`yarn build\`)
+                   and a runnable <sdlc>/bin/cli.js; without them nothing is changed.
   --skill <dir>    Also --skill=<dir>. Link <dir>/SKILL.md to <sdlc>/SKILL.md, creating <dir>; ~ expands
                    to HOME. Replaces a link that points elsewhere, never a regular file.
   --no-agents      Do not link ~/.claude/agents.
@@ -502,8 +590,7 @@ async function restoreBinding(root, createdDirectories) {
 }
 
 async function installBinding(root) {
-  const installerCommon = commonDirectory(resolve(import.meta.dirname, '..'));
-  if (installerCommon !== null && installerCommon === commonDirectory(root)) return { status: 'self' };
+  if (isSelfRepository(root)) return { status: 'self' };
 
   const expected = await expectedBinding();
   if (!expected.files) return { status: 'refused', reason: expected.reason };

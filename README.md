@@ -51,6 +51,42 @@ node ./scripts/install.mjs --no-agents                    # skip the ~/.claude/a
 `--skill <dir>` (or `--skill=<dir>`) creates `<dir>/SKILL.md` as a symlink to
 this repository's `SKILL.md`; see `SKILL.md` §7 for details.
 
+`--hooks` writes the sdlc managed block into the Git hooks of the repository, in the directory Git uses for its hooks
+(`git rev-parse --git-path hooks`, `core.hooksPath` included). In a repository other than the sdlc repository (one whose
+Git common directory is not that of the checkout holding the installer) it installs exactly four hooks, `pre-commit`,
+`pre-push`, `post-merge` and `post-checkout`, and the blocks hold no path into an sdlc checkout or a bundle:
+
+- **The call.** Each block runs `"${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs" hook <name> "$@"`, the shim (section
+  "Version-independent shim"), with the arguments Git passes and its standard input, only when `.sdlc/binding.json`
+  exists in the work tree. The shim runs the `sdlc hook <name>` command of the bundle the binding pins, so each clone runs
+  the checks of its own bound version, and teammates bound to different versions run their own validators.
+- **Silent without a binding.** In a repository without `.sdlc/binding.json` all four hooks exit 0, print nothing and
+  start no Node process; hook content outside the managed block still runs.
+- **Fail closed.** With a binding, `pre-commit` and `pre-push` fail when the shim fails: when the bundle the binding pins
+  is not installed the commit or push is blocked with the shim's line, which names the binding file, the bundle id and
+  `bundle install`, and when the shim file itself is missing with one line that names it. `post-merge` and
+  `post-checkout` never fail, so a merge or checkout is never turned into an error.
+- **Binding-change notice.** When a merge or a checkout changes `.sdlc/binding.json`, `post-merge` and `post-checkout`
+  print one notice line that names the file and the bundle ids before and after; when the bundle the new binding pins is
+  not installed, the shim's missing-bundle line is printed instead, naming the fix. The notice is listed in `HOOK_NOTICES`
+  of `scripts/git_hooks.mjs`.
+- **`core.hooksPath`.** The hooks go into the directory `core.hooksPath` names. A directory that holds a file the
+  repository tracks (a committed hooks directory) is left unchanged: the installer prints one warning line on standard
+  error that names it and says its hooks must call `${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs hook <name>`, reports no
+  hooks, and completes its other steps.
+- **Reinstall.** A rerun replaces the blocks of earlier installers (the dispatching blocks with an absolute dispatcher
+  path, the no-op blocks of the other hooks and the legacy blocks), removes a hook file left with only its `#!/bin/sh`
+  line, keeps every other line, and leaves the hooks byte-identical.
+- **The `hook` commands.** `sdlc hook pre-commit`, `sdlc hook pre-push`, `sdlc hook post-merge` and
+  `sdlc hook post-checkout` run the handler of that hook in the `scripts/git_hooks.mjs` of the installation they belong to
+  (a bundle or a checkout), with the arguments Git passes, and exit with its status.
+- **The sdlc repository itself** (and its linked worktrees) keeps the installation it had: 28 hooks, where `pre-commit`,
+  `post-merge` and `pre-push` call `node <checkout>/scripts/git_hooks.mjs dispatch <name>` and the others hold a block that
+  does nothing.
+
+`tests/git-hooks/WI-0285.test.ts` proves the hooks against hand-written fixture bundles and a copy of the shim; the run
+against a built bundle belongs to a later item of the series.
+
 Every run also links `~/.claude/agents` to this repository's `.claude/agents/`
 (the sdlc agent definitions) unless `--no-agents` is given.
 

@@ -54,7 +54,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -106,4 +106,70 @@ task:
         ref: .docs/work-items/WI-0285/steps/WI-0285-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: |-
+      Round 1 review of tip a6169169 (two commits on WI-0285-shim-git-hooks: the implementation and the strategy lifecycle mark). Decision: accepted, no high finding.
+      `install.mjs --hooks` in a repository whose Git common directory is not the installer's writes the shim block into pre-commit, pre-push, post-merge and post-checkout only. The block runs `node "${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs" hook <name> "$@"` only when `.sdlc/binding.json` exists in the work tree; pre-commit and pre-push return the shim's status and print one line naming the shim with status 1 when it is missing; post-merge and post-checkout end with `|| :`; an unbound repository runs no Node process (pre-push drains its input). The earlier dispatching, no-op and legacy blocks are removed, a hook left with only its shebang is removed, and a committed hooks directory is left alone with one warning. The four `sdlc hook <name>` commands run `dispatch <name>` of the scripts/git_hooks.mjs resolved from the module location, so a bundle runs its own handlers. The post-merge (ORIG_HEAD against HEAD) and post-checkout (its two arguments) handlers print the binding-change notice, listed in HOOK_NOTICES and in the SKILL.md table. Gates through STATE gate-run on the tip: yarn typecheck 0, yarn build 0, full suite 0 (1430 tests, 1429 passed, 1 skipped, the skip is WI-0056 live-work-items-guard), the documented schema gate 0, STATE validate 0. `sdlc work-item trace`: 27 rows, 0 gaps, 0 unresolved references.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: |-
+          Met in the code and by tests. TC-FOUR-HOOKS checks the report lists exactly the four hook paths, each executable with one block that holds the unexpanded shim call, and that no file of the hooks directory holds the checkout, the SDLC_HOME, the parent directory, git_hooks.mjs or bin/cli.js. TC-REINSTALL starts from all 28 earlier hooks (dispatching and no-op blocks, unmanaged lines before and after the block, a legacy block) and checks the four shim hooks, the kept unmanaged lines in order, commit-msg without a block, the shebang-only files removed, and an unchanged snapshot (set, bytes, modes) on the second run. TC-HOOKS-PATH covers an untracked external core.hooksPath (written there, `.git/hooks` untouched) and a tracked `.githooks` (bytes unchanged, one warning naming the directory and `sdlc.mjs hook`, hooks [] and the other report entries present, exit 0). TC-SELF-UNCHANGED runs the installer from a repository that holds it and from its worktree and sees the 28 hooks with the dispatcher call as before. The implementer's record shows 10 of 11 tests failing before the source change; TC-SELF-UNCHANGED cannot fail without a change to the self path, which it pins.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: |-
+          Met. TC-HOOK-COMMANDS runs the built CLI's `hook pre-commit`, `hook pre-push <remote> <url>` (a refused SemVer tag line on standard input, and an empty input) and `hook post-merge` / `hook post-checkout` against real commits and branches, and compares the printed line with the HOOK_NOTICES text. TC-OWN-VALIDATORS installs two bundles in one SDLC_HOME with the copied shim and shows each clone starts only its own bundle, the refusing bundle blocking only its clone. TC-FAIL-CLOSED removes the pinned bundle (the shim's line with the binding path, the id and `bundle install` appears once, HEAD and the index are unchanged, the push leaves the bare remote's refs unchanged, and current.json's bundle is never run) and the shim (one line naming it). TC-UNBOUND-SILENT shows commit, checkout, merge and push exit 0 with empty output, no shim run recorded, and an unmanaged line after the block run. TC-BINDING-NOTICE and TC-NOTICE-MISSING-BUNDLE cover changed and unchanged merge and checkout and a binding to a bundle that is not installed (exit 0, merge made, branch checked out, the shim's fix line). I checked by reading that removing the `exit` of a fail-closed block, running the shim without the binding test, or dropping the notice would each fail one of these tests.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: |-
+          Met. The preflight accepts a block with `node "${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs" hook <name>` and still reports a missing block (TC-LAUNCH-PREFLIGHT). The existing tests changed are re-pins of expected values (the six-notice list, the reported hooks, the installed blocks of the WI-0053, WI-0148, WI-0140 and WI-0169 tests), the two pinned module lists, and fixture changes that write the dispatcher hook in the test where the installer no longer writes it (assertions unchanged); they keep their markers and titles and add none. The only assertions removed are the commit-msg pass-through and the unbound post-merge reminder of TC-FOREIGN-WRAPPER-EXEC, which this item changes by amending WI-0053_REQ_002 and WI-0088_REQ_002. Every changed path is in the implementation task's ownedPaths (the strategy record is in the diff only for its lifecycle status). None of the shim, repository-entry, build-bundle, the schemas, `.claude/`, package.json or yarn.lock changed. README.md and SKILL.md section 7 describe the implemented behavior; the added lines hold no `/home/` path (count 0). Each of the 11 executable cases has one implementation entry, one marker and a passing execution; the docs and scope-and-gates cases have passed verification entries, which I reproduced through the gates above.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+    findings: []
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0285-20000000#result/implementation
+        tier: inspection
+        source: agent
+        claim: "The reviewer read work-item.json, every task record, the amendments (all requirements in force; the `amends` entries of WI-0285 name complete work items WI-0053, WI-0088, WI-0140, WI-0148, WI-0169 and WI-0187, and the re-pinned tests match them), the full diff against the primary branch, scripts/install.mjs, scripts/git_hooks.mjs, scripts/launch.mjs, the four commands and src/core/git-hook-run.ts, tests/git-hooks/WI-0285.test.ts in full, the changes to the existing tests and the README.md, SKILL.md and .cline/README.md additions."
+      - id: EVID-002
+        kind: test
+        ref: tests/git-hooks/WI-0285.test.ts
+        tier: integration
+        source: host
+        claim: "Run through `STATE gate-run --work-item WI-0285 --agent sdlc-reviewer` on the tip: yarn typecheck exit 0, yarn build exit 0, `yarn vitest run` with the JSON reporter exit 0 (1430 tests, 1429 passed, 1 skipped; .claude/.scratch/WI-0285/reviewer-suite.json, all 11 WI-0285 cases passed), the documented schema gate exit 0; STATE validate --work-item WI-0285 exit 0. `STATE gates` prints yarn typecheck, yarn build and yarn test."
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0285/work-item.json
+        tier: cli-audit
+        source: host
+        claim: "`sdlc work-item trace --work-item WI-0285`: 27 rows, 0 gaps, 0 unresolved references; each executable case has 1 implementation, 1 marker and a passed execution, and the docs and scope-and-gates cases have passed verification entries. `sdlc work-item merge-check` is not registered in this build (`Unknown arguments`), so there is no merge-check result."
+    limitations:
+      - "`work-item merge-check` is not registered in this build, so there is no merge-check result."
+      - The hooks were proven against hand-written fixture bundles with a recording bin/cli.js, a copy of the shim and the built CLI of this checkout (TC-HOOK-COMMANDS); no run against a real built and installed bundle, which the README names as a later item of the series. The reviewer did not run one either.
+      - "Lesser, not pursued, unverified: the post-merge notice compares ORIG_HEAD with HEAD; for a squash merge, which leaves HEAD in place, a stale ORIG_HEAD could produce a notice that does not match the operation. The guard blocks the reviewer from running a merge, so this was not reproduced. The effect is one extra informational line and never changes an exit status, so no draft is filed."
+      - "Lesser, not pursued: the SKILL.md section 2 command table does not list the four `hook` commands; the existing `hook precommit` commands are not listed there either, and section 7 describes the new ones."
+      - Every consumer repository bound only by the legacy `.sdlc/version.json` pin (no `.sdlc/binding.json`) now passes its hooks silently after a reinstall and validates nothing; this is the specified behavior (REQ_003) and the legacy pin migration belongs to WI-0290.
+    nonClaims:
+      - This review is not an approval to deploy or publish; integration is the integrator's step.
+    executionReceipt:
+      executionId: WI-0285-30000000_EXEC-REVIEW-R1
+      status: succeeded

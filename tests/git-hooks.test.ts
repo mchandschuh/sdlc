@@ -1379,8 +1379,10 @@ describe('WI-0242 successful hooks print only the listed notices', { timeout: HO
 
   // SDLC-TEST-CASE: WI-0242-10000000_TC-NOTICE-LIST
   it('WI-0242-10000000_TC-NOTICE-LIST exports exactly the four allowed notices, and the pre-push skips print exactly their entry', async () => {
-    expect(NOTICES).toHaveLength(4);
+    expect(NOTICES).toHaveLength(6);
     expect(NOTICES.map((notice) => `${notice.hook} ${notice.id}`).sort()).toEqual([
+      'post-checkout binding-change-checkout',
+      'post-merge binding-change-merge',
       'post-merge post-merge-reminder',
       'pre-commit tree-schemas',
       'pre-push package-json-missing',
