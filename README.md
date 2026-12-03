@@ -99,7 +99,9 @@ checkout leaves PATH alone.
 
 - `sdlc bind <id> [--allow-downgrade]` binds the repository to the installed bundle `<id>`: one commit on `main` or
   `master` that adds `.sdlc/binding.json` (`source` copied from `<home>/sources/<id>.json`, the repository id kept when
-  there is one) and removes the legacy pin and entry scripts. It commits nothing when the binding already names the bundle.
+  there is one) and removes the legacy pin and entry scripts. It commits nothing when the binding already names the bundle,
+  and, like `install.mjs --bind`, it refuses in the sdlc repository itself (a repository whose committed `package.json` is
+  the sdlc package and that commits `schemas/`, a clone or a linked worktree alike), which is never bound to a bundle.
 - `sdlc unbind` commits the removal of `.sdlc/binding.json` and nothing else, and commits nothing when none exists.
 - `sdlc use <id>` writes `<home>/current.json` for an installed bundle.
 - `sdlc doctor [--verify]` prints one line for each of `binding`, `bundle`, `hooks`, `agents`, `registry`, `PATH` and

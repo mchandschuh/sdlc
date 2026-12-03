@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { access, mkdir, readFile, rename, rm, rmdir, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { verifyBundleDirectory, resolveBundleHome, BUNDLE_MANIFEST } from './bundle-install.js';
 import { DiscoveryError } from './discovery.js';
@@ -200,6 +201,37 @@ async function committedBytes(root: string, path: string): Promise<string | unde
   return result.ok ? result.stdout : undefined;
 }
 
+/** The `name` of the package this bundle (or checkout) was built from. */
+async function ownPackageName(): Promise<string | undefined> {
+  try {
+    const name = (JSON.parse(await readFile(resolve(dirname(fileURLToPath(import.meta.url)), '../../package.json'), 'utf8')) as { name?: unknown }).name;
+    return typeof name === 'string' ? name : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Whether the repository at `root` is the sdlc repository itself, which is never bound to a bundle: its committed package.json
+ * has the name of this package and it commits files under schemas/, the test the pre-commit hook uses to tell the sdlc
+ * repository from a consumer (a clone or a linked worktree alike).
+ */
+async function isSdlcRepository(root: string): Promise<boolean> {
+  const own = await ownPackageName();
+  if (own === undefined) return false;
+  const committed = await committedBytes(root, 'package.json');
+  if (committed === undefined) return false;
+  let name: unknown;
+  try {
+    name = (JSON.parse(committed) as { name?: unknown }).name;
+  } catch {
+    return false;
+  }
+  if (name !== own) return false;
+  const schemas = await git(root, ['ls-tree', '-r', '--name-only', 'HEAD', '--', 'schemas/']);
+  return schemas.ok && schemas.stdout.trim() !== '';
+}
+
 /** The refusals that need only Git: the branch, a commit to build on, and no uncommitted change to a path the commit would change. Returns the root and the tip. */
 async function checkRepository(directory: string, action: string): Promise<{ root: string; tip: string }> {
   const root = await workingTreeRoot(directory);
@@ -283,6 +315,8 @@ export async function registerRoot(id: string, root: string, homeDirectory?: str
 export async function bindRepository(directory: string, id: string, options: BindOptions = {}): Promise<BindResult> {
   const home = options.home ?? resolveBundleHome();
   const bundle = await readInstalledBundle(home, id);
+  const top = await workingTreeRoot(directory);
+  if (await isSdlcRepository(top)) throw new DiscoveryError(`${top} is the sdlc repository itself, which is never bound to a bundle; run the command in the repository to bind`);
   const { root, tip } = await checkRepository(directory, 'bind');
   const identity = await repositoryIdentity(root);
   await readRegistryFile(options.homeDirectory === undefined ? {} : { homeDirectory: options.homeDirectory });

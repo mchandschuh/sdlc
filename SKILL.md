@@ -2050,8 +2050,9 @@ legacy `.sdlc/version.json` reads as `legacy` with one warning line, one with
 neither as `unbound`, and a binding file that is not valid is an error naming it.
 A bundle id that contains `/` or `..`, or does not match `<semVer>-<12 hex>`, is
 rejected before any path is built from it. `install.mjs --bind` and `sdlc bind <id>`
-write and commit `.sdlc/binding.json`, and `scripts/sdlc-shim.mjs` reads it to
-choose a bundle.
+write and commit `.sdlc/binding.json`, and refuse in the sdlc repository itself (a
+repository whose committed `package.json` is the sdlc package and that commits
+`schemas/`), and `scripts/sdlc-shim.mjs` reads it to choose a bundle.
 
 With `--link-source`, every installer run also binds the repository it runs in to the version of the
 sdlc checkout holding the installer, and reports the outcome in the `binding`
