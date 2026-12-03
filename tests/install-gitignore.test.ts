@@ -4,7 +4,6 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, describe, expect, it } from 'vitest';
-import { ALL_GIT_HOOKS } from '../scripts/git_hooks.mjs';
 
 // WI-0140: scripts/install.mjs commits the `.claude/.scratch/` ignore rule to the `.gitignore` of the repository it
 // runs in, on `main` or `master`, and reports what happened in a `gitignore` entry. Every fixture lives in a temporary
@@ -227,7 +226,7 @@ describe('WI-0140 install.mjs commits the .claude/.scratch/ ignore rule', { time
     expect(report.gitignore.reason).toContain('feature');
     expect(report.gitignore.commit).toBeUndefined();
     const hooksDirectory = join(consumer, '.git', 'hooks');
-    expect(report.hooks).toEqual(ALL_GIT_HOOKS.map((name) => join(hooksDirectory, name)));
+    expect([...report.hooks].sort()).toEqual(['pre-commit', 'pre-push', 'post-merge', 'post-checkout'].map((name) => join(hooksDirectory, name)).sort());
     expect(await readFile(join(hooksDirectory, 'pre-commit'), 'utf8')).toContain('# >>> sdlc managed hook >>>');
     expect(await snapshot(consumer)).toEqual(before);
   });

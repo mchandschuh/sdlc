@@ -110,8 +110,19 @@ async function createRepository(layout: Layout, name: string): Promise<string> {
   return root;
 }
 
+/**
+ * The hooks of a repository whose hooks call the dispatcher beside the layout's sdlc checkout, written by the test: the
+ * wrapper the installer wrote before WI-0285, which `install.mjs --hooks` no longer writes in a repository other than the
+ * sdlc repository (its hooks call the shim, which runs a bundle of an sdlc home).
+ */
 async function installHooks(layout: Layout, root: string): Promise<void> {
-  await execFileAsync(process.execPath, [join(layout.sdlc, 'scripts/install.mjs'), '--hooks'], { cwd: root, env: cleanEnvironment({ HOME: layout.home }) });
+  const directory = join(root, '.git/hooks');
+  await mkdir(directory, { recursive: true });
+  for (const name of ['pre-commit', 'post-merge', 'pre-push']) {
+    const wrapper = ['#!/bin/sh', '# >>> sdlc managed hook >>>', `node "${join(layout.sdlc, 'scripts/git_hooks.mjs')}" dispatch "${name}" "$@"`, 'status=$?', 'if [ "$status" -ne 0 ]; then exit "$status"; fi', '# <<< sdlc managed hook <<<', ''];
+    await writeFile(join(directory, name), wrapper.join('\n'));
+    await chmod(join(directory, name), 0o755);
+  }
 }
 
 async function write(root: string, path: string, content: readonly string[] | string): Promise<void> {
