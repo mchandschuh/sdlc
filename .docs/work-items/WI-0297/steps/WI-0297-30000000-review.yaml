@@ -49,7 +49,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -95,4 +95,68 @@ task:
         ref: .docs/work-items/WI-0297/steps/WI-0297-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip a48c8c52 (one commit on master 591eb579). Decision accepted: no high finding. abandonWorkItem now refuses only the statuses in CLOSED_STATUSES (complete, withdrawn, abandoned) and otherwise abandons by the same validated, compare-and-swap commit; the worktree and branch are removed only when they exist, which the code already handled for an active item whose branch is gone, so a never-started planned item is abandoned by the commit alone with branchTip and worktreePath null. Request-only and missing records are still refused, the checkout-on-merge-target, record-clean and worktree-clean preconditions come after the status check and apply to every status, and no refusal says 'only an active'. The help, both golden help files and SKILL.md (table row, section 4 opening, step 1, step 2, step 4 and the no-branch sentence) state the new precondition. The diff touches only implementation ownedPaths and WI-0297 records; nothing under a forbiddenFileWrites entry. Gates reproduced: yarn typecheck 0, yarn build 0, yarn test 0 (80 files, 1450 passed, 1 skipped), STATE validate 0, trace 10 rows 0 gaps 0 unresolved. sdlc work-item merge-check is not registered in this build."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "REQ_001 and REQ_002: TC-PLANNED-ABANDONED asserts exit 0, one new commit whose parent is the old tip with the abandon subject, a diff of only the record, the parsed record equal to the old one with status abandoned, the report validated against cli-work-item-abandon/v1 with branchTip and worktreePath null and primaryCommit equal to the tip, no new ref, the checkout on master at the tip with empty status, and work-item validate valid. TC-OTHER-STATUSES-ABANDONED covers accepted, deferred and an implemented item with a branch commit and a worktree (branchTip, worktreePath, branch and worktree gone). TC-NOT-ABANDONABLE-REFUSED refuses complete, withdrawn, abandoned, request-only and missing with exit 1, empty stdout, id and cause named, no 'only an active', and an unchanged snapshot of refs, worktree list, status and file digests. TC-PLANNED-PRECONDITIONS covers a run off the merge target, a modified record and a dirty worktree of an implemented item, each refused with the snapshot unchanged. By reasoning, dropping withdrawn from CLOSED_STATUSES makes WI-0008 abandonable and fails TC-NOT-ABANDONABLE-REFUSED; restoring the old active-only check fails TC-PLANNED-ABANDONED. The recorded fail-before run shows all four tests failing on the unchanged code."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "REQ_003 and REQ_004: the HELP summary, description and exit text, tests/fixtures/cli-help/work-item-abandon.txt and work-item.txt, and SKILL.md state that a planned work item or any other not complete, withdrawn or abandoned is abandoned; no option changed. Remaining 'active' mentions describe a started item whose branch is gone. The diff of existing tests is the removed planned variant line of TC-NOT-ACTIVE (and its now-unused argument) and the not-active and not-found rows with captured literals of the characterization file (not-active retargeted to request-only WI-0904); nothing else. The four tests carry exactly one marker each directly above a test whose title starts with its id, use a temporary repository and a temporary HOME, and set no live data. All paths changed are in the implementation ownedPaths or .docs/work-items/WI-0297/. Gates pass."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0297-30000000_FIND-001"
+    findings:
+      - id: WI-0297-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. For a never-started work item the commit body says 'The context branch <name> no longer existed; no worktree had it checked out.', although the branch never existed. The implementation result records it as a limitation that follows the task steps. The body is informational, no requirement or criterion pins it, and changing it needs a new test for little value."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - src/core/work-item-abandon.ts
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0297-20000000#result/implementation
+        claim: "The reviewer read the full `git diff master...HEAD` at a48c8c52 (10 paths: abandon.ts, abandon.command.ts, SKILL.md, the two golden help files, the characterization file, tests/work-item-abandon.test.ts, the new tests/work-item-abandon-planned.test.ts and the two task records) and the rest of abandonWorkItem to confirm the worktree and branch steps are guarded by existence. No changed path is under a forbiddenFileWrites entry or outside ownedPaths."
+        tier: inspection
+        source: agent
+      - id: EVID-002
+        kind: test
+        ref: tests/work-item-abandon-planned.test.ts
+        claim: "Through STATE gate-run on the branch tip: yarn typecheck 0, yarn build 0, yarn test 0 (80 test files, 1450 passed, 1 skipped; .claude/.scratch/WI-0297/reviewer-test.txt). These are the commands `STATE gates` prints. work-item trace: 10 rows, 0 gaps, 0 unresolved references; each of the four executable cases has one implementation entry, one marker and a passing execution, the inspection and operational cases have EXEC-002 and EXEC-003. STATE validate --work-item WI-0297 exit 0."
+        tier: integration
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0297/steps/WI-0297-20000000-implementation.yaml
+        claim: "Reproduced the inspection and operational cases: help, golden files and SKILL.md read against REQ_003; amendments for WI-0297 list the three amends of WI-0135 requirements (REQ_002, REQ_003_AC_001, REQ_006_AC_001, complete), which this work item's requirements declare in `amends`, so they prevail over the old wording. `sdlc work-item merge-check` is not registered (unknown arguments)."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "No mutation was run on a copy; the fail-without-change property was checked by reading the recorded fail-before run and by reasoning on CLOSED_STATUSES and the status check."
+      - "A failure after the abandon commit is not tested for planned items, as in WI-0135; the code path is shared and unchanged."
+      - "A record whose status is not a string is abandoned (the old code refused it); the work-item schema makes such a record invalid, so it cannot exist on a validated tree."
+    nonClaims:
+      - This review is not an approval to deploy or publish; integration into master is the integrator's step.
+    executionReceipt:
+      executionId: WI-0297-30000000_EXEC-REVIEW-R1
+      status: succeeded
