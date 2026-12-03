@@ -118,7 +118,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: active
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -235,4 +235,209 @@ task:
       - "Update README.md (the paragraph on `--repository` and the registry, and a short passage on `.sdlc/binding.json`) and SKILL.md minimally: section 2, the `--repository` paragraph (a name is a repository id of `~/.sdlc/registry.json` or the directory name of a root registered there, an ambiguous name is reported, and the configuration's map names apply only while the registry does not exist) and a command-table row for `repository list`; section 5, where the dependency resolution names the registry it reads; section 7, the installer's registration paragraph (identity, registry, migration, worktrees) and one paragraph on `.sdlc/binding.json`, sdlc-binding/v1, the library and the legacy reading. Keep the section 5 phrases that WI-0151-10000000_TC-SKILL-GUIDANCE (tests/work-item-dependencies.test.ts) and WI-0152-10000000_TC-SKILL-GUIDANCE (tests/work-item-next.test.ts) assert, among them '`repositories` registry of the sdlc configuration' and 'through the `repositories` registry', and add the registry file beside them, so those tests stay unchanged. Use no `/home/` path in added text."
       - After the final commit record the README and SKILL.md inspection (TC-DOCS), then TC-SCOPE-AND-GATES after the final edit, and record a verification entry for each.
       - "Ordering: WI-0257 (active) changes the same registration step of scripts/install.mjs and adds tests to tests/foreign-repository-hooks.test.ts that read the `repositories` map and the `config.repository` report entry from a linked worktree. If it lands first, rebase onto master (never merge master into the context branch), replace its registration with the registry step (its main-checkout rule is WI-0281_REQ_004_AC_001's worktree rule), and change only the assertions of its tests that pin the configuration map or the `config` report entry, without markers, as for the WI-0138 tests above; WI-0281_REQ_004 supersedes WI-0257_REQ_001 and WI-0257_REQ_002. WI-0215 (planned) adds a describe block to tests/repository-option.test.ts; WI-0118, WI-0172 and WI-0218 own tests/git-hooks.test.ts or tests/foreign-repository-hooks.test.ts; WI-0216, WI-0217 and WI-0280 add commands to src/cli/help.ts, tests/fixtures/cli-help/root.txt and tests/command-discovery.test.ts; many work items own SKILL.md and README.md. If any lands first, rebase and keep both changes. If one of them moved or replaced code this task changes, request the paths where it now lives with `STATE scope-request` and the wording of each criterion and test case that names the old place with `STATE amend-request`. WI-0280 (planned) adds `sdlc bundle list`, whose WI-0280_REQ_004_AC_002 finds the registered repositories in the `repositories` map of the sdlc configuration, which this task's installer migration removes (WI-0281_REQ_005 amends that criterion). Whichever of the two lands second makes that reader use the registry: if WI-0280 has landed first, rebase onto master, request src/core/bundle-list.ts, and any test of it whose assertion changes, with `STATE scope-request`, and make it read the registered roots through this task's registry reader (the configuration map only while ~/.sdlc/registry.json does not exist); WI-0280's own records are not edited."
-  result: null
+  result:
+    status: partially-implemented
+    implementation:
+      summary: The binding schema and library, the repository identity, the registry module, the installer registration with the migration of the old map, the registry readers (--repository, validate, next, dispatch and the dispatch preview), the repository list command with its response schema, the documentation and fifteen marked tests are done. The complete suite fails in one place outside the task ownedPaths, tests/collection-list-removal.test.ts, which pins the list of command modules and needs the new repository list module; a scope request for that file is open, so TC-SCOPE-AND-GATES is not yet recorded as passed.
+      changes:
+        - id: WI-0281-20000000_CHANGE-001
+          type: production-code
+          summary: "src/core/repository-binding.ts (new): the rules of sdlc-binding/v1 in code (bindingFindings), parseBinding, readBinding (bound, legacy with one warning line naming both files, unbound; an invalid binding file is an error naming it and never falls back to the legacy pin), writeBinding (validates first, two-space JSON with a final newline, temporary file and rename), generateRepositoryId (16 random bytes as 32 hex characters), bindingFromManifest (version, hash, id, lockfileSha256 and node from a bundle manifest) and bundleDirectory (the only function that builds a bundle directory: the id is checked for `/`, `..` and `<semVer>-<12 lowercase hex>` before anything else)."
+          objectiveRefs:
+            - WI-0281-20000000_OBJ-001
+          paths:
+            - src/core/repository-binding.ts
+        - id: WI-0281-20000000_CHANGE-002
+          type: production-code
+          summary: "src/core/repository-identity.ts (new): repositoryIdentity(path) gives the main checkout (the first entry of `git worktree list`), the primary branch (master, otherwise main), the repositoryId of the .sdlc/binding.json committed there (read with ls-tree and cat-file, never from a working tree; an invalid file is an error naming the file and the branch), otherwise the first 32 hex characters of the sha256 of the origin URL normalized as repositoryIdentifier normalizes it, otherwise of the root; a path outside a repository gets the path identity of the path as given. repositoryIdentifier in src/core/global-reference.ts is unchanged."
+          objectiveRefs:
+            - WI-0281-20000000_OBJ-002
+          paths:
+            - src/core/repository-identity.ts
+        - id: WI-0281-20000000_CHANGE-003
+          type: production-code
+          summary: "src/core/repository-registry.ts (new): registry path (<home>/.sdlc/registry.json with the home that configuration resolution uses), the rules of sdlc-registry/v1 in code, readRegistryFile, registrySource (the registry is the only source when it exists; the configuration map, unchanged and never written, only while it does not), registeredRepositories (the registry roots keyed by their own path for ForeignWorkItemReader, otherwise the map), listRepositories and matchRegisteredRoots. src/core/repository-selection.ts resolves --repository through the registry (id, else directory name; no match, several matches and a root that is not a directory are one-line errors; the configuration-map branch and its messages are unchanged). validate, next and dispatch pass registeredRepositories instead of the configuration map. sdlcRepositories of src/core/work-item-dispatch-agents.ts reads the registry roots when the file exists, so the dispatch preview follows; .claude/scripts is unchanged."
+          objectiveRefs:
+            - WI-0281-20000000_OBJ-003
+          paths:
+            - src/core/repository-registry.ts
+            - src/core/repository-selection.ts
+            - src/core/work-item-dispatch-agents.ts
+            - src/cli/commands/work-item/validate.command.ts
+            - src/cli/commands/work-item/next.command.ts
+            - src/cli/commands/work-item/dispatch.command.ts
+        - id: WI-0281-20000000_CHANGE-004
+          type: production-code
+          summary: src/cli/commands/repository/list.command.ts (new) with HELP metadata, the group summary of `repository` in src/cli/help.ts, golden help files for repository list, repository and root, the contribution file tests/support/cli-command-fixtures/repository-list.json and the entry in the expected list of tests/command-discovery.test.ts (no marker).
+          objectiveRefs:
+            - WI-0281-20000000_OBJ-003
+          paths:
+            - src/cli/commands/repository/list.command.ts
+            - src/cli/help.ts
+            - tests/fixtures/cli-help/repository-list.txt
+            - tests/fixtures/cli-help/repository.txt
+            - tests/fixtures/cli-help/root.txt
+            - tests/support/cli-command-fixtures/repository-list.json
+            - tests/command-discovery.test.ts
+        - id: WI-0281-20000000_CHANGE-005
+          type: production-code
+          summary: "scripts/install.mjs: installConfig is replaced by installRegistration, self-contained as before (it imports only node:crypto beside what it imported). It computes the identity as the library does (the narrow committed-binding check), reads ~/.sdlc/registry.json or, when absent, the repositories map of ~/.sdlc/config.json, places each mapped path under its identity, adds the main checkout root to its id and removes it from every other entry, drops empty entries, writes the registry only when its content changes (temporary file and rename), and then rewrites config.json without repositories (keeping every other property; never creating it). Every read and check precedes the first write. The `config` entry of the JSON report becomes `registry: { path, id, root, status }`; the --help text describes the registry and the migration. Hook installation, the version pin and entry scripts, the agents and skill links and the .gitignore step are unchanged."
+          objectiveRefs:
+            - WI-0281-20000000_OBJ-002
+          paths:
+            - scripts/install.mjs
+        - id: WI-0281-20000000_CHANGE-006
+          type: schema
+          summary: schemas/sdlc-binding/v1/sdlc-binding.schema.json, schemas/sdlc-registry/v1/sdlc-registry.schema.json and schemas/sdlc-cli-repository-list/v1/sdlc-cli-repository-list.schema.json (new, closed, every property described with examples); in schemas/sdlc-config/v1/sdlc-config.schema.json only the descriptions of the schema and of repositories changed.
+          objectiveRefs:
+            - WI-0281-20000000_OBJ-001
+            - WI-0281-20000000_OBJ-002
+            - WI-0281-20000000_OBJ-003
+          paths:
+            - schemas/sdlc-binding/v1/sdlc-binding.schema.json
+            - schemas/sdlc-registry/v1/sdlc-registry.schema.json
+            - schemas/sdlc-cli-repository-list/v1/sdlc-cli-repository-list.schema.json
+            - schemas/sdlc-config/v1/sdlc-config.schema.json
+        - id: WI-0281-20000000_CHANGE-007
+          type: documentation
+          summary: "README.md (the installer paragraph on the registry, the migration, --repository and the ambiguity, and a paragraph on .sdlc/binding.json) and SKILL.md (section 2: the --repository bullet and the repository list row; section 5: the registry the dependency resolution reads; section 7: the registration paragraph rewritten and one paragraph on .sdlc/binding.json). The phrases tests/work-item-dependencies.test.ts and tests/work-item-next.test.ts assert are kept. No added text holds a /home/ path."
+          objectiveRefs:
+            - WI-0281-20000000_OBJ-004
+          paths:
+            - README.md
+            - SKILL.md
+        - id: WI-0281-20000000_CHANGE-008
+          type: test-code
+          summary: "New tests/repository-binding.test.ts (4), tests/repository-registry.test.ts (10), tests/claude-entry-dispatch/WI-0281.test.ts (1) and tests/support/repository-registry.ts. Existing tests changed without markers: tests/repository-option.test.ts (createTwoRepositories writes the legacy ~/.sdlc/config.json map instead of running the installer), tests/foreign-repository-hooks.test.ts (WI-0053 TC-CWD-CONFIG-INDEPENDENCE expects the configuration file unchanged; the created-config assertion removed from WI-0138 TC-INSTALL-CREATES-REGISTRY; WI-0138 TC-INSTALL-KEEPS-CONFIG expects the earlier configuration without repositories) and tests/git-hooks.test.ts (the two lines that read home/.sdlc/config.json removed)."
+          objectiveRefs:
+            - WI-0281-20000000_OBJ-001
+            - WI-0281-20000000_OBJ-002
+            - WI-0281-20000000_OBJ-003
+          paths:
+            - tests/repository-binding.test.ts
+            - tests/repository-registry.test.ts
+            - tests/claude-entry-dispatch/WI-0281.test.ts
+            - tests/support/repository-registry.ts
+            - tests/repository-option.test.ts
+            - tests/foreign-repository-hooks.test.ts
+            - tests/git-hooks.test.ts
+        - id: WI-0281-20000000_CHANGE-009
+          type: documentation
+          summary: "Task records: this implementation result (task active)."
+          objectiveRefs:
+            - WI-0281-20000000_OBJ-004
+          paths:
+            - .docs/work-items/WI-0281/steps/WI-0281-20000000-implementation.yaml
+      testImplementations:
+        - testCaseRef: WI-0281-10000000#test-case/WI-0281-10000000_TC-BINDING-SCHEMA
+          path: tests/repository-binding.test.ts
+          selector: WI-0281-10000000_TC-BINDING-SCHEMA accepts the stated shapes and rejects every malformed or unsafe value
+          traceMarker: "SDLC-TEST-CASE: WI-0281-10000000_TC-BINDING-SCHEMA"
+        - testCaseRef: WI-0281-10000000#test-case/WI-0281-10000000_TC-BINDING-WRITE-READ
+          path: tests/repository-binding.test.ts
+          selector: WI-0281-10000000_TC-BINDING-WRITE-READ writes a binding built from a manifest and reads it back, and writes nothing for an invalid one
+          traceMarker: "SDLC-TEST-CASE: WI-0281-10000000_TC-BINDING-WRITE-READ"
+        - testCaseRef: WI-0281-10000000#test-case/WI-0281-10000000_TC-BINDING-LEGACY
+          path: tests/repository-binding.test.ts
+          selector: WI-0281-10000000_TC-BINDING-LEGACY reads the legacy pin as legacy with one warning and refuses an invalid binding file
+          traceMarker: "SDLC-TEST-CASE: WI-0281-10000000_TC-BINDING-LEGACY"
+        - testCaseRef: WI-0281-10000000#test-case/WI-0281-10000000_TC-MALICIOUS-ID
+          path: tests/repository-binding.test.ts
+          selector: WI-0281-10000000_TC-MALICIOUS-ID rejects a bundle id with a separator, a parent segment or a wrong shape before any path is built
+          traceMarker: "SDLC-TEST-CASE: WI-0281-10000000_TC-MALICIOUS-ID"
+        - testCaseRef: WI-0281-10000000#test-case/WI-0281-10000000_TC-IDENTITY-BINDING
+          path: tests/repository-registry.test.ts
+          selector: WI-0281-10000000_TC-IDENTITY-BINDING takes the identity from the binding committed on the primary branch and refuses an invalid one
+          traceMarker: "SDLC-TEST-CASE: WI-0281-10000000_TC-IDENTITY-BINDING"
+        - testCaseRef: WI-0281-10000000#test-case/WI-0281-10000000_TC-IDENTITY-FALLBACKS
+          path: tests/repository-registry.test.ts
+          selector: WI-0281-10000000_TC-IDENTITY-FALLBACKS falls back to the normalized origin, then to the root path, and never reads the legacy pin as a binding
+          traceMarker: "SDLC-TEST-CASE: WI-0281-10000000_TC-IDENTITY-FALLBACKS"
+        - testCaseRef: WI-0281-10000000#test-case/WI-0281-10000000_TC-IDENTITY-WORKTREE
+          path: tests/repository-registry.test.ts
+          selector: WI-0281-10000000_TC-IDENTITY-WORKTREE resolves a linked worktree on a branch without the binding to its main checkout and registers that root
+          traceMarker: "SDLC-TEST-CASE: WI-0281-10000000_TC-IDENTITY-WORKTREE"
+        - testCaseRef: WI-0281-10000000#test-case/WI-0281-10000000_TC-INSTALL-REGISTERS
+          path: tests/repository-registry.test.ts
+          selector: WI-0281-10000000_TC-INSTALL-REGISTERS registers the repository under its identity, changes nothing on a rerun, follows an identity change and refuses an invalid committed binding
+          traceMarker: "SDLC-TEST-CASE: WI-0281-10000000_TC-INSTALL-REGISTERS"
+        - testCaseRef: WI-0281-10000000#test-case/WI-0281-10000000_TC-SAME-NAME-CLONES
+          path: tests/repository-registry.test.ts
+          selector: WI-0281-10000000_TC-SAME-NAME-CLONES keeps same-named repositories and clones registered and reports an ambiguous --repository name without running the command
+          traceMarker: "SDLC-TEST-CASE: WI-0281-10000000_TC-SAME-NAME-CLONES"
+        - testCaseRef: WI-0281-10000000#test-case/WI-0281-10000000_TC-INSTALL-MIGRATES
+          path: tests/repository-registry.test.ts
+          selector: WI-0281-10000000_TC-INSTALL-MIGRATES migrates the repositories map once, keeps other configuration and refuses an invalid file without changing any
+          traceMarker: "SDLC-TEST-CASE: WI-0281-10000000_TC-INSTALL-MIGRATES"
+        - testCaseRef: WI-0281-10000000#test-case/WI-0281-10000000_TC-REGISTRY-DEPENDENCIES
+          path: tests/repository-registry.test.ts
+          selector: WI-0281-10000000_TC-REGISTRY-DEPENDENCIES reads the registry for validate, next and dispatch, and ignores the configuration map while the registry exists
+          traceMarker: "SDLC-TEST-CASE: WI-0281-10000000_TC-REGISTRY-DEPENDENCIES"
+        - testCaseRef: WI-0281-10000000#test-case/WI-0281-10000000_TC-LEGACY-CONFIG-READ
+          path: tests/repository-registry.test.ts
+          selector: WI-0281-10000000_TC-LEGACY-CONFIG-READ reads the configuration map unchanged while no registry exists and neither creates the registry nor rewrites the configuration
+          traceMarker: "SDLC-TEST-CASE: WI-0281-10000000_TC-LEGACY-CONFIG-READ"
+        - testCaseRef: WI-0281-10000000#test-case/WI-0281-10000000_TC-REPOSITORY-SELECT
+          path: tests/repository-registry.test.ts
+          selector: WI-0281-10000000_TC-REPOSITORY-SELECT selects by directory name or id through the registry only and refuses an unknown, missing or removed name without running a command
+          traceMarker: "SDLC-TEST-CASE: WI-0281-10000000_TC-REPOSITORY-SELECT"
+        - testCaseRef: WI-0281-10000000#test-case/WI-0281-10000000_TC-REPOSITORY-LIST
+          path: tests/repository-registry.test.ts
+          selector: WI-0281-10000000_TC-REPOSITORY-LIST lists every registered root in order, writes nothing, and fails with one line for an invalid registry or an unknown option
+          traceMarker: "SDLC-TEST-CASE: WI-0281-10000000_TC-REPOSITORY-LIST"
+        - testCaseRef: WI-0281-10000000#test-case/WI-0281-10000000_TC-PREVIEW-REGISTRY
+          path: tests/claude-entry-dispatch/WI-0281.test.ts
+          selector: WI-0281-10000000_TC-PREVIEW-REGISTRY classifies a dependency on a repository registered only in registry.json from that repository's primary branch
+          traceMarker: "SDLC-TEST-CASE: WI-0281-10000000_TC-PREVIEW-REGISTRY"
+    verification:
+      status: partial
+      objectiveRefs:
+        - WI-0281-20000000_OBJ-001
+        - WI-0281-20000000_OBJ-002
+        - WI-0281-20000000_OBJ-003
+        - WI-0281-20000000_OBJ-004
+      tests:
+        - id: WI-0281-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0281-10000000#test-case/WI-0281-10000000_TC-BINDING-SCHEMA
+            - WI-0281-10000000#test-case/WI-0281-10000000_TC-BINDING-WRITE-READ
+            - WI-0281-10000000#test-case/WI-0281-10000000_TC-BINDING-LEGACY
+            - WI-0281-10000000#test-case/WI-0281-10000000_TC-MALICIOUS-ID
+            - WI-0281-10000000#test-case/WI-0281-10000000_TC-IDENTITY-BINDING
+            - WI-0281-10000000#test-case/WI-0281-10000000_TC-IDENTITY-FALLBACKS
+            - WI-0281-10000000#test-case/WI-0281-10000000_TC-IDENTITY-WORKTREE
+            - WI-0281-10000000#test-case/WI-0281-10000000_TC-INSTALL-REGISTERS
+            - WI-0281-10000000#test-case/WI-0281-10000000_TC-SAME-NAME-CLONES
+            - WI-0281-10000000#test-case/WI-0281-10000000_TC-INSTALL-MIGRATES
+            - WI-0281-10000000#test-case/WI-0281-10000000_TC-REGISTRY-DEPENDENCIES
+            - WI-0281-10000000#test-case/WI-0281-10000000_TC-PREVIEW-REGISTRY
+            - WI-0281-10000000#test-case/WI-0281-10000000_TC-LEGACY-CONFIG-READ
+            - WI-0281-10000000#test-case/WI-0281-10000000_TC-REPOSITORY-SELECT
+            - WI-0281-10000000#test-case/WI-0281-10000000_TC-REPOSITORY-LIST
+          target: tests/repository-binding.test.ts, tests/repository-registry.test.ts and tests/claude-entry-dispatch/WI-0281.test.ts
+          command: yarn vitest run tests/repository-binding.test.ts tests/repository-registry.test.ts tests/claude-entry-dispatch/WI-0281.test.ts (and the complete suite through STATE gate-run)
+          status: passed
+          result: "All 15 marked tests pass (15 of 15; the complete suite ran 1351 tests, 1350 passed and 1 failed outside this work item, see EXEC-003). Fail-without-change (a copy of master with the three new test files and tests/support/repository-registry.ts, .claude/.scratch/WI-0281/implementer-base-run.txt): tests/repository-binding.test.ts and tests/repository-registry.test.ts fail to load because src/core/repository-binding.ts and src/core/repository-identity.ts do not exist, and TC-PREVIEW-REGISTRY fails with `expected blocked to be implement` because the unchanged preview reads only the configuration files. With the two new library modules and the three schemas added to that copy but no installer, selection, registry or command change (.claude/.scratch/WI-0281/implementer-base-run-2.txt), 8 of the 14 tests fail: TC-IDENTITY-WORKTREE, TC-INSTALL-REGISTERS, TC-SAME-NAME-CLONES, TC-INSTALL-MIGRATES, TC-REGISTRY-DEPENDENCIES, TC-LEGACY-CONFIG-READ, TC-REPOSITORY-SELECT and TC-REPOSITORY-LIST. Pass either way once the library modules exist: TC-BINDING-SCHEMA, TC-BINDING-WRITE-READ, TC-BINDING-LEGACY, TC-MALICIOUS-ID, TC-IDENTITY-BINDING and TC-IDENTITY-FALLBACKS, which test only the new library and schema and so fail only through their absence."
+        - id: WI-0281-20000000_EXEC-002
+          type: inspection
+          testCaseRefs:
+            - WI-0281-10000000#test-case/WI-0281-10000000_TC-DOCS
+          target: README.md and SKILL.md of the context branch after the final edit
+          command: Read the README installer paragraphs and SKILL.md sections 2, 5 and 7; `git diff -U0 master...HEAD -- README.md SKILL.md | grep "^+" | grep -c /home/`
+          status: passed
+          result: Both documents name .sdlc/binding.json and sdlc-binding/v1, the legacy reading of .sdlc/version.json, the identity with its two fallbacks and the worktree rule, ~/.sdlc/registry.json and the migration of the repositories map, the ambiguity of --repository and sdlc repository list (SKILL.md section 2 has the table row and the --repository bullet, section 5 the registry the dependency resolution reads, section 7 the registration paragraph). The count of added /home/ lines is 0.
+        - id: WI-0281-20000000_EXEC-003
+          type: operational
+          testCaseRefs:
+            - WI-0281-10000000#test-case/WI-0281-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0281 context branch
+          command: STATE gate-run for yarn test (.claude/.scratch/WI-0281/implementer-suite-run-2.txt)
+          status: blocked
+          result: "yarn test: 66 files, 1350 tests passed, 1 failed, 1 skipped. The one failure is WI-0050 TC-COMMAND-REGRESSION in tests/collection-list-removal.test.ts, which pins the list of command modules (a pinned-list entry for cli/commands/repository/list.command.ts is missing); the file is outside the ownedPaths and a scope request for it is open. The final gate run, the schema gate, work-item validate and the diff check follow its approval."
+    limitations:
+      - The final gates (yarn typecheck, yarn build, yarn test, the schema gate, work-item validate, STATE validate and the diff against master) are recorded only after the scope request for tests/collection-list-removal.test.ts is decided.
+      - An invalid ~/.sdlc/registry.json makes work-item validate, next and dispatch exit 1 even for a work item with no dependency on another repository, as an invalid config.json already does; the dispatch preview reads an invalid registry as registering nothing.
+      - The installer migrates the repositories map only while no registry exists; a map left in config.json beside an existing registry is ignored and not removed.
+      - A repository whose committed binding is invalid, among the paths of a migrated map, stops the installer like the repository it runs in.
+      - Origin URLs are configured on temporary repositories and never fetched, so the remote identity is proven from the configured URL only.

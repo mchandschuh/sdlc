@@ -385,12 +385,27 @@ function repositoryIdentifier(root: Json) {
 }
 
 /**
- * The `repositories` registry of the sdlc configuration, read at call time from the files the CLI's configuration
+ * The registered repositories, read at call time. When $HOME/.sdlc/registry.json exists it is the only source: its
+ * roots in registry order, each as its own entry (a file that is not a valid registry registers nothing). While it
+ * does not exist, the `repositories` registry of the sdlc configuration, read from the files the CLI's configuration
  * resolution reads, later files taking precedence: the package's .config/config.json, $HOME/.sdlc/config.json, and
  * config.json in the directory SDLC_CONFIG names. A file that is missing or not valid JSON adds nothing, and so does
  * an entry whose path is not an absolute path string. Entries keep the order the merged configuration gives them.
  */
 function sdlcRepositories() {
+  const document = readJsonFile(join(homedir(), '.sdlc', 'registry.json'));
+  if (document !== undefined) {
+    const entries: Json[] = [];
+    const repositories = document?.repositories;
+    if (typeof repositories === 'object' && repositories !== null && !Array.isArray(repositories)) {
+      for (const entry of Object.values(repositories) as Json[]) {
+        const roots = (entry as Json)?.roots;
+        if (!Array.isArray(roots)) continue;
+        for (const root of roots) if (typeof root === 'string' && root.startsWith('/')) entries.push([root, root]);
+      }
+    }
+    return entries;
+  }
   const files = [join(lib().SDLC_ROOT, '.config', 'config.json'), join(homedir(), '.sdlc', 'config.json')];
   if (process.env.SDLC_CONFIG) files.push(join(process.env.SDLC_CONFIG, 'config.json'));
   const registry: Record<string, string> = {};

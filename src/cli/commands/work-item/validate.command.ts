@@ -3,6 +3,7 @@ import { registerDocumentedOptions, renderUsage } from '../../help.js';
 import { DiscoveryError } from '../../../core/discovery.js';
 import { resolveCommandContext } from '../../../core/operative-root.js';
 import { validateWorkItem, type WorkItemValidationReport } from '../../../core/work-item-validation.js';
+import { registeredRepositories } from '../../../core/repository-registry.js';
 
 function printReport(report: WorkItemValidationReport, json: boolean): void {
   if (json) {
@@ -52,8 +53,8 @@ export default function createWorkItemValidateCommand(_context: SdlcCommandConte
       if (Array.isArray(argv.workItem)) throw new DiscoveryError('Duplicate --work-item option.');
       if (typeof argv.workItem !== 'string' || argv.workItem.length === 0) throw new DiscoveryError(renderUsage(HELP));
       const context = await resolveCommandContext(typeof argv.repositoryRoot === 'string' ? argv.repositoryRoot : undefined);
-      // The registry of the configuration lets validation read dependencies on other repositories' work items.
-      const report = await validateWorkItem(context.repositoryRoot, argv.workItem, undefined, context.schemaRegistryRoot, { repositories: context.config?.repositories });
+      // The repository registry (the configuration's map while the registry file does not exist) lets validation read dependencies on other repositories' work items.
+      const report = await validateWorkItem(context.repositoryRoot, argv.workItem, undefined, context.schemaRegistryRoot, { repositories: await registeredRepositories(context.config?.repositories) });
       printReport(report, argv.json === true);
       return report.valid ? 0 : 1;
     },
