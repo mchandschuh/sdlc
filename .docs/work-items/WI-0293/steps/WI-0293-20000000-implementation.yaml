@@ -83,7 +83,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -218,4 +218,211 @@ task:
         - Stop every process a test starts, also when the test fails.
       - "Re-pin, with no marker and no title change: WI-0274-10000000_TC-DISPATCH-PRECEDENCE asserts that the first pass's `record.left` is exactly `['WI-0201']`. Its fixture has an accepted plan, WI-0300, whose planning branch no worktree has checked out, so the train now leaves WI-0300 too. Change only the expected list so that it includes WI-0300; the assertions on the start entries stay as they are. Run the whole suite before changing any other existing assertion. Name every re-pin in the result with the WI-0293 rule that requires it, and add no marker to a re-pinned test."
       - Record fail-before evidence for WI-0293-10000000_TC-ONE-PASS-PLANS-FIRST and WI-0293-10000000_TC-DISPATCH-LEFT-PLANS against the unchanged train and classification. Run the gates after the final edit and record a verification.tests entry for WI-0293-10000000_TC-SCOPE-AND-GATES. Say in the result whether the base contained `land-plan`, for WI-0293-10000000_TC-SHARED-LANDING.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: 'The merge train (.claude/scripts/sdlc-merge-train.mjs) also lands the accepted plans the classification lists
+        in stage `plan-integrate`: a plan whose step-1 preconditions hold is landed as the integrator''s stage lands it (advisory
+        overlap check, a --no-ff merge with the prescribed message and the configured trailer, `work-item validate`, the dependents
+        commit, cleanup, clearing of the planning state), with no gate or suite run, before any `integrate` item of the same
+        train is rebased or gated, under the one integrator lock and with the main-checkout lock around each merge. A plan that
+        fails a check is left with its reason (never ejected) and listed in merge-train.json with its planning-branch tip. While
+        the train runs, the start list gives the integrator a `plan-integrate` item only when the record leaves it at its current
+        planning-branch tip and the recorded primary tip. The dispatcher and integrator definitions and SKILL.md say so. The
+        base of the branch (master 3c9f6c98 at the start, master 0b682902 at the last check) does not contain the `land-plan`
+        command of WI-0202 (it exists on branch WI-0202-land-plan-command only), so the landing steps are implemented once,
+        in the train; .claude/scripts/sdlc-orchestrator-state.mjs is unchanged.'
+      changes:
+      - id: WI-0293-20000000_CHANGE-001
+        type: production-code
+        summary: '.claude/scripts/sdlc-merge-train.mjs: the train also takes the `plan-integrate` items. select() adds planProblems(),
+          the checks of the integrator''s `plan-integrate` step 1 (no claim; the accepting round, or the planner''s recorded
+          decline, names the newest planning commit; the work item is still request-only on the primary branch; the planning
+          worktree exists and is clean; the planning branch changes nothing outside `.docs/work-items/<ID>/`), and ranks the
+          plans that pass with rankIntegrationCandidates; a plan that fails a check is left with the reason, never ejected,
+          and nothing of its branch, worktree or state is touched. runTrain() lands every plan taken, in rank order, before
+          the first `integrate` item is rebased or gated, under the one integrator lock; landPlan() takes the main-checkout
+          lock around each plan, re-checks, runs the test seam, the advisory overlap check (planningOverlap), the --no-ff merge
+          of the planning-branch tip with one -m per paragraph (subject, `Overlaps:`, `Declined findings: round <n>: <reason>`,
+          the configured commitTrailer last), `work-item validate`, `work-item update-dependents` committed on its own as `<ID>:
+          chore(work-item): record dependents`, the cleanup of the planning worktree and branch, `clear --key planning`, and
+          prints `merged <ID> at <merge commit>`. A step after the merge that fails never reverts it: the others still run,
+          the item is flagged by `sdlc-merge-train`, and `; flagged: <reason>` is appended to the merged line. A merge that
+          fails before it lands is aborted and leaves the plan. writeRecord() lists the plans not merged with their planning-branch
+          tips; a pass that fails after it classified leaves them with the failure. The header comment describes this.'
+        objectiveRefs:
+        - WI-0293-20000000_OBJ-001
+        - WI-0293-20000000_OBJ-002
+        - WI-0293-20000000_OBJ-003
+        paths:
+        - .claude/scripts/sdlc-merge-train.mjs
+      - id: WI-0293-20000000_CHANGE-002
+        type: production-code
+        summary: 'src/core/work-item-dispatch-agents.ts: in the start-list loop, the train filter that skipped an `integrate`
+          item of the primary branch that the train''s latest pass did not leave at its current tip and the recorded primary
+          tip now also applies to a `plan-integrate` item (INTEGRATOR_STAGES.includes(item.stage); the branch of a plan is its
+          planning branch). The WI-0251 skip and integrationCanStart are unchanged. The doc comment above START_ORDER and the
+          comment at the filter say so.'
+        objectiveRefs:
+        - WI-0293-20000000_OBJ-003
+        paths:
+        - src/core/work-item-dispatch-agents.ts
+      - id: WI-0293-20000000_CHANGE-003
+        type: documentation
+        summary: The merge-train Monitor step of .claude/agents/sdlc-claude-entry.md, the opening of .claude/agents/sdlc-integrator.md
+          (its `## Stage` sections unchanged) and the two merge-train passages of SKILL.md (the dispatch start-list passage
+          and the sentence that lists who changes branch history) say that the train also lands accepted plans (`plan-integrate`)
+          and that, while it runs, the integrator gets only the work items the train left, plans included. The sentences WI-0274-10000000_TC-DEFINITIONS
+          pins are kept.
+        objectiveRefs:
+        - WI-0293-20000000_OBJ-004
+        paths:
+        - .claude/agents/sdlc-claude-entry.md
+        - .claude/agents/sdlc-integrator.md
+        - SKILL.md
+      - id: WI-0293-20000000_CHANGE-004
+        type: test-code
+        summary: 'tests/support/orchestrator-merge-train.ts (new): the merge-train fixture helpers moved out of tests/orchestrator-merge-train.test.ts
+          and exported (bodies unchanged; the per-file beforeAll and afterEach became useMergeTrainFixtures()), plus addPlans(),
+          planTip() and message() for plans. tests/orchestrator-merge-train.test.ts imports them; its describe block equals
+          master''s except for the one re-pin named in the limitations.'
+        objectiveRefs:
+        - WI-0293-20000000_OBJ-001
+        - WI-0293-20000000_OBJ-002
+        - WI-0293-20000000_OBJ-003
+        paths:
+        - tests/support/orchestrator-merge-train.ts
+        - tests/orchestrator-merge-train.test.ts
+      - id: WI-0293-20000000_CHANGE-005
+        type: test-code
+        summary: 'New marked test files: tests/orchestrator-merge-train/WI-0293.test.ts (five cases: the one pass with plans
+          first, the left plans, the landing details, the decline, the failure after the merge), tests/claude-entry-dispatch/WI-0293.test.ts
+          (the start list for plans while the train runs) and tests/agent-definitions/WI-0293.test.ts (the definitions and the
+          guide).'
+        objectiveRefs: &id001
+        - WI-0293-20000000_OBJ-001
+        - WI-0293-20000000_OBJ-002
+        - WI-0293-20000000_OBJ-003
+        - WI-0293-20000000_OBJ-004
+        paths:
+        - tests/orchestrator-merge-train/WI-0293.test.ts
+        - tests/claude-entry-dispatch/WI-0293.test.ts
+        - tests/agent-definitions/WI-0293.test.ts
+      testImplementations:
+      - testCaseRef: WI-0293-10000000#test-case/WI-0293-10000000_TC-ONE-PASS-PLANS-FIRST
+        path: tests/orchestrator-merge-train/WI-0293.test.ts
+        selector: WI-0293-10000000_TC-ONE-PASS-PLANS-FIRST one pass under one integrator lock lands two plans before it rebases
+          and gates an urgent integrate item
+        traceMarker: 'SDLC-TEST-CASE: WI-0293-10000000_TC-ONE-PASS-PLANS-FIRST'
+      - testCaseRef: WI-0293-10000000#test-case/WI-0293-10000000_TC-PLAN-CHECKS-LEFT
+        path: tests/orchestrator-merge-train/WI-0293.test.ts
+        selector: WI-0293-10000000_TC-PLAN-CHECKS-LEFT plans that fail a step-1 check are left with their reasons in the record,
+          untouched and not ejected, while a ready plan lands
+        traceMarker: 'SDLC-TEST-CASE: WI-0293-10000000_TC-PLAN-CHECKS-LEFT'
+      - testCaseRef: WI-0293-10000000#test-case/WI-0293-10000000_TC-PLAN-LANDING
+        path: tests/orchestrator-merge-train/WI-0293.test.ts
+        selector: WI-0293-10000000_TC-PLAN-LANDING the train lands a plan with the overlap paragraph, the configured trailer,
+          a separate dependents commit, the cleanup and the cleared planning state, and runs no gate for it
+        traceMarker: 'SDLC-TEST-CASE: WI-0293-10000000_TC-PLAN-LANDING'
+      - testCaseRef: WI-0293-10000000#test-case/WI-0293-10000000_TC-DECLINED-PLAN
+        path: tests/orchestrator-merge-train/WI-0293.test.ts
+        selector: WI-0293-10000000_TC-DECLINED-PLAN a plan whose round the planner declined gets a two-parent merge commit with
+          the Declined findings paragraph although a fast-forward is possible
+        traceMarker: 'SDLC-TEST-CASE: WI-0293-10000000_TC-DECLINED-PLAN'
+      - testCaseRef: WI-0293-10000000#test-case/WI-0293-10000000_TC-PLAN-AFTER-MERGE-FAILURE
+        path: tests/orchestrator-merge-train/WI-0293.test.ts
+        selector: WI-0293-10000000_TC-PLAN-AFTER-MERGE-FAILURE a merged plan that fails validation keeps its merge, is cleaned
+          up and flagged by the train, and the train goes on
+        traceMarker: 'SDLC-TEST-CASE: WI-0293-10000000_TC-PLAN-AFTER-MERGE-FAILURE'
+      - testCaseRef: WI-0293-10000000#test-case/WI-0293-10000000_TC-DISPATCH-LEFT-PLANS
+        path: tests/claude-entry-dispatch/WI-0293.test.ts
+        selector: WI-0293-10000000_TC-DISPATCH-LEFT-PLANS while the train runs, the integrator agent is offered only the plans
+          the train left at the current tips, after any integrate item that can start, and as before without a live train
+        traceMarker: 'SDLC-TEST-CASE: WI-0293-10000000_TC-DISPATCH-LEFT-PLANS'
+      - testCaseRef: WI-0293-10000000#test-case/WI-0293-10000000_TC-DEFINITIONS
+        path: tests/agent-definitions/WI-0293.test.ts
+        selector: WI-0293-10000000_TC-DEFINITIONS the dispatcher and integrator definitions and SKILL.md say the train also
+          lands plans and the integrator gets only what it left
+        traceMarker: 'SDLC-TEST-CASE: WI-0293-10000000_TC-DEFINITIONS'
+    verification:
+      status: passed
+      objectiveRefs: *id001
+      tests:
+      - id: WI-0293-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0293-10000000#test-case/WI-0293-10000000_TC-ONE-PASS-PLANS-FIRST
+        - WI-0293-10000000#test-case/WI-0293-10000000_TC-PLAN-CHECKS-LEFT
+        - WI-0293-10000000#test-case/WI-0293-10000000_TC-PLAN-LANDING
+        - WI-0293-10000000#test-case/WI-0293-10000000_TC-DECLINED-PLAN
+        - WI-0293-10000000#test-case/WI-0293-10000000_TC-PLAN-AFTER-MERGE-FAILURE
+        - WI-0293-10000000#test-case/WI-0293-10000000_TC-DISPATCH-LEFT-PLANS
+        - WI-0293-10000000#test-case/WI-0293-10000000_TC-DEFINITIONS
+        target: tests/orchestrator-merge-train/WI-0293.test.ts, tests/claude-entry-dispatch/WI-0293.test.ts and tests/agent-definitions/WI-0293.test.ts
+        command: yarn vitest run tests/orchestrator-merge-train/WI-0293.test.ts tests/claude-entry-dispatch/WI-0293.test.ts
+          tests/agent-definitions/WI-0293.test.ts
+        status: passed
+        result: 'All seven executable cases pass with the change (6 tests in the train and dispatch files, 1 in the definitions
+          file). Fail-without-change: with .claude/scripts/sdlc-merge-train.mjs and src/core/work-item-dispatch-agents.ts checked
+          out from HEAD (the unchanged train and classification, dist rebuilt) and the new tests kept, TC-ONE-PASS-PLANS-FIRST
+          (expected three merge commits, got one), TC-PLAN-CHECKS-LEFT, TC-PLAN-LANDING, TC-DECLINED-PLAN and TC-PLAN-AFTER-MERGE-FAILURE
+          (no plan is merged) and TC-DISPATCH-LEFT-PLANS (state 1 starts the higher priority plan WI-0301 although the record
+          leaves only WI-0302) all fail (.claude/.scratch/WI-0293/implementer-fail-before-train-and-dispatch.txt). TC-DEFINITIONS
+          fails with SKILL.md and the two definitions checked out from HEAD (.claude/.scratch/WI-0293/implementer-fail-before-definitions.txt).
+          No case passes with or without the change. In TC-DISPATCH-LEFT-PLANS, K has priority nit and P low, so that state
+          4 (only K starts) needs the WI-0251 rule and not rank alone (strategy-review SR-2).'
+      - id: WI-0293-20000000_EXEC-002
+        type: inspection
+        testCaseRefs:
+        - WI-0293-10000000#test-case/WI-0293-10000000_TC-SHARED-LANDING
+        target: The diff of .claude/scripts/sdlc-merge-train.mjs and .claude/scripts/sdlc-orchestrator-state.mjs against master
+        command: git grep -c land-plan master -- .claude/scripts (no match); git diff --name-only master...HEAD
+        status: passed
+        result: 'Inspection: the base of the context branch (master 3c9f6c98 at the start; master 0b682902 at the last check)
+          does not contain the `land-plan` command of WI-0202: git grep land-plan master -- .claude/scripts finds nothing, and
+          WI-0202 is active with its command on branch WI-0202-land-plan-command only. WI-0293_REQ_003_AC_004 is conditional
+          and its condition does not hold: the train implements the landing steps once (landPlan and planProblems in sdlc-merge-train.mjs),
+          and .claude/scripts/sdlc-orchestrator-state.mjs, which would hold the command, is unchanged by this branch. If WI-0202
+          reaches master before this branch is integrated, a rebase succeeds without a conflict and leaves two landing implementations:
+          the reviewer must then check that land-plan is on the primary branch at review time and require the one shared implementation
+          (strategy-review SR-1).'
+      - id: WI-0293-20000000_EXEC-003
+        type: operational
+        testCaseRefs:
+        - WI-0293-10000000#test-case/WI-0293-10000000_TC-SCOPE-AND-GATES
+        target: The WI-0293 context branch after the final edit
+        command: git diff --name-only master...HEAD; git diff master...HEAD -- .claude/agents/sdlc-integrator.md tests/; yarn
+          typecheck, yarn build, yarn test (each through STATE gate-run); node .claude/scripts/sdlc-orchestrator-state.mjs validate
+          --work-item WI-0293; node bin/cli.js hook precommit testCase
+        status: passed
+        result: 'Run after the final edit and after rebasing the branch onto master 0b682902 (no conflict), each through STATE
+          gate-run: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (76 test files passed, 1418 tests passed, 1 skipped;
+          .claude/.scratch/WI-0293/implementer-gates-after-rebase.txt); node .claude/scripts/sdlc-orchestrator-state.mjs validate
+          --work-item WI-0293 exit 0 and node bin/cli.js hook precommit testCase exit 0 with no finding, both run on the committed
+          records. git diff --name-only master...HEAD lists only the implementation task''s ownedPaths and paths under .docs/work-items/WI-0293/;
+          the `## Stage` sections of .claude/agents/sdlc-integrator.md are unchanged; no test is removed, and the only existing
+          assertion that changed is the re-pin named in the limitations.'
+    limitations:
+    - 'Re-pin (no marker, no title change): tests/orchestrator-merge-train.test.ts, the test marked WI-0274-10000000_TC-DISPATCH-PRECEDENCE:
+      the expected `record.left` of the first pass changed from [''WI-0201''] to [''WI-0201'', ''WI-0300'']. Rule: WI-0293_REQ_005
+      (the record lists every `plan-integrate` item the pass did not merge): its fixture has an accepted plan WI-0300 whose
+      planning branch no worktree has checked out, so the train now leaves it (no worktree has the branch checked out). Nothing
+      else in that file''s describe block changed (a diff of master''s describe block against the branch''s shows that one line);
+      the fixture helpers moved to tests/support/orchestrator-merge-train.ts with their bodies unchanged.'
+    - 'Added decisions, outside what the strategy tests: a plan with no worktree for its planning branch is left (the step-1
+      check of a clean planning worktree cannot hold); an empty `commitTrailer` omits the trailer paragraph, as the train does
+      for `integrate` items (the task''s refusal for an empty trailer belongs to the shared land-plan code, which the base lacks);
+      a plan whose merge fails before it lands is aborted and left, not flagged and not ejected; a main-checkout lock that stays
+      held, or a main checkout that is not clean, ends the train as it does for `integrate` items; the integrator''s `primary-gates-verify`
+      after a plan merge and the rebuild of the main checkout are not run for a plan, as the task says; the failure of a step
+      after the merge is appended to the merged line (`; flagged: <reason>`) instead of being a new line type. Only the flag
+      after a failed validation has a test.'
+    - 'Not exercised by a test: the failure paths of the dependents step (update-dependents or its commit failing, with the
+      map put back), a plan merge that conflicts, the main-checkout lock wait for a plan, and a repository that is the sdlc
+      repository.'
+    - TC-ONE-PASS-PLANS-FIRST orders two plans of equal priority by id; the ranking itself is rankIntegrationCandidates, as
+      for `integrate` items. The Monitor loop with a live dispatcher and an integrator agent starting beside a live train is
+      not tested; the classification is tested with a record that names a process the test starts.
+    - WI-0202 is not on master (see the inspection result). When it lands before this branch is integrated, the train's landing
+      and its `land-plan` are two implementations, which WI-0293_REQ_003_AC_004 wants shared; strategy-review SR-1 asks the
+      reviewer to check this at review time.
