@@ -53,7 +53,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: defined
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
@@ -445,6 +445,22 @@ task:
         fixtureRefs:
           - FIX-GATE-REPO
         limitations: []
+      - id: WI-0273-10000000_TC-PROBE-HOLDS-TURN
+        title: With gateConcurrency 1 a bisect probe holds the turn while its gate runs, so a gate-run waits until the probe ends
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: positive case for WI-0273_REQ_001_AC_002 (review finding WI-0273-30000000_FIND-001). TC-VERIFY-GATE-TURNS starts the verification behind a gate-run, so it cannot show that a probe takes a turn of its own; this case holds a probe and shows that a waiting gate-run does not start."
+        procedure:
+          executionMode: executable
+          target: "`STATE primary-gates-verify` and `STATE gate-run` on FIX-GATE-REPO with `gateConcurrency: 1`, a passing result recorded at a tip G and two merges after it, the second of which makes a fake gate fail, with a first gate that holds until released only in a checkout without the failing merge's file, so that the one bisect probe holds"
+          steps:
+            - Run primary-gates-verify from the main checkout; once the gate of the bisect probe has started, start a gate-run from the linked worktree with a fake gate; wait HOLD_MS; release the probe's gate and wait for the gate-run and the verification to end.
+        expectedOutcome: The gate-run's gate does not start while the probe's gate runs, starts only after it ended, and the verification records a signal whose first bad merge is the second merge.
+        passCriteria: "Within HOLD_MS after the gate-run logged its start, its gate has no start record while the probe's gate has a start and no end record. After the release the gate-run exits 0 and its gate's start is no earlier than the probe gate's end. The holding gate ran once, and primary-gates-check then prints a signal whose first bad merge is the second merge. The test fails if a probe runs its gates without a turn."
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-GATE-REPO
+        limitations: []
       - id: WI-0273-10000000_TC-MISSING-BRANCH
         title: primary-gates-verify and primary-gates-check exit 1 for a missing branch and record nothing
         type: integration
@@ -641,7 +657,7 @@ task:
         limitations:
           - Proves the definition text, not that an implementer run follows it.
       - id: WI-0273-10000000_TC-INTEGRATOR-OFFLOAD
-        title: The integrator starts primary-gates-verify after both kinds of merge without waiting, and runs no suite on the primary branch after an integrate merge
+        title: The integrator starts primary-gates-verify after both kinds of merge without waiting, and the suite-run rules of WI-0276 and the rebuild stay
         type: unit
         requirementLevel: required
         purpose: "Positive case for WI-0273_REQ_007_AC_001."
@@ -650,8 +666,8 @@ task:
           target: the `## Stage `plan-integrate`` and `## Stage `integrate`` sections of .claude/agents/sdlc-integrator.md, read with the helpers of tests/agent-definitions.test.ts
           steps:
             - Read each stage section separately.
-        expectedOutcome: "Each section names `STATE primary-gates-verify --primary <primary>` after its merge and says not to wait for it; the integrate section has no full-suite run on the primary branch after the merge; the rebuild of the main checkout stays."
-        passCriteria: "Both stage sections contain `STATE primary-gates-verify --primary <primary>` together with an instruction not to wait for its result; in the integrate section that instruction comes after the `git merge --no-ff <branch>` step. The integrate section no longer matches `Run the full test suite on the primary branch` and no longer flags the item for that run's failure; it still names the rebuild of the main checkout. The test fails on the unchanged definition and when only one stage names the verification."
+        expectedOutcome: "Each stage section names `STATE primary-gates-verify --primary <primary>` after its merge and says not to wait for it; the integrate section keeps the suite-run rules of WI-0276 and the rebuild of the main checkout."
+        passCriteria: "Both stage sections contain `STATE primary-gates-verify --primary <primary>` together with an instruction not to wait for its result; in the integrate section that instruction comes after the instruction that lands the context branch; the integrate section still has the rebuild of the main checkout and the WI-0276 skip and run rules (the WI-0276 tests pass unchanged). The test fails on the unchanged definition and when only one stage names the verification."
         evidenceTier: static
         fixtureRefs:
           - FIX-AGENT-DEFINITIONS
@@ -722,6 +738,7 @@ task:
         testCaseRefs:
           - WI-0273-10000000_TC-VERIFY-RETURNS-AT-ONCE
           - WI-0273-10000000_TC-VERIFY-GATE-TURNS
+          - WI-0273-10000000_TC-PROBE-HOLDS-TURN
           - WI-0273-10000000_TC-MISSING-BRANCH
         rationale: The command returns while its gate runs and holds no stage, every gate it runs (probes included) waits for a turn, and a missing branch runs and records nothing.
       - id: COV-002
@@ -794,6 +811,7 @@ task:
     minimumRequiredTestCaseRefs:
       - WI-0273-10000000_TC-VERIFY-RETURNS-AT-ONCE
       - WI-0273-10000000_TC-VERIFY-GATE-TURNS
+      - WI-0273-10000000_TC-PROBE-HOLDS-TURN
       - WI-0273-10000000_TC-MISSING-BRANCH
       - WI-0273-10000000_TC-BISECT-FIRST-BAD-MERGE
       - WI-0273-10000000_TC-NO-LAST-GOOD

@@ -4,7 +4,7 @@ taskUid: WI-0273-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0273-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the background verification of the primary branch and the master-broken signal
 objective: Independently review the WI-0273 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -57,7 +57,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -121,4 +121,242 @@ task:
         ref: .docs/work-items/WI-0273/steps/WI-0273-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: 'Re-review (round 3) of branch WI-0273-primary-background-verification at tip a0a4fe1a, after the integrator''s second
+      rebase, onto 68c57fbc (merge of WI-0231, complete on master), stopped on a conflict in .claude/scripts/sdlc-orchestrator-lib.mjs,
+      .claude/scripts/sdlc-orchestrator-state.mjs and src/core/work-item-dispatch-agents.ts. WI-0231 (pause and resume dispatching
+      of a stage; WI-0231_REQ_001 to _004) added the pause and resume commands and the pauses.json helpers (readPauses, writePauses,
+      pausesPath) to the library and the state script, and the pause filter and the pauses report to the dispatch agents module.
+      The competing demands do not collide: git diff 68c57fbc HEAD for the three files is purely additive (the primary-gates-verify
+      and primary-gates-check commands, the master-broken and primary-gates-passed state helpers, and the signal read at the head of
+      holdIntegrationsWhilePrimaryFails); every WI-0231 line is present and unchanged, the pause commands still exist in the state
+      script, and the pause filters the start list after the classification, where the hold only changes item stages and attention
+      entries. Against the previously accepted tip 524f58a0, the code diff of the three files is exactly what WI-0231 brought. Gates
+      through STATE gate-run: typecheck 0, build 0, test 0 (1327 tests, 1326 passed, 0 failed, 1 skipped; all 16 WI-0273 tests and
+      the WI-0231 tests passed), validate 0, trace 73 rows, 0 gaps. A mutant outside the worktree that disables the signal branch in
+      src/core/work-item-dispatch-agents.ts fails TC-HOLD-PERSISTS. Every requirement is in force (work-item amendments). No high
+      finding; FIND-002 and FIND-003 stay waived. The work item and tasks remain complete.'
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: '#criterion/CRIT-001'
+      status: satisfied
+      summary: 'The code meets WI-0273_REQ_001: the command spawns a detached child with stdio ignored and prints at once; every
+        gate of the run, bisect probes included, goes through checkGatesAt inside withGateTurn (lines 813 and 833 of the state
+        script); the result is recorded by the common recordPrimaryResult; nothing is filed, approved or reverted; a missing
+        branch exits 1 before any spawn. Round 2: TC-PROBE-HOLDS-TURN proves that a probe holds a turn, and fails against the
+        mutant without withGateTurn (FIND-001 resolved).'
+      evidenceRefs:
+      - WI-0273-20000000#result/implementation
+      - EVID-001
+      - EVID-005
+      - EVID-006
+      findingRefs:
+      - '#finding/WI-0273-30000000_FIND-001'
+    - criterionRef: '#criterion/CRIT-002'
+      status: satisfied
+      summary: 'The signal is set under the branch mutex before the bisect, with tip, failing gate commands, lastGood and a
+        null firstBadMerge that the bisect fills in later only while the same lastGood still holds. The bisect searches the
+        merges of lastGood..tip with at most ceil(log2(n)) probes (7 candidates for the 8-merge case, at most 3 probes); a later
+        failure updates tip and gates and keeps firstBadMerge; a failure with passedLater sets nothing; notePrimaryPass clears
+        the signal when its tip is an ancestor of the passing commit. Mutants in a copy outside the worktree each fail the matching
+        test: no clearing (TC-CLEAR-LATER-TIP, TC-CLEAR-RERUN), no supersede check (TC-EARLIER-TIP-FAILURE), a linear scan (TC-BISECT-FIRST-BAD-MERGE),
+        firstBadMerge reset on a later failure (TC-LATER-FAILURE).'
+      evidenceRefs:
+      - WI-0273-20000000#result/implementation
+      - EVID-001
+      - EVID-003
+      findingRefs:
+      - '#finding/WI-0273-30000000_FIND-002'
+    - criterionRef: '#criterion/CRIT-003'
+      status: satisfied
+      summary: holdIntegrationsWhilePrimaryFails reads the signal first; with it set the branch is held at the signal's tip
+        whatever the current tip, only items that would be integrate are changed, the admission is compared with the signal's
+        tip, and one primary-gates-failed entry carries commit, gates and firstBadMerge. Without a signal the WI-0097 per-tip
+        hold is unchanged (the WI-0097 and WI-0144 tests pass with no changed line). primary-gates-check prints the signal,
+        exits 3 only when it is set and the work item is not admitted for its tip, 1 for a missing branch, and calls neither
+        writeJsonFile nor logEvent; a mutant that ignores the admission fails TC-CHECK-COMMAND, which compares the state directory
+        and event log before and after each call.
+      evidenceRefs:
+      - WI-0273-20000000#result/implementation
+      - EVID-001
+      - EVID-003
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-004'
+      status: satisfied
+      summary: 'The criterion''s text predates the approved amendment of WI-0273_REQ_007 (commit fd29398b, made to agree with
+        WI-0276_REQ_001, which is complete on master and prevails); judged against the requirement in force: both stage sections
+        start `STATE primary-gates-verify --primary <primary>` once the merge commit is on the primary branch and say not to
+        wait; the stage integrate Preconditions hold the primary-gates-check bullet (exit 3: neither rebase nor merge, release
+        the integrator lock, report, flag nothing); the implementer runs the check before the rebase and, on exit 3, does not
+        rebase, keeps working and reports. The Merge subsection keeps the WI-0276 skip, run and failure rules and the rebuild,
+        as the amended requirement says. The Gate section has no changed line in the diff. The residual foreground suite run
+        (merge tree differing in a path other than landed records) remains by the amendment; in the usual case the skip rule
+        applies, so the offload purpose is largely met (FIND-003).'
+      evidenceRefs:
+      - WI-0273-20000000#result/implementation
+      - EVID-001
+      - EVID-003
+      findingRefs:
+      - '#finding/WI-0273-30000000_FIND-003'
+    - criterionRef: '#criterion/CRIT-005'
+      status: satisfied
+      summary: 'Every changed path is in the implementation task''s ownedPaths (the three test paths by the approved scope request
+        b1203ce9) or under .docs/work-items/WI-0273/; no forbiddenFileWrites path of a non-goal changed. tests/claude-entry-dispatch.test.ts
+        and tests/agent-definitions.test.ts are untouched; tests/orchestrator-gate-run.test.ts gains two tests and no changed
+        line. runPrimaryGates is split but its observable behavior is as before (the WI-0108, WI-0177 and WI-0228 tests pass).
+        The new tests use temporary repositories and fixture gate scripts and wait for the detached verifications before their
+        fixtures are removed. typecheck, build, test and validate pass through STATE gate-run. Each of the 16 executable test
+        cases has one testImplementations entry and one marker above a test whose title holds the id (trace: 73 rows, 0 gaps);
+        TC-UNCHANGED-AND-GATES is operational and has a verification entry whose commands I reproduced.'
+      evidenceRefs:
+      - WI-0273-20000000#result/implementation
+      - EVID-004
+      - EVID-005
+      findingRefs: []
+    findings:
+    - id: WI-0273-30000000_FIND-001
+      severity: required
+      status: resolved
+      message: 'Priority high. TC-VERIFY-GATE-TURNS (tests/orchestrator-gate-run.test.ts), whose title and purpose say that
+        bisect probes also run within the gate-run turns, cannot fail when a probe takes no turn. WI-0273_REQ_001 asks that
+        each gate runs only while it holds one of the gateConcurrency turns. The test starts the verification while a gate-run
+        already holds the only turn, so the tip run waits and every probe follows it. Evidence: in a copy of the branch outside
+        the worktree, changing bisectFirstBadMerge to `const results = checkGatesAt(root, branch, merges[middle], gates);` (no
+        withGateTurn) leaves tests/claude-entry-dispatch/WI-0273.test.ts and tests/orchestrator-gate-run.test.ts at 25 passed,
+        0 failed. Required fix: add a deterministic assertion that a probe holds a turn. For example, with gateConcurrency 1,
+        use a gate script that blocks on a release file only while it runs in a probe (a checkout that lacks the marker file
+        of the tip); while the probe''s gate blocks, start a gate-run and assert that it starts no gate until the probe is released;
+        the mutant lets it start at once and fails. Round 2: resolved by TC-PROBE-HOLDS-TURN (commit a0804786); the mutant now
+        fails it.'
+      criterionRefs:
+      - '#criterion/CRIT-001'
+      affectedRefs:
+      - tests/orchestrator-gate-run.test.ts
+      evidenceRefs:
+      - EVID-003
+      - EVID-006
+      requestedChange: Add a test that holds a bisect probe and shows a waiting gate-run does not start until the probe ends;
+        keep the existing test.
+    - id: WI-0273-30000000_FIND-002
+      severity: informational
+      status: waived
+      message: 'Priority lesser; not pursued. recordPrimaryResult keeps a later tip''s record when an earlier tip''s verification
+        ends late (the stale flag), but no test asserts the record: in a copy outside the worktree with that guard removed,
+        the WI-0273 tests still pass. No requirement or criterion states it (WI-0273_REQ_002_AC_004 asks only that no signal
+        is set, which TC-EARLIER-TIP-FAILURE proves, and which fails without the passedLater check). A work item would add little.'
+      criterionRefs:
+      - '#criterion/CRIT-002'
+      affectedRefs:
+      - .claude/scripts/sdlc-orchestrator-state.mjs
+      evidenceRefs:
+      - EVID-003
+      requestedChange: None.
+    - id: WI-0273-30000000_FIND-003
+      severity: informational
+      status: waived
+      message: 'Priority lesser; not pursued. The objective and scope text of work-item.json and CRIT-004 of this review task
+        still say that the integrator no longer runs the suite on the primary branch after an integrate merge. The approved
+        amendment (WI-0273_REQ_007, conflicting with the complete WI-0276_REQ_001) keeps that run for the residual case, and
+        the work item cannot amend objective or scope text; the implementer recorded it as a limitation. I judge that the residual
+        run serves the offload purpose: WI-0276 skips it when the merge tree equals the gated tip''s tree or differs only in
+        landed records. A work item to change a record''s prose would add nothing.'
+      criterionRefs:
+      - '#criterion/CRIT-004'
+      affectedRefs:
+      - .docs/work-items/WI-0273/work-item.json
+      evidenceRefs:
+      - EVID-001
+      requestedChange: None.
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0273-20000000#result/implementation
+      claim: Read work-item.json, the amendment history, the three task records, the implementation result and git diff master...HEAD
+        (state script, library, dispatch preview, both definitions, the three new test files and the added test in tests/orchestrator-gate-run.test.ts).
+        Compared WI-0273_REQ_001 to _008 with the code. The recorded fail-before run (.claude/.scratch/WI-0273/implementer-fail-before.txt)
+        shows the new tests failing without the change.
+      tier: inspection
+      source: repository
+    - id: EVID-002
+      kind: command
+      ref: .claude/.scratch/WI-0273/reviewer-test.json
+      claim: 'Through STATE gate-run --agent sdlc-reviewer at tip edf7100f: yarn typecheck exit 0, yarn build exit 0, yarn test
+        --reporter=json exit 0 (1231 tests, 1230 passed, 0 failed, 1 skipped; all 15 WI-0273 tests passed). STATE gates prints
+        these three commands. STATE validate --work-item WI-0273 exit 0. sdlc work-item trace --work-item WI-0273 exit 0: 70
+        rows, 0 gaps, 0 unresolved references. node ./bin/cli.js hook precommit testCase: no staged marker changes.'
+      tier: cli-audit
+      source: host
+    - id: EVID-003
+      kind: test
+      ref: tests/claude-entry-dispatch/WI-0273.test.ts
+      claim: 'Mutants applied to a copy of the HEAD tree outside the worktree (scratchpad), each run against tests/claude-entry-dispatch/WI-0273.test.ts
+        and tests/orchestrator-gate-run.test.ts: no signal clearing, no passedLater check, a linear scan instead of bisection,
+        firstBadMerge reset on a later failure, primary-gates-check ignoring admission, and a verify command that waits for
+        its child each failed the matching test; probes without withGateTurn and removal of the stale-record guard each failed
+        none (FIND-001, FIND-002). Failures of WI-0197 tests in the copy come from the copy having no Git history, not from
+        a mutant.'
+      tier: integration
+      source: agent
+    - id: EVID-004
+      kind: repository-state
+      ref: git diff master...HEAD
+      claim: Every changed path is in ownedPaths, granted by the scope request b1203ce9, or under .docs/work-items/WI-0273/;
+        none is a forbiddenFileWrites path; tests/claude-entry-dispatch.test.ts and tests/agent-definitions.test.ts are unchanged;
+        the diff has no hunk in the integrator's Gate section.
+      tier: inspection
+      source: repository
+    - id: EVID-005
+      kind: command
+      ref: .claude/.scratch/WI-0273/reviewer-r2-test.json
+      claim: 'Round 2 at tip a0804786, through STATE gate-run --agent sdlc-reviewer: yarn typecheck exit 0, yarn build exit
+        0, yarn test --reporter=json exit 0 (1232 tests, 1231 passed, 0 failed, 1 skipped; all 16 WI-0273 tests passed). STATE
+        validate --work-item WI-0273 exit 0. sdlc work-item trace --work-item WI-0273 exit 0: 73 rows, 0 gaps, 0 unresolved
+        references. work-item merge-check is not registered in this build.'
+      tier: cli-audit
+      source: host
+    - id: EVID-006
+      kind: test
+      ref: tests/orchestrator-gate-run.test.ts
+      claim: 'Mutant in a copy of the HEAD tree outside the worktree (scratchpad): line 813 of .claude/scripts/sdlc-orchestrator-state.mjs
+        changed to `const results = checkGatesAt(root, branch, merges[middle], gates);`. `vitest run tests/orchestrator-gate-run.test.ts
+        -t WI-0273` fails TC-PROBE-HOLDS-TURN at the assertion that gate B has no start record while the probe holds (1 failed,
+        1 passed); the unmutated branch passes both.'
+      tier: integration
+      source: agent
+    - id: EVID-007
+      kind: command
+      ref: .claude/.scratch/WI-0273/reviewer-r3-test.json
+      claim: 'Re-review at tip a0a4fe1a through STATE gate-run --agent sdlc-reviewer: yarn typecheck exit 0, yarn build exit 0, yarn test
+        --reporter=json exit 0 (1327 tests, 1326 passed, 0 failed, 1 skipped; all 16 WI-0273 tests passed). STATE validate --work-item
+        WI-0273 exit 0. sdlc work-item trace exit 0: 73 rows, 0 gaps, 0 unresolved references. Every path changed against 68c57fbc is
+        in the implementation task ownedPaths (src/core/work-item-dispatch-agents.ts by the scope request 04bc9bc1, which names the
+        forbidden src/ entry and its non-goal) or under .docs/work-items/WI-0273/; no existing test changed a line (numstat: 0 deletions).'
+      tier: cli-audit
+      source: host
+    - id: EVID-008
+      kind: test
+      ref: tests/claude-entry-dispatch/WI-0273.test.ts
+      claim: 'Mutant in a copy of the HEAD tree outside the worktree (scratchpad, removed afterwards): the signal branch of
+        holdIntegrationsWhilePrimaryFails in src/core/work-item-dispatch-agents.ts disabled with `if (signal && false)`, rebuilt;
+        vitest run tests/claude-entry-dispatch/WI-0273.test.ts fails TC-HOLD-PERSISTS (1 failed, 10 passed).'
+      tier: integration
+      source: agent
+    limitations:
+    - This build does not register work-item merge-check (Unknown arguments), so no merge-check result exists.
+    - The tests prove commands, records, classification and definition text in temporary repositories with fixture gates; nothing
+      shows that the detached process survives the end of an agent's tool call in a live session, or the load it adds there.
+    - Bisection assumes a failure that persists once introduced; a flaky gate can name another merge.
+    - The branch tip a0a4fe1a is behind the current master tip (55 commits since 68c57fbc, none of which changes the state script,
+      the library or the dispatch agents module); it was not rebased again, which the integrator handles.
+    - TC-PROBE-HOLDS-TURN depends on a HOLD_MS sleep to show absence of a start; a mutant is caught deterministically, but the
+      absence check is time-bounded.
+    nonClaims:
+    - This review does not approve deployment, remote publication, or production readiness.
+    executionReceipt:
+      executionId: WI-0273-30000000_EXEC-REVIEW-R3-REREVIEW
+      status: succeeded
