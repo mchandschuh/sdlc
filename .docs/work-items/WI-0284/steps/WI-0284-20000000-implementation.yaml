@@ -81,7 +81,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: active
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -203,10 +203,10 @@ task:
         the launch from a bundle needs a change in .claude/scripts/ (for example because the sdlc root of a bundle is not a Git repository), request that path with `STATE scope-request`, naming the
         non-goal it overlaps."
   result:
-    status: partially-implemented
+    status: implemented
     implementation:
       summary: 'The spike with the real Claude Code (EXEC-001) selected version-suffixed agent files, because a same-named definition in the repository''s own `.claude/agents` wins against a definition loaded through `claude --add-dir`. scripts/launch.mjs treats a sdlc root that holds bundle.json as a bundle: it skips the `~/.claude/agents` link-to-checkout check, refuses (exit 1, writing nothing) while `~/.claude/agents` is a link into a source checkout, writes one suffixed copy of each of the bundle''s definitions as a regular file into `<HOME>/.claude/agents` (atomic rename; the suffix is `-` plus the lowercased bundle id with each run of other characters as one hyphen), starts the suffixed entry agent (`--dry-run` prints it and writes nothing), never passes `--agents` or `--add-dir`, and passes SDLC_HOME (the variable when set and not empty, otherwise `<HOME>/.sdlc`) to claude next to the existing session variables. A launch from a checkout is unchanged. Six marked tests in two new files
-        and a support file prove it on bundles built and installed in temporary directories with a stub `claude`; README.md and SKILL.md section 7 describe it. The work item is committed with the task `active` because TC-CONCURRENT and WI-0284_REQ_002_AC_002 name an entry definition inside the bundle, which the selected mechanism cannot give (the copy lives in the agent directory of HOME): an amendment is requested (see limitations).'
+        and a support file prove it on bundles built and installed in temporary directories with a stub `claude`; README.md and SKILL.md section 7 describe it. The amendment of WI-0284_REQ_002_AC_002 and TC-CONCURRENT (the resolved entry definition is the copy of the bundle''s own entry definition in the agent directory of HOME) was approved; the test already asserts that wording.'
       changes:
       - id: WI-0284-20000000_CHANGE-001
         type: production-code
@@ -260,7 +260,7 @@ task:
         selector: WI-0284-10000000_TC-SNIPPETS every agent snippet of an installed bundle runs with the checkout renamed away
         traceMarker: 'SDLC-TEST-CASE: WI-0284-10000000_TC-SNIPPETS'
     verification:
-      status: partial
+      status: passed
       objectiveRefs:
       - WI-0284-20000000_OBJ-001
       - WI-0284-20000000_OBJ-002
@@ -300,9 +300,15 @@ task:
         command: Read the README section and the SKILL.md section 7 paragraph against scripts/launch.mjs; `git diff -U0 master -- README.md SKILL.md | grep "^+" | grep /home/`
         status: passed
         result: README.md has the level-two heading `## Launch from an installed bundle`, outside `## Schema validation`; SKILL.md section 7 has the paragraph that begins `A launch from an installed bundle (`node <home>/<id>/scripts/launch.mjs`, WI-0284)`. Both name the mechanism (version-suffixed agent files, and why `--add-dir` was not selected), say that no `~/.claude/agents` link is needed and that the launch refuses while it is a link into a checkout, say that `SDLC_HOME` is exported (the variable when set and not empty, otherwise `<HOME>/.sdlc`), and say that a launch from a source checkout still requires the link, passes no agent-loading argument and exports no SDLC_HOME. The added lines of both documents hold no `/home/` path (the search printed nothing).
+      - id: WI-0284-20000000_EXEC-004
+        type: operational
+        testCaseRefs:
+        - WI-0284-10000000#test-case/WI-0284-10000000_TC-SCOPE-AND-GATES
+        target: the WI-0284 context branch after the final edit
+        command: 'git diff --name-only master...HEAD; yarn typecheck; yarn build; yarn test; HOME="$PWD/.schema-validate-home" env -u SDLC_CONFIG schema-validate --root schemas $(find schemas -type f -name ''*.schema.json'' -print | sort); node ./bin/cli.js work-item validate --work-item WI-0284 --json; STATE validate --work-item WI-0284 (the first three through STATE gate-run)'
+        status: passed
+        result: 'The name-only diff against master lists only .docs/work-items/WI-0284/ records, README.md, SKILL.md, scripts/launch.mjs, tests/launch-bundle.test.ts, tests/agent-definitions/WI-0284.test.ts and tests/support/launch-bundle.ts: owned paths, and none of the protected files. yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (69 test files, 1384 passed, 1 skipped); the schema gate exit 0; work-item validate valid true; STATE validate no findings. The added lines of README.md and SKILL.md hold no /home/ path. Outputs: .claude/.scratch/WI-0284/implementer-final-*.out. Run after the amendment approval, with no later edit except this record.'
     limitations:
-    - TC-CONCURRENT and WI-0284_REQ_002_AC_002 require that the entry agent definition the stub resolves is in the bundle; with version-suffixed agent files the resolved definition is the suffixed copy in the agent directory of HOME, whose guard hook command runs the bundle's guard file. The test asserts that form (the copy of the bundle's own entry definition, a guard file inside the bundle, no name of the other bundle). An amendment request for the wording of the criterion and of the test case's expectedOutcome and passCriteria is open.
-    - 'TC-SNIPPETS, TC-DOCS and TC-SCOPE-AND-GATES: the final gate run and the scope check are recorded when the work resumes after the amendment (not recorded in this entry: the diff against master, the schema gate and work-item validate).'
     - The real Claude Code was not run on the suffixed files in the agent directory of HOME (the spike writes nothing there); run3 proved the suffixed name shape through `--add-dir` only. The stub claude stands in for resolution in TC-CONCURRENT and TC-MECHANISM.
     - 'The criterion REQ_003_AC_001 (the `--add-dir` mechanism) is not applicable: the spike (EXEC-001) did not select it.'
     - 'Findings outside the paths this work item owns: the guard records the calling agent''s `agent_type` in its guard-block events, so the suffixed name reaches the stored events.jsonl data; the source `.claude/agents` still holds sdlc-advisor.md, so a launch from a bundle prints the existing `sdlc-advisor.md is still present` warning and writes its suffixed copy; a launch from a bundle is refused on every machine where `scripts/install.mjs` linked `~/.claude/agents` into a checkout until that link is removed (the installer rewrite WI-0287 and the migration WI-0290 retire it).'
