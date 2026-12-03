@@ -389,9 +389,11 @@ whose request commit on the primary branch carries the line
 `Request-Draft: <key>`, `<key>` being the draft's key.
 
 `--authored-by <author>` and `--from-repository <repository>` record where the
-request came from: who wrote it (an agent files with its own name, for example
-`sdlc-steward`) and the repository it was filed from (an agent gives the
-directory name of the repository named in its prompt). Both are required unless
+request came from: who wrote it (an agent that asks for a request names itself
+as the `requestedBy` of its draft, for example `sdlc-steward`) and the repository
+it was filed from (the `fromRepository` of the draft, the directory name of the
+repository where the need was observed; section 3.8: the request filer passes
+both, because no agent runs this command). Both are required unless
 `--file` is given; each value is trimmed, as `--title` is, and must be a
 non-empty single line, and it is not checked against any registry or identifier
 format. A missing, empty, multi-line, or repeated value exits 1 with one line
@@ -1018,6 +1020,68 @@ node ./bin/cli.js work-item accept|reject \
 not part of these commands. The agent guard treats both commands as changes to
 repository state, as it treats `work-item new` and `work-item withdraw`.
 
+### 3.8 Request drafts and the request filer
+
+Under the agent orchestrator no agent runs `work-item new`. An agent that needs
+a new work item writes a draft; the user approves or rejects it; the request
+filer files the approved ones. The code is in `.claude/scripts/`:
+`sdlc-orchestrator-lib.mjs` (`parseRequestDraft`), the `request` command of
+`sdlc-orchestrator-state.mjs` (`STATE` in section 6), and
+`sdlc-request-filer.mjs`.
+
+- **The queue.** Drafts live in the main checkout of the repository, never in a
+  linked worktree, under `<main checkout>/.claude/.scratch/sdlc-work-item-new/`,
+  in one directory per state: `requires-approval/` (new drafts, the only
+  directory an agent writes to), `accepted/` (approved, waiting to be filed),
+  `rejected/` and `failed/`. A draft is the file `<key>.md`; the key is letters,
+  digits, `.`, `_` and `-`, starting with a letter or digit. Git ignores
+  `.claude/.scratch/`, so a draft is never committed. An agent writes a draft
+  with the Write tool as a new file and never moves a draft between
+  directories.
+- **The draft.** A front matter (a first line `---`, a YAML mapping, a closing
+  `---` line) and a Markdown body. The header holds `title`, `priority`
+  (`urgent`, `high`, `medium`, `low` or `nit`), `requestedBy` (who asks),
+  `fromRepository` (the directory name of the repository where the need was
+  observed) and `key`, which equals the file name without `.md`. `title`,
+  `requestedBy` and `fromRepository` are non-empty single lines, and a draft
+  that lacks any of the five keys does not parse. The body has the sections
+  "Observed need" (the repository and work item where the problem was seen,
+  with the evidence), "Required behavior" and "Scope limits".
+- **The decision.** The dispatcher, and no other agent, runs the state script
+  on the user's answer. `request approve <key>` moves
+  `requires-approval/<key>.md` to `accepted/`. `request reject <key> --reason
+  <text>` moves it to `rejected/` and writes the reason to
+  `rejected/<key>.reason`. Each is one rename and logs a `request-approved` or
+  `request-rejected` event. A key that is not a plain file name, a draft that
+  is not in `requires-approval/`, a draft already in the target directory, and
+  a `reject` without `--reason` exit 1 before anything is moved.
+- **The filer.** `node <sdlc>/.claude/scripts/sdlc-request-filer.mjs
+  [--repository <path>] [--interval <seconds>] [--once]` is started by the
+  dispatcher, watches only `accepted/` and is the only process that commits
+  requests. A draft there whose header does not parse, and that was last
+  changed at least a minute ago, moves to `failed/<key>.md` with the reason in
+  `failed/<key>.reason`. Each valid draft, in key order, is filed by running
+  the request intake command (section 3.1) in the main checkout with the
+  draft's `title` and `priority`, its `requestedBy` as `--authored-by`, its
+  `fromRepository` as `--from-repository` and its body as the request. The
+  request commit on `master` gets the line `Request-Draft: <key>` in its
+  message, and the draft is deleted. The filer files only while neither the
+  integrator lock nor the main-checkout lock is held, holds the main-checkout
+  lock as `sdlc-request-filer` during the pass, and needs the main checkout on
+  `master` with no change to a tracked file. A filing that fails is undone
+  (`master` goes back to its tip from before) and its draft moves to
+  `failed/`.
+- **The outcome lines.** A pass prints one line per outcome: `filed <key> as
+  <WI> at <sha>`, `failed <key>: <reason>` or `waiting for lock`. As a monitor
+  it prints a line only when it differs from the previous pass. `waiting for
+  lock` leaves the drafts in `accepted/` for a later pass, and so does a
+  `failed` line for a main checkout that is not on `master` or has a tracked
+  change; a draft that moved to `failed/` is not filed again.
+- **The guard.** The agent guard blocks `sdlc work-item new` for every agent,
+  whatever its role, and blocks `request approve` and `request reject` for
+  every agent other than the dispatcher. Every role may write a new draft into
+  `requires-approval/` of a main checkout, and no other new file there.
+
 ## 4. Branch-safe work-item processing
 
 The branch policy is part of the work-item contract:
@@ -1139,8 +1203,9 @@ work-item explicitly permit them. Re-run branch and worktree checks after any
 branch operation.
 
 Agents keep their temporary files in the worktree they work in, under
-`.claude/.scratch/<id>/`: scripts, captured output, measurements, request
-drafts. The repository ignores `.claude/.scratch/`: commit it to `.gitignore` (the
+`.claude/.scratch/<id>/`: scripts, captured output, measurements. A request
+for a new work item is not a temporary file: it is a draft in the main
+checkout (section 3.8). The repository ignores `.claude/.scratch/`: commit it to `.gitignore` (the
 installer, `scripts/install.mjs`, commits the rule to the `.gitignore` of the
 repository it runs in, section 7), and
 `scripts/launch.mjs` also adds it to the shared `info/exclude`, which covers

@@ -65,7 +65,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -120,4 +120,73 @@ task:
       - "Add a subsection to section 3, after 3.4, that describes request drafts as TC-REQUEST-DRAFTS-DOCUMENTED lists them, checking each statement against the `request` usage of .claude/scripts/sdlc-orchestrator-state.mjs, the request-draft constants and parseRequestDraft of .claude/scripts/sdlc-orchestrator-lib.mjs, the header comment of .claude/scripts/sdlc-request-filer.mjs, and the `work-item new` rule of .claude/hooks/sdlc-agent-guard.mjs on master."
       - "In section 4, remove \"request drafts\" from the list of files agents keep in `.claude/.scratch/<id>/`, keeping the rest of the paragraph; a pointer to the new subsection is allowed."
       - The test cases are inspection and operational, so no `// SDLC-TEST-CASE:` marker is added. Run the gates and record verification.tests entries for TC-REQUEST-DRAFTS-DOCUMENTED and TC-SECTION4-NO-REQUEST-DRAFTS (inspection) and TC-SCOPE-AND-GATES (operational).
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "SKILL.md has a new section 3.8, `Request drafts and the request filer`, and no longer lists request drafts among the files an agent keeps in a worktree's `.claude/.scratch/<id>/`. Section 3.8 describes the draft queue (the main checkout's `.claude/.scratch/sdlc-work-item-new/` with `requires-approval/`, `accepted/`, `rejected/` and `failed/`), the draft header and the three body sections, `request approve` and `request reject` of the state script, the request filer with its `filed`, `failed` and `waiting for lock` outcome lines, and the guard's block on the work-item intake command for every agent. Every statement was checked against .claude/scripts/sdlc-orchestrator-lib.mjs (request-draft constants, parseRequestDraft), .claude/scripts/sdlc-orchestrator-state.mjs (`request`), .claude/scripts/sdlc-request-filer.mjs and .claude/hooks/sdlc-agent-guard.mjs. No script, guard, agent definition, CLI, test or schema changed. The branch was cut by `work-item start` at the master tip, so the planned rebase was a no-op."
+      changes:
+        - id: WI-0236-20000000_CHANGE-001
+          type: documentation
+          summary: "New SKILL.md subsection `### 3.8 Request drafts and the request filer`, after 3.7 (the plan said after 3.4; 3.5 to 3.7 have landed since) and before `## 4.`: the queue and its four directories, the draft header (`title`, `priority`, `requestedBy`, `fromRepository`, `key`) and the sections \"Observed need\", \"Required behavior\" and \"Scope limits\"; the dispatcher-only `request approve <key>` (to `accepted/`) and `request reject <key> --reason <text>` (to `rejected/` with `<key>.reason`); the filer, its `Request-Draft: <key>` commit line, locks and failure handling; the outcome lines `filed <key> as <WI> at <sha>`, `failed <key>: <reason>` and `waiting for lock`; and the guard's rules."
+          objectiveRefs:
+            - WI-0236-20000000_OBJ-001
+          paths:
+            - SKILL.md
+        - id: WI-0236-20000000_CHANGE-002
+          type: documentation
+          summary: "SKILL.md section 3.1: the sentence that told agents to file requests with their own name now says an agent names itself as `requestedBy` of its draft and gives `fromRepository`, which the request filer passes as `--authored-by` and `--from-repository`; it points to 3.8. Without this the guide still said an agent runs the intake command, which the guard blocks."
+          objectiveRefs:
+            - WI-0236-20000000_OBJ-001
+          paths:
+            - SKILL.md
+        - id: WI-0236-20000000_CHANGE-003
+          type: documentation
+          summary: "SKILL.md section 4, the `.claude/.scratch/<id>/` paragraph: `request drafts` removed from the list of files agents keep there, and one sentence added that a request for a new work item is a draft in the main checkout (section 3.8)."
+          objectiveRefs:
+            - WI-0236-20000000_OBJ-002
+          paths:
+            - SKILL.md
+        - id: WI-0236-20000000_CHANGE-004
+          type: documentation
+          summary: "Lifecycle: the test strategy WI-0236-10000000 moved from defined to awaiting-review (its file is outside this task's ownedPaths, as in WI-0083); no test case changed. This task moved from planned to implemented. work-item.json was already `active` from the start commit and is unchanged on the branch."
+          objectiveRefs:
+            - WI-0236-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0236/steps/WI-0236-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0236/steps/WI-0236-20000000-implementation.yaml
+      testImplementations: []
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0236-20000000_OBJ-001
+        - WI-0236-20000000_OBJ-002
+        - WI-0236-20000000_OBJ-003
+      tests:
+        - id: WI-0236-20000000_EXEC-001
+          type: inspection
+          testCaseRefs:
+            - WI-0236-10000000#test-case/WI-0236-10000000_TC-REQUEST-DRAFTS-DOCUMENTED
+          target: SKILL.md after the final edit, against the state script, the draft parser, the request filer and the agent guard on master
+          command: "grep -n for request draft, requires-approval, sdlc-work-item-new, request approve, request reject and sdlc-request-filer in SKILL.md; read section 3.8; compare with REQUEST_DRAFT_STATES, REQUEST_DRAFT_KEY and parseRequestDraft in .claude/scripts/sdlc-orchestrator-lib.mjs, the `request` usage text and handler in .claude/scripts/sdlc-orchestrator-state.mjs, the header comment and outcome lines of .claude/scripts/sdlc-request-filer.mjs, and the intake rule and isRequestDecision of .claude/hooks/sdlc-agent-guard.mjs"
+          status: passed
+          result: "All five points are stated. (1) Drafts are `<key>.md` in `<main checkout>/.claude/.scratch/sdlc-work-item-new/requires-approval/`, with `accepted/`, `rejected/` and `failed/` as the other directories (REQUEST_DRAFT_STATES). (2) The header holds `title`, `priority`, `requestedBy`, `fromRepository` and `key`, and the body has the three sections. The code (REQUEST_DRAFT_HEADER, added by WI-0150) requires `fromRepository` as well as the four keys of the criterion, so the guide names it; leaving it out would contradict the code. (3) `request approve <key>` moves to `accepted/`; `request reject <key> --reason <text>` moves to `rejected/` and writes `<key>.reason`; the dispatcher alone runs them (isRequestDecision, checkBash). (4) The filer watches `accepted/` and its outcome lines are `filed <key> as <WI> at <sha>`, `failed <key>: <reason>` and `waiting for lock`. (5) The guard returns its block for the intake command before any role check. The mentions list is .claude/.scratch/WI-0236/implementer-skill-mentions.txt in the worktree."
+        - id: WI-0236-20000000_EXEC-002
+          type: inspection
+          testCaseRefs:
+            - WI-0236-10000000#test-case/WI-0236-10000000_TC-SECTION4-NO-REQUEST-DRAFTS
+          target: The SKILL.md section 4 paragraph that describes `.claude/.scratch/<id>/`
+          command: "grep -n 'request draft' SKILL.md; read the section 4 paragraph that starts `Agents keep their temporary files`"
+          status: passed
+          result: "The paragraph lists scripts, captured output and measurements only, then says a request for a new work item is a draft in the main checkout (section 3.8). Section 4 has no other mention of request drafts; the grep hits are in section 3.1 and section 3.8."
+        - id: WI-0236-20000000_EXEC-003
+          type: cli-audit
+          testCaseRefs:
+            - WI-0236-10000000#test-case/WI-0236-10000000_TC-SCOPE-AND-GATES
+          target: The WI-0236 context-branch worktree after the final SKILL.md edit
+          command: "git diff --name-only master...HEAD (after the commit); git diff -U0 master -- SKILL.md; yarn typecheck; yarn build; yarn test (each through STATE gate-run); node ./bin/cli.js work-item validate --work-item WI-0236 --json; node ./bin/cli.js hook precommit testCase"
+          status: passed
+          result: "SKILL.md hunks (@@ -380,3 +380,5, -995,0 +998,62, -1117,2 +1181,3) all lie between `## 3.` (line 351) and `## 5.` (line 1191). yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 57 test files passed, 1270 tests passed, 1 skipped, 0 failed (.claude/.scratch/WI-0236/implementer-gate-yarn-test.txt). work-item validate exit 0 and sdlc hook precommit testCase with no findings, both rerun after this record was written."
+    limitations:
+      - "No new executable test: the strategy proves the guide by inspection and a recorded gate run, so there is no fail-without-change proof."
+      - "Section 2 (outside this work item's scope, sections 3 and 4) still shows an `sdlc --repository sdlc work-item new ...` example for any agent; the guard blocks it for agents. It is reported to the reviewer, not edited."
+      - "Inspection of the guide does not prove that agents follow it."

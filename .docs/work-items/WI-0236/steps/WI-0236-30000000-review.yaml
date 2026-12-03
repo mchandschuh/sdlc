@@ -4,7 +4,7 @@ taskUid: WI-0236-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0236-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the SKILL.md request-draft documentation
 objective: Independently review the WI-0236 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -54,7 +54,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -106,4 +106,91 @@ task:
         ref: .docs/work-items/WI-0236/steps/WI-0236-10000000-test-strategy.yaml
         purpose: Check each test case against its evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Re-review of branch tip 35698c07891e63dbd479810e2cfba7203897f0c1 (merge base fb98bf3d, the merge of WI-0234; master is now 67348af0). The earlier round-1 acceptance (tip ac1c8be7, base 5d55bbdc) stands as history. The integrator rebased the branch onto master, the rebase stopped on a conflict in SKILL.md, and this is the re-review of the resolved branch (same round). Why SKILL.md changed on master: WI-0260 (e6d3fb97) added the `An agent never runs` paragraph in 3.1; WI-0224 (250b9e72) added the `--request takes the request body alone` paragraph in 3.1; WI-0267 (bbbe012c) and WI-0208 (37d72f88) edited other sections. Their requirements do not compete with WI-0236's: WI-0260 states the same rule 3.8 states (guard blocks the command for every agent, drafts go to requires-approval/ of the main checkout, `Request-Draft: <key>`), and WI-0224 states how `--request` is read. In the merged 3.1 all three coexist: the WI-0260 paragraph and the WI-0224 paragraph are intact byte for byte, and WI-0236's rewrite of the `--authored-by` sentence sits between them and points to 3.8. `git diff master...HEAD -- SKILL.md` has three hunks, at 3.1 (the sentence), the new 3.8 and section 4, all between the `## 3.` and `## 5.` headings; nothing else under src/, schemas/, tests/, scripts/, bin/ or .claude/ changed, and master has changed no .claude/ file since fb98bf3d. Every statement of 3.8 was re-read against the code at this tip, which now includes WI-0234's filer undo: the four directories, the five header keys, approve to accepted/ and reject to rejected/ with `<key>.reason` and the request-approved and request-rejected events, the filer's settle time, lock rules, master-only rule, `Request-Draft: <key>` line, failed/ handling, the three outcome lines, and the guard's block for every agent and its dispatcher-only rule for approve and reject. Section 4 no longer lists request drafts. Gates through STATE gate-run on the rebased tip: yarn typecheck 0, yarn build 0, yarn test 0 (284 suites, 1319 tests: 1318 passed, 1 skipped, 0 failed; tests/agent-definitions/WI-0260.test.ts passed both tests on the merged tree; JSON in .claude/.scratch/WI-0236/reviewer-yarn-test-2.json); STATE validate and `work-item validate --work-item WI-0236 --json` exit 0; `work-item trace` 3 rows, 0 gaps, 0 unresolved references; `work-item merge-check` is not registered on this build. `sdlc work-item amendments` shows every WI-0236 requirement in force with no amendment or conflict. No high finding; three lesser findings, none pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "TC-REQUEST-DRAFTS-DOCUMENTED reproduced by reading section 3.8 against the code named in the summary. All five points are stated: queue directories, header and body sections, request approve and reject run by the dispatcher, the filer with its filed, failed and waiting for lock lines, and the guard's block on the intake command for every agent. No statement contradicts the code. The extra statements (settle time, lock owner, `.reason` files, crash undo) each match the filer and state script. See FIND-002 for a statement outside this work item's scope."
+        evidenceRefs:
+          - WI-0236-20000000#result/implementation
+          - EVID-001
+        findingRefs:
+          - "#finding/WI-0236-30000000_FIND-002"
+          - "#finding/WI-0236-30000000_FIND-003"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "TC-SECTION4-NO-REQUEST-DRAFTS reproduced. The section 4 paragraph on `.claude/.scratch/<id>/` lists scripts, captured output and measurements only, and says a request for a new work item is a draft in the main checkout (section 3.8). A case-insensitive search for `draft` finds no other request-draft mention in section 4."
+        evidenceRefs:
+          - WI-0236-20000000#result/implementation
+          - EVID-001
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "TC-SCOPE-AND-GATES reproduced. `git diff --name-only master...HEAD` lists SKILL.md and two WI-0236 task records; the SKILL.md hunks lie between the `## 3.` and `## 5.` headings (the 3.1 sentence, the new 3.8, the section 4 paragraph). No forbiddenFileWrites path changed. The inspection and operational cases have passed verification.tests entries, so no marker or testImplementations entry is correct. The strategy status move from defined to awaiting-review is outside the implementation task's ownedPaths and follows the accepted precedent of WI-0083 and WI-0134 (FIND-001). Gates and validate pass (EVID-002)."
+        evidenceRefs:
+          - WI-0236-20000000#result/verification
+          - EVID-002
+        findingRefs:
+          - "#finding/WI-0236-30000000_FIND-001"
+    findings:
+      - id: WI-0236-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Lesser. The implementation commit changes WI-0236-10000000-test-strategy.yaml (task.status defined to awaiting-review), a path outside the implementation task's ownedPaths. The diff of that file is the single status line, it lies under .docs/work-items/WI-0236/ where the scope criterion allows changes, and it matches the accepted precedent of WI-0083 and WI-0134. Not pursued: listing the strategy file among the implementation task's ownedPaths would be a planning-process change, not a defect of this work item."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - .docs/work-items/WI-0236/steps/WI-0236-10000000-test-strategy.yaml
+        evidenceRefs:
+          - EVID-002
+      - id: WI-0236-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Lesser. SKILL.md section 2 (line 106) still shows an `sdlc --repository sdlc` example of the intake command, which the guard blocks for agents. Section 3.1 on master (WI-0260) and the new 3.8 say how an agent reads such an instruction, and a user may run the command, so the example does not state a falsehood. Fixing it is outside this work item's scope (hunks only in sections 3 and 4) and would add little. Not pursued."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - SKILL.md
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0236-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Lesser, two precision nits in 3.8, neither contradicting the code in the normal case. (a) It says the guard blocks `sdlc work-item new` for every agent; the guard (isHelpCall) lets the bare `--help` form through, because the CLI prints help and runs nothing. (b) It says a failed filing is undone as `master` going back to its tip from before; since WI-0234 the filer moves master back to its own commit's parent, which is the earlier tip unless a commit that is not the filer's reached master in between. Not pursued: both are edge cases that cannot mislead an agent into a wrong action, and a rewording work item would cost more than it adds."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - SKILL.md
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0236-20000000#result/implementation
+        claim: "Re-review of tip 35698c07: read `git diff master...HEAD -- SKILL.md` (three hunks, sections 3.1, 3.8 and 4) and the merged 3.1 text with the WI-0260 and WI-0224 paragraphs, and compared each statement of section 3.8 with sdlc-orchestrator-lib.mjs, sdlc-orchestrator-state.mjs, sdlc-request-filer.mjs (with WI-0234's undo) and sdlc-agent-guard.mjs on the branch."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: WI-0236-20000000#result/verification
+        claim: "Through STATE gate-run on the rebased tip: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (284 suites, 1319 tests, 1318 passed, 1 skipped, 0 failed; .claude/.scratch/WI-0236/reviewer-yarn-test-2.json). `STATE validate --work-item WI-0236` and `node ./bin/cli.js work-item validate --work-item WI-0236 --json` exit 0. `sdlc work-item trace --work-item WI-0236`: 3 rows, 0 gaps, 0 unresolved references."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "`work-item merge-check` is not registered on this build, so no merge-check result exists."
+      - "The guide is proven by inspection, not by an executable test; no mutation check applies because the work item adds no test."
+      - "The branch is behind master by later work items (WI-0278 to WI-0284 and tooling changes); none touches SKILL.md or .claude/, but the gates were run on the branch as it is, not on a merge with the current master tip."
+      - "Inspection of the guide does not prove that agents follow it."
+      - "The reviewer is an agent working in a separate pass, not an independent human review."
+    nonClaims:
+      - This review does not approve deployment, remote publication, or production readiness.
+    executionReceipt:
+      executionId: WI-0236-30000000_EXEC-REVIEW-1
+      status: succeeded
