@@ -1,0 +1,112 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0289
+taskUid: WI-0289-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0289-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review bundle prune, uninstall, pack and the archive install
+objective: Independently review the WI-0289 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0289/work-item.json
+    - .docs/work-items/WI-0289/steps/WI-0289-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0289/steps/WI-0289-20000000-implementation.yaml
+    - README.md
+    - SKILL.md
+  informational:
+    - src/cli/help.ts
+dependsOn:
+  - WI-0289-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0289/steps/WI-0289-30000000-review.yaml
+  commitSubject: "WI-0289: review(bundle): inspect prune, uninstall, pack and the archive install"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0289
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the prune rule and its rereading of references, the uninstall removals and what it leaves, the archive writer and reader and their member, hash and tamper checks, the schemas, the marked tests, the documentation, the changed paths and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0289-20000000
+      result:
+        ref: WI-0289-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: Prune never removes the bundle current.json names or one a registered repository's binding names at its primary branch, HEAD or a worktree HEAD, keeps the newest N unreferenced, reads the references again before each removal and removes by an atomic rename, and refuses without removing anything when it cannot tell.
+        purpose: Verify prune.
+        required: true
+        evidenceRefs:
+          - WI-0289-20000000#result/implementation
+      - id: CRIT-002
+        statement: Uninstall removes only a PATH symbolic link into the home, the shim blocks of registered repositories' hooks and the registry (and the bundles with `--purge`), and never a regular file, a link elsewhere, a line outside the managed block, a committed binding or a repository file.
+        purpose: Verify uninstall.
+        required: true
+        evidenceRefs:
+          - WI-0289-20000000#result/implementation
+      - id: CRIT-003
+        statement: Pack archives only directories and regular files of a verified installed bundle; the archive install compares the sha256 of the archive before reading it, rejects every unsafe member before writing anything, verifies the manifest through the existing install, and `--print-id` installs nothing; no failure leaves a directory in the home.
+        purpose: Verify the archives.
+        required: true
+        evidenceRefs:
+          - WI-0289-20000000#result/implementation
+      - id: CRIT-004
+        statement: The three reports fit closed schemas that pass the schema gate; only owned paths change, none a non-goal forbids, and the existing install and list tests are unchanged; README.md and SKILL.md describe the implemented behavior with no /home/ path; no tag is created; the gates pass.
+        purpose: Verify schemas, scope and documentation.
+        required: true
+        evidenceRefs:
+          - WI-0289-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0289-20000000#result/implementation
+        purpose: Inspect the modules, the commands, the schemas, the tests and the recorded runs.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve a release, deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0289/steps/WI-0289-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
