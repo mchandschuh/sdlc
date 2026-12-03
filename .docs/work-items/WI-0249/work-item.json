@@ -1,0 +1,152 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0249",
+  "status": "planned",
+  "title": "BUG: the agent guard reads $(...) inside single quotes as a command substitution",
+  "type": "bug",
+  "priority": "low",
+  "complexity": {
+    "planning": "high",
+    "implementation": "moderate",
+    "testing": "routine"
+  },
+  "objective": "Stop the agent guard, .claude/hooks/sdlc-agent-guard.mjs, from reading `$(` inside a single-quoted word as the start of a command substitution. The splitter `simpleCommands` already keeps a single-quoted word whole as data; the false positive comes from the substitution scan at the end of `toolCalls` (`command.matchAll(/\\$\\(([^()]+)\\)|`([^`]+)`/gu)`), which matches `$(...)` anywhere in the command text without regard to quoting. Reproduced on master 33ec66b9 with the guard's exported `decide`: `echo '$(git push)'` is blocked for every role with \"pushing is never allowed without the user's explicit approval\" although bash 5.3.9 prints the text and runs nothing (.claude/.scratch/WI-0249/planner-repro-master-guard.txt and planner-bash-semantics.txt in the planning worktree). After this work item that command is allowed, while a `$(...)` that the shell runs, unquoted or inside double quotes, and a single-quoted word handed to `sh -c`, `bash -c` or `eval` as its command line, are still analysed and blocked as today. Only the guard's quote handling for `$(...)` changes; no role rule is added, removed or relaxed.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0249-guard-single-quoted-substitutions",
+      "created": false,
+      "rationale": "Isolates the agent guard's `$(...)` quote handling and its guard tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nObserved in the sdlc repository while planning WI-0245 (planning branch WI-0245-planning, 2026-11-30).\nWI-0245 stops the agent guard, `.claude/hooks/sdlc-agent-guard.mjs`, from reading backticks inside a\nsingle-quoted word as a command substitution. Its request limits the change to backticks (\"Only the\nguard's quote handling for backticks changes\"), so the same false positive for the `$(...)` form stays.\n\nThe substitution scan at the end of `toolCalls` (`command.matchAll(/\\$\\(([^()]+)\\)|`([^`]+)`/gu)`) does\nnot look at quoting. Probed on master 15a56777 with the guard's exported `decide`, role reviewer, cwd\n`/tmp`: `echo '$(git push)'` exits 2 with \"pushing is never allowed without the user's explicit\napproval\", although the shell treats the single-quoted text as data and runs no push. Any agent that\nwrites shell or Markdown text containing `$(...)` through `sed`, `printf` or `echo` in single quotes can\nhit it. Evidence: `.claude/.scratch/WI-0245/planner-repro-master-guard.txt` in the WI-0245 planning\nworktree (removed with that worktree).\n\n## Required behavior\n\n- The guard does not treat `$(` inside a single-quoted word as the start of a command substitution: the\n  text between the quotes is data, as the shell treats it.\n- A `$(...)` that is unquoted or inside double quotes is still analysed as a command substitution, and a\n  single-quoted word that the command hands to a shell (`sh -c`, `bash -c`, `eval`) is still analysed as\n  that shell's command line.\n- A test runs the guard on `echo '$(git push)'` and expects exit 0, and on `echo \"$(git push)\"` and\n  `echo $(git push)` and expects exit 2.\n\n## Scope limits\n\n- Only the guard's quote handling for `$(...)` changes; no role rule is added, removed or relaxed.\n- Backticks stay with WI-0245, heredoc bodies with WI-0102, unquoted substitutions that split a Git call\n  with WI-0196.\n",
+    "sha256": "39d4a2edfcc34e5bb3e171781cb9363c95104fd80cd5c0723f6a1ac4f1bcbf10"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "single-quoted-substitutions-are-data",
+      "description": "In .claude/hooks/sdlc-agent-guard.mjs, the guard's analysis of `$(...)` command substitutions skips a `$(` that is inside a single-quoted word, as the shell does, and keeps analysing a `$(...)` that is unquoted or inside double quotes. A single-quoted word that the command hands to a shell as its command line (`sh -c`, `bash -c`, `eval`) is analysed as that shell's command line, as today.",
+      "reason": "Request, Required behavior: \"The guard does not treat `$(` inside a single-quoted word as the start of a command substitution: the text between the quotes is data, as the shell treats it.\" and \"A `$(...)` that is unquoted or inside double quotes is still analysed as a command substitution, and a single-quoted word that the command hands to a shell (`sh -c`, `bash -c`, `eval`) is still analysed as that shell's command line.\""
+    },
+    {
+      "name": "guard-test",
+      "description": "Add the marked tests of the test strategy, which decide the request's three commands and the rows that tell a shell-accurate quote handling from a partial one, through the runGuard and fixtureRepository helpers: in the `sdlc agent guard` describe block of tests/agent-definitions.test.ts, or, when WI-0203's tests/support/agent-definitions.ts is on master at implementation time, in the work item's own file tests/agent-definitions/WI-0249.test.ts importing them from there.",
+      "reason": "Request, Required behavior: \"A test runs the guard on `echo '$(git push)'` and expects exit 0, and on `echo \"$(git push)\"` and `echo $(git push)` and expects exit 2.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "excluded-by-the-request",
+      "description": "Do not change the guard's handling of backquoted command substitutions (WI-0245), heredoc bodies (WI-0102), how `simpleCommands` splits a simple command at an unquoted substitution (WI-0196) or a `${...}` expansion (WI-0198), or the redirection-word check (WI-0199). Do not add, remove or relax any role rule, and do not change any reason or the block logging.",
+      "reason": "Request, Scope limits: \"Only the guard's quote handling for `$(...)` changes; no role rule is added, removed or relaxed.\" and \"Backticks stay with WI-0245, heredoc bodies with WI-0102, unquoted substitutions that split a Git call with WI-0196.\"",
+      "forbiddenFileWrites": [
+        ".claude/settings.json",
+        ".claude/settings.local.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "guard-only",
+      "description": "Change only the agent guard and its test file: not the agent definitions, SKILL.md, the orchestrator scripts, the CLI, schemas, or Git hooks.",
+      "reason": "Request, Scope limits: \"Only the guard's quote handling for `$(...)` changes\".",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/scripts/",
+        "SKILL.md",
+        "src/",
+        "schemas/",
+        "scripts/",
+        "bin/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "test-isolation-and-publication",
+      "description": "Tests decide hook inputs for temporary repositories built by the fixtureRepository helper; they never read this repository's .docs data, its orchestrator state or event log, the user's HOME or configuration, or the network. Do not push, tag, or publish.",
+      "reason": "Repository test policy and delivery boundary.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0249_REQ_001",
+        "name": "single-quoted-substitutions-are-data",
+        "description": "The guard must not treat `$(` inside a single-quoted word as the start of a command substitution: the text between the quotes is data, as the shell treats it.",
+        "reason": "Request, Required behavior, first bullet, and the test bullet's command that expects exit 0.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0249_REQ_001_AC_001",
+            "description": "For every role in the guard's exported ROLES, with the hook's working directory in a temporary repository, the guard allows (exit status 0) `echo '$(git push)'`."
+          },
+          {
+            "id": "WI-0249_REQ_001_AC_002",
+            "description": "For every role in ROLES, the guard allows `echo '\"$(git push)\"'`: a double quote inside a single-quoted word is data and does not open a double-quoted string."
+          }
+        ]
+      },
+      {
+        "id": "WI-0249_REQ_002",
+        "name": "running-substitutions-still-analysed",
+        "description": "A `$(...)` that is unquoted or inside double quotes must still be analysed as a command substitution, because the shell runs it.",
+        "reason": "Request, Required behavior, second bullet, first half, and the test bullet's two commands that expect exit 2.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0249_REQ_002_AC_001",
+            "description": "For every role in ROLES, the guard blocks (exit status 2) `echo \"$(git push)\"` and `echo $(git push)`, each with a reason that contains `pushing is never allowed`."
+          },
+          {
+            "id": "WI-0249_REQ_002_AC_002",
+            "description": "For every role in ROLES, the guard blocks with a reason that contains `pushing is never allowed` each command whose `$(git push)` the shell runs although a single quote precedes it: `echo \"a'b $(git push) c'd\"`, whose single quotes inside double quotes open no single-quoted word; `echo \\' \"$(git push)\" \\'`, whose backslash-escaped single quotes open none; and `echo \"$(echo \"it's\")\" && echo $(git push)`, whose single quote is inside a double-quoted string within a command substitution and so does not quote the later, unquoted `$(git push)`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0249_REQ_003",
+        "name": "shell-command-lines-still-analysed",
+        "description": "A single-quoted word that the command hands to a shell (`sh -c`, `bash -c`, `eval`) must still be analysed as that shell's command line, so a `$(...)` in it is analysed.",
+        "reason": "Request, Required behavior, second bullet, second half.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0249_REQ_003_AC_001",
+            "description": "For every role in ROLES, the guard blocks with a reason that contains `pushing is never allowed` `sh -c 'echo $(git push)'`, `bash -c 'echo $(git push)'` and `eval 'echo $(git push)'`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0249_REQ_004",
+        "name": "existing-behavior-unchanged",
+        "description": "Only the guard's quote handling for `$(...)` may change: no role rule is added, removed or relaxed, every other guard decision stays as it is, and the gates pass.",
+        "reason": "Request, Scope limits, first bullet, and the one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0249_REQ_004_AC_001",
+            "description": "Every existing test of tests/agent-definitions.test.ts passes with its commands and expected values unchanged; `git diff --name-only master...HEAD` on the context branch lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0249/; the guard diff changes no rule, reason or role; and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0249 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0249/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "A bug fix in the agent guard hook: `$(...)` inside single-quoted words is no longer analysed as a command substitution; no sdlc command, option, schema, Git hook, or report contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
