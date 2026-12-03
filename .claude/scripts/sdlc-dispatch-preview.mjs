@@ -529,6 +529,24 @@ export function classifyRepository(root, options = {}) {
   });
 }
 
+/**
+ * `items` (the `integrate` items of a classification of `root`, with their `effectivePriority`, `unblocksWeight`,
+ * `unblocksCount` and `branch`) in the order the start list ranks `integrate` candidates, as a new array. The merge
+ * train (sdlc-merge-train.mjs, WI-0274) orders its items with it; the comparison is the command's code, not a rule of
+ * this script.
+ */
+export function rankIntegrationCandidates(root, items) {
+  return dispatchAgents().rankIntegrationCandidates(root, items);
+}
+
+/**
+ * Why the integrator's stage-`integrate` preconditions do not hold for `workItemId`, as one sentence each; empty when
+ * they hold. The merge train takes an item only when this list is empty. The rules are the command's code.
+ */
+export function integrationPreconditionProblems(root, workItemId, options = {}) {
+  return dispatchAgents().integrationPreconditionProblems(root, workItemId, options);
+}
+
 function option(argv, name) {
   const index = argv.indexOf(`--${name}`);
   return index >= 0 ? argv[index + 1] : undefined;
