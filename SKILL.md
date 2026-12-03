@@ -2011,8 +2011,8 @@ legacy `.sdlc/version.json` reads as `legacy` with one warning line, one with
 neither as `unbound`, and a binding file that is not valid is an error naming it.
 A bundle id that contains `/` or `..`, or does not match `<semVer>-<12 hex>`, is
 rejected before any path is built from it. Nothing writes or commits
-`.sdlc/binding.json` outside the library yet, and nothing reads it to choose a
-bundle.
+`.sdlc/binding.json` outside the library yet; `scripts/sdlc-shim.mjs` reads it to
+choose a bundle.
 
 Every installer run also binds the repository it runs in to the version of the
 sdlc checkout holding the installer, and reports the outcome in the `binding`
@@ -2098,7 +2098,7 @@ with a `reason`; the entry also gives the `path` of the `.gitignore`.
 
 `node scripts/build-bundle.mjs --out <directory> [--final-path <absolute path>]` builds the bundle, a relocatable,
 content-addressed copy of everything sdlc needs at runtime, from the tracked files of the checkout's HEAD commit,
-without writing into the checkout; only `sdlc bundle install` reads it yet. The bundle holds `bin`, `dist` (a production
+without writing into the checkout; only `sdlc bundle install` and the shim read it yet. The bundle holds `bin`, `dist` (a production
 compile), `scripts`, `schemas`, `SKILL.md`, a `package.json` without `devDependencies`, `.claude/agents`,
 `.claude/hooks`, `.claude/scripts`, `config/defaults.json`, a production `node_modules` from `yarn install
 --frozen-lockfile --production`, and the manifest `bundle.json` (schema `sdlc-bundle/v1`), written last. Its id is
@@ -2122,6 +2122,24 @@ on standard error and changes nothing. An installed bundle is read-only and is r
 the installed bundles with their size and the registered repositories (`repositories` of the sdlc configuration) whose
 committed `.sdlc/version.json` on the primary branch pins the bundle's version, the binding that exists today. Neither
 command prunes bundles, binds a repository or writes a shim. README.md describes both in full.
+
+`scripts/sdlc-shim.mjs` is the version-independent shim that `sdlc` on PATH is meant to run, installed later as
+`<home>/bin/sdlc.mjs` (nothing installs it yet): one Node.js script that imports only `node:` modules, holds no sdlc
+logic, never resolves into a checkout and writes nothing. The sdlc home is `SDLC_HOME` when that is set and not empty,
+otherwise `~/.sdlc`. It chooses the bundle `<home>/<id>` by the first of these that applies: `SDLC_BUNDLE` (a bundle id,
+source `env`); a first argument `--repository <name>`, the `.sdlc/binding.json` of the repository registered under that
+id or directory name in `~/.sdlc/registry.json` (an unmatched, ambiguous or unbound name is refused and the working
+directory's binding is not used); the nearest `.sdlc/binding.json` walking up from the working directory (source `pin`);
+and `<home>/current.json` (schema `sdlc-current/v1`, source `current`), which prints one warning line on standard error
+and with `SDLC_STRICT=1` is an error. Before it runs the bundle it verifies it: `bundle.json` has the chosen id, with a
+binding its `hash` equals the binding's `sdlc.hash`, the hash follows from the manifest by the build's formula, and every
+listed file has the bytes of its `installedSha256`. It then runs the bundle's `bin/cli.js` with the arguments, working
+directory, standard streams, exit status and signals forwarded. A missing, invalid or modified bundle, an invalid binding
+file, `current.json` or registry, or an id that is not `<semVer>-<12 hex>` is one line on standard error, exit status 1,
+nothing run and no fallback; the line for a missing bundle names the binding file, `SDLC_BUNDLE` or `current.json`, the
+id and the fix (the repository's setup script, or `bundle install`). `sdlc version [--json]` is answered by the shim, not
+by a command of the CLI: it reports the bundle's id, version and source (`pin`, `env` or `current`), and `--json` emits
+`sdlc-cli-version/v1` (`schemas/sdlc-cli-version/v1`). README.md describes the shim in full.
 
 Hook behavior is centralized in `scripts/git_hooks.mjs`. The installer derives
 its complete hook list from `ALL_GIT_HOOKS`, preserves unmanaged hook content, and
