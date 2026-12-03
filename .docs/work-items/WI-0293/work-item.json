@@ -1,0 +1,287 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0293",
+  "status": "planned",
+  "title": "PERF: INTEGRATOR: the merge train must also land accepted plans (plan-integrate)",
+  "type": "feature",
+  "priority": "urgent",
+  "authoredBy": "sdlc-claude-entry WI-0274",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "high"
+  },
+  "objective": "Let the merge train, .claude/scripts/sdlc-merge-train.mjs, land the accepted plans that the dispatch classification lists in stage `plan-integrate` as well as the `integrate` work items, in one pass under one integrator lock. A plan joins the train only when the preconditions of the integrator's `plan-integrate` step 1 hold, and a plan that fails one is left for the integrator agent with its reason, not ejected. The train lands a plan as that stage does: the advisory overlap check, `git merge --no-ff` with the prescribed message and the configured commit trailer, validation of the merged work item, the dependents update in its own commit, the cleanup of the planning worktree and branch, and the clearing of the planning state, with no gate or suite run. It uses the landing code of WI-0202's `land-plan` when that command is on the primary branch. The train lands the plans it takes before it rebases or gates any `integrate` item. The train record lists the plans it left, and while the train runs the dispatch classification gives the integrator agent only the plans it left, as it already does for `integrate` items. The dispatcher and integrator definitions and SKILL.md say so.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0293-train-lands-plans",
+      "created": false,
+      "rationale": "Isolates the merge-train, classification, landing-code, definition and guide changes and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nRepository: sdlc, work item WI-0274 (merge train, merged as 09bbf206 on 2026-12-03). The user, who operates the\ndispatcher, stated that the merge train MUST also take `plan-integrate` work items, because accepted plans are almost\nalways zero-conflict merges.\n\nEvidence: `.claude/scripts/sdlc-merge-train.mjs` takes only work items in stage `integrate`. Its header lists the\n`integrate` stage only, and the only mention of `plan-integrate` is a claim filter at line 513. The classification\noffers a `plan-integrate` entry only when no `integrate` entry can start, so while integrates keep arriving a plan\nwaits. On 2026-12-03 seventeen items waited: eleven `plan-integrate` and six `integrate` (WI-0162, 0213, 0238, 0247,\n0252 and 0257 among the integrates). The installer series (WI-0285, WI-0286) sat at `plan-integrate` behind\nintegrates that were not part of it, which stalled WI-0287 to WI-0290. A plan changes only\n`.docs/work-items/<ID>/`, so it needs no rebase, no gates and no re-review.\n\n## Required behavior\n\n- The train takes `plan-integrate` items as well as `integrate` items, in one pass under one integrator lock.\n- A plan joins the train when the stage's own preconditions hold, as the integrator definition's `plan-integrate`\n  step 1 states them: an accepting strategy round for the newest planning commit, the work item still request-only on\n  the primary branch, a clean planning worktree, and a planning branch that changes nothing outside\n  `.docs/work-items/<ID>/`. A plan that fails a check is left for the integrator agent with its reason, and is not\n  ejected.\n- The plan is landed as the integrator's `plan-integrate` stage lands it: advisory overlap check, `git merge --no-ff`\n  with the prescribed message (the `Overlaps:` and `Declined findings:` paragraphs when they apply, the configured\n  commit trailer last), validation of the merged work item, dependents update committed on its own, cleanup of the\n  planning worktree and branch, and clearing of the planning state. No gate or test-suite run is needed.\n- Order: plans do not wait behind integrates. A plan lands first when it is cheaper, since a plan merge changes only\n  records and does not invalidate an integrate item's gated tip (landed records, WI-0128).\n- The record `merge-train.json` lists plans left, with reasons, as it lists integrates left. While the train process\n  is alive, the classification gives the integrator agent only the items the train left, plans included.\n- Build on the landing logic that WI-0202 (`land-plan`) adds, if it has landed, instead of a second implementation.\n  Take the commit trailer from the configuration, as the integrator does.\n\n## Scope limits\n\n- Do not change the integrator agent's behavior for the items the train leaves.\n- Do not change the classification's rule that offers `plan-integrate` only when no integration can start, except\n  that the train's record may limit what the agent is offered.\n- Do not add work-item filtering or an installer-only mode. The train handles every item of the repository.\n- The train also honors paused stages; see the draft `WI-0274-sdlc-reviewer-merge-train-ignores-pause`, which is a\n  separate request.\n",
+    "sha256": "8884625d7dcb5f142037a49857a4cfa275460b34064154d5675936974061c5f3"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "train-takes-plans",
+      "description": "In .claude/scripts/sdlc-merge-train.mjs, a pass also takes the `plan-integrate` items of the classification whose `plan-integrate` step-1 preconditions hold. It lands them before the `integrate` items of the same train, under the integrator lock the train holds and with the main-checkout lock around each merge. It leaves every other plan with its reason and ejects none, and it writes the plans it left into the record `merge-train.json` with their planning-branch tips. The header comment describes this.",
+      "reason": "Request, \"Required behavior\" bullets 1 to 5."
+    },
+    {
+      "name": "shared-landing-code",
+      "description": "When the `land-plan` command of WI-0202 is on the primary branch, factor its landing steps out of .claude/scripts/sdlc-orchestrator-state.mjs, apart from taking and refusing the locks, so that the command and the train run the same code. The command keeps its options, lock handling, report and exit statuses.",
+      "reason": "Request, \"Required behavior\": \"Build on the landing logic that WI-0202 (`land-plan`) adds, if it has landed, instead of a second implementation.\""
+    },
+    {
+      "name": "classification",
+      "description": "In the start list of src/core/work-item-dispatch-agents.ts, while the train's process is alive, a `plan-integrate` item gets an integrator start entry only when the train's latest pass left it at its current planning-branch tip and the primary tip the record names. The WI-0251 rule, which starts a `plan-integrate` item only when no `integrate` item of the primary branch can start, stays as it is. The doc comment of the start list says this.",
+      "reason": "Request, \"Required behavior\": \"While the train process is alive, the classification gives the integrator agent only the items the train left, plans included.\"; \"Scope limits\": the rule that offers `plan-integrate` only when no integration can start is kept."
+    },
+    {
+      "name": "definitions-and-guide",
+      "description": "The merge-train Monitor step of .claude/agents/sdlc-claude-entry.md, the opening of .claude/agents/sdlc-integrator.md and the two merge-train passages of SKILL.md say that the train also lands accepted plans and that the integrator handles the plans it leaves.",
+      "reason": "Request, \"Required behavior\" bullets 1 and 5. SKILL.md requires the work item that changes a process to update the guide."
+    },
+    {
+      "name": "tests",
+      "description": "Marked tests in new files: tests/orchestrator-merge-train/WI-0293.test.ts for the train, tests/claude-entry-dispatch/WI-0293.test.ts for the classification and tests/agent-definitions/WI-0293.test.ts for the definitions. They run on temporary repositories, and the train fixture helpers move from tests/orchestrator-merge-train.test.ts into tests/support/orchestrator-merge-train.ts so that both files can use them.",
+      "reason": "Repository test policy: every work item adds its own test file."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "integrate-path-and-integrator-unchanged",
+      "description": "Do not change how the train selects, rebases, gates, merges, ejects or restarts for `integrate` items. Do not change the landed-records rule of WI-0128, which keeps covering only `.docs/work-items/<other ID>/`. Do not change the integrator agent's stages `plan-integrate` and `integrate`, that is, what the integrator does for the items the train leaves.",
+      "reason": "Request, \"Scope limits\": \"Do not change the integrator agent's behavior for the items the train leaves.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "plan-integrate-start-rule",
+      "description": "Do not change the classification rule (WI-0251) that offers a `plan-integrate` item only when no integration of the primary branch can start. The only change is the filter that limits the integrator agent to the plans the train left while the train runs.",
+      "reason": "Request, \"Scope limits\": \"Do not change the classification's rule that offers `plan-integrate` only when no integration can start, except that the train's record may limit what the agent is offered.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-filtering-or-installer-mode",
+      "description": "Do not add work-item filtering, an installer-only mode or any option that limits which work items the train handles.",
+      "reason": "Request, \"Scope limits\": \"Do not add work-item filtering or an installer-only mode. The train handles every item of the repository.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-pause-handling",
+      "description": "Do not make the train honor paused stages. The separate request drafted as `WI-0274-sdlc-reviewer-merge-train-ignores-pause` covers that.",
+      "reason": "Request, \"Scope limits\": \"The train also honors paused stages; see the draft `WI-0274-sdlc-reviewer-merge-train-ignores-pause`, which is a separate request.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "land-plan-command-unchanged",
+      "description": "Do not change the options, lock handling, refusals, checks, steps, report or exit statuses of the `land-plan` command, or who runs it. The train shares its landing code and does not run the command.",
+      "reason": "Request, \"Required behavior\": build on the landing logic of WI-0202 \"instead of a second implementation\". The command itself is WI-0202's.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-schema-hook-guard-or-config-change",
+      "description": "Do not change a schema, a Git hook, the agent guard or the orchestrator configuration file. Landing plans in the train needs none of them.",
+      "reason": "The request changes only the merge train, the classification's train filter and their descriptions.",
+      "forbiddenFileWrites": [
+        "schemas/",
+        "scripts/git_hooks.mjs",
+        ".claude/hooks/",
+        ".claude/sdlc-orchestrator.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data",
+      "description": "Tests do not read, copy or write the repository's own .docs data or orchestrator state, the user's HOME or configuration, or the network. They use temporary repositories.",
+      "reason": "Repository test policy.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0293_REQ_001",
+        "name": "train-takes-plans",
+        "description": "The merge train must take the work items the dispatch classification lists in stage `plan-integrate` as well as those in stage `integrate`, in one pass under one integrator lock. The train holds that lock as `sdlc-merge-train` for the whole train and takes the main-checkout lock around each merge, the plan merges included.",
+        "reason": "Request: \"The train takes `plan-integrate` items as well as `integrate` items, in one pass under one integrator lock.\"",
+        "amends": [
+          {
+            "ref": "WI-0274_REQ_001",
+            "kind": "amends",
+            "reason": "The train also takes `plan-integrate` items, which it selects and lands by WI-0293_REQ_002 and WI-0293_REQ_003. The merge-tree selection of WI-0274_REQ_001 keeps applying to `integrate` items."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0293_REQ_001_AC_001",
+            "description": "One pass (`--once`) runs over a repository with two accepted plans whose step-1 preconditions hold and one conflict-free ready `integrate` item. It merges both planning branches and the context branch. At each of the three merges, the integrator lock and the main-checkout lock both have owner `sdlc-merge-train`. The integrator lock's owner record is the same at all three merges, so it was taken once. After the pass both locks are free."
+          }
+        ]
+      },
+      {
+        "id": "WI-0293_REQ_002",
+        "name": "plan-preconditions",
+        "description": "The merge train must take a plan only when the preconditions of the integrator's `plan-integrate` step 1 hold: an accepting strategy round for the newest planning commit (or the planner's recorded decline of that round), the work item still request-only on the primary branch, a clean planning worktree, and a planning branch that changes nothing outside `.docs/work-items/<ID>/`. A plan that fails a check is not merged and not ejected. It is left for the integrator agent with its reason.",
+        "reason": "Request: \"A plan joins the train when the stage's own preconditions hold, as the integrator definition's `plan-integrate` step 1 states them: an accepting strategy round for the newest planning commit, the work item still request-only on the primary branch, a clean planning worktree, and a planning branch that changes nothing outside `.docs/work-items/<ID>/`. A plan that fails a check is left for the integrator agent with its reason, and is not ejected.\"",
+        "amends": [
+          {
+            "ref": "WI-0274_REQ_002",
+            "kind": "amends",
+            "reason": "A plan joins the train when the preconditions of the integrator's `plan-integrate` step 1 hold. The stage-`integrate` preconditions of WI-0274_REQ_002 keep applying to `integrate` items."
+          },
+          {
+            "ref": "WI-0274_REQ_005",
+            "kind": "amends",
+            "reason": "A plan whose check fails is left without an ejection. The ejection of WI-0274_REQ_005 keeps applying to `integrate` items."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0293_REQ_002_AC_001",
+            "description": "One pass runs over a plan whose planning worktree has an uncommitted change, a plan whose planning branch also changes a file outside `.docs/work-items/<ID>/`, and a plan whose preconditions hold. Only the third is merged. Each of the first two keeps its planning-branch tip, its planning worktree with the uncommitted change, and its planning state. No merge-train ejection is recorded for either."
+          }
+        ]
+      },
+      {
+        "id": "WI-0293_REQ_003",
+        "name": "plan-landing",
+        "description": "The merge train must land a plan as the integrator's `plan-integrate` stage lands it:\n- the advisory overlap check;\n- `git merge --no-ff <ID>-planning` in the main checkout, with one paragraph each for the subject `Merge branch '<ID>-planning'`, an `Overlaps:` paragraph when the check finds overlaps, a `Declined findings:` paragraph when the planner declined the round, and last the commit trailer configured as `commitTrailer`;\n- `sdlc work-item validate` of the merged work item;\n- the dependents update, committed on its own;\n- the removal of the planning worktree and branch;\n- the clearing of the planning state.\nIt runs no gate and no test suite for a plan. When the `land-plan` command of WI-0202 is on the primary branch the implementation is based on, the train lands plans with the code that command runs, not with a second implementation. A step after the merge that fails never reverts the merge: the remaining steps still run, and the train flags the work item with the failure, as the integrator does.",
+        "reason": "Request: \"The plan is landed as the integrator's `plan-integrate` stage lands it: advisory overlap check, `git merge --no-ff` with the prescribed message (the `Overlaps:` and `Declined findings:` paragraphs when they apply, the configured commit trailer last), validation of the merged work item, dependents update committed on its own, cleanup of the planning worktree and branch, and clearing of the planning state. No gate or test-suite run is needed.\" and \"Build on the landing logic that WI-0202 (`land-plan`) adds, if it has landed, instead of a second implementation. Take the commit trailer from the configuration, as the integrator does.\" The stage flags the work item when a step after the merge fails.",
+        "amends": [
+          {
+            "ref": "WI-0274_REQ_004",
+            "kind": "amends",
+            "reason": "A plan item of the train is landed by WI-0293_REQ_003, without a rebase or gate run. The rebase, gate, merge and cleanup steps of WI-0274_REQ_004 keep applying to `integrate` items."
+          },
+          {
+            "ref": "WI-0274_REQ_006",
+            "kind": "amends",
+            "reason": "A planning branch is never rebased or gated, so the landed-records check before a merge applies only to `integrate` items. A plan merge is a merge of the planning branch as it is."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0293_REQ_003_AC_001",
+            "description": "A plan is landed whose ownedPaths overlap those of a plan that reached the primary branch after its planning branch was cut, and which declares a `dependsOn`.\n- Its merge commit has the previous primary tip as first parent and the planning-branch tip from before the pass as second parent.\n- The message has the subject `Merge branch '<ID>-planning'`, an `Overlaps:` paragraph that names the overlapping work item and path, and as its last paragraph the configured `commitTrailer`. It has no `Declined findings:` paragraph.\n- The next commit on the primary branch has the subject `<ID>: chore(work-item): record dependents`, changes only `.docs/work-item-dependents.json`, and lists the work item under its dependency.\n- The planning worktree and branch no longer exist, and the work item's planning state is cleared.\n- The pass prints `merged <ID> at <merge commit>`.\n- No configured gate ran for the plan."
+          },
+          {
+            "id": "WI-0293_REQ_003_AC_002",
+            "description": "A plan whose round the planner declined is landed on a primary branch that has not moved since its planning branch was cut, so a fast-forward is possible. It still gets a merge commit with two parents. The message has a `Declined findings:` paragraph that names the round and contains the recorded reason verbatim, no `Overlaps:` paragraph, and the configured trailer last."
+          },
+          {
+            "id": "WI-0293_REQ_003_AC_003",
+            "description": "A plan is merged whose work-item.json then fails `sdlc work-item validate`. The merge commit stays on the primary branch and is not reverted, and no dependents commit follows it. The planning worktree and branch are removed, the planning state is cleared, and the work item is flagged by `sdlc-merge-train` with a reason that names the validation. A further ready item of the same pass is still merged."
+          },
+          {
+            "id": "WI-0293_REQ_003_AC_004",
+            "description": "When the implementation's base contains the `land-plan` command of WI-0202, the train's plan landing and the `land-plan` command run one shared implementation of the checks, the merge with its message, the validation, the dependents step, the cleanup and the clearing of the planning state. The train neither copies these steps nor runs the command, and the command's own behavior is unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0293_REQ_004",
+        "name": "plans-first",
+        "description": "Plans must not wait behind integrations. In each train the merge train lands every plan it takes before it rebases or gates any `integrate` item, whatever their ranks. The `integrate` items of that train are therefore rebased onto, and gated at, a primary tip that already contains the landed plans.",
+        "reason": "Request: \"Order: plans do not wait behind integrates. A plan lands first when it is cheaper, since a plan merge changes only records and does not invalidate an integrate item's gated tip (landed records, WI-0128).\" Landing the plans before any integrate item is gated also keeps the dependents commit, which changes `.docs/work-item-dependents.json` outside the landed records of WI-0128, from ending the train.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0293_REQ_004_AC_001",
+            "description": "In the pass of WI-0293_REQ_001_AC_001, the `integrate` item has priority `urgent` and the plans have priority `low`. Even so, both plan merge commits come before the `integrate` item's merge commit in the first-parent history of the primary branch, and the item's gated tip contains both plan merges. Each configured gate ran exactly once for the item."
+          }
+        ]
+      },
+      {
+        "id": "WI-0293_REQ_005",
+        "name": "record-and-classification",
+        "description": "The train's record `merge-train.json` must list each `plan-integrate` item of the primary branch that the pass did not merge, as it lists `integrate` items: its work-item id, its planning-branch tip and the reason. While the train's process is alive, the dispatch classification must give the integrator agent a `plan-integrate` item only when the latest pass left it at its current planning-branch tip and the primary tip the record names. A `plan-integrate` item still starts only when no `integrate` item of the primary branch can, and without a live train the classification is as before.",
+        "reason": "Request: \"The record `merge-train.json` lists plans left, with reasons, as it lists integrates left. While the train process is alive, the classification gives the integrator agent only the items the train left, plans included.\"; \"Scope limits\": \"Do not change the classification's rule that offers `plan-integrate` only when no integration can start, except that the train's record may limit what the agent is offered.\"",
+        "amends": [
+          {
+            "ref": "WI-0274_REQ_007",
+            "kind": "amends",
+            "reason": "While the train's process runs and does not hold the lock, the left-item rule of WI-0274_REQ_007 applies to `plan-integrate` items of the primary branch as well as to `integrate` items. The lock clause, the stale rule and the classification without a running train are unchanged."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0293_REQ_005_AC_001",
+            "description": "After the pass of WI-0293_REQ_002_AC_001, the train record lists each of the two plans it did not merge as left. Each entry has the plan's planning-branch tip and a reason that names its failed check: the uncommitted change in the planning worktree, or the file outside `.docs/work-items/<ID>/`. The merged plan is not listed."
+          },
+          {
+            "id": "WI-0293_REQ_005_AC_002",
+            "description": "The train record names a live process, and no integrator lock or claim is held.\n- A `plan-integrate` item that the record leaves at its current planning-branch tip and the current primary tip gets the integrator start entry, while no `integrate` item can start.\n- A `plan-integrate` item that the record does not list gets no entry. Neither does one listed at another planning-branch tip, nor any item when the record's primary tip is not the current tip.\n- When the record also leaves an `integrate` item that can start, only that item gets an integrator entry.\n- Every plan keeps stage `plan-integrate`.\n- After the train's process has ended, the start list and items equal those of the same repository without a record."
+          }
+        ]
+      },
+      {
+        "id": "WI-0293_REQ_006",
+        "name": "definitions-and-guide",
+        "description": "The dispatcher definition, the integrator definition and SKILL.md must say that the merge train also lands accepted plans (`plan-integrate`), and that while it runs the integrator gets only the work items the train left, plans included.",
+        "reason": "Request: \"The train takes `plan-integrate` items as well as `integrate` items\" and \"While the train process is alive, the classification gives the integrator agent only the items the train left, plans included.\" SKILL.md requires the work item that changes a process to update the guide, and the three texts describe the train today as merging only `integrate` items.",
+        "amends": [
+          {
+            "ref": "WI-0274_REQ_008",
+            "kind": "amends",
+            "reason": "The definitions and SKILL.md also say that the train lands accepted plans and that the integrator handles the plans the train leaves. The statements WI-0274_REQ_008 requires stay."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0293_REQ_006_AC_001",
+            "description": "- The merge-train Monitor step of the `## Start` section of .claude/agents/sdlc-claude-entry.md says that the train also lands accepted plans (`plan-integrate`), and that while it runs the start list gives the integrator only the work items the train left, plans included.\n- The text of .claude/agents/sdlc-integrator.md before its first `## ` heading says that the merge train also lands accepted plans and that the integrator handles every `plan-integrate` work item the train does not take.\n- SKILL.md, in the sentence that lists who changes branch history and in the dispatch start-list passage about the merge train, says that the train also lands accepted plans and that while it runs the start list gives the integrator only the work items it left, plans included."
+          }
+        ]
+      },
+      {
+        "id": "WI-0293_REQ_007",
+        "name": "existing-behavior-unchanged",
+        "description": "Apart from these changes, every other orchestrator behavior must stay as it is, and the gates must pass. This covers the train's handling of `integrate` items, the integrator agent's stages for the items the train leaves, the rule that offers `plan-integrate` only when no integration can start, the `land-plan` command and the classification without a live train.",
+        "reason": "Request: \"Do not change the integrator agent's behavior for the items the train leaves.\" and \"Do not change the classification's rule that offers `plan-integrate` only when no integration can start\". This is the one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0293_REQ_007_AC_001",
+            "description": "- `git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0293/.\n- The `## Stage `plan-integrate`` and `## Stage `integrate`` sections of .claude/agents/sdlc-integrator.md are unchanged against master.\n- No existing test is removed, and none has an assertion changed unless the implementation result names it with the rule of this work item that changes it.\n- `yarn typecheck`, `yarn build`, `yarn test` and `node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0293` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0293/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Extends an orchestrator feature: the merge train lands accepted plans, and the dispatch classification limits plan merges to the ones the train left while it runs. No CLI command, option or schema changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}

@@ -1,0 +1,129 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0293
+taskUid: WI-0293-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0293-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the merge train landing accepted plans
+objective: Independently review the WI-0293 implementation before merge, against its requirements, non-goals and test strategy, and against the integrator's `plan-integrate` stage, WI-0202's `land-plan` command, the WI-0251 start rule and the WI-0274 merge-train rules it amends.
+references:
+  required:
+    - .docs/work-items/WI-0293/work-item.json
+    - .docs/work-items/WI-0293/steps/WI-0293-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0293/steps/WI-0293-20000000-implementation.yaml
+    - .claude/scripts/sdlc-merge-train.mjs
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - src/core/work-item-dispatch-agents.ts
+    - .claude/agents/sdlc-claude-entry.md
+    - .claude/agents/sdlc-integrator.md
+    - SKILL.md
+    - tests/orchestrator-merge-train.test.ts
+  informational:
+    - .docs/work-items/WI-0274/work-item.json
+    - .docs/work-items/WI-0202/work-item.json
+    - .docs/work-items/WI-0251/work-item.json
+    - .docs/work-items/WI-0128/work-item.json
+dependsOn:
+  - WI-0293-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  ownedPaths:
+    - .docs/work-items/WI-0293/steps/WI-0293-30000000-review.yaml
+  commitSubject: "WI-0293: review(orchestrator): inspect the merge train landing plans"
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - .claude/scripts/sdlc-orchestrator-state.mjs
+        - validate
+        - --work-item
+        - WI-0293
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the train's plan selection, order, locks and landing, the shared landing code, the record, the classification filter, the definition and guide text, the tests and their re-pins, scope and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0293-20000000
+      result:
+        ref: WI-0293-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: |-
+          WI-0293_REQ_001, WI-0293_REQ_002 and WI-0293_REQ_004 hold:
+          - the train takes plans and `integrate` items in one pass under one integrator-lock acquisition, with the main-checkout lock at each merge;
+          - it takes only plans whose step-1 preconditions hold, and leaves the others with reasons, untouched and not ejected;
+          - it lands every plan before it rebases or gates any `integrate` item of the same train;
+          - its handling of `integrate` items is unchanged.
+        purpose: Verify selection, order and locks.
+        required: true
+        evidenceRefs:
+          - WI-0293-20000000#result/implementation
+      - id: CRIT-002
+        statement: |-
+          WI-0293_REQ_003 holds:
+          - a plan is landed with the overlap check, a `--no-ff` merge with the prescribed paragraphs and the configured trailer last, validation, a separate dependents commit, cleanup and a cleared planning state;
+          - no gate or suite runs for a plan;
+          - a failure after the merge is not reverted, and the item is cleaned up and flagged;
+          - when `land-plan` is on the base, the train and the command share one landing implementation and the command is unchanged (WI-0293-10000000_TC-SHARED-LANDING).
+        purpose: Verify the plan landing and the reuse of WI-0202.
+        required: true
+        evidenceRefs:
+          - WI-0293-20000000#result/implementation
+      - id: CRIT-003
+        statement: |-
+          WI-0293_REQ_005 to WI-0293_REQ_007 hold:
+          - the record lists the plans the train left;
+          - while a live train record exists, the classification gives the integrator agent only the plans left at the current tips, the WI-0251 rule unchanged, and the classification without one is unchanged;
+          - the definitions and SKILL.md say what WI-0293_REQ_006_AC_001 requires, and the integrator's two stage sections are unchanged;
+          - every re-pin is named with its rule and carries no new marker, and the diff stays in ownedPaths and outside every forbiddenFileWrites;
+          - tests use temporary repositories only and stop every process they start;
+          - the gates pass.
+        purpose: Verify the record, the classification, the definitions, scope and isolation.
+        required: true
+        evidenceRefs:
+          - WI-0293-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0293-20000000#result/implementation
+        purpose: Inspect the train, the shared landing code, the classification filter, the definition and guide text, the tests, the re-pins and the recorded fail-before runs.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness, and does not measure the throughput gain on the sdlc repository.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0293/steps/WI-0293-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
