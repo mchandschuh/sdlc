@@ -55,7 +55,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -120,4 +120,114 @@ task:
         ref: .docs/work-items/WI-0283/steps/WI-0283-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: |-
+      Round 1 review of tip e76055e8 (three commits on WI-0283-configuration-layering: c3eba4be, scope approval 65200434, e76055e8). Decision: accepted, with no high finding.
+      Gates through STATE gate-run --agent sdlc-reviewer on the tip: yarn typecheck 0, yarn build 0, yarn test (json) 0 with 1405 tests, 1404 passed, 0 failed, 1 skipped (the same skip the implementer recorded); all eleven WI-0283 executable cases passed by name; the schema gate over every schema 0; STATE validate valid. sdlc work-item trace: 36 rows, 0 gaps, 0 unresolved references.
+      The one resolution function (.claude/scripts/sdlc-configuration.mjs) merges defaults, user, user-repository, the committed file read with ls-tree and cat-file from refs/heads/<primary>, SDLC_CONFIG and the flags; resolveConfigJson, mergeJsonObjects, configLayers, loadFileConfig, resolveConfig and repositoryConfigFile exist nowhere in src, scripts or .claude/scripts (grep), and commandContext, launch.mjs, recordSession, loadConfig, reloadConfig and currentConfiguration all end in that module. The committed file rejects any key outside the seven policy keys naming the file and the key, and CLI commands skip it. The three schemas are closed and match the code. .claude/sdlc-orchestrator.json is deleted and .sdlc/config.json holds the three yarn gates, reviewRounds 4 and strategyRounds 2. No protected file changed, every changed path is an owned path (the five test files of the approved scope request included), and no added line of SKILL.md, README.md or launch.mjs contains a /home/ path.
+      Three advisory findings (no high). One lesser finding is queued as a draft for the user; the other two are not pursued.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: '#criterion/CRIT-001'
+        status: satisfied
+        summary: |-
+          Met in the code and by tests that would fail without it. resolveConfiguration merges the six layers in the requested order with mergeConfigurations (objects by member, arrays and scalars replaced); TC-LAYER-PRECEDENCE sets a key in every layer and asserts the value and origin of each (caps members from three layers, gates replaced whole, flags over every layer) from both launch.mjs --print-config and sdlc config show, so a reordered or array-merging implementation fails it. The inspection case holds: the names of the old merges are gone, and the CLI context, launch.mjs, the library and src/core/work-item-dispatch-agents.ts call the one module. commandContext passes committed: false, so only config show reads the committed layer (TC-CLI-LAYERS asserts work-item list and validate exit 0 with a broken committed file, and a schemaRegistryRoot only in the per-user file or a config/v1 SDLC_CONFIG layer is read).
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+      - criterionRef: '#criterion/CRIT-002'
+        status: satisfied
+        summary: |-
+          readCommittedFile reads refs/heads/master (otherwise main) with GIT_* variables removed, so a working-tree edit and a commit on another branch change nothing and a linked worktree resolves as the main checkout; TC-COMMITTED-SOURCE asserts each of these and the removal of the file. A machine-scope key (commitTrailer, caps, schemaRegistryRoot) makes --print-config, --dry-run and config show exit non-zero with the file and the key on stderr and nothing the config on stdout, and the same keys are accepted in the per-user file (TC-COMMITTED-MACHINE-KEY). The per-user directory is <slug>-<id8> from the WI-0281 identity under SDLC_HOME or <HOME>/.sdlc; TC-NPM-GATES asserts a wrong id8, a wrong slug and another home set no gate, and that dry-run, the recorded session, the state script gates and a linked worktree see the gates. TC-LEGACY-FILES plants the old file in an sdlc root and in the repository (working tree and master), asserts no value is read, and asserts the refusal names the three files while gates are empty and passes once gates are set or the file is removed.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: '#criterion/CRIT-003'
+        status: satisfied
+        summary: |-
+          sdlc-config/v2, sdlc-cli-config-show/v1 and sdlc-orchestrator-session/v1 are closed, described and pass the schema gate; TC-SCHEMA compares the schema's properties with ALL_KEYS and the committed-file definition with POLICY_KEYS. config/defaults.json sets every orchestrator key with gates [] and commitTrailer '' and no path (TC-DEFAULTS-NEUTRAL, every origin defaults). I ran sdlc config show --origin and --json in a clean HOME: one line per value with its origin, the layers with their locations, repository null outside a repository. launch.mjs --print-config prints the same document with origins and the flags layer. session.json holds {schema, overrides} only and no absolute path; TC-SESSION asserts a layer edit reaches the next classification under the option, an invalid layer keeps the stored configuration and reports one config-invalid entry naming the file, and a pre-change record is neither used nor rewritten. This repository's .sdlc/config.json holds policy keys only (TC-DEV-REPOSITORY-CONFIG).
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs:
+          - '#finding/WI-0283-30000000_FIND-001'
+      - criterionRef: '#criterion/CRIT-004'
+        status: satisfied
+        summary: |-
+          The marked tests build temporary repositories with a temporary HOME and SDLC_HOME, stub claude, no network; tests/support/sdlc-home-isolation.ts removes SDLC_HOME at the start of every test file. Each of the eleven executable cases has exactly one marker and one testImplementations entry (trace: 0 gaps). The existing tests that changed (claude-entry-dispatch.test.ts, WI-0267 tests, cli.test.ts, runtime-dependencies.test.ts, build-bundle.test.ts, the five scope-request files) keep their markers and titles and change fixture setup and expected values where this work item changes what they pin, with one small exception (FIND-002). git diff master...HEAD --name-only lists only owned paths and none of scripts/git_hooks.mjs, scripts/install.mjs, scripts/repository-entry.mjs, scripts/build-bundle.mjs, src/core/bundle-install.ts, repository-binding.ts, repository-identity.ts, repository-registry.ts, .claude/agents, .claude/hooks, package.json or yarn.lock. SKILL.md section 7 and the section 2 row, the README section Configuration layers and the launch.mjs usage comment state the layers, the precedence, the policy keys, the old file and its refusal, config show, --print-config and the session record, with no /home/ path; FIND-001 records three older README statements that are now stale.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - '#finding/WI-0283-30000000_FIND-001'
+          - '#finding/WI-0283-30000000_FIND-002'
+    findings:
+      - id: WI-0283-30000000_FIND-001
+        severity: advisory
+        status: open
+        message: |-
+          README.md still says that the configuration resolution lives in src/core/configuration-files.ts (resolveConfigJson, taken from nodejs-common), that its header comment names the vendored commit, and that nothing reads config/defaults.json. WI-0283 deleted that file and made the defaults the lowest layer. Lesser (documentation); REQ_008 asks for the layers to be described, and they are. Queued as the draft requires-approval/WI-0283-sdlc-reviewer-readme-stale-configuration-statements.md for the user.
+        criterionRefs:
+          - '#criterion/CRIT-004'
+        affectedRefs: []
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0283-30000000_FIND-002
+        severity: advisory
+        status: open
+        message: |-
+          tests/build-bundle.test.ts, a test that carries WI-0279's marker, gains one assertion beyond re-pinned values: expect(existsSync(join(shared.out, '.sdlc'))).toBe(false). The behavior (the bundle leaves out the dev repository's .sdlc/config.json) is also covered by EXCLUDED_PATHS in tests/support/build-bundle.ts. Not pursued: it cannot fail wrongly, it does not change the marker or title, and moving one assertion into a test of its own gains nothing.
+        criterionRefs:
+          - '#criterion/CRIT-004'
+        affectedRefs: []
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0283-30000000_FIND-003
+        severity: advisory
+        status: open
+        message: |-
+          With locations on, and for a session whose home has a repositories directory, each launch and each dispatch classification runs a child node process (readIdentitySync) for the repository identity, and the identity needs a built dist/. Not pursued: the cost is a fixed fraction of a second per classification, the implementer documented the choice, and a synchronous identity is a WI-0281 matter outside this work item's owned paths.
+        criterionRefs:
+          - '#criterion/CRIT-001'
+        affectedRefs: []
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0283-20000000#result/implementation
+        tier: inspection
+        source: agent
+        claim: |-
+          The reviewer read work-item.json, every task record, the amendments (WI-0283 supersedes WI-0149_REQ_001 and amends WI-0278_REQ_006; nothing amends it), the full git diff master...HEAD, sdlc-configuration.mjs, the orchestrator library, src/core/configuration.ts, show.command.ts, scripts/launch.mjs, the three schemas, the two new test files and their helpers, the diffs of every existing test file changed, SKILL.md, README.md, and grepped src, scripts and .claude for the removed names and for sdlc-orchestrator.json.
+      - id: EVID-002
+        kind: test
+        ref: tests/claude-entry-dispatch/WI-0283.test.ts
+        tier: integration
+        source: host
+        claim: 'Through STATE gate-run --agent sdlc-reviewer on the tip e76055e8: yarn typecheck exit 0 (.claude/.scratch/WI-0283/reviewer-typecheck.txt), yarn build exit 0 (reviewer-build.txt), yarn test with the json reporter exit 0 (reviewer-test.txt, reviewer-test.json): 1405 tests, 1404 passed, 0 failed, 1 skipped; the eleven WI-0283 cases in tests/configuration-layers.test.ts and tests/claude-entry-dispatch/WI-0283.test.ts all passed; schema-validate over every schema exit 0; STATE validate valid. I did not repeat the implementer fail-without-change run (implementer-base-run.txt); I read the tests against the code, where each asserts the exact value, origin or exit status the requirement states.'
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0283/work-item.json
+        tier: cli-audit
+        source: host
+        claim: 'sdlc work-item trace --work-item WI-0283: 36 rows, 0 gaps, 0 unresolved references; the eleven executable cases have one implementation entry, one marker and a passed execution; TC-ONE-FUNCTION and TC-DOCS (inspection) and TC-SCOPE-AND-GATES (operational) have passed executions and need no marker. node ./bin/cli.js config show --origin and --json run in a clean HOME and an empty directory behaved as documented.'
+    limitations:
+      - work-item merge-check is not registered in this build, so there is no merge-check result.
+      - I did not run launch.mjs against a real claude; the marked tests use a stub claude on PATH, so the real session start is not proven here.
+      - The orchestrator that dispatches this work item still runs with the code of the primary branch; after the merge this repository's caps, models and commit trailer (held by the deleted .claude/sdlc-orchestrator.json) come only from a per-user repository file that nobody has created yet, so the first launch after the merge uses the neutral default caps and an empty trailer until that file exists. The work item states this as intended.
+      - The agent-definition sentences (steward and stability improver) that still name .claude/sdlc-orchestrator.json are owned by WI-0286 and outside this work item.
+    nonClaims:
+      - This review is not an approval to deploy or publish; integration into master is the integrator's step.
+    executionReceipt:
+      executionId: WI-0283-30000000_EXEC-REVIEW-R1
+      status: succeeded
