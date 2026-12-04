@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { repositoryIdentity } from '../src/core/repository-identity.js';
+import { validateAgainstSchema } from '../src/core/work-item-validation.js';
 import { chmod, cp, symlink } from 'node:fs/promises';
 
 const execFileAsync = promisify(execFile);
@@ -8455,5 +8456,25 @@ describe('sdlc-claude-entry edit drafts in the approval queue (WI-0243)', () => 
     ]);
     expect(Object.hasOwn(report.requests[2], 'workItem'), 'a new-request entry has no workItem key').toBe(false);
     expect(report.counts['requires-approval'], 'both kinds are counted, and accepted/ is not').toBe(3);
+  }, WAITING_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0243-10000000_TC-EDIT-QUEUE-SCHEMA
+  it('WI-0243-10000000_TC-EDIT-QUEUE-SCHEMA keeps the report of work-item dispatch agents valid against its closed response schema when requests holds an edit draft', async () => {
+    const root = await queueRepository();
+    const edit = (key: string, target: string, ...lines: string[]): string => [
+      '---', `workItem: ${target}`, `requestedBy: ${JSON.stringify('sdlc-reviewer WI-0159')}`, `key: ${key}`, ...lines, '---', '', 'The corrected request body.', '',
+    ].join('\n');
+    await write(root, `${DRAFTS}/requires-approval/c-new.md`, draft('c-new', 'A new request', 'low', 'sdlc-planner WI-0005'));
+    await write(root, `${DRAFTS}/requires-approval/a-edit-title.md`, edit('a-edit-title', 'WI-0001', `title: ${JSON.stringify('Corrected: title')}`));
+    await write(root, `${DRAFTS}/requires-approval/b-edit-body.md`, edit('b-edit-body', 'WI-0002'));
+
+    const { classifyRepository } = await preview() as unknown as { classifyRepository(root: string): { requests: RequestEntry[] } & Record<string, unknown> };
+    const report = classifyRepository(root);
+    const schemaPath = 'sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json';
+    expect(report.requests.map((entry) => Object.hasOwn(entry, 'workItem')), 'edit entries carry workItem, the new entry does not').toEqual([true, true, false]);
+    expect(await validateAgainstSchema(schemaPath, report), 'the report with both kinds of draft validates').toEqual([]);
+
+    const malformed = { ...report, requests: report.requests.map((entry, index) => (index === 0 ? { ...entry, workItem: 'WI-1' } : entry)) };
+    expect((await validateAgainstSchema(schemaPath, malformed)).length, 'a workItem that is not WI- and four digits is rejected').toBeGreaterThan(0);
   }, WAITING_TIMEOUT);
 });
