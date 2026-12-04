@@ -104,7 +104,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -219,4 +219,187 @@ task:
     - 'Update README.md and SKILL.md as implemented: in README.md delete the `Current seed` section and the sentence ''That runtime and configuration surface is intentionally not part of this seed.'', and describe the installed model, the binding file, the bootstrap flow, the migration with its rollback and the recovery messages (each message with its cause and fix) where the series items left their parts; in SKILL.md update section 7 and the command table of section 2 (a row for `migrate`) and replace the `/home/` path of the installed-skill line near the top by a path with `~`. Say that `migrate` is run by the user through the shim (`bin/sdlc migrate`), that a rollback after a launch from an installed bundle needs the agent copies directory removed first, that the repository layout is migrated by `install.mjs --bind` and rolled back by `install.mjs --link-source`, and that the sdlc repository''s own operation is not decided here. Keep the edits to the passages the new text needs, with no `/home/<user>` path anywhere in either file.'
     - Run `yarn typecheck`, `yarn build`, `yarn test`, the documented schema gate and `node ./bin/cli.js work-item validate --work-item WI-0290 --json` after the final edit; record the inspection of TC-DOCS (quoting the changed passages and the recovery messages checked against the code) and the scope and gates of TC-SCOPE-AND-GATES (`git diff --name-only master...HEAD` against the owned paths) as verification entries in the result, and commit only owned paths.
     - 'Ordering: README.md is also owned by WI-0257, WI-0286, WI-0287, WI-0288 and WI-0289; SKILL.md by WI-0118, WI-0159, WI-0160, WI-0162, WI-0172, WI-0193, WI-0217, WI-0218, WI-0219, WI-0230, WI-0243, WI-0255, WI-0257, WI-0268, WI-0269, WI-0270, WI-0272, WI-0275, WI-0286, WI-0287, WI-0288, WI-0289 and WI-0294; tests/cli-help.test.ts by WI-0216, WI-0287, WI-0288 and WI-0289; tests/command-discovery.test.ts and tests/collection-list-removal.test.ts by WI-0216, WI-0217, WI-0269, WI-0287, WI-0288 and WI-0289; tests/fixtures/cli-help/root.txt by WI-0216, WI-0217, WI-0287, WI-0288 and WI-0289. Edit only the lines the change needs and rebase onto master before the final gates.'
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: '`sdlc migrate [--dry-run | --rollback]` with its core module and closed record schema, the help, golden and characterization files it changes, the 12 marked tests of two new files under tests/install/ and the README.md and SKILL.md text. All 12 executable tests pass; typecheck, build and the full suite pass through STATE gate-run.'
+      changes:
+      - id: WI-0290-20000000_CHANGE-001
+        type: production-code
+        summary: 'src/core/legacy-migration.ts (new): findLegacyLinks finds ~/.claude/agents of the HOME the process runs with and the `sdlc` entry of each absolute PATH directory (each link once, by the real directory), and keeps a link only when its realpath is outside the sdlc home and the nearest directory at or above it that holds .claude/scripts/sdlc-orchestrator-lib.mjs holds no bundle.json (a dangling link, a regular file, a directory, a link elsewhere and a link into a bundle are kept). migrate requires the running sdlc root to hold bundle.json and <home>/bin/init.mjs, writes the record <home>/migrations/<UTC timestamp with milliseconds>.json (a temporary file made visible with `link`, so a name is never overwritten, with -<n> when the name is taken) before it unlinks any link, and returns one `removed link <path> (a link to <readlink text>)` line per link plus the eval line of init.mjs; --dry-run returns `would remove` lines and writes nothing, and a machine without a legacy link gets one `nothing to migrate` line and no directory or record. rollback reads the newest record whose rolledBackAt is null (every record is validated against the schema), checks every recorded path first (absent, or already a link with the recorded text; a file, a directory or another link refuses naming the path and saying to remove it and run the rollback again), creates the missing links with their recorded text only after every check passed (undoing the ones it made when one fails) and then sets rolledBackAt through a temporary file and a rename.'
+        paths:
+        - src/core/legacy-migration.ts
+        objectiveRefs:
+        - WI-0290-20000000_OBJ-001
+        - WI-0290-20000000_OBJ-002
+      - id: WI-0290-20000000_CHANGE-002
+        type: production-code
+        summary: 'src/cli/commands/migrate.command.ts (new): the top-level command `migrate [--dry-run | --rollback]` with help metadata (summary, description, both options, examples, exit statuses) and no --json; --dry-run together with --rollback is refused with one line.'
+        paths:
+        - src/cli/commands/migrate.command.ts
+        objectiveRefs:
+        - WI-0290-20000000_OBJ-001
+        - WI-0290-20000000_OBJ-002
+      - id: WI-0290-20000000_CHANGE-003
+        type: schema
+        summary: 'schemas/sdlc-migration-record/v1/sdlc-migration-record.schema.json (new): the closed schema sdlc-migration-record/v1 (schema, id, createdAt, links of path and target, rolledBackAt a timestamp or null; patterns for the timestamps, descriptions and examples on every property); it passes the documented schema gate (a first version without `examples` on `links` failed it, which TC-NO-CHECKOUT-RUN also caught through the bundle).'
+        paths:
+        - schemas/sdlc-migration-record/v1/sdlc-migration-record.schema.json
+        objectiveRefs:
+        - WI-0290-20000000_OBJ-001
+      - id: WI-0290-20000000_CHANGE-004
+        type: test-code
+        summary: 'tests/install/WI-0290.test.ts (7 marked tests of the migration, the rollback, the legacy end-to-end run and the record schema), tests/install/WI-0290-acceptance.test.ts (5 marked tests: the no-checkout run, the scan, the tracked files, the two clones and the documentation scan) and tests/support/legacy-migration.ts (the legacy machine, records, machine snapshots, the scan with its planted copy, the hook-handler marker and the agent-definition commands), built on tests/support/installer.ts of WI-0287.'
+        paths:
+        - tests/install/WI-0290.test.ts
+        - tests/install/WI-0290-acceptance.test.ts
+        - tests/support/legacy-migration.ts
+        objectiveRefs:
+        - WI-0290-20000000_OBJ-001
+        - WI-0290-20000000_OBJ-002
+        - WI-0290-20000000_OBJ-003
+        - WI-0290-20000000_OBJ-004
+      - id: WI-0290-20000000_CHANGE-005
+        type: test-code
+        summary: 'Pinned lists and rows, no marker: tests/fixtures/cli-help/root.txt re-captured and migrate.txt added; the pinned top-level command list of tests/cli-help.test.ts gains `migrate`, and that test gains the set INSTALLED_BUNDLE_ONLY (a command whose exit 0 needs an installed bundle: its listing row is its refusal row and its documented exit 0 is accepted as proven by tests/install/WI-0290.test.ts, because a characterization row runs the source CLI in process, which `migrate` refuses); the command module lists of tests/command-discovery.test.ts and tests/collection-list-removal.test.ts gain the new file; tests/support/cli-command-fixtures/migrate.json holds the rows (source-checkout refusal, --dry-run with --rollback, unknown option), captured literals and parser entry.'
+        paths:
+        - tests/fixtures/cli-help/root.txt
+        - tests/fixtures/cli-help/migrate.txt
+        - tests/cli-help.test.ts
+        - tests/command-discovery.test.ts
+        - tests/collection-list-removal.test.ts
+        - tests/support/cli-command-fixtures/migrate.json
+        objectiveRefs:
+        - WI-0290-20000000_OBJ-001
+        - WI-0290-20000000_OBJ-002
+      - id: WI-0290-20000000_CHANGE-006
+        type: documentation
+        summary: 'README.md: the `Current seed` section and the seed sentences are gone; new sections "The installed model" (layout under <home>, shim, current.json, binding and repository identity, the bootstrap flow), "Migrating from the legacy layout" (migrate, --dry-run, --rollback, install.mjs --bind and --link-source, the record) and "Recovery messages" (each message of the shim, hooks, init.mjs, launch.mjs, doctor and migrate with its cause and fix, the bootstrap exit codes); a Commands bullet for migrate. SKILL.md: the /home path of the installed-skill line is now ~, the section 2 table gains the migrate row, section 7 gains the paragraphs "Installed model", "Migration from the legacy layout" and "Recovery messages". No /home/<user> path remains in either file.'
+        paths:
+        - README.md
+        - SKILL.md
+        objectiveRefs:
+        - WI-0290-20000000_OBJ-003
+      - id: WI-0290-20000000_CHANGE-007
+        type: documentation
+        summary: The test strategy task record WI-0290-10000000 moved from defined to awaiting-review as the lifecycle requires; no test case was added, removed or renamed.
+        paths:
+        - .docs/work-items/WI-0290/steps/WI-0290-10000000-test-strategy.yaml
+        objectiveRefs:
+        - WI-0290-20000000_OBJ-005
+      testImplementations:
+      - testCaseRef: WI-0290-10000000#test-case/WI-0290-10000000_TC-MIGRATE-REMOVES
+        path: tests/install/WI-0290.test.ts
+        selector: WI-0290-10000000_TC-MIGRATE-REMOVES removes the agents link and both PATH links after recording them, and changes nothing else
+        traceMarker: 'SDLC-TEST-CASE: WI-0290-10000000_TC-MIGRATE-REMOVES'
+      - testCaseRef: WI-0290-10000000#test-case/WI-0290-10000000_TC-MIGRATE-KEEPS
+        path: tests/install/WI-0290.test.ts
+        selector: WI-0290-10000000_TC-MIGRATE-KEEPS removes only a link into a source checkout, and keeps every look-alike byte for byte
+        traceMarker: 'SDLC-TEST-CASE: WI-0290-10000000_TC-MIGRATE-KEEPS'
+      - testCaseRef: WI-0290-10000000#test-case/WI-0290-10000000_TC-MIGRATE-REFUSALS
+        path: tests/install/WI-0290.test.ts
+        selector: WI-0290-10000000_TC-MIGRATE-REFUSALS refuses outside an installed bundle and without init.mjs, and --dry-run and a clean machine change nothing
+        traceMarker: 'SDLC-TEST-CASE: WI-0290-10000000_TC-MIGRATE-REFUSALS'
+      - testCaseRef: WI-0290-10000000#test-case/WI-0290-10000000_TC-ROLLBACK
+        path: tests/install/WI-0290.test.ts
+        selector: WI-0290-10000000_TC-ROLLBACK recreates each link with its recorded text, marks the record, accepts a link that is already back, and a later migrate writes a second record
+        traceMarker: 'SDLC-TEST-CASE: WI-0290-10000000_TC-ROLLBACK'
+      - testCaseRef: WI-0290-10000000#test-case/WI-0290-10000000_TC-ROLLBACK-REFUSALS
+        path: tests/install/WI-0290.test.ts
+        selector: WI-0290-10000000_TC-ROLLBACK-REFUSALS refuses with one line and changes nothing without a record, with a rolled-back record, and with an occupied path
+        traceMarker: 'SDLC-TEST-CASE: WI-0290-10000000_TC-ROLLBACK-REFUSALS'
+      - testCaseRef: WI-0290-10000000#test-case/WI-0290-10000000_TC-LEGACY-END-TO-END
+        path: tests/install/WI-0290.test.ts
+        selector: WI-0290-10000000_TC-LEGACY-END-TO-END --bind then migrate leave the installed layout with a passing doctor, and --link-source and --rollback in either order restore the legacy layout
+        traceMarker: 'SDLC-TEST-CASE: WI-0290-10000000_TC-LEGACY-END-TO-END'
+      - testCaseRef: WI-0290-10000000#test-case/WI-0290-10000000_TC-RECORD-SCHEMA
+        path: tests/install/WI-0290.test.ts
+        selector: WI-0290-10000000_TC-RECORD-SCHEMA accepts the records of a migrate and of a rolled-back migrate and rejects a record with another property, a missing property or a link without a target
+        traceMarker: 'SDLC-TEST-CASE: WI-0290-10000000_TC-RECORD-SCHEMA'
+      - testCaseRef: WI-0290-10000000#test-case/WI-0290-10000000_TC-NO-CHECKOUT-RUN
+        path: tests/install/WI-0290-acceptance.test.ts
+        selector: WI-0290-10000000_TC-NO-CHECKOUT-RUN a bound clone runs the CLI, the hooks, launch, the agent commands and schema validation with the checkout renamed away
+        traceMarker: 'SDLC-TEST-CASE: WI-0290-10000000_TC-NO-CHECKOUT-RUN'
+      - testCaseRef: WI-0290-10000000#test-case/WI-0290-10000000_TC-NO-CHECKOUT-SCAN
+        path: tests/install/WI-0290-acceptance.test.ts
+        selector: WI-0290-10000000_TC-NO-CHECKOUT-SCAN no file name, content or link target of the sdlc home, ~/.claude and the clone hooks names the checkout, and the scan finds a planted path
+        traceMarker: 'SDLC-TEST-CASE: WI-0290-10000000_TC-NO-CHECKOUT-SCAN'
+      - testCaseRef: WI-0290-10000000#test-case/WI-0290-10000000_TC-NO-TRACKED-ARTIFACTS
+        path: tests/install/WI-0290-acceptance.test.ts
+        selector: WI-0290-10000000_TC-NO-TRACKED-ARTIFACTS the paths Git tracks after install, bind, hooks, a launch dry run and a commit differ only by the binding and the removed legacy files
+        traceMarker: 'SDLC-TEST-CASE: WI-0290-10000000_TC-NO-TRACKED-ARTIFACTS'
+      - testCaseRef: WI-0290-10000000#test-case/WI-0290-10000000_TC-TWO-CLONES
+        path: tests/install/WI-0290-acceptance.test.ts
+        selector: WI-0290-10000000_TC-TWO-CLONES two clones bound to two versions run at the same time, each with its own bundle, hook handler and agent definitions
+        traceMarker: 'SDLC-TEST-CASE: WI-0290-10000000_TC-TWO-CLONES'
+      - testCaseRef: WI-0290-10000000#test-case/WI-0290-10000000_TC-DOCS-SCAN
+        path: tests/install/WI-0290-acceptance.test.ts
+        selector: WI-0290-10000000_TC-DOCS-SCAN README.md has no Current seed section or seed text, and neither README.md nor SKILL.md holds a path below /home/
+        traceMarker: 'SDLC-TEST-CASE: WI-0290-10000000_TC-DOCS-SCAN'
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0290-20000000_OBJ-001
+      - WI-0290-20000000_OBJ-002
+      - WI-0290-20000000_OBJ-003
+      - WI-0290-20000000_OBJ-004
+      - WI-0290-20000000_OBJ-005
+      tests:
+      - id: WI-0290-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0290-10000000#test-case/WI-0290-10000000_TC-MIGRATE-REMOVES
+        - WI-0290-10000000#test-case/WI-0290-10000000_TC-MIGRATE-KEEPS
+        - WI-0290-10000000#test-case/WI-0290-10000000_TC-MIGRATE-REFUSALS
+        - WI-0290-10000000#test-case/WI-0290-10000000_TC-ROLLBACK
+        - WI-0290-10000000#test-case/WI-0290-10000000_TC-ROLLBACK-REFUSALS
+        - WI-0290-10000000#test-case/WI-0290-10000000_TC-LEGACY-END-TO-END
+        - WI-0290-10000000#test-case/WI-0290-10000000_TC-RECORD-SCHEMA
+        target: tests/install/WI-0290.test.ts
+        command: npx vitest run tests/install/WI-0290.test.ts
+        status: passed
+        result: 'The 7 tests pass. Fail without the change: with dist/core/legacy-migration.js, dist/cli/commands/migrate.command.js and schemas/sdlc-migration-record/ removed (the bundles of the fixtures copy this checkout''s dist and schemas) all 7 fail with `Unknown arguments: migrate` or no schema (implementer-fail-without-change.txt). Mutations of the compiled module, each reverted: a bundle counted as a checkout fails TC-MIGRATE-KEEPS; a rollback that checks no recorded path first fails TC-ROLLBACK-REFUSALS; a record that holds the resolved target instead of the link text fails TC-MIGRATE-REMOVES, TC-MIGRATE-REFUSALS, TC-ROLLBACK and TC-LEGACY-END-TO-END (implementer-mutation-run.txt).'
+      - id: WI-0290-20000000_EXEC-002
+        type: integration
+        testCaseRefs:
+        - WI-0290-10000000#test-case/WI-0290-10000000_TC-NO-CHECKOUT-RUN
+        - WI-0290-10000000#test-case/WI-0290-10000000_TC-NO-CHECKOUT-SCAN
+        - WI-0290-10000000#test-case/WI-0290-10000000_TC-NO-TRACKED-ARTIFACTS
+        - WI-0290-10000000#test-case/WI-0290-10000000_TC-TWO-CLONES
+        target: tests/install/WI-0290-acceptance.test.ts
+        command: npx vitest run tests/install/WI-0290-acceptance.test.ts
+        status: passed
+        result: 'The 4 tests pass. They test the behavior of WI-0278 to WI-0289, which is on the branch already, so they pass with and without the migrate change: a failing run of them is a defect of the series (the first run of TC-NO-CHECKOUT-RUN failed the schema validation of the bundle''s schemas/ on the new migration-record schema, which lacked `examples` on `links`). The scan matches each needle against the file content, the link target text and the path of every entry below the root (a basename cannot hold an absolute path, so the path relative to the root is matched; the mutation that matches the basename only fails TC-NO-CHECKOUT-SCAN, and a small mirror tree whose directories spell the checkout path proves the name hit). The scan counts what it read (more than 200 files below the sdlc home, files under node_modules, the agent copies and the hooks) and reports exactly the three paths it plants in a copy (a text file, a binary file under node_modules, a link target). TC-TWO-CLONES holds both stub `claude` sessions until the version and commit commands ran in both clones, checks that each session started before the other ended, and finds the marker of each fixture''s own hook handler in its own log only.'
+      - id: WI-0290-20000000_EXEC-003
+        type: integration
+        testCaseRefs:
+        - WI-0290-10000000#test-case/WI-0290-10000000_TC-DOCS-SCAN
+        target: tests/install/WI-0290-acceptance.test.ts (the last test)
+        command: npx vitest run tests/install/WI-0290-acceptance.test.ts
+        status: passed
+        result: TC-DOCS-SCAN failed before README.md and SKILL.md were edited (the `Current seed` heading, the word seed, the /home/ path) and passes after.
+      - id: WI-0290-20000000_EXEC-004
+        type: inspection
+        testCaseRefs:
+        - WI-0290-10000000#test-case/WI-0290-10000000_TC-DOCS
+        target: README.md and SKILL.md of the context branch after the final edit
+        command: Read the added passages (git diff README.md SKILL.md) and compare each statement with the help text and messages of the commands.
+        status: passed
+        result: 'Inspected. README.md names: the installed layout under <home> (bundles, sources, bin/sdlc, bin/sdlc.mjs, bin/init.mjs, current.json, migrations; the registry is stated to stay at ~/.sdlc/registry.json whatever SDLC_HOME says, in the layout note, the recovery table and the SKILL.md paragraph, as doctor and uninstall read it), the shim and current.json, the binding file and its repositoryId identity, the bootstrap flow (the setup script, the one-time trust decision of <home>/trusted-sources.json or --yes, exit codes 2, 10 to 16 and 1), migrate with --dry-run and --rollback, the repository migration `install.mjs --bind` and its rollback `install.mjs --link-source`, and a table of 19 recovery messages with their cause and fix. SKILL.md has the migrate row of the section 2 table and the paragraphs Installed model, Migration from the legacy layout and Recovery messages of section 7. Checked against the code: the shim lines (scripts/sdlc-shim.mjs: `no bundle is chosen`, `names bundle <id>, which is not installed`, `is not intact`, the binding, registry, --repository and SDLC_STRICT refusals), the hook line (scripts/install.mjs: `<home>/bin/sdlc.mjs does not exist, so the <name> hook cannot run the checks`), the init.mjs lines (no binding, not installed, id and hash mismatch), the launch.mjs lines (agents link into a checkout from a bundle, `is not linked to` from a checkout), the doctor lines (src/core/doctor.ts agents and PATH), and the migrate lines and exit statuses (src/core/legacy-migration.ts and the help text). Nothing in the new text states what the code does not do; the sdlc repository''s own operation is stated as not decided by migrate. `grep -n "/home/" README.md SKILL.md` and `grep -in seed README.md` find nothing.'
+      - id: WI-0290-20000000_EXEC-005
+        type: operational
+        testCaseRefs:
+        - WI-0290-10000000#test-case/WI-0290-10000000_TC-SCOPE-AND-GATES
+        target: the WI-0290 context branch after the final edit
+        command: 'git status and git diff --name-only; STATE gate-run: yarn typecheck, yarn build, yarn test; the documented schema gate (HOME="$PWD/.schema-validate-home" env -u SDLC_CONFIG schema-validate --root schemas $(find schemas -type f -name ''*.schema.json'' -print | sort), the command of README.md section Schema validation); node ./bin/cli.js work-item validate --work-item WI-0290 --json; STATE validate; sdlc hook precommit testCase'
+        status: passed
+        result: 'See the final gate run recorded in the commit: yarn typecheck exit 0, yarn build exit 0 and yarn test exit 0 (90 files, 1526 passed, 1 skipped) through STATE gate-run; the schema gate exit 0; work-item validate valid; STATE validate exit 0; hook precommit testCase exit 0. Every changed path is inside the ownedPaths of the task, apart from the two WI-0290 task records, and no path of a non-goal is touched: scripts/, .claude/, config/defaults.json, package.json, yarn.lock and the libraries of the series are unchanged.'
+    limitations:
+    - 'A characterization row runs the source CLI in process, and `migrate` refuses a source checkout (WI-0290_REQ_001_AC_003), so no characterization row can exit 0. tests/cli-help.test.ts therefore holds the set INSTALLED_BUNDLE_ONLY: for `migrate` the listing test uses the refusal row and the exit-status test counts exit 0 as observed. The exit 0 of migrate is proven by tests/install/WI-0290.test.ts only.'
+    - 'The acceptance tests (TC-NO-CHECKOUT-RUN, TC-NO-CHECKOUT-SCAN, TC-NO-TRACKED-ARTIFACTS, TC-TWO-CLONES) pass without the migrate change by design: they gate the series, they do not test migrate.'
+    - The fixture bundles use the fake yarn of the series in mode real, so their node_modules is this checkout's, not a production install; the scan reaches it but a real production node_modules (long names, many links) was not scanned.
+    - TC-TWO-CLONES proves that the two sessions overlap through the stub claude of tests/support/launch-bundle.ts and a release file; it cannot prove which hook ran from the Claude Code sessions themselves, only that each clone's commit ran the handler of its own bundle.
+    - migrate finds a legacy link by realpath, so a dangling link (its checkout is gone) is kept; a PATH entry that is not an absolute path is not looked at.
+    - The dry-run of migrate also requires an installed bundle and an init.mjs, as the requirement says the command runs only from an installed bundle.
+    - 'Advisory findings SR-2 and SR-3 of the strategy review are not acted on: TC-RECORD-SCHEMA still names the schema gate in its pass criteria (the gate is run by TC-SCOPE-AND-GATES), and TC-DOCS-SCAN checks the word seed as WI-0290_REQ_003_AC_002 says.'
+    - Nothing was tagged, released or pushed.
