@@ -91,7 +91,7 @@ describe('the sdlc-rebaser definition and the definitions that wire it (WI-0275)
   it('WI-0275-10000000_TC-DEFINITION-WIRING the dispatcher, integrator and implementer definitions run the refresher, verify refreshed branches and re-review handoff fixes', async () => {
     const dispatcher = await agentBody('sdlc-claude-entry.md');
     const start = definitionSection(dispatcher, 'Start');
-    expect(start, 'a Monitor on the refresher').toMatch(/Start a third Monitor on `node SCRIPTS\/sdlc-branch-refresher\.mjs`/u);
+    expect(start, 'a Monitor on the refresher').toMatch(/Start a fourth Monitor on `node SCRIPTS\/sdlc-branch-refresher\.mjs`/u);
     expect(flat(start), 'it reports the lines').toContain('Report each `conflict`, `gates-failed`, `skipped` and `error` line to the user');
     expect(flat(start), 'the filer step is kept').toContain('Start a second Monitor on `node SCRIPTS/sdlc-request-filer.mjs`. It files the request drafts the user approved');
     const ask = flat(definitionSection(dispatcher, 'Ask the user (AskUserQuestion), never decide'));
