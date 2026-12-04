@@ -805,6 +805,7 @@ describe('remaining commands', () => {
     // The list on master minus the two collection-list command files.
     expect(files.map((file) => file.replaceAll('\\', '/').split('/src/').at(-1))).toEqual([
       'cli/commands/bind.command.ts',
+      'cli/commands/bootstrap.command.ts',
       'cli/commands/bundle/install.command.ts',
       'cli/commands/bundle/list.command.ts',
       'cli/commands/bundle/pack.command.ts',

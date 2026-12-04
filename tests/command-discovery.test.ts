@@ -14,6 +14,7 @@ afterEach(async () => {
 
 const expectedCommandFiles = [
   'cli/commands/bind.command.ts',
+  'cli/commands/bootstrap.command.ts',
   'cli/commands/bundle/install.command.ts',
   'cli/commands/bundle/list.command.ts',
   'cli/commands/bundle/pack.command.ts',
