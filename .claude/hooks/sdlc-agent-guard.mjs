@@ -88,6 +88,18 @@ const REDIRECTION_OPERATOR = /^(?:\d+|&)?(?:>>?|<|>&|<&|>\|)$/u;
 const REMOTE_WRITE_SUBCOMMANDS = new Set(['add', 'remove', 'rm', 'rename', 'set-url', 'set-branches', 'set-head']);
 const SHARED_CONFIG_REASON = 'writing the Git configuration of the shared repository is never allowed: its main checkout and every worktree share one configuration file. Reading it stays allowed; write configuration only in a repository of your own under a scratch or temporary directory';
 
+/**
+ * Whether `args[index]` is a redirection word that simpleCommands keeps in a Git call's arguments
+ * (`2>/dev/null`, `>&2`, or an operator such as `>` and its target): the number of words to skip after it
+ * (1 for an operator, which takes the next word as its target, otherwise 0), or undefined when it is not a
+ * redirection. A word whose leading redirection characters were quoted is an ordinary argument, never a
+ * redirection: `quotedRedirections` holds the indices of those words.
+ */
+function redirectionTargets(args, index, quotedRedirections) {
+  if (quotedRedirections?.has(index) || !REDIRECTION.test(args[index])) return undefined;
+  return REDIRECTION_OPERATOR.test(args[index]) ? 1 : 0;
+}
+
 function git(directory, args) {
   try {
     return execFileSync('git', ['-C', directory, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
@@ -276,6 +288,11 @@ function hidesCall(words) {
  * text after its `}`, which ended a simple command before, starts no command a rule derives a call from.
  * Every other unquoted `{` and `}`, and every other expansion, ends a simple command as it always did, so no
  * call a rule saw before is hidden.
+ *
+ *
+ * Each list of words also carries `quotedRedirections`, the set of indices of its words that look like a
+ * redirection (`REDIRECTION`) but whose leading redirection characters were quoted by single quotes, double
+ * quotes or a backslash: such a word is an ordinary argument, not a redirection.
  */
 export function simpleCommands(command) {
   return scan(command, true, false);
@@ -288,12 +305,22 @@ function scan(command, keep, firstOnly) {
   let word = '';
   let started = false;
   let quote = null;
+  let quotedFrom = Infinity;
   let substituted = [];
   let stop = false;
   const endWord = () => {
-    if (started) words.push(word);
+    if (started) {
+      const redirection = REDIRECTION.exec(word);
+      if (redirection !== null && quotedFrom < redirection[0].length) (words.quotedRedirections ??= new Set()).add(words.length);
+      words.push(word);
+    }
     word = '';
     started = false;
+    quotedFrom = Infinity;
+  };
+  const addQuoted = (character) => {
+    quotedFrom = Math.min(quotedFrom, word.length);
+    word += character;
   };
   const endCommand = () => {
     endWord();
@@ -316,13 +343,13 @@ function scan(command, keep, firstOnly) {
     let end;
     if (quote) {
       if (character === quote) quote = null;
-      else if (character === '\\' && quote === '"' && index + 1 < command.length) word += command[++index];
-      else word += character;
+      else if (character === '\\' && quote === '"' && index + 1 < command.length) addQuoted(command[++index]);
+      else addQuoted(character);
     } else if (character === '\'' || character === '"') {
       quote = character;
       started = true;
     } else if (character === '\\' && index + 1 < command.length) {
-      word += command[++index];
+      addQuoted(command[++index]);
       started = true;
     } else if (character === '`' || (character === '$' && command[index + 1] === '(')) {
       const end = substitutionEnd(command, character === '`' ? index : index + 1);
@@ -507,6 +534,8 @@ export function toolCalls(command, cwd, depth = 0, configCwd = cwd) {
         } else {
           call.subcommand = word;
           call.args = words.slice(index + 1);
+          // `quotedRedirections` (see simpleCommands), as indices into `args`.
+          call.quotedRedirections = new Set([...(words.quotedRedirections ?? [])].filter((position) => position > index).map((position) => position - index - 1));
           break;
         }
       }
@@ -725,7 +754,7 @@ function checkUniversal(calls) {
 }
 
 /** Whether `git config <args>` writes the configuration of the repository it runs in. */
-function isConfigWrite(args) {
+function isConfigWrite(args, quotedRedirections) {
   const subcommand = CONFIG_READ_SUBCOMMANDS.has(args[0]) || CONFIG_WRITE_SUBCOMMANDS.has(args[0]) ? args[0] : undefined;
   const options = [];
   const positionals = [];
@@ -735,9 +764,11 @@ function isConfigWrite(args) {
       positionals.push(...args.slice(index + 1));
       break;
     }
-    // simpleCommands keeps redirections as words: `2>/dev/null`, `>&2`, or an operator and its target.
-    if (REDIRECTION.test(arg)) {
-      if (REDIRECTION_OPERATOR.test(arg)) index += 1;
+    // simpleCommands keeps redirections as words: `2>/dev/null`, `>&2`, or an operator and its target. A word whose
+    // leading `<` or `>` was quoted (`">x"`, `'<'x`, `\>x`) is an ordinary argument, never a redirection.
+    const skipped = redirectionTargets(args, index, quotedRedirections);
+    if (skipped !== undefined) {
+      index += skipped;
       continue;
     }
     if (arg.startsWith('-') && arg !== '-') {
@@ -781,7 +812,7 @@ function checkSharedConfig(calls, cwd) {
   let shared;
   for (const call of calls) {
     if (call.tool !== 'git') continue;
-    if (!(call.subcommand === 'config' && isConfigWrite(call.args)) && !(call.subcommand === 'remote' && isRemoteWrite(call.args))) continue;
+    if (!(call.subcommand === 'config' && isConfigWrite(call.args, call.quotedRedirections)) && !(call.subcommand === 'remote' && isRemoteWrite(call.args))) continue;
     shared ??= commonDirectory(cwd) ?? null;
     if (shared === null) return undefined;
     if (commonDirectory(call.configDirectory, call.gitDir) === shared) return SHARED_CONFIG_REASON;
@@ -790,13 +821,14 @@ function checkSharedConfig(calls, cwd) {
 }
 
 /** Every argument before `--`, without the redirection words simpleCommands keeps (`2>/dev/null`, `> out`). */
-function optionsAndOperands(args) {
+function optionsAndOperands(args, quotedRedirections) {
   const result = [];
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
     if (arg === '--') break;
-    if (REDIRECTION.test(arg)) {
-      if (REDIRECTION_OPERATOR.test(arg)) index += 1;
+    const skipped = redirectionTargets(args, index, quotedRedirections);
+    if (skipped !== undefined) {
+      index += skipped;
       continue;
     }
     result.push(arg);
@@ -832,7 +864,7 @@ function keepsTip(call, branch, target) {
  * for a single operand given without `--`, which Git may read as a path. Undefined for anything else.
  */
 function branchMove(call) {
-  const args = optionsAndOperands(call.args);
+  const args = optionsAndOperands(call.args, call.quotedRedirections);
   const operands = (valued) => {
     const result = [];
     for (let index = 0; index < args.length; index += 1) {
