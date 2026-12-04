@@ -59,7 +59,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -123,4 +123,117 @@ task:
       ref: .docs/work-items/WI-0269/steps/WI-0269-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Re-review of round 1 on the rebased branch, tip ced129eb40ab560f5432aa612110152837654047 (master 64bb4060c8666e971ef1914fdd8725829c9c3a2f, no commit behind); the rebase stopped on a conflict in .claude/hooks/sdlc-agent-guard.mjs and SKILL.md, the two files master and this work item both changed since the branch base 9023d9c0. The conflicts are resolved to the union of both sides (see EVID-004). Decision unchanged: accepted, no high finding. Round 1 review of branch WI-0269-reconsider-decisions, tip 51aa4c022e8d1990ef7eafdf461a0bd55e63ef2d: No high finding; decision accepted. `work-item reconsider` and `work-item list --stale-decisions` each meet their requirements in the code, not only in a test. reconsiderWorkItemDecision shares one readTargetRequest helper with recordWorkItemDecision (same refusals, same messages for accept and reject), removes exactly the lines of the acceptance mapping with the same replacedAcceptance routine and checks the result against the request document rule, and commits through commitFileToMaster, so the isolated index, compare-and-swap and rollback are those of accept, reject and new edit. I re-ran typecheck, build, schema-validate of every schema, work-item validate, task validate and STATE validate through STATE gate-run (all exit 0) and the full suite (1536 tests, 1535 passed, 0 failed, 1 skipped; two install test files, WI-0287 and WI-0290-acceptance, failed only with a 10000 ms beforeAll hook timeout while the machine load average was 20 to 35, and both pass when re-run through STATE gate-run, see EVID-002). `work-item trace`: 26 rows, 0 gaps, 0 unresolved references. Two lesser findings: one drafted for the sdlc repository, one not pursued. merge-check is not registered in this build."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: "#criterion/CRIT-001"
+      status: satisfied
+      summary: "Read src/core/work-item-decision.ts and the command module. The commit changes only the request path, has the subject `<ID>: request(reconsider): <title>` and the trimmed --reason as body (none without it), keeps every byte outside the mapping (a key after it and a trailing comment included), and `work-item list` then shows the item written; the response is the closed cli-work-item-reconsider/v1 schema with examples, validated in the tests. HELP metadata declares --work-item (required), --reason, --json, two examples and exit statuses 0 and 1; the golden help files (work-item-reconsider.txt, work-item-list.txt, work-item.txt), the contribution files and the parser entries match, and SKILL.md has the table row and the section 3.7 text (options, commit, subject, body, refusals, changed false, compare-and-swap and rollback, guard, nothing automatic, --stale-decisions). TC-RECONSIDER-DECISION passed: an accepted request (quoted title, comment, single-line reason) and a rejected one (clauses, a multi-line reason, keys after the mapping) each advance master by one commit with the parent, path, message and bytes pinned."
+      evidenceRefs:
+      - WI-0269-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs: []
+    - criterionRef: "#criterion/CRIT-002"
+      status: satisfied
+      summary: "The refusals (no master branch, work-item.json on master, no request, rule-breaking request, withdrawn, existing <ID>-planning) are one helper shared with accept and reject, whose messages are unchanged for them (the existing WI-0266 tests pass). TC-REFUSALS snapshots master, every branch, worktrees, working tree, index and status around four refused targets with and without --json and asserts one stderr line and empty stdout. TC-NO-DECISION covers a front-matter request and a legacy `# Title` request: exit 0, changed false, commit and message null, no move. TC-COMMIT-SAFETY moves master after the read (the commit fails naming the moved branch, no reconsider commit) and holds .git/index.lock (one line naming the lock and that nothing was committed; master, request, index and status unchanged); both go through commitFileToMaster. These tests would fail without the behavior: the refusals run on decided requests, so a missing refusal would commit and change the snapshot."
+      evidenceRefs:
+      - WI-0269-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs: []
+    - criterionRef: "#criterion/CRIT-003"
+      status: satisfied
+      summary: "sdlcAction of .claude/hooks/sdlc-agent-guard.mjs gains `reconsider` in the list with accept and reject; nothing else in the guard changes. TC-GUARD runs both invocation forms for the read-only, dispatcher, strategy-reviewer and scope-request-reviewer roles (status 2) and `work-item list --stale-decisions` as an allowed control (status 0). The implementer's guard fail-without-change record shows the test failing without the entry. The primary branch has since added a rule that refuses accept and reject to every role but request-acceptor; reconsider is not covered by it (FIND-001)."
+      evidenceRefs:
+      - WI-0269-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs:
+      - "#finding/WI-0269-30000000_FIND-001"
+    - criterionRef: "#criterion/CRIT-004"
+      status: satisfied
+      summary: "committedGuidelinesVersion reads refs/heads/master (otherwise main) with rev-parse, ls-tree and cat-file, never the working tree, parses it with parseRepositoryGuidelines, and returns missing (nothing listed, no finding) or one finding naming .docs/repository-guidelines.md when it does not validate (exit 1, nothing listed). isStaleDecision keeps request-only items whose acceptance.decision is rejected and whose guidelinesVersion is null or lower than the version; nothing is read from the primary branch without the option, and the list response contract is unchanged. TC-STALE-DECISIONS (master version 3, working tree version 5 uncommitted; rejected under 2, null and 3, an accepted request, an undecided request and a planned item) lists exactly the two stale items alone and with --status rejected, in the plain and JSON forms; replacing `<` by `<=` or reading the working tree would fail it. TC-STALE-WITHOUT-VALID-GUIDELINES covers the missing and the invalid file. A withdrawn request that records a rejection is also listed (FIND-002)."
+      evidenceRefs:
+      - WI-0269-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs:
+      - "#finding/WI-0269-30000000_FIND-002"
+    - criterionRef: "#criterion/CRIT-005"
+      status: satisfied
+      summary: "git diff master...HEAD --name-only lists only the implementation task's ownedPaths and WI-0269 records; no forbiddenFileWrites path of the non-goals changed (no hook, dispatch, script, agent, launch, request rule, reader, guidelines or decision-command file; the list response schema is untouched). Nothing reconsiders automatically. Existing tests change only by the two pinned command-module lists, the group-listing and list golden help files, the list contribution file and the re-pinned second `work-item list` usage line in tests/cli.test.ts (marker and title unchanged); no test is removed. Each of the seven executable cases has one testImplementations entry and one marker directly above a test whose title contains the id; the operational and inspection cases have passed execution entries. The new tests use temporary repositories and a temporary HOME with SDLC_CONFIG unset. STATE gates prints yarn typecheck, yarn build, yarn test, and the gates pass (EVID-002)."
+      evidenceRefs:
+      - WI-0269-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs: []
+    findings:
+    - id: WI-0269-30000000_FIND-001
+      severity: informational
+      status: waived
+      message: "Priority lesser; drafted for the sdlc repository (proposal-only draft WI-0269-sdlc-reviewer-guard-reconsider-for-every-agent-role.md in <sdlc home>/repositories/sdlc-e02131d8/drafts). WI-0268, on master since, refuses `work-item accept` and `reject` to every role except request-acceptor; WI-0269_REQ_005 asks for treatment `as accept and reject` and pins four read-only roles, which the code meets, but after the branch is rebased onto master the implementer, planner, reviewer, integrator, steward and stability improver may still run `work-item reconsider`. It is not high: the criterion as written is met, WI-0269 does not depend on WI-0268, and removing a decision is part of no agent's instructions."
+      requestedChange: None in this round.
+      criterionRefs:
+      - "#criterion/CRIT-003"
+      affectedRefs:
+      - .claude/hooks/sdlc-agent-guard.mjs
+      evidenceRefs:
+      - EVID-001
+    - id: WI-0269-30000000_FIND-002
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. `--stale-decisions` keeps a request-only item whose request records a rejection under an older version whatever its list status, so a withdrawn rejected request is listed with status withdrawn, although `work-item reconsider` refuses a withdrawn request. The work item's scope text asks for request-only items whose request records the rejection, the implementer reported the case, and the first commit's narrower filter was removed for that reason; no requirement or test pins it and the effect is one extra line in a diagnostic list."
+      requestedChange: None in this round.
+      criterionRefs:
+      - "#criterion/CRIT-004"
+      affectedRefs:
+      - src/core/work-item-list-filter.ts
+      evidenceRefs:
+      - EVID-001
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0269-20000000#result/implementation
+      claim: "Read `git diff master...HEAD` in full: the decision and list-filter code, the command module, the response schema, the guard line, SKILL.md, the help files, the contribution files, the pinned-list entries and re-pins, and the new tests. `work-item amendments` shows every WI-0269, WI-0266 and WI-0265 requirement in force and no amends or conflict link."
+      tier: inspection
+      source: repository
+    - id: EVID-002
+      kind: command
+      ref: .docs/work-items/WI-0269/steps/WI-0269-10000000-test-strategy.yaml
+      claim: "Through STATE gate-run in the worktree: `yarn typecheck` exit 0, `yarn build` exit 0, schema-validate of every *.schema.json exit 0 (all PASS), `node ./bin/cli.js work-item validate --work-item WI-0269 --json` exit 0, `task validate --task WI-0269-20000000 --json` exit 0, `STATE validate --work-item WI-0269` valid. `yarn test --reporter=json --outputFile=.claude/.scratch/WI-0269/reviewer-suite-run-1.json`: 1536 tests, 1535 passed, 0 failed, 1 skipped, exit 1 because two files, tests/install/WI-0287.test.ts and tests/install/WI-0290-acceptance.test.ts, failed with `Hook timed out in 10000ms` in beforeAll (machine load average 20 to 35 from other agents' gate runs). Re-run through STATE gate-run: `yarn vitest run tests/install/WI-0287.test.ts tests/install/WI-0290-acceptance.test.ts` passed WI-0287 and timed out again on WI-0290 under load, and `yarn vitest run tests/install/WI-0290-acceptance.test.ts` alone passed (5 tests). Neither file is touched by this branch."
+      tier: cli-audit
+      source: host
+    - id: EVID-003
+      kind: test
+      ref: .docs/work-items/WI-0269/steps/WI-0269-10000000-test-strategy.yaml
+      claim: "`sdlc work-item trace --work-item WI-0269`: 26 rows, 0 gaps, 0 unresolved references. All seven WI-0269 tests passed in reviewer-suite-run-1.json, each directly under its marker. The implementer's fail-without-change record (.claude/.scratch/WI-0269/implementer-fail-without-change.txt) shows the six tests of tests/work-item-reconsider.test.ts failing without the change, and implementer-guard-without-change.txt shows the guard test failing without the guard entry."
+      tier: cli-audit
+      source: host
+    - id: EVID-004
+      kind: command
+      ref: .docs/work-items/WI-0269/steps/WI-0269-10000000-test-strategy.yaml
+      claim: "Re-review at tip ced129eb40ab560f5432aa612110152837654047. Why the two files changed on master (git log 9023d9c0..master): the guard by WI-0268 (request acceptor: accept and reject refused to every role but request-acceptor, which may change state only through those two commands), WI-0272, WI-0275 and WI-0249 (single-quoted substitutions); SKILL.md by WI-0268, WI-0243, WI-0272, WI-0275, WI-0294, WI-0298 and WI-0299 among others. The merged guard differs from master by one list entry, `reconsider`, in sdlcAction; WI-0268's rules key on `work-item accept`/`work-item reject` and are untouched, and a request acceptor running `work-item reconsider` is blocked as a state change by its own rule, so the two work items do not compete (the unmet part for other agent roles stays FIND-001, waived, draft WI-0269-sdlc-reviewer-guard-reconsider-for-every-agent-role in the proposal-only draft directory). The merged SKILL.md differs from master only by this work item's table row, the `--stale-decisions` sentence in the work-item list row, the reconsider and --stale-decisions text in section 3.7 and the removal of `work-item reconsider` from the sentence of section 3.7 that said it was not part of these commands; the stale clause of that sentence about the accept dispatch stage and the acceptor agent predates this work item and is left. `work-item amendments` for WI-0269, WI-0266 and WI-0268 shows no amends or conflict link on a WI-0269 requirement. Through STATE gate-run in the worktree: `yarn typecheck` and `yarn build` exit 0, schema-validate of every schema exit 0, `work-item validate --work-item WI-0269 --json`, `task validate` and `STATE validate` exit 0; `work-item trace`: valid, 26 rows, 0 gaps, 0 unresolved references. `yarn test --reporter=json --outputFile=.claude/.scratch/WI-0269/reviewer-rereview-suite.json`: 1642 tests, 1641 passed, 0 failed, 1 skipped, exit 1 only because tests/install/WI-0287-bind.test.ts failed with `Hook timed out in 10000ms` in a hook (load average about 20); re-run through STATE gate-run it passed (7 of 7, reviewer-rereview-bind.log). No conflict marker in either file. The guard test WI-0269-10000000_TC-GUARD and the six tests of tests/work-item-reconsider.test.ts pass on the rebased branch. No escalation area is declared (no .docs/repository-guidelines.md on master)."
+      tier: cli-audit
+      source: host
+    limitations:
+    - "The tests prove the command and the filter on temporary repositories; they do not prove that a live agent or the owner uses them well. The mutation check is by reading (a `<=` comparison, a working-tree guidelines read or a missing refusal would fail a named test) plus the implementer's fail-without-change record, not a mutation run of my own."
+    - "`sdlc work-item merge-check` is not registered in this build (Unknown arguments), so it was not run."
+    - "The full suite did not pass in one run because of two load-induced hook timeouts in install tests unrelated to this branch; both files pass when run through STATE gate-run, one of them only when run alone."
+    - "The re-review ran the full suite once under machine load; one install test file timed out in a hook and passed when re-run alone, as in round 1. `sdlc work-item merge-check` is still not registered. I did not re-run a mutation of my own."
+    nonClaims:
+    - This review is not an approval to deploy or publish; integration into master is the integrator's step.
+    executionReceipt:
+      executionId: WI-0269-30000000_EXEC-REVIEW-R1
+      status: succeeded
