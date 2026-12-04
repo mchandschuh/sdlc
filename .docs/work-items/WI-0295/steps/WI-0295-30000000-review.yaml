@@ -55,7 +55,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -111,4 +111,83 @@ task:
         ref: .docs/work-items/WI-0295/steps/WI-0295-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: |-
+      Round 1 review of tip d7cf3afd (one implementation commit on WI-0295-sdlc-development-mode on top of the planning and strategy commits). Decision: accepted, with no high finding.
+      Development launch: scripts/launch.mjs decides OWN_REPOSITORY (no bundle.json and the repository shares the checkout's Git common directory, by real path) and DEVELOPMENT_COPIES (additionally `~/.claude/agents` is not a link and does not resolve to the checkout's own agents). Then agentCopies(set, true) replaces the root derivation by the checkout's .claude/agents path, refuses a copy that would keep `$HOME/.claude/agents`, reuses WI-0284's suffixedDefinition and writeAgentCopies, and the entry agent is the suffixed one; the suffix `-dev-<8 hex>` starts with a letter, so no bundle id yields it. The preflight skips the link check only in that case; a link elsewhere keeps the missing-link error; a link to the checkout's own agents keeps today's launch. The writes (copies, the session `sdlc` in `<git common dir>/sdlc-orchestrator/bin`) come after the dry-run exit and the entry lock, so a dry run writes nothing and `git status` is unchanged. sessionPath puts that directory first, once, for the own repository only; other launches keep PATH. buildIsOlderThanSources compares `git ls-files` under src/ and tsconfig.json with the newest file under dist/ and adds one warning naming the primary branch and `yarn build`, only when OWN_REPOSITORY. scripts/install.mjs installUserRepositoryFile runs at the end of the default writing run and of --from-bundle, never after --dry-run, --link-source or a refusal (which throws before it); it reads the legacy file from the main checkout or the parent of the last deleting commit on the primary branch, keeps the sdlc-config/v2 keys the committed .sdlc/config.json does not set, validates over the defaults, creates the file with flag wx (never overwrites), and prints one stderr line naming it.
+      Tests: the eight marked tests in tests/sdlc-development/WI-0295.test.ts pass in my full run and each assert the acceptance criteria of their cases (suffix shape, per-file byte comparison against the source with the derivation replaced, the guard exit 2 run through the checkout's guard, a later commit visible through a copy written before it, coexistence with unchanged bundle copies, link and foreign-link cases, PATH once and first with `sdlc --version` before and after a version commit, the stale line in both directions with tsconfig.json and for a consumer, the consumer launch unchanged, the installer file content, origins through `sdlc config show --origin --json`, no overwrite, dry run, refused run and no legacy file). The recorded run without the production change shows six of the eight failing with behavior failures; the two that pass either way (TC-OTHER-REPOSITORIES, TC-USER-CONFIG-KEEP) are negative cases that fail for an implementation that applies the mode to every repository or overwrites or writes where it must not. No existing test changed: the 1541 existing tests, including tests/launch-bundle.test.ts, pass.
+      Documentation: README.md section `Developing sdlc itself` and the SKILL.md section 7 paragraph state every item of REQ_005; I checked the delay claims against the code (the merge train runs `yarn build` in the main checkout after a merge when isSdlcRepository, which `sdlcSourceRepository` decides; the hooks call the checkout's dispatcher; `--take-over` exists). No added line of README.md or SKILL.md holds /home/.
+      Scope: the diff changes only the owned paths plus the test strategy status line (defined to awaiting-review); none of the forbidden paths (shim, bundle build, binding, configuration, defaults, agents, hooks, orchestrator scripts, package.json, yarn.lock, other work items' records). The requirements WI-0295 amends (WI-0284_REQ_007 and a WI-0287 requirement) are declared in `amends`; sdlc work-item amendments shows every WI-0295 requirement in force.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: '#criterion/CRIT-001'
+        status: satisfied
+        summary: |-
+          Met in the code (OWN_REPOSITORY, DEVELOPMENT_COPIES, agentCopies, the preflight branch, developmentBin, sessionPath, buildIsOlderThanSources) and by TC-DEV-COPIES, TC-DEV-COEXIST, TC-DEV-LINK, TC-DEV-PATH, TC-STALE-BUILD and TC-OTHER-REPOSITORIES, which fail on the old launch.mjs for the six behaviors that change.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: '#criterion/CRIT-002'
+        status: satisfied
+        summary: |-
+          installUserRepositoryFile writes only in a writing run, from the main checkout's legacy file or the primary branch's history, with the keys the committed team file does not set, validates them, names the file on standard error and creates it with wx. TC-USER-CONFIG-WRITE and TC-USER-CONFIG-KEEP prove it, including the origins through `sdlc config show`.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: '#criterion/CRIT-003'
+        status: satisfied
+        summary: |-
+          The documentation states every item as implemented with no /home/ path in README.md or SKILL.md; only owned paths changed and none a non-goal forbids; the eight marked tests match the strategy (one marker, one implementation entry each, trace valid); the gates pass.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+    findings:
+      - id: WI-0295-30000000_FIND-001
+        severity: advisory
+        status: open
+        message: |-
+          agentCopies in development mode refuses the launch when a copy would still contain `$HOME/.claude/agents` after the derivation is replaced, so a future agent definition that mentions that string in prose would stop the development launch with a clear message. Not pursued: the refusal is deliberate and safe, no definition does it today, and the message names the file.
+        criterionRefs:
+          - '#criterion/CRIT-001'
+        affectedRefs: []
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0295-20000000#result/implementation
+        tier: inspection
+        source: agent
+        claim: 'The reviewer read work-item.json, every task record, the amendments, the full git diff master...HEAD, the changed code of scripts/launch.mjs and scripts/install.mjs, the whole test file, and the README.md and SKILL.md text against the code.'
+      - id: EVID-002
+        kind: test
+        ref: tests/sdlc-development/WI-0295.test.ts
+        tier: integration
+        source: host
+        claim: 'Through STATE gate-run --agent sdlc-reviewer on the tip: yarn typecheck exit 0, yarn build exit 0, yarn test with the json reporter exit 0 (.claude/.scratch/WI-0295/reviewer-test-results.json): 1542 tests, 1541 passed, 0 failed, 1 skipped; all eight WI-0295 cases passed; the schema gate exit 0 with no FAIL line (.claude/.scratch/WI-0295/reviewer-schema-gate.txt); work-item validate valid; STATE validate exit 0.'
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0295/work-item.json
+        tier: cli-audit
+        source: host
+        claim: 'sdlc work-item trace --work-item WI-0295 (.claude/.scratch/WI-0295/reviewer-trace.json): valid, 20 rows, 0 gaps, 0 unresolved references; TC-DOCS (inspection) and TC-SCOPE-AND-GATES (operational) have passed verification entries.'
+    limitations:
+      - work-item merge-check is not registered in this build, so there is no merge-check result.
+      - The real Claude Code was not run, because the stub claude resolves the suffixed copies, so whether the real Claude Code runs the suffixed user-level copy in the sdlc repository (whose own .claude/agents holds the unsuffixed names) is not proven here.
+      - I did not re-run the implementer's fail-without-change run; I relied on the record and on reading the tests against the code.
+      - The case of a linked `~/.claude` (resolved by a realpath comparison) is not covered by a test; I read the code only.
+      - Modification times are set by the test; no run proves when the merge train rebuilds dist.
+    nonClaims:
+      - This review is not an approval to deploy or publish; integration into master is the integrator's step.
+    executionReceipt:
+      executionId: WI-0295-30000000_EXEC-REVIEW-R1
+      status: succeeded
