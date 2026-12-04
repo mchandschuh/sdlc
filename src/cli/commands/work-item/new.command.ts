@@ -10,7 +10,7 @@ export const HELP: CommandHelp = {
   kind: 'command',
   path: 'work-item new',
   summary: 'Create and commit a work-item request on master.',
-  synopsis: '(--title <title> --authored-by <author> --from-repository <repository> | --file <file-path>) [--request <request | file path>] [--priority <priority>] [--depends-on <work-item-id>]... [--override <pointer>=<json>]... [--repository-root <path>] [--json]',
+  synopsis: '(--title <title> --authored-by <author> --from-repository <repository> | --file <file-path>) [--request <request | file path>] [--priority <priority>] [--depends-on <work-item-id>]... [--message-line <text>]... [--override <pointer>=<json>]... [--repository-root <path>] [--json]',
   description: [
     'Allocates the next WI-#### identifier from the work-item directories on master, writes .docs/work-items/<id>/work-item-request.md as a front-matter document with the title, the priority, the author (authoredBy), the repository the request comes from (fromRepository), and the --depends-on work items as dependsOn and the --override values as workItemOverrides when any are given, and the request as its body, and commits only that file to master.',
     'An --override forces a value of the work-item.json that planning writes: workItemOverrides mirrors work-item.json, the planner writes every override (objects merge, arrays and scalars replace), and work-item validate reports an overridden value work-item.json does not contain. The work-item ID, status, request, context.branch.created, title and priority cannot be overridden, a value the work-item/v4 schema rejects at its place is refused, and --depends-on cannot be combined with an override of /dependsOn.',
@@ -27,6 +27,15 @@ export const HELP: CommandHelp = {
     { name: 'priority', type: 'string', placeholder: 'priority', description: `Request priority, one of ${REQUEST_PRIORITIES.join(', ')}; medium when omitted.`, global: false },
     // Not global either: the nested edit has no dependencies and must reject `--depends-on` as unknown.
     { name: 'depends-on', type: 'string', placeholder: 'work-item-id', repeatable: true, description: 'A work item the request depends on, written to the front-matter dependsOn in the given order; a bare work-item identifier such as WI-0001, each given once.', global: false },
+    // Not global either: the nested edit makes no request commit of this kind and must reject `--message-line` as unknown.
+    {
+      name: 'message-line',
+      type: 'string',
+      placeholder: 'text',
+      repeatable: true,
+      description: 'A line added to the request commit message, after the subject and a blank line, in the given order; the request document and the subject do not change. The request filer uses it for its Request-Draft line. Allowed with --title and with --file.',
+      global: false,
+    },
     // Not global either: the nested edit does not edit overrides and must reject `--override` as unknown.
     {
       name: 'override',
@@ -46,6 +55,7 @@ export const HELP: CommandHelp = {
     "sdlc work-item new --title 'Add a command' --authored-by sdlc-steward --from-repository sdlc --request bug.md --json",
     "sdlc work-item new --title 'Plan after it' --authored-by sdlc-steward --from-repository sdlc --depends-on WI-0001",
     "sdlc work-item new --title 'Pin it' --authored-by sdlc-steward --from-repository sdlc --override '/objective=\"Pin\"'",
+    "sdlc work-item new --title 'Tag it' --authored-by sdlc-steward --from-repository sdlc --message-line 'Tag: it'",
     'sdlc work-item new --file work-item-request.md --json',
   ],
   exitStatuses: [
@@ -76,6 +86,8 @@ export default function createWorkItemNewCommand(_context: SdlcCommandContext): 
       }
       const dependsOnOption = argv.dependsOn;
       const dependsOn = dependsOnOption === undefined ? [] : (Array.isArray(dependsOnOption) ? dependsOnOption : [dependsOnOption]).map(String);
+      const messageLineOption = argv.messageLine;
+      const messageLines = messageLineOption === undefined ? [] : (Array.isArray(messageLineOption) ? messageLineOption : [messageLineOption]).map(String);
       const overrideOption = argv.override;
       const overrideValues = overrideOption === undefined ? [] : (Array.isArray(overrideOption) ? overrideOption : [overrideOption]).map(String);
       if (argv.file !== undefined) {
@@ -84,7 +96,7 @@ export default function createWorkItemNewCommand(_context: SdlcCommandContext): 
           .map((name) => (name === 'dependsOn' ? '--depends-on' : `--${name}`));
         if (combined.length > 0) throw new DiscoveryError(`--file cannot be combined with ${combined.join(', ')}.`);
         const context = await resolveCommandContext(typeof argv.repositoryRoot === 'string' ? argv.repositoryRoot : undefined);
-        return print(await createWorkItemNewFromFile(context.repositoryRoot, String(argv.file)), argv.json === true);
+        return print(await createWorkItemNewFromFile(context.repositoryRoot, String(argv.file), messageLines), argv.json === true);
       }
       if (argv.title === undefined) throw new DiscoveryError('Missing required argument: title');
       if (typeof argv.title !== 'string' || argv.title.trim().length === 0) throw new DiscoveryError(renderUsage(HELP));
@@ -95,7 +107,7 @@ export default function createWorkItemNewCommand(_context: SdlcCommandContext): 
       const dependencies = dependsOnValues(dependsOn);
       const overrides = overridesFromOptions(overrideValues);
       const context = await resolveCommandContext(typeof argv.repositoryRoot === 'string' ? argv.repositoryRoot : undefined);
-      const report = await createWorkItemNew(context.repositoryRoot, argv.title, origin, typeof argv.request === 'string' ? argv.request : undefined, priority, dependencies, overrides);
+      const report = await createWorkItemNew(context.repositoryRoot, argv.title, origin, typeof argv.request === 'string' ? argv.request : undefined, priority, dependencies, overrides, messageLines);
       return print(report, argv.json === true);
     },
   };

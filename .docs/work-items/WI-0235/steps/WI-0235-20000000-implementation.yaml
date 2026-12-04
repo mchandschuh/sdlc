@@ -42,6 +42,7 @@ governance:
     - tests/orchestrator-request-drafts.test.ts
     - tests/fixtures/cli-help/work-item-new.txt
     - tests/support/cli-command-fixture.ts
+    - tests/support/cli-command-fixtures/work-item-new.json
     - tests/cli-parse-failure.test.ts
   commitSubject: "WI-0235: feat(work-item): add work-item new --message-line for the filer"
   commitBody:
@@ -82,7 +83,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -148,6 +149,7 @@ task:
       - tests/orchestrator-request-drafts.test.ts
       - tests/fixtures/cli-help/work-item-new.txt
       - tests/support/cli-command-fixture.ts
+      - tests/support/cli-command-fixtures/work-item-new.json
       - tests/cli-parse-failure.test.ts
     nonGoals:
       - "Do not change the request document, the `<id>: request: <title>` subject, the cli-work-item-new/v1 report or any schema, and do not add the option to `work-item new edit`."
@@ -161,4 +163,91 @@ task:
       - "In .claude/scripts/sdlc-request-filer.mjs, add to the `work-item new` call (which already passes `--authored-by` and `--from-repository`) `--message-line \"Request-Draft: <key>\"` and, when `commitTrailer` is non-empty, `--message-line <trailer>`; remove the `git commit-tree` and `git update-ref` rewrite, `filing.rewritten` and their uses in undoFiling and the confirmation, so the reported request commit is the filing commit; update the header comment (step 5, the crash window note, and the test seam's \"message rewrite\") to match. Keep every other filer rule as it is."
       - "Add one test per executable case, each with exactly one `// SDLC-TEST-CASE: <id>` marker directly above it: WI-0235-10000000_TC-MESSAGE-LINES and WI-0235-10000000_TC-MESSAGE-LINE-REFUSED in a WI-0235 describe block of tests/work-item-new.test.ts, using its fixture helpers, and WI-0235-10000000_TC-FILER-ONE-COMMIT in the request filer describe block of tests/orchestrator-request-drafts.test.ts, using its fixture, draft and filer helpers. Do not add WI-0235 markers to existing tests."
       - Run the gates after the final edit and record verification.tests entries for WI-0235-10000000_TC-HELP-PINS and WI-0235-10000000_TC-EXISTING-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "The repeatable, non-global `--message-line` option, its message-line commit in both forms, the golden help file, the `work-item new` parser snapshot and characterization row, the re-pinned WI-0058 usage and the one-commit filer for new drafts are implemented with the tests of the three executable cases. The branch was rebased onto master (conflicts in the filer and its test file resolved: the WI-0243 edit drafts and the WI-0235 change both kept)."
+      changes:
+        - id: WI-0235-20000000_CHANGE-001
+          type: production-code
+          summary: "src/cli/commands/work-item/new.command.ts: the option `--message-line <text>` (repeatable, `global: false`) in the help metadata, the synopsis and an example, and its values passed in the given order to createWorkItemNew and createWorkItemNewFromFile. src/core/work-item-new.ts: both functions take the message lines, and commitNewRequest commits with the subject, a blank line and the lines joined by newlines when there are any, the subject alone otherwise; the report's message stays the subject."
+          objectiveRefs:
+            - WI-0235-20000000_OBJ-001
+          paths:
+            - src/cli/commands/work-item/new.command.ts
+            - src/core/work-item-new.ts
+        - id: WI-0235-20000000_CHANGE-002
+          type: production-code
+          summary: ".claude/scripts/sdlc-request-filer.mjs: a new draft is filed with `--message-line 'Request-Draft: <key>'` and, when commitTrailer is set, `--message-line <trailer>` in the one `work-item new` call, and the commit-tree and update-ref rewrite is gone for it, so the reported commit is the filing commit; an edit draft (WI-0243, which landed on master after this plan) keeps the rewrite because `work-item new edit` takes no message lines and the plan forbids adding the option there; header comment steps 5, 6 and 8 and the test seam updated."
+          objectiveRefs:
+            - WI-0235-20000000_OBJ-003
+          paths:
+            - .claude/scripts/sdlc-request-filer.mjs
+        - id: WI-0235-20000000_CHANGE-003
+          type: test-code
+          summary: "tests/fixtures/cli-help/work-item-new.txt regenerated from the built help; the `usage` constant of the WI-0058 test in tests/cli-parse-failure.test.ts re-pinned to the new usage (marker and title unchanged)."
+          objectiveRefs:
+            - WI-0235-20000000_OBJ-002
+          paths:
+            - tests/fixtures/cli-help/work-item-new.txt
+            - tests/cli-parse-failure.test.ts
+        - id: WI-0235-20000000_CHANGE-004
+          type: test-code
+          summary: "tests/work-item-new.test.ts: a WI-0235 describe block with TC-MESSAGE-LINES and TC-MESSAGE-LINE-REFUSED; tests/orchestrator-request-drafts.test.ts: a WI-0235 describe block with TC-FILER-ONE-COMMIT."
+          objectiveRefs:
+            - WI-0235-20000000_OBJ-001
+            - WI-0235-20000000_OBJ-003
+            - WI-0235-20000000_OBJ-004
+          paths:
+            - tests/work-item-new.test.ts
+            - tests/orchestrator-request-drafts.test.ts
+      testImplementations:
+        - testCaseRef: WI-0235-10000000#test-case/WI-0235-10000000_TC-MESSAGE-LINES
+          path: tests/work-item-new.test.ts
+          selector: WI-0235-10000000_TC-MESSAGE-LINES writes the message lines after the subject and a blank line in the one request commit, with --title and with --file, and leaves the commit without the option as the subject alone
+          traceMarker: "SDLC-TEST-CASE: WI-0235-10000000_TC-MESSAGE-LINES"
+        - testCaseRef: WI-0235-10000000#test-case/WI-0235-10000000_TC-MESSAGE-LINE-REFUSED
+          path: tests/work-item-new.test.ts
+          selector: WI-0235-10000000_TC-MESSAGE-LINE-REFUSED does not let --message-line bypass the missing title and work-item new edit rejects it as unknown
+          traceMarker: "SDLC-TEST-CASE: WI-0235-10000000_TC-MESSAGE-LINE-REFUSED"
+        - testCaseRef: WI-0235-10000000#test-case/WI-0235-10000000_TC-FILER-ONE-COMMIT
+          path: tests/orchestrator-request-drafts.test.ts
+          selector: WI-0235-10000000_TC-FILER-ONE-COMMIT adds one reflog entry of master per filed draft, the filing commit named in the outcome line, with the Request-Draft line and the trailer, or without the trailer when commitTrailer is empty
+          traceMarker: "SDLC-TEST-CASE: WI-0235-10000000_TC-FILER-ONE-COMMIT"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0235-20000000_OBJ-001
+        - WI-0235-20000000_OBJ-002
+        - WI-0235-20000000_OBJ-003
+        - WI-0235-20000000_OBJ-004
+      tests:
+        - id: WI-0235-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0235-10000000#test-case/WI-0235-10000000_TC-MESSAGE-LINES
+            - WI-0235-10000000#test-case/WI-0235-10000000_TC-MESSAGE-LINE-REFUSED
+            - WI-0235-10000000#test-case/WI-0235-10000000_TC-FILER-ONE-COMMIT
+          target: tests/work-item-new.test.ts, tests/orchestrator-request-drafts.test.ts
+          command: yarn vitest run tests/work-item-new.test.ts tests/orchestrator-request-drafts.test.ts -t WI-0235 (through STATE gate-run)
+          status: passed
+          result: "With the change the three WI-0235 tests pass (implementer-focused-4.txt in .claude/.scratch/WI-0235: 5 files, 122 tests, after the rebase). Fail-without-change: with the production diff reverted and the CLI rebuilt (implementer-without-change.txt, taken before the rebase) all three fail: TC-MESSAGE-LINES at the commit message, TC-FILER-ONE-COMMIT at the reflog count (3 entries instead of 2, the rewrite), TC-MESSAGE-LINE-REFUSED at the stderr line (without the option the parser reports the unknown argument for the first run too). The re-pins (golden help file, WI-0058 usage, parser snapshot and characterization row) carry no marker and fail without the change by construction."
+        - id: WI-0235-20000000_EXEC-002
+          type: inspection
+          testCaseRefs:
+            - WI-0235-10000000#test-case/WI-0235-10000000_TC-HELP-PINS
+          target: "the built help, tests/fixtures/cli-help/work-item-new.txt and tests/support/cli-command-fixtures/work-item-new.json"
+          command: "node ./bin/cli.js work-item new --help after yarn build; yarn vitest run tests/cli-help.test.ts tests/cli-command-behavior.test.ts (through STATE gate-run)"
+          status: passed
+          result: "The built help names `--message-line <text>` in its usage and options as repeatable; the golden file holds it; the contribution file has `message-line` in the parser snapshot and a `success #message-line` row with its captured literal. tests/cli-help.test.ts (20 tests) and tests/cli-command-behavior.test.ts (5 tests) pass."
+        - id: WI-0235-20000000_EXEC-003
+          type: integration
+          testCaseRefs:
+            - WI-0235-10000000#test-case/WI-0235-10000000_TC-EXISTING-AND-GATES
+          target: the quality gates of the repository
+          command: "yarn typecheck; yarn build; yarn test (each through STATE gate-run), after the final edit"
+          status: passed
+          result: "yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (108 files passed, 1637 tests passed, 1 skipped), each run through STATE gate-run after the final code edit (outputs implementer-gate-*.txt in .claude/.scratch/WI-0235). STATE validate and sdlc hook precommit testCase follow in the commit."
+    limitations:
+      - "Edit drafts (WI-0243, merged to master after this plan) are still filed with the commit-tree rewrite: `work-item new edit` takes no `--message-line`, and this work item's non-goal and WI-0235_REQ_004 forbid adding it, so the crash window the request names remains for edit drafts only. Closing it needs a follow-up work item that adds the option to `work-item new edit`."
+      - "TC-FILER-ONE-COMMIT proves the one-commit filing for new drafts; the unchanged WI-0243 edit-draft tests pin the edit path."

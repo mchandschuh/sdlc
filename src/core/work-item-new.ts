@@ -384,6 +384,7 @@ export async function createWorkItemNew(
   priority?: string,
   dependsOn: readonly string[] = [],
   workItemOverrides: WorkItemOverrides = {},
+  messageLines: readonly string[] = [],
 ): Promise<WorkItemNewReport> {
   const normalizedTitle = titleValue(title);
   const requestOrigin: RequestOrigin = {
@@ -396,23 +397,27 @@ export async function createWorkItemNew(
   await assertOverridesAccepted(workItemOverrides, dependencies, '--override', '--depends-on');
   await assertDependenciesExist(repositoryRoot, dependencies, '--depends-on');
   const markdown = formatRequestDocument(normalizedTitle, requestPriority, content, requestOrigin, dependencies, workItemOverrides);
-  return commitNewRequest(repositoryRoot, normalizedTitle, markdown);
+  return commitNewRequest(repositoryRoot, normalizedTitle, markdown, messageLines);
 }
 
 /**
  * Create a request from a `--file` document: the file is checked before anything is written, then committed
  * unchanged as the next work item's request, with its trimmed front-matter title in the subject (WI-0195).
  */
-export async function createWorkItemNewFromFile(repositoryRoot: string, path: string): Promise<WorkItemNewReport> {
+export async function createWorkItemNewFromFile(repositoryRoot: string, path: string, messageLines: readonly string[] = []): Promise<WorkItemNewReport> {
   const { title, bytes, dependsOn, workItemOverrides } = await requestFile(path);
   await assertOverridesAccepted(workItemOverrides, dependsOn, `The workItemOverrides of ${path}:`, `The dependsOn of ${path}`);
   await assertDependenciesExist(repositoryRoot, dependsOn, `The dependsOn of ${path}`);
   // The subject title is trimmed as a --title value is; the bytes stay as read.
-  return commitNewRequest(repositoryRoot, title.trim(), bytes);
+  return commitNewRequest(repositoryRoot, title.trim(), bytes, messageLines);
 }
 
-/** Allocate the next identifier, write the request document, and commit only it to master. */
-async function commitNewRequest(repositoryRoot: string, normalizedTitle: string, markdown: string | Buffer): Promise<WorkItemNewReport> {
+/**
+ * Allocate the next identifier, write the request document, and commit only it to master (WI-0235): the commit
+ * message is the subject, and when `messageLines` is not empty a blank line and the lines in the given order. The
+ * report's `message` is the subject alone.
+ */
+async function commitNewRequest(repositoryRoot: string, normalizedTitle: string, markdown: string | Buffer, messageLines: readonly string[]): Promise<WorkItemNewReport> {
   const workItemId = await nextWorkItemId(repositoryRoot);
   await assertWorkItemDirectoryIsNew(repositoryRoot, workItemId);
 
@@ -420,13 +425,14 @@ async function commitNewRequest(repositoryRoot: string, normalizedTitle: string,
   const requestPath = `.docs/work-items/${workItemId}/${REQUEST_PATH}`;
   const fullRequestPath = join(workItemDirectory, REQUEST_PATH);
   const message = `${workItemId}: request: ${normalizedTitle}`;
+  const commitMessage = messageLines.length === 0 ? message : `${message}\n\n${messageLines.join('\n')}`;
 
   const createdDirectory = await mkdir(workItemDirectory, { recursive: true });
   await writeFile(fullRequestPath, markdown, 'utf8');
   const git = Git.fromRepository(repositoryRoot);
   let commit: string;
   try {
-    commit = await git.commitToBranch({ branch: TARGET_BRANCH, files: [requestPath], message });
+    commit = await git.commitToBranch({ branch: TARGET_BRANCH, files: [requestPath], message: commitMessage });
   } catch (error) {
     // Master already holds the request commit; only staging it in this master checkout failed.
     if (error instanceof CommittedButNotStagedError) {
