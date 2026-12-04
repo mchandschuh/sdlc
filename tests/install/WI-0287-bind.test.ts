@@ -55,7 +55,7 @@ describe('WI-0287 --bind, --dry-run and --link-source', { timeout: 300_000 }, ()
     const report = parseReport(first);
     expect(await validateAgainstSchema(REPORT_SCHEMA, report)).toEqual([]);
     expect(await commitCount(world, consumer)).toBe(before + 1);
-    expect(await commitChanges(world, consumer)).toEqual(['A .sdlc/binding.json', ...LEGACY_FILES.map((path) => `D ${path}`)].sort());
+    expect(await commitChanges(world, consumer)).toEqual(['A .sdlc/binding.json', 'A scripts/init.mjs', ...LEGACY_FILES.map((path) => `D ${path}`)].sort());
     expect(await git(world, consumer, ['diff', '--cached', '--name-only'])).toBe('other.txt');
     const head = await git(world, consumer, ['rev-parse', 'HEAD']);
     expect(report.binding).toEqual({ status: 'committed', id: report.bundle!.id, version: '1.0.0', commit: head });

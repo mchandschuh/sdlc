@@ -8,7 +8,7 @@ import {
   type LegacyMachine,
 } from '../support/legacy-migration.js';
 import {
-  LEGACY_FILES, cleanupWorlds, commitChanges, commitCount, createCheckout, createConsumer, createWorld, environment, git, initLine, install, makeRunnable, packageRoot, run,
+  LEGACY_FILES, ORIGIN_URL, cleanupWorlds, commitChanges, commitCount, createCheckout, createConsumer, createWorld, environment, git, initLine, install, makeRunnable, packageRoot, run,
   terminal, type Checkout, type World,
 } from '../support/installer.js';
 
@@ -21,7 +21,7 @@ let legacy: Checkout;
 beforeAll(async () => {
   const world = await createWorld();
   one = await createCheckout(world, '1.0.0');
-  legacy = await createCheckout(world, '1.1.0');
+  legacy = await createCheckout(world, '1.1.0', { origin: ORIGIN_URL });
   await makeRunnable(legacy);
 }, 120_000);
 
@@ -286,7 +286,7 @@ describe('WI-0290 migrate and its rollback', { timeout: 300_000 }, () => {
       const bound = await install(world, legacy, { cwd: consumer, args: ['--bind'] });
       expect(bound.code, bound.stderr).toBe(0);
       expect(await commitCount(world, consumer)).toBe(commitsBefore + 1);
-      expect(await commitChanges(world, consumer)).toEqual(['A .sdlc/binding.json', ...LEGACY_FILES.map((path) => `D ${path}`)].sort());
+      expect(await commitChanges(world, consumer)).toEqual(['A .sdlc/binding.json', 'A scripts/init.mjs', ...LEGACY_FILES.map((path) => `D ${path}`)].sort());
 
       const migrated = await terminal(world, consumer, `${shimLine(world)} migrate`, { path: machine.path });
       expect(migrated.code, `${order}: ${migrated.stderr}`).toBe(0);
@@ -297,7 +297,7 @@ describe('WI-0290 migrate and its rollback', { timeout: 300_000 }, () => {
       const doctor = await terminal(world, consumer, [initLine(world.home), 'sdlc doctor'].join('\n'), { path: machine.path });
       expect(doctor.code, `${order}: ${doctor.stdout}${doctor.stderr}`).toBe(0);
       const checks = outputLines(doctor);
-      expect(checks.map((line) => line.split(':')[0])).toEqual(['binding', 'bundle', 'hooks', 'agents', 'registry', 'PATH', 'node']);
+      expect(checks.map((line) => line.split(':')[0])).toEqual(['binding', 'init', 'source', 'bundle', 'hooks', 'agents', 'registry', 'PATH', 'node']);
       for (const line of checks) expect(line, line).toMatch(/^[A-Za-z]+: ok /u);
 
       const restoreLayout = async (): Promise<void> => {

@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { access, mkdir, readFile, rename, rm, rmdir, writeFile } from 'node:fs/promises';
+import { access, chmod, mkdir, readFile, rename, rm, rmdir, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -42,8 +42,17 @@ export const LEGACY_ENTRY_SCRIPTS = [
 /** The paths of the legacy layout, which a binding commit removes where they are committed. */
 export const LEGACY_PATHS: readonly string[] = [LEGACY_PIN_PATH, ...LEGACY_ENTRY_SCRIPTS.map((name) => `.sdlc/scripts/${name}`)];
 
-/** Every path a bind or unbind commit may change. */
+/** The repository's init script (WI-0299): a byte copy of `scripts/init-template.mjs` of the sdlc installation that runs the bind. */
+export const INIT_SCRIPT_PATH = 'scripts/init.mjs';
+/** The template of the init script, relative to the sdlc root (a checkout or an installed bundle) that runs the command. */
+export const INIT_TEMPLATE_PATH = 'scripts/init-template.mjs';
+/** The one line that identifies an sdlc init script: a `scripts/init.mjs` without it is never replaced by a bind. */
+export const INIT_MARKER = '// SDLC-REPOSITORY-INIT-SCRIPT v1: written and refreshed by `sdlc bind`; do not edit it, a bind replaces it.';
+
+/** Every path an unbind commit may change. */
 const CHANGED_PATHS: readonly string[] = [BINDING_PATH, ...LEGACY_PATHS];
+/** Every path a bind commit may change: the binding, the legacy pin and entry scripts, and the init script. */
+const BIND_PATHS: readonly string[] = [...CHANGED_PATHS, INIT_SCRIPT_PATH];
 
 const PRIMARY_BRANCHES = ['main', 'master'];
 
@@ -201,6 +210,34 @@ async function committedBytes(root: string, path: string): Promise<string | unde
   return result.ok ? result.stdout : undefined;
 }
 
+/** The mode Git records for `path` at HEAD (`100755`), undefined when HEAD does not hold it. */
+async function committedMode(root: string, path: string): Promise<string | undefined> {
+  const result = await git(root, ['ls-tree', 'HEAD', '--', path]);
+  return result.ok && result.stdout.trim() !== '' ? result.stdout.split(/\s/u)[0] : undefined;
+}
+
+/** The sdlc root of the running code (a checkout or an installed bundle), two levels above `dist/core` and `src/core`. */
+function sdlcRoot(): string {
+  return resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+}
+
+/** The template of the init script of the sdlc installation that runs the bind. */
+async function readInitTemplate(): Promise<string> {
+  let template: string;
+  try {
+    template = await readFile(join(sdlcRoot(), INIT_TEMPLATE_PATH), 'utf8');
+  } catch {
+    throw new DiscoveryError(`the template ${INIT_TEMPLATE_PATH} is missing from the sdlc installation that runs this command, so the init script cannot be committed`);
+  }
+  if (!template.split('\n').includes(INIT_MARKER)) throw new DiscoveryError(`the template ${INIT_TEMPLATE_PATH} of this sdlc installation lacks the marker line of an init script, so it cannot be committed`);
+  return template;
+}
+
+/** Whether `text` is an sdlc init script: it holds the marker line. */
+export function isInitScript(text: string): boolean {
+  return text.split('\n').includes(INIT_MARKER);
+}
+
 /** The `name` of the package this bundle (or checkout) was built from. */
 async function ownPackageName(): Promise<string | undefined> {
   try {
@@ -233,7 +270,7 @@ async function isSdlcRepository(root: string): Promise<boolean> {
 }
 
 /** The refusals that need only Git: the branch, a commit to build on, and no uncommitted change to a path the commit would change. Returns the root and the tip. */
-async function checkRepository(directory: string, action: string): Promise<{ root: string; tip: string }> {
+async function checkRepository(directory: string, action: string, paths: readonly string[]): Promise<{ root: string; tip: string }> {
   const root = await workingTreeRoot(directory);
   const branch = await git(root, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
   if (!branch.ok) throw new DiscoveryError(`HEAD is detached; check out main or master to ${action} this repository`);
@@ -241,7 +278,7 @@ async function checkRepository(directory: string, action: string): Promise<{ roo
   if (!PRIMARY_BRANCHES.includes(name)) throw new DiscoveryError(`the current branch is ${name}; a binding is committed only on main or master, so check one out to ${action} this repository`);
   const head = await git(root, ['rev-parse', '--verify', '--quiet', 'HEAD']);
   if (!head.ok) throw new DiscoveryError(`the branch ${name} has no commit yet; commit once before you ${action} this repository`);
-  const status = await git(root, ['status', '--porcelain=v1', '--untracked-files=all', '--ignored=matching', '--', ...CHANGED_PATHS]);
+  const status = await git(root, ['status', '--porcelain=v1', '--untracked-files=all', '--ignored=matching', '--', ...paths]);
   if (!status.ok) throw new DiscoveryError(`git status failed: ${oneLine(status.stderr)}`);
   const dirty = status.stdout.split('\n').filter(Boolean).map((line) => line.slice(3));
   if (dirty.length > 0) throw new DiscoveryError(`uncommitted changes to ${dirty.join(', ')}; commit or discard them before you ${action} this repository`);
@@ -317,9 +354,14 @@ export async function bindRepository(directory: string, id: string, options: Bin
   const bundle = await readInstalledBundle(home, id);
   const top = await workingTreeRoot(directory);
   if (await isSdlcRepository(top)) throw new DiscoveryError(`${top} is the sdlc repository itself, which is never bound to a bundle; run the command in the repository to bind`);
-  const { root, tip } = await checkRepository(directory, 'bind');
+  const { root, tip } = await checkRepository(directory, 'bind', BIND_PATHS);
   const identity = await repositoryIdentity(root);
   await readRegistryFile(options.homeDirectory === undefined ? {} : { homeDirectory: options.homeDirectory });
+  const template = await readInitTemplate();
+  const committedInit = await committedBytes(root, INIT_SCRIPT_PATH);
+  if (committedInit !== undefined && !isInitScript(committedInit)) {
+    throw new DiscoveryError(`${INIT_SCRIPT_PATH} at HEAD of ${root} is not an sdlc init script (it lacks the marker line of the template ${INIT_TEMPLATE_PATH}), so a bind never replaces it; move or remove it, commit that, and bind again`);
+  }
 
   const committed = await committedBytes(root, BINDING_PATH);
   const existing: RepositoryBinding | undefined = committed === undefined ? undefined : parseBinding(committed, `${BINDING_PATH} at HEAD of ${root}`);
@@ -328,14 +370,16 @@ export async function bindRepository(directory: string, id: string, options: Bin
   }
   const legacy = (await git(root, ['ls-tree', '-r', '--name-only', '-z', 'HEAD', '--', ...LEGACY_PATHS])).stdout.split('\0').filter(Boolean);
   const current = existing !== undefined && existing.sdlc.id === bundle.id && existing.sdlc.hash === bundle.hash;
+  const initCurrent = committedInit === template && (await committedMode(root, INIT_SCRIPT_PATH)) === '100755';
   const repositoryId = existing?.repositoryId ?? generateRepositoryId();
-  if (current && legacy.length === 0) {
+  if (current && legacy.length === 0 && initCurrent) {
     await registerRoot(repositoryId, identity.root, options.homeDirectory);
     return { status: 'unchanged', id: bundle.id, version: bundle.version, repositoryId };
   }
 
   const created: string[] = [];
   if (!(await pathExists(join(root, '.sdlc')))) created.push(join(root, '.sdlc'));
+  if (!initCurrent && !(await pathExists(join(root, 'scripts')))) created.push(join(root, 'scripts'));
   const changed: string[] = [...legacy];
   try {
     if (!current) {
@@ -343,6 +387,14 @@ export async function bindRepository(directory: string, id: string, options: Bin
       const added = await git(root, ['add', '--', BINDING_PATH]);
       if (!added.ok) throw new DiscoveryError(`git add failed: ${oneLine(added.stderr)}`);
       changed.push(BINDING_PATH);
+    }
+    if (!initCurrent) {
+      changed.push(INIT_SCRIPT_PATH);
+      await mkdir(join(root, 'scripts'), { recursive: true });
+      await writeFile(join(root, INIT_SCRIPT_PATH), template, 'utf8');
+      await chmod(join(root, INIT_SCRIPT_PATH), 0o755);
+      const added = await git(root, ['add', '--chmod=+x', '--', INIT_SCRIPT_PATH]);
+      if (!added.ok) throw new DiscoveryError(`git add failed: ${oneLine(added.stderr)}`);
     }
     if (legacy.length > 0) {
       const removed = await git(root, ['rm', '--quiet', '--', ...legacy]);
@@ -352,7 +404,12 @@ export async function bindRepository(directory: string, id: string, options: Bin
     await restore(root, changed, created);
     throw error;
   }
-  const message = `chore(sdlc): bind this repository to sdlc ${bundle.version}\n\nWritten by sdlc bind (or scripts/install.mjs --bind): ${BINDING_PATH} names the bundle ${bundle.id}${legacy.length > 0 ? `, and the legacy version pin and entry scripts are removed` : ''}.\n`;
+  const parts: string[] = [];
+  if (!current) parts.push(`${BINDING_PATH} names the bundle ${bundle.id}`);
+  if (!initCurrent) parts.push(`${INIT_SCRIPT_PATH} is the repository's init script (a copy of ${INIT_TEMPLATE_PATH} of that bundle)`);
+  if (legacy.length > 0) parts.push('the legacy version pin and entry scripts are removed');
+  const subject = current ? `chore(sdlc): ${committedInit === undefined ? 'add' : 'update'} the repository init script for sdlc ${bundle.version}` : `chore(sdlc): bind this repository to sdlc ${bundle.version}`;
+  const message = `${subject}\n\nWritten by sdlc bind (or scripts/install.mjs --bind): ${parts.join('; ')}.\n`;
   const commit = await commitPaths(root, tip, changed, message, created);
   await registerRoot(repositoryId, identity.root, options.homeDirectory);
   return { status: 'committed', id: bundle.id, version: bundle.version, repositoryId, commit };
@@ -363,7 +420,7 @@ export async function bindRepository(directory: string, id: string, options: Bin
  * remove is `unchanged`. The registry then lists the repository under the identity it has without a binding.
  */
 export async function unbindRepository(directory: string, options: BindOptions = {}): Promise<UnbindResult> {
-  const { root, tip } = await checkRepository(directory, 'unbind');
+  const { root, tip } = await checkRepository(directory, 'unbind', CHANGED_PATHS);
   if ((await committedBytes(root, BINDING_PATH)) === undefined) return { status: 'unchanged' };
   await readRegistryFile(options.homeDirectory === undefined ? {} : { homeDirectory: options.homeDirectory });
   const removed = await git(root, ['rm', '--quiet', '--', BINDING_PATH]);
