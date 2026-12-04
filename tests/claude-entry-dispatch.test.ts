@@ -9210,6 +9210,7 @@ interface StateOutcome {
 }
 
 const WI0175_TIMEOUT = DISPATCH_INTEGRATION_TEST_TIME_LIMIT_MS;
+const DISPATCH_AGENTS_SCHEMA = 'sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json';
 
 /** The classification of `root` with DEFAULT_CONFIG, the pinned round limits and the given intervals. */
 async function flaggedClassification(root: string, intervals: { readonly stewardEvery: number; readonly stabilityImproverEvery: number }): Promise<FlaggedReport> {
@@ -9273,6 +9274,7 @@ describe('sdlc-claude-entry flagged non-item agents (WI-0175)', () => {
     const notDue = classifyRepository(consumer);
     expect(startOf(notDue, 'steward'), 'flagged, not due').toEqual([]);
     expect(flaggedAgentEntries(notDue), 'flagged, not due').toEqual([expected]);
+    expect(await validateAgainstSchema(DISPATCH_AGENTS_SCHEMA, notDue), 'the flagged steward report validates against the closed response schema').toEqual([]);
 
     await complete(consumer, 'WI-0006');
     const flaggedDue = classifyRepository(consumer);
@@ -9306,6 +9308,7 @@ describe('sdlc-claude-entry flagged non-item agents (WI-0175)', () => {
     const below = await flaggedClassification(root, intervals);
     expect(improverEntries(below.start), 'flagged, below the threshold').toEqual([]);
     expect(flaggedAgentEntries(below), 'flagged, below the threshold').toEqual([expected]);
+    expect(await validateAgainstSchema(DISPATCH_AGENTS_SCHEMA, below), 'the flagged stability improver report validates against the closed response schema').toEqual([]);
 
     await complete(root, 'WI-0005');
     const atThreshold = await flaggedClassification(root, intervals);
