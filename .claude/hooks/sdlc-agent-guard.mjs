@@ -389,6 +389,73 @@ function blankSingleQuotedBackticks(command) {
 }
 
 /**
+ * The command with the `$` of every `$(` that sits inside a closed single-quoted word (`'...'`, or the
+ * ANSI-C form `$'...'`, where a backslash escapes the next character) replaced by a space, so a scan for
+ * `$(...)` substitutions skips it, as the shell treats it as data. Quotes are read as the shell reads
+ * them: a single quote inside double quotes or after a backslash outside quotes opens nothing, a double
+ * quote inside single quotes opens nothing, `$$` is the process id and so does not start a `$'...'` word,
+ * a comment runs to the end of its line, and a `$(` or a backquote outside single quotes starts a new
+ * quoting context that its matching `)` or backquote ends, so a quote inside a command substitution does
+ * not pair with one outside it. The guard stays conservative: a single quote that is never closed blanks
+ * nothing, and a command with a heredoc or `<<` operator outside quotes is returned unchanged, because its
+ * body is read by the heredoc handling (WI-0102), not here. The result has the length of the command, so
+ * positions carry over.
+ */
+function blankSingleQuotedSubstitutions(command) {
+  const spans = [];
+  // 'command' is the command line itself, 'double' a double-quoted string, 'substitution' the body of a
+  // `$(`, whose `depth` counts the parentheses opened inside it, and 'backquote' the body of a backquoted
+  // command. Quotes inside any of them are read afresh.
+  const contexts = [{ kind: 'command', depth: 0 }];
+  for (let index = 0; index < command.length; index += 1) {
+    const character = command[index];
+    const context = contexts[contexts.length - 1];
+    if (character === '\\') {
+      index += 1;
+    } else if (context.kind === 'double') {
+      if (character === '"') contexts.pop();
+      else if (character === '`') contexts.push({ kind: 'backquote', depth: 0 });
+      else if (character === '$' && command[index + 1] === '(') {
+        contexts.push({ kind: 'substitution', depth: 0 });
+        index += 1;
+      }
+    } else if (character === '\'' || (character === '$' && command[index + 1] === '\'')) {
+      const ansiC = character === '$';
+      const start = index + (ansiC ? 2 : 1);
+      let end = start;
+      while (end < command.length && command[end] !== '\'') end += ansiC && command[end] === '\\' ? 2 : 1;
+      if (end >= command.length) break;
+      spans.push([start, end]);
+      index = end;
+    } else if (character === '$' && command[index + 1] === '$') {
+      index += 1;
+    } else if (character === '"') {
+      contexts.push({ kind: 'double', depth: 0 });
+    } else if (character === '`') {
+      if (context.kind === 'backquote') contexts.pop();
+      else contexts.push({ kind: 'backquote', depth: 0 });
+    } else if (character === '$' && command[index + 1] === '(') {
+      contexts.push({ kind: 'substitution', depth: 0 });
+      index += 1;
+    } else if (character === '<' && command[index + 1] === '<') {
+      return command;
+    } else if (character === '#' && (index === 0 || /[\s;&|()<>]/u.test(command[index - 1]))) {
+      const lineEnd = command.indexOf('\n', index);
+      if (lineEnd === -1) break;
+      index = lineEnd;
+    } else if (context.kind === 'substitution' && character === '(') {
+      context.depth += 1;
+    } else if (context.kind === 'substitution' && character === ')') {
+      if (context.depth === 0) contexts.pop();
+      else context.depth -= 1;
+    }
+  }
+  let result = command;
+  for (const [start, end] of spans.reverse()) result = result.slice(0, start) + result.slice(start, end).replaceAll('$(', ' (') + result.slice(end);
+  return result;
+}
+
+/**
  * Every Git, sdlc and state-script call in a command line: { tool: 'git', subcommand, args, directory, config,
  * configDirectory, gitDir }, { tool: 'sdlc', words } or { tool: 'state', words } (a word ending in
  * sdlc-orchestrator-state.mjs). `directory` follows `cd` and `git -C`. `configDirectory` follows them too,
@@ -453,9 +520,9 @@ export function toolCalls(command, cwd, depth = 0, configCwd = cwd) {
   }
   if (depth < 3) {
     // Substitutions inside double quotes stay inside one word above, so analyse them separately. A backtick
-    // inside a single-quoted word is data, as the shell treats it (`sh -c` and `eval` command lines are
-    // analysed by the recursion above); a `$(...)` is matched as ever.
-    for (const match of blankSingleQuotedBackticks(command).matchAll(/\$\(([^()]+)\)|`([^`]+)`/gu)) {
+    // inside a single-quoted word is data, as the shell treats it, and so is a `$(...)` there (`sh -c` and
+    // `eval` command lines are analysed by the recursion above).
+    for (const match of blankSingleQuotedBackticks(blankSingleQuotedSubstitutions(command)).matchAll(/\$\(([^()]+)\)|`([^`]+)`/gu)) {
       const offset = match.index + (match[1] === undefined ? 1 : 2);
       calls.push(...toolCalls(command.slice(offset, offset + (match[1] ?? match[2]).length), cwd, depth + 1, configCwd));
     }
