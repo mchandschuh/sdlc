@@ -1,0 +1,131 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0304",
+  "status": "planned",
+  "title": "BUG: dispatch counts an implementer commit that edits a review task's intent as a review round",
+  "type": "bugfix",
+  "priority": "high",
+  "authoredBy": "sdlc-implementer WI-0110",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "moderate",
+    "testing": "moderate"
+  },
+  "objective": "Make the dispatch classification count a commit as a review commit only when it is a review, so an implementer commit that changes a review task record only in its `task.intent` (the correction a reviewer's finding asks for through a scope request) is an implementation commit and no longer a review round. The decision read is that of the last commit counted as a review, in both classifications that carry the review history (`sdlc work-item dispatch` and the orchestrator's) and in the merge-as-is facts that read it.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0304-review-commit-detection",
+      "created": false,
+      "rationale": "Isolates the review-commit detection of the two dispatch classifications and its tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nIn the sdlc repository, WI-0110 (branch `WI-0110-stability-improver-agent`) was reviewed twice: 28a3b910\n(round 1) and 1d7c55d1 (re-review, decision `changes_requested`, finding WI-0110-30000000_FIND-005). FIND-005\nasked the implementer to correct the review task's intent criteria CRIT-001 and CRIT-002 together with\nwork-item.json, through a scope request for `.docs/work-items/WI-0110/steps/WI-0110-30000000-review.yaml`.\nThe scope request was approved (fea06e73), and the implementer's commit 51d95f58\n(`WI-0110: feat(agents): add the sdlc-stability-improver agent`) changed the implementation record, work-item.json\nand only the two intent statements of the review record.\n\n`reviewHistory` in `.claude/scripts/sdlc-dispatch-preview.mjs` treats every commit that touches a review task\nrecord as a review commit (\"A commit that touches both records is the reviewer completing the tasks\"). It\ntherefore counted 51d95f58 as review round 3, read the unchanged result decision `changes_requested` of the\nround-2 review, and classified WI-0110 as `rework`, round 4, reason `review round 3 requested changes`, instead\nof `review`. A fresh implementer was started for work that was already done, and one of the four allowed review\nrounds (`reviewRounds` 4) was used without any review: the next real review is the last allowed one, and a\n`changes_requested` there sends the work item to needs-user.\n\nAny reviewer finding that asks for a review record correction through a scope request leads to the same\nmiscount.\n\n## Required behavior\n\n- The classification counts a commit as a review commit only when it is a review: for example, when it\n  changes the review task record's `task.result` or `task.status`, or when its subject is the review task's\n  governance `commitSubject`. A commit that changes only a review record's `task.intent`, with the\n  implementation record, is an implementation commit.\n- The decision read for the classification is that of the last commit counted as a review.\n- A dispatch test builds a temporary repository with an implementation commit, a review commit requesting\n  changes, and an implementation commit that also edits the review record's intent, and asserts stage `review`\n  with the round count unchanged; a second test keeps a reviewer commit that changes both records counted as a\n  review.\n\n## Scope limits\n\n- Only the review-commit detection of the dispatch classification (and the `merge-as-is` facts that read the\n  same history). No change to the scope-request flow, the review task schema, or the round limit.\n- Records already on branches are not rewritten.\n",
+    "sha256": "c20ce3e93d7a4de4ae99e3ecb2c0f3460afb40110850c442f559c4f3d643d34f"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "review-commit-detection",
+      "description": "In src/core/work-item-dispatch.ts and src/core/work-item-dispatch-agents.ts, the set of review commits is built from the commits that touch a review task record, leaving out a commit whose only change to that record is to `task.intent`; the round count, the review record whose decision is read, the re-review checks that read the same set and the `reviewCommit` fact of `reviewLimitState` use it.",
+      "reason": "Request, \"Required behavior\" bullets 1 and 2 and \"Scope limits\"."
+    },
+    {
+      "name": "tests",
+      "description": "Marked tests in a new file, tests/claude-entry-dispatch/WI-0304.test.ts, on temporary repositories built with the helpers of tests/support/claude-entry-dispatch.ts.",
+      "reason": "Request, \"Required behavior\" bullet 3, and the repository test policy that each work item adds its own test file."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "scope-request-flow-and-schema",
+      "description": "Do not change the scope-request flow, the review task schema, the review round limit or any record already on a branch; only the review-commit detection of the two dispatch classifications changes.",
+      "reason": "Request, \"Scope limits\".",
+      "forbiddenFileWrites": [
+        "schemas/",
+        ".claude/scripts/",
+        ".claude/agents/",
+        ".claude/hooks/",
+        "scripts/",
+        "SKILL.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0304_REQ_001",
+        "name": "review-commit-detection",
+        "description": "The dispatch classification counts a commit of a context branch as a review commit only when it is a review: a commit that changes a review task record only in its `task.intent` (the rest of the parsed record equals the parent's version) is not a review commit, so with the implementation record it is an implementation commit. A commit that changes the review record in any other way, for example its `task.result` or `task.status`, stays a review commit, also when it touches the implementation record too. Both classifications, the one of `sdlc work-item dispatch` (src/core/work-item-dispatch.ts) and the one the orchestrator runs (src/core/work-item-dispatch-agents.ts, reached through the dispatch preview), apply the rule.",
+        "reason": "Request, \"Required behavior\" bullet 1: \"The classification counts a commit as a review commit only when it is a review ... A commit that changes only a review record's `task.intent`, with the implementation record, is an implementation commit.\" Both classifications carry their own `reviewHistory`, and WI-0119 pins that they agree.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0304_REQ_001_AC_001",
+            "description": "On a context branch with an implementation commit, a review commit requesting changes, an implementation commit that changes only the implementation record, and then an implementation commit that also changes only the `task.intent` of the review record, both classifications give the work item stage `review` with round 2, the round of the branch without the last commit, not `rework` with round 3."
+          },
+          {
+            "id": "WI-0304_REQ_001_AC_002",
+            "description": "On a context branch with an implementation commit and then one commit that changes both the implementation record and the review record's `task.result` to a decision requesting changes, both classifications count that commit as a review: the stage is `rework` with round 2."
+          }
+        ]
+      },
+      {
+        "id": "WI-0304_REQ_002",
+        "name": "last-review-decision",
+        "description": "The decision a classification reads, and the review commit and record that the merge-as-is facts (`reviewLimitState`) name, come from the last commit counted as a review, not from the last commit that touches a review record.",
+        "reason": "Request, \"Required behavior\" bullet 2: \"The decision read for the classification is that of the last commit counted as a review.\" and \"Scope limits\": \"(and the `merge-as-is` facts that read the same history)\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0304_REQ_002_AC_001",
+            "description": "On a context branch with two review records, one reviewed with a decision requesting changes in an earlier commit and one reviewed with an accepting decision in a later commit, followed by a commit that changes only the `task.intent` of the first, both classifications read the accepting decision: the stage is the one the branch has without the last commit (not `rework`)."
+          },
+          {
+            "id": "WI-0304_REQ_002_AC_002",
+            "description": "At the review-round limit, after a review commit requesting changes and a commit that changes only the review record's `task.intent`, `reviewLimitState` reports that review commit as its `reviewCommit` and no problem; after a commit that changes only the implementation record and then one that also changes the review record's `task.intent` only, it reports round 1 and a problem that the latest review does not request changes after the last implementation commit."
+          }
+        ]
+      },
+      {
+        "id": "WI-0304_REQ_003",
+        "name": "otherwise-unchanged",
+        "description": "Nothing else changes: a commit that changes a review record in any way other than its `task.intent` alone counts as a review as before, and the scope-request flow, the review task schema, the review round limit and every record already on a branch stay as they are.",
+        "reason": "Request, \"Scope limits\": \"Only the review-commit detection of the dispatch classification ... No change to the scope-request flow, the review task schema, or the round limit.\" and \"Records already on branches are not rewritten.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0304_REQ_003_AC_001",
+            "description": "The existing dispatch tests (tests/work-item-dispatch.test.ts and tests/claude-entry-dispatch.test.ts) pass unchanged, and the change touches no schema, no orchestrator script and no agent definition."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0304/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "A defect in the review-commit detection of the dispatch classification is fixed; no command option, output shape, schema or hook changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}

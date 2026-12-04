@@ -1,0 +1,132 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0304
+taskUid: WI-0304-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Count only reviews as review commits in the dispatch classification
+objective: In src/core/work-item-dispatch.ts and src/core/work-item-dispatch-agents.ts, build the set of review commits from the commits that touch a review task record without those whose only change to that record is to `task.intent`, and use it for the round count, the review record whose decision is read, the re-review checks and the `reviewCommit` fact of `reviewLimitState`. Add the marked tests of the WI-0304 strategy.
+references:
+  required:
+    - .docs/work-items/WI-0304/work-item.json
+    - .docs/work-items/WI-0304/steps/WI-0304-10000000-test-strategy.yaml
+    - src/core/work-item-dispatch.ts
+    - src/core/work-item-dispatch-agents.ts
+    - tests/support/claude-entry-dispatch.ts
+  informational:
+    - .docs/work-items/WI-0119/work-item.json
+    - tests/work-item-dispatch.test.ts
+    - tests/claude-entry-dispatch.test.ts
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+dependsOn:
+  - WI-0304-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0304/steps/WI-0304-20000000-implementation.yaml
+    - src/core/work-item-dispatch.ts
+    - src/core/work-item-dispatch-agents.ts
+    - tests/claude-entry-dispatch/WI-0304.test.ts
+  commitSubject: "WI-0304: fix(orchestrator): count only real reviews as review commits"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0304
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: A review commit is a commit that changes a review task record in more than its `task.intent`; the dispatch classifications, the re-review checks and the merge-as-is facts read that set, and four marked tests prove it.
+    changeTypes:
+      - production-code
+      - test-code
+    changeIntent: bugfix
+    inputs:
+      - id: WI-0304-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0304#work-item.json#requirement/WI-0304_REQ_001
+        purpose: "Requirement: review-commit-detection."
+        required: true
+      - id: WI-0304-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0304#work-item.json#requirement/WI-0304_REQ_002
+        purpose: "Requirement: last-review-decision."
+        required: true
+      - id: WI-0304-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0304#work-item.json#requirement/WI-0304_REQ_003
+        purpose: "Requirement: otherwise-unchanged."
+        required: true
+    objectives:
+      - id: WI-0304-20000000_OBJ-001
+        statement: A commit whose only change to a review record is to `task.intent` is not a review commit in either classification; a commit that changes the review record's result still is, also with the implementation record.
+        inputRefs:
+          - WI-0304-20000000_INPUT-REQ-001
+        testCaseRefs:
+          - WI-0304-10000000#test-case/WI-0304-10000000_TC-INTENT-EDIT-NOT-REVIEW
+          - WI-0304-10000000#test-case/WI-0304-10000000_TC-REVIEW-WITH-IMPLEMENTATION-RECORD
+      - id: WI-0304-20000000_OBJ-002
+        statement: The decision read, and the review commit of the merge-as-is facts, are those of the last counted review commit.
+        inputRefs:
+          - WI-0304-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0304-10000000#test-case/WI-0304-10000000_TC-LAST-REVIEW-DECISION
+          - WI-0304-10000000#test-case/WI-0304-10000000_TC-MERGE-AS-IS-FACTS
+      - id: WI-0304-20000000_OBJ-003
+        statement: The existing dispatch tests pass unchanged, nothing outside the owned paths changes, and the gates pass.
+        inputRefs:
+          - WI-0304-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0304-10000000#test-case/WI-0304-10000000_TC-OTHER-BEHAVIOR-UNCHANGED
+          - WI-0304-10000000#test-case/WI-0304-10000000_TC-GATES
+    ownedPaths:
+      - src/core/work-item-dispatch.ts
+      - src/core/work-item-dispatch-agents.ts
+      - tests/claude-entry-dispatch/WI-0304.test.ts
+    nonGoals:
+      - Do not change the scope-request flow, the review task schema, the round limit, the orchestrator scripts, the agent definitions or SKILL.md, and do not rewrite records already on branches.
+      - Do not write an existing test file. If one fails because it pinned the miscount, request the path with STATE scope-request and say which assertion.
+    steps:
+      - "Ordering (not dependencies): other non-complete work items also own tests/claude-entry-dispatch.test.ts, which this task does not write. WI-0308 (dispatch ranking) and WI-0311 (needs-user questions in the classification) may change src/core/work-item-dispatch-agents.ts. If a work item has landed on master first, rebase the context branch onto master (never merge master into it) and keep both changes. If one has moved, replaced or removed `reviewHistory`, `reviewState`, `commitsTouching` or `reviewLimitState`, request the paths where that code now lives with `STATE scope-request`, and request the wording of each criterion and test case that names the old place with `STATE amend-request`; neither request stops the work or flags the work item."
+      - Add the four marked tests first, in the new file tests/claude-entry-dispatch/WI-0304.test.ts, built on the helpers of tests/support/claude-entry-dispatch.ts (fixture, commitAll, task, write, git, classify and preview), with a helper of this file only for a review or implementation record that carries a `task.intent`; run them against the unchanged code and record which fail.
+      - In each of src/core/work-item-dispatch.ts and src/core/work-item-dispatch-agents.ts, replace `commitsTouching(<review record paths>)` as the source of review commits by a function that, for every commit touching a review record, reads that record at the commit and at its parent and leaves the commit out for that record only when the parent has the record, `task.intent` differs, and the parsed record without `task.intent` is equal. A commit that adds the record, changes anything else in it, or leaves it parsed-equal (a comment-only change, which existing tests commit as a later review round) stays a review commit. Keep the per-record sets so the review record whose decision is read is the one with the latest counted commit.
+      - "Use that one set wherever the module reads review commits: `reviewHistory` (the round count and last review), the decision lookup, `reReviewFiles`, `acceptedReReviews`, and the `reviewCommit` fact of `reviewLimitState` (the last counted commit of the review record, replacing `git log -1 -- <path>`). Update the doc comments that say a commit that also changes a review record is a review commit."
+      - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0304-10000000_TC-* id, with the id in the test title. Existing test files get no marker and no change."
+      - Run yarn typecheck, yarn build, yarn test and work-item validate after the final edit, record the operational cases (OTHER-BEHAVIOR-UNCHANGED, GATES) in verification.tests entries with the counts, and note that the dispatch preview reads dist, so `yarn build` precedes the tests that classify through it.
+  result: null

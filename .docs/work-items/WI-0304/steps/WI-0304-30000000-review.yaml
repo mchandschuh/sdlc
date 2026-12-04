@@ -1,0 +1,107 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0304
+taskUid: WI-0304-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0304-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the review-commit detection of the dispatch classification
+objective: Independently review the WI-0304 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0304/work-item.json
+    - .docs/work-items/WI-0304/steps/WI-0304-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0304/steps/WI-0304-20000000-implementation.yaml
+    - src/core/work-item-dispatch.ts
+    - src/core/work-item-dispatch-agents.ts
+  informational:
+    - tests/work-item-dispatch.test.ts
+    - tests/claude-entry-dispatch.test.ts
+dependsOn:
+  - WI-0304-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0304/steps/WI-0304-30000000-review.yaml
+  commitSubject: "WI-0304: review(orchestrator): inspect the review-commit detection"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0304
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the review-commit detection in both classifications, the decision and merge-as-is facts, the unchanged existing tests, scope, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0304-20000000
+      result:
+        ref: WI-0304-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: In src/core/work-item-dispatch.ts and src/core/work-item-dispatch-agents.ts a commit whose only change to a review record is to `task.intent` is not a review commit, while a commit that changes the record's result or status, also with the implementation record, and a comment-only change of the record still are; the tests fail on the unchanged code.
+        purpose: Verify the detection rule and its tests.
+        required: true
+        evidenceRefs:
+          - WI-0304-20000000#result/implementation
+      - id: CRIT-002
+        statement: The decision, the re-review checks and the reviewCommit fact of reviewLimitState read the last counted review commit; no read of review commits still uses the last commit touching a review record.
+        purpose: Verify every reader uses the one set.
+        required: true
+        evidenceRefs:
+          - WI-0304-20000000#result/implementation
+      - id: CRIT-003
+        statement: The existing dispatch tests are unchanged and pass, every changed path is inside the implementation task's ownedPaths and outside every forbiddenFileWrites entry, and the gates pass.
+        purpose: Verify scope and the unchanged behavior.
+        required: true
+        evidenceRefs:
+          - WI-0304-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0304-20000000#result/implementation
+        purpose: Inspect the changed classification code, the new tests and the recorded operational runs.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0304/steps/WI-0304-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
