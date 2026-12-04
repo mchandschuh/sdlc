@@ -784,9 +784,12 @@ function stagedWorkItems(root) {
 /**
  * WI-0049: classify the staged work items from the index before any validation runs. A staged deletion of a
  * work-item.json blocks the commit, whatever the worktree holds. A work item is request-only when the index lists
- * exactly its work-item-request.md under its directory; its request must start with a level-one heading or a
- * closed front-matter block with a title (WI-0072, requestDocumentHasTitle), and it is then exempt from
- * work-item validate and the task-processing branch check, because there is no work-item.json to validate.
+ * exactly its work-item-request.md under its directory, or exactly that request and its work-item-score.json, the
+ * score record that sdlc-work-item-scorer commits on the planning branch before the planner runs (WI-0294); any other
+ * file beside them, and a score record beside a work-item.json, leave it to validation as before. The request must
+ * start with a level-one heading or a closed front-matter block with a title (WI-0072, requestDocumentHasTitle),
+ * and the work item is then exempt from work-item validate and the task-processing branch check, because there is
+ * no work-item.json to validate.
  * Returns the request-only IDs, or null after printing why the commit is blocked.
  */
 function classifyRequestOnlyWorkItems(root, workItemIds) {
@@ -805,7 +808,10 @@ function classifyRequestOnlyWorkItems(root, workItemIds) {
   for (const workItemId of workItemIds) {
     const requestPath = `.docs/work-items/${workItemId}/work-item-request.md`;
     const indexed = gitOutput(root, ['ls-files', '-z', '--', `.docs/work-items/${workItemId}/`]).split('\0').filter(Boolean);
-    if (indexed.length !== 1 || indexed[0] !== requestPath) continue;
+    const scoreRecordPath = `.docs/work-items/${workItemId}/work-item-score.json`;
+    const requestAlone = indexed.length === 1 && indexed[0] === requestPath;
+    const requestAndScore = indexed.length === 2 && indexed.includes(requestPath) && indexed.includes(scoreRecordPath);
+    if (!requestAlone && !requestAndScore) continue;
     if (!requestDocumentHasTitle(gitOutput(root, ['show', `:${requestPath}`]))) invalidRequests.push(requestPath);
     requestOnly.add(workItemId);
   }

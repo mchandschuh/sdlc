@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
+import { Ajv2020, type ValidateFunction } from 'ajv/dist/2020.js';
 import YAML from 'yaml';
 
 /**
@@ -77,6 +78,12 @@ const HUMAN_QUESTIONS = '.docs/human-questions';
 // The guidelines file the acceptance stage checks, committed on the primary branch (WI-0154, WI-0267).
 const GUIDELINES_PATH = '.docs/repository-guidelines.md';
 const QUESTION_FILE = /^(HQ-[0-9]{4,})\.json$/u;
+// The score record sdlc-work-item-scorer commits on the planning branch (WI-0294), and its schema.
+const SCORE_RECORD = 'work-item-score.json';
+const SCORE_SCHEMA_PATH = 'schemas/work-item-score/v1/work-item-score.schema.json';
+// The model of the planner and the implementer for a work item whose score rates complexity and level of effort `routine`.
+const LOW_SCORE_MODEL = 'haiku';
+const LOW_SCORE_STAGES = ['plan', 'plan-revise', 'implement', 'rework', 'resume'];
 
 const STRATEGY_REVIEWS = 'strategy-review';
 const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
@@ -121,15 +128,19 @@ const GLOBAL_WORK_ITEM = /^sdlc:\/\/repo\/((?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+)
 // `accept` (WI-0267) stands directly before `plan`: a request without a decision is decided before a planner could be
 // started for it. Its role is `requestAcceptor` and its agent `sdlc-request-acceptor` (WI-0268), with the cap
 // `caps.requestAcceptor`, so the start list holds an entry for it within that cap.
-export const START_ORDER = ['plan-integrate', 'integrate', 'review', 'strategy-review', 'scope-request-review', 'amendment-review', 'rework', 'resume', 'implement', 'plan-revise', 'accept', 'plan'];
+// `score` (WI-0294) stands directly after `plan`: with the orchestrator setting `scoring` on, an unscored request that
+// would be `plan` is `score`, and sdlc-work-item-scorer runs under the planner caps before the planner. The two
+// stages never compete for a work item, so their relative order matters only for the cap they share.
+export const START_ORDER = ['plan-integrate', 'integrate', 'review', 'strategy-review', 'scope-request-review', 'amendment-review', 'rework', 'resume', 'implement', 'plan-revise', 'accept', 'plan', 'score'];
 const INTEGRATOR_STAGES = ['plan-integrate', 'integrate'];
 /** The stages a start entry can have, which `pause` and `resume` of the state script accept besides `all` (WI-0231). */
 export const PAUSABLE_STAGES: readonly string[] = [...START_ORDER, 'steward', 'stability-improver'];
 // The work-item priorities of src/core/work-item-request.ts (REQUEST_PRIORITIES), highest first.
 const PRIORITIES = ['urgent', 'high', 'medium', 'low', 'nit'];
 const DEFAULT_PRIORITY = 'medium';
+// `score` (WI-0294) takes a planner slot: the scorer shares the planner caps, urgent caps and claims.
 const ROLE_OF_STAGE: Record<string, string> = {
-  plan: 'planner', 'plan-revise': 'planner', 'strategy-review': 'strategyReviewer',
+  plan: 'planner', score: 'planner', 'plan-revise': 'planner', 'strategy-review': 'strategyReviewer',
   implement: 'implementer', rework: 'implementer', resume: 'implementer',
   review: 'reviewer', 'scope-request-review': 'scopeRequestReviewer', accept: 'requestAcceptor', 'amendment-review': 'reviewer', integrate: 'integrator', 'plan-integrate': 'integrator',
   steward: 'steward', 'stability-improver': 'stabilityImprover',
@@ -139,6 +150,8 @@ const AGENT_OF_ROLE: Record<string, string> = {
   reviewer: 'sdlc-reviewer', scopeRequestReviewer: 'sdlc-scope-request-reviewer', requestAcceptor: 'sdlc-request-acceptor', integrator: 'sdlc-integrator',
   steward: 'sdlc-steward', stabilityImprover: 'sdlc-stability-improver',
 };
+// The agents a stage starts instead of the agent of its role (WI-0294): the scorer runs in a planner slot.
+const AGENT_OF_STAGE: Record<string, string> = { score: 'sdlc-work-item-scorer' };
 
 
 function planningBranch(workItemId: Json) {
@@ -303,7 +316,7 @@ function prefetchRecords(objects: Json, options: Json, fallbackPrimary: Json, wo
     if (record === undefined) {
       const ref = `refs/heads/${planningBranch(id)}`;
       planning.push([ref, `${base}/${STRATEGY_REVIEWS}`]);
-      return [`${ref}^{commit}`, `${ref}:${base}/${STRATEGY_REVIEWS}`];
+      return [`${ref}^{commit}`, `${ref}:${base}/${STRATEGY_REVIEWS}`, `${ref}:${base}/${SCORE_RECORD}`, `${fallbackPrimary}:${base}/${SCORE_RECORD}`];
     }
     if (record === null || record.status === 'complete') return [];
     const primary = options.primary ?? record.context?.mergeTarget?.branch ?? fallbackPrimary;
@@ -312,10 +325,10 @@ function prefetchRecords(objects: Json, options: Json, fallbackPrimary: Json, wo
       .filter((dependency: Json) => typeof dependency === 'string' && WORK_ITEM_ID.test(dependency))
       .map((dependency: Json) => `${primary}:${WORK_ITEMS}/${dependency}/work-item.json`);
     const name = record.context?.branch?.name;
-    if (typeof name !== 'string') return dependencies;
+    if (typeof name !== 'string') return [...dependencies, `${primary}:${base}/${SCORE_RECORD}`];
     const ref = `refs/heads/${name}`;
     branches.push([ref, id]);
-    return [...dependencies, `${ref}^{commit}`, `${ref}:${base}/work-item.json`, `${ref}:${base}/steps`];
+    return [...dependencies, `${primary}:${base}/${SCORE_RECORD}`, `${ref}^{commit}`, `${ref}:${base}/work-item.json`, `${ref}:${base}/steps`];
   }));
   prefetchSafely(objects, () => [
     ...branches.flatMap(([ref, id]: Json) => taskFileNames(objects, ref, id)),
@@ -1054,6 +1067,36 @@ function guidelinesState(root: Json, objects: Json, primary: Json): 'valid' | 'm
   }
 }
 
+let scoreValidator: ValidateFunction | null | undefined;
+
+/**
+ * Whether `value` validates against work-item-score/v1, which is read from the schemas of the sdlc checkout this build
+ * belongs to. The classification is synchronous, so the schema is compiled with Ajv in this process, once; a schema that
+ * cannot be read or compiled validates nothing. Formats are not checked, so `scoredAt` is only a string here.
+ */
+function validScoreRecord(value: Json): boolean {
+  if (scoreValidator === undefined) {
+    try {
+      const schema = JSON.parse(readFileSync(join(lib().SDLC_ROOT, SCORE_SCHEMA_PATH), 'utf8'));
+      scoreValidator = new Ajv2020({ strict: false, validateFormats: false }).compile(schema);
+    } catch {
+      scoreValidator = null;
+    }
+  }
+  return scoreValidator !== null && scoreValidator(value) === true;
+}
+
+/**
+ * Whether the score record of `workItemId` at `ref` validates and rates both `complexity` and `levelOfEffort` `routine`
+ * (WI-0294). A missing record, a file that is not JSON and a record that does not validate rate nothing, and no other
+ * key of the record is read.
+ */
+function lowScore(objects: Json, ref: Json, workItemId: Json): boolean {
+  const record = readJson(objects, ref, `${WORK_ITEMS}/${workItemId}/${SCORE_RECORD}`);
+  return typeof record === 'object' && record !== null && validScoreRecord(record)
+    && record.scores.complexity.level === 'routine' && record.scores.levelOfEffort.level === 'routine';
+}
+
 function classifyPlanning(objects: Json, primary: Json, workItemId: Json, state: Json, config: Json) {
   const branch = planningBranch(workItemId);
   const ref = `refs/heads/${branch}`;
@@ -1067,11 +1110,16 @@ function classifyPlanning(objects: Json, primary: Json, workItemId: Json, state:
   }
   const exists = refExists(objects, ref);
   const ahead = exists && objects.run(['rev-list', '--count', `${primary}..${ref}`])?.trim() !== '0';
-  if (!ahead) return { stage: 'plan', ...(exists ? { branch } : {}), ...upgraded(false), reason: 'work item is written (request only)' };
+  const base = `${WORK_ITEMS}/${workItemId}`;
+  // With the setting `scoring` on, a request that would be planned for lack of planning records is scored first
+  // (WI-0294), unless its planning branch, or the primary branch when the branch does not exist, holds a score record.
+  const needsScore = config.scoring === 'on' && show(objects, exists ? ref : primary, `${base}/${SCORE_RECORD}`) === undefined;
+  const score = () => ({ stage: 'score', ...(exists ? { branch } : {}), reason: 'work item is written (request only) and has no score record' });
+  if (!ahead) return needsScore ? score() : { stage: 'plan', ...(exists ? { branch } : {}), ...upgraded(false), reason: 'work item is written (request only)' };
 
   // Strategy-review findings are committed on the planning branch by the strategy reviewer, one file per
-  // round. A round is current when it names the newest commit that changed the planning records.
-  const base = `${WORK_ITEMS}/${workItemId}`;
+  // round. A round is current when it names the newest commit that changed the planning records. The score record
+  // is the scorer's, not a planning record: a branch whose only commits add it is still waiting for its planner.
   const reviewDirectory = `${base}/${STRATEGY_REVIEWS}`;
   const rounds = listNames(objects, ref, reviewDirectory)
     .map((name: Json) => /^round-([0-9]+)\.json$/u.exec(name)?.[1])
@@ -1083,8 +1131,8 @@ function classifyPlanning(objects: Json, primary: Json, workItemId: Json, state:
     if (round >= config.strategyRounds) return { stage: 'needs-user', branch, round, reason: `planning was sent back after round ${round}: ${planning.reason ?? 'no reason recorded'}` };
     return { stage: 'plan-revise', branch, round: round + 1, ...upgraded(false), ...tier, reason: `planning was sent back: ${planning.reason ?? 'no reason recorded'}` };
   }
-  const contentTip = objects.run(['log', '-1', '--format=%H', `${primary}..${ref}`, '--', base, `:(exclude)${reviewDirectory}`])?.trim();
-  if (!contentTip) return { stage: 'plan', branch, ...upgraded(false), reason: 'planning branch exists without committed planning records; resume it' };
+  const contentTip = objects.run(['log', '-1', '--format=%H', `${primary}..${ref}`, '--', base, `:(exclude)${reviewDirectory}`, `:(exclude)${base}/${SCORE_RECORD}`])?.trim();
+  if (!contentTip) return needsScore ? score() : { stage: 'plan', branch, ...upgraded(false), reason: 'planning branch exists without committed planning records; resume it' };
   const findingsPath = `${reviewDirectory}/round-${round}.json`;
   const findings = round > 0 ? readJson(objects, ref, findingsPath) : undefined;
   if (!findings || findings.commit !== contentTip) {
@@ -1122,7 +1170,7 @@ function buildPrompt(root: Json, primary: Json, item: Json) {
   const prompt = [`Repository: ${root}`, `Primary branch: ${primary}`, `Work item: ${item.workItemId}`, `Stage: ${item.stage}`];
   if (item.round !== undefined) prompt.push(`Round: ${item.round}`);
   if (item.reReview) prompt.push(`Re-review: the primary branch also changed ${item.sharedFiles.join(', ')}`);
-  if (item.stage.startsWith('plan') || item.stage === 'strategy-review') prompt.push(`Planning branch: ${planningBranch(item.workItemId)}`);
+  if (item.stage.startsWith('plan') || item.stage === 'strategy-review' || item.stage === 'score') prompt.push(`Planning branch: ${planningBranch(item.workItemId)}`);
   if (item.commit) prompt.push(`Commit: ${item.commit}`);
   if (item.record) prompt.push(`Record: ${item.record}`);
   if (item.upgraded) prompt.push('Scope: upgraded');
@@ -1560,6 +1608,13 @@ function classify(root: Json, options: Json) {
       } else if (claim) {
         result.claimedBy = claim.agent;
       }
+      // WI-0294: the planner and the implementer run on `haiku` for a work item whose score record rates complexity and
+      // level of effort `routine` (the planning branch's record for a planner stage, the primary branch's for an
+      // implementer stage), unless the upgrade model of an upgraded planner is already set.
+      if (result.model === undefined && LOW_SCORE_STAGES.includes(result.stage)
+        && lowScore(objects, result.stage.startsWith('plan') ? `refs/heads/${planningBranch(workItemId)}` : result.primaryBranch ?? fallbackPrimary, workItemId)) {
+        result.model = LOW_SCORE_MODEL;
+      }
       items.push(result);
     };
 
@@ -1596,7 +1651,7 @@ function classify(root: Json, options: Json) {
         // A request is not planned while a work item it waits for has no work-item.json on the primary branch,
         // whatever that work item's status; a work-item.json on a planning branch does not count. Once each has
         // one the request is `plan` again; nothing is written when a wait ends.
-        const unplanned = planning.stage === 'plan'
+        const unplanned = planning.stage === 'plan' || planning.stage === 'score'
           ? waitsFor.filter((dependency: Json) => readJson(objects, fallbackPrimary, `${WORK_ITEMS}/${dependency}/work-item.json`) === undefined)
           : [];
         // A work item whose request records the decision `rejected` is named `<ID> (rejected)` in the reason (WI-0265).
@@ -1824,7 +1879,7 @@ function classify(root: Json, options: Json) {
     if (role === 'integrator') integratorsRunning.set(targetOf(item), count + 1);
     else running[role] = count + 1;
     start.push({
-      workItemId: item.workItemId, stage: item.stage, agent: AGENT_OF_ROLE[role], ...(item.round !== undefined ? { round: item.round } : {}),
+      workItemId: item.workItemId, stage: item.stage, agent: AGENT_OF_STAGE[item.stage] ?? AGENT_OF_ROLE[role], ...(item.round !== undefined ? { round: item.round } : {}),
       ...(item.model ? { model: item.model } : {}), capacity: count < capOf(role) ? 'regular' : 'reserve',
       prompt: buildPrompt(root, item.primaryBranch ?? fallbackPrimary, item),
       ...ranking.get(item.workItemId).fields,

@@ -60,6 +60,13 @@ governance:
     - tests/agent-definitions.test.ts
     - tests/claude-entry-dispatch.test.ts
     - tests/claude-entry-dispatch/WI-0267.test.ts
+    - config/defaults.json
+    - .claude/scripts/sdlc-configuration.mjs
+    - schemas/sdlc-config/v2/sdlc-config.schema.json
+    - .sdlc/config.json
+    - tests/configuration-layers.test.ts
+    - tests/support/cli-command-fixtures/config-show.json
+    - tests/build-bundle.test.ts
   commitSubject: "WI-0294: feat(orchestrator): score work items, use haiku for low scores"
   commitBody:
     requiredSections:
@@ -99,7 +106,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -234,6 +241,13 @@ task:
       - tests/agent-definitions.test.ts
       - tests/claude-entry-dispatch.test.ts
       - tests/claude-entry-dispatch/WI-0267.test.ts
+      - config/defaults.json
+      - .claude/scripts/sdlc-configuration.mjs
+      - schemas/sdlc-config/v2/sdlc-config.schema.json
+      - .sdlc/config.json
+      - tests/configuration-layers.test.ts
+      - tests/support/cli-command-fixtures/config-show.json
+      - tests/build-bundle.test.ts
     nonGoals:
       - Do not change the work-item schemas or add the score to work-item.json; the WI-0098 `complexity` ratings select no model.
       - Do not change `sdlc work-item dispatch`, its schema or its help.
@@ -256,4 +270,229 @@ task:
       - "Add one test per executable case of WI-0294-10000000, each preceded by exactly one `// SDLC-TEST-CASE: <canonical id>` line naming its WI-0294-10000000_TC-* id, with that id in the test title: TC-CONFIG-SETTING, TC-CONFIG-REFUSED, TC-SCORE-STAGE, TC-SCORED-PLANNING-BRANCH, TC-SCORING-OFF, TC-START-ORDER-AND-SCHEMA, TC-SCORER-RUN-RECORDED, TC-PLANNER-MODEL, TC-IMPLEMENTER-MODEL and TC-MODEL-NOT-LOW in the new tests/claude-entry-dispatch/WI-0294.test.ts, built on tests/support/claude-entry-dispatch.ts and the launch helpers of tests/claude-entry-dispatch/WI-0267.test.ts (helpers only this file uses stay in it); TC-HOOK-SCORE-COMMIT and TC-HOOK-OTHER-FILES in the new tests/git-hooks/WI-0294.test.ts, with its own fixture modelled on tests/git-hooks/WI-0267.test.ts; TC-SCHEMA-ACCEPTS and TC-SCHEMA-REJECTS in the new tests/work-item-score.test.ts, after the schema tests of tests/repository-binding.test.ts; TC-SCORER-DEFINITION and TC-PLANNER-DEFINITION in the new tests/agent-definitions/WI-0294.test.ts, built on tests/support/agent-definitions.ts."
       - Run TC-SCORE-STAGE, TC-PLANNER-MODEL and TC-HOOK-SCORE-COMMIT before the source change and record that they fail (fail-without-change evidence); then run them after it.
       - Run the gates after the final edit and record a verification.tests entry for TC-SCOPE-AND-GATES (diff scope, yarn typecheck, yarn build, yarn test, schema-validate of the new and the changed schema, and work-item validate for WI-0294), and the inspections of TC-SDLC-ENABLED, TC-SCORING-DOC and TC-SKILL-GUIDANCE.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: 'Everything the task owns and the seven files its approved scope request added is done and verified: the scorer definition, the work-item-score/v1 schema, the `score` stage with its start entry and place in the start order, the haiku model rule, the hook admission of the scorer commit, the planner text, the scoring document and SKILL.md, the `scoring` setting (config/defaults.json, sdlc-configuration.mjs, the sdlc-config/v2 schema, .sdlc/config.json), the pinned-list entries and re-pins, and sixteen marked tests. The resumed implementer applied the saved patches after the scope request and the amendment were approved and reran the gates.'
+      changes:
+      - id: WI-0294-20000000_CHANGE-001
+        type: production-code
+        summary: '.claude/agents/sdlc-work-item-scorer.md (new): the scorer definition: guard role `planner` with `--agent sdlc-work-item-scorer`, model sonnet, tools Read, Grep, Glob, Bash, Write; scratch directory, preconditions, the planning worktree, the scoring by .docs/work-item-scoring.md, the one commit of the score record with the configured trailer, the SDLC defects section with the draft rule, and the report. It reads only the request and the code it touches and writes only the score record.'
+        objectiveRefs:
+        - WI-0294-20000000_OBJ-001
+        paths:
+        - .claude/agents/sdlc-work-item-scorer.md
+      - id: WI-0294-20000000_CHANGE-002
+        type: schema
+        summary: 'schemas/work-item-score/v1/work-item-score.schema.json (new, `$id` https://schemas.handschuh.dev/sdlc/work-item-score/v1): a closed record with schema, workItemId, scoredBy, scoredAt and scores; scores requires complexity, risk and levelOfEffort and admits further keys that match ^[a-z][A-Za-z0-9]*$, each a closed object of level (routine, moderate, high) and a non-empty rationale; descriptions and examples; passes `node bin/schema-validate.js`.'
+        objectiveRefs:
+        - WI-0294-20000000_OBJ-004
+        paths:
+        - schemas/work-item-score/v1/work-item-score.schema.json
+      - id: WI-0294-20000000_CHANGE-003
+        type: production-code
+        summary: 'src/core/work-item-dispatch-agents.ts: the stage `score`. `score` joins START_ORDER directly after `plan`; ROLE_OF_STAGE maps it to the planner role and the start entry names `sdlc-work-item-scorer` (AGENT_OF_STAGE beside AGENT_OF_ROLE); the prompt of a planning stage gets the `Planning branch:` line for `score`; with `config.scoring` `on`, a request that classifyPlanning would give `plan` for lack of planning records, with no score record on its planning branch (or on the primary branch when the branch does not exist), is `score`, under the planner caps and claims, and the front-matter and planning-wait holds apply to it as to `plan`; the score record is excluded from the planning records, so a branch whose only commits add it is `plan` again. The model rule: the start entry of a planner stage (plan, plan-revise; the record read on the planning branch) or an implementer stage (implement, rework, resume; read on the primary branch) gets `model: haiku` when the record validates against work-item-score/v1 (synchronous Ajv2020, strict:false, validateFormats:false, the schema read from the sdlc root, because the classification is synchronous) and rates complexity and levelOfEffort routine, unless the upgrade model of an upgraded planner applies. Comments above START_ORDER and ROLE_OF_STAGE updated.'
+        objectiveRefs:
+        - WI-0294-20000000_OBJ-002
+        - WI-0294-20000000_OBJ-005
+        paths:
+        - src/core/work-item-dispatch-agents.ts
+      - id: WI-0294-20000000_CHANGE-004
+        type: schema
+        summary: 'schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json: `score` in the stage enums of items and start, `sdlc-work-item-scorer` in the agent enum of start, and the descriptions of the stage and of `model` (the upgrade model or haiku for a low score).'
+        objectiveRefs:
+        - WI-0294-20000000_OBJ-002
+        paths:
+        - schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json
+      - id: WI-0294-20000000_CHANGE-005
+        type: production-code
+        summary: '.claude/scripts/sdlc-run-usage.mjs: `sdlc-work-item-scorer` in DISPATCHED_AGENTS, so the run-usage report records a finished scorer transcript with work item and stage `score`.'
+        objectiveRefs:
+        - WI-0294-20000000_OBJ-002
+        paths:
+        - .claude/scripts/sdlc-run-usage.mjs
+      - id: WI-0294-20000000_CHANGE-006
+        type: documentation
+        summary: '.claude/agents/sdlc-claude-entry.md: `sdlc-work-item-scorer` in the `Agent(...)` tools and in the description of the agents it starts. The list of stages the pause command accepts in the dispatcher body also names `score` (an edit the step does not list; the pause stage list is the list of stages the dispatch classification can give, and `score` is a new one, so the text would be wrong without it).'
+        objectiveRefs:
+        - WI-0294-20000000_OBJ-002
+        paths:
+        - .claude/agents/sdlc-claude-entry.md
+      - id: WI-0294-20000000_CHANGE-007
+        type: production-code
+        summary: 'scripts/git_hooks.mjs: classifyRequestOnlyWorkItems treats a work item whose index lists exactly its work-item-request.md, or exactly that request and its work-item-score.json, as request-only (the title check of the request and the deletion check unchanged; any other file beside them, and a score record beside a work-item.json, leave the work item to validation as before); the comment says so.'
+        objectiveRefs:
+        - WI-0294-20000000_OBJ-003
+        paths:
+        - scripts/git_hooks.mjs
+      - id: WI-0294-20000000_CHANGE-008
+        type: documentation
+        summary: '.claude/agents/sdlc-planner.md: section 2 (the planning worktree may hold the scorer commit on the planning branch before the planner starts), section 4 (the one-commit rule counts the planner commit, the scorer commit being separate and kept unchanged) and the Revise section (the score record is kept); every existing clause kept.'
+        objectiveRefs:
+        - WI-0294-20000000_OBJ-006
+        paths:
+        - .claude/agents/sdlc-planner.md
+      - id: WI-0294-20000000_CHANGE-009
+        type: documentation
+        summary: '.docs/work-item-scoring.md (new): the research (relative estimation, function points, COCOMO, code metrics, a likelihood-and-impact risk matrix, each with what the scorer takes from it), the criteria of the three levels for each default key, the record and its custom keys, the `scoring` setting, the model rule, and the alignment with the WI-0098 complexity ratings, the planner tier, the scoping step of .docs/llm-modularization.md (WI-0113) and work-item-assessment/v1. SKILL.md: section 3.3 (the hook treats a request with its score record as request-only), section 5 (the `score` stage, its classification, place after `plan`, caps, scorer, record, schema and model rule), section 7 (the `scoring` bullet and the request-only rule of the hook, and the scorer among the agent definitions the installer links).'
+        objectiveRefs:
+        - WI-0294-20000000_OBJ-007
+        paths:
+        - .docs/work-item-scoring.md
+        - SKILL.md
+      - id: WI-0294-20000000_CHANGE-010
+        type: test-code
+        summary: 'Four new marked test files with sixteen tests, one per executable case: tests/claude-entry-dispatch/WI-0294.test.ts (ten), tests/git-hooks/WI-0294.test.ts (two), tests/work-item-score.test.ts (two) and tests/agent-definitions/WI-0294.test.ts (two).'
+        objectiveRefs:
+        - WI-0294-20000000_OBJ-001
+        - WI-0294-20000000_OBJ-002
+        - WI-0294-20000000_OBJ-003
+        - WI-0294-20000000_OBJ-004
+        - WI-0294-20000000_OBJ-005
+        - WI-0294-20000000_OBJ-006
+        paths:
+        - tests/claude-entry-dispatch/WI-0294.test.ts
+        - tests/git-hooks/WI-0294.test.ts
+        - tests/work-item-score.test.ts
+        - tests/agent-definitions/WI-0294.test.ts
+      - id: WI-0294-20000000_CHANGE-011
+        type: test-code
+        summary: 'Pinned-list entries and re-pins inside owned paths, with no marker and no title change: tests/agent-definitions.test.ts (`sdlc-work-item-scorer` in EXPECTED_AGENTS and in the expected list of definitions with the Write tool); tests/claude-entry-dispatch/WI-0267.test.ts (the expected start order without `accept` gains `score` after `plan`); tests/claude-entry-dispatch.test.ts (the printed configuration of WI-0099-10000000_TC-LEGACY-SESSION-KEEPS-CONFIG gains `scoring: "off"`).'
+        objectiveRefs:
+        - WI-0294-20000000_OBJ-008
+        paths:
+        - tests/agent-definitions.test.ts
+        - tests/claude-entry-dispatch/WI-0267.test.ts
+        - tests/claude-entry-dispatch.test.ts
+      testImplementations:
+      - testCaseRef: WI-0294-10000000#test-case/WI-0294-10000000_TC-SCORER-DEFINITION
+        path: tests/agent-definitions/WI-0294.test.ts
+        selector: WI-0294-10000000_TC-SCORER-DEFINITION defines the scorer under the planner guard role, the model sonnet and the dispatcher Agent list, and bounds what it writes
+        traceMarker: 'SDLC-TEST-CASE: WI-0294-10000000_TC-SCORER-DEFINITION'
+      - testCaseRef: WI-0294-10000000#test-case/WI-0294-10000000_TC-CONFIG-SETTING
+        path: tests/claude-entry-dispatch/WI-0294.test.ts
+        selector: WI-0294-10000000_TC-CONFIG-SETTING defaults scoring to off, accepts on in both configuration files, and shows it in --print-config
+        traceMarker: 'SDLC-TEST-CASE: WI-0294-10000000_TC-CONFIG-SETTING'
+      - testCaseRef: WI-0294-10000000#test-case/WI-0294-10000000_TC-CONFIG-REFUSED
+        path: tests/claude-entry-dispatch/WI-0294.test.ts
+        selector: WI-0294-10000000_TC-CONFIG-REFUSED refuses every scoring value other than on and off, naming the file and the key
+        traceMarker: 'SDLC-TEST-CASE: WI-0294-10000000_TC-CONFIG-REFUSED'
+      - testCaseRef: WI-0294-10000000#test-case/WI-0294-10000000_TC-SCORE-STAGE
+        path: tests/claude-entry-dispatch/WI-0294.test.ts
+        selector: WI-0294-10000000_TC-SCORE-STAGE gives an unscored request that would be plan the stage score, started as the scorer under the planner caps
+        traceMarker: 'SDLC-TEST-CASE: WI-0294-10000000_TC-SCORE-STAGE'
+      - testCaseRef: WI-0294-10000000#test-case/WI-0294-10000000_TC-SCORED-PLANNING-BRANCH
+        path: tests/claude-entry-dispatch/WI-0294.test.ts
+        selector: WI-0294-10000000_TC-SCORED-PLANNING-BRANCH takes a branch whose only commit is the score record for plan, and a planned branch without a score for what it is today
+        traceMarker: 'SDLC-TEST-CASE: WI-0294-10000000_TC-SCORED-PLANNING-BRANCH'
+      - testCaseRef: WI-0294-10000000#test-case/WI-0294-10000000_TC-SCORING-OFF
+        path: tests/claude-entry-dispatch/WI-0294.test.ts
+        selector: WI-0294-10000000_TC-SCORING-OFF classifies requests and planned work items as today when scoring is not set or off
+        traceMarker: 'SDLC-TEST-CASE: WI-0294-10000000_TC-SCORING-OFF'
+      - testCaseRef: WI-0294-10000000#test-case/WI-0294-10000000_TC-START-ORDER-AND-SCHEMA
+        path: tests/claude-entry-dispatch/WI-0294.test.ts
+        selector: WI-0294-10000000_TC-START-ORDER-AND-SCHEMA places score directly after plan and validates a report with a score item against the schema
+        traceMarker: 'SDLC-TEST-CASE: WI-0294-10000000_TC-START-ORDER-AND-SCHEMA'
+      - testCaseRef: WI-0294-10000000#test-case/WI-0294-10000000_TC-SCORER-RUN-RECORDED
+        path: tests/claude-entry-dispatch/WI-0294.test.ts
+        selector: WI-0294-10000000_TC-SCORER-RUN-RECORDED records a finished scorer transcript with its work item and stage and leaves out an agent that is not dispatched
+        traceMarker: 'SDLC-TEST-CASE: WI-0294-10000000_TC-SCORER-RUN-RECORDED'
+      - testCaseRef: WI-0294-10000000#test-case/WI-0294-10000000_TC-HOOK-SCORE-COMMIT
+        path: tests/git-hooks/WI-0294.test.ts
+        selector: WI-0294-10000000_TC-HOOK-SCORE-COMMIT lets the scorer commit the score record beside the request, without validating the work item
+        traceMarker: 'SDLC-TEST-CASE: WI-0294-10000000_TC-HOOK-SCORE-COMMIT'
+      - testCaseRef: WI-0294-10000000#test-case/WI-0294-10000000_TC-HOOK-OTHER-FILES
+        path: tests/git-hooks/WI-0294.test.ts
+        selector: WI-0294-10000000_TC-HOOK-OTHER-FILES keeps validating a work item that stages more than its request and score record, and leaves a lone request request-only
+        traceMarker: 'SDLC-TEST-CASE: WI-0294-10000000_TC-HOOK-OTHER-FILES'
+      - testCaseRef: WI-0294-10000000#test-case/WI-0294-10000000_TC-SCHEMA-ACCEPTS
+        path: tests/work-item-score.test.ts
+        selector: WI-0294-10000000_TC-SCHEMA-ACCEPTS validates its own examples, each level of each default key, and a record with a custom key
+        traceMarker: 'SDLC-TEST-CASE: WI-0294-10000000_TC-SCHEMA-ACCEPTS'
+      - testCaseRef: WI-0294-10000000#test-case/WI-0294-10000000_TC-SCHEMA-REJECTS
+        path: tests/work-item-score.test.ts
+        selector: 'WI-0294-10000000_TC-SCHEMA-REJECTS rejects each defect of a record: a missing default key, a bad level, a bad rationale, a bad key or a wrong shape'
+        traceMarker: 'SDLC-TEST-CASE: WI-0294-10000000_TC-SCHEMA-REJECTS'
+      - testCaseRef: WI-0294-10000000#test-case/WI-0294-10000000_TC-PLANNER-MODEL
+        path: tests/claude-entry-dispatch/WI-0294.test.ts
+        selector: WI-0294-10000000_TC-PLANNER-MODEL starts the planner on haiku for a low score, keeps the strategy reviewer on its model, and lets the upgrade model win
+        traceMarker: 'SDLC-TEST-CASE: WI-0294-10000000_TC-PLANNER-MODEL'
+      - testCaseRef: WI-0294-10000000#test-case/WI-0294-10000000_TC-IMPLEMENTER-MODEL
+        path: tests/claude-entry-dispatch/WI-0294.test.ts
+        selector: WI-0294-10000000_TC-IMPLEMENTER-MODEL starts the implementer on haiku for a low score in implement, resume and rework, and not the reviewer
+        traceMarker: 'SDLC-TEST-CASE: WI-0294-10000000_TC-IMPLEMENTER-MODEL'
+      - testCaseRef: WI-0294-10000000#test-case/WI-0294-10000000_TC-MODEL-NOT-LOW
+        path: tests/claude-entry-dispatch/WI-0294.test.ts
+        selector: WI-0294-10000000_TC-MODEL-NOT-LOW leaves the models as they were for a missing, higher or invalid score
+        traceMarker: 'SDLC-TEST-CASE: WI-0294-10000000_TC-MODEL-NOT-LOW'
+      - testCaseRef: WI-0294-10000000#test-case/WI-0294-10000000_TC-PLANNER-DEFINITION
+        path: tests/agent-definitions/WI-0294.test.ts
+        selector: WI-0294-10000000_TC-PLANNER-DEFINITION accounts for the scorer commit in the planning worktree, the one-commit rule and the revise section, and keeps the existing clauses
+        traceMarker: 'SDLC-TEST-CASE: WI-0294-10000000_TC-PLANNER-DEFINITION'
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0294-20000000_OBJ-001
+      - WI-0294-20000000_OBJ-002
+      - WI-0294-20000000_OBJ-003
+      - WI-0294-20000000_OBJ-004
+      - WI-0294-20000000_OBJ-005
+      - WI-0294-20000000_OBJ-006
+      - WI-0294-20000000_OBJ-007
+      - WI-0294-20000000_OBJ-008
+      tests:
+      - id: WI-0294-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0294-10000000#test-case/WI-0294-10000000_TC-SCORER-DEFINITION
+        - WI-0294-10000000#test-case/WI-0294-10000000_TC-CONFIG-SETTING
+        - WI-0294-10000000#test-case/WI-0294-10000000_TC-CONFIG-REFUSED
+        - WI-0294-10000000#test-case/WI-0294-10000000_TC-SCORE-STAGE
+        - WI-0294-10000000#test-case/WI-0294-10000000_TC-SCORED-PLANNING-BRANCH
+        - WI-0294-10000000#test-case/WI-0294-10000000_TC-SCORING-OFF
+        - WI-0294-10000000#test-case/WI-0294-10000000_TC-START-ORDER-AND-SCHEMA
+        - WI-0294-10000000#test-case/WI-0294-10000000_TC-SCORER-RUN-RECORDED
+        - WI-0294-10000000#test-case/WI-0294-10000000_TC-HOOK-SCORE-COMMIT
+        - WI-0294-10000000#test-case/WI-0294-10000000_TC-HOOK-OTHER-FILES
+        - WI-0294-10000000#test-case/WI-0294-10000000_TC-SCHEMA-ACCEPTS
+        - WI-0294-10000000#test-case/WI-0294-10000000_TC-SCHEMA-REJECTS
+        - WI-0294-10000000#test-case/WI-0294-10000000_TC-PLANNER-MODEL
+        - WI-0294-10000000#test-case/WI-0294-10000000_TC-IMPLEMENTER-MODEL
+        - WI-0294-10000000#test-case/WI-0294-10000000_TC-MODEL-NOT-LOW
+        - WI-0294-10000000#test-case/WI-0294-10000000_TC-PLANNER-DEFINITION
+        target: tests/claude-entry-dispatch/WI-0294.test.ts tests/git-hooks/WI-0294.test.ts tests/work-item-score.test.ts tests/agent-definitions/WI-0294.test.ts
+        command: yarn vitest run tests/claude-entry-dispatch/WI-0294.test.ts tests/git-hooks/WI-0294.test.ts tests/work-item-score.test.ts tests/agent-definitions/WI-0294.test.ts
+        status: passed
+        result: 'All sixteen executable cases pass (full suite: 94 files, 1542 passed, 1 skipped, .claude/.scratch/WI-0294/implementer-resume-yarn-test.txt). Fail-without-change proof (.claude/.scratch/WI-0294/implementer-fail-without-change.txt; production diff implementer-production.patch): with the production diff reverse-applied and the scorer definition and the score schema removed, `dist` rebuilt, and the new tests kept, 13 tests fail and 3 pass. Failing: TC-SCORER-DEFINITION, TC-PLANNER-DEFINITION, TC-CONFIG-SETTING, TC-SCORE-STAGE, TC-SCORED-PLANNING-BRANCH, TC-START-ORDER-AND-SCHEMA, TC-SCORER-RUN-RECORDED, TC-PLANNER-MODEL, TC-IMPLEMENTER-MODEL, TC-MODEL-NOT-LOW, TC-SCHEMA-ACCEPTS, TC-SCHEMA-REJECTS and TC-HOOK-SCORE-COMMIT. Pass either way: TC-CONFIG-REFUSED (before the change `scoring` is an unknown key, which is already refused naming the file and the key; the case guards that the new value rule refuses every other value, and its positive half is TC-CONFIG-SETTING); TC-SCORING-OFF (before the change nothing is `score`; it guards that with the setting off or unset every classification stays as it is, and its positive half is TC-SCORE-STAGE); TC-HOOK-OTHER-FILES (before the change the hook already validates a work item that stages more than its request, and the case guards that the new admission leaves every wider state to validation, with TC-HOOK-SCORE-COMMIT as the positive half).'
+      - id: WI-0294-20000000_EXEC-002
+        type: inspection
+        testCaseRefs:
+        - WI-0294-10000000#test-case/WI-0294-10000000_TC-SCORING-DOC
+        - WI-0294-10000000#test-case/WI-0294-10000000_TC-SKILL-GUIDANCE
+        target: .docs/work-item-scoring.md and SKILL.md
+        command: Read .docs/work-item-scoring.md and the sections of SKILL.md named in the changes (3.3, 5 and 7) against the pass criteria of the cases
+        status: passed
+        result: .docs/work-item-scoring.md has the research section with five named methods and what the scorer takes from each, the criteria of routine, moderate and high for complexity, risk and levelOfEffort, the record, its schema and the custom-key rule, the model rule and the setting, and the alignment section naming WI-0098, the planner tier, WI-0113 and work-item-assessment/v1 with what each is for and that no conflict was found. SKILL.md names the `scoring` key with its values and default, the `score` stage (when a request is score and when plan, its place after plan, the planner caps and the scorer), the record path and schema, the model rule, the request-only rule with the score record, and lists the scorer among the agent definitions the installer links.
+      - id: WI-0294-20000000_EXEC-003
+        type: inspection
+        testCaseRefs:
+        - WI-0294-10000000#test-case/WI-0294-10000000_TC-SDLC-ENABLED
+        target: .sdlc/config.json (the committed team policy file that replaced .claude/sdlc-orchestrator.json) and launch.mjs --print-config
+        command: git diff master -- .sdlc/config.json; node scripts/launch.mjs --print-config
+        status: passed
+        result: '`git diff master -- .sdlc/config.json` adds exactly `"scoring": "on"` after `strategyRounds` and changes nothing else. The committed file is read from the primary branch, so `launch.mjs --print-config` run in the worktree prints the master value (`off`) until the branch lands; run on a temporary repository whose primary branch commits a byte copy of this .sdlc/config.json, it prints `config.scoring` `on` (.claude/.scratch/WI-0294 resume run, repository removed afterwards). WI-0283 replaced .claude/sdlc-orchestrator.json, which no longer exists, with this file; the amended criterion and case name it.'
+      - id: WI-0294-20000000_EXEC-004
+        type: operational
+        testCaseRefs:
+        - WI-0294-10000000#test-case/WI-0294-10000000_TC-SCOPE-AND-GATES
+        target: The WI-0294 context branch
+        command: git diff --name-only master; yarn typecheck; yarn build; yarn test (each through STATE gate-run); node bin/schema-validate.js; STATE validate --work-item WI-0294; node bin/cli.js hook precommit testCase
+        status: passed
+        result: 'After the final edit (the seven scope-request files applied from the saved patches), each gate through STATE gate-run: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (94 files passed, 1542 tests passed, 1 skipped; .claude/.scratch/WI-0294/implementer-resume-yarn-test.txt); schema-validate of schemas/work-item-score/v1/work-item-score.schema.json, schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json and schemas/sdlc-config/v2/sdlc-config.schema.json exit 0 (PASS each); STATE validate --work-item WI-0294 exit 0 with no findings (implementer-resume-validate.txt); node bin/cli.js hook precommit testCase exit 0 (no findings). git diff --name-only master...HEAD lists only ownedPaths (the scope-request files included) and WI-0294 records, and no forbiddenFileWrites entry; existing test files change only by the pinned-list entries and re-pins named in the changes.'
+    limitations:
+    - 'SCOPE (resolved): since WI-0283 the `scoring` key and its default live outside the original ownedPaths: config/defaults.json (default "off"), .claude/scripts/sdlc-configuration.mjs (ORCHESTRATOR_KEYS, POLICY_KEYS, validateConfig rule), schemas/sdlc-config/v2/sdlc-config.schema.json (the key in the schema and in the committed-file definition) and .sdlc/config.json (`"scoring": "on"`). Three existing tests pin that list and are re-pinned by expected values only, without markers: tests/configuration-layers.test.ts (WI-0283 policy keys: `scoring: "on"` added to the policy document), tests/support/cli-command-fixtures/config-show.json (the two `config show` literals gain the `scoring` line) and tests/build-bundle.test.ts (WI-0279 TC-PLACEHOLDER counts the bundled agent definitions: 10 becomes 11 for the scorer). The scope request for the seven paths and the amendment of WI-0294_REQ_002_AC_001 and AC_007, TC-CONFIG-SETTING, TC-CONFIG-REFUSED and TC-SDLC-ENABLED were approved; the resumed implementer applied implementer-config-patch.diff and implementer-repin-patch.diff and reran every gate (see EXEC-004). TC-CONFIG-REFUSED passes with or without the change, because an unknown key is already refused naming the file and the key.'
+    - 'Final gate run after the patches (resume stage): yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (94 files, 1542 passed, 1 skipped), each through STATE gate-run, outputs .claude/.scratch/WI-0294/implementer-resume-*.txt. An earlier full run, before the three test re-pins, had failed four tests (WI-0283 TC-SCHEMA, the config-show literals in two WI-0060 tests, the WI-0279 agent count) and six install suites by hook timeout under load, which pass when run alone (implementer-install-suites.txt); the re-pins fix the four.'
+    - 'The classification validates the score record with an in-process Ajv2020 instead of validateAgainstSchema of src/core/work-item-validation.ts, which is asynchronous: the classification is synchronous. The two use the same schema file and the same Ajv options (strict false, validateFormats false), so `scoredAt` format is not checked in the classification.'
+    - 'The scorer commit makes a planning branch hold two commits before the planner commits. The strategy reviewer (`git log -1 -- .docs/work-items/<ID>` excluding strategy-review) and the merge train (newest commit that changed the planning records) look at the newest commit that changed records; because the planner keeps the score record unchanged, the newest planning commit is the planner commit, so no change was needed there. A score record that only the scorer touched and no planner commit follows is classified `plan` and never reaches strategy-review. The strategy reviewer and integrator definitions and the agent guard were not changed (non-goals), and the guard needed no change: its role `planner` already permits writing under .docs/work-items/<ID>/.'
+    - A custom score key does not change a stage or a model, and how a repository declares custom keys is not defined (a non-goal). The scorer is proven by the text of its definition, not by an agent running it. TC-SCORING-DOC and TC-SKILL-GUIDANCE are inspections of text.
+    - 'Inspection of TC-SCORING-DOC and TC-SKILL-GUIDANCE: .docs/work-item-scoring.md has the research section with five named methods, the criteria of three levels for each default key, the record and custom keys, the model rule and the setting, and the alignment section (WI-0098, the planner tier, WI-0113, work-item-assessment/v1, no conflict found); SKILL.md names the `scoring` key, values and default (section 7), describes the `score` stage, its place, caps, the scorer, the record path and schema and the model rule (section 5), the request-only rule of the hook with the score record (sections 3.3 and 7) and lists the scorer among the agent definitions the installer links. TC-SDLC-ENABLED (inspection) is open until the amendment is applied and the patch is applied: `.sdlc/config.json` then sets `"scoring": "on"` and `node scripts/launch.mjs --print-config` prints it.'
