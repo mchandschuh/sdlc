@@ -1,6 +1,7 @@
 ---
 title: Report the running release in sdlc -v
 priority: medium
+status: withdrawn
 ---
 
 ## Observed need
