@@ -26,6 +26,7 @@ const EXPECTED_AGENTS = [
   'sdlc-stability-improver',
   'sdlc-steward',
   'sdlc-strategy-reviewer',
+  'sdlc-work-item-scorer',
 ];
 const FRONTMATTER_KEYS = new Set(['name', 'description', 'tools', 'disallowedTools', 'model', 'effort', 'color', 'skills', 'hooks', 'initialPrompt']);
 // Every agent declares its own model. `inherit` is not allowed: an agent must never run on whatever model
@@ -788,7 +789,7 @@ describe('sdlc agent definitions', () => {
     const writers = agents.filter((agent) => /(?:^|,)\s*Write\s*(?:,|$)/u.test(String(agent.frontmatter.tools)));
     expect(writers.map((agent) => agent.file).sort(), 'definitions with the Write tool').toEqual([
       'sdlc-claude-entry.md', 'sdlc-implementer.md', 'sdlc-integrator.md', 'sdlc-planner.md', 'sdlc-reviewer.md',
-      'sdlc-scope-request-reviewer.md', 'sdlc-stability-improver.md', 'sdlc-steward.md', 'sdlc-strategy-reviewer.md',
+      'sdlc-scope-request-reviewer.md', 'sdlc-stability-improver.md', 'sdlc-steward.md', 'sdlc-strategy-reviewer.md', 'sdlc-work-item-scorer.md',
     ]);
     const problems: string[] = [];
     for (const agent of writers) {

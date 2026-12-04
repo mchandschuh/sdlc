@@ -725,6 +725,12 @@ exits 1 with a single stderr line and no report, in plain and `--json` modes
 - a directory with other files but no `work-item.json`: `Work item record not
   found: <work-item.json path>`.
 
+The pre-commit hook is the one exception to "a directory with other files": it treats a
+directory that holds only its request and its score record `work-item-score.json` (the
+scorer's commit on the planning branch, WI-0294) as request-only and does not run
+`work-item validate` for it (section 7); the command itself still reports it as a directory
+with other files.
+
 When the work item's `work-item-request.md`, read from the same tree as its
 `work-item.json`, has a front-matter `workItemOverrides`, `work-item validate`
 reports one `Override policy:` finding on the work-item object for every value
@@ -1625,6 +1631,44 @@ while `STATE config --key acceptance` prints `on`, a request that records no
 decision unless its planning branch already has planning commits, is reported
 instead of planned) and by the pre-commit hook (section 7).
 
+Scoring (WI-0294; the design and the criteria are in `.docs/work-item-scoring.md`). With
+the orchestrator setting `scoring` `"on"` (section 7, "Orchestrator configuration"; `"off"`
+by default), `sdlc work-item dispatch agents` and the preview that adapts it classify a
+request-only work item that they would classify `plan`, and whose planning branch (or the
+primary branch, when the branch does not exist) holds no score record
+`.docs/work-items/<ID>/work-item-score.json`, as stage `score`; the dispatcher starts
+`sdlc-work-item-scorer` for it under the planner caps and claims, with the prompt of a
+planning stage (`Repository`, `Primary branch`, `Work item`, `Stage: score`,
+`Planning branch`), and the entry has no `model`. `score` stands directly after `plan` in
+the start order. The agent works in the planning worktree, rates `complexity`, `risk`
+and `levelOfEffort` and commits only the score record. A request that waits on a
+front-matter `dependsOn` or a recorded planning wait stays `blocked`, and a request whose
+planner asked for the upgrade stays `plan`. A planning branch whose only commits add the
+score record is `plan` again, so the planner runs next, whatever the setting says, and a
+planning branch that already holds planning records is classified as before, so a work
+item planned before scoring existed is never scored. With `scoring` off, or not set, no
+work item is `score`. `sdlc work-item dispatch` is not changed: it has no `score` stage and
+reports such a request as `plan`.
+
+The score record is validated by `schemas/work-item-score/v1/work-item-score.schema.json`
+(`https://schemas.handschuh.dev/sdlc/work-item-score/v1`): a closed object with `schema`,
+`workItemId`, `scoredBy`, `scoredAt` and `scores`, where `scores` is a key-value object of
+named scores that requires `complexity`, `risk` and `levelOfEffort` and admits any further
+key that matches `^[a-z][A-Za-z0-9]*$`, each score a `level` (`routine`, `moderate` or
+`high`) and a non-empty `rationale`. A reader ignores the keys it does not know, and no custom
+key changes a stage or a model. The record is separate from `work-item.json`, which is
+unchanged. The planner keeps it unchanged in its planning commit, so it reaches the primary
+branch with the plan.
+
+Model rule: the start entries of `sdlc-planner` (stages `plan` and `plan-revise`, which read
+the record on the planning branch) and of `sdlc-implementer` (stages `implement`, `rework`
+and `resume`, which read it on the primary branch) carry `model` `haiku` when the record
+validates against work-item-score/v1 and rates both `complexity` and `levelOfEffort`
+`routine`. The upgrade model of an upgraded planner replaces it, and no other entry takes
+a model from the score: the strategy reviewer, the reviewer and every other agent keep the
+model their definition declares. A missing or invalid record, or a rating of `moderate`
+or `high`, gives no model.
+
 References must use a form accepted by the local reference schemas and resolve to
 the intended current target. Prefer explicit task-local paths rooted at
 `#intent/...` or `#result/...`; use qualified work-item/task references where a
@@ -2072,7 +2116,7 @@ checkout's `SKILL.md`, so it tracks the checkout). Rerunning is idempotent, an e
 regular `SKILL.md` file at the destination is never overwritten.
 
 With `--link-source`, every installer run also links `~/.claude/agents` to this repository's
-`.claude/agents/` directory, which holds the sdlc agent definitions (planner,
+`.claude/agents/` directory, which holds the sdlc agent definitions (work-item scorer, planner,
 strategy reviewer, implementer, reviewer, scope-request reviewer, request acceptor,
 integrator, advisor, steward, stability improver), so they
 are available in every repository. Pass `--no-agents` to skip it. An existing
@@ -2366,7 +2410,10 @@ The important active handlers are:
     naming the path, whether the file was removed from the worktree or only from
     the index (`git rm --cached`).
   - A work item is request-only when the index lists exactly its
-    `work-item-request.md` under its directory. Its staged request must start with
+    `work-item-request.md` under its directory, or exactly that request and its
+    `work-item-score.json`, the score record that `sdlc-work-item-scorer` commits on
+    the planning branch (WI-0294); any other file beside them, and a score record
+    beside a `work-item.json`, leave the work item to validation as before. Its staged request must start with
     a level-one heading (`# Title`) or with a closed front-matter block (a `---`
     first line and a later `---` line) that has a `title:` line (section 3.1);
     otherwise the commit is blocked with one line naming the request path. The
@@ -2626,7 +2673,7 @@ layer file):
   files' `gates`, and `--gate` replaces them all.
 - The committed `.sdlc/config.json` holds the team policy keys only: `gates`,
   `reviewRounds`, `strategyRounds`, `stewardEvery`, `stabilityImproverEvery`,
-  `staleLock` and `acceptance`. A machine-scope key there (`caps`, `urgentCaps`,
+  `staleLock`, `acceptance` and `scoring`. A machine-scope key there (`caps`, `urgentCaps`,
   `planner`, `advisor`, `gateConcurrency`, `commitTrailer`, `schemaRegistryRoot`,
   `repositoryRoot`, `repositories`, `sdlcSourceRepository`) is rejected with a message naming the file
   and the key; the same key is accepted in the per-user files. It is read from
@@ -2695,6 +2742,13 @@ layer file):
   rejected request is never planned whatever the setting says (section 5).
   There is no `launch.mjs` option for it; the dispatcher starts `sdlc-request-acceptor`
   for each `accept` item (section 5).
+- `scoring` (WI-0294) is `"off"` by default and `"on"` in any layer that may set it
+  (the sdlc repository's committed `.sdlc/config.json` sets it); any other value
+  (`true`, `"yes"`, `"ON"`) is a rejected value that names the file and the key. With `"on"`,
+  a request that would be planned and whose planning branch holds no score record is
+  classified `score` and `sdlc-work-item-scorer` scores it before the planner runs (section 5);
+  with `"off"` it is planned as before. It is a team policy key, like `acceptance`, and there is
+  no `launch.mjs` option for it.
 - The effective configuration is recorded in
   `<git-common-dir>/sdlc-orchestrator/config.json`. `session.json` next to it
   records only the launch options, as `{ "schema": ".../orchestrator-session/v1",
