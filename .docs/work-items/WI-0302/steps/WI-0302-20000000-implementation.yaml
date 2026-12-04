@@ -79,7 +79,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: active
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -176,4 +176,131 @@ task:
       - "Documentation: in SKILL.md add the `completion` row to the section 2 table and, in the help standard, state the root sections (Work, Setup, Inspect, Internal, Other), that the table lives in src/cli/help.ts, the `Did you mean` suggestion (exactly one known command within edit distance 2 at that level, printed on standard error, never run, no suggestion for an option) and `sdlc completion bash|zsh` with `eval \"$(sdlc completion bash)\"`; in README.md state the same in the CLI plumbing and Commands text. Add no `/home/` path and change nothing else in either file."
       - "Add one test per executable case (7): WI-0302-10000000_TC-ROOT-SECTIONS, TC-ROOT-OTHER, TC-SUGGEST-ONE, TC-SUGGEST-NONE, TC-COMPLETION-BASH, TC-COMPLETION-ZSH and TC-COMPLETION-ERRORS, in the new tests/cli-help/WI-0302.test.ts, each with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it and the id at the start of its title. Follow tests/cli-help.test.ts and tests/bundle-lifecycle/WI-0289.test.ts: run the CLI in process through `main` with the helpers of tests/support/cli-command-fixture.ts (`createCliRepository`, `runCli`) or tests/support/bundle-install.ts, in temporary directories with their own HOME and SDLC_HOME; compute the expected command, subcommand and option sets from the discovered command modules (`discoverCliModules`), not from literals; pick the near-miss inputs against the catalog's names and keep the ones the strategy states only where their stated distances hold; run the bash script in a child bash. The file builds on no marked test of another work item."
       - "Record fail-before evidence for the seven tests against the code before the change (they fail or cannot run there), and that every executable WI-0302 case passes after it. Run the gates after the final edit and record verification.tests entries for WI-0302-10000000_TC-GATES (the diff scope, yarn typecheck, yarn build, yarn test, work-item validate) and the inspection of WI-0302-10000000_TC-DOCS."
-  result: null
+  result:
+    status: partially-implemented
+    implementation:
+      summary: The root help is rendered in the sections Work, Setup, Inspect, Internal and Other from one table in src/cli/help.ts; an unknown command or subcommand with exactly one known command within edit distance 2 gets one `Did you mean` line; `sdlc completion bash|zsh` prints completion scripts generated from the help catalog and a start of it loads every command module; the pinned lists, the root golden file and the root assertions are re-pinned; SKILL.md and README.md document the three. Seven marked tests were added.
+      changes:
+      - id: WI-0302-20000000_CHANGE-001
+        type: production-code
+        objectiveRefs:
+        - WI-0302-20000000_OBJ-001
+        paths:
+        - src/cli/help.ts
+        summary: 'src/cli/help.ts: the exported table ROOT_HELP_SECTIONS (Work, Setup, Inspect, Internal, each with the commands the request names) and ROOT_OTHER_SECTION; the root listing of renderGroupHelp is rendered as one titled block per section with the rows of a section in alphabetical order and a final section Other for every catalog entry the table does not name; a section without a row is not printed and a table name the catalog lacks is not shown. twoColumns is split into twoColumnRows so the rows of every section keep the label width of the whole listing. Group help, command help, the Options section and the closing line are rendered as before.'
+      - id: WI-0302-20000000_CHANGE-002
+        type: production-code
+        objectiveRefs:
+        - WI-0302-20000000_OBJ-002
+        paths:
+        - src/cli/command-runner.ts
+        summary: 'src/cli/command-runner.ts: the exported suggestCommand(catalog, args) and a Levenshtein editDistance; the `fail` handler prints one more line, `Did you mean "<name>"?`, after the lines it printed before, when the first unknown word (the words before the first option are walked down the catalog) has exactly one known name at its level within edit distance 2. An unknown option, a word below a command without subcommands, no near name and two or more near names print nothing more; the exit status is untouched and nothing is run.'
+      - id: WI-0302-20000000_CHANGE-003
+        type: production-code
+        objectiveRefs:
+        - WI-0302-20000000_OBJ-003
+        paths:
+        - src/cli/completion.ts
+        - src/cli/commands/completion.command.ts
+        - src/cli/command-types.ts
+        - src/cli/command-discovery.ts
+        - src/cli/command-runner.ts
+        summary: 'New src/cli/completion.ts (completionNodes, renderBashCompletion, renderZshCompletion, renderCompletion) generates both scripts from the help catalog: the top-level commands, the subcommands below each group or command path and the documented options of each command path (with --help and --version), no option value or id. New src/cli/commands/completion.command.ts declares the command (summary, synopsis <shell>, description with eval "$(sdlc completion bash)", examples, exit statuses 0 and 1), prints the script with console.log, writes no file, and throws one line naming bash and zsh for a missing shell, another shell or a second argument. src/cli/command-types.ts gains the optional context member helpCatalog and the optional module flag needsFullCatalog; src/cli/command-discovery.ts loads every command module when a selected module sets needsFullCatalog (a start of `sdlc completion` then holds every command of the running bundle; every other start keeps its selection, WI-0302_REQ_003 amends WI-0089_REQ_001 for this one start); src/cli/command-runner.ts passes helpCatalog in the context. No existing command module changed.'
+      - id: WI-0302-20000000_CHANGE-004
+        type: test-code
+        objectiveRefs:
+        - WI-0302-20000000_OBJ-001
+        - WI-0302-20000000_OBJ-003
+        paths:
+        - tests/command-discovery.test.ts
+        - tests/cli-help.test.ts
+        - tests/support/cli-help-checks.ts
+        - tests/support/cli-command-fixtures/completion.json
+        - tests/fixtures/cli-help/root.txt
+        - tests/fixtures/cli-help/completion.txt
+        summary: 'Re-pins, no marker: tests/command-discovery.test.ts lists cli/commands/completion.command.ts; tests/cli-help.test.ts expects `completion` among the top-level commands, lists it in INSTALLED_BUNDLE_ONLY (an `invalid` listing row, its exit 0 proven by the WI-0302 tests) and expects the root headings Work:|Setup:|Inspect:|Internal:|Other:|Options:; tests/support/cli-help-checks.ts reads the rows of every section of the root help in listedPaths and sectionOrderFindings; tests/fixtures/cli-help/root.txt is regenerated from the rendered help and tests/fixtures/cli-help/completion.txt written from `sdlc completion --help`; tests/support/cli-command-fixtures/completion.json holds the invalid rows (no shell, an unknown shell), the unknown row, the parser entry and the captured literals, and no captured script.'
+      - id: WI-0302-20000000_CHANGE-005
+        type: test-code
+        objectiveRefs:
+        - WI-0302-20000000_OBJ-001
+        - WI-0302-20000000_OBJ-002
+        - WI-0302-20000000_OBJ-003
+        paths:
+        - tests/cli-help/WI-0302.test.ts
+        summary: 'tests/cli-help/WI-0302.test.ts (new): seven marked tests, one per executable case, that run the CLI in process through main in a temporary repository with its own HOME; the expected command, subcommand and option sets come from discoverCliModules, the bash script is checked with `bash -n` and driven in a child bash, and the near-miss words are picked against the catalog''s names with an independent edit-distance function.'
+      - id: WI-0302-20000000_CHANGE-006
+        type: documentation
+        objectiveRefs:
+        - WI-0302-20000000_OBJ-004
+        paths:
+        - SKILL.md
+        - README.md
+        summary: 'SKILL.md: the `completion` row of the section 2 table and, in the Command help standard, the root sections (Work, Setup, Inspect, Internal, Other) with the table in src/cli/help.ts, the `Did you mean` suggestion and `sdlc completion bash|zsh` with eval "$(sdlc completion bash)". README.md: the same in CLI plumbing and the Commands list. Nothing else changed in either file.'
+      - id: WI-0302-20000000_CHANGE-007
+        type: test-code
+        objectiveRefs:
+        - WI-0302-20000000_OBJ-004
+        paths:
+        - tests/collection-list-removal.test.ts
+        summary: 'PENDING: tests/collection-list-removal.test.ts pins the list of command modules and fails without the new entry; requested with STATE scope-request, not edited.'
+      testImplementations:
+      - testCaseRef: WI-0302-10000000#test-case/WI-0302-10000000_TC-ROOT-SECTIONS
+        path: tests/cli-help/WI-0302.test.ts
+        selector: WI-0302-10000000_TC-ROOT-SECTIONS lists every catalog command once in the sections Work, Setup, Inspect, Internal and Other, with unchanged summaries
+        traceMarker: 'SDLC-TEST-CASE: WI-0302-10000000_TC-ROOT-SECTIONS'
+      - testCaseRef: WI-0302-10000000#test-case/WI-0302-10000000_TC-ROOT-OTHER
+        path: tests/cli-help/WI-0302.test.ts
+        selector: WI-0302-10000000_TC-ROOT-OTHER shows a command the table does not list once under Other and leaves the named sections as they are
+        traceMarker: 'SDLC-TEST-CASE: WI-0302-10000000_TC-ROOT-OTHER'
+      - testCaseRef: WI-0302-10000000#test-case/WI-0302-10000000_TC-SUGGEST-ONE
+        path: tests/cli-help/WI-0302.test.ts
+        selector: WI-0302-10000000_TC-SUGGEST-ONE adds one Did you mean line to an unknown command or subcommand with a single near match and runs nothing
+        traceMarker: 'SDLC-TEST-CASE: WI-0302-10000000_TC-SUGGEST-ONE'
+      - testCaseRef: WI-0302-10000000#test-case/WI-0302-10000000_TC-SUGGEST-NONE
+        path: tests/cli-help/WI-0302.test.ts
+        selector: WI-0302-10000000_TC-SUGGEST-NONE prints no suggestion when no known command, or two or more, are within edit distance 2, or for an unknown option
+        traceMarker: 'SDLC-TEST-CASE: WI-0302-10000000_TC-SUGGEST-NONE'
+      - testCaseRef: WI-0302-10000000#test-case/WI-0302-10000000_TC-COMPLETION-BASH
+        path: tests/cli-help/WI-0302.test.ts
+        selector: WI-0302-10000000_TC-COMPLETION-BASH prints a bash completion script of the running catalog that completes commands, subcommands and options and writes no file
+        traceMarker: 'SDLC-TEST-CASE: WI-0302-10000000_TC-COMPLETION-BASH'
+      - testCaseRef: WI-0302-10000000#test-case/WI-0302-10000000_TC-COMPLETION-ZSH
+        path: tests/cli-help/WI-0302.test.ts
+        selector: WI-0302-10000000_TC-COMPLETION-ZSH prints a zsh completion script that names the commands, subcommands and options of the running catalog
+        traceMarker: 'SDLC-TEST-CASE: WI-0302-10000000_TC-COMPLETION-ZSH'
+      - testCaseRef: WI-0302-10000000#test-case/WI-0302-10000000_TC-COMPLETION-ERRORS
+        path: tests/cli-help/WI-0302.test.ts
+        selector: WI-0302-10000000_TC-COMPLETION-ERRORS exits 1 with one line naming bash and zsh and no output for no shell, an unknown shell or an extra argument
+        traceMarker: 'SDLC-TEST-CASE: WI-0302-10000000_TC-COMPLETION-ERRORS'
+    verification:
+      status: partial
+      objectiveRefs:
+      - WI-0302-20000000_OBJ-001
+      - WI-0302-20000000_OBJ-002
+      - WI-0302-20000000_OBJ-003
+      - WI-0302-20000000_OBJ-004
+      tests:
+      - id: WI-0302-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0302-10000000#test-case/WI-0302-10000000_TC-ROOT-SECTIONS
+        - WI-0302-10000000#test-case/WI-0302-10000000_TC-ROOT-OTHER
+        - WI-0302-10000000#test-case/WI-0302-10000000_TC-SUGGEST-ONE
+        - WI-0302-10000000#test-case/WI-0302-10000000_TC-SUGGEST-NONE
+        - WI-0302-10000000#test-case/WI-0302-10000000_TC-COMPLETION-BASH
+        - WI-0302-10000000#test-case/WI-0302-10000000_TC-COMPLETION-ZSH
+        - WI-0302-10000000#test-case/WI-0302-10000000_TC-COMPLETION-ERRORS
+        status: passed
+        command: yarn vitest run tests/cli-help/WI-0302.test.ts
+        result: 'All 7 tests pass. Fail-without-change proof (scratch file .claude/.scratch/WI-0302/implementer-fail-before.txt): the new test file run against the unchanged base tree (git archive of the start commit, in .claude/.scratch/WI-0302/implementer-base) fails 6 of 7 tests. TC-ROOT-SECTIONS and TC-ROOT-OTHER fail because the root help has one `Commands` section; TC-SUGGEST-ONE fails because `sdlc bnd` prints no `Did you mean "bind"?` line; TC-COMPLETION-BASH, TC-COMPLETION-ZSH and TC-COMPLETION-ERRORS fail with exit status 2 because `completion` is an unknown command there. TC-SUGGEST-NONE passes on both trees: it is a negative case for output that is unchanged, and fails only on an implementation that suggests a far, tied or option word (checked by reading, not run against such an implementation).'
+      - id: WI-0302-20000000_EXEC-003
+        type: operational
+        testCaseRefs:
+        - WI-0302-10000000#test-case/WI-0302-10000000_TC-GATES
+        status: failed
+        command: yarn typecheck; yarn build; yarn test
+        result: 'Interim, before the scope request: yarn typecheck and yarn build exit 0; yarn test fails WI-0050-10000000_TC-COMMAND-REGRESSION in tests/collection-list-removal.test.ts, which pins the list of command modules and lacks cli/commands/completion.command.ts (a path outside the ownedPaths, requested with STATE scope-request); the other failures of that run were ENOSPC on a full /tmp or a 10 s hook timeout and pass on rerun. The gates are rerun after the approval.'
+    limitations:
+    - The bash script is run in a child bash; the zsh script is checked as text in the tests (no zsh is run there). It was also exercised once by hand in zsh with compadd stubbed.
+    - The completion lookup treats a word as a subcommand only when it names one at the current path, so an option value that equals a subcommand name is read as that subcommand; the scripts complete no option value.
+    - A group path that has no command module of its own (for example `work-item`) completes only --help and --version as options.
