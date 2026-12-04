@@ -35,7 +35,7 @@ export const LAYER_NAMES = ['defaults', 'user', 'user-repository', 'repository',
 export const MODEL_ALIASES = ['sonnet', 'opus', 'haiku', 'fable'];
 /** The keys the CLI reads. */
 export const CLI_KEYS = ['repositoryRoot', 'schemaRegistryRoot', 'repositories'];
-export const CAPS_KEYS = ['planner', 'strategyReviewer', 'implementer', 'reviewer', 'scopeRequestReviewer', 'integratorPerTarget'];
+export const CAPS_KEYS = ['planner', 'strategyReviewer', 'implementer', 'reviewer', 'scopeRequestReviewer', 'requestAcceptor', 'integratorPerTarget'];
 export const URGENT_CAPS_KEYS = ['planner', 'strategyReviewer', 'implementer', 'reviewer', 'scopeRequestReviewer'];
 export const PLANNER_KEYS = ['model', 'upgradeModel', 'upgradeAfterFailedRounds'];
 /** The keys of the orchestrator configuration. */
