@@ -1,6 +1,7 @@
 ---
 title: Check installed sdlc releases in two repositories before releases are published
 priority: medium
+status: withdrawn
 ---
 
 ## Observed need
