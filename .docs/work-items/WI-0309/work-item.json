@@ -1,0 +1,172 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0309",
+  "status": "planned",
+  "title": "Dispatcher: request drafts awaiting approval must not stop dispatching",
+  "priority": "high",
+  "authoredBy": "sdlc-steward WI-0149",
+  "fromRepository": "sdlc",
+  "type": "bug",
+  "complexity": {
+    "planning": "routine",
+    "implementation": "routine",
+    "testing": "routine"
+  },
+  "objective": "Stop request drafts from blocking the dispatcher. The \"Ask the user (AskUserQuestion), never decide\" section of .claude/agents/sdlc-claude-entry.md tells the dispatcher to ask about every draft in `requests` (new drafts and edit drafts) with AskUserQuestion, a call that returns only when the user answers, so while a question is open the session records no agent completion and starts no agent. The definition instead has the dispatcher never open a blocking question for a draft, report each draft once in its cycle report when it first appears in `requests` (`key`, `title`, `priority`, `requestedBy`, `path`) and afterwards only the number of drafts awaiting approval, run `request approve <key>` or `request reject <key> --reason <text>` only when the user says so for that draft in a message, show a draft's full text when the user asks for it, and record agent completions and start entries whether or not drafts await approval. SKILL.md, which says the dispatcher asks about a draft, is brought in line.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0309-dispatcher-draft-reports",
+      "created": false,
+      "rationale": "Isolates the dispatcher definition change, its SKILL.md description and the definition tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nObserved in the sdlc repository (/home/michael/src/github/sdlc) by the process review of 2026-11-30, second\nreview (`.docs/process-reviews/2026-11-30.md`, issue 1), in the dispatcher session started at\n2026-11-30T18:42:34Z. All times are UTC.\n\n`.claude/agents/sdlc-claude-entry.md`, \"Ask the user (AskUserQuestion), never decide\", tells the dispatcher to\nask about \"every draft in `requests`\" with AskUserQuestion (added by WI-0232), and ends with \"While a question\nis open, keep dispatching other items.\" The dispatcher cannot do both: AskUserQuestion is a tool call that\nreturns only when the user answers, so until then the session records no agent completion and starts no agent.\n\nFrom 18:43:15 to 20:36:46 (113 minutes) the dispatcher asked 18 questions. 15 of them asked whether to approve\na request draft; 11 of those drafts had priority `low`. A question was open for 3,934 seconds, 58 % of the\nwindow. The two longest:\n\n- 19:51:06 to 20:24:41 (33.6 minutes), about the `low` draft `WI-0178-sdlc-reviewer-entry-hold-command`.\n  The integrator of WI-0149 (`urgent`) recorded its re-review at 19:51:18 and released the integrator lock;\n  nothing held that lock again until 20:25:10, while the classification of 19:50:00 counted 17 work items in\n  `integrate` and 13 in `plan-integrate`. Seven finished agents were recorded only at 20:24:51: the integrator\n  of WI-0149, the planners of WI-0251 (`urgent`) and WI-0217, the implementers of WI-0174 and WI-0242, and the\n  reviewers of WI-0106 and WI-0178. The event log has no event between 19:51:18 and 20:24:45.\n- 19:25:56 to 19:36:16 (10.3 minutes), about the draft the dispatcher wrote for WI-0251. Four finished agents\n  (review of WI-0149, implementers of WI-0133 and WI-0173, planner of WI-0250) were recorded at 19:36:38.\n\nThe user then wrote, at 20:25:25: \"for the next 4 hours, do not question regarding new work item request\napprovals, let them pile up\", and at 20:26:18: \"for the next 4 hours, do not ask questions, continue to run\ndispatch operations w/out human interaction -- don't block dispatch operations for any reason unless human\noperator directs otherwise\". Both instructions end with the session.\n\nWI-0161 (\"Prevent needs-user items from blocking dispatch\") asks for the general fix through the\nhuman-questions inbox of WI-0123. It is flagged `needs-user` and needs four work items first, two of which are\nnot filed. The design of WI-0123 (`.docs/human-questions-design.md`) was written before WI-0232 and does not\nmention request drafts. No request or work-item.json asks for drafts to be handled without a blocking\nquestion (searched: `sdlc work-item list --json`, every request and work-item.json for `AskUserQuestion` and\n`requires-approval`, and the draft directories).\n\n## Required behavior\n\n- The dispatcher never opens a blocking question (AskUserQuestion) for a request draft.\n- It tells the user about each draft once, in its cycle report, when the draft first appears in `requests`:\n  `key`, `title`, `priority`, `requestedBy` and `path`. Later reports give the number of drafts awaiting\n  approval, which the classification already counts as `requires-approval`.\n- It runs `request approve <key>` or `request reject <key> --reason <text>` only when the user says so for\n  that draft in a message, as today. It shows a draft's full text when the user asks for it.\n- Agent completions are recorded and start entries are started whether or not drafts await approval.\n- `tests/agent-definitions.test.ts` pins the rule.\n\n## Scope limits\n\n- Only how the dispatcher handles the drafts in `requests`. Questions about `needs-user` items, stale claims\n  and locks, and `config-invalid` stay as they are; WI-0161 and the human-questions inbox replace those.\n- Who approves does not change: only the user approves or rejects a draft, and the dispatcher never does so\n  on its own judgement or on an agent's report.\n- No change to the request filer, the draft format, the state script's `request` commands or the guard.\n",
+    "sha256": "0980f0be3dbddda701e8a52f4c732e14d419b4cfcf379e76c3c78fcf5a09d96a"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "no-blocking-draft-question",
+      "description": "In the \"Ask the user (AskUserQuestion), never decide\" section of .claude/agents/sdlc-claude-entry.md, replace the two bullets that tell the dispatcher to ask with AskUserQuestion about every draft in `requests` and about an edit draft with an instruction never to open a blocking question for a draft, and say that a draft awaiting approval never delays recording agent completions or starting `start` entries.",
+      "reason": "Request, Required behavior bullets 1 and 4."
+    },
+    {
+      "name": "report-each-draft-once",
+      "description": "In the \"Report\" section of the same definition, report each draft once, in the cycle report of the cycle in which it first appears in `requests`, with its `key`, `title`, `priority`, `requestedBy` and `path` (an edit draft also with its `workItem`), and report later only the number of drafts awaiting approval, `counts.requires-approval`.",
+      "reason": "Request, Required behavior bullet 2."
+    },
+    {
+      "name": "act-only-on-the-users-message",
+      "description": "Keep, in the same definition, that `request approve <key>` and `request reject <key> --reason <text>` run only to carry out what the user says for that draft in a message, never on the dispatcher's own judgement or on an agent's report, and that a draft's full text is shown when the user asks for it.",
+      "reason": "Request, Required behavior bullet 3, and Scope limits: \"Who approves does not change\"."
+    },
+    {
+      "name": "skill-description",
+      "description": "In SKILL.md, change the two sentences that say the dispatcher asks the user about a draft (section 3.1, edit drafts, and section 3.8, \"The decision\") to say that the dispatcher reports each draft and runs `request approve` or `request reject` when the user says so.",
+      "reason": "SKILL.md describes the dispatcher behavior this work item changes; a stale description would contradict the definition."
+    },
+    {
+      "name": "definition-tests",
+      "description": "Pin the rule with marked tests in tests/agent-definitions/WI-0309.test.ts, and re-pin the three tests of tests/agent-definitions.test.ts that assert the old asking sentences.",
+      "reason": "Request, Required behavior bullet 5: \"`tests/agent-definitions.test.ts` pins the rule.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "only-draft-handling",
+      "description": "Do not change how the dispatcher asks about `needs-user` items, stale claims and locks, escalations, `primary-gates-failed` or `config-invalid`, and do not change the request filer, the draft format, the `request` commands of the state script, the dispatch classification, the agent guard, any other agent definition, or any src/, schemas/ or scripts/ file.",
+      "reason": "Request, Scope limits: \"Only how the dispatcher handles the drafts in `requests`. Questions about `needs-user` items, stale claims and locks, and `config-invalid` stay as they are\" and \"No change to the request filer, the draft format, the state script's `request` commands or the guard.\"",
+      "forbiddenFileWrites": [
+        ".claude/scripts/",
+        ".claude/hooks/",
+        "src/",
+        "schemas/",
+        "scripts/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "who-approves",
+      "description": "Only the user approves or rejects a draft. The dispatcher never does so on its own judgement or on an agent's report, and no automatic approval is added.",
+      "reason": "Request, Scope limits: \"Who approves does not change\".",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-state-and-external-publication",
+      "description": "Tests do not read or write the repository's own .docs data, its live orchestrator state, the user's HOME configuration, or the network, and start no real agent. Do not push, tag, or publish.",
+      "reason": "Repository test policy and delivery boundary.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0309_REQ_001",
+        "name": "no-blocking-draft-question",
+        "description": "The dispatcher definition must never have the dispatcher open a blocking question (AskUserQuestion) for a request draft, a new draft or an edit draft, and must have it record agent completions and start `start` entries whether or not drafts await approval.",
+        "reason": "Request, Required behavior: \"The dispatcher never opens a blocking question (AskUserQuestion) for a request draft.\" and \"Agent completions are recorded and start entries are started whether or not drafts await approval.\"",
+        "amends": [
+          {
+            "ref": "WI-0232_REQ_006",
+            "kind": "amends",
+            "reason": "WI-0232_REQ_006 has the dispatcher ask the user, with AskUserQuestion, to approve or reject each draft; the dispatcher no longer asks, and reports the drafts instead. The rest of WI-0232_REQ_006 (the filer Monitor, the draft count in every report, the full text on request, approve and reject only on the user's answer) stays."
+          },
+          {
+            "ref": "WI-0243_REQ_002",
+            "kind": "amends",
+            "reason": "WI-0243_REQ_002 has the dispatcher ask about an edit draft as an edit of its target; the dispatcher now reports an edit draft like any draft. Its other parts (the `requests` entry with `workItem`, `request approve` moving an edit draft to `accepted/`) stay."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0309_REQ_001_AC_001",
+            "description": "No sentence of .claude/agents/sdlc-claude-entry.md tells the dispatcher to ask the user, with AskUserQuestion or otherwise, about a `requests` entry (a new draft or an edit draft), and the \"Ask the user (AskUserQuestion), never decide\" section says the dispatcher never opens a blocking question for a draft."
+          },
+          {
+            "id": "WI-0309_REQ_001_AC_002",
+            "description": "The definition says that a draft awaiting approval never delays recording agent completions or starting `start` entries."
+          }
+        ]
+      },
+      {
+        "id": "WI-0309_REQ_002",
+        "name": "report-each-draft-once",
+        "description": "The dispatcher definition must have the dispatcher tell the user about each draft once, in its cycle report, when the draft first appears in `requests`, with `key`, `title`, `priority`, `requestedBy` and `path`, and report only the number of drafts awaiting approval (`counts.requires-approval`) in later reports.",
+        "reason": "Request, Required behavior: \"It tells the user about each draft once, in its cycle report, when the draft first appears in `requests`: `key`, `title`, `priority`, `requestedBy` and `path`. Later reports give the number of drafts awaiting approval, which the classification already counts as `requires-approval`.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0309_REQ_002_AC_001",
+            "description": "The \"Report\" section says that a draft is reported once, in the cycle report of the cycle in which it first appears in `requests`, with its `key`, `title`, `priority`, `requestedBy` and `path`, and that reports after that give only the number of drafts awaiting approval, `counts.requires-approval`."
+          },
+          {
+            "id": "WI-0309_REQ_002_AC_002",
+            "description": "SKILL.md no longer says the dispatcher asks the user about a draft (section 3.1 for edit drafts, section 3.8 \"The decision\"), and says that it reports each draft and runs `request approve` or `request reject` when the user says so."
+          }
+        ]
+      },
+      {
+        "id": "WI-0309_REQ_003",
+        "name": "act-only-on-the-users-message",
+        "description": "The dispatcher definition must keep that `request approve <key>` and `request reject <key> --reason <text>` run only when the user says so for that draft in a message, never on the dispatcher's own judgement or on an agent's report, and that a draft's full text is shown when the user asks for it; existing dispatcher behavior is otherwise unchanged.",
+        "reason": "Request, Required behavior: \"It runs `request approve <key>` or `request reject <key> --reason <text>` only when the user says so for that draft in a message, as today. It shows a draft's full text when the user asks for it.\" and Scope limits: \"Who approves does not change\"; the one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0309_REQ_003_AC_001",
+            "description": "The \"Ask the user (AskUserQuestion), never decide\" section still says that `request approve <key>` and `request reject <key> --reason <the user's reason>` run only to carry out the user's answer, never on the dispatcher's own judgement or on an agent's report, and that the full text of a draft, the file at its `path`, is shown when the user asks to see it; it says the user gives that answer in a message about that draft."
+          },
+          {
+            "id": "WI-0309_REQ_003_AC_002",
+            "description": "The bullets of the \"Ask about:\" list for `needs-user` items, `attention` entries, escalated items and an agent report the dispatcher cannot map still tell the dispatcher to ask (with AskUserQuestion where they say so now), `config-invalid` is still asked about once, and the sentence \"While a question is open, keep dispatching other items.\" stays."
+          },
+          {
+            "id": "WI-0309_REQ_003_AC_003",
+            "description": "`git diff --name-only master...HEAD` lists only .claude/agents/sdlc-claude-entry.md, SKILL.md, tests/agent-definitions.test.ts, tests/agent-definitions/WI-0309.test.ts and paths under .docs/work-items/WI-0309/; the diff of tests/agent-definitions.test.ts changes only expected values of the three tests that assert the old asking sentences, and renames or removes no test; and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0309 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0309/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only the dispatcher agent definition, its description in SKILL.md and their tests change; no sdlc command, state command, schema, Git hook or report contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
