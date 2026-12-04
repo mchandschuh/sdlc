@@ -51,7 +51,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -109,4 +109,102 @@ task:
         ref: .docs/work-items/WI-0204/steps/WI-0204-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip e95ad655 (implementation commit; merge base b5ca638a, the WI-0204 start commit). Decision: accepted, no high finding. The Merge subsection of stage `integrate` in .claude/agents/sdlc-integrator.md now has, right after WI-0128's unchanged tree confirmation sentence and before the rebuild and suite-run rules, a check right after the merge: the integrator lists `git rev-list <gated tip>..<merge commit>^1` with each commit's files against its first parent and identifies those the `Landed records:` paragraph does not name. When every such commit changes only another work item's `.docs/work-items/<other ID>/` files and every path of `git diff --name-only <gated tip> <merge commit>` is a path of a named or such commit, the merge stands and the report names the commits and paths. In every other case (a file outside another work item's records including one of the integrated work item, or a path no commit the merge brought in changes) the integrator does not revert without instruction, cleans up, flags the item, releases the lock and reports. The two bullets cover every case, including the vacuous one (no unnamed commit but an unexplained path falls to the second bullet). No text tells the integrator to rewrite the merge commit. The Clean up after a merge list of failed post-merge steps and the `## Report` section name the check. Three marked tests pin the rules; the diff of tests/agent-definitions.test.ts is 57 added and 0 deleted lines. Reviewer gates through STATE gate-run: typecheck exit 0, build exit 0, yarn test exit 0 (54 files, 1219 tests: 1218 passed, 1 skipped, 0 failed); STATE validate valid; `work-item trace` 5 rows, 0 gaps, 0 unresolved; `hook precommit testCase` exit 0."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "The paragraph after the tree confirmation sentence lists `git rev-list <gated tip>..<merge commit>^1`, each commit with its files taken against its first parent, and identifies each that the `Landed records:` paragraph does not name; it sits after `Run git merge --no-ff <branch>` and before both `rebuild the main checkout` and the full-suite rule (WI-0204_REQ_001_AC_001). The first-parent of the merge commit is the primary tip the merge was made on, so the range is exactly the commits the merge brought in. TC-LATE-COMMITS-DETECTED pins the order by index comparison and both phrases; they are absent from the primary branch's definition."
+        evidenceRefs:
+          - WI-0204-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "Bullet one is one sentence: when every unnamed commit changes only files under another work item's `.docs/work-items/<other ID>/` directory and every path of the tree diff is a path of a named commit or of one of those commits, the merge stands and each commit and its paths go into the report; the `## Report` section asks for those commits, their paths and whether the merge stood or the item was flagged (WI-0204_REQ_002_AC_001). Bullet two covers every other case of an unnamed commit or unexplained path: clean up (see \"Clean up after a merge\"), flag the item with those commits and paths, release the lock and report, worded as the failed suite run (WI-0204_REQ_002_AC_002). Together they are exhaustive: with no unnamed commit and an unexplained path the first condition fails and the second applies. TC-LATE-RECORDS-STAND pins the sentence with a regex that binds condition and consequence, and the Report entry."
+        evidenceRefs:
+          - WI-0204-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0204-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "Bullet two names an unnamed commit changing a file outside another work item's records, including a file under `.docs/work-items/<ID>/` of the integrated work item, and a path no commit the merge brought in changes, as the clean-up-and-flag case (WI-0204_REQ_003_AC_001). No text lets them stand, and neither bullet names a revert, amend or reset command; the Merge subsection still says a commit on the primary branch is never amended or replaced. The suite-run rule that follows is unchanged and still runs the full suite when the tree diff lists a path the `Landed records:` paragraph does not name. TC-OTHER-LATE-CHANGE-FLAGGED pins each phrase in a slice bounded to the rule and asserts the absence of such commands."
+        evidenceRefs:
+          - WI-0204-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "`git diff --name-only master...HEAD` lists .claude/agents/sdlc-integrator.md, tests/agent-definitions.test.ts and the WI-0204 test-strategy and implementation records; all are in ownedPaths or under .docs/work-items/WI-0204/, and no forbiddenFileWrites path (src/, schemas/, scripts/, .claude/scripts/, .claude/hooks/, .claude/sdlc-orchestrator.json, the other agent definitions, .env) is written. WI-0128's pre-merge rule, `Landed records:` paragraph and tree confirmation sentence keep their wording; the new paragraph is inserted after the confirmation and the sentence that followed it starts a new paragraph. Stage `plan-integrate` text is unchanged; the Clean up after a merge parenthetical gains one stage-`integrate` item, which does not alter plan-integrate behavior. The test diff removes nothing and changes no assertion, so the WI-0128 and WI-0076 integrator tests pass unchanged. Each of the three executable cases has one testImplementations entry and one marker (lines 483, 501, 516) above a test titled with its id; TC-SCOPE-AND-GATES is operational and reproduced by EVID-002 and EVID-003. The tests read only the committed agent definition."
+        evidenceRefs:
+          - WI-0204-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0204-30000000_FIND-002"
+    findings:
+      - id: WI-0204-30000000_FIND-001
+        severity: informational
+        status: open
+        message: "Lesser, disclosed in the implementation's second limitation. When the merge stands because of late records, the paths of those commits are not named in the `Landed records:` paragraph, so the unchanged WI-0276 suite-run rule treats them as `any other path` and the full suite runs on the primary branch. This is conservative (extra work, never a missed check), and changing that rule is outside this work item's scope (non-goal: WI-0128 rule unchanged)."
+        requestedChange: "Not pursued: the cost is one suite run in a rare window, and a missed code change is the larger risk and stays covered."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - .claude/agents/sdlc-integrator.md
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0204-30000000_FIND-002
+        severity: informational
+        status: open
+        message: "Lesser. The three tests are text pins of exact phrases: they prove the rule is stated, not that no other sentence contradicts it or that an integrator run follows it, and a rewording breaks them. This is the established style of the agent-definition tests and the strategy's stated limitation."
+        requestedChange: "Not pursued: inherent to text pins of agent definitions; no cheaper stronger check exists."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - tests/agent-definitions.test.ts
+        evidenceRefs:
+          - EVID-003
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0204-20000000#result/implementation
+        claim: "Reviewer read the full branch diff against the primary branch (.claude/.scratch/WI-0204/reviewer-diff.txt) and the whole Merge subsection and Clean up after a merge section of the integrator definition: +23 -2 lines in the definition, +57 -0 in tests/agent-definitions.test.ts, and the status/result updates in the WI-0204 records."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: test
+        ref: WI-0204-20000000#result/implementation
+        claim: "Reviewer run through `STATE gate-run --work-item WI-0204 --agent sdlc-reviewer` of the gates `STATE gates --work-item WI-0204` prints: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (54 files; 1219 tests: 1218 passed, 1 skipped, 0 failed; .claude/.scratch/WI-0204/reviewer-yarn-test.txt). The three WI-0204 tests and the WI-0128, WI-0076 and WI-0276 integrator tests pass."
+        tier: unit
+        source: host
+      - id: EVID-003
+        kind: validation
+        ref: WI-0204-20000000#result/implementation
+        claim: "`work-item trace --work-item WI-0204` exit 0: 5 rows, 0 gaps, 0 unresolved references; `STATE validate --work-item WI-0204` exit 0, valid, 0 findings; `sdlc hook precommit testCase` exit 0. `work-item amendments` shows every WI-0204 requirement and criterion in force, none amended. Fail-without-change by inspection: the phrases the tests require (`merge commit>^1`, `the merge stands`, `In every other case of an unnamed commit`) occur 0 times in the primary branch's definition, so each test fails there; this agrees with the implementer's recorded fail-before run (3 failed, 151 passed) and six single-change mutants."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "`sdlc work-item merge-check` is not registered in this build (the command is rejected as unknown), so no merge-check result exists."
+      - "The tests and this review prove what the integrator definition says, not what an integrator run does; no integration was run."
+      - "I did not re-run the implementer's mutants myself; I relied on inspection of the phrases against the primary branch's definition and on the recorded runs."
+    nonClaims:
+      - This review is not an approval for deployment or remote publication.
+      - Acceptance does not prove that an integrator run follows the definition.
+    executionReceipt:
+      executionId: WI-0204-30000000_EXEC-REVIEW-1
+      status: succeeded
