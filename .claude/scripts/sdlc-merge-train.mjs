@@ -5,19 +5,23 @@
 // integrator agent keeps every `integrate` and `plan-integrate` item the train does not take.
 //
 // Usage: node <sdlc>/.claude/scripts/sdlc-merge-train.mjs [--repository <path>] [--interval <seconds>] [--once]
+//                                                          [--clear-state-every-n-minutes <n>]
 //   --once   run one pass, print its outcome lines, and exit (used by the tests)
+//   --clear-state-every-n-minutes <n>   a positive whole number: a record of an unmergeable branch (see "Records" below)
+//            is cleared at the latest <n> minutes after it was written; 4320 (3 days) when the option is not given. Any
+//            other value ends the script with exit status 1 and one line on stderr, before any pass.
 //
 // One pass:
 //   1. While the integrator lock is held (by an integrator agent, another train, or anyone) or any integrator claim
 //      exists, the pass ends and changes nothing, the record included.
 //   2. The dispatch classification (classifyRepository) lists the work items in stage `integrate` of the primary
-//      branch. An item is a candidate when no agent claims it, no earlier train ejected it at its current branch tip,
-//      no user merge-as-is decision is recorded for it, and the integrator's stage-`integrate` preconditions hold for
-//      it (integrationPreconditionProblems of sdlc-dispatch-preview.mjs).
+//      branch. An item is a candidate when no agent claims it, no record of an earlier pass holds for it at its current
+//      branch tip (see "Records"), no user merge-as-is decision is recorded for it, and the integrator's
+//      stage-`integrate` preconditions hold for it (integrationPreconditionProblems of sdlc-dispatch-preview.mjs).
 //   3. The candidates are ranked as the start list ranks `integrate` candidates (rankIntegrationCandidates). In that
 //      order a candidate joins the train when `git merge-tree --write-tree` finds that it merges without a conflict
 //      with the tip of the primary branch and with every candidate taken before it. ownedPaths are never read. Every
-//      other `integrate` item is left, with its reason.
+//      other `integrate` item is left, with its reason. A conflict with the primary branch is recorded (see "Records").
 //   3a. (WI-0293) The classification also lists the work items in stage `plan-integrate`. A plan is a candidate when
 //      the preconditions of the integrator's `plan-integrate` step 1 hold: no agent claims it, an accepting strategy
 //      round (or the planner's recorded decline) names the newest planning commit, the work item is still request-only
@@ -44,8 +48,8 @@
 //      the primary branch when that tip is not its ancestor; every configured gate runs on the rebased tip through
 //      `gate-run` of the state script; then `validate` and `hook precommit testCase`, as the integrator runs them.
 //      A failure ejects the item: the rebase is aborted or the branch is reset to its tip from before the train, the
-//      ejection {tip, reason, at} is recorded in the item's orchestrator state so that no later train takes the item
-//      at that tip, and `ejected <ID>: <reason>` is printed. The item stays `integrate` for the integrator agent, and
+//      ejection is recorded in the item's orchestrator state (see "Records") so that no later train takes the item at
+//      that tip, and `ejected <ID>: <reason>` is printed. The item stays `integrate` for the integrator agent, and
 //      no re-review is requested: the branch is back at its reviewed tip. The train goes on with the next item.
 //   6. The main-checkout lock is then taken (as owner `sdlc-merge-train`, waiting for it as the integrator does) for
 //      the merge only. The commits on the primary branch that the gated tip does not contain are listed with the files
@@ -67,6 +71,23 @@
 //      with every such item left and the failure as the reason.
 // Running as a Monitor, it prints an `error:` line only when it differs from the previous pass's.
 //
+// Records (WI-0296): a pass remembers the `integrate` branches it found it cannot safely merge, in the item's
+// orchestrator state (`sdlc-orchestrator/items/<ID>.json` in the Git common directory), so that no later pass checks the
+// same branch again. Two findings are recorded, each with the branch tip (`tip`), the time it was written (`at`) and the
+// running entry session it was written under (`entryPid`, null when no entry session runs):
+//   - `mergeTrainEjection` {tip, reason, at, entryPid}: an item the train ejected (a rebase, a gate, a check or the merge
+//     failed);
+//   - `mergeTrainConflict` {tip, primaryTip, reason, at, entryPid}: an item `git merge-tree --write-tree` finds in
+//     conflict with the primary branch, written when the selection finds it.
+// While a record holds, the item is left for the integrator agent at its current tip without a merge-tree check, rebase,
+// gate run or merge, and merge-train.json lists it with a reason that names the earlier finding. A record holds only while
+// all of these are true: the item's branch is at the recorded tip; its entry session has not ended (its process is alive
+// and no other entry session holds the entry lock; a record without an entry session is cleared by the interval only);
+// and it was written no more than N minutes ago (4320 by default, `--clear-state-every-n-minutes`). The selection removes a
+// record that does not hold, each one on its own, and checks the item as any other. Leaving an item on its record does
+// not renew the record. An item left for any other reason (a conflict with another item of the train, a precondition, a
+// worktree that is not clean, a lock, a restart) and a plan are never recorded.
+//
 // Test seam, inert unless set: SDLC_MERGE_TRAIN_TEST_BEFORE_MERGE=<shell command> runs in the main checkout, with
 // SDLC_MERGE_TRAIN_ITEM=<ID> in its environment, just before each merge attempt, under both locks.
 
@@ -75,13 +96,16 @@ import { rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
-  acquireLock, defaultPrimaryBranch, isSdlcRepository, listClaims, loadConfig, lockOwner, logEvent, mainCheckout, MERGE_TRAIN_OWNER, mergeTrainRecordPath,
+  acquireLock, defaultPrimaryBranch, entryOwner, isSdlcRepository, isStale, listClaims, loadConfig, lockOwner, logEvent, mainCheckout, MERGE_TRAIN_OWNER, mergeTrainRecordPath,
   readItemState, releaseLock, repositoryRoot, SDLC_ROOT, updateItemState, writeJsonFile,
 } from './sdlc-orchestrator-lib.mjs';
 import { classifyRepository, integrationPreconditionProblems, planningOverlap, rankIntegrationCandidates } from './sdlc-dispatch-preview.mjs';
 
 const DEFAULT_INTERVAL_SECONDS = 15;
 const MIN_INTERVAL_SECONDS = 2;
+/** A record of an unmergeable branch is cleared at the latest this many minutes after it was written (3 days). */
+export const DEFAULT_CLEAR_STATE_MINUTES = 4320;
+const CLEAR_STATE_OPTION = 'clear-state-every-n-minutes';
 /** A train ends and a new one forms when the primary branch moves in another file; a pass forms at most this many. */
 export const MAX_TRAINS_PER_PASS = 5;
 /** The integrator's wait for the main-checkout lock: 10 looks, 20 seconds apart. */
@@ -258,28 +282,54 @@ function mergeTree(main, left, right) {
   }
 }
 
+/** The two keys of an item's orchestrator state that remember a branch the train found it cannot safely merge. */
+const RECORD_KEYS = ['mergeTrainEjection', 'mergeTrainConflict'];
+
+/** The session a record is written under: the process of the running entry session, null when none runs. */
+function currentEntryPid(root) {
+  const entry = entryOwner(root);
+  return entry?.alive === true && Number.isInteger(entry.pid) ? entry.pid : null;
+}
+
+/** Whether `record` still holds for a branch at `tip`: its tip, its entry session and its age (at most `minutes`) all agree. */
+function recordHolds(record, tip, entry, minutes, now) {
+  if (typeof record !== 'object' || record === null || record.tip !== tip || isStale(record, entry)) return false;
+  const written = typeof record.at === 'string' ? Date.parse(record.at) : Number.NaN;
+  return Number.isFinite(written) && Math.abs(now - written) <= minutes * 60 * 1000;
+}
+
+/** Removes the record `key` of the item's orchestrator state, and no other key. */
+function clearRecord(root, workItemId, key) {
+  updateItemState(root, workItemId, (state) => {
+    const { [key]: _removed, ...rest } = state;
+    return rest;
+  });
+}
+
 /**
  * Which of the `integrate` items and `plan-integrate` plans of the primary branch the train takes, in order, and why it
  * leaves each other one: { primaryTip, integrate, taken, plans, takenPlans, left } with `left` a Map from work-item id to
- * its reason. Writes nothing.
+ * its reason. Writes only the records of the header comment (WI-0296): it removes an item's record that does not hold,
+ * and records each conflict with the primary branch it finds.
  */
-function select(root, main, classification) {
+function select(root, main, classification, clearStateMinutes = DEFAULT_CLEAR_STATE_MINUTES) {
   const primary = classification.primaryBranch;
   const primaryTip = branchTip(main, primary);
   const integrate = classification.items.filter((item) => item.stage === 'integrate' && item.primaryBranch === undefined);
   const left = new Map();
   const candidates = [];
+  const entry = entryOwner(root);
+  const now = Date.now();
   for (const item of integrate) {
     const tip = branchTip(main, item.branch);
-    const ejection = readItemState(root, item.workItemId).mergeTrainEjection;
     if (tip === undefined) {
       left.set(item.workItemId, `its context branch ${item.branch} does not exist`);
     } else if (item.claimedBy !== undefined) {
       left.set(item.workItemId, `${item.claimedBy} holds it`);
     } else if (item.userDecision !== undefined) {
       left.set(item.workItemId, 'the user decided to merge it as it is (merge-as-is decision); the integrator agent merges it');
-    } else if (ejection?.tip === tip) {
-      left.set(item.workItemId, `an earlier train ejected it at this tip: ${ejection.reason}`);
+    } else if (remembered(root, item.workItemId, tip, primary, entry, clearStateMinutes, now, left)) {
+      // left on its record: no merge-tree check, rebase, gate run or merge, and the record is not renewed
     } else {
       const problems = integrationPreconditionProblems(root, item.workItemId, { primary });
       if (problems.length > 0) left.set(item.workItemId, `the integrator's preconditions do not hold: ${problems.join('; ')}`);
@@ -300,6 +350,7 @@ function select(root, main, classification) {
     const against = mergeTree(main, primaryTip, item.tip);
     if (against !== 'clean') {
       left.set(item.workItemId, against === 'conflict' ? `it conflicts with ${primary} at ${short(primaryTip)}` : `git merge-tree could not compare it with ${primary}`);
+      if (against === 'conflict') recordConflict(root, item, primary, primaryTip);
       continue;
     }
     const clash = taken.map((other) => ({ other, result: mergeTree(main, other.tip, item.tip) })).find(({ result }) => result !== 'clean');
@@ -310,6 +361,37 @@ function select(root, main, classification) {
     taken.push(item);
   }
   return { primaryTip, integrate, taken, plans, takenPlans, left };
+}
+
+/**
+ * Clears the records of `workItemId` that do not hold, and when one still holds (the ejection before the conflict) leaves
+ * the item on it: puts the reason in `left` and returns true.
+ */
+function remembered(root, workItemId, tip, primary, entry, minutes, now, left) {
+  const state = readItemState(root, workItemId);
+  let reason;
+  for (const key of RECORD_KEYS) {
+    if (state[key] === undefined) continue;
+    if (!recordHolds(state[key], tip, entry, minutes, now)) {
+      clearRecord(root, workItemId, key);
+    } else if (reason === undefined) {
+      reason = key === 'mergeTrainEjection'
+        ? `an earlier train ejected it at this tip: ${state[key].reason}`
+        : `an earlier pass found that it conflicts with ${primary} at ${short(String(state[key].primaryTip))}`;
+    }
+  }
+  if (reason === undefined) return false;
+  left.set(workItemId, reason);
+  return true;
+}
+
+/** Records that `item` conflicts with the primary branch at `primaryTip`, at the item's branch tip. */
+function recordConflict(root, item, primary, primaryTip) {
+  const reason = `it conflicts with ${primary} at ${short(primaryTip)}`;
+  updateItemState(root, item.workItemId, (state) => ({
+    ...state, mergeTrainConflict: { tip: item.tip, primaryTip, reason, at: new Date().toISOString(), entryPid: currentEntryPid(root) },
+  }));
+  logEvent(root, { type: 'merge-train-conflict', workItemId: item.workItemId, tip: item.tip, primaryTip, reason });
 }
 
 /** The record of a strategy round of a planning branch, or undefined when it is not a readable JSON object. */
@@ -424,7 +506,7 @@ function landedRecords(main, workItemId, gatedTip, primary) {
 
 function ejectedLine(context, root, item, tip, reason) {
   const why = oneLine(reason);
-  updateItemState(root, item.workItemId, (state) => ({ ...state, mergeTrainEjection: { tip, reason: why, at: new Date().toISOString() } }));
+  updateItemState(root, item.workItemId, (state) => ({ ...state, mergeTrainEjection: { tip, reason: why, at: new Date().toISOString(), entryPid: currentEntryPid(root) } }));
   logEvent(root, { type: 'merge-train-ejected', workItemId: item.workItemId, tip, reason: why });
   context.reasons.set(item.workItemId, `ejected by the merge train: ${why}`);
   return `ejected ${item.workItemId}: ${why}`;
@@ -744,7 +826,7 @@ function integratorClaims(root) {
 async function runTrain(root, main, context, emit) {
   const classification = classifyRepository(root);
   context.primaryBranch = classification.primaryBranch;
-  const plan = select(root, main, classification);
+  const plan = select(root, main, classification, context.clearStateMinutes);
   context.integrate = plan.integrate;
   context.plans = plan.plans;
   context.reasons = plan.left;
@@ -787,13 +869,18 @@ async function runTrain(root, main, context, emit) {
   }
 }
 
-/** One pass over the `plan-integrate` and `integrate` items of `root`'s repository; prints its outcome lines through `emit`. */
-export async function trainPass(root, emit = (line) => console.log(line)) {
+/**
+ * One pass over the `plan-integrate` and `integrate` items of `root`'s repository; prints its outcome lines through `emit`.
+ * `options.clearStateMinutes` is N of the header comment's "Records", 4320 when not given.
+ */
+export async function trainPass(root, emit = (line) => console.log(line), options = {}) {
   const main = mainCheckout(root);
   if (main === undefined) throw new Error(`no main checkout found for ${root}`);
   if (lockOwner(root, 'integrator') || integratorClaims(root).length > 0) return;
   rootOfPass = root;
-  const context = { primaryBranch: undefined, selected: false, integrate: [], plans: [], reasons: new Map(), merged: new Set() };
+  const context = {
+    primaryBranch: undefined, selected: false, integrate: [], plans: [], reasons: new Map(), merged: new Set(), clearStateMinutes: options.clearStateMinutes ?? DEFAULT_CLEAR_STATE_MINUTES,
+  };
   try {
     let outcome;
     for (let trains = 0; trains < MAX_TRAINS_PER_PASS; trains += 1) {
@@ -826,9 +913,25 @@ function option(argv, name) {
   return index >= 0 ? argv[index + 1] : undefined;
 }
 
+/** The value of `--clear-state-every-n-minutes`: 4320 when absent, else its positive whole number, else null (invalid). */
+function clearStateMinutes(argv) {
+  const prefix = `--${CLEAR_STATE_OPTION}=`;
+  const joined = argv.find((argument) => argument.startsWith(prefix));
+  const index = argv.indexOf(`--${CLEAR_STATE_OPTION}`);
+  if (joined === undefined && index < 0) return DEFAULT_CLEAR_STATE_MINUTES;
+  const value = joined !== undefined ? joined.slice(prefix.length) : argv[index + 1];
+  const minutes = typeof value === 'string' && /^[0-9]+$/u.test(value) ? Number(value) : 0;
+  return Number.isSafeInteger(minutes) && minutes > 0 ? minutes : null;
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
   installSignalHandlers();
   const argv = process.argv.slice(2);
+  const minutes = clearStateMinutes(argv);
+  if (minutes === null) {
+    console.error(`sdlc-merge-train: --${CLEAR_STATE_OPTION} needs a positive whole number of minutes`);
+    process.exit(1);
+  }
   const start = option(argv, 'repository') ?? process.cwd();
   const root = repositoryRoot(start);
   if (!root) {
@@ -837,7 +940,7 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
   }
   if (argv.includes('--once')) {
     try {
-      await trainPass(root);
+      await trainPass(root, undefined, { clearStateMinutes: minutes });
     } catch (error) {
       console.error(`sdlc-merge-train: ${error instanceof Error ? error.message : String(error)}`);
       process.exitCode = 1;
@@ -848,7 +951,7 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
     for (;;) {
       let failure;
       try {
-        await trainPass(root);
+        await trainPass(root, undefined, { clearStateMinutes: minutes });
       } catch (error) {
         failure = `error: ${error instanceof Error ? error.message : String(error)}`;
       }
