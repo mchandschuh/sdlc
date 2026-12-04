@@ -89,7 +89,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -185,4 +185,183 @@ task:
     - 'Update README.md (Installation, and the bundle, shim and launch passages that say how a repository is set up on another machine) and SKILL.md (section 7 and the command table of section 2) minimally and as implemented: the generator, the generated script and its default path, the order of the sources, the flags, the exit codes, the allow-list file, `install.mjs --from-bundle`, and that hooks need the shim in the home; keep the phrases existing tests of README.md and SKILL.md assert (search the tests directory for the strings of the passages you touch); add no `/home/` path.'
     - After the final commit record the README and SKILL.md inspection (WI-0288-10000000_TC-DOCS), then WI-0288-10000000_TC-SCOPE-AND-GATES after the final edit, each as a verification entry.
     - 'Ordering: scripts/install.mjs is also owned by WI-0287 (which lands first, as a dependency), WI-0219 and WI-0257, and WI-0287 names WI-0159, WI-0194, WI-0244 and WI-0291 too; tests/fixtures/cli-help/root.txt, tests/command-discovery.test.ts, tests/collection-list-removal.test.ts and tests/cli-help.test.ts by WI-0287, WI-0216, WI-0217 and, for two of them, WI-0269; README.md by WI-0257, WI-0286 and WI-0287; SKILL.md by many open items. WI-0289 (request only) adds archive packing and installing; WI-0290 gates the series. If any of them lands first, rebase onto master and keep both changes. If one of them has moved or replaced code this task changes, rebase, request the paths where the code then lives with `STATE scope-request`, and request the wording of each criterion and test case that names the old place with `STATE amend-request`; never stop or flag the work item for this. If WI-0289 has defined a bundle archive format that differs from the gzip tar of AC_002 of WI-0288_REQ_004, request the wording of that criterion and of TC-ARCHIVE-SOURCE with `STATE amend-request` and follow WI-0289''s format.'
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: sdlc bootstrap, the template scripts/bootstrap-template.mjs it copies, the --from-bundle mode of scripts/install.mjs, the closed schema sdlc-trusted-sources/v1, the help and characterization files, README.md and SKILL.md are done; the 13 executable test cases are proven by marked tests in tests/install/WI-0288.test.ts. No strategy test case was added and no scope or amendment request was needed.
+      changes:
+        - id: WI-0288-20000000_CHANGE-001
+          type: production-code
+          summary: "scripts/bootstrap-template.mjs (new): the setup script `sdlc bootstrap` writes, one ES module that imports node: modules only. It parses --sdlc, --offline, --ci, --yes, --print-id and --help (the help names every option and the exit codes 0, 1, 2, 10 to 16); finds the repository of its own directory; reads and checks .sdlc/binding.json (exit 2: schema, repositoryId, hash, version, id equal to <version>-<hash12>, source commit, URL forms of sdlc-binding/v1, archives, a readable node range); --print-id; checks the running Node against sdlc.node (exit 16); resolves the home (SDLC_HOME or ~/.sdlc); with <home>/<id>/bundle.json at the pinned hash it goes straight to the setup; exits 10 for --offline without --sdlc; decides trust for a network URL (<home>/trusted-sources.json, --yes, one answer line from standard input, --ci never asks; exit 15); obtains sdlc into a temporary directory under os.tmpdir() from --sdlc (commit check, exit 12), the first archive (Node fetch, sha256 compared with the pin before extraction, exit 13; HTTP 401 and 403 exit 11; gunzip by node:zlib into tar) or a git clone checked out at the pinned commit (exit 12 when absent, exit 11 for git authentication errors); builds a checkout with its scripts/build-bundle.mjs and --final-path <home>/<id> (exit 14, the build TMPDIR is inside the script temporary directory); compares the bundle hash and id with the pin (exit 13) and installs with the bundle own `bundle install` (a failing install exits 13); adds a trusted URL to the allow-list only after the install; runs `install.mjs --from-bundle` of the installed bundle in the clone. Children are spawned asynchronously; SIGINT, SIGTERM and SIGHUP abort the fetch, kill the child, remove the temporary directory and exit 130, 143 and 129; the directory is also removed on every exit path."
+          paths:
+            - scripts/bootstrap-template.mjs
+          objectiveRefs:
+            - WI-0288-20000000_OBJ-002
+            - WI-0288-20000000_OBJ-003
+        - id: WI-0288-20000000_CHANGE-002
+          type: production-code
+          summary: "scripts/install.mjs: the new option --from-bundle. It requires that the script is <home>/<id>/scripts/install.mjs of an installed bundle (bundle.json naming the directory name as its id), refuses --bind, --link-source, --dry-run and --skill, and refuses before the first write; then places the bundle shim as the executable <home>/bin/sdlc.mjs with <home>/bin/sdlc and <home>/bin/init.mjs, writes current.json only when none exists, installs the Git hooks, adds the info/exclude line and registers the repository, with the helpers the default run uses; it prints one line and no report. The help names --from-bundle. Nothing else of the installer changed (the default run, --bind, --dry-run and --link-source are as WI-0287 left them)."
+          paths:
+            - scripts/install.mjs
+          objectiveRefs:
+            - WI-0288-20000000_OBJ-003
+            - WI-0288-20000000_OBJ-004
+        - id: WI-0288-20000000_CHANGE-003
+          type: production-code
+          summary: "src/cli/commands/bootstrap.command.ts (new): `sdlc bootstrap [--path <file>]` with help metadata. It finds the repository of the working directory, resolves --path below it (refusing an absolute path and one that leaves the repository), reads scripts/bootstrap-template.mjs from the sdlc root of the running CLI (resolved from the command module location, so it works from an installed bundle), writes it executable with no commit, leaves a file with the same bytes as it is and refuses a file with other bytes."
+          paths:
+            - src/cli/commands/bootstrap.command.ts
+          objectiveRefs:
+            - WI-0288-20000000_OBJ-001
+        - id: WI-0288-20000000_CHANGE-004
+          type: schema
+          summary: "schemas/sdlc-trusted-sources/v1/sdlc-trusted-sources.schema.json: the closed schema of <home>/trusted-sources.json, a schema constant and a unique list of URLs of the forms sdlc-binding/v1 allows."
+          paths:
+            - schemas/sdlc-trusted-sources/v1/sdlc-trusted-sources.schema.json
+          objectiveRefs:
+            - WI-0288-20000000_OBJ-004
+        - id: WI-0288-20000000_CHANGE-005
+          type: test-code
+          summary: "tests/install/WI-0288.test.ts holds the 13 marked tests; tests/support/bootstrap.ts holds the helpers only they use: the fixture checkout and the bundle built from it for the home of one shared world, its gzip tar, bindings and fresh clones of a consumer that commits the script, the emptied home between scenarios, the download stand-in preloaded into the script Node process, the fake git (records every call, fails a clone with an authentication error or waits after announcing itself), the git URL redirection, snapshots of the home, the clone and TMPDIR, and the signal runner."
+          paths:
+            - tests/install/WI-0288.test.ts
+            - tests/support/bootstrap.ts
+          objectiveRefs:
+            - WI-0288-20000000_OBJ-001
+            - WI-0288-20000000_OBJ-002
+            - WI-0288-20000000_OBJ-003
+            - WI-0288-20000000_OBJ-004
+        - id: WI-0288-20000000_CHANGE-006
+          type: test-code
+          summary: "Help and characterization of the command: tests/fixtures/cli-help/bootstrap.txt, the updated tests/fixtures/cli-help/root.txt, tests/support/cli-command-fixtures/bootstrap.json (a mutating success row on the fresh fixture, absolute and outside refusals, an unknown option; the success row pins the sha256 of the written script, so a later change to the template re-pins it), and the list entry in tests/command-discovery.test.ts, tests/collection-list-removal.test.ts and the top-level list of tests/cli-help.test.ts (entries only, no marker)."
+          paths:
+            - tests/fixtures/cli-help/bootstrap.txt
+            - tests/fixtures/cli-help/root.txt
+            - tests/support/cli-command-fixtures/bootstrap.json
+            - tests/command-discovery.test.ts
+            - tests/collection-list-removal.test.ts
+            - tests/cli-help.test.ts
+          objectiveRefs:
+            - WI-0288-20000000_OBJ-001
+            - WI-0288-20000000_OBJ-004
+        - id: WI-0288-20000000_CHANGE-007
+          type: documentation
+          summary: 'README.md (Installation: the new section "Setup for a teammate: `sdlc bootstrap`", the --from-bundle line and the bootstrap entry of the commands list) and SKILL.md (the command table of section 2 and a paragraph of section 7): the generator, the generated script and its default path, the order of the sources, the flags, the exit codes, the allow-list file, install.mjs --from-bundle and that the hooks need the shim.'
+          paths:
+            - README.md
+            - SKILL.md
+          objectiveRefs:
+            - WI-0288-20000000_OBJ-004
+        - id: WI-0288-20000000_CHANGE-008
+          type: documentation
+          summary: "Task record: this implementation result and the task status; the test strategy task status moved to awaiting-review."
+          paths:
+            - .docs/work-items/WI-0288/steps/WI-0288-20000000-implementation.yaml
+            - .docs/work-items/WI-0288/steps/WI-0288-10000000-test-strategy.yaml
+          objectiveRefs:
+            - WI-0288-20000000_OBJ-001
+            - WI-0288-20000000_OBJ-002
+            - WI-0288-20000000_OBJ-003
+            - WI-0288-20000000_OBJ-004
+      testImplementations:
+        - testCaseRef: WI-0288-10000000#test-case/WI-0288-10000000_TC-GENERATE
+          path: tests/install/WI-0288.test.ts
+          selector: WI-0288-10000000_TC-GENERATE sdlc bootstrap writes the setup script, with no sdlc code, and commits nothing
+          traceMarker: "SDLC-TEST-CASE: WI-0288-10000000_TC-GENERATE"
+        - testCaseRef: WI-0288-10000000#test-case/WI-0288-10000000_TC-GENERATE-REFUSALS
+          path: tests/install/WI-0288.test.ts
+          selector: WI-0288-10000000_TC-GENERATE-REFUSALS sdlc bootstrap refuses an unsafe path, a non-repository and an overwrite of a different file
+          traceMarker: "SDLC-TEST-CASE: WI-0288-10000000_TC-GENERATE-REFUSALS"
+        - testCaseRef: WI-0288-10000000#test-case/WI-0288-10000000_TC-BINDING-REFUSALS
+          path: tests/install/WI-0288.test.ts
+          selector: WI-0288-10000000_TC-BINDING-REFUSALS an invalid binding exits 2 and an unsupported Node exits 16, each before anything is written
+          traceMarker: "SDLC-TEST-CASE: WI-0288-10000000_TC-BINDING-REFUSALS"
+        - testCaseRef: WI-0288-10000000#test-case/WI-0288-10000000_TC-INSTALLED-NOOP
+          path: tests/install/WI-0288.test.ts
+          selector: WI-0288-10000000_TC-INSTALLED-NOOP with the pinned bundle installed the script touches no network and no bundle file, prints the id on request and sets the clone up
+          traceMarker: "SDLC-TEST-CASE: WI-0288-10000000_TC-INSTALLED-NOOP"
+        - testCaseRef: WI-0288-10000000#test-case/WI-0288-10000000_TC-TRUST
+          path: tests/install/WI-0288.test.ts
+          selector: WI-0288-10000000_TC-TRUST an untrusted source exits 15 before any fetch; the allow-list, --yes, an answer and --ci decide as specified
+          traceMarker: "SDLC-TEST-CASE: WI-0288-10000000_TC-TRUST"
+        - testCaseRef: WI-0288-10000000#test-case/WI-0288-10000000_TC-OFFLINE
+          path: tests/install/WI-0288.test.ts
+          selector: WI-0288-10000000_TC-OFFLINE --offline exits 10 without an installed bundle and still installs from a local --sdlc checkout
+          traceMarker: "SDLC-TEST-CASE: WI-0288-10000000_TC-OFFLINE"
+        - testCaseRef: WI-0288-10000000#test-case/WI-0288-10000000_TC-FRESH-CLONE-INSTALL
+          path: tests/install/WI-0288.test.ts
+          selector: WI-0288-10000000_TC-FRESH-CLONE-INSTALL a fresh clone and one script from a local checkout end with the bundle installed, the hooks present and the temporary directory gone
+          traceMarker: "SDLC-TEST-CASE: WI-0288-10000000_TC-FRESH-CLONE-INSTALL"
+        - testCaseRef: WI-0288-10000000#test-case/WI-0288-10000000_TC-CLONE-SOURCE
+          path: tests/install/WI-0288.test.ts
+          selector: WI-0288-10000000_TC-CLONE-SOURCE a git clone is checked out at the exact pinned commit, not at the tip
+          traceMarker: "SDLC-TEST-CASE: WI-0288-10000000_TC-CLONE-SOURCE"
+        - testCaseRef: WI-0288-10000000#test-case/WI-0288-10000000_TC-ARCHIVE-SOURCE
+          path: tests/install/WI-0288.test.ts
+          selector: WI-0288-10000000_TC-ARCHIVE-SOURCE a sha256-verified archive is installed without a clone or a build, and only the first archive is used
+          traceMarker: "SDLC-TEST-CASE: WI-0288-10000000_TC-ARCHIVE-SOURCE"
+        - testCaseRef: WI-0288-10000000#test-case/WI-0288-10000000_TC-FETCH-FAILURES
+          path: tests/install/WI-0288.test.ts
+          selector: WI-0288-10000000_TC-FETCH-FAILURES authentication, commit, hash, integrity and build failures exit 11 to 14 and install nothing
+          traceMarker: "SDLC-TEST-CASE: WI-0288-10000000_TC-FETCH-FAILURES"
+        - testCaseRef: WI-0288-10000000#test-case/WI-0288-10000000_TC-TEMP-SIGNALS
+          path: tests/install/WI-0288.test.ts
+          selector: WI-0288-10000000_TC-TEMP-SIGNALS SIGINT, SIGTERM and SIGHUP while fetching remove the temporary directory and install nothing
+          traceMarker: "SDLC-TEST-CASE: WI-0288-10000000_TC-TEMP-SIGNALS"
+        - testCaseRef: WI-0288-10000000#test-case/WI-0288-10000000_TC-FROM-BUNDLE
+          path: tests/install/WI-0288.test.ts
+          selector: WI-0288-10000000_TC-FROM-BUNDLE install.mjs --from-bundle sets a clone up from an installed bundle and refuses what it must not do
+          traceMarker: "SDLC-TEST-CASE: WI-0288-10000000_TC-FROM-BUNDLE"
+        - testCaseRef: WI-0288-10000000#test-case/WI-0288-10000000_TC-HELP-AND-SCHEMA
+          path: tests/install/WI-0288.test.ts
+          selector: WI-0288-10000000_TC-HELP-AND-SCHEMA the help of the command and of the script is complete and the allow-list schema is closed
+          traceMarker: "SDLC-TEST-CASE: WI-0288-10000000_TC-HELP-AND-SCHEMA"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0288-20000000_OBJ-001
+        - WI-0288-20000000_OBJ-002
+        - WI-0288-20000000_OBJ-003
+        - WI-0288-20000000_OBJ-004
+      tests:
+        - id: WI-0288-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0288-10000000#test-case/WI-0288-10000000_TC-GENERATE
+            - WI-0288-10000000#test-case/WI-0288-10000000_TC-GENERATE-REFUSALS
+            - WI-0288-10000000#test-case/WI-0288-10000000_TC-BINDING-REFUSALS
+            - WI-0288-10000000#test-case/WI-0288-10000000_TC-INSTALLED-NOOP
+            - WI-0288-10000000#test-case/WI-0288-10000000_TC-TRUST
+            - WI-0288-10000000#test-case/WI-0288-10000000_TC-OFFLINE
+            - WI-0288-10000000#test-case/WI-0288-10000000_TC-FRESH-CLONE-INSTALL
+            - WI-0288-10000000#test-case/WI-0288-10000000_TC-CLONE-SOURCE
+            - WI-0288-10000000#test-case/WI-0288-10000000_TC-ARCHIVE-SOURCE
+            - WI-0288-10000000#test-case/WI-0288-10000000_TC-FETCH-FAILURES
+            - WI-0288-10000000#test-case/WI-0288-10000000_TC-TEMP-SIGNALS
+            - WI-0288-10000000#test-case/WI-0288-10000000_TC-FROM-BUNDLE
+            - WI-0288-10000000#test-case/WI-0288-10000000_TC-HELP-AND-SCHEMA
+          target: tests/install/WI-0288.test.ts
+          command: yarn vitest run tests/install/WI-0288.test.ts (and yarn test through STATE gate-run)
+          status: passed
+          result: '13 marked tests pass (tests/install/WI-0288.test.ts; the full yarn test run: 87 files, 1501 passed, 1 skipped, 0 failed). Fail-without-change: with the production files removed (scripts/bootstrap-template.mjs, scripts/install.mjs reverted to master, src/cli/commands/bootstrap.command.ts and its compiled file, schemas/sdlc-trusted-sources) all 13 tests fail; 11 of them fail in the fixture setup (ENOENT on scripts/bootstrap-template.mjs, which every clone commits), TC-GENERATE-REFUSALS fails on the exit status (the command is unknown, exit 2) and TC-HELP-AND-SCHEMA on the missing schema. A second run with only scripts/install.mjs reverted (.claude/.scratch/WI-0288/implementer-fail-without-installer-mode.txt) shows the installer mode is detected: TC-INSTALLED-NOOP, TC-TRUST, TC-OFFLINE, TC-FRESH-CLONE-INSTALL, TC-CLONE-SOURCE, TC-ARCHIVE-SOURCE (the setup step: Unknown option "--from-bundle"), TC-FROM-BUNDLE and TC-HELP-AND-SCHEMA (the help) fail, while TC-GENERATE, TC-GENERATE-REFUSALS, TC-BINDING-REFUSALS, TC-FETCH-FAILURES and TC-TEMP-SIGNALS pass either way because they stop before the setup step.'
+        - id: WI-0288-20000000_EXEC-002
+          type: inspection
+          testCaseRefs:
+            - WI-0288-10000000#test-case/WI-0288-10000000_TC-DOCS
+          target: README.md and SKILL.md
+          command: Read the Installation section of README.md, section 7 and the command table of section 2 of SKILL.md; git diff -U0 README.md SKILL.md | grep "^+" | grep -c /home/
+          status: passed
+          result: "README.md Installation has the section \"Setup for a teammate: `sdlc bootstrap`\": the generator command and the generated script at its default path scripts/install.mjs (and --path), the order of the sources (--sdlc, the first archive, a git clone at the pinned commit), the flags --sdlc, --offline, --ci, --yes, --print-id and --help, the exit codes 1, 2, 10 to 16, the allow-list <home>/trusted-sources.json (sdlc-trusted-sources/v1) and install.mjs --from-bundle; it also adds the --from-bundle line to the option list and sdlc bootstrap to the commands list. SKILL.md has a row `bootstrap` in the command table of section 2 and the paragraph \"Bootstrap for teammates\" in section 7 with the same items. The count of added lines with /home/ in README.md and SKILL.md is 0 (git diff -U0 README.md SKILL.md | grep '^+' | grep -c /home/)."
+        - id: WI-0288-20000000_EXEC-003
+          type: operational
+          testCaseRefs:
+            - WI-0288-10000000#test-case/WI-0288-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0288 context branch
+          command: git diff --name-only master...HEAD; yarn typecheck; yarn build; yarn test; the schema gate; node ./bin/cli.js work-item validate --work-item WI-0288 --json (each gate through STATE gate-run after the final edit)
+          status: passed
+          result: "git diff --name-only master...HEAD before the commit lists only the owned paths of the implementation task (README.md, SKILL.md, scripts/bootstrap-template.mjs, scripts/install.mjs, src/cli/commands/bootstrap.command.ts, schemas/sdlc-trusted-sources/v1/sdlc-trusted-sources.schema.json, tests/install/WI-0288.test.ts, tests/support/bootstrap.ts, tests/fixtures/cli-help/root.txt, tests/fixtures/cli-help/bootstrap.txt, tests/support/cli-command-fixtures/bootstrap.json, tests/command-discovery.test.ts, tests/collection-list-removal.test.ts, tests/cli-help.test.ts) and the two WI-0288 task records; none of the paths a non-goal forbids. After the final edit of the code, tests and documents, each through STATE gate-run: yarn typecheck exit 0, yarn build exit 0, the schema gate exit 0 (107 schemas PASS, sdlc-trusted-sources/v1 among them), yarn test exit 0 (87 files, 1501 passed, 1 skipped); STATE validate and sdlc hook precommit testCase run after the task record edit (below)."
+    limitations:
+      - The tests use a fake yarn in mode real that copies this checkout dist/, so yarn build must have run for the bundle CLI under test to answer the commands; no real yarn, no network and no real remote are used. The download and the clone are stand-ins (a preloaded replacement of fetch, a fake git, a git URL redirection), so a real https or ssh transport and a real credential prompt are not exercised.
+      - The success row of the characterization file pins the sha256 of the bytes `sdlc bootstrap` writes, so every later change to scripts/bootstrap-template.mjs re-pins tests/support/cli-command-fixtures/bootstrap.json.
+      - --from-bundle also refuses --dry-run and --skill, which the requirement does not list (the mode has no dry run and does not link the skill); it does not refuse the sdlc repository itself, which the default run guards through its checkout.
+      - The archive format is the one of AC_002 of WI-0288_REQ_004 (a gzip tar whose top level holds bundle.json); WI-0289 was not landed, so no other format was followed.

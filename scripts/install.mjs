@@ -402,8 +402,17 @@ Options:
                      elsewhere, never a regular file.
   --no-agents        Accepted for compatibility. A default run never links ~/.claude/agents; --link-source does,
                      unless --no-agents is given.
+  --from-bundle      Set the repository up from the installed bundle this script belongs to, with no sdlc checkout
+                     and no build: the setup the repository's own bootstrap script (\`sdlc bootstrap\`) runs after it
+                     has installed the bundle. This script must be <home>/<id>/scripts/install.mjs of an installed
+                     bundle. Installs the bundle's shim as the executable <home>/bin/sdlc.mjs with <home>/bin/sdlc
+                     and <home>/bin/init.mjs, writes <home>/current.json naming the bundle only when none exists,
+                     registers the repository, installs the Git hooks and adds the info/exclude line. Installs no
+                     bundle, builds nothing, commits nothing, prints one line on standard output and no JSON
+                     report. Refused, changing nothing, with --bind, --link-source, --dry-run or --skill, and for a
+                     copy of the bundle outside <home>/<id>.
 
-A default run (not --help, --dry-run or --link-source):
+A default run (not --help, --dry-run, --link-source or --from-bundle):
   - builds the bundle of HEAD with the final path <home>/<id> and installs it (created, or unchanged for an id
     already installed), and records where it was built from in <home>/sources/<id>.json (sdlc-bundle-source/v1);
   - installs the bundle's shim as the executable <home>/bin/sdlc.mjs, an executable <home>/bin/sdlc that runs it,
@@ -423,7 +432,7 @@ sdlc-install-report/v1. An unknown option or an extra argument changes nothing a
 
 /** Parse every argument before anything changes; an argument error is thrown as one line. */
 function parseArguments(argv) {
-  const options = { help: false, hooks: false, agents: true, skill: undefined, bind: false, allowDowngrade: false, dryRun: false, linkSource: false };
+  const options = { help: false, hooks: false, agents: true, skill: undefined, bind: false, allowDowngrade: false, dryRun: false, linkSource: false, fromBundle: false };
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
     if (argument === '-h' || argument === '--help') options.help = true;
@@ -433,6 +442,7 @@ function parseArguments(argv) {
     else if (argument === '--allow-downgrade') options.allowDowngrade = true;
     else if (argument === '--dry-run') options.dryRun = true;
     else if (argument === '--link-source') options.linkSource = true;
+    else if (argument === '--from-bundle') options.fromBundle = true;
     else if (argument === '--skill' || argument.startsWith('--skill=')) {
       const value = argument === '--skill' ? argv[index + 1] : argument.slice('--skill='.length);
       if (!value || (argument === '--skill' && value.startsWith('-'))) throw new Error('--skill requires a directory argument.');
@@ -446,6 +456,11 @@ function parseArguments(argv) {
   }
   if (options.bind && options.linkSource) throw new Error('--bind cannot be combined with --link-source: the rollback binds nothing to a bundle. Nothing was changed.');
   if (options.allowDowngrade && !options.bind) throw new Error('--allow-downgrade is only meaningful with --bind. Nothing was changed.');
+  if (options.fromBundle) {
+    for (const [refused, name] of [[options.bind, '--bind'], [options.linkSource, '--link-source'], [options.dryRun, '--dry-run'], [options.skill !== undefined, '--skill']]) {
+      if (refused) throw new Error(`--from-bundle cannot be combined with ${name}: it only sets the repository up from an installed bundle. Nothing was changed.`);
+    }
+  }
   return options;
 }
 
@@ -1030,6 +1045,51 @@ async function runBundleInstall(options) {
   }
 }
 
+/**
+ * WI-0288: `--from-bundle`. The per-clone setup of a repository from the installed bundle this script belongs to, which the
+ * repository's own bootstrap script runs after it has installed the bundle. It builds nothing, installs no bundle and commits
+ * nothing: the shim and init.mjs of the bundle go into the sdlc home, current.json is written only when none exists, and the
+ * repository is registered, gets its Git hooks and the info/exclude line. Every refusal is decided before the first write.
+ */
+async function runFromBundle() {
+  const bundlePath = realpathSync(SDLC_ROOT);
+  const id = basename(bundlePath);
+  const home = sdlcHome();
+  let homeReal;
+  try {
+    homeReal = realpathSync(home);
+  } catch {
+    homeReal = home;
+  }
+  let manifest;
+  try {
+    manifest = JSON.parse(readFileSync(join(bundlePath, 'bundle.json'), 'utf8'));
+  } catch {
+    manifest = undefined;
+  }
+  if (!BUNDLE_ID.test(id) || dirname(bundlePath) !== homeReal || !jsonObject(manifest) || manifest.id !== id) {
+    throw new Error(`--from-bundle must run from an installed bundle: this script is in ${bundlePath}, which is not <home>/<id> of the sdlc home ${home} with a bundle.json that names that id. Nothing was changed.`);
+  }
+  for (const name of ['sdlc-shim.mjs', 'init.mjs']) {
+    if (!existsSync(join(bundlePath, 'scripts', name))) throw new Error(`The bundle ${id} has no scripts/${name}. Nothing was changed.`);
+  }
+  const root = repositoryRoot();
+  await installRegistration(root, { dryRun: true });
+
+  const shimPath = join(home, 'bin', 'sdlc.mjs');
+  const linkPath = join(home, 'bin', 'sdlc');
+  const initPath = join(home, 'bin', 'init.mjs');
+  const currentPath = join(home, 'current.json');
+  const shimFile = await placeFile(shimPath, await readFile(join(bundlePath, 'scripts', 'sdlc-shim.mjs')), 0o755, false);
+  combineStatus(shimFile, await placeLink(linkPath, 'sdlc.mjs', false));
+  await placeFile(initPath, await readFile(join(bundlePath, 'scripts', 'init.mjs')), 0o755, false);
+  if (!existsSync(currentPath)) await placeFile(currentPath, Buffer.from(`${JSON.stringify({ schema: CURRENT_SCHEMA, id }, null, 2)}\n`, 'utf8'), 0o644, false);
+  const hooks = await installHooks(root, false);
+  await installExclude(root, false);
+  const registry = await installRegistration(root, { dryRun: false });
+  return `set up ${registry.root} from the installed bundle ${id}: shim ${shimPath}, ${hooks.length} Git hook${hooks.length === 1 ? '' : 's'}, registry entry ${registry.status}.`;
+}
+
 /** The legacy run (`--link-source`), as the installer ran before the bundle layout, with the report marked and a dry run that writes nothing. */
 async function runLinkSource(options) {
   const dryRun = options.dryRun;
@@ -1070,8 +1130,11 @@ try {
   if (options.help) {
     console.log(USAGE);
   } else {
-    const report = options.linkSource ? await runLinkSource(options) : await runBundleInstall(options);
-    console.log(JSON.stringify(report, null, 2));
+    if (options.fromBundle) console.log(await runFromBundle());
+    else {
+      const report = options.linkSource ? await runLinkSource(options) : await runBundleInstall(options);
+      console.log(JSON.stringify(report, null, 2));
+    }
   }
 } catch (error) {
   console.error(error instanceof Error ? error.message : 'SDLC installation failed');
