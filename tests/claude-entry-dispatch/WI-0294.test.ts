@@ -443,7 +443,7 @@ describe('the start order and the response schema (WI-0294)', () => {
     expect(START_ORDER[START_ORDER.indexOf('plan') + 1], 'score directly after plan').toBe('score');
     expect(START_ORDER[START_ORDER.indexOf('accept') + 1], 'accept still directly before plan').toBe('plan');
     expect(START_ORDER.filter((stage) => stage !== 'score'), 'every other stage keeps its place').toEqual(
-      ['plan-integrate', 'integrate', 'review', 'strategy-review', 'scope-request-review', 'amendment-review', 'rework', 'resume', 'implement', 'plan-revise', 'accept', 'plan'],
+      ['plan-integrate', 'integrate', 'rebase', 'review', 'strategy-review', 'scope-request-review', 'amendment-review', 'rework', 'resume', 'implement', 'plan-revise', 'accept', 'plan'],
     );
 
     const root = await requestOnlyRepository();
