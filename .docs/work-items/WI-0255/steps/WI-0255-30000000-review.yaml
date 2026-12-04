@@ -53,7 +53,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -111,4 +111,82 @@ task:
         ref: .docs/work-items/WI-0255/steps/WI-0255-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch WI-0255-foreign-work-item-directories at tip 619d84fd (one implementation commit on master: holdsSdlcRecord in scripts/git_hooks.mjs, gitListedRecordDirectories and workingTreeHoldsRecord in src/core/discovery.ts, SKILL.md sections 2 and 7, five marked tests in tests/git-hooks.test.ts and tests/work-item-list-filter.test.ts, and the re-pin of WI-0042-10000000_TC-UNFILTERED-REGRESSION). Decision: accepted, no high finding. I read work-item.json, all three task records, the full diff and the changed code and tests themselves. The pre-commit hook now passes to `work-item validate` only staged work items that are not request-only and whose index or HEAD holds a work-item-request.md, a work-item.json or a TASK_RECORD_PATH task record; the staged work-item.json deletion check, the request-only classification and the task-processing branch check are untouched and still see every directory, so a lost record keeps blocking (the deleted record is still listed at HEAD). Discovery passes over, before any item or finding, a directory whose working tree, index and HEAD hold none of the three kinds of record, reads the index and HEAD with one git call each for the whole .docs/work-items/ directory, treats a non-Git root or unborn HEAD as listing nothing, and leaves `work-item summary` untouched. HOOK_NOTICES is unchanged (no diff line names a notice) and no forbidden path is written. Gates through STATE gate-run on the tip: yarn typecheck 0, yarn build 0, yarn test 0 (1532 tests, 1531 passed, 1 skipped, 0 failed; all five WI-0255 tests and the re-pinned WI-0042 test passed), STATE validate 0, work-item validate valid, hook precommit testCase clean. `sdlc work-item trace --work-item WI-0255`: 10 rows, 0 gaps, 0 unresolved references. `work-item merge-check` is not registered in this build. `sdlc work-item amendments --work-item WI-0255` shows every requirement and criterion in force, no amends or conflict entries. The changed paths are SKILL.md, scripts/git_hooks.mjs, src/core/discovery.ts, tests/git-hooks.test.ts, tests/work-item-list-filter.test.ts and the WI-0255 task records, all inside the implementation task's ownedPaths."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: '#criterion/CRIT-001'
+        status: satisfied
+        summary: "Met by the code and by tests that fail if it breaks. toValidate filters on holdsSdlcRecord, which reads `git ls-files` (the index Git hands the hook) and `git ls-tree HEAD`, so a directory with only README.md and steps/*.md is neither validated nor mentioned (TC-HOOK-FOREIGN-COMMIT asserts exit 0, empty output, the exact staged paths in the new commit and an empty stub CLI log although the stub would fail both ids). TC-HOOK-MIXED-COMMIT stages an earlier-format README.md beside a work-item.json and asserts that only WI-0008 is validated and named, the closing line is that of WI-0008, and HEAD and the staged state are unchanged. TC-HOOK-LOST-RECORDS-BLOCK covers a staged deletion of work-item.json (existing `Staged deletion` finding), a deleted request with a new README.md (validated, refused: it fails if the HEAD half of holdsSdlcRecord is dropped, because the index then holds only README.md), a changed committed task record (existing `Task processing ... does not exist` finding) and a new directory with only a task record (validated, refused), each with HEAD and the staged state unchanged. The recorded fail-without-change run shows the first two failing and the third passing on the old code, which its pass criteria state because it guards kept behavior."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: '#criterion/CRIT-002'
+        status: satisfied
+        summary: "Met. discoverWorkItems skips a directory only when the working tree, the index and HEAD all hold no sdlc record, so a lost work-item.json (committed at HEAD, removed from the working tree) and a directory whose working tree holds only a task record are still reported with the unchanged `Work item record not found: <dir>/work-item.json` text. TC-READ-COMMANDS-FOREIGN-SILENT asserts list --json with only WI-0002 and no findings, plain list exit 0 with empty stderr, next selecting WI-0002 with no findings and an empty skipped array, summary of WI-0002 and `Work item not found: WI-0001` for the committed README-only directory, over a committed README-only directory, an untracked notes-only directory and a non-identifier `archive/` directory. TC-READ-COMMANDS-LOST-RECORDS asserts exit 1 and exactly the two expected findings in list and next. Both fail on the old discovery (recorded run). The git helpers swallow errors into an empty set, so a root that is not a Git repository still discovers by the working tree, which the many existing discovery tests (non-Git temporary roots) keep proving."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: '#criterion/CRIT-003'
+        status: satisfied
+        summary: "Met. SKILL.md section 7 gains a bullet that states the hook rule (no validation, no refusal, nothing printed, not even a notice; a directory that holds or held a record keeps every check; a work item staged beside it is still validated alone; `work-item validate --work-item <id>` keeps its error; list and next pass it over) and rewords the following bullet to `A directory that holds an sdlc record, has any other indexed file ...`; the section 2 `work-item list` row states the discovery rule, including the working-tree, index and HEAD sources and the still-reported lost record. Both agree with the code I read. The diff has no line naming HOOK_NOTICES or the notice table, so the four notices are unchanged."
+        evidenceRefs:
+          - EVID-001
+        findingRefs:
+          - '#finding/WI-0255-30000000_FIND-001'
+      - criterionRef: '#criterion/CRIT-004'
+        status: satisfied
+        summary: "Met. Every executable case has one testImplementations entry and one marker directly above a test whose title holds its id (trace: 10 rows, 0 gaps); TC-SCOPE-AND-GATES is operational with a recorded verification that I reproduced (diff scope, typecheck, build, test, validate, precommit testCase). The only changed existing assertions are the three exit statuses, the findings and the plain stderr of WI-0042-10000000_TC-UNFILTERED-REGRESSION, whose untracked notes-only WI-0012 is now passed over; its marker and title are unchanged and it carries no WI-0255 marker, as the re-pin rule requires, and the unused expectedFinding constant is removed. No test is removed. The recorded fail-without-change run (5 failed, 1 passed, with the passing one explained) is consistent with my reading of each assertion. Tests use temporary repositories, a stub CLI, an empty temporary HOME and no SDLC_CONFIG; none reads the repository's own .docs/work-items data or the network."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+    findings:
+      - id: WI-0255-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. discoverWorkItems reads the index and HEAD with paths relative to the repository root it is given, so a root that is a subdirectory of a Git repository reads paths relative to that subdirectory; and a directory that later gains a record-like .yaml/.yml/.json file directly under steps/ counts as an sdlc work item. Both are recorded by the implementer as limitations and follow from classifying by content, the rule the request offers; the repository root is the Git root in every supported use, so a draft would add little."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - '#criterion/CRIT-003'
+        affectedRefs:
+          - src/core/discovery.ts
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0255-20000000#result/implementation
+        tier: inspection
+        source: agent
+        claim: "The reviewer read work-item.json, every task record and `git diff master...HEAD` in full (the hook function, the discovery functions, SKILL.md, both test files and the task records), compared each requirement and acceptance criterion with the code, and ran `sdlc work-item amendments --work-item WI-0255` (every requirement in force, no amends or conflictRefs). `git diff --name-only master...HEAD` lists only the owned paths and the WI-0255 records."
+      - id: EVID-002
+        kind: test
+        ref: tests/git-hooks.test.ts
+        tier: integration
+        source: host
+        claim: "Through `STATE gate-run --work-item WI-0255 --agent sdlc-reviewer` on tip 619d84fd: yarn typecheck 0 (.claude/.scratch/WI-0255/reviewer-gate-yarn-typecheck.log), yarn build 0 (reviewer-gate-yarn-build.log), yarn test 0 (reviewer-gate-test.log and reviewer-test-results.json: 1532 tests, 1531 passed, 1 skipped, 0 failed; the five WI-0255 tests and WI-0042-10000000_TC-UNFILTERED-REGRESSION passed), STATE validate 0, `node ./bin/cli.js work-item validate --work-item WI-0255 --json` valid, `node ./bin/cli.js hook precommit testCase` clean. `STATE gates` prints yarn typecheck, yarn build and yarn test."
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0255/work-item.json
+        tier: cli-audit
+        source: host
+        claim: "`sdlc work-item trace --work-item WI-0255`: 10 rows, 0 gaps, 0 unresolved references; the five executable cases each have one implementation entry and one marker, and TC-SCOPE-AND-GATES (operational) has a passed recorded execution that I reproduced. `sdlc work-item merge-check` is not registered in this build (`Unknown arguments`), so there is no merge-check result."
+    limitations:
+      - "`work-item merge-check` is not registered in this build, so there is no merge-check result; the merge train and the integrator judge conflicts."
+      - "The implementer's fail-without-change run was checked by reading and by reasoning about the assertions (for example the HEAD half of holdsSdlcRecord against the deleted-request case); I ran no mutation myself."
+      - "The documented schema gate was not run: no schema changed and `STATE gates` lists only typecheck, build and test."
+      - "Temporary repositories and a stub CLI stand in for the consumer repository of the report; nothing here proves behavior in that repository."
+    nonClaims:
+      - This review is not an approval to deploy or publish; integration is the integrator's step.
+    executionReceipt:
+      executionId: WI-0255-30000000_EXEC-REVIEW-R1
+      status: succeeded
