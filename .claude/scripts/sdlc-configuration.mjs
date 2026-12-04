@@ -41,12 +41,12 @@ export const PLANNER_KEYS = ['model', 'upgradeModel', 'upgradeAfterFailedRounds'
 /** The keys of the orchestrator configuration. */
 export const ORCHESTRATOR_KEYS = [
   'caps', 'urgentCaps', 'planner', 'advisor', 'stewardEvery', 'stabilityImproverEvery', 'reviewRounds', 'strategyRounds', 'staleLock', 'gates',
-  'gateConcurrency', 'commitTrailer', 'acceptance', 'sdlcSourceRepository',
+  'gateConcurrency', 'commitTrailer', 'acceptance', 'scoring', 'sdlcSourceRepository',
 ];
 /** Every key a layer may set. */
 export const ALL_KEYS = [...CLI_KEYS, ...ORCHESTRATOR_KEYS];
 /** The team policy keys: the only keys the committed .sdlc/config.json may set. Every other key is machine-scope. */
-export const POLICY_KEYS = ['gates', 'reviewRounds', 'strategyRounds', 'stewardEvery', 'stabilityImproverEvery', 'staleLock', 'acceptance'];
+export const POLICY_KEYS = ['gates', 'reviewRounds', 'strategyRounds', 'stewardEvery', 'stabilityImproverEvery', 'staleLock', 'acceptance', 'scoring'];
 
 const REPOSITORY_LOCATING_VARIABLES = ['GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_CONFIG', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_PARAMETERS', 'GIT_DIR',
   'GIT_GRAFT_FILE', 'GIT_IMPLICIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_INTERNAL_SUPER_PREFIX', 'GIT_NAMESPACE', 'GIT_NO_REPLACE_OBJECTS',
@@ -118,6 +118,7 @@ export function validateConfig(config, { sourceRepository = false } = {}) {
   if (!Array.isArray(config.gates) || config.gates.some((gate) => typeof gate !== 'string' || gate.length === 0)) errors.push('gates must be an array of command strings');
   if (typeof config.commitTrailer !== 'string') errors.push('commitTrailer must be a string');
   if (config.acceptance !== 'on' && config.acceptance !== 'off') errors.push('acceptance must be "on" or "off"');
+  if (config.scoring !== 'on' && config.scoring !== 'off') errors.push('scoring must be "on" or "off"');
   const configPath = (value) => typeof value === 'string' && value.startsWith('/') && !value.split('/').includes('..');
   if (sourceRepository && config.sdlcSourceRepository !== undefined && config.sdlcSourceRepository !== null && !configPath(config.sdlcSourceRepository)) {
     errors.push('sdlcSourceRepository must be an absolute path without parent traversal, or null.');
