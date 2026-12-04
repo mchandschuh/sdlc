@@ -236,6 +236,12 @@ describe('WI-0060 help origin', () => {
   });
 });
 
+/**
+ * Commands whose exit status 0 needs an installed bundle (WI-0290): a row runs the source CLI in this process, which they
+ * refuse with exit status 1, so their listing row is a refusal and their exit status 0 is proven by tests/install/WI-0290.test.ts.
+ */
+const INSTALLED_BUNDLE_ONLY = new Set(['migrate']);
+
 describe('WI-0060 help accuracy', () => {
   // SDLC-TEST-CASE: WI-0060-10000000_TC-OPTIONS-MATCH-PARSER
   it('WI-0060-10000000_TC-OPTIONS-MATCH-PARSER documents exactly the options each parser registers', async () => {
@@ -336,7 +342,7 @@ describe('WI-0060 help accuracy', () => {
   it('WI-0060-10000000_TC-COMMAND-LISTINGS lists exactly the dispatchable command paths in root and group help', async () => {
     const problems: string[] = [];
     const topLevel = [...new Set([...groups, ...paths].map((path) => path.split(' ')[0]!))].sort();
-    expect(topLevel).toEqual(['bind', 'bootstrap', 'bundle', 'config', 'doctor', 'guidelines', 'hook', 'question', 'ref', 'repository', 'stat', 'task', 'unbind', 'uninstall', 'use', 'work-item']);
+    expect(topLevel).toEqual(['bind', 'bootstrap', 'bundle', 'config', 'doctor', 'guidelines', 'hook', 'migrate', 'question', 'ref', 'repository', 'stat', 'task', 'unbind', 'uninstall', 'use', 'work-item']);
     const root = await helpText('root');
     for (const finding of listingFindings('root', listedPaths(root), topLevel)) problems.push(`${finding.rule} ${finding.detail}`);
     // runCli swaps the working directory, environment, and console, so help texts are read one at a time.
@@ -353,7 +359,7 @@ describe('WI-0060 help accuracy', () => {
       const run = await runCli(cli!, [...path.split(' '), '--help']);
       if (run.code !== 0 || !(run.stdout[0] ?? '').startsWith(`Usage: sdlc ${path} `)) problems.push(`${path} --help: ${run.code} ${run.stdout[0]}`);
       if (groups.includes(path)) continue;
-      const success = rows.find((row) => row.path === path && row.kind === 'success' && CAPTURED_ROWS[row.id] !== undefined);
+      const success = rows.find((row) => row.path === path && row.kind === (INSTALLED_BUNDLE_ONLY.has(path) ? 'invalid' : 'success') && CAPTURED_ROWS[row.id] !== undefined);
       if (!success) {
         problems.push(`${path}: no success row`);
         continue;
@@ -396,7 +402,7 @@ describe('WI-0060 help accuracy', () => {
     const rows = [...characterizationRows(), ...helpTriggerRows(moduleNames)].filter((row) => row.kind !== 'help' && row.kind !== 'version');
     const problems: string[] = [];
     for (const path of paths) {
-      const observed = [...new Set(rows.filter((row) => row.module === path && CAPTURED_ROWS[row.id]).map((row) => CAPTURED_ROWS[row.id]!.code))].sort();
+      const observed = [...new Set([...rows.filter((row) => row.module === path && CAPTURED_ROWS[row.id]).map((row) => CAPTURED_ROWS[row.id]!.code), ...(INSTALLED_BUNDLE_ONLY.has(path) ? [0] : [])])].sort();
       const documented = [...new Set(documentedExitCodes(await helpText(path)))].sort();
       for (const code of observed) if (!documented.includes(code)) problems.push(`${path}: exit ${code} is observed but not documented`);
       for (const code of documented) if (!observed.includes(code)) problems.push(`${path}: exit ${code} is documented but not observed`);
