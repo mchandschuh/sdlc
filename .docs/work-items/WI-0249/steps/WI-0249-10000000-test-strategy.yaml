@@ -46,7 +46,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: defined
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
@@ -270,6 +270,24 @@ task:
           - FIX-GUARD-REPOSITORY
         limitations:
           - The rows prove the guard's decisions for these command texts, not for every way to hand a string to a shell.
+      - id: WI-0249-10000000_TC-QUOTE-FORM-ROWS
+        title: reads $'...' words and a quote inside a command substitution as the shell does, for every role
+        type: unit
+        requirementLevel: required
+        purpose: "Added during implementation: Positive case for WI-0249_REQ_001: a `$(` inside an ANSI-C `$'...'` word is data. Boundary cases for WI-0249_REQ_002_AC_002: a backslash-escaped single quote inside `$'...'` opens no single-quoted word, a single quote inside a double-quoted string within a command substitution or within a backquoted command inside double quotes does not pair with a later single quote, `$$'` is the process id before an ordinary quote, and an apostrophe in a comment opens no quote, so the `$(git push)` the shell runs stays blocked. Added because master blocked every one of these commands (its scan ignored quoting), so a quote reader that misreads one of them would turn a block into an allow for a push the shell runs; and because the nested-substitution row of TC-QUOTE-STATE-ROWS has no later single quote, so a quote handling without a new quoting context inside `$(...)` passes it."
+        procedure:
+          executionMode: executable
+          target: "the guard's decision for every role in the guard module's exported ROLES and a Bash hook input whose `cwd` is the main checkout of a repository built by the fixtureRepository helper, checked through the runGuard and fixtureRepository helpers in tests/agent-definitions/WI-0249.test.ts"
+          steps:
+            - Decide `echo $'$(git push)'`.
+            - "Decide `echo $'\\'' $(git push) $'\\''`, `echo $'a\\'b' \"$(git push)\" $'c'`, `echo \"$(echo \"it's\")\" && echo $(git push) 'x'`, `echo \"`echo \"it's\"`\" && echo \"$(git push)\" 'x'`, `echo $$'\\' \"$(git push)\" '\\''` and the two lines `echo a # it's` and `echo \"$(git push)\" # don't`, each given to the guard as that exact command text."
+        expectedOutcome: For every role, the first command is allowed; the other six are blocked by the push rule.
+        passCriteria: "For every role, the first command has status 0, and each of the other six has status 2 with a reason that contains `pushing is never allowed`; bash 5.3 runs the substitution of each of the six and not of the first (.claude/.scratch/WI-0249/implementer-bash-ground-truth.txt). The first row fails on the unchanged guard (status 2). The blocked rows pass on the unchanged guard and fail for a quote reader that reads the `'` after `$` as an ordinary single quote (the first two), starts no new quoting context inside `$(...)` (the third), has no context for a backquoted command (the fourth), reads `$$'` as `$'` (the fifth), or reads an apostrophe in a comment as a quote (the sixth)."
+        evidenceTier: unit
+        fixtureRefs:
+          - FIX-GUARD-REPOSITORY
+        limitations:
+          - The rows prove the guard's decisions for these command texts, not for every quoting form a shell accepts.
       - id: WI-0249-10000000_TC-SCOPE-AND-GATES
         title: Keep every existing guard test's commands and expected values, change only owned paths and the $(...) quote handling, and pass the gates
         type: operational
@@ -353,10 +371,23 @@ task:
         testCaseRefs:
           - WI-0249-10000000_TC-SCOPE-AND-GATES
         rationale: The existing guard tests keep their commands and expected values and pass, the diff stays within the owned paths and the `$(...)` quote handling, and the gates pass.
+      - id: COV-005
+        requirementRefs:
+          - REQ-001
+          - REQ-002
+          - REQ-002-AC-002
+        invariantRefs:
+          - WI-0249-10000000_INV-001
+        objectiveRefs:
+          - WI-0249-10000000_OBJ-001
+        testCaseRefs:
+          - WI-0249-10000000_TC-QUOTE-FORM-ROWS
+        rationale: Added during implementation, for the same acceptance criterion as COV-002. The ANSI-C `$'...'` form and a nested double-quoted string with a later single quote are quoting forms in which a wrong quote handling hides a `$(...)` the shell runs.
     minimumRequiredTestCaseRefs:
       - WI-0249-10000000_TC-REQUEST-COMMANDS
       - WI-0249-10000000_TC-QUOTE-STATE-ROWS
       - WI-0249-10000000_TC-SHELL-COMMAND-LINES
+      - WI-0249-10000000_TC-QUOTE-FORM-ROWS
       - WI-0249-10000000_TC-SCOPE-AND-GATES
     recommendedTestCaseRefs: []
     evidenceLimitations:
