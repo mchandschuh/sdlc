@@ -1397,7 +1397,8 @@ const REQUEST_FILER = 'sdlc-request-filer';
 /**
  * The request drafts awaiting approval in the main checkout of `root`'s repository, in key order: `key`,
  * `title`, `priority` and `requestedBy` from the draft's header (null for a value that cannot be read), and
- * the absolute `path`. A missing directory holds none.
+ * the absolute `path`; an edit draft (WI-0243) also has `workItem`, its target, and a null `priority`. A missing
+ * directory holds none.
  */
 function pendingRequests(root: Json) {
   const directory = requestDraftDirectory(root, 'requires-approval');
@@ -1405,7 +1406,9 @@ function pendingRequests(root: Json) {
   return listRequestDrafts(directory).map(({ key, path }: Json) => {
     const draft = readRequestDraft(path);
     const values = draft.ok ? draft : draft.values;
-    return { key, title: values.title ?? null, priority: values.priority ?? null, requestedBy: values.requestedBy ?? null, path };
+    // An edit draft (WI-0243) names the work item whose request it edits; a new-request entry has no `workItem` key.
+    const edit = typeof values.workItem === 'string' ? { workItem: values.workItem } : {};
+    return { key, ...edit, title: values.title ?? null, priority: values.priority ?? null, requestedBy: values.requestedBy ?? null, path };
   });
 }
 
