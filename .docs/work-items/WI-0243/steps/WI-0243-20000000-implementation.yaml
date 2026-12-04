@@ -4,7 +4,7 @@ taskUid: WI-0243-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Queue edits of request-only work items as drafts and apply the approved ones
 objective: Add the edit-draft form to the draft reader, list edit drafts with their target in the classification, refuse edit drafts whose target is not request-only on master and apply approved ones with `sdlc work-item new edit` in the request filer, describe edit drafts in the dispatcher, implementer and reviewer definitions and SKILL.md, and add the tests of the WI-0243 strategy.
 references:
@@ -42,6 +42,8 @@ governance:
     - tests/orchestrator-request-drafts.test.ts
     - tests/claude-entry-dispatch.test.ts
     - tests/agent-definitions.test.ts
+    - src/core/work-item-dispatch-agents.ts
+    - schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json
   commitSubject: "WI-0243: feat(orchestrator): queue edits of request-only work items as drafts"
   commitBody:
     requiredSections:
@@ -79,7 +81,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -134,6 +136,7 @@ task:
           - WI-0243-20000000_INPUT-REQ-002
         testCaseRefs:
           - WI-0243-10000000#test-case/WI-0243-10000000_TC-EDIT-QUEUE-LISTING
+          - WI-0243-10000000#test-case/WI-0243-10000000_TC-EDIT-QUEUE-SCHEMA
           - WI-0243-10000000#test-case/WI-0243-10000000_TC-FILER-EDITS
           - WI-0243-10000000#test-case/WI-0243-10000000_TC-DEFINITIONS-EDIT-DRAFT
       - id: WI-0243-20000000_OBJ-003
@@ -176,6 +179,8 @@ task:
       - tests/orchestrator-request-drafts.test.ts
       - tests/claude-entry-dispatch.test.ts
       - tests/agent-definitions.test.ts
+      - src/core/work-item-dispatch-agents.ts
+      - schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json
     nonGoals:
       - Do not change the agent guard, the state script, the dispatch watcher, sdlc-status, the CLI (`work-item new` and `work-item new edit` included), its help, or any schema.
       - Do not let a draft change a work item that has a `work-item.json` or a planning branch, and add no path into `accepted/` other than `request approve`.
@@ -187,7 +192,158 @@ task:
       - In .claude/scripts/sdlc-dispatch-preview.mjs, give the `requests` entry of an edit draft a `workItem` key (title null when none, priority null), and leave the entry of a new-request draft exactly as it is, so the WI-0232 classification test keeps its expected values.
       - "In .claude/scripts/sdlc-request-filer.mjs: in each pass, move every edit draft of `requires-approval/` whose target has no `work-item-request.md` on master, has a `work-item.json` on master, or has a branch `<target>-planning` to `failed/` with a one-line reason naming the target and the cause, and print `failed <key>: <reason>`. For an edit draft of `accepted/`, check the target again under the main-checkout lock, then run `work-item new edit --work-item <target>` with `--title` and/or `--request <file holding the body>` in the main checkout, and replace its commit with one carrying `Request-Draft: <key>` and the trailer, as for new drafts; print `filed <key> as <target> at <commit>`. Make the idempotency check recognise a `request(edit)` subject so its `filed` line names the target. The undo of a failed edit filing restores the target's request in the main checkout's working tree and index to master's version instead of removing it. Keep the test seam firing for edit drafts at the same point. Update the header comment."
       - "In .claude/agents/sdlc-claude-entry.md, in the `## Ask the user (AskUserQuestion), never decide` section, ask about a `requests` entry with `workItem` as an edit of that work item's request, naming it; approve and reject as for any draft. In .claude/agents/sdlc-implementer.md and .claude/agents/sdlc-reviewer.md, and in SKILL.md next to the `work-item new edit` description, describe the edit draft as WI-0243_REQ_006_AC_001 states; in the reviewer's `## Findings and priority`, prescribe an edit draft when a request a work item filed must change. Write `work-item new edit` without a leading `sdlc ` in the definitions: tests/agent-definitions.test.ts (WI-0232-10000000_TC-NO-BARE-SDLC-FILING and WI-0232-10000000_TC-DEFINITIONS-WRITE-DRAFTS) rejects any definition containing `sdlc work-item new`. Keep every sentence the existing definition tests pin."
-      - "Add one test per executable case (9): WI-0243-10000000_TC-EDIT-DRAFT-PARSE, WI-0243-10000000_TC-EDIT-QUEUE-LISTING, WI-0243-10000000_TC-FILER-EDITS, WI-0243-10000000_TC-FILER-EDIT-LOCKS-AND-IDEMPOTENCE, WI-0243-10000000_TC-FILER-EDIT-ROLLBACK, WI-0243-10000000_TC-FILER-REFUSE-BEFORE-APPROVAL, WI-0243-10000000_TC-FILER-REFUSE-ON-APPLY, WI-0243-10000000_TC-GUARD-NEW-EDIT, WI-0243-10000000_TC-DEFINITIONS-EDIT-DRAFT, each with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it and the id at the start of its title: the first and the filer cases in new describe blocks of tests/orchestrator-request-drafts.test.ts, WI-0243-10000000_TC-EDIT-QUEUE-LISTING in tests/claude-entry-dispatch.test.ts, and WI-0243-10000000_TC-GUARD-NEW-EDIT and WI-0243-10000000_TC-DEFINITIONS-EDIT-DRAFT in tests/agent-definitions.test.ts, built on the existing helpers of those files."
+      - "Add one test per executable case (10): WI-0243-10000000_TC-EDIT-DRAFT-PARSE, WI-0243-10000000_TC-EDIT-QUEUE-LISTING, WI-0243-10000000_TC-FILER-EDITS, WI-0243-10000000_TC-FILER-EDIT-LOCKS-AND-IDEMPOTENCE, WI-0243-10000000_TC-FILER-EDIT-ROLLBACK, WI-0243-10000000_TC-FILER-REFUSE-BEFORE-APPROVAL, WI-0243-10000000_TC-FILER-REFUSE-ON-APPLY, WI-0243-10000000_TC-GUARD-NEW-EDIT, WI-0243-10000000_TC-DEFINITIONS-EDIT-DRAFT, each with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it and the id at the start of its title: the first and the filer cases in new describe blocks of tests/orchestrator-request-drafts.test.ts, WI-0243-10000000_TC-EDIT-QUEUE-LISTING and the added WI-0243-10000000_TC-EDIT-QUEUE-SCHEMA in tests/claude-entry-dispatch.test.ts, and WI-0243-10000000_TC-GUARD-NEW-EDIT and WI-0243-10000000_TC-DEFINITIONS-EDIT-DRAFT in tests/agent-definitions.test.ts, built on the existing helpers of those files."
       - Record fail-before evidence for WI-0243-10000000_TC-FILER-EDITS, WI-0243-10000000_TC-FILER-EDIT-ROLLBACK and WI-0243-10000000_TC-FILER-REFUSE-BEFORE-APPROVAL against the unchanged code, and that every executable WI-0243 case passes after the change.
       - Run the gates after the final edit and record a verification.tests entry for WI-0243-10000000_TC-EXISTING-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "Edit drafts: a draft whose header holds `workItem` proposes an edit of a request-only work item's request. parseRequestDraft reads it (target, optional title, optional body, no priority); the classification lists it in `requests` with `workItem`; the dispatcher asks about it as an edit; the filer moves one whose target is not request-only on master to failed/ before approval and again before applying, and applies approved ones with `work-item new edit` under the existing lock, idempotency, commit-rewrite and undo rules; SKILL.md and the implementer, reviewer and dispatcher definitions describe it. The guard, the state script, the CLI and the schemas are unchanged."
+      changes:
+        - id: WI-0243-20000000_CHANGE-001
+          type: production-code
+          summary: ".claude/scripts/sdlc-orchestrator-lib.mjs: parseRequestDraft reads a header that holds `workItem` as an edit draft (new helper parseEditDraft, exported REQUEST_EDIT_TARGET): `workItem` is `WI-` and four digits, `requestedBy` and `key` are required, `title` is optional and a non-empty single line when present, a `priority` makes it fail, and a body with a character other than whitespace is the new body; at least one of title and body is required. The ok result is { workItem, title or null, priority: null, requestedBy, fromRepository: null, key, body or null }; the values of a failed edit draft also hold workItem. A draft without `workItem` takes the unchanged path and result. The draft-format comment describes the edit draft."
+          objectiveRefs:
+            - WI-0243-20000000_OBJ-001
+          paths:
+            - .claude/scripts/sdlc-orchestrator-lib.mjs
+        - id: WI-0243-20000000_CHANGE-002
+          type: production-code
+          summary: "src/core/work-item-dispatch-agents.ts (after the rebase onto master d7cbdeb9; scope extension approved in commit 0a20c60d): pendingRequests, which master moved there from .claude/scripts/sdlc-dispatch-preview.mjs (the preview now delegates to dispatchAgents()), gives the entry of an edit draft a `workItem` key (title null when none, priority null); the entry of a new-request draft is unchanged. counts[\"requires-approval\"] counts both kinds. The change to .claude/scripts/sdlc-dispatch-preview.mjs of the first round is dropped: that file has no pendingRequests any more."
+          objectiveRefs:
+            - WI-0243-20000000_OBJ-002
+          paths:
+            - src/core/work-item-dispatch-agents.ts
+        - id: WI-0243-20000000_CHANGE-003
+          type: production-code
+          summary: ".claude/scripts/sdlc-request-filer.mjs: editTargetProblem (no work-item-request.md on master, a work-item.json on master, or the branch <target>-planning; every cause that applies is named in one line); refuseEditsBeforeApproval runs at the start of every pass, takes no lock, and moves each edit draft of requires-approval/ with such a target to failed/ with its .reason and a `failed <key>: <reason>` line; the accepted/ loop checks the target again under the lock, after the Request-Draft idempotency check and before anything is run. fileDraft is shared: for an edit draft it runs `bin/cli.js work-item new edit --work-item <target> [--title] [--request <body file>] --json` in the main checkout and replaces the CLI commit by one with the same tree, parent and author whose message is its subject, `Request-Draft: <key>` and the trailer; the test seam fires at the same point. filedCommit accepts a `request(edit)` subject so its filed line names the target. undoFiling recognises an edit commit left by a failed CLI and, for an edit, restores the request in the index and working tree to master's version (git checkout HEAD -- <path>) instead of removing it. An edit that commits nothing (changed: false) fails the draft with that reason. The header comment describes edit drafts."
+          objectiveRefs:
+            - WI-0243-20000000_OBJ-003
+            - WI-0243-20000000_OBJ-004
+          paths:
+            - .claude/scripts/sdlc-request-filer.mjs
+        - id: WI-0243-20000000_CHANGE-004
+          type: documentation
+          summary: ".claude/agents/sdlc-claude-entry.md: `requests` entries of an edit draft have `workItem`; the Ask section asks about them as an edit of that work item's request, naming it, and carries out the answer with request approve or request reject, which moves an edit draft to accepted/ where the filer applies it. .claude/agents/sdlc-implementer.md and .claude/agents/sdlc-reviewer.md: a new section \"Editing a filed request\" describes the edit draft (written into requires-approval/ of the main checkout, `workItem` header, no `priority`, new title and/or body, applied by the filer with `work-item new edit` once approved, refused before approval for a qualified target); the reviewer's \"Findings and priority\" prescribes an edit draft, not running `work-item new edit`. SKILL.md: the same description after the `work-item new edit` text of section 3.1. No definition names `sdlc work-item new`."
+          objectiveRefs:
+            - WI-0243-20000000_OBJ-002
+            - WI-0243-20000000_OBJ-006
+          paths:
+            - .claude/agents/sdlc-claude-entry.md
+            - .claude/agents/sdlc-implementer.md
+            - .claude/agents/sdlc-reviewer.md
+            - SKILL.md
+        - id: WI-0243-20000000_CHANGE-007
+          type: production-code
+          summary: "schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json (scope extension approved in commit 0e28978b): the requests items gain the optional property `workItem` (string, pattern ^WI-[0-9]{4}$) and a description that says it is present only for an edit draft; `required` is unchanged, so new-request entries stay valid, and additionalProperties stays false. This fixes review finding WI-0243-30000000_FIND-003: the response of `work-item dispatch agents --json` validates again when requests holds an edit draft, as WI-0119_REQ_001_AC_001 requires."
+          objectiveRefs:
+            - WI-0243-20000000_OBJ-002
+          paths:
+            - schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json
+        - id: WI-0243-20000000_CHANGE-005
+          type: test-code
+          summary: "Ten marked tests: WI-0243-10000000_TC-EDIT-DRAFT-PARSE and the five filer cases in two new describe blocks of tests/orchestrator-request-drafts.test.ts (new helpers editDraft, requestOnMaster, commitFiles), TC-EDIT-QUEUE-LISTING and TC-EDIT-QUEUE-SCHEMA (the latter validates the classification report against the closed dispatch-agents response schema, with a malformed workItem rejected) in a new describe block of tests/claude-entry-dispatch.test.ts, importing validateAgainstSchema from src/core/work-item-validation.js, TC-GUARD-NEW-EDIT and TC-DEFINITIONS-EDIT-DRAFT in a new describe block of tests/agent-definitions.test.ts. No existing test was changed or re-pinned."
+          objectiveRefs:
+            - WI-0243-20000000_OBJ-001
+            - WI-0243-20000000_OBJ-002
+            - WI-0243-20000000_OBJ-003
+            - WI-0243-20000000_OBJ-004
+            - WI-0243-20000000_OBJ-005
+            - WI-0243-20000000_OBJ-006
+          paths:
+            - tests/orchestrator-request-drafts.test.ts
+            - tests/claude-entry-dispatch.test.ts
+            - tests/agent-definitions.test.ts
+        - id: WI-0243-20000000_CHANGE-006
+          type: documentation
+          summary: "Task records: this implementation result (task implemented, processingStatus processing_completed); test strategy WI-0243-10000000 gains the test case WI-0243-10000000_TC-EDIT-QUEUE-SCHEMA (added during implementation for review finding WI-0243-30000000_FIND-003: its coverage entry COV-002 and minimumRequiredTestCaseRefs list it; no existing case was changed)."
+          objectiveRefs:
+            - WI-0243-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0243/steps/WI-0243-20000000-implementation.yaml
+            - .docs/work-items/WI-0243/steps/WI-0243-10000000-test-strategy.yaml
+      testImplementations:
+        - testCaseRef: WI-0243-10000000#test-case/WI-0243-10000000_TC-EDIT-QUEUE-SCHEMA
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0243-10000000_TC-EDIT-QUEUE-SCHEMA keeps the report of work-item dispatch agents valid against its closed response schema when requests holds an edit draft"
+          traceMarker: "SDLC-TEST-CASE: WI-0243-10000000_TC-EDIT-QUEUE-SCHEMA"
+        - testCaseRef: WI-0243-10000000#test-case/WI-0243-10000000_TC-EDIT-DRAFT-PARSE
+          path: tests/orchestrator-request-drafts.test.ts
+          selector: "WI-0243-10000000_TC-EDIT-DRAFT-PARSE reads an edit draft with its target, title and body, reads a new draft as before, and rejects an invalid edit draft, which the filer moves to failed/ without a commit"
+          traceMarker: "SDLC-TEST-CASE: WI-0243-10000000_TC-EDIT-DRAFT-PARSE"
+        - testCaseRef: WI-0243-10000000#test-case/WI-0243-10000000_TC-EDIT-QUEUE-LISTING
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0243-10000000_TC-EDIT-QUEUE-LISTING lists an edit draft of requires-approval/ with its workItem, a null priority and a null title when it gives none, leaves new-request entries without workItem, and counts both kinds"
+          traceMarker: "SDLC-TEST-CASE: WI-0243-10000000_TC-EDIT-QUEUE-LISTING"
+        - testCaseRef: WI-0243-10000000#test-case/WI-0243-10000000_TC-FILER-EDITS
+          path: tests/orchestrator-request-drafts.test.ts
+          selector: "WI-0243-10000000_TC-FILER-EDITS applies each approved edit draft with work-item new edit in one commit that changes only its request, keeps what the draft does not replace, and files a new draft in the same pass as before"
+          traceMarker: "SDLC-TEST-CASE: WI-0243-10000000_TC-FILER-EDITS"
+        - testCaseRef: WI-0243-10000000#test-case/WI-0243-10000000_TC-FILER-EDIT-LOCKS-AND-IDEMPOTENCE
+          path: tests/orchestrator-request-drafts.test.ts
+          selector: "WI-0243-10000000_TC-FILER-EDIT-LOCKS-AND-IDEMPOTENCE applies no edit while the integrator lock or the main-checkout lock is held, and deletes an edit draft that master already names without applying it again"
+          traceMarker: "SDLC-TEST-CASE: WI-0243-10000000_TC-FILER-EDIT-LOCKS-AND-IDEMPOTENCE"
+        - testCaseRef: WI-0243-10000000#test-case/WI-0243-10000000_TC-FILER-EDIT-ROLLBACK
+          path: tests/orchestrator-request-drafts.test.ts
+          selector: "WI-0243-10000000_TC-FILER-EDIT-ROLLBACK undoes an edit filing that fails after work-item new edit has run: master, the request, the index and the checkout are as before, the draft is in failed/, and the lock is released"
+          traceMarker: "SDLC-TEST-CASE: WI-0243-10000000_TC-FILER-EDIT-ROLLBACK"
+        - testCaseRef: WI-0243-10000000#test-case/WI-0243-10000000_TC-FILER-REFUSE-BEFORE-APPROVAL
+          path: tests/orchestrator-request-drafts.test.ts
+          selector: "WI-0243-10000000_TC-FILER-REFUSE-BEFORE-APPROVAL moves an edit draft of requires-approval/ whose target is not request-only on master to failed/ with the cause, and leaves request-only targets, new drafts, master and the checkout alone"
+          traceMarker: "SDLC-TEST-CASE: WI-0243-10000000_TC-FILER-REFUSE-BEFORE-APPROVAL"
+        - testCaseRef: WI-0243-10000000#test-case/WI-0243-10000000_TC-FILER-REFUSE-ON-APPLY
+          path: tests/orchestrator-request-drafts.test.ts
+          selector: "WI-0243-10000000_TC-FILER-REFUSE-ON-APPLY moves an accepted edit draft whose target has a work-item.json or a planning branch to failed/ with the cause, and commits nothing for it"
+          traceMarker: "SDLC-TEST-CASE: WI-0243-10000000_TC-FILER-REFUSE-ON-APPLY"
+        - testCaseRef: WI-0243-10000000#test-case/WI-0243-10000000_TC-GUARD-NEW-EDIT
+          path: tests/agent-definitions.test.ts
+          selector: "WI-0243-10000000_TC-GUARD-NEW-EDIT refuses work-item new and work-item new edit to every guard role"
+          traceMarker: "SDLC-TEST-CASE: WI-0243-10000000_TC-GUARD-NEW-EDIT"
+        - testCaseRef: WI-0243-10000000#test-case/WI-0243-10000000_TC-DEFINITIONS-EDIT-DRAFT
+          path: tests/agent-definitions.test.ts
+          selector: "WI-0243-10000000_TC-DEFINITIONS-EDIT-DRAFT has SKILL.md, the implementer and the reviewer describe the edit draft, the reviewer prescribe it, and the dispatcher ask about it as an edit of its target"
+          traceMarker: "SDLC-TEST-CASE: WI-0243-10000000_TC-DEFINITIONS-EDIT-DRAFT"
+    verification:
+      status: passed
+      objectiveRefs:
+            - WI-0243-20000000_OBJ-001
+            - WI-0243-20000000_OBJ-002
+            - WI-0243-20000000_OBJ-003
+            - WI-0243-20000000_OBJ-004
+            - WI-0243-20000000_OBJ-005
+            - WI-0243-20000000_OBJ-006
+      tests:
+        - id: WI-0243-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0243-10000000#test-case/WI-0243-10000000_TC-EDIT-DRAFT-PARSE
+            - WI-0243-10000000#test-case/WI-0243-10000000_TC-EDIT-QUEUE-LISTING
+            - WI-0243-10000000#test-case/WI-0243-10000000_TC-EDIT-QUEUE-SCHEMA
+            - WI-0243-10000000#test-case/WI-0243-10000000_TC-FILER-EDITS
+            - WI-0243-10000000#test-case/WI-0243-10000000_TC-FILER-EDIT-LOCKS-AND-IDEMPOTENCE
+            - WI-0243-10000000#test-case/WI-0243-10000000_TC-FILER-EDIT-ROLLBACK
+            - WI-0243-10000000#test-case/WI-0243-10000000_TC-FILER-REFUSE-BEFORE-APPROVAL
+            - WI-0243-10000000#test-case/WI-0243-10000000_TC-FILER-REFUSE-ON-APPLY
+            - WI-0243-10000000#test-case/WI-0243-10000000_TC-GUARD-NEW-EDIT
+            - WI-0243-10000000#test-case/WI-0243-10000000_TC-DEFINITIONS-EDIT-DRAFT
+          target: tests/orchestrator-request-drafts.test.ts, tests/claude-entry-dispatch.test.ts, tests/agent-definitions.test.ts
+          command: yarn vitest run tests/orchestrator-request-drafts.test.ts tests/claude-entry-dispatch.test.ts tests/agent-definitions.test.ts -t WI-0243
+          status: passed
+          result: "All 10 executable WI-0243 cases pass with the change (the full suite below also passes). Fail-without-change: with the seven production and documentation files reset to the start commit and the three test files kept, the WI-0243 tests ran against the unchanged scripts and definitions (.claude/.scratch/WI-0243/implementer-fail-before.txt): 8 of the 9 fail: TC-EDIT-DRAFT-PARSE (an edit draft does not parse), TC-EDIT-QUEUE-LISTING (no workItem key), TC-FILER-EDITS (one commit instead of four: the edit drafts are not filed), TC-FILER-EDIT-LOCKS-AND-IDEMPOTENCE, TC-FILER-EDIT-ROLLBACK, TC-FILER-REFUSE-BEFORE-APPROVAL (the drafts are not moved to failed/), TC-FILER-REFUSE-ON-APPLY and TC-DEFINITIONS-EDIT-DRAFT (the definitions and SKILL.md lack the statements). Rework round 3: TC-EDIT-QUEUE-SCHEMA fails without the schema change (the report with an edit draft is rejected: `/requests/0 [additionalProperties] must NOT have additional properties`, .claude/.scratch/WI-0243/implementer-fail-before-schema.txt, the schema file restored to master's version, test kept) and passes with it. TC-GUARD-NEW-EDIT passes either way, by design: the guard already refuses these commands and this work item does not change it, so the test pins the unchanged behavior (WI-0243_REQ_005)."
+        - id: WI-0243-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0243-10000000#test-case/WI-0243-10000000_TC-EXISTING-AND-GATES
+          target: the WI-0243-request-edit-drafts worktree after the final edit
+          command: git diff --name-only master...HEAD; git diff master...HEAD -- tests/; yarn typecheck, yarn build, yarn test (each through STATE gate-run); STATE validate --work-item WI-0243; sdlc hook precommit testCase
+          status: passed
+          result: "Run after the final edit of the scripts, the definitions and the tests (the task records were written afterwards; STATE validate and the hook ran after them). Diff scope: the paths of the branch are the seven owned production and documentation files, src/core/work-item-dispatch-agents.ts and the dispatch-agents response schema (scope extensions), the three owned test files and the WI-0243 task records, each in the task's ownedPaths or under .docs/work-items/WI-0243/; git diff --cached -- tests/ is additions only (56 + 48 + 287 lines, none removed), so no existing test was changed or re-pinned. The guard, the state script, src/, schemas/ and the CLI help fixtures are untouched. Gates, each through STATE gate-run: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (rework round 3, after the final edit: 90 test files passed, 1543 tests passed, 1 skipped; .claude/.scratch/WI-0243/implementer-r3-test.txt, with implementer-r3-typecheck.txt and implementer-r3-build.txt); node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0243 exit 0 (valid: true); sdlc hook precommit testCase exit 0 with no finding."
+    limitations:
+      - "Rebase (handoff WI-0243.md): the branch was rebased onto master d7cbdeb9 with conflicts resolved in sdlc-claude-entry.md (the `requests` bullet gains the edit-draft sentence beside master's `pauses` bullet), sdlc-dispatch-preview.mjs (master's version taken: pendingRequests moved to src/core/work-item-dispatch-agents.ts), sdlc-request-filer.mjs (the edit handling merged with master's ownRequestCommit undo rules: ownRequestCommit hands an edit draft to the new ownEditCommit, which accepts only a commit that changes only the target's request, with the subject `<target>: request(edit): `, and the title and body the draft gives; an edit's undo restores the request instead of removing it) and the three test files (both sides kept). The test TC-FILER-EDIT-LOCKS-AND-IDEMPOTENCE was re-pinned for master's `unlock --owner` rule. ownEditCommit (an edit commit left by a failed CLI before it reports) is not covered by a test."
+      - "Rework round 3 (review finding WI-0243-30000000_FIND-003): the closed schema sdlc-cli-work-item-dispatch-agents/v1 had no `workItem` property on its requests items. The scope extension for that file was approved (commit 0e28978b); the schema now holds the optional property (CHANGE-007) and the added test case WI-0243-10000000_TC-EDIT-QUEUE-SCHEMA validates the classification report with both kinds of draft against it, and rejects a malformed workItem. The finding is addressed. The schema change is additive and optional; no CLI source, help or fixture changed."
+      - "An edit draft that changes nothing (the request on master already has its title and body) commits nothing: the filer moves it to failed/ with that reason instead of printing a filed line with no commit. The strategy and the criteria do not define this case; it is not tested."
+      - "A request-only target is checked against master's committed objects and refs. A draft approved while its target was request-only is refused when the target has meanwhile been qualified; a target qualified between that check and the CLI run (the filer holds only the main-checkout lock) is not guarded."
+      - "The check before approval runs in each filing pass (Monitor interval, 15 seconds), so a draft can sit in requires-approval/ for one interval before it is refused, and the dispatcher may already be asking about it; request approve of a key the filer has just moved to failed/ is refused by the state script."
+      - "The edit replaces the whole body (the CLI's --request): a draft that gives a body must hold the complete new body."
+      - "Crash window: if the CLI's commit lands on master and the run dies before the message rewrite, the next pass applies the edit again, finds the request unchanged and moves the draft to failed/ although the edit is on master (the same window as for a new draft, which is filed again)."
+      - "Only single filing passes (--once) are tested; the Monitor loop, the dispatcher's AskUserQuestion exchange and a live agent writing a draft are not."

@@ -186,6 +186,8 @@ the draft format "sdlc defects and missing features" gives, with an "Observed ne
 this work item and the evidence. Otherwise record it as not pursued, with the reason.
 A finding in this repository's own code is queued here; one in the sdlc tooling is queued for the sdlc
 repository, as "sdlc defects and missing features" says.
+When a request a work item filed must change, the finding prescribes an edit draft, as "Editing a filed
+request" says, not running `work-item new edit`, which no agent can run.
 
 ## sdlc defects and missing features
 A bug, defect, or missing feature in the sdlc tooling (the sdlc CLI, hooks, gate handling, orchestrator
@@ -216,6 +218,20 @@ need, for example `sdlc`) and `key` (the file name without `.md`); quote a value
 ` #`. Below the header, the body has "Observed need", "Required behavior" and "Scope limits" sections; it
 cites the repository and work item where the problem was observed, with the evidence. When you work in the
 sdlc repository itself, the draft goes to the same place.
+
+## Editing a filed request
+When a request-only work item that was filed must change (its title, its body, or both), you do not run
+`work-item new edit`: your guard blocks it, as it blocks `work-item new`. Write an edit draft instead, as a
+new file `<main checkout>/.claude/.scratch/sdlc-work-item-new/requires-approval/<key>.md` of the main
+checkout (the first worktree `git worktree list` prints), with the Write tool, like a new draft. Its
+header holds `workItem` (the request-only target, `WI-` and four digits), `requestedBy` (you and the work
+item), `key` (the file name without `.md`) and, when the title changes, `title` (one line); it holds no
+`priority`, which `work-item new edit` does not take. The body below the header is the new request body;
+leave it empty to keep the body, and give at least one of the title and the body. The edit replaces the
+whole body, so write the complete new body. The user approves or rejects the draft, and once approved the
+request filer applies it with `work-item new edit`. The filer refuses the draft before approval when the
+target has no request, has a `work-item.json` or has a planning branch: the planner owns the request of a
+qualified work item. Name the draft's key in your report.
 
 ## Decide and record
 Record the review result with every criterion evaluated, the findings, evidence, and limitations. Write
