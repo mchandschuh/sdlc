@@ -51,7 +51,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -116,4 +116,89 @@ task:
         ref: .docs/work-items/WI-0296/steps/WI-0296-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: |-
+      Round 1 review of tip 248f122c (one commit on WI-0296-train-remembers-checked-branches). Decision: accepted, with no high finding.
+      .claude/scripts/sdlc-merge-train.mjs now remembers the integrate branches it cannot safely merge. ejectedLine() still writes mergeTrainEjection and adds entryPid; recordConflict() writes the new mergeTrainConflict (tip, primaryTip, reason, at, entryPid) only when merge-tree against the primary branch reports a conflict (not an error, and never for a conflict with another item of the train, a precondition, a lock or a plan). remembered(), called in select() where the old ejection check stood, clears each record that does not hold (tip differs, isStale of the library: entry process dead or another entry session holds the lock, or older than N minutes) and leaves the item on the first that holds with a reason naming the earlier finding, before any precondition, merge-tree check, rebase, gate or merge, and without rewriting the record. N defaults to 4320 and --clear-state-every-n-minutes <n> (also =<n>) is validated before the first pass in both modes, with exit 1 and one stderr line naming the option. A pass that ends on the integrator lock or a claim returns before select(), so it still changes nothing. The diff is confined to the script, the new test file and WI-0296 records (the strategy status moved to awaiting-review, as in earlier work items); no existing test changed; the non-goal paths are untouched.
+      Gates through STATE gate-run --agent sdlc-reviewer on the tip: yarn typecheck exit 0, yarn build exit 0, yarn test (json reporter) exit 0 with 1542 tests, 1541 passed, 0 failed, 1 skipped; the five executable WI-0296 cases passed. STATE validate exit 0. sdlc work-item trace: 13 rows, 0 gaps, 0 unresolved references. sdlc work-item amendments: every requirement and criterion in force; the three amends of WI-0293 requirements (a complete work item) are declared with kind and reason.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: '#criterion/CRIT-001'
+        status: satisfied
+        summary: |-
+          Met in the code (recordConflict, ejectedLine, remembered, select) and by TC-REMEMBERED: the four-item pass 1 records the ejection of D and the conflict of B as separate keys (no conflict recorded as an ejection), leaves C and E unrecorded; pass 2 after the cause is removed runs no gate for D (gate-log count unchanged), merges neither D nor B, prints no line for them, keeps both item files byte for byte, and lists both in merge-train.json at their tips with reasons naming the earlier ejection and the earlier finding about master; pass 3 re-checks and merges B after its tip moves while D stays left. By reasoning the test fails if remembered() is removed (gate would rerun, B would merge); the recorded fail-before run shows all five cases fail on the old script.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: '#criterion/CRIT-002'
+        status: satisfied
+        summary: |-
+          Met. recordHolds() combines the tip, isStale(record, entryOwner) and the age; each key is cleared on its own by clearRecord(). TC-SESSION-END covers a process that is gone and another session holding the entry lock (records named by entryPid, honored under the live session, cleared and merged after). TC-DEFAULT-INTERVAL honors 4300 minutes unchanged (byte compare) and clears at 4321 for both record kinds; TC-OPTION-INTERVAL does so at 60 minutes for a running script (first pass) and a --once pass; TC-OPTION-INVALID runs 0, abc, a missing value, and a non-once run: exit 1, empty stdout, one stderr line naming the option, no merge, no train record, no item state. The pass-ends-on-lock path is unchanged code (return before select) and covered by the existing WI-0274 tests, which pass unchanged.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: '#criterion/CRIT-003'
+        status: satisfied
+        summary: |-
+          git diff --name-only master...HEAD lists the script, the new test file and the WI-0296 task records only, all in the implementation task ownedPaths or under .docs/work-items/WI-0296/. No existing test is touched (the existing merge-train tests assert mergeTrainEjection and still pass). The tests use temporary fixture repositories and a marker file under the fixture base, push children into the shared children list for cleanup and kill the session processes they start; the bounded non-once run has a 60 s kill. The three gates and the work-item validation pass.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+    findings:
+      - id: WI-0296-30000000_FIND-001
+        severity: advisory
+        status: open
+        message: |-
+          A record is cleared only when the selection reaches the item past the tip-missing, claimed and merge-as-is checks, and only for items still in stage integrate. A record of an item that is claimed for long, or that left stage integrate (merged by the integrator agent or abandoned), stays in its state file until the item is selected again. It is inert there (never read except by this selection, which then re-validates it), so there is no behavioral risk; the 3-day bound of REQ_003 applies to the first pass that checks the item again. Not pursued: the spec says the next pass checks the item again, and an item state file for a finished work item is already left by the orchestrator.
+        criterionRefs:
+          - '#criterion/CRIT-002'
+        affectedRefs: []
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0296-30000000_FIND-002
+        severity: advisory
+        status: open
+        message: |-
+          Within one pass the selection runs again for each further train (up to 5), so a conflict recorded against the primary tip of train 1 is honored in train 2 after train 1 merged another item and moved the primary branch. This matches REQ_001 (a record holds while the tip is unchanged, also after the primary branch moved) and is cleared by the session or interval rule; noted, not a defect. The `=<n>` form of the option is implemented but not pinned by a test (the implementer says so); not pursued, the value is low.
+        criterionRefs:
+          - '#criterion/CRIT-001'
+        affectedRefs: []
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0296-20000000#result/implementation
+        tier: inspection
+        source: agent
+        claim: 'The reviewer read work-item.json, every task record, the amendments, the full git diff master...HEAD (the script and the new test file), the library isStale and entryOwner, and the implementer fail-before record (all five cases fail with the old script).'
+      - id: EVID-002
+        kind: test
+        ref: tests/orchestrator-merge-train/WI-0296.test.ts
+        tier: integration
+        source: host
+        claim: 'Through STATE gate-run --agent sdlc-reviewer on the tip: yarn typecheck exit 0 (.claude/.scratch/WI-0296/reviewer-typecheck.txt), yarn build exit 0 (reviewer-build.txt), yarn test json exit 0 (reviewer-suite.json, reviewer-test.txt): 1542 tests, 1541 passed, 0 failed, 1 skipped; all five executable WI-0296 cases passed; STATE validate exit 0.'
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0296/work-item.json
+        tier: cli-audit
+        source: host
+        claim: 'sdlc work-item trace --work-item WI-0296: 13 rows, 0 gaps, 0 unresolved references; sdlc work-item amendments --work-item WI-0296: every requirement in force.'
+    limitations:
+      - work-item merge-check is not registered in this build, so there is no merge-check result.
+      - I did not re-run the implementer's fail-without-change run; I relied on the recorded output and on reading each test against the code.
+      - No live launch.mjs entry session or Monitor loop was exercised; the session is a child process named in the entry lock, as in the WI-0274 tests. The train was not run on a real repository.
+    nonClaims:
+      - This review is not an approval to deploy or publish; integration into master is the integrator's step. It does not measure how much checking the records save.
+    executionReceipt:
+      executionId: WI-0296-30000000_EXEC-REVIEW-R1
+      status: succeeded
