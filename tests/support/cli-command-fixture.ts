@@ -377,8 +377,9 @@ export const INSTALLED_BUNDLE_ID = '0.1.0-a271d373b254';
  * FIX-INSTALLED (added by WI-0287 for `bind`, `use` and `doctor`, whose success rows need an installed bundle and a
  * healthy installation): a copy whose HOME holds the fixture bundle `INSTALLED_BUNDLE_ID` installed by `bundle install`
  * with a source record, the four shim hooks, `<home>/.sdlc/bin/sdlc` first on the PATH of its rows, and the repository
- * bound to the bundle by a committed binding and registered, so `doctor` reports every check ok. Nothing outside its parent directory is
- * written; removeCliFixture makes the installed bundle writable before it removes it.
+ * bound to the bundle by a committed binding (with an https source URL) and the committed repository init script
+ * `scripts/init.mjs` (WI-0299: the bytes of this checkout's `scripts/init-template.mjs`, executable) and registered, so `doctor`
+ * reports every check ok. Nothing outside its parent directory is written; removeCliFixture makes the installed bundle writable before it removes it.
  */
 export async function createInstalledRepository(fixture: CliFixture): Promise<CliFixture> {
   const copy = await copyCliRepository(fixture, 'sdlc-wi0287-installed-');
@@ -391,7 +392,7 @@ export async function createInstalledRepository(fixture: CliFixture): Promise<Cl
   await writeText(join(sdlcHome, 'sources', `${bundle.id}.json`), `${JSON.stringify({
     schema: 'https://schemas.handschuh.dev/sdlc/bundle-source/v1',
     id: bundle.id,
-    source: { name: 'sdlc', commit: '0123456789abcdef0123456789abcdef01234567', tree: '89abcdef0123456789abcdef0123456789abcdef', tag: null },
+    source: { name: 'sdlc', url: 'https://example.invalid/owner/sdlc.git', commit: '0123456789abcdef0123456789abcdef01234567', tree: '89abcdef0123456789abcdef0123456789abcdef', tag: null },
   }, null, 2)}\n`);
   await writeText(join(sdlcHome, 'bin', 'sdlc'), '#!/bin/sh\n');
   await chmod(join(sdlcHome, 'bin', 'sdlc'), 0o755);
@@ -399,9 +400,12 @@ export async function createInstalledRepository(fixture: CliFixture): Promise<Cl
   const repositoryId = '00112233445566778899aabbccddeeff';
   await writeBinding(copy.root, bindingFromManifest(bundle.manifest as unknown as BundleManifestFields, {
     repositoryId,
-    source: { name: 'sdlc', commit: '0123456789abcdef0123456789abcdef01234567', tree: '89abcdef0123456789abcdef0123456789abcdef', tag: null },
+    source: { name: 'sdlc', url: 'https://example.invalid/owner/sdlc.git', commit: '0123456789abcdef0123456789abcdef01234567', tree: '89abcdef0123456789abcdef0123456789abcdef', tag: null },
   }));
+  await writeText(join(copy.root, 'scripts', 'init.mjs'), await readFile(join(PACKAGE_ROOT, 'scripts', 'init-template.mjs'), 'utf8'));
+  await chmod(join(copy.root, 'scripts', 'init.mjs'), 0o755);
   await fixtureGit(copy, ['add', '--', '.sdlc/binding.json']);
+  await fixtureGit(copy, ['add', '--chmod=+x', '--', 'scripts/init.mjs']);
   await fixtureGit(copy, ['commit', '--quiet', '-m', 'bind the fixture repository']);
   await registerRoot(repositoryId, copy.root, copy.home);
   for (const name of ['pre-commit', 'pre-push', 'post-merge', 'post-checkout']) {

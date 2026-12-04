@@ -381,13 +381,20 @@ writes refers to the checkout, so the checkout can be renamed or removed afterwa
 
 Options:
   -h, --help         Print this help and exit. Changes nothing.
-  --bind             Also bind the repository: write .sdlc/binding.json for the bundle and commit it on main or
-                     master in one commit that also removes the legacy pin .sdlc/version.json and the six
+  --bind             Also bind the repository: write .sdlc/binding.json for the bundle and the repository's init script
+                     scripts/init.mjs, a byte copy of scripts/init-template.mjs of the bundle (executable), and commit them
+                     on main or master in one commit that also removes the legacy pin .sdlc/version.json and the six
                      .sdlc/scripts/*.mjs entry scripts where they are committed, and no other path. A repository
-                     already bound to that bundle gets no commit. Refused, changing nothing, on another branch, on
-                     a detached HEAD, with uncommitted changes to a path the commit would change, in the sdlc
-                     repository itself, and for a bundle of a lower version than the bound one without
-                     --allow-downgrade. Equivalent to running \`sdlc bind <id>\` afterwards.
+                     already bound to that bundle gets no commit when its init script has those bytes and is
+                     executable, and otherwise one commit that adds or updates only the init script. Refused, changing
+                     nothing, on another branch, on a detached HEAD, with uncommitted changes to a path the commit
+                     would change, when HEAD holds a scripts/init.mjs that is not an sdlc init script (it lacks the
+                     marker line of the template), in the sdlc repository itself, and for a bundle of a lower version
+                     than the bound one without --allow-downgrade. After a bind it prints one warning line on standard
+                     error when no remote-tracking branch of this checkout's origin contains the bound commit (or
+                     there is no origin): a clone on a machine without an sdlc checkout that holds the commit cannot
+                     install the bundle; push the commit, or evaluate \`node scripts/init.mjs --sdlc <checkout>\`
+                     there. Equivalent to running \`sdlc bind <id>\` afterwards.
   --allow-downgrade  With --bind, bind a bundle of a lower version than the one the repository is bound to.
   --dry-run          Make every check of the run it stands for, including the build (into a temporary directory
                      that is removed), print that run's report marked as a dry run with what each step would do,
@@ -782,7 +789,10 @@ const SOURCE_URL = [
   new RegExp(`^ssh://git@${URL_HOST}(?::[0-9]+)?/[^\\s?#]+$`, 'u'),
   new RegExp(`^git@${URL_HOST}:[^\\s?#]+$`, 'u'),
 ];
-const BIND_CHANGED_PATHS = [BINDING_FILE, ...BINDING_PATHS];
+// WI-0299: the repository's init script, committed by every bind: a byte copy of the bundle's scripts/init-template.mjs.
+const INIT_SCRIPT_PATH = 'scripts/init.mjs';
+const INIT_MARKER = '// SDLC-REPOSITORY-INIT-SCRIPT v1: written and refreshed by `sdlc bind`; do not edit it, a bind replaces it.';
+const BIND_CHANGED_PATHS = [BINDING_FILE, ...BINDING_PATHS, INIT_SCRIPT_PATH];
 
 /** The sdlc home: SDLC_HOME when it is set and not empty, otherwise ~/.sdlc. */
 function sdlcHome() {
@@ -948,7 +958,24 @@ function checkBindRepository(root, self) {
   if (!status.ok) throw new Error(`--bind is refused: git status failed: ${oneLine(status.stderr)}. Nothing was changed.`);
   const dirty = status.stdout.split('\n').filter(Boolean).map((line) => line.slice(3));
   if (dirty.length > 0) throw new Error(`--bind is refused: uncommitted changes to ${dirty.join(', ')}; commit or discard them and rerun. Nothing was changed.`);
+  const init = committedBytes(root, INIT_SCRIPT_PATH);
+  if (init !== null && !init.toString('utf8').split('\n').includes(INIT_MARKER)) {
+    throw new Error(`--bind is refused: ${INIT_SCRIPT_PATH} at HEAD of ${root} is not an sdlc init script (it lacks the marker line of scripts/init-template.mjs), so a bind never replaces it; move or remove it, commit that, and rerun. Nothing was changed.`);
+  }
   return branch;
+}
+
+/** The mode Git records for `path` at HEAD (\`100755\`), null when HEAD does not hold it. */
+function committedMode(root, path) {
+  const result = runGit(root, ['ls-tree', 'HEAD', '--', path]);
+  return result.ok && result.stdout.trim() !== '' ? result.stdout.split(/\s/u)[0] : null;
+}
+
+/** The warning for a bound commit that no remote-tracking branch of origin in the checkout contains, or null when one does. */
+function unpublishedCommitWarning(commit, id) {
+  const refs = runGit(SDLC_ROOT, ['for-each-ref', '--contains', commit, '--format=%(refname)', 'refs/remotes/origin/']);
+  if (refs.ok && refs.stdout.trim() !== '') return null;
+  return `sdlc: warning: the commit ${commit} that the binding pins is on no remote-tracking branch of origin in ${SDLC_ROOT}, so a clone on a machine without an sdlc checkout that holds it cannot install the bundle ${id}; push the commit, or evaluate \`node scripts/init.mjs --sdlc ${SDLC_ROOT}\` in the clone on a machine that has the checkout.`;
 }
 
 /** The default run. Returns the report. */
@@ -1031,10 +1058,14 @@ async function runBundleInstall(options) {
     if (options.bind) {
       const legacy = BINDING_PATHS.filter((path) => committedBytes(root, path) !== null);
       const bound = existing && existing.id === id && existing.hash === manifest.hash;
-      if (bound && legacy.length === 0) binding = { status: 'unchanged', id, version: manifest.version };
+      const templateBytes = await readFile(join(out, 'scripts', 'init-template.mjs'));
+      const committedInit = committedBytes(root, INIT_SCRIPT_PATH);
+      const initCurrent = committedInit !== null && committedInit.equals(templateBytes) && committedMode(root, INIT_SCRIPT_PATH) === '100755';
+      if (bound && legacy.length === 0 && initCurrent) binding = { status: 'unchanged', id, version: manifest.version };
       else if (dryRun) {
         binding = { status: 'would-commit', id, version: manifest.version };
-        steps.push(`commit a binding that names the bundle ${id} on ${branch}${legacy.length > 0 ? `, removing ${legacy.length} legacy path${legacy.length === 1 ? '' : 's'}` : ''}`);
+        const parts = [...(bound ? [] : [`a binding that names the bundle ${id}`]), ...(initCurrent ? [] : [`the init script ${INIT_SCRIPT_PATH}`])];
+        steps.push(`commit ${parts.length === 0 ? 'the removal of' : `${parts.join(' and ')}${legacy.length > 0 ? ', removing' : ''}`} ${legacy.length > 0 ? `${legacy.length} legacy path${legacy.length === 1 ? '' : 's'}` : ''} on ${branch}`.replace(/ {2,}/gu, ' '));
       } else {
         const before = runGit(root, ['rev-parse', 'HEAD']).stdout.trim();
         runBundleCli(bundlePath, home, ['bind', id, ...(options.allowDowngrade ? ['--allow-downgrade'] : [])], root);
@@ -1052,6 +1083,11 @@ async function runBundleInstall(options) {
       home, bundle: { id, version: manifest.version, path: bundlePath, status: bundleStatus }, source, shim, init, current, exclude,
     };
     if (dryRun) report.steps = steps;
+    else if (options.bind) {
+      // The binding is committed (or was current): say so when its commit exists in no remote-tracking branch of origin.
+      const warning = unpublishedCommitWarning(checkout.source.commit, id);
+      if (warning !== null) console.error(warning);
+    }
     return report;
   } finally {
     await rm(temporary, { recursive: true, force: true });

@@ -24,7 +24,7 @@ beforeAll(async () => {
   two = await createCheckout(world, '2.0.0');
 }, 120_000);
 
-afterAll(cleanupWorlds);
+afterAll(cleanupWorlds, 120_000);
 
 const sdlcHome = (world: World): string => join(world.home, '.sdlc');
 
@@ -186,8 +186,8 @@ describe('WI-0290 acceptance: no checkout, no tracked artifacts, two clones', { 
       expect(fields(result.stdout), variant).toMatchObject({ LAUNCH: '0', COMMIT: '0' });
 
       const after = await listFiles();
-      expect(after, variant).toEqual([...before.filter((path) => !LEGACY_FILES.includes(path)), '.sdlc/binding.json'].sort());
-      for (const path of after.filter((candidate) => !before.includes(candidate))) expect(path.startsWith('.sdlc/'), `${variant}: ${path}`).toBe(true);
+      expect(after, variant).toEqual([...before.filter((path) => !LEGACY_FILES.includes(path)), '.sdlc/binding.json', 'scripts/init.mjs'].sort());
+      for (const path of after.filter((candidate) => !before.includes(candidate))) expect(path.startsWith('.sdlc/') || path === 'scripts/init.mjs', `${variant}: ${path}`).toBe(true);
       for (const path of own) expect(after, `${variant}: ${path}`).toContain(path);
       expect(await git(world, consumer, ['status', '--porcelain']), variant).toBe('');
       expect(await git(world, consumer, ['check-ignore', '-q', '--', '.claude/.scratch/note.txt']).catch(() => 'not ignored'), variant).toBe('');

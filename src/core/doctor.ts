@@ -5,15 +5,16 @@ import { delimiter, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { BUNDLE_MANIFEST, resolveBundleHome, verifyBundleDirectory } from './bundle-install.js';
 import { DiscoveryError } from './discovery.js';
+import { INIT_SCRIPT_PATH } from './repository-bind.js';
 import { BINDING_PATH, parseBinding, type RepositoryBinding } from './repository-binding.js';
 import { repositoryIdentity } from './repository-identity.js';
 import { readRegistryFile } from './repository-registry.js';
 
 const execFileAsync = promisify(execFile);
 
-/** `sdlc doctor [--verify]` (WI-0287): one line per check of the binding, the bundle, the hooks, the agents, the registry, PATH and node. */
+/** `sdlc doctor [--verify]` (WI-0287, WI-0299): one line per check of the binding, the init script, the source, the bundle, the hooks, the agents, the registry, PATH and node. */
 
-export const DOCTOR_CHECKS = ['binding', 'bundle', 'hooks', 'agents', 'registry', 'PATH', 'node'] as const;
+export const DOCTOR_CHECKS = ['binding', 'init', 'source', 'bundle', 'hooks', 'agents', 'registry', 'PATH', 'node'] as const;
 export type DoctorCheckName = (typeof DOCTOR_CHECKS)[number];
 
 export interface DoctorCheck {
@@ -125,6 +126,25 @@ export function satisfiesRange(version: string, range: string): boolean {
     const tokens = alternative.replace(/(>=|<=|>|<|=|\^|~)\s+/gu, '$1').trim().split(/\s+/u).filter(Boolean);
     return tokens.length === 0 || tokens.every(comparator);
   });
+}
+
+/** `init` (WI-0299): the repository tracks its init script. Reads the index only. */
+async function checkInit(root: string, state: BindingState): Promise<DoctorCheck> {
+  if ('problem' in state) return fail('init', 'there is no valid binding, so the repository init script cannot be checked', 'bind the repository first (see the binding line)');
+  const tracked = (await gitOutput(root, ['ls-files', '--', INIT_SCRIPT_PATH]))?.split('\n').includes(INIT_SCRIPT_PATH) ?? false;
+  if (!tracked) {
+    return fail('init', `${join(root, INIT_SCRIPT_PATH)} is not tracked, so a clone has no script of its own that installs the bundle ${state.binding.sdlc.id} and puts sdlc on the PATH`, `run: sdlc bind ${state.binding.sdlc.id} (it adds ${INIT_SCRIPT_PATH} in one commit), or run scripts/install.mjs --bind from an sdlc checkout`);
+  }
+  return pass('init', `${INIT_SCRIPT_PATH} is tracked; evaluate it in a clone with: eval "$(node ${INIT_SCRIPT_PATH})"`);
+}
+
+/** `source` (WI-0299): the binding lists an archive or a source URL, a route by which a clone can obtain the bound bundle. No network is used. */
+function checkSource(state: BindingState): DoctorCheck {
+  if ('problem' in state) return fail('source', 'there is no valid binding to name the source of the bundle', 'bind the repository first (see the binding line)');
+  const { source, archives } = state.binding.sdlc;
+  if (archives.length > 0) return pass('source', `the binding lists ${archives.length === 1 ? 'an archive' : `${archives.length} archives`} (${archives[0]!.url}); whether it is still served is not checked`);
+  if (source.url !== undefined) return pass('source', `the binding names the source ${source.url} at commit ${source.commit}; whether the remote still holds the commit is not checked`);
+  return fail('source', `the binding lists no archive and no source URL, so the bundle ${state.binding.sdlc.id} can be installed only from an sdlc checkout that holds the bound commit ${source.commit}`, `bind from an sdlc checkout whose origin remote holds the commit (run scripts/install.mjs --bind there), or evaluate in a clone: node ${INIT_SCRIPT_PATH} --sdlc <checkout that holds ${source.commit}>`);
 }
 
 async function checkBundle(state: BindingState, home: string, verify: boolean): Promise<DoctorCheck> {
@@ -250,7 +270,7 @@ function checkNode(state: BindingState, version: string): DoctorCheck {
   return fail('node', `Node ${version} does not satisfy ${range}, the range the bound bundle needs`, `run sdlc with a Node that satisfies ${range}`);
 }
 
-/** Run the seven checks, in order. Nothing is written. */
+/** Run the nine checks, in order. Nothing is written and no network is used. */
 export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorCheck[]> {
   const home = options.home ?? resolveBundleHome();
   const homeDirectory = options.homeDirectory ?? homedir();
@@ -261,6 +281,8 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorChec
     : pass('binding', `${join(root, BINDING_PATH)} names sdlc ${state.binding.sdlc.version} (bundle ${state.binding.sdlc.id})`);
   return [
     binding,
+    await checkInit(root, state),
+    checkSource(state),
     await checkBundle(state, home, options.verify === true),
     await checkHooks(root),
     await checkAgents(homeDirectory),

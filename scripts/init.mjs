@@ -7,7 +7,7 @@
 //
 // The home is `SDLC_HOME` when that is set and not empty, otherwise `~/.sdlc`.
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
@@ -123,7 +123,12 @@ function register(home) {
   const manifestPath = join(home, sdlc.id, 'bundle.json');
   const text = readOptional(manifestPath);
   if (text === undefined) {
-    return refuse(`${path} binds this repository to sdlc bundle ${sdlc.id}, which is not installed in ${home}; install it (\`install.mjs\` from a checkout of that version, or \`sdlc bundle install --bundle <directory>\`).`);
+    // The repository's init script, when it holds one, installs the bundle and registers the terminal in one step.
+    const script = join(root, 'scripts', 'init.mjs');
+    const fix = existsSync(script)
+      ? `run the repository's init script ${script} (\`eval "$(node scripts/init.mjs)"\` in ${root}), or install it (\`install.mjs\` from a checkout of that version, or \`sdlc bundle install --bundle <directory>\`)`
+      : 'install it (`install.mjs` from a checkout of that version, or `sdlc bundle install --bundle <directory>`)';
+    return refuse(`${path} binds this repository to sdlc bundle ${sdlc.id}, which is not installed in ${home}; ${fix}.`);
   }
   const manifest = parseJson(text, manifestPath);
   if (!isObject(manifest) || manifest.id !== sdlc.id || manifest.hash !== sdlc.hash) {
