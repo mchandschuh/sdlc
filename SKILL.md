@@ -142,7 +142,7 @@ The current command registry exposes these families:
 
 | Command | Purpose |
 | --- | --- |
-| `work-item list` | List complete work-item records and request-only intake entries. A request-only entry is `written`, `withdrawn` when its front matter says so, otherwise `accepted` or `rejected` when its request records an `acceptance` decision (section 3.1); `--status` accepts each of them. |
+| `work-item list` | List complete work-item records and request-only intake entries. A request-only entry is `written`, `withdrawn` when its front matter says so, otherwise `accepted` or `rejected` when its request records an `acceptance` decision (section 3.1); `--status` accepts each of them. A directory under `.docs/work-items/` that holds no `work-item-request.md`, no `work-item.json` and no task record (a `.yaml`, `.yml` or `.json` file directly under `steps/`) in the working tree, the index or HEAD is not an sdlc work item, so it is neither listed nor reported as a finding, as `work-item next` also passes it over; one that holds one of them anywhere and has no `work-item.json` in the working tree is still reported. |
 | `work-item new` | Create and commit a titled request artifact on `master`. |
 | `work-item new edit` | Rewrite the title, the body, or the front-matter `dependsOn` (`--add-dependency`, `--remove-dependency`) of a request-only work item's request on `master`, any combination in one commit. |
 | `work-item withdraw` | Withdraw a request-only work item, or a `planned` one whose context branch does not exist, that will not be done: one commit on `master` sets its status to `withdrawn` (section 3.5). |
@@ -2365,8 +2365,19 @@ The important active handlers are:
     and carries its remediation. A request that is accepted or has no decision
     does not trigger it, and the hook reads the decision with a reduced
     front-matter check, as it reads the title.
-  - A directory with any other indexed file (for example `steps/`) and no
-    `work-item.json` is not request-only: it is validated, and `work-item
+  - A directory whose index and HEAD hold no `work-item-request.md`, no
+    `work-item.json` and no task record (a `.yaml`, `.yml` or `.json` file
+    directly under `steps/`) is not an sdlc work item, for example a consumer
+    repository's work item of an earlier format that another tool still works on:
+    the hook does not run `work-item validate` for it, does not refuse the commit
+    because of it and prints nothing about it, not even a notice. A directory
+    that holds or held an sdlc record keeps every check below, and a work item
+    staged beside such a directory is still validated alone. `work-item validate
+    --work-item <id>` for the directory keeps its `Work item record not found`
+    error, and `work-item list` and `work-item next` pass it over without a
+    finding (section 5).
+  - A directory that holds an sdlc record, has any other indexed file (for example
+    `steps/`) and no `work-item.json` is not request-only: it is validated, and `work-item
     validate` blocks it (section 3.3). A modified or deleted task record in such a
     directory blocks the commit with one line naming the missing `work-item.json`.
 

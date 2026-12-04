@@ -73,7 +73,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -153,4 +153,96 @@ task:
       - "In SKILL.md, add a bullet to the section 7 pre-commit classification saying that a staged directory whose index and HEAD hold no work-item-request.md, work-item.json or task record is not an sdlc work item, is not validated and is passed over without a notice, and that a staged deletion of work-item.json and task records without a work-item.json still block; and extend the section 2 `work-item list` row to say that a directory holding no sdlc record in the working tree, the index or HEAD is neither listed nor reported."
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0255-10000000_TC-* id, with the id in the test title."
       - Run the gates and the diff-scope check after the final edit, and record a verification.tests entry for WI-0255-10000000_TC-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "The pre-commit hook and work-item discovery now classify a directory under .docs/work-items/ by the sdlc records it holds. scripts/git_hooks.mjs: holdsSdlcRecord(root, id) is true when the index (git ls-files) or HEAD (git ls-tree, an unborn HEAD lists nothing) holds the directory's work-item-request.md, its work-item.json or a TASK_RECORD_PATH task record; preCommit passes to `work-item validate` only the staged work items that are not request-only and hold such a record, so a directory without one is not validated, not refused and not mentioned. The staged work-item.json deletion check, the request-only classification and the task-processing branch check are unchanged and still see every directory. src/core/discovery.ts: discoverWorkItems passes over, before the identifier check and without an item or a finding, a directory whose working tree (request, work-item.json, or a .yaml/.yml/.json file directly under steps/), index and HEAD (one git ls-files and one git ls-tree call for the whole .docs/work-items/ directory; a non-Git root or unborn HEAD lists nothing) hold none of them; every other directory keeps its items and findings, so work-item list and work-item next (which use it) and work-item summary (unchanged, still `Work item not found`) behave as the requirements say. SKILL.md section 2 (work-item list row) and section 7 (pre-commit classification) state the rule. Five marked tests and the WI-0042 re-pin were added."
+      changes:
+        - id: WI-0255-20000000_CHANGE-001
+          type: production-code
+          summary: "scripts/git_hooks.mjs: new holdsSdlcRecord(root, workItemId) and `toValidate = workItems.filter((id) => !requestOnly.has(id) && holdsSdlcRecord(root, id))` in preCommit. No notice is added (HOOK_NOTICES keeps its entries); classifyRequestOnlyWorkItems and the task-processing loop are untouched."
+          objectiveRefs:
+            - WI-0255-20000000_OBJ-001
+            - WI-0255-20000000_OBJ-002
+          paths:
+            - scripts/git_hooks.mjs
+        - id: WI-0255-20000000_CHANGE-002
+          type: production-code
+          summary: "src/core/discovery.ts: gitListedRecordDirectories (index and HEAD, each one git call for .docs/work-items/, failures read as nothing listed), workingTreeHoldsRecord, and a `continue` at the top of the discoverWorkItems loop for a directory with no sdlc record anywhere."
+          objectiveRefs:
+            - WI-0255-20000000_OBJ-003
+          paths:
+            - src/core/discovery.ts
+        - id: WI-0255-20000000_CHANGE-003
+          type: test-code
+          summary: "tests/git-hooks.test.ts: a new describe 'WI-0255 pre-commit and directories without an sdlc record' after the WI-0049 block with TC-HOOK-FOREIGN-COMMIT, TC-HOOK-MIXED-COMMIT and TC-HOOK-LOST-RECORDS-BLOCK. tests/work-item-list-filter.test.ts: a new describe at the end with TC-READ-COMMANDS-FOREIGN-SILENT and TC-READ-COMMANDS-LOST-RECORDS (FIX-READ-REPOSITORY, commands through main() with an empty temporary HOME and no SDLC_CONFIG), and the re-pin of WI-0042-10000000_TC-UNFILTERED-REGRESSION: its untracked WI-0012 holding only notes.txt is now passed over, so the three expected exit statuses become 0 and the expected findings and plain stderr become empty (the unused expectedFinding constant is gone); its marker and title are unchanged and it gets no marker."
+          objectiveRefs:
+            - WI-0255-20000000_OBJ-001
+            - WI-0255-20000000_OBJ-002
+            - WI-0255-20000000_OBJ-003
+            - WI-0255-20000000_OBJ-004
+          paths:
+            - tests/git-hooks.test.ts
+            - tests/work-item-list-filter.test.ts
+        - id: WI-0255-20000000_CHANGE-004
+          type: documentation
+          summary: "SKILL.md: the section 2 work-item list row says a directory without an sdlc record in the working tree, index and HEAD is neither listed nor reported; a new section 7 pre-commit bullet describes the hook rule (no validation, no refusal, no notice; a directory that holds or held a record keeps every check; work-item validate keeps its error), and the following bullet now says `A directory that holds an sdlc record, has any other indexed file ... and no work-item.json`."
+          objectiveRefs:
+            - WI-0255-20000000_OBJ-001
+            - WI-0255-20000000_OBJ-003
+          paths:
+            - SKILL.md
+      testImplementations:
+        - testCaseRef: WI-0255-10000000#test-case/WI-0255-10000000_TC-HOOK-FOREIGN-COMMIT
+          path: tests/git-hooks.test.ts
+          selector: "WI-0255 pre-commit and directories without an sdlc record WI-0255-10000000_TC-HOOK-FOREIGN-COMMIT commits directories without an sdlc record silently and without validating them"
+          traceMarker: "SDLC-TEST-CASE: WI-0255-10000000_TC-HOOK-FOREIGN-COMMIT"
+        - testCaseRef: WI-0255-10000000#test-case/WI-0255-10000000_TC-HOOK-MIXED-COMMIT
+          path: tests/git-hooks.test.ts
+          selector: "WI-0255 pre-commit and directories without an sdlc record WI-0255-10000000_TC-HOOK-MIXED-COMMIT still validates a work item staged beside a directory without an sdlc record"
+          traceMarker: "SDLC-TEST-CASE: WI-0255-10000000_TC-HOOK-MIXED-COMMIT"
+        - testCaseRef: WI-0255-10000000#test-case/WI-0255-10000000_TC-HOOK-LOST-RECORDS-BLOCK
+          path: tests/git-hooks.test.ts
+          selector: "WI-0255 pre-commit and directories without an sdlc record WI-0255-10000000_TC-HOOK-LOST-RECORDS-BLOCK keeps refusing directories that hold or held an sdlc record"
+          traceMarker: "SDLC-TEST-CASE: WI-0255-10000000_TC-HOOK-LOST-RECORDS-BLOCK"
+        - testCaseRef: WI-0255-10000000#test-case/WI-0255-10000000_TC-READ-COMMANDS-FOREIGN-SILENT
+          path: tests/work-item-list-filter.test.ts
+          selector: "WI-0255 work-item list, next and summary and directories without an sdlc record WI-0255-10000000_TC-READ-COMMANDS-FOREIGN-SILENT reports no finding for directories without an sdlc record in list, next and summary"
+          traceMarker: "SDLC-TEST-CASE: WI-0255-10000000_TC-READ-COMMANDS-FOREIGN-SILENT"
+        - testCaseRef: WI-0255-10000000#test-case/WI-0255-10000000_TC-READ-COMMANDS-LOST-RECORDS
+          path: tests/work-item-list-filter.test.ts
+          selector: "WI-0255 work-item list, next and summary and directories without an sdlc record WI-0255-10000000_TC-READ-COMMANDS-LOST-RECORDS still reports a lost work-item.json beside directories without an sdlc record in list and next"
+          traceMarker: "SDLC-TEST-CASE: WI-0255-10000000_TC-READ-COMMANDS-LOST-RECORDS"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0255-20000000_OBJ-001
+        - WI-0255-20000000_OBJ-002
+        - WI-0255-20000000_OBJ-003
+        - WI-0255-20000000_OBJ-004
+      tests:
+        - id: WI-0255-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0255-10000000#test-case/WI-0255-10000000_TC-HOOK-FOREIGN-COMMIT
+            - WI-0255-10000000#test-case/WI-0255-10000000_TC-HOOK-MIXED-COMMIT
+            - WI-0255-10000000#test-case/WI-0255-10000000_TC-HOOK-LOST-RECORDS-BLOCK
+            - WI-0255-10000000#test-case/WI-0255-10000000_TC-READ-COMMANDS-FOREIGN-SILENT
+            - WI-0255-10000000#test-case/WI-0255-10000000_TC-READ-COMMANDS-LOST-RECORDS
+          target: tests/git-hooks.test.ts and tests/work-item-list-filter.test.ts in the WI-0255 worktree
+          command: "yarn vitest run tests/git-hooks.test.ts tests/work-item-list-filter.test.ts -t 'WI-0255|UNFILTERED', with scripts/git_hooks.mjs and src/core/discovery.ts as at the start commit, and again with the change"
+          status: passed
+          result: "Fail-without-change proof (.claude/.scratch/WI-0255/implementer-fail-without-change.txt): with the two production files as at the start commit and the new tests in place, 5 failed and 1 passed. Failed: TC-HOOK-FOREIGN-COMMIT and TC-HOOK-MIXED-COMMIT (the old hook validates WI-0005/WI-0006/WI-0007), TC-READ-COMMANDS-FOREIGN-SILENT and TC-READ-COMMANDS-LOST-RECORDS (the old discovery reports the directories without an sdlc record), and the re-pinned WI-0042 TC-UNFILTERED-REGRESSION. Passed either way: TC-HOOK-LOST-RECORDS-BLOCK, which guards behavior the change must keep (its pass criteria say so). With the change all six pass."
+        - id: WI-0255-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0255-10000000#test-case/WI-0255-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0255 context branch worktree after the final edit
+          command: "git diff --name-only master...HEAD; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0255 --json; node ./bin/cli.js hook precommit testCase"
+          status: passed
+          result: "After the final source edit, each through STATE gate-run (.claude/.scratch/WI-0255/implementer-gate-*.log): yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (90 files, 1531 passed, 1 skipped, the pre-existing conditional skip). work-item validate --work-item WI-0255 and hook precommit testCase are run after these records are staged and are reported in the final report. The diff of this commit lists only SKILL.md, scripts/git_hooks.mjs, src/core/discovery.ts, tests/git-hooks.test.ts, tests/work-item-list-filter.test.ts and the WI-0255 records, none of src/core/work-item-new.ts, src/core/work-item-validation.ts, src/core/work-item-trace.ts, schemas/ or .claude/. In tests/work-item-list-filter.test.ts the only changed existing assertions are those of WI-0042-10000000_TC-UNFILTERED-REGRESSION (the re-pin); no test is removed."
+    limitations:
+      - "Temporary repositories and a stub CLI stand in for the consumer repository of the report; nothing here proves behavior in that repository."
+      - "A work-item directory is classified by the sdlc records it holds only: a directory of the earlier format that later gains a work-item-request.md, a work-item.json or a task record under steps/ is an sdlc work item from then on, and a task-record-like .yaml/.yml/.json file directly under its steps/ counts as one."
+      - "discoverWorkItems reads the index and HEAD relative to the repository root it is given, so a root that is a subdirectory of a Git repository reads paths relative to that subdirectory."
+      - Local checks do not establish remote publication, deployment, or production readiness.
