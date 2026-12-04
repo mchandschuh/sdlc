@@ -375,6 +375,14 @@ const LEGACY_CONFIGURATION = {
 };
 const LEGACY_PATH = '.claude/sdlc-orchestrator.json';
 
+/** The JSON Pointers of the scalar and array values below `value`, objects followed member by member. */
+function leafPointers(value: Record<string, unknown>, prefix = ''): string[] {
+  return Object.entries(value).flatMap(([key, member]) => {
+    const pointer = `${prefix}/${key}`;
+    return member !== null && typeof member === 'object' && !Array.isArray(member) ? leafPointers(member as Record<string, unknown>, pointer) : [pointer];
+  });
+}
+
 async function writeJson(path: string, value: unknown): Promise<void> {
   await mkdir(join(path, '..'), { recursive: true });
   await writeFile(path, `${JSON.stringify(value, null, 2)}\n`);
@@ -423,8 +431,8 @@ describe('WI-0295 the per-user repository file of install.mjs', { timeout: TIME_
     const shown = await runProcess(process.execPath, [shim, 'config', 'show', '--origin', '--json'], deleted, environment(world));
     expect(shown.code, shown.stderr).toBe(0);
     const origins = (JSON.parse(shown.stdout) as { origins: Record<string, string> }).origins;
-    const prefixes = ['/caps', '/planner', '/advisor', '/stewardEvery', '/staleLock', '/commitTrailer'];
-    const owned = Object.keys(origins).filter((pointer) => prefixes.some((prefix) => pointer === prefix || pointer.startsWith(`${prefix}/`)));
+    // The pointers of the values the written file sets: the defaults of a newer build may hold more keys (caps), which stay `defaults`.
+    const owned = leafPointers(machine);
     expect(owned.length).toBeGreaterThanOrEqual(13);
     for (const pointer of owned) expect(origins[pointer], pointer).toBe('user-repository');
     expect(origins['/gates']).toBe('repository');
