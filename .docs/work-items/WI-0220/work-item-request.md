@@ -1,6 +1,7 @@
 ---
 title: Run each repository's bound sdlc version from the sdlc command, Git hooks and entry scripts
 priority: medium
+status: withdrawn
 ---
 
 ## Observed need
