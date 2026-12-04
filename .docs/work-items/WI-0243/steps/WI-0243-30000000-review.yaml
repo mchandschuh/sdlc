@@ -112,9 +112,8 @@ task:
         required: true
   result:
     status: complete
-    decision: accepted
-    summary: |-
-      Round 1 review of tip 6712344e (one implementation commit on master). Decision: accepted, with no high finding. The draft reader, the classification entry, the filer, the unchanged guard and the documentation meet WI-0243_REQ_001 to REQ_006. The reviewer ran the gates through STATE gate-run: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (1113 tests: 1112 passed, 0 failed, 1 skipped; all nine executable WI-0243 cases passed), STATE validate --work-item WI-0243 exit 0. `sdlc work-item trace --work-item WI-0243` reports 28 rows, 0 gaps, 0 unresolved references. `sdlc work-item merge-check` is not registered in this build.
+    decision: changes_requested
+    summary: "Re-review (same round 1) of branch tip 20d3c593, after the integrator's rebase onto master d7cbdeb9 stopped on conflicts in .claude/agents/sdlc-claude-entry.md, .claude/scripts/sdlc-request-filer.mjs, .claude/scripts/sdlc-dispatch-preview.mjs, tests/agent-definitions.test.ts, tests/claude-entry-dispatch.test.ts and tests/orchestrator-request-drafts.test.ts. Decision: changes_requested, one high finding (WI-0243-30000000_FIND-003). The merged content of all six files serves WI-0243 and the work items that changed them on master, the trace gate is clean and every gate passes, but the edit-draft entry that `sdlc work-item dispatch agents --json` now emits in `requests` carries a `workItem` property that the closed response schema forbids, so the response stops validating against its schema, which WI-0119_REQ_001_AC_001 (complete on master, in force) requires. Gates run through STATE gate-run on the rebased tip: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (1543 tests, 1542 passed, 0 failed, 1 skipped; all nine WI-0243 executable cases passed), STATE validate --work-item WI-0243 exit 0. sdlc work-item trace: 28 rows, 0 gaps, 0 unresolved references. `sdlc work-item merge-check` is not registered in this build."
     actor:
       id: sdlc-reviewer
       role: code-reviewer
@@ -122,46 +121,33 @@ task:
     criteriaEvaluations:
       - criterionRef: "#criterion/CRIT-001"
         status: satisfied
-        summary: |-
-          Met in the code. parseRequestDraft (.claude/scripts/sdlc-orchestrator-lib.mjs) branches on Object.hasOwn(header, 'workItem') into parseEditDraft before the new-draft checks, so a draft without `workItem` takes the unchanged path and result. parseEditDraft requires a `WI-` identifier with four digits (REQUEST_EDIT_TARGET), rejects a `priority`, requires requestedBy and key (key equal to the file name), reads `title` as an optional non-empty single line, takes the body only when it holds a non-whitespace character, and fails with a reason when neither a title nor a body is given. A failed edit draft's `values` hold workItem. pendingRequests (.claude/scripts/sdlc-dispatch-preview.mjs) adds `workItem` only when it is a string, so a new-request entry has the same keys as before, and the edit entry has title null when none and priority null.
-          TC-EDIT-DRAFT-PARSE checks title-only, body-only and both, a new draft read as before (no workItem key), WI-12, a blank body with no title, and a priority, then a settled invalid edit draft in accepted/ moving to failed/ with master unchanged. TC-EDIT-QUEUE-LISTING checks the entries in key order with exact key sets, the new-request entry without a `workItem` key, and counts['requires-approval'] equal to 3 (accepted/ not counted).
+        summary: "Met after the rebase. parseRequestDraft branches into parseEditDraft on Object.hasOwn(header, 'workItem') and a draft without `workItem` takes the unchanged path (REQ_001). The requests listing moved on master from sdlc-dispatch-preview.mjs into pendingRequests of src/core/work-item-dispatch-agents.ts (the preview now delegates to dispatchAgents(), master's classification work items WI-0119 and WI-0267); the branch's edit adds `workItem` there only for an edit draft, so a new-request entry keeps its keys, and TC-EDIT-QUEUE-LISTING passes with exact key sets, a null priority, a null title when none, and counts['requires-approval'] 3. The one defect of the listing is the schema conflict of FIND-003, not the content of the entry."
         evidenceRefs:
           - EVID-001
           - EVID-002
         findingRefs: []
       - criterionRef: "#criterion/CRIT-002"
         status: satisfied
-        summary: |-
-          Met in the code, .claude/scripts/sdlc-request-filer.mjs.
-          - editTargetProblem reads committed objects and refs only (cat-file -e on master for the request and the work-item.json, rev-parse for refs/heads/<target>-planning) and names every cause that applies in one line.
-          - refuseEditsBeforeApproval runs first in every pass, takes no lock, moves each edit draft of requires-approval/ with such a target to failed/ with a .reason, and prints `failed <key>: <reason>`; request-only targets and new drafts are skipped.
-          - In the accepted/ loop the target is checked again under the main-checkout lock, after the Request-Draft idempotency check and before anything runs.
-          - fileDraft is shared: filingArguments gives the edit command for `--work-item <target>` with --title when the draft has one and --request <body file> when it has a body, in the main checkout, followed by the same commit rewrite (Request-Draft line, trailer) and the same test seam. filedCommit and undoFiling accept the `request(edit)` subject so the filed line names the target, and a failed edit filing is undone with `git checkout HEAD -- <request>`, which keeps the request, instead of removeRequest.
-          - The lock rules are untouched: `waiting for lock` while either lock is held, the main-checkout lock released in finally.
-          TC-FILER-EDITS (four drafts through `request approve`, one commit each, changes only the request, subject, Request-Draft line, trailer last, priority kept, no extra work-item directory, new draft filed beside them), TC-FILER-EDIT-LOCKS-AND-IDEMPOTENCE, TC-FILER-EDIT-ROLLBACK (the request exists with master's bytes, index clean, draft in failed/, seam shows the filer held the lock, lock free), TC-FILER-REFUSE-BEFORE-APPROVAL (all three causes, with request-only and new-draft controls and no ref changed) and TC-FILER-REFUSE-ON-APPLY cover it.
-          The implementation result's limitations are accurate and acceptable: an edit that changes nothing is moved to failed/ (an unspecified, untested guard against a null commit); a target qualified between the check and the CLI run is not guarded (the same window as for new drafts under the lock the filer holds); a draft can sit in requires-approval/ for one pass interval before it is refused.
+        summary: "Met after the rebase. The filer merges the edit handling with master's undo rules of WI-0234 and WI-0248 (undo only the filer's own request commit): ownRequestCommit hands an edit draft to ownEditCommit, which accepts a tip only when its parent is `before`, it changes only the target's request (M), its subject starts with `<target>: request(edit): `, and the title and body match what the draft gives; undoFiling restores the request with `git checkout HEAD -- <request>` for an edit filing instead of removing it, and still leaves master alone with the `master moved to <tip> and was left there` note when the tip is not the filing's own. filedCommit accepts the `request(edit)` subject. WI-0248's criteria speak of `work-item new` only; the edit path applies the same rule. The target is checked before approval (no lock) and again under the main-checkout lock before the CLI runs. TC-FILER-EDITS, TC-FILER-EDIT-LOCKS-AND-IDEMPOTENCE, TC-FILER-EDIT-ROLLBACK, TC-FILER-REFUSE-BEFORE-APPROVAL and TC-FILER-REFUSE-ON-APPLY pass."
         evidenceRefs:
           - EVID-001
           - EVID-002
-          - EVID-003
         findingRefs: []
       - criterionRef: "#criterion/CRIT-003"
-        status: satisfied
-        summary: |-
-          Met. `git diff --name-only master...HEAD` lists the seven owned production and documentation files, the three owned test files and two WI-0243 task records; .claude/hooks/sdlc-agent-guard.mjs, the state script, src/, schemas/ and the help fixtures are untouched, so every forbiddenFileWrites entry is respected. The test diff is additions only (56 + 27 + 287 lines); no existing test, marker or expected value changed, and no re-pin was needed. The strategy record changed only its task status (defined to awaiting-review), no test case.
-          TC-GUARD-NEW-EDIT decides the four commands of the criterion for every role of ROLES (status 2 each); the guard is unchanged, so the case passes before and after, which the strategy and the implementation result state. TC-DEFINITIONS-EDIT-DRAFT checks SKILL.md, sdlc-implementer.md and sdlc-reviewer.md for the target in `workItem`, no `priority`, at least one of title and body, the requires-approval/ path and the filer applying it with the edit command; the reviewer's `## Findings and priority` section prescribes an edit draft instead of running the edit command; no definition contains the bare filing command; the dispatcher's Ask section asks about an entry with `workItem` as an edit of that work item and carries it out with request approve or reject. I read the added text in all four definitions and SKILL.md and it says that.
-          The tests use temporary repositories, the fixture-local configuration and the checkout's own definitions; none reads this repository's .docs data, drafts, orchestrator state or HOME. The gates passed on the reviewer's own runs.
+        status: unsatisfied
+        summary: "Not met, for one reason. Requirements of other work items must be respected (the review criteria): WI-0119_REQ_001_AC_001, of WI-0119 which is complete on master and in force (`sdlc work-item amendments --work-item WI-0119`), requires the `--json` response of `work-item dispatch agents` to validate against schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json. That schema's `requests` items are closed (additionalProperties false, properties key, title, priority, requestedBy, path), and WI-0243_REQ_002_AC_001 as implemented in src/core/work-item-dispatch-agents.ts adds `workItem`. Reproduced: with one edit draft in requires-approval/ of a temporary repository, the response has requests[0] = { key, workItem, title, priority, requestedBy, path }, and `schema-validate --root schemas --schema <that schema> --document .claude/.scratch/WI-0243/reviewer-agents.json` prints `FAIL ... /requests/0 [additionalProperties] must NOT have additional properties`. No test validates a response that holds an edit draft, so every WI-0243 test passes. The implementation result names this as a limitation and the scope extension commit 0a20c60d notes that the schema was not granted; a limitation does not waive a requirement of a complete work item. The rest of the criterion holds: the guard, the state script, the CLI command modules and every other schema are unchanged, src/core/work-item-dispatch-agents.ts is inside ownedPaths by the scope extension of 0a20c60d (forbidden entry src/ granted for exactly that path), existing tests keep their expected values, the tests use temporary repositories, the gates pass."
         evidenceRefs:
           - EVID-001
           - EVID-002
           - EVID-003
-          - EVID-004
-        findingRefs: []
+          - EVID-005
+        findingRefs:
+          - "#finding/WI-0243-30000000_FIND-003"
     findings:
       - id: WI-0243-30000000_FIND-001
         severity: informational
         status: waived
-        message: "Lesser, not pursued. The filer moves an edit draft that changes nothing (the request on master already has the title and body, so the CLI reports changed false and no commit) to failed/ with a reason, a behavior no criterion states and no test covers. The implementation result names it as an unstated, untested limitation. The code path is two lines, fails safe (no commit, request restored, draft kept in failed/ with its reason) and avoids a crash on a null commit; a test would add a tenth case for a path the request never asks about."
+        message: "Lesser, not pursued (carried from the first review of this round). The filer moves an edit draft that changes nothing to failed/ with a reason; no criterion states it and no test covers it. It fails safe and avoids a crash on a null commit."
         criterionRefs:
           - "#criterion/CRIT-002"
         affectedRefs:
@@ -171,45 +157,65 @@ task:
       - id: WI-0243-30000000_FIND-002
         severity: informational
         status: waived
-        message: "Lesser, not pursued. TC-FILER-REFUSE-ON-APPLY would still pass for its work-item.json half if the second target check were removed, because the CLI itself refuses a work item with a work-item.json, with a reason that names the target and `work-item.json`. The planning-branch half does fail without the check, since the CLI does not look at the planning branch, so the case as a whole can fail. Splitting the case would add test code for a defence in depth that the planning-branch half already proves."
+        message: "Lesser, not pursued (carried from the first review of this round). The work-item.json half of TC-FILER-REFUSE-ON-APPLY would also pass without the second target check, because the CLI itself refuses such a target; the planning-branch half fails without the check, so the case can fail."
         criterionRefs:
           - "#criterion/CRIT-002"
         affectedRefs:
           - WI-0243-10000000#test-case/WI-0243-10000000_TC-FILER-REFUSE-ON-APPLY
         evidenceRefs:
           - EVID-001
+      - id: WI-0243-30000000_FIND-003
+        severity: required
+        status: open
+        message: "High. WI-0243_REQ_002_AC_001 as implemented conflicts with WI-0119_REQ_001_AC_001. The edit-draft entry of `requests` that pendingRequests (src/core/work-item-dispatch-agents.ts) now emits carries `workItem`, and the closed schema sdlc-cli-work-item-dispatch-agents/v1 forbids that property, so `sdlc work-item dispatch agents --json` no longer validates against its schema whenever an edit draft awaits approval, which is exactly the state in which the dispatcher reads it. WI-0119 is complete on master and its requirement is in force, so by the precedence rule (SKILL.md section 6, Amending requirements) it prevails over the requirement of WI-0243, which does not declare `amends` for it and has no `conflictRefs`. Evidence: .claude/.scratch/WI-0243/reviewer-agents.json (the response) and the schema-validate failure quoted in CRIT-003. Required action, not designed further here: WI-0243 must resolve the conflict by the amendment path, an amendment request with `--conflicts-with WI-0119_REQ_001_AC_001` that makes WI-0243_REQ_002_AC_001 agree with the schema. If the only way to keep the `workItem` key is to change the schema schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json, that is a change the non-goal `cli-and-schemas` excludes (\"Do not change ... any schema\"), which an amendment cannot lift: it needs a scope request for that path with the reasoning the non-goal asks, or the user's decision (a plan that declares `amends` on WI-0119_REQ_001_AC_001, as WI-0272 does for WI-0264_REQ_004). Whichever is taken, add a test, on its own marked case or inside TC-EDIT-QUEUE-LISTING, that validates a response holding an edit draft against the schema, so the conflict cannot return unseen."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - src/core/work-item-dispatch-agents.ts
+          - schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json
+          - WI-0243_REQ_002_AC_001
+          - WI-0119_REQ_001_AC_001
+        evidenceRefs:
+          - EVID-001
+          - EVID-005
     evidence:
       - id: EVID-001
         kind: diff
         ref: WI-0243-20000000#result/implementation
         tier: inspection
         source: agent
-        claim: "The reviewer read work-item.json, the three task records, the strategy and the full `git diff master...HEAD` at 6712344e: the reader, the classification entry, the filer, the four definitions, SKILL.md and the three test files. Changed paths are inside the implementation task's ownedPaths or under .docs/work-items/WI-0243/; the guard, the state script, src/ and schemas/ are not changed; the test diff only adds lines."
+        claim: "Read work-item.json, the three task records, the implementation result, and the whole `git diff master...HEAD` at tip 20d3c593: the reader, the filer, the four definitions, SKILL.md, pendingRequests in src/core/work-item-dispatch-agents.ts and the three test files. Per-file re-review: on master the six files changed through WI-0234 and WI-0248 (the filer's undo of its own request commit), WI-0254 (hold commands in sdlc-claude-entry.md), WI-0231 (pause and resume, in the entry definition and the classification tests), WI-0267 (accept stage), WI-0119 (work-item dispatch agents, which moved the requests listing into src/core/work-item-dispatch-agents.ts and left the preview delegating) and WI-0286 (dev-only roles); none of their requirements competes with the edit-draft requirements, and the merged files carry both, except the schema conflict of FIND-003 with WI-0119. Changed paths are inside ownedPaths (src/core/work-item-dispatch-agents.ts by the scope extension commit 0a20c60d) or .docs/work-items/WI-0243/; the guard, the state script, schemas/ and the CLI command modules are unchanged."
       - id: EVID-002
         kind: test
-        ref: .claude/.scratch/WI-0243/reviewer-test.json
+        ref: .claude/.scratch/WI-0243/reviewer-test-r1rereview.json
         tier: integration
         source: host
-        claim: "`yarn test --reporter=json` through STATE gate-run: exit 0, 1113 tests, 1112 passed, 0 failed, 1 skipped, success true. The nine WI-0243-10000000_TC-* executable cases all have status passed. The implementer's recorded fail-before run (.claude/.scratch/WI-0243/implementer-fail-before.txt) shows eight of nine failing against the unchanged scripts and definitions, TC-GUARD-NEW-EDIT passing by design. By reasoning: turning the undo into removeRequest fails TC-FILER-EDIT-ROLLBACK (the request must exist), dropping the pre-approval pass fails TC-FILER-REFUSE-BEFORE-APPROVAL, and dropping the `request(edit)` pattern of filedCommit fails the second pass of TC-FILER-EDIT-LOCKS-AND-IDEMPOTENCE."
+        claim: "`yarn test --reporter=json` through STATE gate-run on the rebased tip: exit 0, 1543 tests, 1542 passed, 0 failed, 1 skipped, success true; the nine WI-0243-10000000_TC-* executable cases passed. Typecheck and build through STATE gate-run: exit 0 (.claude/.scratch/WI-0243/reviewer-gates-1.txt). The implementer's recorded fail-before run and the first review's mutation reasoning stand for the rebased tests, which add the same nine cases; no case validates the response schema."
       - id: EVID-003
         kind: command
-        ref: .claude/.scratch/WI-0243/reviewer-typecheck.txt
+        ref: .claude/.scratch/WI-0243/reviewer-trace.txt
         tier: cli-audit
         source: host
-        claim: "Through STATE gate-run: yarn typecheck exit 0 (reviewer-typecheck.txt), yarn build exit 0, node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0243 exit 0 with no findings. `sdlc work-item trace --work-item WI-0243`: 28 rows, 0 gaps, 0 unresolved references; every executable case has one implementation and one marker, TC-EXISTING-AND-GATES is operational with a passed execution. `sdlc work-item amendments --work-item WI-0243` lists no amendment or conflict."
+        claim: "STATE validate --work-item WI-0243 exit 0 with no findings. `node ./bin/cli.js work-item trace --work-item WI-0243`: 28 rows, 0 gaps, 0 unresolved references; every executable case has one implementation and one marker, TC-EXISTING-AND-GATES is operational with a passed execution. `node ./bin/cli.js work-item amendments --work-item WI-0243` lists no amendment or conflict; for WI-0119, WI-0119_REQ_001_AC_001 is in force. `work-item merge-check` is not registered in this build."
       - id: EVID-004
         kind: artifact
         ref: .claude/agents/sdlc-reviewer.md
         tier: static
         source: agent
-        claim: "The added sections of .claude/agents/sdlc-claude-entry.md, sdlc-implementer.md, sdlc-reviewer.md and SKILL.md section 3.1 describe the edit draft as WI-0243_REQ_002_AC_002, REQ_006_AC_001 and REQ_006_AC_002 state; no definition contains the bare filing command."
+        claim: "The edit-draft sections of sdlc-claude-entry.md, sdlc-implementer.md, sdlc-reviewer.md and SKILL.md section 3.1 describe the edit draft as WI-0243_REQ_002_AC_002 and WI-0243_REQ_006 state; no definition contains the bare filing command."
+      - id: EVID-005
+        kind: command
+        ref: .claude/.scratch/WI-0243/reviewer-agents.json
+        tier: cli-audit
+        source: host
+        claim: "Reproduction of FIND-003: a temporary Git repository under .claude/.scratch/WI-0243/reviewer-fixture-repo with one edit draft (workItem WI-0001, title T) in .claude/.scratch/sdlc-work-item-new/requires-approval/; `node ./bin/cli.js work-item dispatch agents --json` exits 0 and prints requests[0] with the keys key, workItem, title, priority, requestedBy, path (saved as reviewer-agents.json); `HOME=<missing dir> schema-validate --root schemas --schema schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json --document reviewer-agents.json` prints `FAIL ... /requests/0 [additionalProperties] must NOT have additional properties`."
     limitations:
-      - "Review of tip 6712344e on master 40a300d3. A later change to master that touches the filer, the draft reader, the dispatch preview or the four definitions needs the integrator's gates."
-      - "No mutation was run on a temporary copy; the fail-without-change evidence is the implementer's recorded run plus the reasoning in EVID-002. The suite ran under shared gate-slot load, and one full run passed."
+      - "Re-review of tip 20d3c593 (master d7cbdeb9 is the merge base; master has since moved only by start commits of other work items and a request). A later change to the filer, the draft reader, the classification or the four definitions needs the integrator's gates."
+      - "No mutation was run on a temporary copy of the filer. The branch of undoFiling that reaches ownEditCommit (the CLI reports no commit and master moved) is untested: TC-FILER-EDIT-ROLLBACK fails through the seam after the rewrite. By reasoning, ownEditCommit demands parent equal to `before`, a single M of the target's request, the `request(edit)` subject and the draft's title and body, so a foreign commit is left alone; WI-0248's criteria speak of `work-item new` only, so this is a lesser observation, not pursued: a test for it adds a case for a window the request does not ask about."
       - "The tests prove single filing passes (--once), the classification, guard decisions and definition text. They do not prove the filer's Monitor loop, a live dispatcher's AskUserQuestion exchange, or an agent writing a draft."
       - "`work-item merge-check` is not registered in this build, so there is no merge-check result."
     nonClaims:
       - This review is not an approval to deploy or publish; integration into master is the integrator's step.
     executionReceipt:
-      executionId: WI-0243-30000000_EXEC-REVIEW-R1
+      executionId: WI-0243-30000000_EXEC-REVIEW-R1-REREVIEW
       status: succeeded
