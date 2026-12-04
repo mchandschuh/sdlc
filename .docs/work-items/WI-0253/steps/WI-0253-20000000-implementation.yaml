@@ -63,7 +63,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -133,4 +133,99 @@ task:
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it, for WI-0253-10000000_TC-PATH-OPERANDS-ALLOWED, WI-0253-10000000_TC-UNRESOLVED-OPERANDS-BLOCKED and WI-0253-10000000_TC-OTHER-FORMS-UNCHANGED, with the id in the test title. Change no existing test."
       - Record fail-before evidence for the failing rows and that all three tests pass after the change.
       - Run the gates after the final edit and record a verification.tests entry for WI-0253-10000000_TC-SCOPE-AND-GATES, with the guard diff showing that only the reset handling of the rule and its comments changed.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: In .claude/hooks/sdlc-agent-guard.mjs, the reset form of the primary-branch replacement rule no longer blocks a
+        `git reset` with one operand and no `--` that Git reads as a path. branchMove marks such an operand (`operand`), and
+        replacedPrimaryBranch, after keepsTip says the target does not keep the tip, lets the call through when the new
+        readsAsPath() holds - the operand is no shell expansion and does not end in `@` or `^`, does not resolve to a commit,
+        and names an existing path relative to the call's directory after `cd` and `-C`. keepsTip, the block reason, toolCalls,
+        simpleCommands and commonDirectory are untouched, so update-ref, branch -f, branch -D and commit --amend are judged as
+        before. Three marked tests are added in tests/agent-definitions/WI-0253.test.ts.
+      changes:
+      - id: WI-0253-20000000_CHANGE-001
+        type: production-code
+        summary: '.claude/hooks/sdlc-agent-guard.mjs: branchMove returns `operand` (a single operand given without `--`) for
+          `reset`; the new readsAsPath(call, target) is false for a word with a shell expansion or ending in `@` or `^`, false
+          when `<target>^{commit}` resolves in the repository of the call, and otherwise whether resolve(<call directory after cd/-C>,
+          target) exists; replacedPrimaryBranch returns undefined for a reset whose operand readsAsPath. The comments of
+          branchMove and checkPrimaryReplacement say so.'
+        objectiveRefs:
+        - WI-0253-20000000_OBJ-001
+        - WI-0253-20000000_OBJ-002
+        - WI-0253-20000000_OBJ-003
+        paths:
+        - .claude/hooks/sdlc-agent-guard.mjs
+      - id: WI-0253-20000000_CHANGE-002
+        type: test-code
+        summary: 'tests/agent-definitions/WI-0253.test.ts (new): a fixture helper only this file uses (resetFixture: second commit
+          on master, integrator lock held, untracked notes.txt, sub/x.txt, @, HEAD^ and $F in the main checkout, only-in-worktree.txt
+          in the linked worktree) and three marked tests deciding hook inputs for the integrator through runGuard.'
+        objectiveRefs:
+        - WI-0253-20000000_OBJ-001
+        - WI-0253-20000000_OBJ-002
+        - WI-0253-20000000_OBJ-003
+        paths:
+        - tests/agent-definitions/WI-0253.test.ts
+      testImplementations:
+      - testCaseRef: WI-0253-10000000#test-case/WI-0253-10000000_TC-PATH-OPERANDS-ALLOWED
+        path: tests/agent-definitions/WI-0253.test.ts
+        selector: WI-0253-10000000_TC-PATH-OPERANDS-ALLOWED allows git reset of an existing path in the call's working tree on master, from the main checkout and from the linked worktree
+        traceMarker: 'SDLC-TEST-CASE: WI-0253-10000000_TC-PATH-OPERANDS-ALLOWED'
+      - testCaseRef: WI-0253-10000000#test-case/WI-0253-10000000_TC-UNRESOLVED-OPERANDS-BLOCKED
+        path: tests/agent-definitions/WI-0253.test.ts
+        selector: WI-0253-10000000_TC-UNRESOLVED-OPERANDS-BLOCKED keeps blocking a missing path, a shell expansion, cut-short words, a path outside the call's directory and an operand followed by --
+        traceMarker: 'SDLC-TEST-CASE: WI-0253-10000000_TC-UNRESOLVED-OPERANDS-BLOCKED'
+      - testCaseRef: WI-0253-10000000#test-case/WI-0253-10000000_TC-OTHER-FORMS-UNCHANGED
+        path: tests/agent-definitions/WI-0253.test.ts
+        selector: WI-0253-10000000_TC-OTHER-FORMS-UNCHANGED keeps blocking update-ref and branch -f of master to a target that names an existing path
+        traceMarker: 'SDLC-TEST-CASE: WI-0253-10000000_TC-OTHER-FORMS-UNCHANGED'
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0253-20000000_OBJ-001
+      - WI-0253-20000000_OBJ-002
+      - WI-0253-20000000_OBJ-003
+      - WI-0253-20000000_OBJ-004
+      tests:
+      - id: WI-0253-20000000_EXEC-001
+        type: unit
+        testCaseRefs:
+        - WI-0253-10000000#test-case/WI-0253-10000000_TC-PATH-OPERANDS-ALLOWED
+        - WI-0253-10000000#test-case/WI-0253-10000000_TC-UNRESOLVED-OPERANDS-BLOCKED
+        - WI-0253-10000000#test-case/WI-0253-10000000_TC-OTHER-FORMS-UNCHANGED
+        target: tests/agent-definitions/WI-0253.test.ts
+        command: npx vitest run tests/agent-definitions/WI-0253.test.ts
+        status: passed
+        result: 'All three cases pass with the change (3 tests; .claude/.scratch/WI-0253/implementer-pass-after.txt). Fail-without-change,
+          with the tests written first and run against the unchanged guard (.claude/.scratch/WI-0253/implementer-fail-before.txt):
+          TC-PATH-OPERANDS-ALLOWED fails, all five rows returning status 2 instead of 0. TC-UNRESOLVED-OPERANDS-BLOCKED and
+          TC-OTHER-FORMS-UNCHANGED pass with and without the change: they are negative cases that pin decisions WI-0133''s
+          guard already makes (a missing path, expansions, cut-short words, a path outside the call''s directory, an operand
+          before `--`, and the other forms of the rule are blocked there too); they guard against a fix that goes too far, and
+          no mutation of the guard was run to show that.'
+      - id: WI-0253-20000000_EXEC-002
+        type: operational
+        testCaseRefs:
+        - WI-0253-10000000#test-case/WI-0253-10000000_TC-SCOPE-AND-GATES
+        target: The WI-0253 context branch after the final edit
+        command: git diff --name-only master...HEAD; git diff master...HEAD -- .claude/hooks/sdlc-agent-guard.mjs; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0253 --json
+        status: passed
+        result: 'Run after the final edit of the guard and the test file, each through STATE gate-run: yarn typecheck exit 0, yarn build exit 0,
+          yarn test exit 0 (102 test files passed; 1597 tests passed, 1 skipped, 1598 in all;
+          .claude/.scratch/WI-0253/implementer-gate-yarn-test.txt). The staged set lists only .claude/hooks/sdlc-agent-guard.mjs,
+          tests/agent-definitions/WI-0253.test.ts and the two task records under .docs/work-items/WI-0253/steps/; the guard diff
+          changes the branchMove return and its comment, adds readsAsPath, changes the reset lines of replacedPrimaryBranch and
+          the comment of checkPrimaryReplacement, and changes no reason string, keepsTip, toolCalls, simpleCommands or
+          commonDirectory. tests/agent-definitions.test.ts and the other files under tests/agent-definitions/ are not touched,
+          and their tests passed in the full run. node ./bin/cli.js work-item validate --work-item WI-0253 --json exit 0 and STATE validate exit 0, run after the final record edit.'
+    limitations:
+    - The guard classifies command text; no shell runs the commands, and Git's own reading of the operands (exit 0, HEAD unmoved)
+      is the planner's recording in the planning worktree, not asserted by a test.
+    - readsAsPath tests existence with existsSync, which follows symbolic links, so a dangling symbolic link that Git would
+      read as a path stays blocked (fail-closed). A word starting with `~` is not tilde-expanded, so it stays blocked unless a
+      path of that literal name exists in the call's directory. `git reset --hard <path>` is allowed too, as Git itself rejects it.
+    - readsAsPath resolves a relative operand against existingDirectory(call.configDirectory), so a `cd` or `-C` into a missing
+      directory falls back to its nearest existing ancestor, as gitOfCall does; Git itself fails there, so the branch never moves.
+    - yarn install --frozen-lockfile --offline was run in the worktree to get node_modules; it changed no tracked file.
