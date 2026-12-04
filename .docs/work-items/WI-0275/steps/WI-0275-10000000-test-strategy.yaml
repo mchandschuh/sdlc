@@ -719,6 +719,22 @@ task:
         fixtureRefs:
           - FIX-REFRESH-REPO
         limitations: []
+      - id: WI-0275-10000000_TC-REFRESH-WITH-TRAIN
+        title: leaves every integrate work item alone while the merge train holds the integrator lock
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: negative case for WI-0275_REQ_001_AC_001 and WI-0275_REQ_007, and for the request's scope limit that the refresher is designed to work with the merge train (WI-0274). The train rebases, gates and merges `integrate` items under the integrator lock without a claim or a branch lock, so the refresher must not touch a branch or worktree the train may be processing."
+        procedure:
+          executionMode: executable
+          target: "`node .claude/scripts/sdlc-branch-refresher.mjs --once --repository <fixture>` of this worktree, started as a child process, on FIX-REFRESH-REPO"
+          steps:
+            - "`integrate` work items A and B are behind master. Take the integrator lock with `STATE lock --name integrator --owner sdlc-merge-train --pid <a live process id>`, then run one pass. Then release it, take it again with the `pid` of a process that has ended, and run another pass."
+        expectedOutcome: While the train holds the lock the pass leaves A and B as they are and prints nothing; once the holder is gone the pass refreshes both.
+        passCriteria: "In the first pass the output has no line, both branches keep their tips, neither has a `refresh` record or a `gate-start` event, and no branch lock is left. In the second pass the output has a `refreshed` line for A and then for B and both branches moved. Fails an implementation that acts on a branch while a live merge train holds the integrator lock."
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-REFRESH-REPO
+        limitations: []
     fixtures:
       - id: FIX-REFRESH-REPO
         name: branch-refresher-repository
@@ -921,6 +937,17 @@ task:
         testCaseRefs:
           - WI-0275-10000000_TC-REFRESH-TERMINATED
         rationale: "Added during implementation: a terminated refresher puts the branch back and releases its lock."
+      - id: COV-013
+        requirementRefs:
+          - REQ-001-AC-001
+          - REQ-007-AC-001
+        invariantRefs:
+          - WI-0275-10000000_INV-001
+        objectiveRefs:
+          - WI-0275-10000000_OBJ-001
+        testCaseRefs:
+          - WI-0275-10000000_TC-REFRESH-WITH-TRAIN
+        rationale: "Added during implementation: the refresher leaves the integrate work items of a merge target alone while the merge train holds its integrator lock."
     minimumRequiredTestCaseRefs:
       - WI-0275-10000000_TC-REFRESH-CLEAN
       - WI-0275-10000000_TC-REFRESH-CURRENT
@@ -938,6 +965,7 @@ task:
       - WI-0275-10000000_TC-SCOPE-AND-GATES
       - WI-0275-10000000_TC-REFRESH-SKIPS
       - WI-0275-10000000_TC-REFRESH-TERMINATED
+      - WI-0275-10000000_TC-REFRESH-WITH-TRAIN
     recommendedTestCaseRefs: []
     evidenceLimitations:
       - The strategy defines procedures and expected outcomes; it does not claim that any test has executed or passed.

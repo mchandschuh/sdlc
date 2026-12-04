@@ -16,7 +16,13 @@
 //   - the user decided to merge it as it is (`User decision:`): its Gate steps stay the integrator's;
 //   - a `refresh` record of its item state covers it: outcome `refreshed`, the branch tip the record's `tip`, the
 //     primary tip the record's `onto`, and the gate commands in force the commands it ran, every gate passed;
-//   - its branch lock is held by another holder, or a claim holds the work item.
+//   - its branch lock is held by another holder, or a claim holds the work item;
+//   - the merge train (WI-0274, owner `sdlc-merge-train`, its process alive) holds the integrator lock of its merge
+//     target: the train rebases, gates and merges `integrate` branches under that lock and takes neither a claim nor a
+//     branch lock, so while it holds the lock every `integrate` work item of that merge target is the train's and the
+//     refresher touches none of them, records nothing and prints no line. The check is made when a work item is picked
+//     and again right after its branch lock is taken, so a train that started in between is seen; a train that takes
+//     its lock after the refresher has begun with a branch is not excluded, as the train does not look at branch locks.
 // Handling a work item:
 //   1. take its branch lock (`lock --name branch`) as owner `sdlc-branch-refresher` with this process's id as `pid`,
 //      then check the claims: `claim` of the state script writes its claim and then checks the lock, so one of the two
@@ -49,7 +55,8 @@ import { isAbsolute, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { classifyForRefresh } from './sdlc-dispatch-preview.mjs';
 import {
-  acquireLock, claimPath, loadConfig, logEvent, readRefresh, refreshCoversTip, releaseLock, repositoryRoot, updateItemState,
+  acquireLock, claimPath, isAlive, loadConfig, lockOwner, logEvent, MERGE_TRAIN_OWNER, readRefresh, refreshCoversTip, releaseLock, repositoryRoot,
+  updateItemState,
 } from './sdlc-orchestrator-lib.mjs';
 
 export const REFRESHER_OWNER = 'sdlc-branch-refresher';
@@ -104,6 +111,16 @@ function worktreeOf(root, branch) {
 function summarize(output) {
   const tail = output.replace(/\s+$/u, '').split('\n').slice(-SUMMARY_LINES).join('\n');
   return tail.length > SUMMARY_CHARACTERS ? tail.slice(-SUMMARY_CHARACTERS) : tail;
+}
+
+/**
+ * Whether the merge train holds the integrator lock of merge target `target`: the lock's owner is `sdlc-merge-train` and
+ * its process is not known to be gone (a lock whose `pid` process has ended is stale, and holds nobody off).
+ */
+function trainHolds(root, target) {
+  const owner = lockOwner(root, 'integrator', target);
+  if (owner === null || owner.owner !== MERGE_TRAIN_OWNER) return false;
+  return !(Number.isInteger(owner.pid) && owner.pid > 0 && !isAlive(owner.pid));
 }
 
 /** What a termination signal must undo: the work item being handled, its worktree, old tip, lock and running gate. */
@@ -208,6 +225,8 @@ async function handle(root, item, primary) {
   try {
     // The lock first, the claims second: `claim` writes its claim and then looks at the lock.
     if (existsSync(claimPath(root, workItemId))) return undefined;
+    // The merge train takes the integrator lock without a claim or a branch lock: its work items are not ours while it holds it.
+    if (trainHolds(root, primary)) return undefined;
     return await refresh(root, item, primary);
   } finally {
     active = undefined;
@@ -305,7 +324,7 @@ export async function refreshPass(root) {
       .filter((workItemId) => !done.has(workItemId))
       .map((workItemId) => report.items.find((item) => item.workItemId === workItemId))
       .find((item) => item !== undefined && typeof item.branch === 'string' && !precedence.has(item.workItemId) && !item.userDecision
-        && !covered(root, item, item.primaryBranch ?? report.primaryBranch));
+        && !trainHolds(root, item.primaryBranch ?? report.primaryBranch) && !covered(root, item, item.primaryBranch ?? report.primaryBranch));
     if (candidate === undefined) return output;
     done.add(candidate.workItemId);
     let line;
