@@ -77,7 +77,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -182,4 +182,113 @@ task:
       the context branch onto master (never merge master into it) and keep both changes. If a work item that has landed first moved the registration step (installRegistration) out of scripts/install.mjs,
       rebase onto master, request the paths where that code then lives with `STATE scope-request`, and request the wording of each criterion and test case that names scripts/install.mjs with `STATE amend-request`.
       Neither case is a reason to flag the work item.'
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: installRegistration of scripts/install.mjs now reads ~/.sdlc/config.json whenever it exists and migrates its `repositories` map on top of the registry entries (when a registry exists) or an
+        empty registry, with the refusals WI-0281 gives it applied before the first write; the result carries `migrated` (config path and one entry per map entry with name, mapped path, id and root, the id
+        read back from the registry the run holds), on real runs and on --dry-run, and the run writes the registry first and then config.json without `repositories`. sdlc-install-report/v1 defines the optional
+        closed `Registry.migrated`. The installer help, README.md and SKILL.md section 7 state the rule. Four marked integration tests in tests/install/WI-0298.test.ts.
+      changes:
+      - id: WI-0298-20000000_CHANGE-INSTALL
+        type: production-code
+        summary: installRegistration reads config.json beside an existing registry, migrates a `repositories` map into the registry (starting from its entries), refuses an unmigratable config.json before
+          any write, reports `registry.migrated` (also on --dry-run), and keeps the status meaning (present only when the registry already held the repository before the migration); the dry-run steps name
+          the migration; the USAGE text states the rule.
+        objectiveRefs:
+        - WI-0298-20000000_OBJ-001
+        - WI-0298-20000000_OBJ-002
+        paths:
+        - scripts/install.mjs
+      - id: WI-0298-20000000_CHANGE-SCHEMA
+        type: schema
+        summary: sdlc-install-report/v1 gains the optional, closed `migrated` member of $defs.Registry (path and a closed array of name, path, id, root), with descriptions and examples; status and the rest
+          are unchanged.
+        objectiveRefs:
+        - WI-0298-20000000_OBJ-001
+        paths:
+        - schemas/sdlc-install-report/v1/sdlc-install-report.schema.json
+      - id: WI-0298-20000000_CHANGE-DOCS
+        type: documentation
+        summary: README.md registry paragraph and SKILL.md section 7 registry bullet state that the map is migrated whenever config.json holds one, also beside an existing registry, that --dry-run reports
+          it and that registry.migrated names it.
+        objectiveRefs:
+        - WI-0298-20000000_OBJ-002
+        paths:
+        - README.md
+        - SKILL.md
+      - id: WI-0298-20000000_CHANGE-TESTS
+        type: test-code
+        summary: Four marked tests of the bind migration, the leftover repair, the refusals and the dry run, with temporary HOMEs, a fixture sdlc checkout and temporary repositories.
+        objectiveRefs:
+        - WI-0298-20000000_OBJ-001
+        paths:
+        - tests/install/WI-0298.test.ts
+      testImplementations:
+      - testCaseRef: WI-0298-10000000#test-case/WI-0298-10000000_TC-BIND-MIGRATES
+        path: tests/install/WI-0298.test.ts
+        selector: WI-0298-10000000_TC-BIND-MIGRATES migrates the legacy map of a --bind run with no registry, removes it from config.json and reports it
+        traceMarker: 'SDLC-TEST-CASE: WI-0298-10000000_TC-BIND-MIGRATES'
+      - testCaseRef: WI-0298-10000000#test-case/WI-0298-10000000_TC-LEFTOVER-REPAIRED
+        path: tests/install/WI-0298.test.ts
+        selector: WI-0298-10000000_TC-LEFTOVER-REPAIRED migrates a leftover map beside a registry, keeps the registry entries and a second run changes nothing
+        traceMarker: 'SDLC-TEST-CASE: WI-0298-10000000_TC-LEFTOVER-REPAIRED'
+      - testCaseRef: WI-0298-10000000#test-case/WI-0298-10000000_TC-LEFTOVER-REFUSED
+        path: tests/install/WI-0298.test.ts
+        selector: WI-0298-10000000_TC-LEFTOVER-REFUSED refuses a config.json that cannot be migrated beside a registry and changes neither file
+        traceMarker: 'SDLC-TEST-CASE: WI-0298-10000000_TC-LEFTOVER-REFUSED'
+      - testCaseRef: WI-0298-10000000#test-case/WI-0298-10000000_TC-DRY-RUN-MIGRATION
+        path: tests/install/WI-0298.test.ts
+        selector: WI-0298-10000000_TC-DRY-RUN-MIGRATION reports the migration a --dry-run would perform, with and without a registry, and writes nothing
+        traceMarker: 'SDLC-TEST-CASE: WI-0298-10000000_TC-DRY-RUN-MIGRATION'
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0298-20000000_OBJ-001
+      - WI-0298-20000000_OBJ-002
+      tests:
+      - id: WI-0298-20000000_EXEC-NEW-TESTS
+        type: integration
+        testCaseRefs:
+        - WI-0298-10000000#test-case/WI-0298-10000000_TC-BIND-MIGRATES
+        - WI-0298-10000000#test-case/WI-0298-10000000_TC-LEFTOVER-REPAIRED
+        - WI-0298-10000000#test-case/WI-0298-10000000_TC-LEFTOVER-REFUSED
+        - WI-0298-10000000#test-case/WI-0298-10000000_TC-DRY-RUN-MIGRATION
+        command: yarn vitest run tests/install/WI-0298.test.ts
+        status: passed
+        result: '4 passed (4) after the change. Fail-without-change proof: with scripts/install.mjs and the install report schema restored to master, all 4 failed (TC-BIND-MIGRATES: registry holds only the
+          consumer instead of the three roots; TC-LEFTOVER-REPAIRED: A is not registered; TC-LEFTOVER-REFUSED: a config.json that is not JSON beside a registry exits 0; TC-DRY-RUN-MIGRATION: no registry.migrated).
+          No test passes either way. Captured in .claude/.scratch/WI-0298/implementer-tests-before2.txt and implementer-tests-after.txt.'
+      - id: WI-0298-20000000_EXEC-DOCS
+        type: inspection
+        testCaseRefs:
+        - WI-0298-10000000#test-case/WI-0298-10000000_TC-DOCS
+        target: node scripts/install.mjs --help, README.md and SKILL.md section 7 after the final edit
+        status: passed
+        result: 'Help (registers-the-repository bullet): "whenever ~/.sdlc/config.json holds a repositories map, as older installers wrote it, the map is migrated into the registry, also beside an existing
+          registry, and removed from that file, and the report''s registry.migrated names the migration; a config.json that cannot be migrated is refused"; the --dry-run option: "The report''s registry.migrated
+          names the migration of the repositories map of ~/.sdlc/config.json that the run would perform." README.md registry paragraph: "Whenever `~/.sdlc/config.json` holds a `repositories` map, as older
+          installers wrote it, a run migrates the map into the registry and removes it from that file, which keeps every other property: also beside an existing registry ... The report''s `registry.migrated`
+          names the migration ... and a `--dry-run` reports the migration it would perform and writes neither file." SKILL.md section 7 registry bullet: "Whenever `~/.sdlc/config.json` holds a `repositories`
+          map that earlier installers wrote, a run migrates it, also when the registry file already exists ... The report''s `registry.migrated` ... names `~/.sdlc/config.json` and each entry ... and `--dry-run`
+          reports the migration it would perform and writes neither file." Condition, dry-run report and registry.migrated are each stated in all three; `grep -n "no registry yet\|registry file does not exist\|only
+          when there is no registry"` finds no limiting passage in the changed text (the remaining SKILL.md lines 117 and 188 describe the readers, unchanged by design); `git diff -U0` of the three files
+          has no added line with /home/. The --help line that prints the checkout path is runtime output, not changed text.'
+      - id: WI-0298-20000000_EXEC-SCOPE-AND-GATES
+        type: operational
+        testCaseRefs:
+        - WI-0298-10000000#test-case/WI-0298-10000000_TC-SCOPE-AND-GATES
+        target: the WI-0298 context branch after the final edit
+        status: passed
+        result: 'git diff --name-only master...HEAD (run on the committed tip) lists .docs/work-items/WI-0298/steps/WI-0298-10000000-test-strategy.yaml, .docs/work-items/WI-0298/steps/WI-0298-20000000-implementation.yaml,
+          README.md, SKILL.md, schemas/sdlc-install-report/v1/sdlc-install-report.schema.json, scripts/install.mjs and tests/install/WI-0298.test.ts: owned paths and the item''s records only, none a non-goal
+          forbids; git diff master...HEAD over tests/repository-registry.test.ts and tests/install/ shows only the added tests/install/WI-0298.test.ts (208 insertions), no existing test changed. Gates run
+          on the committed tip after the final code and test edit (only the two task records were changed afterwards, by amending the commit): yarn typecheck exit 0, yarn build exit 0 and yarn test exit 0
+          (91 files passed, 1532 tests passed, 1 skipped), each through STATE gate-run; the documented schema gate (HOME=$PWD/.schema-validate-home env -u SDLC_CONFIG schema-validate --root schemas on every
+          *.schema.json) exit 0; STATE validate --work-item WI-0298 exit 0; node ./bin/cli.js work-item validate --work-item WI-0298 --json exit 0 (valid true); sdlc hook precommit testCase exit 0; work-item
+          trace 14 rows, 0 gaps. The first full yarn test run failed tests/install/WI-0290-acceptance.test.ts (its schema gate over the bundle) because the new `repositories` array had no example; fixed before
+          the final runs. Outputs are in .claude/.scratch/WI-0298/implementer-final-*.txt.'
+    limitations:
+    - The migration is exercised with fixture sdlc checkouts and temporary HOMEs only; no real ~/.sdlc, provider or remote was used.
+    - The `--from-bundle` run migrates a map too (it shares installRegistration) but prints one line and reports no `migrated`, as the plan keeps it; no test runs it with a map.
+    - 'sdlc doctor still reports `registry: ok` for a machine with a registry beside a leftover map until the next installer run repairs it: doctor is a non-goal.'

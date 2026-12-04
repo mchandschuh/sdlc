@@ -249,9 +249,16 @@ to the roots of its clones. The id is the `repositoryId` of the
 a repository without one gets a hash of its normalized origin URL, otherwise of
 its root path. The directory name of a root is only its display slug, so two
 repositories named `llm` in different directories both stay registered, and a
-linked worktree is registered as its main checkout. When there is no registry yet,
-the `repositories` map that older installers wrote to `~/.sdlc/config.json` is
-migrated into it and removed from that file, which keeps every other property.
+linked worktree is registered as its main checkout. Whenever `~/.sdlc/config.json`
+holds a `repositories` map, as older installers wrote it, a run migrates the map
+into the registry and removes it from that file, which keeps every other property:
+also beside an existing registry, which a `--bind` run has already created for the
+repository it binds, so a machine left with both is repaired by its next run. The
+report's `registry.migrated` names the migration, with each entry's name, mapped
+path, and the id and root it is registered under, and a `--dry-run` reports the
+migration it would perform and writes neither file. A `config.json` that cannot be
+migrated (not valid JSON, or a map entry that is not an absolute path) is refused,
+and both files stay as they were.
 `sdlc repository list` lists every registered root with its id and slug.
 
 A registered repository can be used from anywhere with `--repository <name>` as

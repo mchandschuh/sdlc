@@ -2102,15 +2102,21 @@ in the registry `~/.sdlc/registry.json` (schema `sdlc-registry/v1`,
   repositories named `llm` in different directories, or several clones of one
   origin, all stay registered. The JSON report's `registry` entry gives `path`,
   `id`, `root` and `status`, `registered` or `present`.
-- When the registry file does not exist, the `repositories` map of
-  `~/.sdlc/config.json` that earlier installers wrote is migrated: each mapped
+- Whenever `~/.sdlc/config.json` holds a `repositories` map that earlier installers
+  wrote, a run migrates it, also when the registry file already exists (a `--bind`
+  run has created it for the repository it binds, and a machine left with a
+  registry beside a leftover map is repaired by its next run): each mapped
   path is registered under its identity (a worktree as its main checkout, a path
-  that does not exist under its path hash), and `~/.sdlc/config.json` is then
-  rewritten without `repositories`, keeping every other property. The installer
-  never creates `~/.sdlc/config.json`. A registry that is not valid JSON or breaks
-  sdlc-registry/v1, or a `config.json` it must migrate that is not valid JSON,
-  makes the installer exit 1 with one line naming the file, and both files are
-  left unchanged.
+  that does not exist under its path hash) on top of the registry's entries, and
+  `~/.sdlc/config.json` is then rewritten without `repositories`, keeping every
+  other property. The installer never creates `~/.sdlc/config.json`. The report's
+  `registry.migrated` (optional, absent when no map was migrated) names
+  `~/.sdlc/config.json` and each entry of the map with its name, mapped path, and the
+  id and root it is registered under, and `--dry-run` reports the migration it
+  would perform and writes neither file. A registry that is not valid JSON or breaks
+  sdlc-registry/v1, or a `config.json` that is not valid JSON, is not an object, or
+  whose `repositories` map is not one of absolute paths, makes the installer exit 1
+  with one line naming the file, and both files are left unchanged.
 
 `sdlc repository list [--json]` lists the registered roots read-only (section 2),
 and `sdlc --repository <name>` reports an ambiguous name. The readers use the

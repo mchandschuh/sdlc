@@ -227,15 +227,18 @@ function placeRoot(repositories, id, root) {
 }
 
 /**
- * WI-0281: register the repository the installer runs in. Every read and check happens before the first write, so a
+ * WI-0281, WI-0298: register the repository the installer runs in. Every read and check happens before the first write, so a
  * refusal leaves both files unchanged:
  *  - the identity of the repository (an invalid committed binding is refused);
- *  - ~/.sdlc/registry.json, when it exists, is the only source (an invalid file is refused); otherwise the
- *    `repositories` map of ~/.sdlc/config.json, when there is one, is migrated: each mapped path is registered under
- *    its identity's root (a linked worktree as its main checkout), and a config.json that is not a JSON object is refused.
+ *  - ~/.sdlc/registry.json, when it exists, is the starting point (an invalid file is refused);
+ *  - the `repositories` map of ~/.sdlc/config.json, whenever that file holds one and whether or not a registry exists, is
+ *    migrated: each mapped path is registered under its identity's root (a linked worktree as its main checkout), and a
+ *    config.json that is not a JSON object, or whose map is not one of absolute paths, is refused.
  * The main checkout's root is then added to its id and removed from every other entry. The registry is written (through
- * a temporary file and a rename) only when its content changes. After writing a registry it migrated, config.json is
- * rewritten without `repositories`, keeping every other property; no config.json is ever created.
+ * a temporary file and a rename) only when its content changes. After writing the registry, a config.json whose map was
+ * migrated is rewritten without `repositories`, keeping every other property; no config.json is ever created. A run that
+ * migrates a map, or on a dry run would migrate one, reports it as `migrated`: the path of config.json and each entry of the
+ * map with its name, its mapped path and the id and root the registry holds for it.
  */
 async function installRegistration(directoryOfRun, { idOverride, dryRun = false } = {}) {
   const home = process.env.HOME;
@@ -249,7 +252,7 @@ async function installRegistration(directoryOfRun, { idOverride, dryRun = false 
   const repositories = new Map();
   let existing;
   let config;
-  let migrate = false;
+  const mapped = [];
   if (existsSync(registryPath)) {
     try {
       existing = JSON.parse(await readFile(registryPath, 'utf8'));
@@ -259,7 +262,9 @@ async function installRegistration(directoryOfRun, { idOverride, dryRun = false 
     const problems = registryProblems(existing);
     if (problems.length > 0) throw new Error(`Cannot update ${registryPath}: it is not a valid ${REGISTRY_SCHEMA} registry (${problems.join('; ')}). Fix or remove it and rerun the installer.`);
     for (const [id, entry] of Object.entries(existing.repositories)) repositories.set(id, [...entry.roots]);
-  } else if (existsSync(configPath)) {
+  }
+  const registered = repositories.get(identity.id)?.includes(identity.root) ?? false;
+  if (existsSync(configPath)) {
     try {
       config = JSON.parse(await readFile(configPath, 'utf8'));
     } catch {
@@ -268,22 +273,26 @@ async function installRegistration(directoryOfRun, { idOverride, dryRun = false 
     if (!jsonObject(config)) throw new Error(`Cannot migrate ${configPath}: its content is not a JSON object. Fix or remove it and rerun the installer.`);
     if (Object.hasOwn(config, 'repositories')) {
       if (!jsonObject(config.repositories)) throw new Error(`Cannot migrate ${configPath}: its repositories property is not a JSON object. Fix or remove it and rerun the installer.`);
-      migrate = true;
-      const migrated = [];
       for (const [name, path] of Object.entries(config.repositories)) {
         if (!registryRoot(path)) throw new Error(`Cannot migrate ${configPath}: repositories.${name} is not an absolute path without ".." segments. Fix or remove it and rerun the installer.`);
-        migrated.push(repositoryIdentity(path));
+        mapped.push({ name, path, ...repositoryIdentity(path) });
       }
-      for (const { id, root } of migrated) placeRoot(repositories, id, root);
+      for (const { id, root } of mapped) placeRoot(repositories, id, root);
     }
   }
-  const registered = repositories.get(identity.id)?.includes(identity.root) ?? false;
+  const migrate = config !== undefined && Object.hasOwn(config, 'repositories');
   const before = existing === undefined ? undefined : JSON.stringify(existing.repositories);
-  const startedFromRegistry = existing !== undefined;
-  const preexisting = startedFromRegistry && registered;
+  const preexisting = existing !== undefined && registered;
   placeRoot(repositories, identity.id, identity.root);
   const document = { schema: REGISTRY_SCHEMA, repositories: Object.fromEntries([...repositories].map(([id, roots]) => [id, { roots }])) };
-  if (dryRun) return { path: registryPath, id: identity.id, root: identity.root, status: preexisting ? 'present' : 'would-register' };
+  const result = { path: registryPath, id: identity.id, root: identity.root, status: preexisting ? 'present' : dryRun ? 'would-register' : 'registered' };
+  if (migrate) {
+    result.migrated = {
+      path: configPath,
+      repositories: mapped.map(({ name, path, id, root }) => ({ name, path, id: [...repositories].find(([, roots]) => roots.includes(root))?.[0] ?? id, root })),
+    };
+  }
+  if (dryRun) return result;
   if (before === undefined || before !== JSON.stringify(document.repositories)) {
     await mkdir(directory, { recursive: true });
     await writeAtomically(registryPath, document);
@@ -292,7 +301,7 @@ async function installRegistration(directoryOfRun, { idOverride, dryRun = false 
     const { repositories: _migrated, ...rest } = config;
     await writeAtomically(configPath, rest);
   }
-  return { path: registryPath, id: identity.id, root: identity.root, status: preexisting ? 'present' : 'registered' };
+  return result;
 }
 
 /**
@@ -382,7 +391,8 @@ Options:
   --allow-downgrade  With --bind, bind a bundle of a lower version than the one the repository is bound to.
   --dry-run          Make every check of the run it stands for, including the build (into a temporary directory
                      that is removed), print that run's report marked as a dry run with what each step would do,
-                     exit as that run would, and write nothing.
+                     exit as that run would, and write nothing. The report's registry.migrated names the
+                     migration of the repositories map of ~/.sdlc/config.json that the run would perform.
   --link-source      The rollback to the legacy layout: build and install nothing and write nothing in the sdlc
                      home; link ~/.claude/agents to <sdlc>/.claude/agents; and otherwise run the installer as it
                      was before the bundle layout: the Git hooks with --hooks, the --skill link to
@@ -418,10 +428,12 @@ A default run (not --help, --dry-run, --link-source or --from-bundle):
   - installs the bundle's shim as the executable <home>/bin/sdlc.mjs, an executable <home>/bin/sdlc that runs it,
     and the bundle's scripts/init.mjs as <home>/bin/init.mjs;
   - writes <home>/current.json (sdlc-current/v1) naming the bundle only when none exists;
-  - registers the repository in ~/.sdlc/registry.json (schema sdlc-registry/v1; when there is no registry yet, the
-    repositories map of ~/.sdlc/config.json that older installers wrote is migrated into it), installs the Git
-    hooks, and adds the line .claude/.scratch/ to the info/exclude of the repository's common Git directory when it
-    has none (no .gitignore commit); without --bind it makes no commit.
+  - registers the repository in ~/.sdlc/registry.json (schema sdlc-registry/v1; whenever ~/.sdlc/config.json holds
+    a repositories map, as older installers wrote it, the map is migrated into the registry, also beside an
+    existing registry, and removed from that file, and the report's registry.migrated names the migration; a
+    config.json that cannot be migrated is refused), installs the Git hooks, and adds the line .claude/.scratch/
+    to the info/exclude of the repository's common Git directory when it has none (no .gitignore commit); without
+    --bind it makes no commit.
   It changes no PATH, no shell startup file and no directory on PATH. To put the shim on the PATH of one terminal,
   evaluate in that terminal, in a directory of a bound repository:
       eval "$(node "\${SDLC_HOME:-$HOME/.sdlc}/bin/init.mjs")"
@@ -1033,6 +1045,7 @@ async function runBundleInstall(options) {
     }
     const registry = await installRegistration(root, { idOverride: repositoryId, dryRun });
     steps.push(`register ${registry.root} under ${registry.id} (${registry.status})`);
+    if (registry.migrated) steps.push(`migrate the repositories map of ${registry.migrated.path} (${registry.migrated.repositories.length} entr${registry.migrated.repositories.length === 1 ? 'y' : 'ies'}) into ${registry.path}`);
 
     const report = {
       schema: REPORT_SCHEMA, mode: 'bundle', dryRun, repositoryRoot: root, registry, hooks, skill, binding,
@@ -1115,6 +1128,7 @@ async function runLinkSource(options) {
   if (dryRun) {
     report.steps = [
       `register ${registry.root} under ${registry.id} (${registry.status})`,
+      ...(registry.migrated ? [`migrate the repositories map of ${registry.migrated.path} (${registry.migrated.repositories.length} entr${registry.migrated.repositories.length === 1 ? 'y' : 'ies'}) into ${registry.path}`] : []),
       `install ${hooks.length} Git hook${hooks.length === 1 ? '' : 's'}`,
       ...(skill ? [`link ${skill.path} to ${skill.target} (${skill.status})`] : []),
       `link ~/.claude/agents (${agents.status})`,
