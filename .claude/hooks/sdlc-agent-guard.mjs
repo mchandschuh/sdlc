@@ -828,7 +828,8 @@ function keepsTip(call, branch, target) {
 /**
  * What a Git call would do to a branch, parsed from its arguments without running Git: { amend: true } for
  * `commit --amend`; { ref, dereference, remove, target } for `update-ref`; { branch, remove, target } for
- * `branch -f` and `branch -D`; { reset: true, target } for `reset` without paths. Undefined for anything else.
+ * `branch -f` and `branch -D`; { reset: true, target, operand } for `reset` without paths, `operand` being true
+ * for a single operand given without `--`, which Git may read as a path. Undefined for anything else.
  */
 function branchMove(call) {
   const args = optionsAndOperands(call.args);
@@ -867,9 +868,23 @@ function branchMove(call) {
     if (separator >= 0 && separator < call.args.length - 1) return undefined;
     if (args.some((arg) => arg === '-p' || arg === '--patch' || arg.startsWith('--pathspec-from-file'))) return undefined;
     const targets = operands([]);
-    return targets.length > 1 ? undefined : { reset: true, target: targets[0] ?? 'HEAD' };
+    // A single operand given without `--` is a revision or, when it is no commit, a path (readsAsPath).
+    return targets.length > 1 ? undefined : { reset: true, target: targets[0] ?? 'HEAD', operand: targets.length === 1 && separator < 0 };
   }
   return undefined;
+}
+
+/**
+ * Whether Git would read the single `git reset` operand `target`, given without `--`, as a path and so leave
+ * the branch where it is: it is not a word with a shell expansion or a word the command splitter cut short
+ * (see keepsTip), it does not resolve to a commit, and it names an existing path relative to the directory
+ * Git runs in for the call (its directory after `cd` and `-C`). Anything else is judged as a revision.
+ */
+function readsAsPath(call, target) {
+  if (unresolvable(target) || target.endsWith('@') || target.endsWith('^')) return false;
+  const commit = gitOfCall(call, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${target}^{commit}`]);
+  if (commit !== undefined && commit !== '') return false;
+  return existsSync(resolve(existingDirectory(call.configDirectory), target));
 }
 
 /** The primary branch checked out in the call's repository, or undefined. */
@@ -883,7 +898,8 @@ function replacedPrimaryBranch(call, move) {
   if (move.amend) return checkedOutPrimary(call);
   if (move.reset) {
     const branch = checkedOutPrimary(call);
-    return branch === undefined || keepsTip(call, branch, move.target) ? undefined : branch;
+    if (branch === undefined || keepsTip(call, branch, move.target)) return undefined;
+    return move.operand && readsAsPath(call, move.target) ? undefined : branch;
   }
   let branch = move.branch;
   if (move.ref !== undefined) {
@@ -901,7 +917,9 @@ function replacedPrimaryBranch(call, move) {
  * are rebased onto them, and the sdlc CLI commits to the branch at any time. Block `git commit --amend` on a
  * checked-out primary branch; `git update-ref`, `git branch -f` and `git reset` that move a primary branch to
  * a commit that does not have its current tip among its ancestors; and `git update-ref -d` and
- * `git branch -D` of a primary branch. The repository a call changes is resolved as for configuration
+ * `git branch -D` of a primary branch. A `git reset` with one operand and no `--` that Git reads as a path (it is
+ * no commit and names an existing path in the call's directory, see readsAsPath) leaves the branch where it is
+ * and is allowed. The repository a call changes is resolved as for configuration
  * writes, so a repository with its own Git common directory, such as one an agent created for itself, is
  * not checked.
  */
