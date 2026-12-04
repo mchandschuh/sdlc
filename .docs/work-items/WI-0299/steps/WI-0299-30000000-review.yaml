@@ -1,0 +1,113 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0299
+taskUid: WI-0299-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0299-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the repository init script, the bind that commits it, the rebuild of the pinned commit, the recovery lines and the doctor checks
+objective: Independently review the WI-0299 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0299/work-item.json
+    - .docs/work-items/WI-0299/steps/WI-0299-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0299/steps/WI-0299-20000000-implementation.yaml
+    - README.md
+    - SKILL.md
+  informational:
+    - scripts/bootstrap-template.mjs
+    - src/cli/help.ts
+dependsOn:
+  - WI-0299-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0299/steps/WI-0299-30000000-review.yaml
+  commitSubject: "WI-0299: review(installer): inspect the repository init script"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0299
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the bind commit and its refusals, the init script's output discipline and its rebuild from a checkout, the unpublished-commit warning, the recovery lines, the doctor checks, the re-pins, the documentation, the changed paths and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0299-20000000
+      result:
+        ref: WI-0299-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: Both bind paths commit the executable `scripts/init.mjs` with the bytes of the running installation's template in the one binding commit and no other path, refresh it on a rebind, add it alone to a repository bound without it, make no commit when binding and script are current, and refuse an uncommitted change and a file without the marker line without changing anything.
+        purpose: Verify the bind.
+        required: true
+        evidenceRefs:
+          - WI-0299-20000000#result/implementation
+      - id: CRIT-002
+        statement: The init script imports `node:` modules only, holds no path, prints only the bound bundle's shell code on standard output and nothing on failure, installs a missing bundle by the bootstrap routes, builds the pinned commit from a checkout that contains it without writing to it, and leaves scripts/bootstrap-template.mjs and `sdlc bootstrap` unchanged.
+        purpose: Verify the init script.
+        required: true
+        evidenceRefs:
+          - WI-0299-20000000#result/implementation
+      - id: CRIT-003
+        statement: "`install.mjs --bind` warns exactly when no remote-tracking branch of origin contains the bound commit and no archive is listed, still binds, and keeps a valid install report; the shim's and `init.mjs`'s not-installed lines name the script a repository has and no script it lacks, with `bundle install` kept; doctor adds the init and source lines after binding with no network access."
+        purpose: Verify the warning, the recovery lines and doctor.
+        required: true
+        evidenceRefs:
+          - WI-0299-20000000#result/implementation
+      - id: CRIT-004
+        statement: The changes to the tests of WI-0287 and WI-0290 and to the shared fixtures are only the re-pins and fixture changes the implementation task lists, with no marker added, moved or renamed; the new tests cannot pass vacuously; README.md and SKILL.md describe the implemented behavior; only owned paths change, none a non-goal forbids; the gates pass.
+        purpose: Verify re-pins, tests, documentation, scope and gates.
+        required: true
+        evidenceRefs:
+          - WI-0299-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0299-20000000#result/implementation
+        purpose: Inspect the template, the bind, the installer, the shim, init.mjs, doctor, the tests, the re-pins and the recorded runs.
+        required: true
+        minimumTier: inspection
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0299/steps/WI-0299-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve a release, deployment, remote publication, or production readiness.
+  result: null
