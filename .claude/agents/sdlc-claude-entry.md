@@ -109,7 +109,14 @@ Never infer a stage, a cap, or a prompt from anything else.
 
 ## Dispatch cycle
 Run it on start, on every Monitor line, on every agent completion notification, and on every cron prompt.
-1. Run the classification.
+1. First run `node SCRIPTS/sdlc-orchestrator-state.mjs release-stale-integrator-locks`, and do not ask the user. With the
+   orchestrator setting `staleLock` `release-integrator-when-clean` it releases each integrator lock whose holder is gone
+   when the main checkout has the lock's merge target checked out, has no merge, rebase or cherry-pick in progress and
+   has no tracked file with an uncommitted change; with `needs-user`, the default, it releases nothing. It prints the
+   locks it released as `released` (keep that list for the report), logs each as a `stale-lock-released` event, and
+   starts nothing, repairs nothing, and writes no claim, flag or item state. If it fails, say so in the report and go
+   on: the classification then lists the lock as a stale lock, which you ask about as below. Then run the
+   classification.
 2. For each `start` entry, in the order given:
    a. Claim it: `node SCRIPTS/sdlc-orchestrator-state.mjs claim --work-item <workItemId> --stage <stage>
       --agent <agent>` (add `--round <round>` when the entry has one). If the claim is refused (exit 2),
@@ -276,7 +283,10 @@ After each cycle, the report also names every pause in force from `pauses`, each
 (`no reason given` when it is null) and its time `at`, so the user sees what is held; leave this out when
 `pauses` is empty.
 The report of the first cycle also names, in one line, the claims `release-ended` released at the start,
-each with its work item, stage and agent; when it released none, leave that line out. Keep the rest
+each with its work item, stage and agent; when it released none, leave that line out.
+The report of a cycle names, in one line, each lock `release-stale-integrator-locks` released in that cycle,
+with its merge target, its former holder (owner, work item and entry session) and its condition
+(`entry-session-ended` or `no-integrator-claim`); when it released none, leave that line out. Keep the rest
 short; the user is watching this terminal.
 A work item that the classification lists with a reason beginning `held for manual handling` is reported as
 held by the user (its work item and the reason after the colon, when there is one), in a line of its own,

@@ -3032,6 +3032,22 @@ layer file):
   classified `score` and `sdlc-work-item-scorer` scores it before the planner runs (section 5);
   with `"off"` it is planned as before. It is a team policy key, like `acceptance`, and there is
   no `launch.mjs` option for it.
+- `staleLock` (WI-0324) is `"needs-user"` by default and accepts `"needs-user"` and
+  `"release-integrator-when-clean"` in any layer that may set it (the committed file included); any other
+  value is a rejected value that names the file and the key. With `"needs-user"` the dispatcher asks the user
+  about every stale lock, as before. With `"release-integrator-when-clean"` the state-script command
+  `release-stale-integrator-locks`, which the dispatcher runs first in every dispatch cycle (so at session start
+  too), releases without a question each integrator lock not held by the merge train whose holder is gone
+  (it was taken in an entry session that has ended, or the running session has no live integrator claim for
+  its merge target) when the main checkout has the lock's merge target checked out, has no merge, rebase or
+  cherry-pick in progress and has no tracked file with an uncommitted change (untracked files are not checked).
+  Each release is one `stale-lock-released` event (`lock`, `target`, `heldBy` as `{ owner, workItemId, entryPid }`
+  and `condition`, `entry-session-ended` or `no-integrator-claim`) that the dispatcher names in one line of its
+  cycle report. When a check fails the lock stays, and its `stale-lock` entry stays `needs-user` with a reason
+  that names each failed check and what it found. A release starts and repairs nothing: no claim, flag, item
+  state, ref or worktree changes, a context worktree stopped in a rebase included. The main-checkout, steward
+  and branch locks and an integrator lock held by the merge train are never released this way, and `unlock`,
+  `release-ended` and what the dispatcher does when the user tells it to unlock a stale lock are unchanged.
 - The effective configuration is recorded in
   `<git-common-dir>/sdlc-orchestrator/config.json`. `session.json` next to it
   records only the launch options, as `{ "schema": ".../orchestrator-session/v1",
