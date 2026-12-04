@@ -114,7 +114,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -210,4 +210,205 @@ task:
       - "Update what the new commands change, with no marker (these are pinned lists and rows, not test cases of this work item): tests/fixtures/cli-help/root.txt, bundle.txt and bundle-install.txt, the new golden files bundle-prune.txt, bundle-pack.txt and uninstall.txt; tests/cli-help.test.ts (the pinned list of top-level commands gains `uninstall`); tests/command-discovery.test.ts and tests/collection-list-removal.test.ts (the pinned command module lists); the contribution file tests/support/cli-command-fixtures/bundle-install.json (rows and parser entry: `bundle` is no longer demanded, the new options appear) and the new bundle-prune.json, bundle-pack.json and uninstall.json with their rows, captured literals and parser entries, not tests/support/cli-command-fixture.ts. If WI-0287 changed these lists first, edit the lists as they are on master, adding only this work item's entries. tests/bundle-install.test.ts and the other existing tests stay unchanged."
       - 'Update README.md (the section "Bundle install and list": the statement that nothing prunes bundles, and new text for prune, pack, the archive install, uninstall and a CI example whose cache key is `sdlc bundle install --archive <file> --print-id`, restored and checked with `--expect-hash`; say that `--expect-hash` is the sha256 of the archive file, that symbolic links are not archived, that a tampered node_modules file is caught only by the archive hash, and that the archive keeps the final paths of its build) and SKILL.md (the table of section 2 and section 7). No `/home/<user>` path in the added text.'
       - Run `yarn typecheck`, `yarn build`, `yarn test`, the documented schema gate and `node ./bin/cli.js work-item validate --work-item WI-0289 --json` after the final edit, record the documentation inspection of TC-DOCS and the scope and gates of TC-SCOPE-AND-GATES in the result (`git diff --name-only master...HEAD` against the owned paths), and commit only owned paths.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: sdlc bundle prune, sdlc uninstall, sdlc bundle pack and the archive form of sdlc bundle install (--archive, --expect-hash, --print-id), with closed report schemas, help metadata, golden help files, characterization rows, and README.md and SKILL.md text. 13 marked tests pass in tests/bundle-lifecycle/WI-0289.test.ts; typecheck, build and the full suite (87 files, 1501 passed, 1 skipped) pass through STATE gate-run.
+      changes:
+      - id: WI-0289-20000000_CHANGE-001
+        type: production-code
+        summary: 'src/core/bundle-prune.ts (new): pruneBundles lists the installed bundles and reads the references (current.json, and the sdlc.id of the binding committed at the primary branch tip and at the HEAD of the main checkout and of every linked worktree of each registered root, read from commit objects with read-only Git commands); keeps the newest `keep` unreferenced bundles by directory modification time (ties by id descending); with `yes` reads the references again before each removal (optional test-only beforeRemove callback) and removes a bundle by one rename into <home>/.staging and a deletion; an unreadable reference is a one-line DiscoveryError before anything is removed.'
+        paths:
+        - src/core/bundle-prune.ts
+        objectiveRefs:
+        - WI-0289-20000000_OBJ-001
+      - id: WI-0289-20000000_CHANGE-002
+        type: production-code
+        summary: 'src/core/bundle-archive.ts (new): packBundle verifies an installed bundle and writes a deterministic gzip-compressed ustar archive of directories and regular files (modes 755/644, symbolic links skipped, never followed, written through a temporary file and a rename); readArchive decompresses and rejects before any write every member that is not a directory or a regular file, has an empty, absolute, `.`/`..`-segment, backslash or NUL name, repeats a name or lies below a file; installArchive compares the sha256 of the archive file with --expect-hash before reading a member, extracts only into a temporary directory outside the home (removed whatever the outcome), and hands it to installBundle; --print-id verifies the extraction and installs nothing.'
+        paths:
+        - src/core/bundle-archive.ts
+        objectiveRefs:
+        - WI-0289-20000000_OBJ-003
+      - id: WI-0289-20000000_CHANGE-003
+        type: production-code
+        summary: 'src/core/uninstall.ts (new): removes each `sdlc` PATH entry that is a symbolic link resolving inside the home, the shim blocks (only blocks that call `/bin/sdlc.mjs" hook`; only their lines; a file left with only `#!/bin/sh` is removed; a hooks directory with a tracked file is skipped) of the four hooks of every registered repository, the registry file, and with purge the installed bundles; a registry that cannot be read ends it before anything changes.'
+        paths:
+        - src/core/uninstall.ts
+        objectiveRefs:
+        - WI-0289-20000000_OBJ-002
+      - id: WI-0289-20000000_CHANGE-004
+        type: production-code
+        summary: The commands `bundle prune`, `bundle pack` and `uninstall` with help metadata, and the archive form of `bundle install` (--archive, --expect-hash, --print-id; exactly one of --bundle and --archive; --bundle behaves as before); the bundle group summary in src/cli/help.ts.
+        paths:
+        - src/cli/commands/bundle/prune.command.ts
+        - src/cli/commands/bundle/pack.command.ts
+        - src/cli/commands/uninstall.command.ts
+        - src/cli/commands/bundle/install.command.ts
+        - src/cli/help.ts
+        objectiveRefs:
+        - WI-0289-20000000_OBJ-001
+        - WI-0289-20000000_OBJ-002
+        - WI-0289-20000000_OBJ-003
+      - id: WI-0289-20000000_CHANGE-005
+        type: schema
+        summary: The closed schemas sdlc-cli-bundle-prune/v1, sdlc-cli-bundle-pack/v1 and sdlc-cli-uninstall/v1 (every property required, description and examples on every property); they pass the documented schema gate.
+        paths:
+        - schemas/sdlc-cli-bundle-prune/v1/sdlc-cli-bundle-prune.schema.json
+        - schemas/sdlc-cli-bundle-pack/v1/sdlc-cli-bundle-pack.schema.json
+        - schemas/sdlc-cli-uninstall/v1/sdlc-cli-uninstall.schema.json
+        objectiveRefs:
+        - WI-0289-20000000_OBJ-004
+      - id: WI-0289-20000000_CHANGE-006
+        type: test-code
+        summary: tests/bundle-lifecycle/WI-0289.test.ts (13 marked integration tests) and tests/support/bundle-archive.ts (the test-owned gzip/tar writer and reader, independent of the code under test).
+        paths:
+        - tests/bundle-lifecycle/WI-0289.test.ts
+        - tests/support/bundle-archive.ts
+        objectiveRefs:
+        - WI-0289-20000000_OBJ-001
+        - WI-0289-20000000_OBJ-002
+        - WI-0289-20000000_OBJ-003
+        - WI-0289-20000000_OBJ-004
+      - id: WI-0289-20000000_CHANGE-007
+        type: test-code
+        summary: 'Pinned lists and rows, no marker: the help goldens root.txt, bundle.txt and bundle-install.txt re-captured and bundle-prune.txt, bundle-pack.txt and uninstall.txt added; the pinned top-level command list of tests/cli-help.test.ts and the command module lists of tests/command-discovery.test.ts and tests/collection-list-removal.test.ts gain the new entries; the contribution file bundle-install.json gains rows, captured literals and the parser entry (bundle is no longer demanded), and bundle-prune.json, bundle-pack.json and uninstall.json are new.'
+        paths:
+        - tests/fixtures/cli-help/root.txt
+        - tests/fixtures/cli-help/bundle.txt
+        - tests/fixtures/cli-help/bundle-install.txt
+        - tests/fixtures/cli-help/bundle-prune.txt
+        - tests/fixtures/cli-help/bundle-pack.txt
+        - tests/fixtures/cli-help/uninstall.txt
+        - tests/cli-help.test.ts
+        - tests/command-discovery.test.ts
+        - tests/collection-list-removal.test.ts
+        - tests/support/cli-command-fixtures/bundle-install.json
+        - tests/support/cli-command-fixtures/bundle-prune.json
+        - tests/support/cli-command-fixtures/bundle-pack.json
+        - tests/support/cli-command-fixtures/uninstall.json
+        objectiveRefs:
+        - WI-0289-20000000_OBJ-004
+      - id: WI-0289-20000000_CHANGE-008
+        type: documentation
+        summary: README.md (new section "Prune, uninstall, pack and archive install" with the CI cache-key use of --print-id and --expect-hash; the statement that nothing prunes bundles is gone) and SKILL.md (table of section 2 and section 7).
+        paths:
+        - README.md
+        - SKILL.md
+        objectiveRefs:
+        - WI-0289-20000000_OBJ-004
+      testImplementations:
+      - testCaseRef: WI-0289-10000000#test-case/WI-0289-10000000_TC-PRUNE-DRY-RUN
+        path: tests/bundle-lifecycle/WI-0289.test.ts
+        selector: WI-0289-10000000_TC-PRUNE-DRY-RUN reports what it would remove without --yes and changes nothing
+        traceMarker: 'SDLC-TEST-CASE: WI-0289-10000000_TC-PRUNE-DRY-RUN'
+      - testCaseRef: WI-0289-10000000#test-case/WI-0289-10000000_TC-PRUNE-SELECTION
+        path: tests/bundle-lifecycle/WI-0289.test.ts
+        selector: WI-0289-10000000_TC-PRUNE-SELECTION keeps the current, every referenced and the newest unreferenced bundle with --yes and removes the rest
+        traceMarker: 'SDLC-TEST-CASE: WI-0289-10000000_TC-PRUNE-SELECTION'
+      - testCaseRef: WI-0289-10000000#test-case/WI-0289-10000000_TC-PRUNE-RECHECK
+        path: tests/bundle-lifecycle/WI-0289.test.ts
+        selector: WI-0289-10000000_TC-PRUNE-RECHECK keeps a bundle that a repository references after the removal list was made
+        traceMarker: 'SDLC-TEST-CASE: WI-0289-10000000_TC-PRUNE-RECHECK'
+      - testCaseRef: WI-0289-10000000#test-case/WI-0289-10000000_TC-PRUNE-CONCURRENT
+        path: tests/bundle-lifecycle/WI-0289.test.ts
+        selector: WI-0289-10000000_TC-PRUNE-CONCURRENT starts the shim in a bound repository all through prune --yes and the bound bundle survives
+        traceMarker: 'SDLC-TEST-CASE: WI-0289-10000000_TC-PRUNE-CONCURRENT'
+      - testCaseRef: WI-0289-10000000#test-case/WI-0289-10000000_TC-PRUNE-REFUSALS
+        path: tests/bundle-lifecycle/WI-0289.test.ts
+        selector: WI-0289-10000000_TC-PRUNE-REFUSALS refuses and removes nothing when it cannot tell what is referenced
+        traceMarker: 'SDLC-TEST-CASE: WI-0289-10000000_TC-PRUNE-REFUSALS'
+      - testCaseRef: WI-0289-10000000#test-case/WI-0289-10000000_TC-UNINSTALL-REMOVES
+        path: tests/bundle-lifecycle/WI-0289.test.ts
+        selector: WI-0289-10000000_TC-UNINSTALL-REMOVES removes the PATH link into the home, the shim blocks and the registry, and with --purge the bundles
+        traceMarker: 'SDLC-TEST-CASE: WI-0289-10000000_TC-UNINSTALL-REMOVES'
+      - testCaseRef: WI-0289-10000000#test-case/WI-0289-10000000_TC-UNINSTALL-KEEPS
+        path: tests/bundle-lifecycle/WI-0289.test.ts
+        selector: WI-0289-10000000_TC-UNINSTALL-KEEPS never touches a regular file at the PATH location, a link elsewhere, user hook lines or a committed binding
+        traceMarker: 'SDLC-TEST-CASE: WI-0289-10000000_TC-UNINSTALL-KEEPS'
+      - testCaseRef: WI-0289-10000000#test-case/WI-0289-10000000_TC-PACK
+        path: tests/bundle-lifecycle/WI-0289.test.ts
+        selector: WI-0289-10000000_TC-PACK writes a safe archive of an installed bundle and refuses an unknown or altered one
+        traceMarker: 'SDLC-TEST-CASE: WI-0289-10000000_TC-PACK'
+      - testCaseRef: WI-0289-10000000#test-case/WI-0289-10000000_TC-ARCHIVE-INSTALL
+        path: tests/bundle-lifecycle/WI-0289.test.ts
+        selector: WI-0289-10000000_TC-ARCHIVE-INSTALL installs an archive with its correct hash as created and then unchanged
+        traceMarker: 'SDLC-TEST-CASE: WI-0289-10000000_TC-ARCHIVE-INSTALL'
+      - testCaseRef: WI-0289-10000000#test-case/WI-0289-10000000_TC-ARCHIVE-UNSAFE
+        path: tests/bundle-lifecycle/WI-0289.test.ts
+        selector: WI-0289-10000000_TC-ARCHIVE-UNSAFE installs nothing from an archive with a .. member, an absolute member, a symbolic link, a hard link or an escape through an earlier member
+        traceMarker: 'SDLC-TEST-CASE: WI-0289-10000000_TC-ARCHIVE-UNSAFE'
+      - testCaseRef: WI-0289-10000000#test-case/WI-0289-10000000_TC-ARCHIVE-HASH
+        path: tests/bundle-lifecycle/WI-0289.test.ts
+        selector: WI-0289-10000000_TC-ARCHIVE-HASH installs nothing for a wrong, missing or malformed hash or a tampered archive
+        traceMarker: 'SDLC-TEST-CASE: WI-0289-10000000_TC-ARCHIVE-HASH'
+      - testCaseRef: WI-0289-10000000#test-case/WI-0289-10000000_TC-PRINT-ID
+        path: tests/bundle-lifecycle/WI-0289.test.ts
+        selector: WI-0289-10000000_TC-PRINT-ID prints the bundle id of a safe archive and installs nothing
+        traceMarker: 'SDLC-TEST-CASE: WI-0289-10000000_TC-PRINT-ID'
+      - testCaseRef: WI-0289-10000000#test-case/WI-0289-10000000_TC-REPORT-SCHEMAS
+        path: tests/bundle-lifecycle/WI-0289.test.ts
+        selector: WI-0289-10000000_TC-REPORT-SCHEMAS validates the three new reports against closed schemas
+        traceMarker: 'SDLC-TEST-CASE: WI-0289-10000000_TC-REPORT-SCHEMAS'
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0289-20000000_OBJ-001
+      - WI-0289-20000000_OBJ-002
+      - WI-0289-20000000_OBJ-003
+      - WI-0289-20000000_OBJ-004
+      tests:
+      - id: WI-0289-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0289-10000000#test-case/WI-0289-10000000_TC-PRUNE-DRY-RUN
+        - WI-0289-10000000#test-case/WI-0289-10000000_TC-PRUNE-SELECTION
+        - WI-0289-10000000#test-case/WI-0289-10000000_TC-PRUNE-RECHECK
+        - WI-0289-10000000#test-case/WI-0289-10000000_TC-PRUNE-CONCURRENT
+        - WI-0289-10000000#test-case/WI-0289-10000000_TC-PRUNE-REFUSALS
+        target: tests/bundle-lifecycle/WI-0289.test.ts (prune cases)
+        command: npx vitest run tests/bundle-lifecycle/WI-0289.test.ts
+        status: passed
+        result: 'TC-PRUNE-DRY-RUN, TC-PRUNE-SELECTION, TC-PRUNE-RECHECK, TC-PRUNE-CONCURRENT and TC-PRUNE-REFUSALS pass (5 of the 13 tests of the file, 13 passed in all). Fail without the change: before any production file existed the test file failed to load (src/core/bundle-prune.js not found, 0 tests collected; implementer-fail-without-change.txt). Mutation runs (implementer-mutation-run.txt, implementer-mutation-run-2.txt), each reverted: bound references ignored fails SELECTION, RECHECK, CONCURRENT; removal without --yes fails DRY-RUN; an invalid binding read as no binding fails REFUSALS; skipping the re-read before a removal fails RECHECK. CONCURRENT asserts that at least one shim start ended while the prune child was still running (duringPrune >= 1); it cannot force an interleaving, so the deterministic late-reference proof is TC-PRUNE-RECHECK.'
+      - id: WI-0289-20000000_EXEC-002
+        type: integration
+        testCaseRefs:
+        - WI-0289-10000000#test-case/WI-0289-10000000_TC-UNINSTALL-REMOVES
+        - WI-0289-10000000#test-case/WI-0289-10000000_TC-UNINSTALL-KEEPS
+        target: tests/bundle-lifecycle/WI-0289.test.ts (uninstall cases)
+        command: npx vitest run tests/bundle-lifecycle/WI-0289.test.ts
+        status: passed
+        result: 'TC-UNINSTALL-REMOVES and TC-UNINSTALL-KEEPS pass. Fail without the change: before any production file existed the test file failed to load (src/core/bundle-prune.js not found, 0 tests collected; implementer-fail-without-change.txt). Mutation runs (implementer-mutation-run.txt, implementer-mutation-run-2.txt), each reverted: an uninstall that removes any sdlc link on PATH fails both cases.'
+      - id: WI-0289-20000000_EXEC-003
+        type: integration
+        testCaseRefs:
+        - WI-0289-10000000#test-case/WI-0289-10000000_TC-PACK
+        - WI-0289-10000000#test-case/WI-0289-10000000_TC-ARCHIVE-INSTALL
+        - WI-0289-10000000#test-case/WI-0289-10000000_TC-ARCHIVE-UNSAFE
+        - WI-0289-10000000#test-case/WI-0289-10000000_TC-ARCHIVE-HASH
+        - WI-0289-10000000#test-case/WI-0289-10000000_TC-PRINT-ID
+        - WI-0289-10000000#test-case/WI-0289-10000000_TC-REPORT-SCHEMAS
+        target: tests/bundle-lifecycle/WI-0289.test.ts (pack, archive, print-id and schema cases)
+        command: npx vitest run tests/bundle-lifecycle/WI-0289.test.ts
+        status: passed
+        result: 'TC-PACK, TC-ARCHIVE-INSTALL, TC-ARCHIVE-UNSAFE, TC-ARCHIVE-HASH, TC-PRINT-ID and TC-REPORT-SCHEMAS pass. Fail without the change: before any production file existed the test file failed to load (src/core/bundle-prune.js not found, 0 tests collected; implementer-fail-without-change.txt). Mutation runs (implementer-mutation-run.txt, implementer-mutation-run-2.txt), each reverted: hash comparison skipped fails ARCHIVE-HASH and PRINT-ID; pack following symbolic links fails PACK; the member type check skipped fails ARCHIVE-UNSAFE; the execute bit dropped on extract fails ARCHIVE-INSTALL, ARCHIVE-UNSAFE and PRINT-ID; removal of the ''..'' name check alone (applied, confirmed by a diff) leaves all 13 passing because extract() independently refuses a target outside the extraction directory, a second, redundant check; TC-ARCHIVE-UNSAFE proves that nothing is installed, not which of the two checks refuses it.'
+      - id: WI-0289-20000000_EXEC-004
+        type: inspection
+        testCaseRefs:
+        - WI-0289-10000000#test-case/WI-0289-10000000_TC-DOCS
+        target: README.md and SKILL.md of the context branch after the final edit
+        command: Read the changed passages (git diff README.md SKILL.md) and search the added lines for /home/ (git diff README.md SKILL.md | grep "^+" | grep -c "/home/").
+        status: passed
+        result: 'Inspected the changed passages of README.md (new section ''Prune, uninstall, pack and archive install''; the sentence ''Nothing prunes installed bundles'' replaced; a pointer added to the Commands list) and SKILL.md (the bundle install row extended, new rows for bundle prune, bundle pack and uninstall in the section 2 table, and the section 7 paragraph, where ''Neither command prunes bundles'' is replaced by ''command binds a repository or writes a shim''). They state: dry run unless --yes; never the current.json bundle or a bundle named by a committed binding at the HEAD of the main checkout or a linked worktree or the tip of the primary branch; the newest --keep (default 2) of the rest; references re-read before each removal and an unreadable reference removes nothing; uninstall removes PATH links into the home, shim blocks and the registry, --purge also the bundles, and never user files, committed bindings or regular files at a PATH location; pack and archive install, --expect-hash as the sha256 of the archive file, rejected members, symbolic links not archived, a tampered node_modules file caught only by the archive hash, the archive keeping the final paths of its build; the CI cache key `sdlc bundle install --archive <file> --print-id`. grep of the added lines for ''/home/'' finds 0 matches.'
+      - id: WI-0289-20000000_EXEC-005
+        type: operational
+        testCaseRefs:
+        - WI-0289-10000000#test-case/WI-0289-10000000_TC-SCOPE-AND-GATES
+        target: the WI-0289 context branch after the final edit
+        command: 'git diff --name-only master (staged and untracked paths included); STATE gate-run: yarn typecheck, yarn build, yarn test; the documented schema gate; node ./bin/cli.js work-item validate --work-item WI-0289 --json; STATE validate; sdlc hook precommit testCase'
+        status: passed
+        result: 'After the final edit: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (Test Files 87 passed, Tests 1501 passed, 1 skipped), each through STATE gate-run (implementer-gate-*.txt). A first full run ended with one hook timeout of 10s in tests/install/WI-0287-bind.test.ts while the schema gate ran beside it (implementer-gate-yarn-test-run1-timeout.txt); the rerun alone passed. The schema gate (schema-validate --root schemas over all schemas) exit 0 (implementer-schema-gate.txt). STATE validate --work-item WI-0289: exit 0. node ./bin/cli.js work-item validate --work-item WI-0289 --json: valid true (4 of 4 objects). sdlc hook precommit testCase: exit 0, no findings. The changed paths are inside the task''s ownedPaths, with one exception: the test strategy .docs/work-items/WI-0289/steps/WI-0289-10000000-test-strategy.yaml, whose status moved from defined to awaiting-review as the lifecycle requires (as WI-0287 did). tests/bundle-install.test.ts is unchanged and no non-goal path is touched.'
+    limitations:
+    - TC-PRUNE-CONCURRENT cannot force an interleaving of a shim start with a removal; it proves that shim starts during a prune that removes other bundles never fail and that the bound bundle survives. The deterministic proof of a reference that appears after the removal list was made is TC-PRUNE-RECHECK (the beforeRemove hook).
+    - 'Deviation from step 3 of the task: installArchive extracts into a temporary directory under os.tmpdir() and not under <home>/.staging, because the strategy requires that a refused archive creates nothing in the home and that an unchanged rerun changes nothing in the home (an extraction under .staging changes the directory''s modification time). A manifest-tampered archive is therefore written briefly to the system temporary directory before it is refused, and the directory is removed in every outcome.'
+    - The pack success row of tests/support/cli-command-fixtures/bundle-pack.json pins the archive sha256 in its masked output. The required success row cannot avoid it (the command reports the hash and the shared masking is outside the owned paths), and the value depends on zlib's compressed output and on the platform field (process.platform-process.arch) that the fixture writes into bundle.json, so it can change with another Node or zlib build or on another platform; the pin is regenerated by re-capturing the row. TC-PACK proves the hash against a value the test computes itself.
+    - 'No bundle built with the real yarn is packed: the tests use fixture bundles. Symbolic links of node_modules are not archived and are missing from a bundle installed from an archive (documented).'
