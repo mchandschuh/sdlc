@@ -50,7 +50,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -108,4 +108,130 @@ task:
         ref: .docs/work-items/WI-0253/steps/WI-0253-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: 'Round 1 review of branch WI-0253-reset-path-operands at tip 17a01a4c (one implementation commit on master:
+      the reset handling of the primary-branch replacement rule in .claude/hooks/sdlc-agent-guard.mjs and the new
+      tests/agent-definitions/WI-0253.test.ts with three marked tests). Decision: accepted, no high finding. I read
+      work-item.json, all task records, the full diff and the changed code and tests, and ran sdlc work-item amendments
+      --work-item WI-0253: every requirement is in force and none is amended by another work item. No escalation area applies:
+      master has no .docs/repository-guidelines.md. The branch is behind master (not a rebase conflict; the branch
+      refresher or the integrator rebases it).'
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: '#criterion/CRIT-001'
+      status: satisfied
+      summary: Met by the code and by a test that fails without it. branchMove now returns operand true for a single
+        operand given without `--`; replacedPrimaryBranch, after keepsTip says the target does not keep the tip, returns
+        undefined when readsAsPath holds (no shell expansion, no trailing @ or ^, no ^{commit} resolution in the call's
+        repository, and existsSync of the operand resolved against existingDirectory(call.configDirectory), the
+        directory after cd and -C). TC-PATH-OPERANDS-ALLOWED asserts status 0 for README.md, sub and -C sub x.txt in
+        the main checkout and for -C <main> notes.txt and cd <main> && notes.txt from the linked worktree. The recorded
+        fail-before run (implementer-fail-before.txt) shows this test failing with all five rows at status 2 on the
+        unchanged guard.
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-002'
+      status: satisfied
+      summary: Met. readsAsPath is false for unresolvable words ($F), words ending in @ or ^ (the cut-short @{1} and
+        HEAD^{/second}, with files named @, HEAD^ and $F present), and for a commit; an operand missing in the call's
+        directory (nosuch.md; x.txt from the main root; only-in-worktree.txt resolved through -C main) is blocked
+        because the existence check uses the call's directory, and `README.md --` is blocked because operand stays
+        false when `--` is among the arguments. The test asserts status 2 and a reason with master and `never amended
+        or replaced` for all seven rows. These rows pass on the unchanged guard too (the implementer says so); I
+        checked by reading that each row flips if the matching clause of readsAsPath or the separator test is dropped
+        (the existing-file fixtures make each clause the only thing blocking the call). The `^{commit}` clause has
+        no test of its own (a name that is both a commit and a file); it is redundant for safety because Git itself
+        refuses an operand that is both a revision and a file (ambiguous argument), so it is recorded as lesser and
+        not pursued.
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      findingRefs:
+      - '#finding/WI-0253-30000000_FIND-001'
+    - criterionRef: '#criterion/CRIT-003'
+      status: satisfied
+      summary: Met. keepsTip, the update-ref branch and the branch -f branch of branchMove and replacedPrimaryBranch
+        are untouched; only the reset case changed. TC-OTHER-FORMS-UNCHANGED asserts exit 2 with the replacement reason
+        for update-ref refs/heads/master README.md (main) and branch -f master README.md (linked worktree) with README.md
+        an existing file.
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-004'
+      status: satisfied
+      summary: Met. The guard diff changes the branchMove return and its comment, adds readsAsPath, changes two lines
+        of replacedPrimaryBranch and the comment of checkPrimaryReplacement; no reason string, toolCalls, simpleCommands,
+        commonDirectory or keepsTip change. git diff --name-only master...HEAD lists the guard, the new test file
+        and the WI-0253 records only (the strategy status line is also set by the implementer, as in other work
+        items of the series). tests/agent-definitions.test.ts and tests/support/agent-definitions.ts are unchanged. Each
+        of the three executable cases has one testImplementations entry and one marker above a test whose title holds
+        the id; TC-SCOPE-AND-GATES is operational with a recorded passed execution and no marker. The tests build
+        temporary repositories with the shared fixtureRepository, use runGuard, and read no .docs data, HOME or
+        network. The gates pass (EVID-002).
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs: []
+    findings:
+    - id: WI-0253-30000000_FIND-001
+      severity: informational
+      status: waived
+      message: Priority lesser; not pursued. No test pins the `does not resolve to a commit` clause of readsAsPath (an
+        operand that resolves to a commit and also names an existing path), and the two negative test cases pass on
+        the unchanged guard, so they guard against over-allowing only. Git itself rejects an operand that is both a
+        revision and a file, and the plan does not require the case, so a new work item for it adds little.
+      requestedChange: None in this work item.
+      criterionRefs:
+      - '#criterion/CRIT-002'
+      affectedRefs:
+      - tests/agent-definitions/WI-0253.test.ts
+      evidenceRefs:
+      - EVID-001
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0253-20000000#result/implementation
+      tier: inspection
+      source: agent
+      claim: The reviewer read work-item.json, every task record and git diff master...HEAD in full, the guard's keepsTip,
+        gitOfCall and toolCalls context for the new code, and compared each requirement and acceptance criterion with
+        the code.
+    - id: EVID-002
+      kind: test
+      ref: tests/agent-definitions/WI-0253.test.ts
+      tier: integration
+      source: host
+      claim: 'Through STATE gate-run --work-item WI-0253 --agent sdlc-reviewer on tip 17a01a4c: yarn typecheck 0, yarn
+        build 0, yarn test 0 (.claude/.scratch/WI-0253/reviewer-test.json: 1598 tests, 1597 passed, 0 failed, 1 skipped;
+        the three WI-0253 tests passed), STATE validate valid. STATE gates prints yarn typecheck, yarn build and yarn
+        test.'
+    - id: EVID-003
+      kind: command
+      ref: .docs/work-items/WI-0253/work-item.json
+      tier: cli-audit
+      source: host
+      claim: 'node bin/cli.js work-item trace --work-item WI-0253: 6 rows, 0 gaps, 0 unresolved references; TC-SCOPE-AND-GATES
+        has a recorded passed operational execution and no marker, and I reproduced the gates and the changed-path
+        check. work-item merge-check is not registered in this build (Unknown arguments), so there is no merge-check
+        result.'
+    limitations:
+    - work-item merge-check is not registered in this build, so there is no merge-check result; the merge train and
+      the integrator judge conflicts, and the branch is behind master.
+    - I ran no mutation of the guard myself; the fail-without-change proof was checked by reading the implementer's
+      recorded run (one test fails, five rows) and the assertions against the code.
+    - The guard classifies command text and no shell runs the commands; Git's own reading of the operands is not asserted
+      by a test.
+    nonClaims:
+    - This review is not an approval to deploy or publish; integration is the integrator's step.
+    executionReceipt:
+      executionId: WI-0253-30000000_EXEC-REVIEW-R1
+      status: succeeded
