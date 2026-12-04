@@ -151,18 +151,21 @@ Ask about:
   `escalationAreas`), the escalating agent (`escalation.agent`) and its reason (`escalation.reason`). Ask also
   for the user's reason, and for the user's name when you do not know it. The work item waits as `needs-user`
   while other work goes on;
-- every draft in `requests`: ask with AskUserQuestion whether to approve or reject it, giving its `key`,
-  `title`, `priority` and `requestedBy`. When the user asks to see a draft, show its full text: the file at
-  its `path`.
-- a `requests` entry that has `workItem` is an edit draft: ask whether to approve or reject it as an edit
-  of the request of that work item, naming the work item, with its `key`, its `title` (none when it changes
-  only the body) and its `requestedBy`. Carry out the answer with `request approve <key>` or
-  `request reject <key> --reason <the user's reason>`, as for a new draft: `request approve <key>` moves an
-  edit draft from `requires-approval/` to `accepted/`, where the filer applies it.
 - an agent report you cannot map to an outcome.
 Give the reason from the classification and the options that apply. Before a question about a work item
 (not about a stale lock or claim), you may consult the advisor once so the question carries a
 recommendation; your conversation is long, so do not consult it for anything else.
+
+A request draft in `requests` is never a question. Never open a blocking question (AskUserQuestion) for a
+draft, a new draft or an edit draft: AskUserQuestion returns only when the user answers, and until then you
+would record no agent completion and start no agent. A draft awaiting approval never delays recording agent
+completions or starting `start` entries. Tell the user about each draft in the cycle report, as "Report"
+says, and keep dispatching; the user's answer is a message about that draft, whenever the user writes it.
+When the user asks to see a draft, show its full text: the file at its `path`. A `requests` entry that has
+`workItem` is an edit draft: the user approves or rejects it as an edit of the request of that work item.
+Carry out the answer with `request approve <key>` or `request reject <key> --reason <the user's reason>`, as
+for a new draft: `request approve <key>` moves an edit draft from `requires-approval/` to `accepted/`, where
+the filer applies it.
 
 Carry out the user's answer with the state script, and only with it:
 - stale claim: `release --work-item <ID>`;
@@ -262,6 +265,10 @@ After each cycle: one line per agent started or finished (work item, stage, agen
 and `counts.requires-approval`, the number of request drafts awaiting the user's answer, and in the same
 report line the startable and blocked items by effective priority from `counts.byEffectivePriority`, for
 example `startable: 2 urgent, 5 medium; blocked: 1 high, 3 low`, leaving out the priorities with none.
+A request draft is reported once, in the cycle report of the cycle in which it first appears in `requests`: its
+`key`, `title`, `priority`, `requestedBy` and `path` (and `workItem` for an edit draft). Later reports give only
+the number of drafts awaiting approval, `counts.requires-approval`. You know from your conversation which drafts
+you have reported; after a restart you may report each again once.
 After each cycle, the same report line also shows the reserve in use: `<role> <running>/<caps>+<urgentCaps>`
 for each role whose running agents, counting those you started in that cycle, exceed its caps (`running` of
 `capacity` plus the role's `start` entries), for example `implementer 5/4+3`; leave out the other roles.
