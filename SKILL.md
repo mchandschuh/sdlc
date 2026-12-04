@@ -2776,7 +2776,10 @@ puts the work item in the dispatch stage `rebase`, for the sdlc-rebaser agent (g
 `caps.rebaser`): it resolves only the conflict, runs the gates and records `STATE rereview`, and then the work
 item goes to the reviewer for a re-review and, once accepted, to the integrator. A failing gate leaves the branch
 as it was and hands the work item to an implementer with `STATE handoff`. A work item whose accepted re-review
-gives it precedence over other integrations (WI-0201) is left alone. The integrator checks `STATE refreshed
+gives it precedence over other integrations (WI-0201) is left alone, and so is every `integrate` work item of a
+merge target while the merge train holds that target's integrator lock (owner `sdlc-merge-train`, its process
+alive), because the train rebases, gates and merges those branches itself and takes no claim or branch lock: the
+refresher then records nothing and prints no line. The integrator checks `STATE refreshed
 --work-item <ID>` (read-only; exit 0 when the record covers the current branch tip and the gate commands in
 force) and, finding one, verifies and merges without rebasing or running a configured gate.
 

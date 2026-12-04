@@ -647,4 +647,42 @@ describe('the branch refresher (WI-0275)', () => {
     expect(await refreshFile(fx, 'WI-0001'), 'no record').toBeUndefined();
     expect((await state(fx, ['lock', '--name', 'branch', '--work-item', 'WI-0001', '--owner', 'test'])).status, 'the lock is released').toBe(0);
   }, TEST_TIMEOUT_MS);
+
+  // SDLC-TEST-CASE: WI-0275-10000000_TC-REFRESH-WITH-TRAIN
+  it('WI-0275-10000000_TC-REFRESH-WITH-TRAIN leaves every integrate work item alone while the merge train holds the integrator lock, and refreshes them once it is released or its holder is gone', async () => {
+    const fx = await fixture(['true']);
+    const a = await addItem(fx, 'WI-0001');
+    const b = await addItem(fx, 'WI-0002', { priority: 'low' });
+    await masterCommit(fx, { 'README.md': 'master moved\n' }, 'master moves');
+    const tips = await Promise.all([a, b].map((item) => tipOf(fx, item)));
+    const ended = spawn(process.execPath, ['-e', '']);
+    const deadPid = ended.pid ?? 0;
+    await new Promise((resolveExit) => ended.once('close', resolveExit));
+
+    // The train holds the integrator lock, as the train's process does: owner sdlc-merge-train and a live pid.
+    expect((await state(fx, ['lock', '--name', 'integrator', '--owner', 'sdlc-merge-train', '--pid', String(process.pid)])).status).toBe(0);
+    const classified = await report(fx);
+    expect(['WI-0001', 'WI-0002'].map((id) => stageOf(classified, id)), 'the classification still lists both integrate').toEqual(['integrate', 'integrate']);
+    const held = await refresher(fx);
+    expect(held.status, held.stderr).toBe(0);
+    expect(outputLines(held), 'no line while the train holds the lock').toEqual([]);
+    expect(await Promise.all([a, b].map((item) => tipOf(fx, item))), 'no branch moved').toEqual(tips);
+    for (const id of ['WI-0001', 'WI-0002']) {
+      expect(await refreshFile(fx, id), `${id}: no refresh record`).toBeUndefined();
+      expect(await gateStarts(fx, id), `${id}: no gate-start event`).toEqual([]);
+      expect((await state(fx, ['lock', '--name', 'branch', '--work-item', id, '--owner', 'test'])).status, `${id}: no branch lock was left`).toBe(0);
+      expect((await state(fx, ['unlock', '--name', 'branch', '--work-item', id, '--owner', 'test'])).status).toBe(0);
+    }
+
+    // A train lock whose process has ended is stale and holds nobody off.
+    expect((await state(fx, ['unlock', '--name', 'integrator', '--owner', 'sdlc-merge-train'])).status).toBe(0);
+    expect((await state(fx, ['lock', '--name', 'integrator', '--owner', 'sdlc-merge-train', '--pid', String(deadPid)])).status).toBe(0);
+    const stale = await refresher(fx);
+    expect(stale.status, stale.stderr).toBe(0);
+    const output = outputLines(stale);
+    expect(output.map((line) => /WI-000[12]/u.exec(line)?.[0])).toEqual(['WI-0001', 'WI-0002']);
+    expect(output.every((line) => line.includes('refreshed'))).toBe(true);
+    expect(await Promise.all([a, b].map((item) => tipOf(fx, item))), 'both branches moved').not.toEqual(tips);
+    expect((await refreshFile(fx, 'WI-0001'))?.outcome).toBe('refreshed');
+  }, TEST_TIMEOUT_MS);
 });

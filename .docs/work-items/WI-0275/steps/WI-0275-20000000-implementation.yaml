@@ -103,7 +103,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: implemented
+  status: active
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -164,6 +164,7 @@ task:
           - WI-0275-10000000#test-case/WI-0275-10000000_TC-REFRESH-KEEPS-PRECEDENCE
           - WI-0275-10000000#test-case/WI-0275-10000000_TC-BRANCH-LOCK
           - WI-0275-10000000#test-case/WI-0275-10000000_TC-REFRESH-SKIPS
+          - WI-0275-10000000#test-case/WI-0275-10000000_TC-REFRESH-WITH-TRAIN
       - id: WI-0275-20000000_OBJ-002
         statement: A branch moves only after a clean rebase with passing gates; a conflict leads to stage `rebase` and then the existing re-review; a failing gate leads to a handoff.
         inputRefs:
@@ -364,6 +365,10 @@ task:
         path: tests/orchestrator-branch-refresher.test.ts
         selector: WI-0275-10000000_TC-REFRESH-TERMINATED puts the branch back and releases its lock when the refresher is terminated while a gate runs
         traceMarker: 'SDLC-TEST-CASE: WI-0275-10000000_TC-REFRESH-TERMINATED'
+      - testCaseRef: WI-0275-10000000#test-case/WI-0275-10000000_TC-REFRESH-WITH-TRAIN
+        path: tests/orchestrator-branch-refresher.test.ts
+        selector: WI-0275-10000000_TC-REFRESH-WITH-TRAIN leaves every integrate work item alone while the merge train holds the integrator lock, and refreshes them once it is released or its holder is gone
+        traceMarker: 'SDLC-TEST-CASE: WI-0275-10000000_TC-REFRESH-WITH-TRAIN'
       - testCaseRef: WI-0275-10000000#test-case/WI-0275-10000000_TC-BRANCH-LOCK
         path: tests/claude-entry-dispatch/WI-0275.test.ts
         selector: WI-0275-10000000_TC-BRANCH-LOCK takes and releases a branch lock, keeps a locked integrate work item from being claimed or started, and reports a branch lock whose holder is gone
@@ -405,6 +410,7 @@ task:
         - WI-0275-10000000#test-case/WI-0275-10000000_TC-REFRESHED-CHECK
         - WI-0275-10000000#test-case/WI-0275-10000000_TC-REFRESH-SKIPS
         - WI-0275-10000000#test-case/WI-0275-10000000_TC-REFRESH-TERMINATED
+        - WI-0275-10000000#test-case/WI-0275-10000000_TC-REFRESH-WITH-TRAIN
         - WI-0275-10000000#test-case/WI-0275-10000000_TC-BRANCH-LOCK
         - WI-0275-10000000#test-case/WI-0275-10000000_TC-REBASER-GUARD
         - WI-0275-10000000#test-case/WI-0275-10000000_TC-REBASER-DEFINITION
@@ -413,7 +419,7 @@ task:
         target: tests/orchestrator-branch-refresher.test.ts, tests/claude-entry-dispatch/WI-0275.test.ts, tests/agent-definitions/WI-0275.test.ts
         command: npx vitest run tests/orchestrator-branch-refresher.test.ts tests/claude-entry-dispatch/WI-0275.test.ts tests/agent-definitions/WI-0275.test.ts
         status: passed
-        result: 'On this branch (rebased onto master with the classification ported to src/core/work-item-dispatch-agents.ts, after yarn build) the fifteen tests pass: 3 files, 15 tests. Fail-without-change, run on an export of the start commit 0ce74d0b with only the three new test files added (.claude/.scratch/WI-0275/implementer-fail-before-run-1.txt): all 15 tests fail (3 files, 15 failed): the guard role, the definition and the SKILL.md text do not exist, `branch` is not a lock name, and the refresher script and `refreshed` command do not exist. The run was made on the start commit 0ce74d0b and was not repeated on current master.'
+        result: 'On this branch (rebased onto master with the classification ported to src/core/work-item-dispatch-agents.ts, after yarn build) the fifteen tests pass: 3 files, 15 tests. Fail-without-change, run on an export of the start commit 0ce74d0b with only the three new test files added (.claude/.scratch/WI-0275/implementer-fail-before-run-1.txt): all 15 tests fail (3 files, 15 failed): the guard role, the definition and the SKILL.md text do not exist, `branch` is not a lock name, and the refresher script and `refreshed` command do not exist. The run was made on the start commit 0ce74d0b and was not repeated on current master. Round 3, TC-REFRESH-WITH-TRAIN (the 16th case): it fails without the change to the refresher, run through STATE gate-run on this tree with the committed refresher in place of the fixed one (.claude/.scratch/WI-0275/implementer-fail-before-train.txt): `no line while the train holds the lock: expected [ ...(2) ] to deeply equal []`; with the change it passes.'
       - id: WI-0275-20000000_EXEC-003
         type: cli-audit
         testCaseRefs:
@@ -421,11 +427,13 @@ task:
         target: The WI-0275 context branch
         command: 'git diff --name-only master...HEAD; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0275 --json'
         status: passed
-        result: 'After the final edit (the branch rebased onto master in rework round 2, and the five paths of the approved scope request 9180707a added to ownedPaths), each gate through STATE gate-run: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (93 files passed, 1541 tests passed, 1 skipped; .claude/.scratch/WI-0275/implementer-gate4-yarn-test.txt), STATE validate and sdlc hook precommit testCase without findings. `git diff --name-only master...HEAD` lists only ownedPaths (the five granted paths included) and paths under .docs/work-items/WI-0275/; existing tests change only by list entries (sdlc-rebaser, rebaser, `rebase`, the agent count 11) and re-pins (caps.rebaser: 1 in the two config show literals); the integrator definition adds 12 lines and keeps Gate steps 1 to 5. The branch is behind master by the commits that landed after the rebase (WI-0255, WI-0298 and the filer fix of WI-0248), which no file of this work item touches; it was not rebased again, because nothing needed from there.'
+        result: 'After the final edit (the branch rebased onto master in rework round 2, and the five paths of the approved scope request 9180707a added to ownedPaths), each gate through STATE gate-run: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (93 files passed, 1541 tests passed, 1 skipped; .claude/.scratch/WI-0275/implementer-gate4-yarn-test.txt), STATE validate and sdlc hook precommit testCase without findings. `git diff --name-only master...HEAD` lists only ownedPaths (the five granted paths included) and paths under .docs/work-items/WI-0275/; existing tests change only by list entries (sdlc-rebaser, rebaser, `rebase`, the agent count 11) and re-pins (caps.rebaser: 1 in the two config show literals); the integrator definition adds 12 lines and keeps Gate steps 1 to 5. The branch is behind master by the commits that landed after the rebase (WI-0255, WI-0298 and the filer fix of WI-0248), which no file of this work item touches; it was not rebased again, because nothing needed from there. Rework round 3, after the final edit, each through STATE gate-run: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (104 files passed, 1600 tests passed, 1 skipped; .claude/.scratch/WI-0275/implementer-r3-yarn-test.txt). `git diff --name-only master...HEAD` still lists tests/claude-entry-dispatch/WI-0294.test.ts, which only a scope request can cover (FIND-005, requested with this round).'
     limitations:
     - 'Rebased onto master (old tip 2d95474c, saved in .claude/.scratch/WI-0275/implementer-old-tip.txt): the one conflict, in .claude/scripts/sdlc-dispatch-preview.mjs, was resolved by taking master''s adapter. The classification changes were then ported to src/core/work-item-dispatch-agents.ts and its response schema under the approved scope request (86617c06), and the wording that the move made stale was amended (85a71109). The adapter exports classifyForRefresh, and the tests that drive the classification read dist/, so `yarn build` runs before them.'
     - 'After the port, before the scope grant of c87c077a, yarn test exit 1 (.claude/.scratch/WI-0275/implementer-gate2-yarn-test.txt): tests/claude-entry-dispatch/WI-0267.test.ts pinned START_ORDER without `rebase`. The approved scope request let this task add `rebase` after `integrate` in that expected array, the only line changed; the final gates are in WI-0275-20000000_EXEC-003.'
     - The two test cases WI-0275-10000000_TC-REFRESH-SKIPS and WI-0275-10000000_TC-REFRESH-TERMINATED were added to the strategy during implementation (edge cases of REQ_001_AC_001, REQ_002_AC_001 and REQ_003_AC_002 that the criteria leave open); a rebase that fails without a conflict, a dirty or missing worktree and a user decision leave the branch alone with a `skipped` line or none, and a termination signal restores the branch and releases the lock.
     - 'Rework round 2: the branch was rebased onto master (conflicts resolved in sdlc-claude-entry.md, sdlc-orchestrator-lib.mjs, sdlc-orchestrator-state.mjs and SKILL.md), and the fixups e6d192e3 and 4467af7e changed five paths outside ownedPaths (.claude/scripts/sdlc-configuration.mjs with CAPS_KEYS, config/defaults.json, schemas/sdlc-config/v2/sdlc-config.schema.json, tests/build-bundle.test.ts for the agent count and tests/support/cli-command-fixtures/config-show.json) to carry caps.rebaser into the layered configuration. The scope request for them was approved (9180707a) and each diff is the one addition only; the schema grant covers exactly that path and the caps.rebaser property.'
+    - 'Rework round 3 (FIND-004): the refresher now leaves every `integrate` work item of a merge target alone, with no record and no line, while the merge train (owner sdlc-merge-train, its process alive) holds that target''s integrator lock; it checks when it picks a work item and again right after taking the branch lock. A residual window remains: a train that takes its integrator lock after the refresher has begun with a branch is not excluded, because the train (.claude/scripts/sdlc-merge-train.mjs, not an owned path) does not look at branch locks. Closing it needs a change in the train (skip an item whose branch lock is held, after taking its own lock), which is outside this work item and its non-goal on the merge train; the test case TC-REFRESH-WITH-TRAIN was added to the strategy for the part that is in scope.'
+    - 'Rework round 3 (FIND-005): the last commit before this round, 30ff3f7e, changed tests/claude-entry-dispatch/WI-0294.test.ts (the START_ORDER re-pin for `rebase`), a path outside ownedPaths. A scope request for that one path is recorded with this round; the task stays `active` until it is decided. The EXEC-003 result below describes the branch before that request.'
     - 'The agents are not run: the definitions are proven by what they state, and the rebaser''s steps are performed by the test.'
     - 'sdlc-status.mjs and sdlc-dispatch-watch.mjs (not owned paths) do not know the stage `rebase`: the watcher still reports it through the start list and the status script lists only the waiting stages it already knew.'
