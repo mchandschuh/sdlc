@@ -292,7 +292,7 @@ describe('guidelines show --json', () => {
   const PROPERTIES: Readonly<Record<string, readonly string[]>> = {
     current: ['schema', 'branch', 'path', 'view', 'frontMatter', 'vision', 'scope', 'bounds', 'constraints', 'roadmap'],
     future: ['schema', 'branch', 'path', 'view', 'vision', 'roadmap'],
-    all: ['schema', 'branch', 'path', 'view', 'frontMatter', 'vision', 'scope', 'bounds', 'constraints', 'roadmap', 'changeLog'],
+    all: ['schema', 'branch', 'path', 'view', 'frontMatter', 'vision', 'scope', 'bounds', 'constraints', 'roadmap', 'escalationAreas', 'changeLog'],
     history: ['schema', 'branch', 'path', 'view', 'changeLog', 'commits'],
   };
 

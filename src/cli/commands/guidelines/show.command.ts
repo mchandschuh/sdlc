@@ -1,7 +1,7 @@
 import type { CommandHelp, SdlcCommandContext, SdlcCommandModule } from '../../command-types.js';
 import { registerDocumentedOptions } from '../../help.js';
 import { resolveCommandContext } from '../../../core/operative-root.js';
-import { parseRepositoryGuidelines, type GuidelinesClause, type GuidelinesFrontMatter, type RepositoryGuidelines } from '../../../core/repository-guidelines.js';
+import { parseRepositoryGuidelines, type GuidelinesClause, type GuidelinesEscalationClause, type GuidelinesFrontMatter, type RepositoryGuidelines } from '../../../core/repository-guidelines.js';
 import { GUIDELINES_PATH, gitOutput, readPrimaryBranchFile } from './validate.command.js';
 
 export const GUIDELINES_SHOW_SCHEMA = 'https://schemas.handschuh.dev/sdlc/cli-guidelines-show/v1';
@@ -12,6 +12,11 @@ export type GuidelinesShowView = 'current' | 'future' | 'all' | 'history';
 export interface ShownClause {
   readonly id: string;
   readonly text: string;
+}
+
+/** One escalation area (WI-0272) as the `--all` response and output give it: the clause and the globs of its Paths line. */
+export interface ShownEscalationArea extends ShownClause {
+  readonly paths: readonly string[];
 }
 
 export interface GuidelinesShowCommit {
@@ -31,6 +36,7 @@ export interface GuidelinesShowResponse {
   readonly bounds?: readonly ShownClause[];
   readonly constraints?: readonly ShownClause[];
   readonly roadmap?: { readonly now?: readonly ShownClause[]; readonly next?: readonly ShownClause[]; readonly later?: readonly ShownClause[]; readonly notPlanned?: readonly ShownClause[] };
+  readonly escalationAreas?: readonly ShownEscalationArea[];
   readonly changeLog?: string;
   readonly commits?: readonly GuidelinesShowCommit[];
 }
@@ -64,6 +70,7 @@ export const HELP: CommandHelp = {
   ],
 };
 
+const areas = (list: readonly GuidelinesEscalationClause[]): ShownEscalationArea[] => list.map(({ id, text, paths }) => ({ id, text, paths: [...paths] }));
 const clauses = (list: readonly GuidelinesClause[]): ShownClause[] => list.map(({ id, text }) => ({ id, text }));
 
 /** The response for one form: only the parts that form prints. */
@@ -91,6 +98,7 @@ export function buildShowResponse(
       vision: { now: vision.now, direction: vision.direction },
       ...current,
       roadmap: { now: clauses(roadmap.now), next: clauses(roadmap.next), later: clauses(roadmap.later), notPlanned: clauses(roadmap.notPlanned) },
+      escalationAreas: areas(guidelines.clauses.escalation),
       changeLog,
     };
   }
@@ -120,6 +128,9 @@ export function formatShow(response: GuidelinesShowResponse): string[] {
   if (response.roadmap?.next) part('Roadmap / Next', list(response.roadmap.next));
   if (response.roadmap?.later) part('Roadmap / Later', list(response.roadmap.later));
   if (response.roadmap?.notPlanned) part('Roadmap / Not planned', list(response.roadmap.notPlanned));
+  if (response.escalationAreas) {
+    part('Escalation areas', response.escalationAreas.flatMap(({ id, text, paths }) => [`${id}: ${text}`, ...(paths.length > 0 ? [`  Paths: ${paths.join(', ')}`] : [])]));
+  }
   if (response.changeLog !== undefined) part('Change log', prose(response.changeLog));
   if (response.commits) part(`Commits that changed ${response.path} on ${response.branch}, newest first`, response.commits.map(({ commit, subject }) => `${commit} ${subject}`));
   return lines;

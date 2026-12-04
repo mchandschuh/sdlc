@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { Ajv2020, type ValidateFunction } from 'ajv/dist/2020.js';
 import YAML from 'yaml';
+import { parseRepositoryGuidelines } from './repository-guidelines.js';
 
 /**
  * The dispatch classification of `sdlc work-item dispatch agents` (WI-0119): every work item of one repository
@@ -1486,7 +1487,10 @@ function liveMergeTrain(root: Json): Json {
  * item only when this list is empty): on the context branch the work item, every implementation task, every
  * test-strategy task and the latest review task are `complete`, the latest review requests no changes and has no open
  * `blocker` or `required` finding (the findings the reviewer's `high` priority records), and every `dependsOn` entry is
- * complete on the primary branch of its own repository.
+ * complete on the primary branch of its own repository. While the guidelines of the primary branch declare escalation
+ * areas, or do not validate, the list is not empty either (WI-0272): the stop at point `merge` is the integrator
+ * agent's judgment, which the merge train does not make, so the train leaves the item to the agent. That reads whether
+ * the file has areas, never whether the work item touches one.
  */
 export function integrationPreconditionProblems(root: Json, workItemId: Json, options: Json = {}): string[] {
   return withCommonDirectoryMemo(() => {
@@ -1520,6 +1524,15 @@ export function integrationPreconditionProblems(root: Json, workItemId: Json, op
     }
     const context = dependencyContext(root, [record]);
     for (const dependency of incompleteDependencies(objects, primary, record, context)) problems.push(`its dependency ${dependency.text} is not complete on ${primary}`);
+    const guidelines = show(objects, primary, GUIDELINES_PATH);
+    if (guidelines !== undefined) {
+      const parsed = parseRepositoryGuidelines(guidelines);
+      if (parsed.findings.length > 0 || parsed.frontMatter === undefined) {
+        problems.push(`the guidelines on ${primary} do not validate, so the integrator agent decides at point merge whether it can read the escalation areas; the merge train does not`);
+      } else if (parsed.clauses.escalation.length > 0) {
+        problems.push(`the guidelines on ${primary} declare escalation areas, which the integrator agent judges at point merge before the merge; the merge train does not`);
+      }
+    }
     return problems;
   });
 }
@@ -1546,6 +1559,25 @@ export function formatAgentsReport(report: Json): string[] {
     if (entry.stage === 'needs-user') output.push(['needs-user', entry.workItemId ?? entry.lock ?? entry.file ?? entry.branch ?? entry.kind, entry.reason].join('  '));
   }
   return output;
+}
+
+const ESCALATION_POINTS = ['acceptance', 'planning', 'review', 'merge'];
+
+/**
+ * The `needs-user` fields of a work item held by an open escalation: its `escalation` property and a reason naming the
+ * point, the areas, the agent and its reason. A record the state script could not have written holds the item with a
+ * reason that says so and no `escalation` property, so a damaged record never releases the hold.
+ */
+function openEscalation(escalation: Json): Json {
+  const { point, areas, by, reason, at } = escalation ?? {};
+  const valid = ESCALATION_POINTS.includes(point) && Array.isArray(areas) && areas.length > 0 && areas.every((area: Json) => typeof area === 'string' && /^ESCALATION-[0-9]+$/u.test(area))
+    && typeof by === 'string' && by.length > 0 && typeof reason === 'string' && reason.length > 0 && typeof at === 'string' && at.length > 0;
+  if (!valid) return { stage: 'needs-user', reason: 'an escalation is open but its record is not valid; the user decides with the state script escalation-decide' };
+  return {
+    stage: 'needs-user',
+    escalation: { point, areas, agent: by, reason, at },
+    reason: `escalated by ${by} at point ${point} for ${areas.join(', ')}; the user decides: ${reason}`,
+  };
 }
 
 function classify(root: Json, options: Json) {
@@ -1604,6 +1636,10 @@ function classify(root: Json, options: Json) {
         const reason = typeof state.hold.reason === 'string' && state.hold.reason.length > 0 ? `: ${state.hold.reason}` : '';
         Object.assign(result, { stage: 'blocked', reason: `held for manual handling${reason}` });
         if (claim && !claim.stale) result.claimedBy = claim.agent;
+      } else if (state.escalation) {
+        // An escalated work item (state script `escalate`, WI-0272) is the user's question while every other work item is
+        // dispatched as before; the user's decision removes the open escalation, and a rejection flags the item instead.
+        Object.assign(result, openEscalation(state.escalation));
       } else if (state.needsUser) {
         Object.assign(result, { stage: 'needs-user', reason: `flagged by ${state.needsUser.by ?? 'an agent'}: ${state.needsUser.reason ?? 'no reason recorded'}` });
       } else if (claim?.stale) {
