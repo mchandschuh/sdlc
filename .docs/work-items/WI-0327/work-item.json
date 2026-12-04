@@ -1,0 +1,266 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0327",
+  "status": "planned",
+  "title": "Agent guard: refuse a test-runner command that does not go through STATE gate-run, so the gate limit covers every test run",
+  "priority": "high",
+  "authoredBy": "sdlc-stability-improver WI-0262",
+  "fromRepository": "sdlc",
+  "type": "feature",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "moderate"
+  },
+  "objective": "Make the gate limit of WI-0108 cover every test run the implementer, the reviewer and the integrator start. The agent guard (.claude/hooks/sdlc-agent-guard.mjs) refuses, for these three roles, a Bash call that starts the repository's test runner or a configured gate command outside `STATE gate-run`, whether it runs the full suite or named test files and however the runner is started (`yarn`, `npx`, a path into `node_modules/.bin`, a `timeout` or `time` prefix, a subshell, a `sh -c` string, a background call, any working directory), and names the `STATE gate-run` form to use instead. The runners come from a new team policy key of the orchestrator configuration, `testRunners` (the sdlc repository sets `[\"vitest\"]`), and the configured `gates` count without being listed again. A command that only names a runner as text (a search pattern, a data heredoc, a commit message) is not refused. A run of named test files through `STATE gate-run` keeps working as today and takes one of the same `gateConcurrency` turns as a full-suite run. The three definitions say that runs of named test files go through `STATE gate-run` too, and the integrator rebuilds the main checkout through it.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0327-guard-test-runs-through-gate-run",
+      "created": false,
+      "rationale": "Isolates the guard rule, the `testRunners` configuration key, the three agent definitions, SKILL.md and the tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nObserved in the sdlc repository (/home/michael/src/github/sdlc) by the stability review of the work items\ncompleted up to 2026-12-02 (WI-0262, WI-0263, WI-0265, WI-0276, WI-0239, WI-0132, WI-0203 and 12 others).\nSources: the orchestrator event log, and the transcripts of the agents the dispatcher sessions of\n2026-12-01T18:00:50Z and 2026-12-01T20:00:07Z started. All times are UTC.\n\nWI-0108 limits the gate runs that execute at once (`gateConcurrency`, 2 in force) through `STATE gate-run`.\nThe implementer's, reviewer's and integrator's definitions send \"every run of a gate or of the full test\nsuite\" through it. Nothing enforces that, and a run of some test files is neither a gate nor the full suite,\nso agents start the test runner directly and those runs are outside the limit. WI-0108's non-goals excluded\n\"enforcement in the agent guard that blocks running a gate directly\"; the guard\n(`.claude/hooks/sdlc-agent-guard.mjs`) has no rule that names `gate-run` or a test runner.\n\nHow often. Between 2026-12-01T18:00Z and 2026-12-02T16:00Z:\n\n| Test runs | Count |\n| --- | --- |\n| Full-suite runs through `STATE gate-run` (`gate-start` events, `yarn test ...`) | 267 |\n| Runs of named test files through `STATE gate-run` (`gate-start` events with `vitest`) | 69 |\n| Test-runner commands started directly, outside `gate-run` (Bash calls of subagents that start `yarn vitest`, `yarn -s vitest`, `npx vitest`, `node_modules/.bin/vitest` or `yarn test` without `gate-run`) | at least 64: 50 by implementers, 14 by reviewers |\n\nThe 64 is a lower bound: test runs started from a script the agent wrote (mutant runs, runs in a tree\nexported with `git archive` into `.claude/.scratch/`) are not counted. 30 of the 64 were made for work items\nof this review (WI-0259 5, WI-0261 4, WI-0265 4, WI-0205 3, WI-0209 3, WI-0263 3, WI-0196 2, WI-0210 2,\nWI-0262 2, WI-0276 1, WI-0277 1).\n\nWhat happened beside them. On 2026-12-01 between 21:20 and 22:10, nine such commands ran (reviewers of\nWI-0210 and WI-0262, implementers of WI-0276, WI-0265 and WI-0263; two of them in the background, one a run\nof seven test files in an exported tree), while eight agents held claims. The host has 18 CPUs.\n\n- The dispatcher sampled the one-minute load average and the number of vitest processes: 54 and 41\n  (22:20:27), 55 and 40 (22:22), 57 and 42 (22:29), 88 and 75 (22:59). It reported: \"The gate-turn limit of 2\n  only covers gate runs, not the agents' own test runs.\"\n- Full-suite gate runs, by the time they began executing:\n\n  | Period | Runs | Failed | Median duration |\n  | --- | --- | --- | --- |\n  | 2026-12-01 18:00 to 21:28 | 187 | 10 | 77 s |\n  | 2026-12-01 21:28 to 23:25 | 11 | 11 | 1282 s |\n  | 2026-12-02 14:41 to 16:00 | 66 | 5 | 75 s |\n\n- The integration of WI-0262 held the integrator lock from 21:26:26 to 22:20:02 and did not merge: its suite\n  run took 1966 s after waiting 1099 s for a turn, and failed with 263 tests, \"nearly all timeouts\". It merged\n  on its third integrator run, on 2026-12-02 at 15:17. No work item merged between 21:26 and the host going\n  offline at about 23:25.\n- Short gates waited behind the slow suites: `yarn typecheck` of WI-0132 waited 1847 s, `yarn build` of\n  WI-0263 1079 s and of WI-0276 1098 s.\n- The dispatch classification exceeded the dispatcher's 100 to 110 second limit in 6 of 8 calls between 21:28\n  and 22:45, and the dispatcher started nothing in those cycles.\n- The implementer of WI-0263 raised `TEST_TIME_LIMIT_MS` of `tests/repository-guidelines.test.ts` from\n  120 000 to 300 000 at 22:09:47, after a direct run of that file timed out under this load; the value is on\n  master.\n\nThe overlap is shown. That the direct runs caused each failure is not shown: two full suites alone start\nabout 34 worker processes on this host. What is shown is that the limit the process relies on does not count\nabout half of the runs of named test files, and that no deterministic check holds agents to it.\n\nNearest existing work, none of which covers this: WI-0108 (complete; the limit itself, guard enforcement\nexcluded), WI-0177 (planned; signals sent to `gate-run`), WI-0228 (planned; `primary-gates` within the\nlimit), WI-0247 (planned; the steward's suite run), and the request draft\n`WI-0166-steward-load-measurement-beside-gates` (deliberate load measurements).\n\n## Required behavior\n\n- For every sdlc agent role that runs tests in a worktree (implementer, reviewer, integrator), the agent guard\n  refuses a Bash call that starts the repository's test runner, or a configured gate command, outside\n  `STATE gate-run`. The reason it prints gives the `STATE gate-run --work-item <ID> --agent <role> --command\n  \"<command>\"` form to use instead.\n- It covers the full suite and runs of named test files alike, whatever starts the runner: `yarn`, `npx`, a\n  path into `node_modules/.bin`, a `timeout` or `time` prefix, a subshell, a background call, and a run whose\n  working directory is a tree under `.claude/.scratch/` or a temporary directory.\n- Which commands are test-runner commands comes from the orchestrator configuration, so the rule works in a\n  repository whose gates are not `yarn` and `vitest`; the configured `gates` count without being listed again.\n- A command that only names a runner as text (a `grep` pattern, a heredoc body written to a file, a commit\n  message) is not refused.\n- A run of named test files through `STATE gate-run` keeps working as it does today. Whether such a run takes\n  the same turns as a full-suite run or has a limit of its own is the plan's decision; either way the number of\n  test runs executing at once across the repository's worktrees stays within a configured limit.\n- The implementer's, reviewer's and integrator's definitions say, next to the `STATE gate-run` rule, that runs\n  of named test files go through it too.\n\n## Scope limits\n\n- No change to any test, to a time limit, or to how many workers the test runner starts.\n- No change to the value of `gateConcurrency` or to the agent caps: `.claude/sdlc-orchestrator.json` is the\n  user's.\n- A test run started from inside a script file that an agent wrote and runs is not detected by the guard; this\n  work item does not require it.\n- Deliberate load measurements (the request draft named above), signal handling of `gate-run` (WI-0177),\n  `primary-gates` (WI-0228) and the steward's runs (WI-0247) are not part of this work item.\n- The dispatcher's own commands and the roles that run no tests are not affected.\n",
+    "sha256": "7eb6d48e6db619c22774ff4d4ec1e03a217510c3c55ab5f0824bb6878e276256"
+  },
+  "dependsOn": [
+    "WI-0102"
+  ],
+  "scope": [
+    {
+      "name": "guard-refuses-direct-test-runs",
+      "description": "In .claude/hooks/sdlc-agent-guard.mjs, refuse for the guard roles `implementer`, `reviewer` and `integrator` a Bash call of the agent's own that starts a configured test runner or a configured gate command outside `STATE gate-run`, in every way of starting it the request lists, with a reason that gives the `STATE gate-run` form; a command that only names a runner as text is not refused.",
+      "reason": "Request, Required behavior bullets 1, 2 and 4."
+    },
+    {
+      "name": "runners-from-configuration",
+      "description": "Add the team policy key `testRunners` (an array of runner executable names) to sdlc-config/v2, the rules of .claude/scripts/sdlc-configuration.mjs and config/defaults.json (`[]`), set it to `[\"vitest\"]` in the sdlc repository's committed .sdlc/config.json, describe it in SKILL.md section 7, and have the guard read it and the configured `gates` from the configuration `STATE config` prints.",
+      "reason": "Request, Required behavior bullet 3: \"Which commands are test-runner commands comes from the orchestrator configuration, so the rule works in a repository whose gates are not `yarn` and `vitest`; the configured `gates` count without being listed again.\""
+    },
+    {
+      "name": "named-file-runs-share-the-gate-turns",
+      "description": "Keep `STATE gate-run` as it is: a run of named test files through it takes one of the same `gateConcurrency` turns as a full-suite run.",
+      "reason": "Request, Required behavior bullet 5: \"Whether such a run takes the same turns as a full-suite run or has a limit of its own is the plan's decision; either way the number of test runs executing at once across the repository's worktrees stays within a configured limit.\""
+    },
+    {
+      "name": "definitions",
+      "description": "In .claude/agents/sdlc-implementer.md, sdlc-reviewer.md and sdlc-integrator.md add, next to the `STATE gate-run` rule, that runs of named test files go through it too, and have the integrator rebuild the main checkout through `STATE gate-run`, since the guard refuses a direct `yarn build`.",
+      "reason": "Request, Required behavior bullet 6, and bullet 1 for the integrator's rebuild."
+    },
+    {
+      "name": "tests",
+      "description": "Pin the behavior with marked tests in tests/agent-definitions/WI-0327.test.ts (guard, definitions, SKILL.md) and tests/claude-entry-dispatch/WI-0327.test.ts (the configuration key, gate-run of named test files), and re-pin the existing tests whose expected values the new default key changes.",
+      "reason": "Every requirement needs a test that would fail if it were violated; tests about the guard and the definitions go in the work item's own file, and tests about the state script and its configuration in tests/claude-entry-dispatch/<ID>.test.ts."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-test-time-limit-or-worker-change",
+      "description": "Change no test's time limit, no test's assertions beyond re-pinning the expected values that the new default key `testRunners: []` changes, and not how many workers the test runner starts.",
+      "reason": "Request, Scope limits: \"No change to any test, to a time limit, or to how many workers the test runner starts.\" Read as a limit on load remedies: the new configuration key changes expected values that existing tests pin (as `scoring` did for WI-0294), and those re-pins are the only change to existing tests.",
+      "forbiddenFileWrites": [
+        "vitest.config.ts",
+        "package.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-concurrency-or-caps-change",
+      "description": "Do not change the value of `gateConcurrency`, the agent caps or the urgent caps in any configuration file or default, and give named-file runs no limit of their own.",
+      "reason": "Request, Scope limits: \"No change to the value of `gateConcurrency` or to the agent caps: `.claude/sdlc-orchestrator.json` is the user's.\"",
+      "forbiddenFileWrites": [
+        ".claude/sdlc-orchestrator.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-script-detection",
+      "description": "Do not detect a test run started from inside a script file that an agent wrote and runs.",
+      "reason": "Request, Scope limits: \"A test run started from inside a script file that an agent wrote and runs is not detected by the guard; this work item does not require it.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "gate-run-and-neighbouring-work",
+      "description": "Do not change the state script: not `gate-run` (its turns, its signal handling, WI-0177), not `primary-gates` (WI-0228), not the steward's runs (WI-0247), and add no way to run deliberate load measurements (the request draft WI-0166-steward-load-measurement-beside-gates, filed as WI-0313).",
+      "reason": "Request, Scope limits: \"Deliberate load measurements (the request draft named above), signal handling of `gate-run` (WI-0177), `primary-gates` (WI-0228) and the steward's runs (WI-0247) are not part of this work item.\"",
+      "forbiddenFileWrites": [
+        ".claude/scripts/sdlc-orchestrator-state.mjs",
+        ".claude/agents/sdlc-steward.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-roles-unaffected",
+      "description": "Do not refuse anything new for the dispatcher or any role other than implementer, reviewer and integrator, and do not change their definitions.",
+      "reason": "Request, Scope limits: \"The dispatcher's own commands and the roles that run no tests are not affected.\" The request names the three roles twice (\"(implementer, reviewer, integrator)\" and the definitions bullet), so the rebaser, which also runs gates through `STATE gate-run`, is left as it is too: its definition already sends every gate and full-suite run there.",
+      "forbiddenFileWrites": [
+        ".claude/agents/sdlc-claude-entry.md",
+        ".claude/agents/sdlc-planner.md",
+        ".claude/agents/sdlc-strategy-reviewer.md",
+        ".claude/agents/sdlc-scope-request-reviewer.md",
+        ".claude/agents/sdlc-request-acceptor.md",
+        ".claude/agents/sdlc-stability-improver.md",
+        ".claude/agents/sdlc-advisor.md",
+        ".claude/agents/sdlc-work-item-scorer.md",
+        ".claude/agents/sdlc-rebaser.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "dependencies-and-release",
+      "description": "Do not add a dependency, change yarn.lock or the package version, create a tag, publish or push.",
+      "reason": "The change uses the code and dependencies the repository already has.",
+      "forbiddenFileWrites": [
+        "yarn.lock"
+      ],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0327_REQ_001",
+        "name": "refuse-direct-test-runs",
+        "description": "For the guard roles `implementer`, `reviewer` and `integrator`, the agent guard (.claude/hooks/sdlc-agent-guard.mjs) refuses, with exit status 2, a Bash call of the agent's own that starts the repository's test runner or a configured gate command outside `STATE gate-run`, and its reason gives the form `STATE gate-run --work-item <ID> --agent <role> --command \"<command>\"` to use instead. A command line that passes the same command only as the `--command` value of `gate-run` of the state script is not refused.",
+        "reason": "Request, Required behavior: \"For every sdlc agent role that runs tests in a worktree (implementer, reviewer, integrator), the agent guard refuses a Bash call that starts the repository's test runner, or a configured gate command, outside `STATE gate-run`. The reason it prints gives the `STATE gate-run --work-item <ID> --agent <role> --command \"<command>\"` form to use instead.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0327_REQ_001_AC_001",
+            "description": "With the configuration of a fixture repository whose recorded orchestrator configuration (the one `STATE config` prints) has the gates `yarn typecheck`, `yarn build` and `yarn test` and `testRunners` `[\"vitest\"]`, a Bash call that runs `yarn test`, `yarn build` or `yarn vitest run tests/a.test.ts` is blocked for the implementer and for the reviewer in a context worktree, and for the integrator in a context worktree and in the main checkout; each reason contains `STATE gate-run --work-item <ID> --agent <role> --command \"<command>\"`."
+          },
+          {
+            "id": "WI-0327_REQ_001_AC_002",
+            "description": "With the same configuration, the same three commands and `yarn test --reporter=json --outputFile=<file>`, each given as the `--command` value of `node \"$(cd \"$HOME/.claude/agents\" && pwd -P)/../scripts/sdlc-orchestrator-state.mjs\" gate-run --work-item <ID> --agent <name> --command \"<command>\"`, are allowed for the three roles; a command line that runs `gate-run` and also starts a runner directly (`... gate-run ... --command \"yarn build\" && yarn test`) is blocked."
+          }
+        ]
+      },
+      {
+        "id": "WI-0327_REQ_002",
+        "name": "every-way-of-starting-the-runner",
+        "description": "The refusal covers runs of the full suite and of named test files alike, whatever starts the runner: `yarn` (also with options such as `-s`), `npx`, a path into `node_modules/.bin`, a `timeout` or `time` prefix, a subshell, a `sh -c` or `bash -c` string, a background call, and a run whose working directory is a tree under `.claude/.scratch/` or a temporary directory. Where the runner runs does not decide anything.",
+        "reason": "Request, Required behavior: \"It covers the full suite and runs of named test files alike, whatever starts the runner: `yarn`, `npx`, a path into `node_modules/.bin`, a `timeout` or `time` prefix, a subshell, a background call, and a run whose working directory is a tree under `.claude/.scratch/` or a temporary directory.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0327_REQ_002_AC_001",
+            "description": "With the configuration of a fixture repository whose recorded orchestrator configuration (the one `STATE config` prints) has the gates `yarn typecheck`, `yarn build` and `yarn test` and `testRunners` `[\"vitest\"]`, each of these Bash calls of the implementer in its context worktree is blocked: `yarn test tests/a.test.ts`, `yarn -s vitest run tests/a.test.ts`, `npx vitest run tests/a.test.ts`, `node_modules/.bin/vitest run tests/a.test.ts`, `./node_modules/.bin/vitest`, `timeout 900 yarn test`, `time npx vitest run tests/a.test.ts`, `(yarn vitest run tests/a.test.ts)`, `bash -c 'yarn vitest run tests/a.test.ts'` and `yarn vitest run tests/a.test.ts > out.txt 2>&1 &`."
+          },
+          {
+            "id": "WI-0327_REQ_002_AC_002",
+            "description": "With the same configuration and the hook's working directory the implementer's context worktree, `cd <worktree>/.claude/.scratch/WI-0001/tree && yarn vitest run tests/a.test.ts` and `cd <a temporary directory outside any repository> && npx vitest run a.test.ts` are blocked, and so is `yarn vitest run tests/a.test.ts` with the hook's working directory a tree under the worktree's `.claude/.scratch/`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0327_REQ_003",
+        "name": "runners-from-configuration",
+        "description": "Which commands are test-runner commands comes from the orchestrator configuration. The team policy key `testRunners` of sdlc-config/v2, an array of runner executable names that config/defaults.json sets to `[]`, names the runners, and every command of `gates` counts without being listed there; the sdlc repository's committed `.sdlc/config.json` sets `testRunners` to `[\"vitest\"]`. The guard reads both keys from the configuration `STATE config` prints for the repository of the hook's working directory. A simple command starts a runner when, after leading variable assignments and the prefixes `env`, `time`, `timeout` (with its options and duration), `nice` and `nohup`, the file name of its program is a listed runner, or its program is `yarn` or `npx` and the first word after their options (and after `run` or `exec`) is a listed runner; it starts a gate when its words begin with the words of a configured gate command.",
+        "reason": "Request, Required behavior: \"Which commands are test-runner commands comes from the orchestrator configuration, so the rule works in a repository whose gates are not `yarn` and `vitest`; the configured `gates` count without being listed again.\"",
+        "amends": [
+          {
+            "ref": "WI-0283_REQ_001",
+            "kind": "amends",
+            "reason": "sdlc-config/v2 gains the team policy key `testRunners`, so the policy keys are `gates`, `reviewRounds`, `strategyRounds`, `stewardEvery`, `stabilityImproverEvery`, `staleLock`, `acceptance`, `scoring` and `testRunners`; config/defaults.json holds its neutral value `[]`. The tests that pin the list of policy keys and the printed defaults are re-pinned."
+          },
+          {
+            "ref": "WI-0294_REQ_002",
+            "kind": "amends",
+            "reason": "Only the re-pin WI-0294_REQ_002 made of WI-0099_REQ_002_AC_001 is amended: the configuration printed for a stored session also gains the default key `testRunners: []`, so the WI-0099 test that compares the printed configuration is re-pinned again. The scoring behavior of WI-0294_REQ_002 is unchanged."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0327_REQ_003_AC_001",
+            "description": "In a fixture repository whose recorded orchestrator configuration has the gate `make check` and `testRunners` `[\"pytest\"]`, the implementer's `make check`, `pytest tests/test_a.py` and `timeout 60 pytest -k a` are blocked, while `yarn test` and `npx vitest run a.test.ts` are allowed; in a fixture repository with no recorded configuration (the defaults: no gate, no runner), `yarn test` and `npx vitest run a.test.ts` are allowed."
+          },
+          {
+            "id": "WI-0327_REQ_003_AC_002",
+            "description": "sdlc-config/v2 and the rules of .claude/scripts/sdlc-configuration.mjs accept `testRunners` as an array of non-empty strings and reject a string and an array that holds an empty string; config/defaults.json sets `\"testRunners\": []`; a `.sdlc/config.json` committed on the primary branch that sets `testRunners` makes `sdlc config show --origin` exit 0 and report the value with the origin `repository`; the repository's own `.sdlc/config.json` sets `\"testRunners\": [\"vitest\"]`."
+          },
+          {
+            "id": "WI-0327_REQ_003_AC_003",
+            "description": "SKILL.md section 7, \"Orchestrator configuration\", lists `testRunners` among the team policy keys and says that the agent guard refuses an implementer's, reviewer's or integrator's direct start of a listed runner or a configured gate outside `STATE gate-run`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0327_REQ_004",
+        "name": "text-is-not-a-run",
+        "description": "A command that only names a runner as text is not refused: a search pattern, an `echo` argument, a heredoc body written to a file, and a commit message, given with `-m` or read from a heredoc.",
+        "reason": "Request, Required behavior: \"A command that only names a runner as text (a `grep` pattern, a heredoc body written to a file, a commit message) is not refused.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0327_REQ_004_AC_001",
+            "description": "With the configuration of a fixture repository whose recorded orchestrator configuration (the one `STATE config` prints) has the gates `yarn typecheck`, `yarn build` and `yarn test` and `testRunners` `[\"vitest\"]`, these Bash calls of the implementer in its context worktree are allowed: `grep -rn \"yarn vitest\" tests`, `rg 'npx vitest' .claude`, `echo yarn test`, `git commit -m \"run yarn test through gate-run\"`, `cat > <its scratch directory>/notes.md <<'EOF'` whose body is the line `yarn vitest run tests/a.test.ts`, and `git commit -F - <<'EOF'` whose body has the line `yarn test`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0327_REQ_005",
+        "name": "named-file-runs-share-the-gate-turns",
+        "description": "A run of named test files through `STATE gate-run` keeps working as it does today and takes one of the same `gateConcurrency` turns as a full-suite run, so the number of test runs executing at once across the repository's worktrees stays within `gateConcurrency`.",
+        "reason": "Request, Required behavior: \"A run of named test files through `STATE gate-run` keeps working as it does today. Whether such a run takes the same turns as a full-suite run or has a limit of its own is the plan's decision; either way the number of test runs executing at once across the repository's worktrees stays within a configured limit.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0327_REQ_005_AC_001",
+            "description": "With `gateConcurrency` 1 recorded for a fixture repository, two `gate-run` calls started at the same time from two of its linked worktrees, each running a runner command that names one test file, execute one after the other: the second command starts only after the first has ended. Each call passes its command's output and exit code through unchanged, and the event log has a `gate-start` and a `gate-end` event naming each command."
+          }
+        ]
+      },
+      {
+        "id": "WI-0327_REQ_006",
+        "name": "definitions-name-named-file-runs",
+        "description": "The implementer's, reviewer's and integrator's definitions say, next to the `STATE gate-run` rule, that runs of named test files go through it too. The integrator's rebuild of the main checkout of the sdlc repository goes through `STATE gate-run` as well, because the guard refuses a `yarn build` started directly.",
+        "reason": "Request, Required behavior: \"The implementer's, reviewer's and integrator's definitions say, next to the `STATE gate-run` rule, that runs of named test files go through it too.\" The rebuild follows from bullet 1: `yarn build` is a configured gate of the sdlc repository.",
+        "amends": [
+          {
+            "ref": "WI-0108_REQ_006",
+            "kind": "amends",
+            "reason": "The three definitions name `STATE gate-run` for runs of named test files too, not only for the gates, the full suite and repeated full-suite runs, and the integrator's rebuild of the main checkout goes through it. Everything WI-0108_REQ_006 states stays."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0327_REQ_006_AC_001",
+            "description": "In .claude/agents/sdlc-implementer.md (section \"Gates and commits\"), sdlc-reviewer.md (step 1 of \"Trace gate\") and sdlc-integrator.md (section \"Gate (in the work item's worktree)\"), the passage that states the `STATE gate-run` rule has a sentence saying that runs of named test files go through `STATE gate-run` too."
+          },
+          {
+            "id": "WI-0327_REQ_006_AC_002",
+            "description": "The integrator's instruction to rebuild the main checkout when the repository is the sdlc repository says to run the build through `STATE gate-run`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0327_REQ_007",
+        "name": "otherwise-unchanged",
+        "description": "Existing behavior is otherwise unchanged: the rule refuses nothing for the dispatcher, for the roles other than implementer, reviewer and integrator, or for calls of agents the guarded agents start; no other guard rule changes; existing tests change only where they re-pin a value the new key changes; and the quality gates pass.",
+        "reason": "Request, Scope limits: \"The dispatcher's own commands and the roles that run no tests are not affected.\" and \"No change to any test, to a time limit, or to how many workers the test runner starts.\"; the one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0327_REQ_007_AC_001",
+            "description": "With the configuration of a fixture repository whose recorded orchestrator configuration (the one `STATE config` prints) has the gates `yarn typecheck`, `yarn build` and `yarn test` and `testRunners` `[\"vitest\"]`, `yarn test` and `npx vitest run tests/a.test.ts` are allowed for the guard roles `dispatcher`, `planner`, `strategy-reviewer`, `scope-request-reviewer`, `read-only`, `steward`, `stability-improver`, `request-acceptor` and `rebaser`, and for a Bash call whose `agent_type` names another agent than the `--agent` of the implementer's guard hook."
+          },
+          {
+            "id": "WI-0327_REQ_007_AC_002",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only the implementation task's owned paths and paths under .docs/work-items/WI-0327/; the existing test files among the owned paths change only expected values that the new default key changes, with no marker added, moved or removed and no test renamed; and `yarn typecheck`, `yarn build`, `yarn test` and `sdlc work-item validate --work-item WI-0327 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0327/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds a team policy key to sdlc-config/v2 (empty by default) and a guard rule that refuses direct test-runner and gate starts for three agent roles; a repository without a configured gate or runner is guarded as before.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
