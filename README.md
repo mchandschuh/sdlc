@@ -94,6 +94,9 @@ idempotent, and prints one `sdlc-install-report/v1` document (`schemas/sdlc-inst
 - **The repository.** It registers the repository, installs the Git hooks (four shim hooks; in the sdlc repository itself
   the dispatching hooks), and adds `.claude/.scratch/` to the shared `info/exclude`. It makes no commit and does not touch
   `.gitignore`. In the sdlc repository itself it never writes a binding.
+- **The per-user repository file.** A run that writes (not `--dry-run`, not refused) also creates the per-user repository
+  file from a legacy `.claude/sdlc-orchestrator.json` when none exists, and names it on standard error ("Developing sdlc
+  itself").
 - **`--bind`.** It adds `.sdlc/binding.json` and the repository's init script `scripts/init.mjs` (an executable byte copy of
   `scripts/init-template.mjs` of the bundle) and removes the legacy `.sdlc/version.json` and the six scripts of
   `.sdlc/scripts/` in one commit on `main` or `master`, through `sdlc bind`, and no other path. A bind to another bundle
@@ -421,7 +424,9 @@ problem it finds). The causes and fixes, by the beginning of the line:
 | `source: the binding lists no archive and no source URL ...` | `doctor` | The bound bundle can be installed only from an sdlc checkout that holds the bound commit. | Bind from a checkout whose `origin` holds the commit, or evaluate `node scripts/init.mjs --sdlc <checkout>`. |
 | `--bind is refused: scripts/init.mjs at HEAD ... is not an sdlc init script` | `install.mjs --bind`, `sdlc bind` | The repository has a `scripts/init.mjs` of its own, which a bind never replaces. | Move it, commit that, and bind again. |
 | `<dir> (~/.claude/agents) is a link into the sdlc checkout <path>, and a launch from an installed bundle writes its agent copies there` | `launch.mjs` of a bundle | The legacy agents link is still in place. | `sdlc migrate`, or remove the link with `rm`. |
-| `~/.claude/agents is not linked to <dir>; run: node <sdlc>/scripts/install.mjs --link-source` | `launch.mjs` of a checkout | A launch from a source checkout needs the legacy link. | Run that command, or launch from an installed bundle. |
+| `~/.claude/agents is not linked to <dir>; run: node <sdlc>/scripts/install.mjs --link-source` | `launch.mjs` of a checkout | A launch of another repository from a source checkout needs the legacy link; the launch of the checkout's own repository needs none, and refuses only a link to another directory. | Run that command, or launch from an installed bundle; for the sdlc repository itself, remove the link. |
+| `launch: warning: the build of <checkout> (dist/) is older than its sources on <branch> ...` | `launch.mjs` of a checkout, for its own repository | A tracked file of `src/`, or `tsconfig.json`, was modified after the newest file of `dist/`. | Run `yarn build` in that checkout. |
+| `install: did not write the per-user repository file <path> from <source>: ...` | `install.mjs` | The legacy `.claude/sdlc-orchestrator.json` is not a JSON object, or its values are not valid configuration. | Move its values to the per-user repository file by hand. |
 | `agents: ~/.claude/agents is a link into the sdlc source checkout ...; fix: remove the link` | `doctor` | As above. | `sdlc migrate`. |
 | `PATH: the first sdlc on PATH is ..., not the shim` or `no sdlc is on PATH` | `doctor` | The terminal did not register the shim, or a legacy `sdlc` comes first. | Evaluate `eval "$(node "${SDLC_HOME:-$HOME/.sdlc}/bin/init.mjs")"`; `sdlc migrate` removes a legacy link. |
 | `migrate runs only from an installed bundle, and this sdlc is a source checkout` | `migrate` | `migrate` was run by the CLI of a checkout. | Run `${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc migrate`. |
@@ -729,7 +734,8 @@ end-to-end run against a built bundle is in `tests/install/`.
 `node <home>/<id>/scripts/launch.mjs [--repository <path>]` of an installed bundle (see "Bundle install and list") starts
 the orchestrator for a repository with the agents of that bundle. A sdlc root that holds `bundle.json` is a bundle; a launch
 from a source checkout is unchanged: it still requires `~/.claude/agents` to link to the checkout's `.claude/agents`,
-passes no agent-loading argument and exports no `SDLC_HOME`.
+passes no agent-loading argument and exports no `SDLC_HOME`. The one exception is the launch of the checkout's own
+repository, the sdlc repository itself, which needs no link ("Developing sdlc itself").
 
 - **Agents.** A launch from a bundle needs no `~/.claude/agents` link and never passes `--agents` (the agent set would
   exceed the operating system's argument limit). Its agents are loaded by version-suffixed agent files. The choice follows a
@@ -756,6 +762,70 @@ passes no agent-loading argument and exports no `SDLC_HOME`.
 
 `tests/launch-bundle.test.ts` and `tests/agent-definitions/WI-0284.test.ts` prove it on bundles built and installed in
 temporary directories with a stub `claude`; the spike is recorded in the work item's implementation result.
+
+## Developing sdlc itself
+
+The sdlc repository is developed with the installed model by one rule: **the sdlc repository runs from its own main
+checkout, never from a bundle, and is never bound** (`install.mjs --bind` refuses it, and nothing commits a
+`.sdlc/binding.json` there), while every other repository on the machine runs from its bound bundle. The development
+mode is what a launch of the checkout's own repository does; everything else is as the sections above describe.
+
+- **The launch needs no link.** `node <checkout>/scripts/launch.mjs`, run for the repository that shares the Git common
+  directory of the source checkout it runs from, does not need `~/.claude/agents` to link to the checkout (that link
+  blocks every bundle launch on the machine). While `~/.claude/agents` is not a link, a launch that is not a dry run
+  writes into it, as regular files and creating the directory, one copy of each of the checkout's agent definitions under
+  the suffix `-dev-<8 hex characters of the sha256 of the checkout's path>`, and starts the suffixed entry agent. The
+  suffix is applied as for a bundle, and no bundle suffix looks like it (a bundle's starts with `-` and a digit). In each copy
+  the root derivation `$(cd "$HOME/.claude/agents" && pwd -P)` is replaced by the checkout's own `.claude/agents`
+  directory, so the guard and every script command of a copy run the checkout's files as they are at each run, never a
+  snapshot. Copies of the development mode and of bundles coexist in one `~/.claude/agents`. While `~/.claude/agents` is a
+  link to the checkout's own `.claude/agents` the launch runs as before (no copy, the unsuffixed entry agent); a link to any
+  other directory is the error `~/.claude/agents is not linked to <dir>`. A dry run writes nothing, and the launch writes
+  nothing into the checkout's working tree. A launch of any other repository from a source checkout is unchanged: it still
+  requires the link, writes no copy and leaves PATH as it was.
+- **The session's `sdlc`.** The same launch, with or without the link, starts claude with a PATH whose first entry, held
+  once, is the directory `sdlc-orchestrator/bin` of the repository's Git common directory. Its executable `sdlc` runs the
+  checkout's `bin/cli.js` with its arguments, so the agents of the session run the CLI of the checkout's current build.
+  The directory is inside `.git`, so `git status` of the checkout never reports it.
+- **The stale-build line.** The launch prints one warning line, `launch: warning: the build of <checkout> (dist/) is older
+  than its sources on <primary branch> ...`, naming `yarn build`, when a file tracked under `src/`, or `tsconfig.json`, was
+  modified after the newest file under `dist/`. It is printed also by `--dry-run`, and never for another repository.
+
+**The delay of each component.** Each component runs the merged master after this delay:
+
+| Component | Runs the merged master | Why |
+| --------- | ---------------------- | --- |
+| The orchestrator scripts, the agent guard, and the handler of the Git hooks | At the merge | The main checkout holds them, and each run reads them from there. |
+| The CLI, and what the scripts take from `dist/` (the repository identity, the hooks' CLI) | After the post-merge `yarn build` | The merge train and the integrator run `yarn build` in the main checkout after a merge when `sdlcSourceRepository` names it (`sdlc config show`); without that setting, the developer runs it. |
+| The agent definitions, and the Monitors the dispatcher started | At the next launch | The copies are written at each launch, and a Monitor keeps running the code it started with. |
+
+**The steps after a merge.** The merge itself is the integrator's or the merge train's. A developer then:
+
+1. In the main checkout, runs `yarn build` unless `sdlcSourceRepository` names it and the post-merge build has run (the
+   stale-build line says when it has not).
+2. When the agent definitions, the dispatcher or one of its scripts changed, ends the orchestrator session and runs
+   `node scripts/launch.mjs` again, so that the definitions are copied and the Monitors restart (`--take-over` replaces a
+   stale entry lock).
+3. To move another repository to a bundle of the new master, runs `node <checkout>/scripts/install.mjs --bind` in that
+   repository, on `main` or `master` (it builds the bundle of the checkout's `HEAD`, installs it and commits the binding;
+   `sdlc bind <id>` binds an installed bundle); teammates run the repository's own setup script ("Setup for a teammate").
+   Release tags and release names are not decided here: they stay with WI-0159.
+
+**What an agent inside the sdlc repository may rebuild.** An agent may run `yarn build` in its own worktree, for its
+gates, and the integrator and the merge train run it in the main checkout after a merge. An agent never builds, installs,
+binds or selects a bundle, never runs `install.mjs`, never changes `~/.sdlc` or `~/.claude`, and never relaunches the
+orchestrator. This is a rule of the process: no guard enforces it.
+
+**The per-user repository file.** A writing run of `install.mjs` (neither `--dry-run` nor `--link-source`, and not
+refused) creates `<sdlc home>/repositories/<slug>-<id8>/config.json`, the per-user layer of "Configuration layers", when
+that file does not exist and the repository has a legacy `.claude/sdlc-orchestrator.json`: the file in its main checkout,
+otherwise the version its primary branch last committed before a commit deleted it. The file is an `sdlc-config/v2` layer
+with the keys of the legacy file that `sdlc-config/v2` defines and that the `.sdlc/config.json` committed on the primary
+branch does not set. The run prints one line on standard error naming the file and where its values came from. An existing
+file is never overwritten, and without a legacy file nothing is written.
+
+`tests/sdlc-development/WI-0295.test.ts` proves the launch, the PATH, the stale-build line and the per-user file with
+fixture checkouts, a stub `claude`, and a temporary HOME and sdlc home.
 
 ## Configuration layers
 
