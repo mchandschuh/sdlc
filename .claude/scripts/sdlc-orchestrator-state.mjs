@@ -13,7 +13,7 @@
 //                                         configuration file applies at the next dispatch classification.
 //   gates [--work-item <ID>]              Print the gate commands, one per line, in order; --work-item as
 //                                         for config.
-//   gate-run --work-item <ID> --agent <name> --command <command line>
+//   gate-run --work-item <ID|steward> --agent <name> --command <command line>
 //            Run one gate (or any other full-suite run) through the shell, in the current directory, once
 //            fewer than `gateConcurrency` gate runs execute across all worktrees of the repository; until
 //            then it waits for a turn. The command's output and exit code pass through unchanged (128 plus
@@ -962,7 +962,8 @@ const commands = {
 
   // Writes nothing to stdout, and to stderr only its own errors, all of them before any command starts.
   async 'gate-run'(root, options) {
-    const workItemId = workItem(options);
+    // The steward has no work item, so its name is accepted as `claim` accepts it; every other value must be a work-item identifier.
+    const workItemId = options['work-item'] === 'steward' ? 'steward' : workItem(options);
     const agent = required(options, 'agent');
     const command = required(options, 'command');
     const limit = loadConfig(root).gateConcurrency;

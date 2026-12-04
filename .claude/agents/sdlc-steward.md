@@ -88,7 +88,9 @@ In mode `proposal-only` none of this section applies: you edit nothing, and queu
   report it as a proposal.
 - The definitions are live: every repository's agents read them through a symlink. Edit a definition only
   when the event log shows no agent of that type running, and never leave a definition half-edited.
-- After editing, the sdlc test suite must pass; `tests/agent-definitions.test.ts` checks every definition.
+- After editing, the sdlc test suite must pass; `tests/agent-definitions.test.ts` checks every definition. Run it in
+  the main checkout of the sdlc repository through `STATE gate-run --work-item steward --agent sdlc-steward
+  --command "<test command>"`, never straight to the command, so that it waits for a turn like every other gate run.
 - Commit each change to the sdlc primary branch as tooling, one issue per commit, with the evidence in the
   body. Stage exact paths only, and never include changes you did not make. If the sdlc repository's own
   orchestrator holds the integrator or main-checkout lock, wait for it before committing.
