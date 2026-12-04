@@ -1,11 +1,20 @@
+import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { basename, extname, join, resolve } from 'node:path';
+import { promisify } from 'node:util';
 import YAML from 'yaml';
 import type { DiscoveryReport, WorkItemSummary } from './discovery.js';
+import { parseRepositoryGuidelines } from './repository-guidelines.js';
 import { DEFAULT_REQUEST_PRIORITY, isRequestPriority, parseRequestDocument, REQUEST_PRIORITIES, type RequestPriority } from './work-item-request.js';
 
 const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
+const execFileAsync = promisify(execFile);
+/** The guidelines file of a repository, read from the committed tree of the primary branch. */
+const GUIDELINES_PATH = '.docs/repository-guidelines.md';
+/** The primary branches, in the order they are chosen: `master` when it exists, otherwise `main`. */
+const PRIMARY_BRANCHES = ['master', 'main'] as const;
+const MAX_GUIDELINES_BYTES = 64 * 1024 * 1024;
 
 /**
  * The work-item v3 lifecycle status values, `withdrawn` included, plus `written` for request-only intake
@@ -36,6 +45,8 @@ export interface WorkItemListOptions {
   /** The `--priority` values: list only the items whose priority is one of them. */
   readonly priorities?: readonly RequestPriority[];
   readonly search?: string;
+  /** `--stale-decisions`: list only the rejected requests decided under an older version of the guidelines than the primary branch's. */
+  readonly staleDecisions?: boolean;
   readonly sort: WorkItemListSort;
   readonly limit?: number;
 }
@@ -64,6 +75,7 @@ export function parseWorkItemListOptions(raw: {
   readonly status?: unknown;
   readonly priority?: unknown;
   readonly search?: unknown;
+  readonly staleDecisions?: unknown;
   readonly sort?: unknown;
   readonly limit?: unknown;
 }): WorkItemListOptions {
@@ -113,11 +125,15 @@ export function parseWorkItemListOptions(raw: {
     throw new WorkItemListOptionError(`--sort must be asc or desc: ${sortText === '' ? '(empty)' : sortText}`);
   }
 
+  if (Array.isArray(raw.staleDecisions)) throw new WorkItemListOptionError('Duplicate --stale-decisions option.');
+  if (raw.staleDecisions !== undefined && typeof raw.staleDecisions !== 'boolean') throw new WorkItemListOptionError('--stale-decisions does not take a value.');
+
   return {
     ...(workItem === undefined ? {} : { workItem }),
     ...(statuses === undefined ? {} : { statuses }),
     ...(priorities === undefined ? {} : { priorities }),
     ...(search === undefined ? {} : { search }),
+    ...(raw.staleDecisions === true ? { staleDecisions: true } : {}),
     sort: sortText ?? 'asc',
     ...(limit === undefined ? {} : { limit }),
   };
@@ -270,6 +286,52 @@ export async function workItemPriority(repositoryRoot: string, item: Pick<WorkIt
   }
 }
 
+/** The standard output of `git -C root <args>`, or undefined when Git fails. */
+async function gitOutput(root: string, args: readonly string[]): Promise<string | undefined> {
+  try {
+    return (await execFileAsync('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: MAX_GUIDELINES_BYTES })).stdout;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The `version` of the guidelines committed on the primary branch (master, otherwise main), read with read-only Git
+ * commands and never from the working tree: `missing` when the branch has no guidelines file, `invalid` with one
+ * finding that names the file when it does not validate.
+ */
+async function committedGuidelinesVersion(repositoryRoot: string): Promise<{ readonly version: number } | { readonly missing: true } | { readonly finding: string }> {
+  for (const branch of PRIMARY_BRANCHES) {
+    if (await gitOutput(repositoryRoot, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`]) === undefined) continue;
+    const entry = await gitOutput(repositoryRoot, ['ls-tree', '-z', `refs/heads/${branch}`, '--', GUIDELINES_PATH]);
+    if (entry === undefined || entry === '') return { missing: true };
+    const source = /^\d+ blob /u.test(entry) ? await gitOutput(repositoryRoot, ['cat-file', 'blob', `refs/heads/${branch}:${GUIDELINES_PATH}`]) : undefined;
+    if (source === undefined) return { finding: `${GUIDELINES_PATH} on branch ${branch} could not be read; \`--stale-decisions\` needs the guidelines version.` };
+    const guidelines = parseRepositoryGuidelines(source);
+    if (guidelines.findings.length > 0 || guidelines.frontMatter === undefined) {
+      const findings = guidelines.findings.map((finding) => finding.replace(/\s+/gu, ' ').trim()).join('; ');
+      return { finding: `${GUIDELINES_PATH} on branch ${branch} does not validate (${findings}); check it with \`sdlc guidelines validate\`, and \`--stale-decisions\` lists nothing.` };
+    }
+    return { version: guidelines.frontMatter.version };
+  }
+  return { missing: true };
+}
+
+/**
+ * Whether a discovered work item is a request-only work item whose request records the decision `rejected` under no
+ * guidelines (`guidelinesVersion` null) or under a version lower than `version`.
+ */
+async function isStaleDecision(repositoryRoot: string, item: WorkItemSummary, version: number): Promise<boolean> {
+  if (!item.path.endsWith('/work-item-request.md')) return false;
+  try {
+    const acceptance = parseRequestDocument(await readFile(join(repositoryRoot, item.path), 'utf8'))?.acceptance;
+    return acceptance?.decision === 'rejected' && (acceptance.guidelinesVersion === null || acceptance.guidelinesVersion < version);
+  } catch {
+    // Discovery has just read this file; a file that changed in between has no decision to compare.
+    return false;
+  }
+}
+
 async function isDirectory(path: string): Promise<boolean> {
   if (!existsSync(path)) return false;
   return (await stat(path)).isDirectory();
@@ -277,7 +339,7 @@ async function isDirectory(path: string): Promise<boolean> {
 
 /**
  * Apply the `work-item list` options to a discovery report: the `--work-item`, `--status`,
- * `--priority`, and `--search` filters first, then the `--sort` order, then the `--limit` cap. Discovery findings are
+ * `--priority`, `--stale-decisions`, and `--search` filters first, then the `--sort` order, then the `--limit` cap. Discovery findings are
  * kept; a well-formed `--work-item` without a work-item directory adds a `Work item not found` finding.
  */
 export async function applyWorkItemListOptions(
@@ -303,6 +365,18 @@ export async function applyWorkItemListOptions(
     const matches: WorkItemSummary[] = [];
     for (const item of items) {
       if (priorities.has(await workItemPriority(repositoryRoot, item))) matches.push(item);
+    }
+    items = matches;
+  }
+  if (options.staleDecisions === true) {
+    const guidelines = await committedGuidelinesVersion(repositoryRoot);
+    const matches: WorkItemSummary[] = [];
+    if ('version' in guidelines) {
+      for (const item of items) {
+        if (await isStaleDecision(repositoryRoot, item, guidelines.version)) matches.push(item);
+      }
+    } else if ('finding' in guidelines) {
+      findings.push(guidelines.finding);
     }
     items = matches;
   }
