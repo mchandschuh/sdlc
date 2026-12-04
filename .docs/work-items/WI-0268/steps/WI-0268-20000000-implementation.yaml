@@ -96,7 +96,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: active
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -234,12 +234,18 @@ task:
         - .claude/hooks/sdlc-agent-guard.mjs
       - id: WI-0268-20000000_CHANGE-003
         type: configuration
-        summary: 'DEFAULT_CONFIG.caps gains `requestAcceptor: 1` (validateConfig then requires a positive integer, so `launch.mjs
-          --print-config` prints it and refuses 0 naming the file and `caps.requestAcceptor`). No urgent cap.'
+        summary: 'The cap `caps.requestAcceptor` (default 1) is added to the configuration defaults. After the rebase onto master the
+          defaults live in config/defaults.json (DEFAULT_CONFIG of the orchestrator library is loadDefaults of that file), so the
+          key is added there, to CAPS_KEYS of .claude/scripts/sdlc-configuration.mjs (validation requires a positive integer and
+          names the layer that broke it) and to the closed `caps` of schemas/sdlc-config/v2/sdlc-config.schema.json (property, example
+          and default). No urgent cap. The orchestrator library itself no longer changes. The last two paths are granted by the approved
+          scope request; the schema is a forbidden path granted for this task only.'
         objectiveRefs:
         - WI-0268-20000000_OBJ-004
         paths:
-        - .claude/scripts/sdlc-orchestrator-lib.mjs
+        - config/defaults.json
+        - .claude/scripts/sdlc-configuration.mjs
+        - schemas/sdlc-config/v2/sdlc-config.schema.json
       - id: WI-0268-20000000_CHANGE-004
         type: documentation
         summary: The dispatcher definition lists `sdlc-request-acceptor` in `Agent(...)` of `tools` and `request acceptor` among
@@ -299,6 +305,16 @@ task:
         paths:
         - src/core/work-item-dispatch-agents.ts
         - schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json
+      - id: WI-0268-20000000_CHANGE-009
+        type: test-code
+        summary: 'Re-pins granted by the approved scope request (no marker, no test case, nothing renamed): the `config show` captured
+          literals of tests/support/cli-command-fixtures/config-show.json gain the line `/caps/requestAcceptor = 1`, and the agent-file
+          count of the placeholder test of tests/build-bundle.test.ts is 11 instead of 10 because the bundle holds the new agent definition.'
+        objectiveRefs:
+        - WI-0268-20000000_OBJ-006
+        paths:
+        - tests/support/cli-command-fixtures/config-show.json
+        - tests/build-bundle.test.ts
       testImplementations:
       - testCaseRef: WI-0268-10000000#test-case/WI-0268-10000000_TC-DEFINITION-WIRED
         path: tests/agent-definitions/WI-0268.test.ts
@@ -410,18 +426,17 @@ task:
           in EXPECTED_AGENTS and `request-acceptor` in READ_ONLY_ROLES), tests/claude-entry-dispatch.test.ts (re-pins: `requestAcceptor: 1`
           in the caps of WI0091_EXPECTED and the BASE_CONFIG fixture constant), tests/claude-entry-dispatch/WI-0267.test.ts (re-pin: the
           expected start list of TC-PREVIEW-STAGE-ON holds the sdlc-request-acceptor entry for the accept item). No test is removed.
-          Exit codes after the final edit: yarn typecheck 0; yarn build 0; yarn test 0 (63 files passed, 1304 tests passed, 1 skipped;
-          .claude/.scratch/WI-0268/implementer-final-yarn-test.txt); work-item validate WI-0268 exit 0 (valid: true).'
+          Exit codes after the final edit of the rework round: yarn typecheck 0; yarn build 0; yarn test 0 (92 files passed, 1537 tests passed, 1 skipped;
+          .claude/.scratch/WI-0268/implementer-rework-yarn-test.txt); work-item validate WI-0268 exit 0 (valid: true).'
     limitations:
     - 'Rework round 1 (handoff brief, rebase onto master a8d2a870): conflicts in .claude/hooks/sdlc-agent-guard.mjs, the orchestrator
       library (DEFAULT_CONFIG is now loadDefaults of config/defaults.json) and SKILL.md were resolved keeping both work items'' text.
       Re-pins made: the unaffected claim rows of WI-0231-10000000_TC-GUARD-PAUSE-COMMANDS in tests/agent-definitions.test.ts now expect
       exit 2 for the request-acceptor role, which the guard correctly refuses a claim. tests/claude-entry-dispatch/WI-0268.test.ts
       TC-CONFIG-CAP now writes caps.requestAcceptor into the per-user repository file of the sdlc home, because
-      .claude/sdlc-orchestrator.json is no longer read. Pending scope request: config/defaults.json (caps.requestAcceptor: 1),
-      .claude/scripts/sdlc-configuration.mjs (CAPS_KEYS), schemas/sdlc-config/v2/sdlc-config.schema.json (caps is closed),
-      tests/support/cli-command-fixtures/config-show.json (re-pin of the config show literals) and tests/build-bundle.test.ts
-      (re-pin: 11 agent files); the patch is .claude/.scratch/WI-0268/implementer-scope-patch.diff.'
+      .claude/sdlc-orchestrator.json is no longer read. After the scope request was approved, config/defaults.json, CAPS_KEYS of
+      .claude/scripts/sdlc-configuration.mjs and the closed `caps` of the sdlc-config schema gained `requestAcceptor` (CHANGE-003),
+      and the config-show literals and the agent-file count of the bundle test were re-pinned (CHANGE-009).'
     - The definition tests prove the text of the instructions, not that the agent follows them; the preview tests prove the start
       list, not that a live dispatcher starts the agent.
     - The Item.stage enum of the closed dispatch-agents schema does not list `accept` (a gap of WI-0267, not changed here); no
