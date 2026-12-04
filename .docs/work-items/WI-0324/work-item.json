@@ -1,0 +1,261 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0324",
+  "status": "planned",
+  "title": "Release an integrator lock whose holder is gone without asking the user, when the merge target's checkout shows no unfinished integration",
+  "type": "feature",
+  "priority": "high",
+  "authoredBy": "sdlc-stability-improver WI-0171",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "moderate"
+  },
+  "objective": "Stop a stale integrator lock from holding every integration and plan integration of its merge target until the user answers, when deterministic checks show that the release is safe. A new value of the orchestrator setting `staleLock`, `release-integrator-when-clean`, turns this on; `needs-user` stays the shipped default and keeps today's behavior for every stale lock. With the new value, a new state-script command, `release-stale-integrator-locks`, which the dispatcher runs at the start of every dispatch cycle (and so at session start), releases each integrator lock not held by the merge train whose holder is gone by the two conditions the dispatch classification uses today (the lock was taken by an entry session that has ended, or the running session has no integrator claim for the lock's merge target), when the main checkout, where the integrator merges, has the merge target checked out, has no merge, rebase or cherry-pick in progress and has no tracked file with an uncommitted change. Each release is one `stale-lock-released` event naming the lock, its merge target, the former holder and the condition, and the dispatcher names it in one line of its cycle report. When a check fails, the lock stays and the stale-lock attention entry stays `needs-user`, with a reason that names the failed check and what it found. A release starts and repairs nothing. The main-checkout, steward and branch locks, a lock the merge train holds, `release-ended` and `unlock` keep their behavior.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0324-release-stale-integrator-lock",
+      "created": false,
+      "rationale": "Isolates the staleLock value, the release command, the classification's failed-check reason, the dispatcher definition and guide text, and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nObserved in the sdlc repository (/home/michael/src/github/sdlc) by the stability review of the work items\ncompleted up to 2026-12-02 (WI-0171, WI-0178, WI-0203 and 16 others). Sources: the orchestrator event log\n(`<git-common-dir>/sdlc-orchestrator/events.jsonl`) and the dispatcher session that started at\n2026-12-01T20:00:07Z (entry pid 1301088). All times are UTC.\n\nAn integrator lock that outlives its holder stops every integration and every plan integration of its merge\ntarget until the user answers. It happened twice in 19 hours of that session, and both times the answer was\n\"clear it\", carried out as a plain `STATE unlock --name integrator` with no further step.\n\n| | Stop 1 | Stop 2 |\n| --- | --- | --- |\n| Lock taken | 2026-12-01T19:59:50 by the integrator of WI-0171 (entry pid 38999) | 2026-12-01T22:36:35 by the integrator of WI-0203 (entry pid 1301088) |\n| Holder gone | The dispatcher session ended at 20:00:00. `release-ended` released its 9 claims at 20:00:11, the WI-0171 integrate claim included (`endedSession: 38999`). | The integrator's run ended on an API failure. The dispatcher released its claim at 2026-12-02T14:41:53 (`agent-finished`: \"agent died\"). |\n| Lock left behind | Yes: `release-ended` releases claims only. | Yes: releasing a claim does not release the lock. |\n| Classification | `stale-lock`, stage `needs-user`: \"the integrator lock is held but no integrator is running in this session\" | The same entry. |\n| Dispatcher asked | 11 times \"Do you want me to unlock the integrator?\" between 20:07:42 and 20:50:13; 35 of its messages in that time list the lock as waiting on the user. | 4 times, 14:42:21 to 14:48:36. It had checked first: \"Nothing was mid-merge, master is unchanged and the main checkout is clean.\" |\n| User answered | 20:53:14 | 14:48:46 |\n| Unlocked | 20:53:21 | 14:48:51 |\n| Held without a holder | 53 minutes (the event log has no event from 20:16:29 to 20:48:43, so about 21 minutes of them with the host running) | 7 minutes |\n| Waiting behind it | \"all 11 integrations and 8 plan integrations\" (dispatcher, 20:49:05). Reviewed and accepted in that time and held: WI-0178 (20:07:36), WI-0259 (20:08:16), WI-0262 (20:08:25), WI-0261 (20:11:07), WI-0209 (20:12:32), and the accepted plans of WI-0276, WI-0265 and WI-0277. | WI-0203, WI-0262, WI-0245, WI-0243, WI-0276 (dispatcher, 14:48:36). |\n\nWhy it is the process, not a decision of the user:\n\n- In stop 1 the process had already decided, without asking, that the holder could not be running: it released\n  the same integrator's claim at session start (WI-0124). The lock record holds the same `entryPid`.\n- In both stops the question had one answer, and nothing the user knew decided it. In stop 2 the dispatcher\n  established by itself the facts that made the release safe, and still had to ask.\n- `staleLock` accepts only `needs-user` (`validateConfig` in `.claude/scripts/sdlc-orchestrator-lib.mjs`\n  rejects every other value), so no configuration avoids the stop.\n\nNo request or work item covers it. WI-0124 (complete) releases the claims of an ended session and says \"Locks\nkeep their configured stale handling\". WI-0127 (active) is about `unlock` releasing a lock that another agent\nholds. WI-0262 (complete) made the lock one per merge target and kept the stale handling.\n\n## Required behavior\n\n- An integrator lock is released without a question, at session start and in every dispatch cycle, when both\n  of these hold:\n  1. Its holder is gone, by the two conditions the dispatch classification uses today to report the lock as\n     stale: the lock was taken by an entry session that has ended, or the running session has no integrator\n     claim for the lock's merge target.\n  2. Deterministic checks show that no integration was left unfinished in the checkout the integrator merges\n     in. At least: that checkout has the merge target checked out, no merge, rebase or cherry-pick is in\n     progress there, and no tracked file has an uncommitted change.\n- The release is written to the event log with the lock, its merge target, the former holder (owner, work\n  item, entry session) and which of the two conditions applied, so that reviews can count it. The cycle\n  report names it in one line.\n- When a check of point 2 fails, the lock stays, the attention entry stays `needs-user`, and its reason names\n  the check that failed and what it found, so that the question to the user says what has to be looked at.\n- A release starts nothing by itself. The work item the lock named is classified like any other work item\n  afterwards.\n- `staleLock` selects the behavior. `needs-user` keeps today's behavior for every stale lock. Which value is\n  the default is the user's decision; for claims, WI-0124 made the automatic release the default.\n\n## Scope limits\n\n- The integrator lock of each merge target only. The `main-checkout` lock and the `steward` lock keep their\n  stale handling.\n- A lock whose holder is running is never released this way. The ownership rule of `unlock` (WI-0127) and the\n  release of claims (WI-0124) do not change.\n- Nothing is repaired: a context worktree that the gone integrator left rebased, or in a stopped rebase, is\n  left as it is for the next integrator, as it is today after the user's answer.\n- `.claude/sdlc-orchestrator.json` is the user's and is not edited by this work item.\n- What the dispatcher does when the user tells it to unlock does not change.\n",
+    "sha256": "e84e4612b65d4aa0aa9eba452d319d8da5d7da062e18bc958b5cee3e010649b6"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "stale-lock-setting",
+      "description": "In .claude/scripts/sdlc-configuration.mjs (`validateConfig`) and both `staleLock` definitions of schemas/sdlc-config/v2/sdlc-config.schema.json, accept `staleLock` `release-integrator-when-clean` beside `needs-user`, in every layer that may set the key. config/defaults.json keeps `needs-user`.",
+      "reason": "Request, \"Required behavior\": \"`staleLock` selects the behavior. `needs-user` keeps today's behavior for every stale lock. Which value is the default is the user's decision\"."
+    },
+    {
+      "name": "release-command",
+      "description": "In .claude/scripts/sdlc-orchestrator-state.mjs, the new command `release-stale-integrator-locks`, and in .claude/scripts/sdlc-orchestrator-lib.mjs the checks of the main checkout that it and the classification share. With `release-integrator-when-clean` the command releases every integrator lock that is not held by the merge train, whose holder is gone and whose checks pass, logs a `stale-lock-released` event for each, and prints them; with `needs-user` it releases nothing.",
+      "reason": "Request, \"Required behavior\" bullets 1, 2 and 4."
+    },
+    {
+      "name": "failed-check-reason",
+      "description": "In src/core/work-item-dispatch-agents.ts, with `release-integrator-when-clean`, the reason of the `stale-lock` attention entry of an integrator lock whose holder is gone names each check of the main checkout that failed and what it found. The entry's shape and stage do not change.",
+      "reason": "Request, \"Required behavior\": \"When a check of point 2 fails, the lock stays, the attention entry stays `needs-user`, and its reason names the check that failed and what it found\"."
+    },
+    {
+      "name": "dispatcher-and-guide",
+      "description": "In .claude/agents/sdlc-claude-entry.md, step 1 of the dispatch cycle runs the command before the classification, and the cycle report names each release in one line. SKILL.md's orchestrator configuration section describes the setting and the command.",
+      "reason": "Request, \"Required behavior\": \"at session start and in every dispatch cycle\" and \"The cycle report names it in one line.\" SKILL.md requires the work item that changes a process to update the guide."
+    },
+    {
+      "name": "tests",
+      "description": "Marked tests in the new files tests/claude-entry-dispatch/WI-0324.test.ts (configuration, command and classification, on temporary repositories) and tests/agent-definitions/WI-0324.test.ts (dispatcher definition and SKILL.md).",
+      "reason": "Repository test policy: every work item adds its own test file."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "default-and-repository-configuration-unchanged",
+      "description": "Do not change the shipped default of `staleLock` (`needs-user` in config/defaults.json), the committed .sdlc/config.json, or .claude/sdlc-orchestrator.json. The user chooses the default and sets the value in a configuration layer.",
+      "reason": "Request, \"Required behavior\": \"Which value is the default is the user's decision\"; \"Scope limits\": \"`.claude/sdlc-orchestrator.json` is the user's and is not edited by this work item.\"",
+      "forbiddenFileWrites": [
+        "config/defaults.json",
+        ".sdlc/config.json",
+        ".claude/sdlc-orchestrator.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-locks-unchanged",
+      "description": "Do not change the stale handling of the main-checkout lock, the steward lock, the branch locks, or an integrator lock held by the merge train (`sdlc-merge-train`), whose holder is judged by its process.",
+      "reason": "Request, \"Scope limits\": \"The integrator lock of each merge target only. The `main-checkout` lock and the `steward` lock keep their stale handling.\" The merge train's lock is judged by its process and has no integrator claim, so the claim condition of point 1 does not describe its holder.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "unlock-and-claims-unchanged",
+      "description": "Do not change the `unlock` command or its ownership rule (WI-0127), `release-ended` or any claim handling (WI-0124), or what the dispatcher does when the user tells it to unlock a stale lock.",
+      "reason": "Request, \"Scope limits\": \"The ownership rule of `unlock` (WI-0127) and the release of claims (WI-0124) do not change.\" and \"What the dispatcher does when the user tells it to unlock does not change.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-repair",
+      "description": "Do not repair anything an integrator left behind: no rebase is aborted or continued, no worktree or branch is changed, and no work item is claimed, started, flagged or cleared by a release.",
+      "reason": "Request, \"Scope limits\": \"Nothing is repaired: a context worktree that the gone integrator left rebased, or in a stopped rebase, is left as it is for the next integrator\"; \"Required behavior\": \"A release starts nothing by itself.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-cli-hook-or-guard-change",
+      "description": "Do not change the sdlc CLI's commands or options, the dispatch report schema, the Git hooks or the agent guard. The classification keeps the shape of its `stale-lock` attention entry; only its reason gains the failed checks.",
+      "reason": "The request changes the orchestrator's stale-lock handling only.",
+      "forbiddenFileWrites": [
+        "schemas/sdlc-cli-work-item-dispatch-agents/",
+        "scripts/git_hooks.mjs",
+        ".claude/hooks/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data",
+      "description": "Tests do not read, copy or write the repository's own .docs data or orchestrator state, the user's HOME or configuration, the sdlc home, or the network. They use temporary repositories and a temporary HOME and sdlc home.",
+      "reason": "Repository test policy.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0324_REQ_001",
+        "name": "stale-lock-setting",
+        "description": "The orchestrator setting `staleLock` must select the behavior. It must accept `needs-user` and `release-integrator-when-clean` in every configuration layer that may set it, the committed .sdlc/config.json included, and reject every other value with a message that names the file and the key. The shipped default stays `needs-user`. With `needs-user` every stale lock is handled as today: `release-stale-integrator-locks` releases nothing, and every `stale-lock` attention entry has today's reason.",
+        "reason": "Request, \"Required behavior\": \"`staleLock` selects the behavior. `needs-user` keeps today's behavior for every stale lock. Which value is the default is the user's decision; for claims, WI-0124 made the automatic release the default.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0324_REQ_001_AC_001",
+            "description": "Without a layer that sets `staleLock`, the resolved configuration has `staleLock` `needs-user`. With `release-integrator-when-clean` in the committed .sdlc/config.json, or in the per-user repository file only, `scripts/launch.mjs --print-config` exits 0 and the resolved `staleLock` is `release-integrator-when-clean`, every other key as without the setting. schemas/sdlc-config/v2/sdlc-config.schema.json accepts a layer document and a committed-file document with either value."
+          },
+          {
+            "id": "WI-0324_REQ_001_AC_002",
+            "description": "`staleLock` `release`, `true` and `RELEASE-INTEGRATOR-WHEN-CLEAN` in a configuration layer are each refused: `scripts/launch.mjs --print-config` exits 1, prints nothing on stdout, and names the file and `staleLock` on stderr. The sdlc-config/v2 schema rejects a layer document with `staleLock` `release`."
+          },
+          {
+            "id": "WI-0324_REQ_001_AC_003",
+            "description": "With `staleLock` `needs-user`, an integrator lock of the primary branch taken by an entry session that has ended, and a main checkout that has the primary branch checked out and no uncommitted change: `release-stale-integrator-locks` exits 0 and prints an empty `released` list, no `stale-lock-released` event is logged, and the lock's owner record is unchanged. The classification reports the lock as one `stale-lock` attention entry with stage `needs-user` and the reason `the integrator lock is held but no integrator is running in this session` exactly, and still exactly that reason after a tracked file of the main checkout is modified."
+          }
+        ]
+      },
+      {
+        "id": "WI-0324_REQ_002",
+        "name": "release-when-holder-gone-and-checkout-clean",
+        "description": "With `staleLock` `release-integrator-when-clean`, the state-script command `release-stale-integrator-locks` must release, without a question, every integrator lock that the merge train does not hold, when both of these hold:\n1. Its holder is gone, by the two conditions the dispatch classification uses today to report the lock as stale: the lock was taken by an entry session that has ended, or an entry session runs and has no live integrator claim whose merge target (as WI-0262_REQ_001 defines it for a claim) is the lock's merge target.\n2. The main checkout of the repository, where the integrator merges, has the lock's merge target checked out, has no merge, rebase or cherry-pick in progress, and has no tracked file with an uncommitted change, staged or unstaged.\nA lock held while a live integrator claim of its merge target exists in the running entry session is never released this way. Until the command releases a lock whose checks pass, the classification reports it as today.",
+        "reason": "Request, \"Required behavior\": \"An integrator lock is released without a question, at session start and in every dispatch cycle, when both of these hold: 1. Its holder is gone, by the two conditions the dispatch classification uses today to report the lock as stale: the lock was taken by an entry session that has ended, or the running session has no integrator claim for the lock's merge target. 2. Deterministic checks show that no integration was left unfinished in the checkout the integrator merges in. At least: that checkout has the merge target checked out, no merge, rebase or cherry-pick is in progress there, and no tracked file has an uncommitted change.\" \"Scope limits\": \"A lock whose holder is running is never released this way.\"",
+        "amends": [
+          {
+            "ref": "WI-0262_REQ_003",
+            "kind": "amends",
+            "reason": "With `staleLock` `release-integrator-when-clean`, a held integrator lock whose integrator is gone and whose merge target's checkout passes the checks of WI-0324_REQ_002 is released by `release-stale-integrator-locks` instead of staying reported for the user. With `needs-user`, and for a lock whose checks fail, WI-0262_REQ_003 applies as before, and the conditions of WI-0262_REQ_003_AC_002 stay the conditions of a gone holder."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0324_REQ_002_AC_001",
+            "description": "With `release-integrator-when-clean`, an integrator lock of the primary branch taken by `sdlc-integrator` for a work item under an entry session whose process has ended, and a main checkout that has the primary branch checked out with no uncommitted change: the classification first reports the lock as one `stale-lock` attention entry with stage `needs-user` and the reason `the integrator lock is held but no integrator is running in this session` exactly. `release-stale-integrator-locks` then exits 0 and prints one `released` entry, and afterwards the lock is free and the classification reports no `stale-lock` entry."
+          },
+          {
+            "id": "WI-0324_REQ_002_AC_002",
+            "description": "With `release-integrator-when-clean`, an integrator lock of the primary branch taken under the running entry session, whose process is alive, while that session has no integrator claim whose merge target is the primary branch, also while it has a live integrator claim of a work item whose merge target is another branch, and a clean main checkout on the primary branch: `release-stale-integrator-locks` exits 0, prints one `released` entry, and the lock is free afterwards."
+          },
+          {
+            "id": "WI-0324_REQ_002_AC_003",
+            "description": "With `release-integrator-when-clean`, an integrator lock of the primary branch taken under the running entry session while a live integrator claim (stage `integrate`) of a work item whose merge target is the primary branch exists in that session, and a clean main checkout on the primary branch: `release-stale-integrator-locks` exits 0 and prints an empty `released` list, no `stale-lock-released` event is logged, the lock's owner record is unchanged, and the classification reports no `stale-lock` entry for it. The same holds for an integrator lock of the primary branch whose owner record has no entry session, taken while no entry session was recorded, with no entry session recorded and no claim."
+          }
+        ]
+      },
+      {
+        "id": "WI-0324_REQ_003",
+        "name": "release-event",
+        "description": "Each release must be written to the orchestrator event log as one `stale-lock-released` event with `lock` `integrator`, `target` (the lock's merge target), `heldBy`, the former holder as `{ owner, workItemId, entryPid }` from the lock's owner record, and `condition`: `entry-session-ended` when the lock was taken by an entry session that has ended, otherwise `no-integrator-claim`. `release-stale-integrator-locks` must print `{ released: [...] }` with one entry of these fields for each lock it released, from which the dispatcher reports it.",
+        "reason": "Request, \"Required behavior\": \"The release is written to the event log with the lock, its merge target, the former holder (owner, work item, entry session) and which of the two conditions applied, so that reviews can count it. The cycle report names it in one line.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0324_REQ_003_AC_001",
+            "description": "The release of WI-0324_REQ_002_AC_001 appends exactly one `stale-lock-released` event to the event log, with `lock` `integrator`, `target` the primary branch, `heldBy` `{ owner: 'sdlc-integrator', workItemId: <the work item of the owner record>, entryPid: <the ended session's process id> }` and `condition` `entry-session-ended`; the printed `released` entry has the same `lock`, `target`, `heldBy` and `condition`. The release of WI-0324_REQ_002_AC_002 logs one such event and prints one such entry with `heldBy.entryPid` the running session's process id and `condition` `no-integrator-claim`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0324_REQ_004",
+        "name": "failed-check-keeps-question",
+        "description": "With `staleLock` `release-integrator-when-clean`, when the holder of an integrator lock that the merge train does not hold is gone (WI-0324_REQ_002, point 1) and a check of WI-0324_REQ_002 point 2 fails, the lock must stay, no `stale-lock-released` event is logged, and the classification's `stale-lock` attention entry for the lock stays stage `needs-user` with a reason that begins with today's reason and names each check that failed and what it found: the branch the main checkout has checked out, or that its HEAD is detached, beside the merge target; the operation in progress, as `merge in progress`, `rebase in progress` or `cherry-pick in progress`; or the path of each tracked file with an uncommitted change.",
+        "reason": "Request, \"Required behavior\": \"When a check of point 2 fails, the lock stays, the attention entry stays `needs-user`, and its reason names the check that failed and what it found, so that the question to the user says what has to be looked at.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0324_REQ_004_AC_001",
+            "description": "With the lock of WI-0324_REQ_002_AC_001 and the main checkout switched to another branch `other`: `release-stale-integrator-locks` exits 0 and prints an empty `released` list, no `stale-lock-released` event is logged, the lock's owner record is unchanged, and the lock's `stale-lock` entry has stage `needs-user` and a reason that begins with `the integrator lock is held but no integrator is running in this session` and names `other` and the primary branch."
+          },
+          {
+            "id": "WI-0324_REQ_004_AC_002",
+            "description": "With the lock of WI-0324_REQ_002_AC_001 and the main checkout on the primary branch, first stopped in a merge with a conflict, then, after that is undone, stopped in a rebase with a conflict, then, after that is undone, stopped in a cherry-pick with a conflict: in each state `release-stale-integrator-locks` releases nothing and logs no event, the lock's owner record is unchanged, and the lock's `stale-lock` entry has stage `needs-user` and a reason that contains `merge in progress`, `rebase in progress` and `cherry-pick in progress` respectively."
+          },
+          {
+            "id": "WI-0324_REQ_004_AC_003",
+            "description": "With the lock of WI-0324_REQ_002_AC_001 and the main checkout on the primary branch with one tracked file modified and not staged and another tracked file modified and staged: `release-stale-integrator-locks` releases nothing and logs no event, the lock's owner record is unchanged, and the lock's `stale-lock` entry has stage `needs-user` and a reason that names both paths."
+          }
+        ]
+      },
+      {
+        "id": "WI-0324_REQ_005",
+        "name": "release-starts-and-repairs-nothing",
+        "description": "A release must start nothing and repair nothing. `release-stale-integrator-locks` writes no claim, item state, flag or Git ref, and leaves the main checkout and every worktree as they are, a context worktree stopped in a rebase included. The work item the lock named is classified like any other work item afterwards.",
+        "reason": "Request, \"Required behavior\": \"A release starts nothing by itself. The work item the lock named is classified like any other work item afterwards.\" \"Scope limits\": \"Nothing is repaired: a context worktree that the gone integrator left rebased, or in a stopped rebase, is left as it is for the next integrator, as it is today after the user's answer.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0324_REQ_005_AC_001",
+            "description": "With the lock of WI-0324_REQ_002_AC_001 naming a work item in stage `integrate` whose context worktree is stopped in a rebase with a conflict: the release happens, and afterwards the claims, the work item's orchestrator item state, every Git ref and `git status --porcelain` of the main checkout are as they were before the command; the context worktree is still stopped in that rebase, with the same HEAD and the same unmerged paths; and the classification's items and start list equal those of the same repository classified before the lock was taken."
+          }
+        ]
+      },
+      {
+        "id": "WI-0324_REQ_006",
+        "name": "dispatcher-runs-and-reports",
+        "description": "The dispatcher must run `release-stale-integrator-locks` at session start and in every dispatch cycle, before the classification and without asking the user, and its cycle report must name each released lock in one line. What it does when the user tells it to unlock a stale lock does not change. The dispatcher definition and SKILL.md say so, and SKILL.md describes the two values of `staleLock`.",
+        "reason": "Request, \"Required behavior\": \"An integrator lock is released without a question, at session start and in every dispatch cycle\" and \"The cycle report names it in one line.\" \"Scope limits\": \"What the dispatcher does when the user tells it to unlock does not change.\" SKILL.md requires the work item that changes a process to update the guide.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0324_REQ_006_AC_001",
+            "description": "In .claude/agents/sdlc-claude-entry.md: step 1 of `## Dispatch cycle` runs `node SCRIPTS/sdlc-orchestrator-state.mjs release-stale-integrator-locks` before it runs the classification, says not to ask the user, and says that when the command fails the dispatcher says so in its report and goes on, the lock then being reported as a stale lock; the steps numbered 2 and 3 of that section keep their numbers; the last step of `## Start` still runs one dispatch cycle, after the step that runs `release-ended`; `## Report` says that the report of a cycle names, in one line, each lock the command released, with its merge target, its former holder (owner, work item and entry session) and its condition. The stale-lock bullet of `## Ask the user (AskUserQuestion), never decide` is unchanged against master."
+          },
+          {
+            "id": "WI-0324_REQ_006_AC_002",
+            "description": "SKILL.md's \"Orchestrator configuration\" subsection has a bullet on `staleLock` that names `needs-user` as the default that asks the user about every stale lock, and `release-integrator-when-clean` as the value under which `release-stale-integrator-locks`, run by the dispatcher in every dispatch cycle, releases an integrator lock whose holder is gone when the main checkout has its merge target checked out, has no merge, rebase or cherry-pick in progress and has no tracked file with an uncommitted change."
+          }
+        ]
+      },
+      {
+        "id": "WI-0324_REQ_007",
+        "name": "existing-behavior-unchanged",
+        "description": "Apart from these changes, existing behavior must stay as it is, and the gates must pass. Under either value of `staleLock`, the main-checkout lock, the steward lock, the branch locks and an integrator lock held by the merge train keep their stale handling and are never released by `release-stale-integrator-locks`; `release-ended` releases only claims; the `unlock` command and its ownership rule are unchanged.",
+        "reason": "Request, \"Scope limits\": \"The integrator lock of each merge target only. The `main-checkout` lock and the `steward` lock keep their stale handling.\" and \"The ownership rule of `unlock` (WI-0127) and the release of claims (WI-0124) do not change.\" This is the one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0324_REQ_007_AC_001",
+            "description": "With `release-integrator-when-clean` and a clean main checkout on the primary branch, a main-checkout lock taken over 15 minutes ago, a steward lock taken by an entry session that has ended, a branch lock whose `pid` process has ended, and an integrator lock of the primary branch held by `sdlc-merge-train` whose `pid` process has ended: `release-stale-integrator-locks` exits 0 and prints an empty `released` list, no `stale-lock-released` event is logged, every lock's owner record is unchanged, and the classification reports each of them as a `stale-lock` entry with stage `needs-user` and the reason it has without the setting. `release-ended` run in the same state leaves every lock in place."
+          },
+          {
+            "id": "WI-0324_REQ_007_AC_002",
+            "description": "`git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0324/; config/defaults.json, .sdlc/config.json and .claude/sdlc-orchestrator.json are unchanged; no existing test is removed and none has an assertion changed unless the implementation result names it with the rule of this work item that changes it; `yarn typecheck`, `yarn build`, `yarn test` and `node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0324` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0324/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds a value of the orchestrator setting `staleLock`, a state-script command and an event, and widens the sdlc-config/v2 schema to accept the new value. No CLI command or option changes, and the default behavior is unchanged.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
