@@ -612,7 +612,7 @@ function isHelpCall(call) {
 function sdlcAction(call) {
   if (isHelpCall(call)) return undefined;
   const index = call.words.indexOf('work-item');
-  if (index >= 0 && ['new', 'start', 'update-priority', 'withdraw', 'accept', 'reject', 'abandon', 'update-dependents'].includes(call.words[index + 1])) return `work-item ${call.words[index + 1]}`;
+  if (index >= 0 && ['new', 'start', 'update-priority', 'withdraw', 'accept', 'reject', 'reconsider', 'abandon', 'update-dependents'].includes(call.words[index + 1])) return `work-item ${call.words[index + 1]}`;
   const ref = call.words.indexOf('ref');
   if (ref >= 0 && call.words[ref + 1]?.startsWith('migrate-')) return 'ref migrate';
   return undefined;

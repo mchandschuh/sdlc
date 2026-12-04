@@ -1534,7 +1534,7 @@ describe('discovery commands', { timeout: CLI_TEST_TIME_LIMIT_MS }, () => {
     await expect(main(['task', 'list', '--help'])).resolves.toBe(0);
 
     expect(output).toContain('Usage: sdlc work-item list [--work-item <work-item>] [--status <status>]... [--priority <priority>]... [--search <text>]');
-    expect(output).toContain('       [--sort <asc|desc>] [--limit <number>] [--json]');
+    expect(output).toContain('       [--stale-decisions] [--sort <asc|desc>] [--limit <number>] [--json]');
     expect(output).toContain('Usage: sdlc task list --work-item <work-item> [--json]');
   });
 

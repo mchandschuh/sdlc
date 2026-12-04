@@ -16,6 +16,7 @@ export const HELP: CommandHelp = {
     { name: 'status', type: 'string', placeholder: 'status', repeatable: true, description: 'Include only items with this status: a work-item status or written.' },
     { name: 'priority', type: 'string', placeholder: 'priority', repeatable: true, description: 'Include only items with this priority: urgent, high, medium, low, or nit; an item that states none is medium.' },
     { name: 'search', type: 'string', placeholder: 'text', description: 'Include only items whose directory content contains this literal, case-sensitive text; field names (request front-matter keys, JSON property names, YAML keys) are not searched.' },
+    { name: 'stale-decisions', type: 'boolean', default: false, description: 'Include only rejected requests whose guidelinesVersion is null or lower than the version of the guidelines committed on the primary branch; nothing is listed without guidelines there, and guidelines that do not validate are a finding.' },
     { name: 'sort', type: 'string', placeholder: 'asc|desc', description: 'Order by work-item ID: asc (the default order) or desc.' },
     { name: 'limit', type: 'string', placeholder: 'number', description: 'List at most this many items, after filtering and sorting.' },
     { name: 'json', type: 'boolean', default: false, description: 'Emit the sdlc-cli-work-item-list/v1 JSON response.' },
@@ -23,6 +24,7 @@ export const HELP: CommandHelp = {
   examples: [
     'sdlc work-item list',
     'sdlc work-item list --status planned --status active --sort desc --limit 5 --json',
+    'sdlc work-item list --stale-decisions',
     "sdlc work-item list --work-item WI-0001 --search 'help text'",
   ],
   exitStatuses: [
@@ -43,6 +45,7 @@ export default function createWorkItemListCommand(_context: SdlcCommandContext):
         status: argv.status,
         priority: argv.priority,
         search: argv.search,
+        staleDecisions: argv.staleDecisions,
         sort: argv.sort,
         limit: argv.limit,
       });

@@ -219,6 +219,59 @@ async function guidelinesVersion(git: Git, parent: string, clauses: readonly str
   return guidelines.frontMatter.version;
 }
 
+/** The words of the refusals that `work-item accept`, `reject` and `reconsider` share, by what the command does. */
+interface TargetRefusals {
+  /** What may be done to a request-only work item: `accepted or rejected`, in "only a request-only work item can be ...". */
+  readonly qualified: string;
+  /** What is never done to a withdrawn request: `accepted or rejected`, in "a withdrawn request is never ...". */
+  readonly withdrawn: string;
+  /** What cannot happen while the request is planned: `recorded`, in "its decision cannot be ... while it is being planned". */
+  readonly planning: string;
+}
+
+const ACCEPT_REJECT_REFUSALS: TargetRefusals = { qualified: 'accepted or rejected', withdrawn: 'accepted or rejected', planning: 'recorded' };
+
+/** The request on master that a decision command works on, with the master tip it was read from. */
+interface TargetRequest {
+  readonly git: Git;
+  readonly parent: string;
+  readonly requestPath: string;
+  readonly current: Buffer;
+  readonly document: NonNullable<ReturnType<typeof parseRequestDocument>>;
+}
+
+/**
+ * Read master's tip once and the request of a work item from that commit only, and refuse, each with one line and
+ * before anything is written, what every decision command refuses about its target: no master branch, a
+ * work-item.json on master, no request on master, a request that breaks the request document rule, a withdrawn
+ * request, and an existing `<id>-planning` branch.
+ */
+async function readTargetRequest(repositoryRoot: string, workItemId: string, refusals: TargetRefusals): Promise<TargetRequest> {
+  const directory = `.docs/work-items/${workItemId}`;
+  const requestPath = `${directory}/work-item-request.md`;
+  const git = Git.fromRepository(repositoryRoot);
+  let parent: string;
+  try {
+    parent = (await execFileAsync('git', ['-C', repositoryRoot, 'rev-parse', '--verify', '--quiet', `${MASTER_REF}^{commit}`], { encoding: 'utf8' })).stdout.trim();
+  } catch {
+    throw new DiscoveryError(`Branch ${TARGET_BRANCH} does not exist in ${repositoryRoot}.`);
+  }
+
+  if (await git.readFileAtRef(parent, `${directory}/work-item.json`) !== undefined) {
+    throw new DiscoveryError(`${workItemId} is qualified (it has work-item.json on ${TARGET_BRANCH}); only a request-only work item can be ${refusals.qualified}, and nothing was changed.`);
+  }
+  const current = await git.readFileAtRef(parent, requestPath);
+  if (current === undefined) throw new DiscoveryError(`${workItemId} has no request on ${TARGET_BRANCH}: ${requestPath}`);
+  const { document } = readRequestDocument(current, requestPath);
+  if (document.status === WITHDRAWN_STATUS) {
+    throw new DiscoveryError(`${workItemId} is withdrawn; a withdrawn request is never ${refusals.withdrawn}, and nothing was changed.`);
+  }
+  if (await branchExists(repositoryRoot, `${workItemId}-planning`)) {
+    throw new DiscoveryError(`${workItemId} has a planning branch ${workItemId}-planning; its decision cannot be ${refusals.planning} while it is being planned, and nothing was changed.`);
+  }
+  return { git, parent, requestPath, current, document };
+}
+
 /** The run's time as an ISO 8601 UTC timestamp without fraction: `YYYY-MM-DDTHH:MM:SSZ`. */
 function timestamp(now: Date): string {
   return now.toISOString().replace(/\.[0-9]+Z$/u, 'Z');
@@ -249,28 +302,7 @@ export async function recordWorkItemDecision(repositoryRoot: string, options: Wo
   const reason = reasonValue(options.reason);
   const clauses = clauseValues(options.clauses ?? []);
   if (options.by !== undefined && !SINGLE_LINE.test(options.by.trim())) throw new DiscoveryError('--by requires a non-empty single-line name.');
-  const directory = `.docs/work-items/${workItemId}`;
-  const requestPath = `${directory}/work-item-request.md`;
-  const git = Git.fromRepository(repositoryRoot);
-  let parent: string;
-  try {
-    parent = (await execFileAsync('git', ['-C', repositoryRoot, 'rev-parse', '--verify', '--quiet', `${MASTER_REF}^{commit}`], { encoding: 'utf8' })).stdout.trim();
-  } catch {
-    throw new DiscoveryError(`Branch ${TARGET_BRANCH} does not exist in ${repositoryRoot}.`);
-  }
-
-  if (await git.readFileAtRef(parent, `${directory}/work-item.json`) !== undefined) {
-    throw new DiscoveryError(`${workItemId} is qualified (it has work-item.json on ${TARGET_BRANCH}); only a request-only work item can be accepted or rejected, and nothing was changed.`);
-  }
-  const current = await git.readFileAtRef(parent, requestPath);
-  if (current === undefined) throw new DiscoveryError(`${workItemId} has no request on ${TARGET_BRANCH}: ${requestPath}`);
-  const { document } = readRequestDocument(current, requestPath);
-  if (document.status === WITHDRAWN_STATUS) {
-    throw new DiscoveryError(`${workItemId} is withdrawn; a withdrawn request is never accepted or rejected, and nothing was changed.`);
-  }
-  if (await branchExists(repositoryRoot, `${workItemId}-planning`)) {
-    throw new DiscoveryError(`${workItemId} has a planning branch ${workItemId}-planning; its decision cannot be recorded while it is being planned, and nothing was changed.`);
-  }
+  const { git, parent, requestPath, current, document } = await readTargetRequest(repositoryRoot, workItemId, ACCEPT_REJECT_REFUSALS);
   const version = await guidelinesVersion(git, parent, clauses);
   const decidedBy = options.by === undefined ? await gitUserName(repositoryRoot) : options.by.trim();
   if (decidedBy === '') {
@@ -287,4 +319,89 @@ export async function recordWorkItemDecision(repositoryRoot: string, options: Wo
   const message = `${subject}\n\n${reason}`;
   const commit = await commitFileToMaster(repositoryRoot, { workItemId, path: requestPath, bytes: decided.bytes, message, parent }, decisionWording(options.decision));
   return { ...report, changed: true, commit, message, acceptance };
+}
+
+export const WORK_ITEM_RECONSIDER_SCHEMA = 'https://schemas.handschuh.dev/sdlc/cli-work-item-reconsider/v1';
+
+export interface WorkItemReconsiderOptions {
+  readonly workItemId: string;
+  /** Why the decision is reconsidered; it becomes the commit body when given. */
+  readonly reason?: string;
+}
+
+export interface WorkItemReconsiderReport {
+  readonly schema: typeof WORK_ITEM_RECONSIDER_SCHEMA;
+  readonly workItemId: string;
+  /** The request on master that held the decision. */
+  readonly path: string;
+  readonly changed: boolean;
+  readonly commit: string | null;
+  /** The full commit message: the subject, and a blank line and the reason when one was given; null when nothing was committed. */
+  readonly message: string | null;
+}
+
+const RECONSIDER_REFUSALS: TargetRefusals = { qualified: 'reconsidered', withdrawn: 'reconsidered', planning: 'reconsidered' };
+
+function reconsiderWording(): MasterCommitWording {
+  return {
+    subject: 'request reconsideration',
+    file: 'request',
+    commitNoun: 'reconsideration commit',
+    change: 'reconsideration',
+    action: 'reconsidering the decision',
+  };
+}
+
+/**
+ * The request with the lines of its `acceptance` block removed, from master's bytes; every other byte is kept, the
+ * keys after the block included. The result is checked against the request document rule: it has no decision, and
+ * its title, priority, origin, dependencies, status, and body are those of the request read.
+ */
+function reconsideredRequest(current: Buffer, requestPath: string): Buffer {
+  const { document, head, body } = readRequestDocument(current, requestPath);
+  const opening = FRONT_MATTER_OPENING.exec(head)![0];
+  const closing = FRONT_MATTER_CLOSING.exec(head)![0];
+  const newHead = `${opening}${replacedAcceptance(head.slice(opening.length, head.length - closing.length), '', requestPath)}${closing}`;
+  const bytes = Buffer.concat([Buffer.from(newHead, 'utf8'), body]);
+  const result = parseRequestDocument(bytes.toString('utf8'));
+  if (
+    result === undefined
+    || result.acceptance !== undefined
+    || result.title !== document.title
+    || result.priority !== document.priority
+    || result.authoredBy !== document.authoredBy
+    || result.fromRepository !== document.fromRepository
+    || JSON.stringify(result.dependsOn) !== JSON.stringify(document.dependsOn)
+    || result.status !== document.status
+    || result.body !== document.body
+  ) {
+    throw new DiscoveryError(`${requestPath} without its decision would not keep its title, priority, origin, dependencies, status, and body, so nothing was written or committed.`);
+  }
+  return bytes;
+}
+
+/**
+ * Remove the acceptance decision of a request-only work item, so the request is `written` again, with one commit on
+ * master.
+ *
+ * The request and work-item.json come from master's tip only, and the refusals are those of `work-item accept` and
+ * `reject`. The commit changes only the request, removes exactly the lines of its `acceptance` mapping, and has the
+ * subject `<id>: request(reconsider): <title>`, followed by a blank line and the reason when one is given. It is
+ * made as the decision commit is (commitFileToMaster). A request without a decision, a legacy `# Title` request
+ * included, is left as it is and reported with `changed: false`.
+ */
+export async function reconsiderWorkItemDecision(repositoryRoot: string, options: WorkItemReconsiderOptions): Promise<WorkItemReconsiderReport> {
+  const workItemId = workItemIdValue(options.workItemId);
+  if (options.reason !== undefined && options.reason.trim().length === 0) throw new DiscoveryError('--reason requires a non-empty reason when supplied.');
+  const reason = options.reason?.trim();
+  const { parent, requestPath, current, document } = await readTargetRequest(repositoryRoot, workItemId, RECONSIDER_REFUSALS);
+
+  const report = { schema: WORK_ITEM_RECONSIDER_SCHEMA, workItemId, path: requestPath } as const;
+  if (document.acceptance === undefined) return { ...report, changed: false, commit: null, message: null };
+
+  const bytes = reconsideredRequest(current, requestPath);
+  const subject = `${workItemId}: request(reconsider): ${document.title}`;
+  const message = reason === undefined ? subject : `${subject}\n\n${reason}`;
+  const commit = await commitFileToMaster(repositoryRoot, { workItemId, path: requestPath, bytes, message, parent }, reconsiderWording());
+  return { ...report, changed: true, commit, message };
 }
