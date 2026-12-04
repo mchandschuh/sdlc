@@ -819,13 +819,13 @@ describe('edit drafts: the request filer (WI-0243)', () => {
     expect((await state(fx, ['lock', '--name', 'integrator', '--owner', 'sdlc-integrator'])).status).toBe(0);
     const integratorHeld = await filer(fx);
     expect(outputLines(integratorHeld), 'integrator lock held').toEqual(['waiting for lock']);
-    expect((await state(fx, ['unlock', '--name', 'integrator'])).status).toBe(0);
+    expect((await state(fx, ['unlock', '--name', 'integrator', '--owner', 'sdlc-integrator'])).status).toBe(0);
     expect((await state(fx, ['lock', '--name', 'main-checkout', '--owner', 'sdlc-implementer'])).status).toBe(0);
     const mainHeld = await filer(fx);
     expect(outputLines(mainHeld), 'main-checkout lock held').toEqual(['waiting for lock']);
     expect(await masterTip(fx), 'master unchanged while a lock is held').toBe(before);
     expect(await readFile(draftPath(fx, 'accepted', 'lock-edit.md'), 'utf8'), 'the draft stays in accepted/').toBe(content);
-    expect((await state(fx, ['unlock', '--name', 'main-checkout'])).status).toBe(0);
+    expect((await state(fx, ['unlock', '--name', 'main-checkout', '--owner', 'sdlc-implementer'])).status).toBe(0);
 
     const free = await filer(fx);
     expect(free.status, free.stderr).toBe(0);

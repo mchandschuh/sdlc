@@ -79,7 +79,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: complete
+  status: active
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -204,11 +204,11 @@ task:
             - .claude/scripts/sdlc-orchestrator-lib.mjs
         - id: WI-0243-20000000_CHANGE-002
           type: production-code
-          summary: ".claude/scripts/sdlc-dispatch-preview.mjs: pendingRequests gives the entry of an edit draft a `workItem` key (title null when none, priority null); the entry of a new-request draft is unchanged. counts[\"requires-approval\"] counts both kinds."
+          summary: "src/core/work-item-dispatch-agents.ts (after the rebase onto master d7cbdeb9; scope extension requested, the change is in the worktree and not committed yet): pendingRequests, which master moved there from .claude/scripts/sdlc-dispatch-preview.mjs (the preview now delegates to dispatchAgents()), gives the entry of an edit draft a `workItem` key (title null when none, priority null); the entry of a new-request draft is unchanged. counts[\"requires-approval\"] counts both kinds. The change to .claude/scripts/sdlc-dispatch-preview.mjs of the first round is dropped: that file has no pendingRequests any more."
           objectiveRefs:
             - WI-0243-20000000_OBJ-002
           paths:
-            - .claude/scripts/sdlc-dispatch-preview.mjs
+            - src/core/work-item-dispatch-agents.ts
         - id: WI-0243-20000000_CHANGE-003
           type: production-code
           summary: ".claude/scripts/sdlc-request-filer.mjs: editTargetProblem (no work-item-request.md on master, a work-item.json on master, or the branch <target>-planning; every cause that applies is named in one line); refuseEditsBeforeApproval runs at the start of every pass, takes no lock, and moves each edit draft of requires-approval/ with such a target to failed/ with its .reason and a `failed <key>: <reason>` line; the accepted/ loop checks the target again under the lock, after the Request-Draft idempotency check and before anything is run. fileDraft is shared: for an edit draft it runs `bin/cli.js work-item new edit --work-item <target> [--title] [--request <body file>] --json` in the main checkout and replaces the CLI commit by one with the same tree, parent and author whose message is its subject, `Request-Draft: <key>` and the trailer; the test seam fires at the same point. filedCommit accepts a `request(edit)` subject so its filed line names the target. undoFiling recognises an edit commit left by a failed CLI and, for an edit, restores the request in the index and working tree to master's version (git checkout HEAD -- <path>) instead of removing it. An edit that commits nothing (changed: false) fails the draft with that reason. The header comment describes edit drafts."
@@ -322,6 +322,7 @@ task:
           status: passed
           result: "Run after the final edit of the scripts, the definitions and the tests (the task records were written afterwards; STATE validate and the hook ran after them). Diff scope: the 12 paths of the commit (git diff --cached --name-only) are the seven owned production and documentation files, the three owned test files and the two WI-0243 task records, each in the task's ownedPaths or under .docs/work-items/WI-0243/; git diff --cached -- tests/ is additions only (56 + 27 + 287 lines, none removed), so no existing test was changed or re-pinned. The guard, the state script, src/, schemas/ and the CLI help fixtures are untouched. Gates, each through STATE gate-run: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (48 test files passed, 1112 tests passed, 1 skipped; .claude/.scratch/WI-0243/implementer-gate-yarn-test.txt); node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0243 exit 0 (valid: true); sdlc hook precommit testCase exit 0 with no finding."
     limitations:
+      - "Rebase (handoff WI-0243.md): the branch was rebased onto master d7cbdeb9 with conflicts resolved in sdlc-claude-entry.md (the `requests` bullet gains the edit-draft sentence beside master's `pauses` bullet), sdlc-dispatch-preview.mjs (master's version taken: pendingRequests moved to src/core/work-item-dispatch-agents.ts), sdlc-request-filer.mjs (the edit handling merged with master's ownRequestCommit undo rules: ownRequestCommit hands an edit draft to the new ownEditCommit, which accepts only a commit that changes only the target's request, with the subject `<target>: request(edit): `, and the title and body the draft gives; an edit's undo restores the request instead of removing it) and the three test files (both sides kept). The test TC-FILER-EDIT-LOCKS-AND-IDEMPOTENCE was re-pinned for master's `unlock --owner` rule. ownEditCommit (an edit commit left by a failed CLI before it reports) is not covered by a test."
       - "An edit draft that changes nothing (the request on master already has its title and body) commits nothing: the filer moves it to failed/ with that reason instead of printing a filed line with no commit. The strategy and the criteria do not define this case; it is not tested."
       - "A request-only target is checked against master's committed objects and refs. A draft approved while its target was request-only is refused when the target has meanwhile been qualified; a target qualified between that check and the CLI run (the filer holds only the main-checkout lock) is not guarded."
       - "The check before approval runs in each filing pass (Monitor interval, 15 seconds), so a draft can sit in requires-approval/ for one interval before it is refused, and the dispatcher may already be asking about it; request approve of a key the filer has just moved to failed/ is refused by the state script."
