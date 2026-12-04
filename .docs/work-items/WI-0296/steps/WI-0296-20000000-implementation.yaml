@@ -65,7 +65,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -154,4 +154,80 @@ task:
         - Stop every process a test starts, also when the test fails.
         - Change no existing test. The tests of WI-0274 and WI-0293 must pass unchanged: a pass without an entry session honors an ejection at its tip as before, and a conflicting item never gets a `mergeTrainEjection`.
       - Record fail-before evidence for WI-0296-10000000_TC-REMEMBERED and WI-0296-10000000_TC-OPTION-INVALID against the unchanged script. Run the gates after the final edit and record a verification.tests entry for WI-0296-10000000_TC-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: |-
+        The merge train (.claude/scripts/sdlc-merge-train.mjs) remembers the `integrate` branches it found it cannot safely merge. It records each ejection (`mergeTrainEjection`, as before, now with `entryPid`) and each conflict with the primary branch that `git merge-tree --write-tree` finds (`mergeTrainConflict`, new: tip, primaryTip, reason, at, entryPid) in the item's orchestrator state, and leaves an item whose record holds at its current tip, without a merge-tree check, rebase, gate run or merge, listed in merge-train.json as left with a reason naming the earlier finding. A record holds only while the branch is at the recorded tip, the entry session it was written under has not ended (isStale of the orchestrator library), and it is at most N minutes old (4320 by default, `--clear-state-every-n-minutes <n>`); the selection removes a record that does not hold, each key on its own, and checks the item again. The option is validated before the first pass in both modes. The base of the branch (d08db1d4) is not behind master in any file the work touches (master only gained the WI-0299 planning records), so the branch was not rebased.
+      changes:
+      - id: WI-0296-20000000_CHANGE-001
+        type: production-code
+        summary: '.claude/scripts/sdlc-merge-train.mjs: remembered() (in select(), where the ejection at the current tip was checked) reads the item state, clears each of `mergeTrainEjection` and `mergeTrainConflict` that does not hold (recordHolds: tip equal, not isStale(record, entryOwner(root)), `at` readable and at most N minutes ago) and leaves the item on the first that holds, with `an earlier train ejected it at this tip: <reason>` or `an earlier pass found that it conflicts with <primary> at <short primary tip>`; recordConflict() writes `mergeTrainConflict` when the merge-tree check against the primary branch reports a conflict (not an error) and logs a `merge-train-conflict` event; ejectedLine() adds `entryPid`; currentEntryPid() is the pid of a running entry session, null otherwise; trainPass() takes `options.clearStateMinutes` (default 4320, DEFAULT_CLEAR_STATE_MINUTES) and passes it to select(); the command-line entry parses `--clear-state-every-n-minutes <n>` (also `=<n>`) with clearStateMinutes() before any pass and exits 1 with one stderr line naming the option for a value that is not a positive whole number in decimal digits or for no value. The usage line and a new "Records" paragraph of the header comment describe this.'
+        objectiveRefs:
+        - WI-0296-20000000_OBJ-001
+        - WI-0296-20000000_OBJ-002
+        paths:
+        - .claude/scripts/sdlc-merge-train.mjs
+      - id: WI-0296-20000000_CHANGE-002
+        type: test-code
+        summary: 'tests/orchestrator-merge-train/WI-0296.test.ts (new): five marked integration tests that run the train script as a child process on temporary repositories built with the helpers of tests/support/orchestrator-merge-train.ts; the helpers only these tests use (a gate that fails while a marker outside the repository exists, ageing a record, a process standing in for the entry session, a bounded run of the script without --once) stay in the file.'
+        objectiveRefs:
+        - WI-0296-20000000_OBJ-001
+        - WI-0296-20000000_OBJ-002
+        paths:
+        - tests/orchestrator-merge-train/WI-0296.test.ts
+      testImplementations:
+      - testCaseRef: WI-0296-10000000#test-case/WI-0296-10000000_TC-REMEMBERED
+        path: tests/orchestrator-merge-train/WI-0296.test.ts
+        selector: WI-0296-10000000_TC-REMEMBERED an ejected item and an item that conflicts with the primary branch are not checked again at the same tip, while items left for other reasons and a remembered item whose tip moves are checked again
+        traceMarker: 'SDLC-TEST-CASE: WI-0296-10000000_TC-REMEMBERED'
+      - testCaseRef: WI-0296-10000000#test-case/WI-0296-10000000_TC-SESSION-END
+        path: tests/orchestrator-merge-train/WI-0296.test.ts
+        selector: WI-0296-10000000_TC-SESSION-END records hold while their entry session holds the entry lock, and are cleared once its process is gone or another session holds the lock
+        traceMarker: 'SDLC-TEST-CASE: WI-0296-10000000_TC-SESSION-END'
+      - testCaseRef: WI-0296-10000000#test-case/WI-0296-10000000_TC-DEFAULT-INTERVAL
+        path: tests/orchestrator-merge-train/WI-0296.test.ts
+        selector: WI-0296-10000000_TC-DEFAULT-INTERVAL without the option, records written 4300 minutes ago hold unchanged, and records written more than 4320 minutes ago are cleared
+        traceMarker: 'SDLC-TEST-CASE: WI-0296-10000000_TC-DEFAULT-INTERVAL'
+      - testCaseRef: WI-0296-10000000#test-case/WI-0296-10000000_TC-OPTION-INTERVAL
+        path: tests/orchestrator-merge-train/WI-0296.test.ts
+        selector: WI-0296-10000000_TC-OPTION-INTERVAL --clear-state-every-n-minutes 60 clears records older than 60 minutes and keeps younger ones, in the running script and in a --once pass
+        traceMarker: 'SDLC-TEST-CASE: WI-0296-10000000_TC-OPTION-INTERVAL'
+      - testCaseRef: WI-0296-10000000#test-case/WI-0296-10000000_TC-OPTION-INVALID
+        path: tests/orchestrator-merge-train/WI-0296.test.ts
+        selector: WI-0296-10000000_TC-OPTION-INVALID an invalid or missing --clear-state-every-n-minutes value exits 1 with one line naming the option before any pass
+        traceMarker: 'SDLC-TEST-CASE: WI-0296-10000000_TC-OPTION-INVALID'
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0296-20000000_OBJ-001
+      - WI-0296-20000000_OBJ-002
+      - WI-0296-20000000_OBJ-003
+      tests:
+      - id: WI-0296-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0296-10000000#test-case/WI-0296-10000000_TC-REMEMBERED
+        - WI-0296-10000000#test-case/WI-0296-10000000_TC-SESSION-END
+        - WI-0296-10000000#test-case/WI-0296-10000000_TC-DEFAULT-INTERVAL
+        - WI-0296-10000000#test-case/WI-0296-10000000_TC-OPTION-INTERVAL
+        - WI-0296-10000000#test-case/WI-0296-10000000_TC-OPTION-INVALID
+        target: tests/orchestrator-merge-train/WI-0296.test.ts, with tests/orchestrator-merge-train.test.ts and tests/orchestrator-merge-train/WI-0293.test.ts unchanged
+        command: yarn vitest run tests/orchestrator-merge-train/WI-0296.test.ts; yarn vitest run tests/orchestrator-merge-train.test.ts tests/orchestrator-merge-train/WI-0293.test.ts
+        status: passed
+        result: 'All five executable cases pass with the change (5 tests; .claude/.scratch/WI-0296/implementer-wi0296-run-2.log), and the 17 tests of the WI-0274 and WI-0293 merge-train files pass unchanged (.claude/.scratch/WI-0296/implementer-existing-merge-train.log). Fail-without-change: with `git diff` of .claude/scripts/sdlc-merge-train.mjs reverted with `git apply -R` (the unchanged script) and the new tests kept, all five cases fail (.claude/.scratch/WI-0296/implementer-fail-before.log, restored and compared with the saved patch afterwards): TC-REMEMBERED at pass 1 (B has no `mergeTrainConflict`), TC-SESSION-END at the record naming the session (no `entryPid`), TC-DEFAULT-INTERVAL and TC-OPTION-INTERVAL at the conflict record of B (nothing is recorded), TC-OPTION-INVALID at the exit status (the unchanged script ignores the option and merges: expected exit status 1, got 0). No case passes with or without the change.'
+      - id: WI-0296-20000000_EXEC-002
+        type: operational
+        testCaseRefs:
+        - WI-0296-10000000#test-case/WI-0296-10000000_TC-SCOPE-AND-GATES
+        target: The WI-0296 context branch after the final edit
+        command: git diff --name-only master...HEAD; git diff master...HEAD -- tests/; yarn typecheck, yarn build, yarn test (each through STATE gate-run); node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0296; node bin/cli.js hook precommit testCase
+        status: passed
+        result: 'Run after the final edit, each through STATE gate-run: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (92 test files passed, 1541 tests passed, 1 skipped; .claude/.scratch/WI-0296/implementer-gates-yarn-test-3.log). Two earlier full runs of yarn test with the same sources exited 1 only because `beforeAll` hooks of tests/install files timed out at 10000 ms while the host load average was about 70 (1541 tests passed in both; the failing files were tests/install/WI-0290-acceptance.test.ts in the first run and WI-0287-bind, WI-0287-commands, WI-0288 and WI-0290 in the second; all five files pass when run alone, 38 tests, .claude/.scratch/WI-0296/implementer-install-files.log), and the third run at load 15 passed; no test failed on an assertion (.claude/.scratch/WI-0296/implementer-gates-yarn-test.log, implementer-gates-yarn-test-2.log). node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0296 exit 0 and node bin/cli.js hook precommit testCase exit 0 with no finding, run on the records before the commit. git diff --name-only master...HEAD lists only the implementation task ownedPaths, the test-strategy status line and paths under .docs/work-items/WI-0296/; the test diff adds tests/orchestrator-merge-train/WI-0296.test.ts and changes no other test file.'
+    limitations:
+    - 'Decision: currentEntryPid() returns the pid of the entry lock owner only when that process is alive, and null otherwise, where the task step names `entryOwner(root)?.pid ?? null`. A record then names only a session that runs when it is written, so a pass that runs while the entry lock still names a dead process writes a record that only the interval clears, as REQ_002 says for a record written while no entry session runs.'
+    - 'Decision: a conflict record also logs a `merge-train-conflict` event (as an ejection logs `merge-train-ejected`); no test or document pins event types.'
+    - 'Decision: a record whose `at` cannot be read, or whose tip differs, is removed when the selection finds it, also for an item the selection then leaves for another reason; a record is only ever written for an ejection or a merge-tree conflict with the primary branch.'
+    - 'Decision: the record age is compared as an absolute difference, so a record dated in the future (a clock that went back) is honored until it is N minutes away from now.'
+    - 'Not exercised by a test: the `--clear-state-every-n-minutes=<n>` form (implemented, not pinned), a record whose JSON is damaged, and a live `launch.mjs` entry session (the session is a child process named in the entry lock, as in WI-0274-10000000_TC-TRAIN-LOCK-STALE). The 3-day default is exercised at 4300 and 4321 minutes only; the dispatcher starts the train without the option.'
+    - 'Environment: the worktree had no node_modules and no dist; `yarn install --frozen-lockfile --offline` and `yarn build` ran in it. The host load (about 70) made each gate wait in the gate-run queue for tens of minutes.'
