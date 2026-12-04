@@ -1794,7 +1794,8 @@ describe('sdlc agent guard', () => {
         expected.push(`${role}: ${command}: ${allowed ? 0 : 2}`);
       };
       for (const command of pausing) await decide(command, role === 'dispatcher');
-      for (const command of unaffected) await decide(command, true);
+      // The request acceptor (WI-0268) runs only the lock, unlock and flag commands of the state script, so it is refused a claim.
+      for (const command of unaffected) await decide(command, role !== 'request-acceptor');
     }
     expect(decisions).toEqual(expected);
   });
