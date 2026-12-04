@@ -1,0 +1,128 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0324
+taskUid: WI-0324-30000000
+orderKey: '30000000'
+parentTaskUid: WI-0324-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the release of a stale integrator lock over a clean main checkout
+objective: Independently review the WI-0324 implementation before merge, against its requirements, non-goals and test strategy, and against the stale-lock rules of WI-0262 it amends and the rules of WI-0124 and WI-0127 it must keep.
+references:
+  required:
+  - .docs/work-items/WI-0324/work-item.json
+  - .docs/work-items/WI-0324/steps/WI-0324-10000000-test-strategy.yaml
+  - .docs/work-items/WI-0324/steps/WI-0324-20000000-implementation.yaml
+  - .claude/scripts/sdlc-configuration.mjs
+  - .claude/scripts/sdlc-orchestrator-lib.mjs
+  - .claude/scripts/sdlc-orchestrator-state.mjs
+  - src/core/work-item-dispatch-agents.ts
+  - schemas/sdlc-config/v2/sdlc-config.schema.json
+  - .claude/agents/sdlc-claude-entry.md
+  - SKILL.md
+  informational:
+  - .docs/work-items/WI-0124/work-item.json
+  - .docs/work-items/WI-0262/work-item.json
+  - .docs/work-items/WI-0127/work-item.json
+dependsOn:
+- WI-0324-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  ownedPaths:
+  - .docs/work-items/WI-0324/steps/WI-0324-30000000-review.yaml
+  commitSubject: 'WI-0324: review(orchestrator): inspect the release of stale integrator locks'
+  validationProcedures:
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - validate
+    - --work-item
+    - WI-0324
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the `staleLock` value, the main-checkout checks, the release command and its event, the classification's failed-check reason, the dispatcher definition and guide text, the tests, scope and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0324-20000000
+      result:
+        ref: WI-0324-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+    - id: CRIT-001
+      statement: |-
+        WI-0324_REQ_001 holds:
+        - `staleLock` accepts `needs-user` and `release-integrator-when-clean` in the configuration check and both schema definitions, and refuses other values naming the file and the key;
+        - config/defaults.json, .sdlc/config.json and .claude/sdlc-orchestrator.json are unchanged;
+        - with `needs-user` the command releases nothing and every reason is today's.
+      purpose: Verify the setting and its default.
+      required: true
+      evidenceRefs:
+      - WI-0324-20000000#result/implementation
+    - id: CRIT-002
+      statement: |-
+        WI-0324_REQ_002 to WI-0324_REQ_005 hold:
+        - the command releases only integrator locks the merge train does not hold, whose holder is gone by one of the two conditions, and whose main checkout passes all three checks, and never a lock with a live integrator claim of its merge target;
+        - the classification and the command use one implementation of the checks;
+        - each release logs one `stale-lock-released` event and prints one entry with `lock`, `target`, `heldBy` (owner, work item, entry session) and `condition`;
+        - a failed check keeps the lock and the `needs-user` entry, whose reason begins with today's and names each failed check and what it found;
+        - the command writes no claim, item state, flag, ref or checkout file.
+      purpose: Verify the release, its event, the failed-check reason and that nothing else is touched.
+      required: true
+      evidenceRefs:
+      - WI-0324-20000000#result/implementation
+    - id: CRIT-003
+      statement: |-
+        WI-0324_REQ_006 and WI-0324_REQ_007 hold:
+        - the dispatcher runs the command in step 1 of every cycle without asking, reports each release in one line, and its unlock answer and the numbers of its other cycle steps are unchanged;
+        - SKILL.md describes the setting;
+        - the other locks, `release-ended`, `unlock`, `releaseLock` and `isStale` keep their behavior;
+        - every re-pin is named with its rule and carries no new marker, and the diff stays in ownedPaths and outside every forbiddenFileWrites;
+        - tests use temporary repositories, a temporary HOME and sdlc home only, and stop every process they start;
+        - the gates pass.
+      purpose: Verify the dispatcher, the guide, the unchanged behavior, scope and isolation.
+      required: true
+      evidenceRefs:
+      - WI-0324-20000000#result/implementation
+    evidenceRequirements:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0324-20000000#result/implementation
+      purpose: Inspect the configuration, the checks, the command, the classification reason, the definition and guide text, the tests and the recorded fail-before runs.
+      required: true
+      minimumTier: inspection
+    nonGoals:
+    - id: NON-001
+      statement: This review does not approve deployment, remote publication, or production readiness, and does not choose the default of `staleLock` for any repository.
+    context:
+    - id: CTX-001
+      kind: other
+      ref: .docs/work-items/WI-0324/steps/WI-0324-10000000-test-strategy.yaml
+      purpose: Check each test case against its implementation and evidence.
+      required: true
+  result: null
