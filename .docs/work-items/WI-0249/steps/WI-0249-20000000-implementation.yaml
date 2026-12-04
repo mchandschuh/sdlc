@@ -4,7 +4,7 @@ taskUid: WI-0249-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Do not read $(...) inside single quotes as command substitutions in the agent guard
 objective: Make the agent guard's analysis of `$(...)` command substitutions skip a `$(` inside a single-quoted word, as the shell does, while a `$(...)` that is unquoted, inside double quotes, or in a command line handed to a shell is still analysed; and add the WI-0249 guard tests.
 references:
@@ -66,7 +66,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -141,4 +141,83 @@ task:
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it, for WI-0249-10000000_TC-REQUEST-COMMANDS, WI-0249-10000000_TC-QUOTE-STATE-ROWS and WI-0249-10000000_TC-SHELL-COMMAND-LINES, with the id in the test title. Change no existing test."
       - Record fail-before evidence for the failing rows and that the three tests pass after the change.
       - Run the gates after the final edit and record a verification.tests entry for WI-0249-10000000_TC-SCOPE-AND-GATES, with the guard diff showing that only the `$(...)` quote handling of the scan and its comment changed.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: The agent guard no longer reads a `$(` inside a closed single-quoted word as the start of a command substitution. A new helper blanks the `$` of such a `$(` before the substitution scan at the end of toolCalls matches its regular expression; the scan still reads the text of each match from the original command, so the sh -c, bash -c and eval recursion, simpleCommands, the backtick alternative and every rule are unchanged.
+      changes:
+      - id: WI-0249-20000000_CHANGE-001
+        type: production-code
+        summary: "In .claude/hooks/sdlc-agent-guard.mjs, the new function blankSingleQuotedSubstitutions(command) walks the command with a stack of quoting contexts (command line, double-quoted string, `$(` body with a parenthesis depth, backquoted command) and returns a string of the same length in which the `$` of every `$(` inside a closed single-quoted word, `'...'` or the ANSI-C form `$'...'`, is a space. A single quote inside double quotes or after a backslash outside quotes opens nothing, a double quote inside single quotes opens nothing, `$$` is skipped as a pair so `$$'` is not an ANSI-C quote, a word-initial `#` skips to the end of its line, and a `$(` or a backquote outside single quotes starts a new quoting context that its matching `)` or backquote ends. The helper fails closed: a single quote that is never closed blanks nothing, and a command with a `<<` operator outside quotes is returned unchanged (heredoc bodies stay with WI-0102). These guards were added after a differential comparison with master's guard (.claude/.scratch/WI-0249/implementer-compare.mjs and implementer-fuzz.mjs) showed commands that master blocked and the shell runs, with a backquote inside double quotes, `$$'`, an apostrophe in a comment or an apostrophe in a heredoc body, that a plainer reader allowed. The substitution scan at the end of toolCalls matches its unchanged regular expression against blankSingleQuotedBackticks(blankSingleQuotedSubstitutions(command)); the comment above it says that `$(...)` inside single quotes is data. No rule, reason, role, simpleCommands, the backtick helper or the sh -c / eval recursion changed."
+        objectiveRefs:
+        - WI-0249-20000000_OBJ-001
+        - WI-0249-20000000_OBJ-002
+        - WI-0249-20000000_OBJ-003
+        paths:
+        - .claude/hooks/sdlc-agent-guard.mjs
+      - id: WI-0249-20000000_CHANGE-002
+        type: test-code
+        summary: "tests/agent-definitions/WI-0249.test.ts (WI-0203's tests/support/agent-definitions.ts is on master) holds four marked tests, each deciding through runGuard in a fixtureRepository main checkout for every role in ROLES, with a block asserted to carry the push reason: TC-REQUEST-COMMANDS, TC-QUOTE-STATE-ROWS, TC-SHELL-COMMAND-LINES and the added TC-QUOTE-FORM-ROWS. tests/agent-definitions.test.ts is unchanged."
+        objectiveRefs:
+        - WI-0249-20000000_OBJ-001
+        - WI-0249-20000000_OBJ-002
+        - WI-0249-20000000_OBJ-003
+        paths:
+        - tests/agent-definitions/WI-0249.test.ts
+      - id: WI-0249-20000000_CHANGE-003
+        type: documentation
+        summary: "The implementation task moves from planned to implemented with processingStatus processing_completed and this result. The test strategy moves from defined to awaiting-review (result.status stays defined) and gains the test case WI-0249-10000000_TC-QUOTE-FORM-ROWS, its coverage entry COV-005 and an entry in minimumRequiredTestCaseRefs; its purpose begins `Added during implementation:`. work-item.json was set active by the start commit on master and is unchanged."
+        objectiveRefs:
+        - WI-0249-20000000_OBJ-004
+        paths:
+        - .docs/work-items/WI-0249/steps/WI-0249-20000000-implementation.yaml
+        - .docs/work-items/WI-0249/steps/WI-0249-10000000-test-strategy.yaml
+      testImplementations:
+      - testCaseRef: WI-0249-10000000#test-case/WI-0249-10000000_TC-REQUEST-COMMANDS
+        path: tests/agent-definitions/WI-0249.test.ts
+        selector: WI-0249-10000000_TC-REQUEST-COMMANDS allows the request's single-quoted $(...) and blocks its double-quoted and unquoted ones for every role
+        traceMarker: 'SDLC-TEST-CASE: WI-0249-10000000_TC-REQUEST-COMMANDS'
+      - testCaseRef: WI-0249-10000000#test-case/WI-0249-10000000_TC-QUOTE-STATE-ROWS
+        path: tests/agent-definitions/WI-0249.test.ts
+        selector: WI-0249-10000000_TC-QUOTE-STATE-ROWS tracks single quotes, double quotes, backslashes and substitutions as the shell does, for every role
+        traceMarker: 'SDLC-TEST-CASE: WI-0249-10000000_TC-QUOTE-STATE-ROWS'
+      - testCaseRef: WI-0249-10000000#test-case/WI-0249-10000000_TC-SHELL-COMMAND-LINES
+        path: tests/agent-definitions/WI-0249.test.ts
+        selector: WI-0249-10000000_TC-SHELL-COMMAND-LINES still analyses a single-quoted command line handed to sh -c, bash -c and eval, for every role
+        traceMarker: 'SDLC-TEST-CASE: WI-0249-10000000_TC-SHELL-COMMAND-LINES'
+      - testCaseRef: WI-0249-10000000#test-case/WI-0249-10000000_TC-QUOTE-FORM-ROWS
+        path: tests/agent-definitions/WI-0249.test.ts
+        selector: WI-0249-10000000_TC-QUOTE-FORM-ROWS reads $'...' words and a quote inside a command substitution as the shell does, for every role
+        traceMarker: 'SDLC-TEST-CASE: WI-0249-10000000_TC-QUOTE-FORM-ROWS'
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0249-20000000_OBJ-001
+      - WI-0249-20000000_OBJ-002
+      - WI-0249-20000000_OBJ-003
+      - WI-0249-20000000_OBJ-004
+      tests:
+      - id: WI-0249-20000000_EXEC-001
+        type: unit
+        testCaseRefs:
+        - WI-0249-10000000#test-case/WI-0249-10000000_TC-REQUEST-COMMANDS
+        - WI-0249-10000000#test-case/WI-0249-10000000_TC-QUOTE-STATE-ROWS
+        - WI-0249-10000000#test-case/WI-0249-10000000_TC-SHELL-COMMAND-LINES
+        - WI-0249-10000000#test-case/WI-0249-10000000_TC-QUOTE-FORM-ROWS
+        target: tests/agent-definitions/WI-0249.test.ts in the WI-0249 worktree
+        command: STATE gate-run --work-item WI-0249 --agent sdlc-implementer --command "npx vitest run tests/agent-definitions/WI-0249.test.ts", first against the unchanged guard (tests added, guard as on the start commit), then after the change
+        status: passed
+        result: "Fail without the change (.claude/.scratch/WI-0249/implementer-tests-before.txt, taken with the first three test rows and the first version of TC-QUOTE-FORM-ROWS): three of four tests fail on the unchanged guard (TC-REQUEST-COMMANDS, TC-QUOTE-STATE-ROWS, TC-QUOTE-FORM-ROWS), because it blocks with the push reason the single-quoted rows (the request's echo, the double quote inside single quotes, and the ANSI-C row). TC-SHELL-COMMAND-LINES passes either way: its sh -c, bash -c and eval rows are blocked before and after, as the strategy says, and guard against a fix that blanks single-quoted text before the command line is split. The blocked rows of the other tests also pass on the unchanged guard and guard against a fix that stops analysing them. After the final edit all four pass together with tests/agent-definitions.test.ts (176 tests, .claude/.scratch/WI-0249/implementer-tests-after.txt). Bash 5.3 ground truth for every row, with git as a shell function (.claude/.scratch/WI-0249/implementer-bash-ground-truth.txt): the allowed single-quoted rows run nothing, every blocked row of TC-REQUEST-COMMANDS, TC-QUOTE-STATE-ROWS and TC-QUOTE-FORM-ROWS runs it; the sh -c and bash -c rows are not confirmed this way because the child shell does not inherit the function. Mutants of the helper, each run through STATE gate-run and reverted, guard restored byte for byte (.claude/.scratch/WI-0249/implementer-mutants.py and implementer-mutants-result.txt): no new quoting context inside the substitution, ANSI-C read as an ordinary quote, no backquote context, `$$` not skipped and comments not skipped each fail TC-QUOTE-FORM-ROWS only (the first is not caught by the nested-substitution row of TC-QUOTE-STATE-ROWS, which is why the added rows exist); no backslash handling fails TC-QUOTE-STATE-ROWS. A differential fuzz against master's guard with bash as ground truth (.claude/.scratch/WI-0249/implementer-fuzz.mjs, 8 seeds, 58000 commands, about 800 differing decisions) found no command that master blocks, the branch allows and bash runs git for, except `git push$'...$(git push)...'`, where the first push is an argument glued to an ANSI-C word that simpleCommands already reads as one word and master blocked only through the scan (a hole of simpleCommands, unchanged by this work item)."
+      - id: WI-0249-20000000_EXEC-002
+        type: cli-audit
+        testCaseRefs:
+        - WI-0249-10000000#test-case/WI-0249-10000000_TC-SCOPE-AND-GATES
+        target: the WI-0249 context branch worktree after the final edit
+        command: git diff --name-only master...HEAD; git diff master...HEAD -- .claude/hooks/sdlc-agent-guard.mjs tests/agent-definitions.test.ts; STATE gate-run --work-item WI-0249 --agent sdlc-implementer --command "<gate>" for yarn typecheck, yarn build and yarn test; STATE validate --work-item WI-0249; sdlc hook precommit testCase
+        status: passed
+        result: "Gates after the final edit to production and test code, each through STATE gate-run: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0, 102 files passed, 1588 tests passed, 1 skipped (.claude/.scratch/WI-0249/implementer-gate-yarn-test-rerun2.txt). Two earlier full runs of the same tree each failed one test of another work item that passes alone and in this run: the hook timeout of tests/install/WI-0287.test.ts (10000 ms, implementer-gate-yarn-test.txt) and the overlap assertion of WI-0284 TC-CONCURRENT in tests/launch-bundle.test.ts (implementer-gate-yarn-test-rerun.txt), both under the load of concurrent gate runs; those two files pass together when run alone. STATE validate --work-item WI-0249 exit 0; sdlc work-item trace reports 0 gaps for the committed tree; the commit's own pre-commit hook passed. work-item amendments for WI-0249 lists every requirement and criterion in force and no amendment. The guard diff adds blankSingleQuotedSubstitutions and changes only the substitution scan of toolCalls and its comment; no rule function, reason string or role changed. tests/agent-definitions.test.ts is unchanged. The branch changes only the owned source paths and records under .docs/work-items/WI-0249/."
+    limitations:
+    - The guard classifies command text and nothing runs the commands, so the tests prove the guard's decisions for these texts, not for every quoting form a shell accepts.
+    - "The ANSI-C `$'...'` form, backquotes, `$$` and comments are read in the same helper although the strategy's intent non-goal (do not test further quoting variants beyond the rows named in the acceptance criteria) did not plan rows for them. They are covered by the added test case TC-QUOTE-FORM-ROWS because master blocked every one of these commands and a quote reader that misread one would turn a block of a push the shell runs into an allow; the reviewer decides whether the added case is within the request."
+    - The nested-substitution row of TC-QUOTE-STATE-ROWS has no later single quote, and a single quote that is never closed blanks nothing, so a helper without a new quoting context inside a substitution passes it; its passCriteria claim that a one-pass quote tracking fails it does not hold for that helper. TC-QUOTE-FORM-ROWS adds the row that fails such a helper. The planner's variants evidence was not available in this worktree.
+    - "A command with `<<` outside quotes, a heredoc or here-string, blanks nothing, so a `$(...)` inside single quotes in such a command is still blocked as before; heredoc handling stays with WI-0102. A comment is skipped from a word-initial `#` to the end of the line, which also skips a `#` that is data in a heredoc body; skipping can only leave a quote unopened, so the guard blocks more, not less. The scan's regular expression still does not match a substitution whose body contains parentheses, as before."
