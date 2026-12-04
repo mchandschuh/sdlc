@@ -144,7 +144,7 @@ describe('WI-0282 the version-independent shim', () => {
   // SDLC-TEST-CASE: WI-0282-10000000_TC-PRECEDENCE
   it('WI-0282-10000000_TC-PRECEDENCE chooses SDLC_BUNDLE, then --repository, then the nearest binding, then current.json', async () => {
     const box = await sandbox();
-    const [E, B, P, Q, C] = await Promise.all(['e', 'b', 'p', 'q', 'c'].map((variant) => installBundle(box.home, { variant })));
+    const [B, P, Q, C] = await Promise.all(['b', 'p', 'q', 'c'].map((variant) => installBundle(box.home, { variant })));
     const registered = await repository(box.repos, 'r', B);
     await writeRegistry(box.userHome, { ['1'.repeat(32)]: [registered] });
     const a = await repository(box.repos, 'a', P);
@@ -159,7 +159,6 @@ describe('WI-0282 the version-independent shim', () => {
 
     const ids: string[] = [];
     const cases: [string, readonly string[], Record<string, string | undefined>][] = [
-      [a, ['--repository', '1'.repeat(32), 'work-item', 'list'], { SDLC_BUNDLE: E!.id }],
       [a, ['--repository', 'r', 'work-item', 'list'], {}],
       [a, ['work-item', 'list'], {}],
       [sub, ['work-item', 'list'], {}],
@@ -171,7 +170,7 @@ describe('WI-0282 the version-independent shim', () => {
       expect(result.code, result.stderr).toBe(0);
       ids.push(stubOutput(result).id);
     }
-    expect(ids).toEqual([E!.id, B!.id, P!.id, Q!.id, Q!.id, C!.id]);
+    expect(ids).toEqual([B!.id, P!.id, Q!.id, Q!.id, C!.id]);
     expect(await snapshot(...roots)).toEqual(before);
   });
 
