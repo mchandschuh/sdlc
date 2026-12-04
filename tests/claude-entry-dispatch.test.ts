@@ -5188,7 +5188,7 @@ describe('sdlc-claude-entry configuration reload (WI-0099)', () => {
     }
     // WI-0237: a stored configuration without urgentCaps is read with the default urgent caps.
     const urgentCaps = { planner: 3, strategyReviewer: 3, implementer: 3, reviewer: 3, scopeRequestReviewer: 3 };
-    expect(await printedConfig(root), 'config prints the stored configuration').toEqual({ ...stored, urgentCaps, stabilityImproverEvery: 5, acceptance: 'off', sdlcSourceRepository: null });
+    expect(await printedConfig(root), 'config prints the stored configuration').toEqual({ ...stored, urgentCaps, stabilityImproverEvery: 5, acceptance: 'off', scoring: 'off', sdlcSourceRepository: null });
     expect(await readFile(storedPath, 'utf8'), 'the stored configuration is not rewritten').toBe(bytes);
     expect(await configChangedEvents(root), 'no change is logged').toEqual([]);
   }, RELOAD_TIMEOUT);

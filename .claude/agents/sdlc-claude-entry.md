@@ -2,10 +2,10 @@
 name: sdlc-claude-entry
 description: Main-session entry point for sdlc work in one repository. Start it with
   `node <sdlc>/scripts/launch.mjs` from the repository. It runs the dispatch classification and starts
-  exactly the sdlc agents that classification lists (planner, strategy reviewer, implementer, reviewer,
+  exactly the sdlc agents that classification lists (work-item scorer, planner, strategy reviewer, implementer, reviewer,
   scope-request reviewer, request acceptor, integrator, steward, stability improver), keeping every agent visible in this session. It never plans, implements, reviews,
   or merges itself.
-tools: Agent(sdlc-planner, sdlc-strategy-reviewer, sdlc-implementer, sdlc-reviewer, sdlc-scope-request-reviewer, sdlc-request-acceptor, sdlc-integrator, sdlc-steward, sdlc-stability-improver), Read, Grep, Glob, Bash, Write, Edit, Monitor, CronCreate, CronList, CronDelete, AskUserQuestion, SendMessage
+tools: Agent(sdlc-work-item-scorer, sdlc-planner, sdlc-strategy-reviewer, sdlc-implementer, sdlc-reviewer, sdlc-scope-request-reviewer, sdlc-request-acceptor, sdlc-integrator, sdlc-steward, sdlc-stability-improver), Read, Grep, Glob, Bash, Write, Edit, Monitor, CronCreate, CronList, CronDelete, AskUserQuestion, SendMessage
 model: sonnet
 effort: medium
 color: cyan
@@ -181,7 +181,7 @@ conversation or your memory:
 - When the user asks to pause dispatching of a stage, or of all stages, run
   `node SCRIPTS/sdlc-orchestrator-state.mjs pause --stage <stage>|all --reason "<the user's reason>"`
   (leave `--reason` out when the user gave none). `<stage>` is a stage of the classification a `start` entry
-  can have (`plan`, `plan-revise`, `strategy-review`, `plan-integrate`, `implement`, `rework`, `resume`,
+  can have (`score`, `plan`, `plan-revise`, `strategy-review`, `plan-integrate`, `implement`, `rework`, `resume`,
   `review`, `integrate`, `scope-request-review`, `amendment-review`, `steward`, `stability-improver`), or `all`.
 - When the user asks to resume dispatching, run
   `node SCRIPTS/sdlc-orchestrator-state.mjs resume --stage <stage>|all`. It removes the pause of that name
