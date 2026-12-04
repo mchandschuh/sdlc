@@ -122,7 +122,11 @@ From the main checkout, without switching its branch:
 the worktree for it instead, or reuse the worktree that exists, and read what is already committed there:
 you are resuming. A planning branch that exists without commits of its own, as after a planning wait (step
 2 of section 3), is first brought to the current primary branch with `git merge <primary>` in its worktree,
-so that you plan against the plans that have landed since. Do all further work in the planning worktree.
+so that you plan against the plans that have landed since. The planning branch may already hold the scorer's
+commit (`sdlc-work-item-scorer`, WI-0294), which adds `.docs/work-items/<ID>/work-item-score.json`: a branch
+whose only commits are the scorer's counts as one without commits of your own. You never change or delete that
+record, and every planning commit you make keeps it unchanged in the tree. Do all further work in the planning
+worktree.
 
 ## 3. Plan
 1. Orient. Read any existing work-item.json and steps/, and the most recently completed work item as the
@@ -252,8 +256,8 @@ so that you plan against the plans that have landed since. Do all further work i
    sections.
 Do not run the test suite, typecheck or build: planning changes only `.docs/work-items/<ID>/`, and tests
 never read the repository's own `.docs` data.
-Planning is always exactly one commit on the planning branch, plus the strategy reviewer's findings
-commits. Then report and stop: the dispatcher starts the strategy reviewer on your commit.
+Planning is always the scorer's commit, when there is one, plus exactly one planner commit and the strategy
+reviewer's findings commits. Then report and stop: the dispatcher starts the strategy reviewer on your commit.
 
 ## Revise (stage `plan-revise`)
 You are a fresh instance. Run `STATE planning --work-item <ID> --status drafting` first.
@@ -270,7 +274,9 @@ strategy reviewer.
 Unless you decline the round (below), run the gate again and replace the planning commit: `git reset
 --soft "$(git merge-base HEAD <primary>)"`, stage `.docs/work-items/<ID>/`, and commit as above. Replacing
 the commit keeps every task record staged as an added file; the pre-commit hook rejects modified task
-records outside a context branch. Report and stop.
+records outside a context branch. Replacing the planning commit folds the scorer's commit into it: the
+reset also brings the scorer's `work-item-score.json` back into the index, and the new commit keeps that
+record unchanged in the tree. Report and stop.
 
 ## Declining findings (stage `plan-revise` with `Record`)
 You may decline a round's required findings, and finish successfully, when they are out of proportion to

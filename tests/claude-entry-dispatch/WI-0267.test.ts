@@ -283,7 +283,7 @@ describe('the accept stage of the dispatch preview (WI-0267)', () => {
 
     expect(START_ORDER[START_ORDER.indexOf('accept') + 1], 'accept directly before plan').toBe('plan');
     expect(START_ORDER.filter((stage) => stage !== 'accept'), 'every other stage keeps its place').toEqual(
-      ['plan-integrate', 'integrate', 'review', 'strategy-review', 'scope-request-review', 'amendment-review', 'rework', 'resume', 'implement', 'plan-revise', 'plan'],
+      ['plan-integrate', 'integrate', 'review', 'strategy-review', 'scope-request-review', 'amendment-review', 'rework', 'resume', 'implement', 'plan-revise', 'plan', 'score'],
     );
   }, TIMEOUT);
 

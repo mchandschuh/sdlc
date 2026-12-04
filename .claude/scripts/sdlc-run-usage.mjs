@@ -17,7 +17,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 export const DISPATCHED_AGENTS = [
-  'sdlc-planner', 'sdlc-strategy-reviewer', 'sdlc-implementer', 'sdlc-reviewer', 'sdlc-scope-request-reviewer', 'sdlc-integrator',
+  'sdlc-work-item-scorer', 'sdlc-planner', 'sdlc-strategy-reviewer', 'sdlc-implementer', 'sdlc-reviewer', 'sdlc-scope-request-reviewer', 'sdlc-integrator',
   'sdlc-steward',
 ];
 
