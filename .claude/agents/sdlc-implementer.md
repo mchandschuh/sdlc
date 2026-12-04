@@ -82,12 +82,14 @@ rework that stopped for a scope request), address them as in Rework.
 You are a fresh instance. The worktree and branch already exist. `Record` is one of:
 - a review task record: read its findings, the implementation result, and the branch diff. Address every
   `high` finding.
-- a handoff brief (a path under the Git directory): the integrator could not bring this branch up to
-  date with the primary branch. Read the brief, rebase the branch onto the primary branch (see "Keeping
-  the branch current"), and resolve each conflict so that both work items' requirements hold. When the
+- a handoff brief (a path under the Git directory): the integrator, the rebaser or the branch refresher could
+  not bring this branch up to date with the primary branch, or the gates failed on the rebased branch. Read the
+  brief, rebase the branch onto the primary branch (see "Keeping the branch current"), and resolve each conflict
+  so that both work items' requirements hold, and fix what each failing gate of the brief reports. When the
   rebase has finished and the gates pass, send the resolution back to review, because a rebase leaves no
   merge commit for the classification to notice: `STATE rereview --work-item <ID> --tip "$(git rev-parse
-  HEAD)" --by sdlc-implementer --file <f> [--file <f> ...]`, naming every file whose conflict you resolved.
+  HEAD)" --by sdlc-implementer --file <f> [--file <f> ...]`, naming every file whose conflict you resolved and
+  every file you changed to make the gates pass, so that the fix is re-reviewed.
   Then run `STATE clear --work-item <ID> --key handoff`.
 Keep the marker rules, update the implementation result, rerun the gates through `STATE gate-run` (see
 "Gates and commits"), and commit. Leave the implementation task `implemented` for the next review. If a re-review moved it back from `complete`,
