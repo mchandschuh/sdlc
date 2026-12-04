@@ -420,6 +420,12 @@ draft is filed, and names the work item filed from that draft: the work item
 whose request commit on the primary branch carries the line
 `Request-Draft: <key>`, `<key>` being the draft's key.
 
+A requester reads the target repository's guidelines before it writes. Before writing the request, read the
+guidelines of the repository the request is for with `sdlc --repository <name> guidelines show` (section 3.6;
+`<name>` as in section 2). In the request, name the scope clause it falls under, or say that none does and why it
+should still be accepted. When `guidelines show` reports that the repository has no guidelines file, say in the
+request that it has no guidelines file.
+
 `--authored-by <author>` and `--from-repository <repository>` record where the
 request came from: who wrote it (an agent that asks for a request names itself
 as the `requestedBy` of its draft, for example `sdlc-steward`) and the repository
