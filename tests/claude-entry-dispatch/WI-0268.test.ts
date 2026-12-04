@@ -11,12 +11,12 @@ import { chmod, mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { userRepositoryDirectory } from '../support/configuration-layers.js';
 import {
   cleanupTemporaryDirectories, commitAll, git, ITEMS, pinRoundLimits, preview, ROUND_LIMITS, state, trackTemporaryDirectory, write,
 } from '../support/claude-entry-dispatch.js';
 
 const TIMEOUT = 120_000;
-const REPOSITORY_CONFIG = '.claude/sdlc-orchestrator.json';
 const GUIDELINES = '.docs/repository-guidelines.md';
 const launcher = join(resolve(import.meta.dirname, '..', '..'), 'scripts', 'launch.mjs');
 const ACCEPTOR = 'sdlc-request-acceptor';
@@ -45,6 +45,7 @@ afterEach(cleanupTemporaryDirectories);
 
 interface LaunchRepository {
   readonly root: string;
+  readonly directory: string;
   readonly file: string;
   readonly env: NodeJS.ProcessEnv;
 }
@@ -63,8 +64,12 @@ async function launchRepository(): Promise<LaunchRepository> {
   await mkdir(join(parent, 'home'));
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(process.env)) if (!key.startsWith('GIT_')) env[key] = value;
-  Object.assign(env, { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', HOME: join(parent, 'home'), PATH: `${bin}:${process.env.PATH ?? ''}` });
-  return { root, file: join(root, REPOSITORY_CONFIG), env };
+  const sdlcHome = join(parent, 'home', '.sdlc');
+  Object.assign(env, { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', HOME: join(parent, 'home'), SDLC_HOME: sdlcHome, PATH: `${bin}:${process.env.PATH ?? ''}` });
+  delete env.SDLC_CONFIG;
+  // `caps` is machine-scope: the repository's own settings live in the per-user repository file of the sdlc home.
+  const directory = await userRepositoryDirectory(sdlcHome, root);
+  return { root, directory, file: join(directory, 'config.json'), env };
 }
 
 function printConfig(repository: LaunchRepository): { readonly status: number | null; readonly stdout: string; readonly stderr: string } {
@@ -85,7 +90,7 @@ describe('the cap of the request acceptor (WI-0268)', () => {
     const base = JSON.parse(first.stdout) as PrintedConfig;
     expect(base.config.caps.requestAcceptor, 'the default').toBe(1);
 
-    await mkdir(join(repository.root, '.claude'), { recursive: true });
+    await mkdir(repository.directory, { recursive: true });
     await writeFile(repository.file, `${JSON.stringify({ caps: { requestAcceptor: 2 } })}\n`);
     const second = printConfig(repository);
     expect(second.status, second.stderr).toBe(0);
