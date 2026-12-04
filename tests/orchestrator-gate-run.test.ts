@@ -548,6 +548,63 @@ describe('STATE gate-run', () => {
       { agent: 'run-term', code: 143, signal: null, exitCode: [143] },
     ]);
   }, TEST_TIMEOUT_MS);
+
+  // SDLC-TEST-CASE: WI-0247-10000000_TC-STEWARD-RUN-COUNTED
+  it('WI-0247-10000000_TC-STEWARD-RUN-COUNTED a steward run waits for a turn, holds it against another run, and logs its gate-start and gate-end events', async () => {
+    const fx = await fixture({ gateConcurrency: 1 });
+    const outB = Buffer.from('steward suite stdout: café ✓\nno newline at the end', 'utf8');
+    const errB = Buffer.from([0x73, 0x74, 0x65, 0x77, 0x0a, 0x00, 0xff, 0x7f]);
+    const commandA = await gate(fx, 'gA', { hold: true });
+    const commandB = await gate(fx, 'gB', { hold: true, stdout: outB, stderr: errB, exitCode: 3 });
+    const commandC = await gate(fx, 'gC', { hold: true });
+    const runA = gateRun(fx.worktree, { workItem: 'WI-0001', agent: 'run-a', command: commandA });
+    await waitFor('gate A to start', gateStarted(fx, 'gA'));
+    const runB = gateRun(fx.main, { workItem: 'steward', agent: 'sdlc-steward', command: commandB });
+    await waitFor('the gate-start event of the steward run', startLogged(fx, 'sdlc-steward'));
+    await sleep(HOLD_MS);
+    expect(await gateRecord(fx, 'gB', 'start'), 'the steward gate waits while gate A runs').toBeUndefined();
+    await release(fx, 'gA');
+    await waitFor('the steward gate to start', gateStarted(fx, 'gB'));
+    const runC = gateRun(fx.worktree, { workItem: 'WI-0001', agent: 'run-c', command: commandC });
+    await waitFor('the gate-start event of run C', startLogged(fx, 'run-c'));
+    await sleep(HOLD_MS);
+    expect(await gateRecord(fx, 'gC', 'start'), 'gate C waits while the steward gate runs').toBeUndefined();
+    await release(fx, 'gB');
+    const resultB = await runB.done;
+    await release(fx, 'gC');
+    const [resultA, resultC] = await Promise.all([runA.done, runC.done]);
+
+    expect([resultA.code, resultC.code], 'runs A and C exit 0').toEqual([0, 0]);
+    expect(resultB.code, 'the steward run exits with its gate\'s code').toBe(3);
+    expect(resultB.stdout.equals(outB), `the steward run stdout is the gate's bytes: ${JSON.stringify(resultB.stdout.toString('latin1'))}`).toBe(true);
+    expect(resultB.stderr.equals(errB), `the steward run stderr is the gate's bytes: ${JSON.stringify(resultB.stderr.toString('latin1'))}`).toBe(true);
+    expect(await startCount(fx, 'gB'), 'the steward gate started once').toBe(1);
+    const gA = (await gateRecord(fx, 'gA', 'end'))!;
+    const gB = await bothRecords(fx, 'gB');
+    const gC = (await gateRecord(fx, 'gC', 'start'))!;
+    expect(gB.start.at, 'the steward gate starts no earlier than gate A ended').toBeGreaterThanOrEqual(gA.at);
+    expect(gC.at, 'gate C starts no earlier than the steward gate ended').toBeGreaterThanOrEqual(gB.end.at);
+
+    const { start, ends } = await runEvents(fx, 'sdlc-steward');
+    expect(start, 'the steward gate-start').toMatchObject({ workItemId: 'steward', agent: 'sdlc-steward', command: commandB });
+    expect(typeof start.runId === 'string' && start.runId.length > 0, 'the steward runId').toBe(true);
+    expect(ends, 'one steward gate-end event').toHaveLength(1);
+    expect(ends[0], 'the steward gate-end').toMatchObject({ runId: start.runId, workItemId: 'steward', agent: 'sdlc-steward', command: commandB, exitCode: 3 });
+  }, TEST_TIMEOUT_MS);
+
+  // SDLC-TEST-CASE: WI-0247-10000000_TC-OTHER-VALUE-REFUSED
+  it('WI-0247-10000000_TC-OTHER-VALUE-REFUSED still refuses a --work-item value that is neither a work-item identifier nor steward, before any command starts', async () => {
+    const fx = await fixture({ gateConcurrency: 1 });
+    const command = await gate(fx, 'marker');
+    const result = await gateRun(fx.main, { workItem: 'stewards', agent: 'sdlc-steward', command }).done;
+    expect(result.code, 'exit code').toBe(1);
+    expect(result.stdout.toString('utf8'), 'nothing on stdout').toBe('');
+    const stderr = result.stderr.toString('utf8');
+    expect(stderr.trimEnd().split('\n'), 'one stderr line').toHaveLength(1);
+    expect(stderr, 'the line names the value as not a work-item identifier').toContain('"stewards" is not a work-item identifier');
+    expect(existsSync(join(fx.coordination, 'marker.start')), 'no command started').toBe(false);
+    expect(await gateEvents(fx), 'no gate event logged').toEqual([]);
+  }, TEST_TIMEOUT_MS);
 });
 
 // WI-0228: `STATE primary-gates` runs its gates only while it holds one of the same `gateConcurrency` turns
