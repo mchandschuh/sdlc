@@ -18,7 +18,7 @@ beforeAll(async () => {
   two = await createCheckout(world, '2.0.0');
 }, 120_000);
 
-afterAll(cleanupWorlds);
+afterAll(cleanupWorlds, 120_000);
 
 async function bound(world: World, checkout: Checkout, cwd: string): Promise<string> {
   const result = await install(world, checkout, { cwd, args: ['--bind'] });

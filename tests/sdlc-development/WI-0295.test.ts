@@ -26,7 +26,7 @@ const CONFIG_V2 = 'https://schemas.handschuh.dev/sdlc/config/v2';
 afterAll(async () => {
   await cleanup();
   await cleanupWorlds();
-});
+}, TIME_LIMIT_MS);
 
 let template: string;
 let stub: StubClaude;

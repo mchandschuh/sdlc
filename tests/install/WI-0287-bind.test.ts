@@ -29,7 +29,7 @@ beforeAll(async () => {
   two = await createCheckout(world, '2.0.0');
 }, 180_000);
 
-afterAll(cleanupWorlds);
+afterAll(cleanupWorlds, 120_000);
 
 async function readBinding(root: string): Promise<Binding> {
   return readJson<Binding>(join(root, '.sdlc', 'binding.json'));
