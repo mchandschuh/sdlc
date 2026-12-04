@@ -1408,3 +1408,68 @@ describe('work-item new refuses --request content that begins with front matter 
     expect(await gitOutput(repositoryRoot, ['show', `master:${report.requestPath}`])).toBe(`---\ntitle: Kept\npriority: medium\nauthoredBy: work-item-new-tests\nfromRepository: fixture-repository\n---\n\n${content}`);
   });
 });
+
+describe('work-item new --message-line (WI-0235)', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0235-10000000_TC-MESSAGE-LINES
+  it('WI-0235-10000000_TC-MESSAGE-LINES writes the message lines after the subject and a blank line in the one request commit, with --title and with --file, and leaves the commit without the option as the subject alone', async () => {
+    const { repositoryRoot, requests } = await createFileFixture();
+    const output: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    const message = (commit: string): Promise<string> => gitOutput(repositoryRoot, ['log', '-1', '--format=%B', commit]);
+    const title = 'Request with message lines';
+    const text = 'The request text.';
+
+    const parent = await git(repositoryRoot, ['rev-parse', 'master']);
+    await expect(main([
+      'work-item', 'new', '--title', title, ...ORIGIN, '--request', text, '--message-line', 'Request-Draft: first', '--message-line', 'Second: line', '--repository-root', repositoryRoot, '--json',
+    ])).resolves.toBe(0);
+    const titled = JSON.parse(output.join('\n')) as { requestPath: string; commit: string; message: string };
+    expect(titled.message, 'the report keeps the subject').toBe(`WI-0004: request: ${title}`);
+    expect(await git(repositoryRoot, ['rev-parse', 'master']), 'master is at the reported commit').toBe(titled.commit);
+    expect(await git(repositoryRoot, ['rev-list', '--count', `${parent}..master`]), 'exactly one commit').toBe('1');
+    expect(await git(repositoryRoot, ['rev-parse', `${titled.commit}^`]), 'its parent is the previous tip').toBe(parent);
+    expect((await message(titled.commit)).trimEnd()).toBe(`WI-0004: request: ${title}\n\nRequest-Draft: first\nSecond: line`);
+    expect(await git(repositoryRoot, ['diff-tree', '--no-commit-id', '--name-only', '-r', titled.commit])).toBe(titled.requestPath);
+    const withLines = await gitOutput(repositoryRoot, ['show', `master:${titled.requestPath}`]);
+
+    output.length = 0;
+    await expect(main(['work-item', 'new', '--title', title, ...ORIGIN, '--request', text, '--repository-root', repositoryRoot, '--json'])).resolves.toBe(0);
+    const plain = JSON.parse(output.join('\n')) as { requestPath: string; commit: string; message: string };
+    expect(plain.message).toBe(`WI-0005: request: ${title}`);
+    expect((await message(plain.commit)).trimEnd(), 'without the option the message is the subject').toBe(plain.message);
+    expect(await gitOutput(repositoryRoot, ['show', `master:${plain.requestPath}`]), 'the request document is the same as without the option').toBe(withLines);
+
+    const document = '---\ntitle: File request with a line\npriority: low\nauthoredBy: work-item-new-tests\nfromRepository: fixture-repository\n---\n\nFile body.\n';
+    const path = await writeRequestFile(requests, 'request.md', document);
+    const beforeFile = await git(repositoryRoot, ['rev-parse', 'master']);
+    output.length = 0;
+    await expect(main(['work-item', 'new', '--file', path, '--message-line', 'Only: line', '--repository-root', repositoryRoot, '--json'])).resolves.toBe(0);
+    const filed = JSON.parse(output.join('\n')) as { requestPath: string; commit: string; message: string };
+    expect(filed.message).toBe('WI-0006: request: File request with a line');
+    expect(await git(repositoryRoot, ['rev-list', '--count', `${beforeFile}..master`]), 'exactly one commit').toBe('1');
+    expect((await message(filed.commit)).trimEnd()).toBe('WI-0006: request: File request with a line\n\nOnly: line');
+    expect(await gitOutput(repositoryRoot, ['show', `master:${filed.requestPath}`]), 'the file is committed unchanged').toBe(document);
+  });
+
+  // SDLC-TEST-CASE: WI-0235-10000000_TC-MESSAGE-LINE-REFUSED
+  it('WI-0235-10000000_TC-MESSAGE-LINE-REFUSED does not let --message-line bypass the missing title and work-item new edit rejects it as unknown', async () => {
+    const { repositoryRoot } = await createFileFixture();
+    const output: string[] = [];
+    const errors: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => errors.push(values.join(' ')));
+    await expect(main(['work-item', 'new', '--title', 'Editable request', ...ORIGIN, '--request', 'Body.', '--repository-root', repositoryRoot])).resolves.toBe(0);
+    output.length = 0;
+    const before = await fileFixtureState(repositoryRoot);
+
+    await expect(main(['work-item', 'new', '--message-line', 'Request-Draft: k', '--repository-root', repositoryRoot])).resolves.toBe(1);
+    expect(errors).toEqual(['Missing required argument: title']);
+    expect(await fileFixtureState(repositoryRoot)).toEqual(before);
+
+    errors.length = 0;
+    await expect(main(['work-item', 'new', 'edit', '--work-item', 'WI-0004', '--title', 'Edited', '--message-line', 'Request-Draft: k', '--repository-root', repositoryRoot])).resolves.toBe(1);
+    expect(errors, 'yargs names a hyphenated unknown option with its camel-case alias').toEqual(['Unknown arguments: message-line, messageLine']);
+    expect(output).toEqual([]);
+    expect(await fileFixtureState(repositoryRoot)).toEqual(before);
+  });
+});

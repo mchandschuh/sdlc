@@ -951,3 +951,38 @@ describe('edit drafts: the request filer (WI-0243)', () => {
     expect(existsSync(mainCheckoutLock(fx)), 'the lock is free after the pass').toBe(false);
   }, TEST_TIMEOUT_MS);
 });
+
+describe('the request filer files each draft in the one commit work-item new makes (WI-0235)', () => {
+  /** The number of reflog entries of master, and its newest commit id. */
+  async function masterReflog(fx: Fixture): Promise<string[]> {
+    return (await git(fx, ['reflog', 'show', '--format=%H', 'refs/heads/master'])).split('\n').filter(Boolean);
+  }
+
+  // SDLC-TEST-CASE: WI-0235-10000000_TC-FILER-ONE-COMMIT
+  it('WI-0235-10000000_TC-FILER-ONE-COMMIT adds one reflog entry of master per filed draft, the filing commit named in the outcome line, with the Request-Draft line and the trailer, or without the trailer when commitTrailer is empty', async () => {
+    const fx = await fixture();
+    const base = await masterReflog(fx);
+
+    await putDraft(fx, 'accepted', 'trailer-key.md', draft('trailer-key', 'Request filed with a trailer', 'medium'));
+    const withTrailer = await filer(fx);
+    expect(withTrailer.status, withTrailer.stderr).toBe(0);
+    const afterFirst = await masterReflog(fx);
+    expect(afterFirst, 'one reflog entry for the pass').toHaveLength(base.length + 1);
+    const first = await masterTip(fx);
+    expect(afterFirst[0]).toBe(first);
+    expect(outputLines(withTrailer)).toEqual([`filed trailer-key as WI-0001 at ${first}`]);
+    expect((await git(fx, ['log', '-1', '--format=%B', first])).trimEnd(), 'subject, blank line, Request-Draft, trailer').toBe(`WI-0001: request: Request filed with a trailer\n\nRequest-Draft: trailer-key\n${TRAILER}`);
+
+    await writeFile(join(fx.main, '.git', 'sdlc-orchestrator', 'config.json'), `${JSON.stringify({ commitTrailer: '' }, null, 2)}\n`);
+    await putDraft(fx, 'accepted', 'plain-key.md', draft('plain-key', 'Request filed without a trailer', 'low'));
+    const withoutTrailer = await filer(fx);
+    expect(withoutTrailer.status, withoutTrailer.stderr).toBe(0);
+    const afterSecond = await masterReflog(fx);
+    expect(afterSecond, 'one reflog entry for the second pass').toHaveLength(afterFirst.length + 1);
+    const second = await masterTip(fx);
+    expect(afterSecond[0]).toBe(second);
+    expect(outputLines(withoutTrailer)).toEqual([`filed plain-key as WI-0002 at ${second}`]);
+    expect((await git(fx, ['log', '-1', '--format=%B', second])).trimEnd(), 'the message ends at the Request-Draft line').toBe('WI-0002: request: Request filed without a trailer\n\nRequest-Draft: plain-key');
+    expect(await markdownFiles(join(fx.main, DRAFTS, 'accepted')), 'accepted/ is empty').toEqual([]);
+  }, TEST_TIMEOUT_MS);
+});

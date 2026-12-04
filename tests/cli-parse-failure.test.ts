@@ -318,7 +318,7 @@ describe('mutating commands', { timeout: MUTATING_TEST_TIME_LIMIT_MS }, () => {
   it('WI-0058-10000000_TC-NEW-MISSING-AND-EMPTY-TITLE rejects a missing or empty title without mutation', async () => {
     const root = await mutationRepository();
     const before = await snapshot(root);
-    const usage = 'Usage: sdlc work-item new (--title <title> --authored-by <author> --from-repository <repository> | --file <file-path>)\n       [--request <request | file path>] [--priority <priority>] [--depends-on <work-item-id>]...\n       [--override <pointer>=<json>]... [--repository-root <path>] [--json]';
+    const usage = 'Usage: sdlc work-item new (--title <title> --authored-by <author> --from-repository <repository> | --file <file-path>)\n       [--request <request | file path>] [--priority <priority>] [--depends-on <work-item-id>]...\n       [--message-line <text>]... [--override <pointer>=<json>]... [--repository-root <path>] [--json]';
 
     expect(await run(['work-item', 'new'], root)).toEqual({ code: 1, stdout: [], stderr: ['Missing required argument: title'] });
     expect(await run(['work-item', 'new', '--title'], root)).toEqual({ code: 1, stdout: [], stderr: [usage] });
