@@ -5,7 +5,8 @@
  * no test reads the repository's own .docs/work-items data.
  */
 import { execFile } from 'node:child_process';
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -324,24 +325,24 @@ describe('work-item list filtering, sorting, and limiting', { timeout: 120_000 }
         path: '.docs/work-items/WI-0003/work-item-request.md',
       });
 
+      // WI-0255: a directory without work-item-request.md, work-item.json or a task record is not an sdlc work item.
       const missingRecord = join(regression, '.docs', 'work-items', 'WI-0012');
       await mkdir(missingRecord, { recursive: true });
       await writeFile(join(missingRecord, 'notes.txt'), 'neither record\n');
-      const expectedFinding = `Work item record not found: ${join(missingRecord, 'work-item.json')}`;
 
       const withFinding = await checkedRun(['--json']);
-      expect(withFinding.code).toBe(1);
+      expect(withFinding.code).toBe(0);
       expect(report(withFinding)).toEqual({ schema: WORK_ITEM_LIST_SCHEMA, ...await discoverWorkItems(regression) });
-      expect(report(withFinding).findings).toEqual([expectedFinding]);
+      expect(report(withFinding).findings).toEqual([]);
 
       const filtered = await checkedRun(['--status', 'planned', '--json']);
-      expect(filtered.code).toBe(1);
+      expect(filtered.code).toBe(0);
       expect(report(filtered).items.map((item) => item.workItemId)).toEqual(['WI-0002', 'WI-0010']);
-      expect(report(filtered).findings).toEqual([expectedFinding]);
+      expect(report(filtered).findings).toEqual([]);
 
       const plain = await checkedRun([]);
-      expect(plain.code).toBe(1);
-      expect(plain.stderr).toEqual([`Finding: ${expectedFinding}`]);
+      expect(plain.code).toBe(0);
+      expect(plain.stderr).toEqual([]);
     } finally {
       await removeFixtureRepository(regression);
     }
@@ -973,6 +974,125 @@ describe('WI-0225 work-item list help and response schemas name the withdrawn st
       const description = flatten(schema.$defs.WorkItem.properties.status.description);
       expect(description, schemaPath).toContain('The work-item lifecycle status');
       expect(description, schemaPath).toContain('a request-only entry has the status written, or withdrawn when its front matter has status: withdrawn');
+    }
+  });
+});
+
+/**
+ * WI-0255: directories under .docs/work-items/ that hold no sdlc record. FIX-READ-REPOSITORY: a committed
+ * request-only WI-0002, a committed WI-0001 holding README.md and steps/01.md, an untracked WI-0003 holding only
+ * notes.txt, and an untracked archive/ holding only README.md. The commands run through main() inside it with an
+ * empty HOME and no SDLC_CONFIG.
+ */
+async function createReadRepository(): Promise<string> {
+  const root = await createWorkItemFixtureRepository({
+    prefix: 'sdlc-work-item-foreign-directories-',
+    files: {
+      '.docs/work-items/WI-0002/work-item-request.md': '# Fixture request WI-0002\n\nRequest body.\n',
+      '.docs/work-items/WI-0001/README.md': 'earlier format\n',
+      '.docs/work-items/WI-0001/steps/01.md': 'step\n',
+    },
+  });
+  await execFileAsync('git', ['-C', root, 'commit', '--quiet', '-m', 'fixture']);
+  await mkdir(join(root, '.docs/work-items/WI-0003'), { recursive: true });
+  await writeFile(join(root, '.docs/work-items/WI-0003/notes.txt'), 'notes\n');
+  await mkdir(join(root, '.docs/work-items/archive'), { recursive: true });
+  await writeFile(join(root, '.docs/work-items/archive/README.md'), 'archive\n');
+  return root;
+}
+
+async function runCommand(root: string, command: readonly string[], args: readonly string[]): Promise<RunResult> {
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  const home = await mkdtemp(join(tmpdir(), 'sdlc-work-item-foreign-home-'));
+  const saved = { HOME: process.env.HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME, SDLC_CONFIG: process.env.SDLC_CONFIG };
+  const log = vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => { stdout.push(values.join(' ')); });
+  const error = vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => { stderr.push(values.join(' ')); });
+  const originalCwd = process.cwd();
+  try {
+    process.env.HOME = home;
+    process.env.XDG_CONFIG_HOME = home;
+    delete process.env.SDLC_CONFIG;
+    process.chdir(root);
+    const code = await main([...command, ...args]);
+    return { code, stdout, stderr };
+  } finally {
+    process.chdir(originalCwd);
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    log.mockRestore();
+    error.mockRestore();
+    await rm(home, { recursive: true, force: true });
+  }
+}
+
+interface NextReport {
+  readonly workItem: { readonly workItemId: string } | null;
+  readonly skipped: ReadonlyArray<{ readonly workItemId: string }>;
+  readonly findings: string[];
+}
+
+describe('WI-0255 work-item list, next and summary and directories without an sdlc record', { timeout: 120_000 }, () => {
+  // SDLC-TEST-CASE: WI-0255-10000000_TC-READ-COMMANDS-FOREIGN-SILENT
+  it('WI-0255-10000000_TC-READ-COMMANDS-FOREIGN-SILENT reports no finding for directories without an sdlc record in list, next and summary', async () => {
+    const root = await createReadRepository();
+    try {
+      const listed = await runCommand(root, ['work-item', 'list'], ['--json']);
+      expect(listed.code, listed.stderr.join('\n')).toBe(0);
+      const listReport = JSON.parse(listed.stdout.join('\n')) as ListReport;
+      expect(listReport.items.map((item) => item.workItemId)).toEqual(['WI-0002']);
+      expect(listReport.findings).toEqual([]);
+
+      const plain = await runCommand(root, ['work-item', 'list'], []);
+      expect(plain.code).toBe(0);
+      expect(plain.stderr).toEqual([]);
+
+      const next = await runCommand(root, ['work-item', 'next'], ['--json']);
+      expect(next.code, next.stderr.join('\n')).toBe(0);
+      const nextReport = JSON.parse(next.stdout.join('\n')) as NextReport;
+      expect(nextReport.workItem?.workItemId).toBe('WI-0002');
+      expect(nextReport.findings).toEqual([]);
+      expect(nextReport.skipped).toEqual([]);
+
+      const summary = await runCommand(root, ['work-item', 'summary'], ['--work-item', 'WI-0002']);
+      expect(summary.code, summary.stderr.join('\n')).toBe(0);
+      expect(summary.stdout.join('\n')).toContain('WI-0002: Fixture request WI-0002');
+
+      const unknown = await runCommand(root, ['work-item', 'summary'], ['--work-item', 'WI-0001']);
+      expect(unknown.code).toBe(1);
+      expect(unknown.stdout).toEqual([]);
+      expect(unknown.stderr).toEqual(['Work item not found: WI-0001']);
+    } finally {
+      await removeFixtureRepository(root);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0255-10000000_TC-READ-COMMANDS-LOST-RECORDS
+  it('WI-0255-10000000_TC-READ-COMMANDS-LOST-RECORDS still reports a lost work-item.json beside directories without an sdlc record in list and next', async () => {
+    const root = await createReadRepository();
+    try {
+      await mkdir(join(root, '.docs/work-items/WI-0004'), { recursive: true });
+      await writeFile(join(root, '.docs/work-items/WI-0004/work-item.json'), record('WI-0004', 'planned'));
+      await execFileAsync('git', ['-C', root, 'add', '--', '.docs/work-items/WI-0004']);
+      await execFileAsync('git', ['-C', root, 'commit', '--quiet', '-m', 'WI-0004']);
+      await rm(join(root, '.docs/work-items/WI-0004/work-item.json'));
+      await mkdir(join(root, '.docs/work-items/WI-0005/steps'), { recursive: true });
+      await writeFile(join(root, '.docs/work-items/WI-0005/steps/WI-0005-10000000-task.yaml'), 'taskUid: WI-0005-10000000\n');
+      const expectedFindings = ['WI-0004', 'WI-0005'].map((id) => `Work item record not found: ${root}/.docs/work-items/${id}/work-item.json`);
+
+      const listed = await runCommand(root, ['work-item', 'list'], ['--json']);
+      expect(listed.code).toBe(1);
+      const listReport = JSON.parse(listed.stdout.join('\n')) as ListReport;
+      expect(listReport.findings).toEqual(expectedFindings);
+      expect(listReport.items.map((item) => item.workItemId)).toEqual(['WI-0002']);
+
+      const next = await runCommand(root, ['work-item', 'next'], ['--json']);
+      expect(next.code).toBe(1);
+      expect((JSON.parse(next.stdout.join('\n')) as NextReport).findings).toEqual(expectedFindings);
+    } finally {
+      await removeFixtureRepository(root);
     }
   });
 });

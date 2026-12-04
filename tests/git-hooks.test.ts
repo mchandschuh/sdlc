@@ -1135,6 +1135,105 @@ describe('pre-commit request-only work items', { timeout: HOOK_TEST_TIME_LIMIT_M
   });
 });
 
+describe('WI-0255 pre-commit and directories without an sdlc record', { timeout: HOOK_TEST_TIME_LIMIT_MS }, () => {
+  const FOREIGN_RECORD_CLOSING = (workItemId: string): string => `Work-item validation failed for ${workItemId}. Commit blocked.`;
+
+  // SDLC-TEST-CASE: WI-0255-10000000_TC-HOOK-FOREIGN-COMMIT
+  it('WI-0255-10000000_TC-HOOK-FOREIGN-COMMIT commits directories without an sdlc record silently and without validating them', async () => {
+    const repository = await createRepository();
+    const earlier = ['README.md', 'steps/01.md', 'prompts/p.md'].map((name) => `.docs/work-items/WI-0005/${name}`);
+    for (const path of earlier) await stage(repository.root, path, 'earlier format\n');
+    await commitFixture(repository.root, ['.docs/work-items/WI-0005'], 'earlier-format WI-0005');
+    const head = await git(repository.root, ['rev-parse', 'HEAD']);
+    const staged = ['.docs/work-items/WI-0005/README.md', '.docs/work-items/WI-0005/steps/02.md', '.docs/work-items/WI-0006/README.md'];
+    for (const path of staged) await stage(repository.root, path, 'changed\n');
+
+    const result = await quietCommit(repository.root, { SDLC_HOOK_CLI_LOG: repository.log, SDLC_HOOK_FAIL_IDS: 'WI-0005,WI-0006' });
+
+    expect(result.code, result.output).toBe(0);
+    expect(result.output).toBe('');
+    expect(await git(repository.root, ['rev-parse', 'HEAD~1'])).toBe(head);
+    expect((await git(repository.root, ['show', '--name-only', '--format=', 'HEAD'])).split('\n').sort()).toEqual([...staged].sort());
+    expect(await cliLog(repository.log)).toEqual([]);
+  });
+
+  // SDLC-TEST-CASE: WI-0255-10000000_TC-HOOK-MIXED-COMMIT
+  it('WI-0255-10000000_TC-HOOK-MIXED-COMMIT still validates a work item staged beside a directory without an sdlc record', async () => {
+    const repository = await createRepository();
+    await stage(repository.root, '.docs/work-items/WI-0007/README.md', 'earlier format\n');
+    await stage(repository.root, '.docs/work-items/WI-0008/work-item.json', '{"fixture":true}\n');
+    const head = await git(repository.root, ['rev-parse', 'HEAD']);
+    const status = await git(repository.root, ['status', '--short', '--untracked-files=no']);
+
+    const blocked = await quietCommit(repository.root, { SDLC_HOOK_CLI_LOG: repository.log, SDLC_HOOK_FAIL_IDS: 'WI-0007,WI-0008' });
+
+    expect(blocked.code, blocked.output).not.toBe(0);
+    expect(blocked.output).toContain('invalid fixture for WI-0008');
+    expect(blocked.output).toContain(FOREIGN_RECORD_CLOSING('WI-0008'));
+    expect(blocked.output).not.toContain('WI-0007');
+    expect(await git(repository.root, ['rev-parse', 'HEAD'])).toBe(head);
+    expect(await git(repository.root, ['status', '--short', '--untracked-files=no'])).toBe(status);
+
+    const passed = await quietCommit(repository.root, { SDLC_HOOK_CLI_LOG: repository.log, SDLC_HOOK_FAIL_IDS: 'WI-0007' });
+
+    expect(passed.code, passed.output).toBe(0);
+    expect(passed.output).toBe('');
+    expect(await cliLog(repository.log)).toEqual(['WI-0008', 'WI-0008']);
+  });
+
+  // SDLC-TEST-CASE: WI-0255-10000000_TC-HOOK-LOST-RECORDS-BLOCK
+  it('WI-0255-10000000_TC-HOOK-LOST-RECORDS-BLOCK keeps refusing directories that hold or held an sdlc record', async () => {
+    const repository = await createRepository();
+    const failing = { SDLC_HOOK_CLI_LOG: repository.log, SDLC_HOOK_FAIL_IDS: 'WI-0010,WI-0011,WI-0012,WI-0013' };
+    const refuse = async (label: string): Promise<{ output: string; staged: string; head: string }> => {
+      const head = await git(repository.root, ['rev-parse', 'HEAD']);
+      const staged = await git(repository.root, ['status', '--short', '--untracked-files=no']);
+      const result = await quietCommit(repository.root, failing);
+      expect(result.code, `${label}\n${result.output}`).not.toBe(0);
+      expect(await git(repository.root, ['rev-parse', 'HEAD']), label).toBe(head);
+      expect(await git(repository.root, ['status', '--short', '--untracked-files=no']), label).toBe(staged);
+      return { output: result.output, staged, head };
+    };
+    const task = (workItemId: string): string => `.docs/work-items/${workItemId}/steps/${workItemId}-10000000-task.yaml`;
+
+    // (a) a staged deletion of work-item.json, the directory keeping only its README.md
+    const recordPath = '.docs/work-items/WI-0010/work-item.json';
+    await stage(repository.root, recordPath, '{"fixture":true}\n');
+    await stage(repository.root, '.docs/work-items/WI-0010/README.md', 'earlier format\n');
+    await commitFixture(repository.root, ['.docs/work-items/WI-0010']);
+    await git(repository.root, ['rm', '--quiet', '--', recordPath]);
+    const deletion = await refuse('deleted work-item.json');
+    expect(deletion.output).toContain(`Staged deletion of ${recordPath} is not allowed`);
+    await git(repository.root, ['reset', '--quiet', 'HEAD', '--', recordPath]);
+    await git(repository.root, ['checkout', '--', recordPath]);
+
+    // (b) a request-only work item whose request is deleted, with a new README.md beside it
+    await stage(repository.root, requestPath('WI-0011'), requestContent('WI-0011'));
+    await commitFixture(repository.root, ['.docs/work-items/WI-0011']);
+    await git(repository.root, ['rm', '--quiet', '--', requestPath('WI-0011')]);
+    await stage(repository.root, '.docs/work-items/WI-0011/README.md', 'earlier format\n');
+    const removedRequest = await refuse('deleted request');
+    expect(removedRequest.output).toContain(FOREIGN_RECORD_CLOSING('WI-0011'));
+    expect(await cliLog(repository.log)).toContain('WI-0011');
+    await git(repository.root, ['reset', '--hard', '--quiet', 'HEAD']);
+    await git(repository.root, ['clean', '--force', '--quiet', '-d', '--', '.docs']);
+
+    // (c) a change to a task record in a directory without a request and a work-item.json
+    await stage(repository.root, task('WI-0012'), 'draft: true\n');
+    await commitFixture(repository.root, ['.docs/work-items/WI-0012']);
+    await stage(repository.root, task('WI-0012'), 'draft: false\n');
+    const changedTask = await refuse('changed task record');
+    expect(changedTask.output).toContain('Task processing for WI-0012 is staged, but .docs/work-items/WI-0012/work-item.json does not exist');
+    await git(repository.root, ['reset', '--hard', '--quiet', 'HEAD']);
+
+    // (d) a new directory holding only a task record
+    await stage(repository.root, task('WI-0013'), 'draft: true\n');
+    const addedTask = await refuse('added task record');
+    expect(addedTask.output).toContain(FOREIGN_RECORD_CLOSING('WI-0013'));
+    expect(await cliLog(repository.log)).toContain('WI-0013');
+  });
+});
+
 // WI-0187: pre-commit in the sdlc repository validates staged work items with the schemas of the tree being
 // committed. The fixture is the sdlc repository in miniature: the real CLI, dist/ and schemas/ on master with the
 // installed hooks, and WI-0032 started into a linked worktree, so a commit there runs the main checkout's

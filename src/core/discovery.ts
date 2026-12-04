@@ -161,6 +161,40 @@ async function workItemsDirectory(repositoryRoot: string): Promise<string> {
   return containedPath(repositoryRoot, '.docs/work-items');
 }
 
+const SDLC_RECORD_PATH = /^\.docs\/work-items\/([^/]+)\/(?:work-item-request\.md|work-item\.json|steps\/[^/]+\.(?:ya?ml|json))$/u;
+const TASK_RECORD_FILE = /\.(?:ya?ml|json)$/u;
+
+/**
+ * WI-0255: the names of the directories under .docs/work-items/ that the index or HEAD lists an sdlc record in (a
+ * work-item-request.md, a work-item.json or a task record directly under steps/), read with one git call each for
+ * the whole directory. A root that is not a Git repository, or whose HEAD is unborn, lists nothing.
+ */
+async function gitListedRecordDirectories(repositoryRoot: string): Promise<Set<string>> {
+  const names = new Set<string>();
+  for (const args of [['ls-files', '-z', '--', '.docs/work-items/'], ['ls-tree', '-r', '--name-only', '-z', 'HEAD', '--', '.docs/work-items/']]) {
+    try {
+      const { stdout } = await execFileAsync('git', ['-C', repositoryRoot, ...args], { encoding: 'utf8', maxBuffer: 1024 * 1024 * 1024 });
+      for (const path of stdout.split('\0')) {
+        const name = SDLC_RECORD_PATH.exec(path)?.[1];
+        if (name) names.add(name);
+      }
+    } catch {
+      // Not a Git repository, or no commit yet: this source lists nothing.
+    }
+  }
+  return names;
+}
+
+/** True when the working tree of one work-item directory holds a work-item-request.md, a work-item.json or a task record. */
+async function workingTreeHoldsRecord(directory: string): Promise<boolean> {
+  if (existsSync(join(directory, 'work-item-request.md')) || existsSync(join(directory, 'work-item.json'))) return true;
+  try {
+    return (await readdir(join(directory, 'steps'), { withFileTypes: true })).some((entry) => !entry.isDirectory() && TASK_RECORD_FILE.test(entry.name));
+  } catch {
+    return false;
+  }
+}
+
 export async function discoverWorkItems(repositoryRoot: string): Promise<DiscoveryReport<WorkItemSummary>> {
   const directory = await workItemsDirectory(repositoryRoot);
   if (!existsSync(directory)) return { items: [], findings: [] };
@@ -170,8 +204,11 @@ export async function discoverWorkItems(repositoryRoot: string): Promise<Discove
     .sort((left, right) => left.name.localeCompare(right.name, undefined, { numeric: true }));
   const items: WorkItemSummary[] = [];
   const findings: string[] = [];
+  const listedRecords = await gitListedRecordDirectories(repositoryRoot);
 
   for (const entry of entries) {
+    // WI-0255: a directory that holds no sdlc record anywhere is not an sdlc work item: no item, no finding.
+    if (!listedRecords.has(entry.name) && !await workingTreeHoldsRecord(join(directory, entry.name))) continue;
     const path = join(directory, entry.name, 'work-item.json');
     const requestPath = join(directory, entry.name, 'work-item-request.md');
     try {

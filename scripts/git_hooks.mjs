@@ -333,7 +333,7 @@ export function preCommit() {
   // The sdlc CLI ships beside this dispatcher; repository data stays rooted at the consumer root.
   const cliPath = resolve(import.meta.dirname, '..', 'bin/cli.js');
   let status = 0;
-  const toValidate = workItems.filter((id) => !requestOnly.has(id));
+  const toValidate = workItems.filter((id) => !requestOnly.has(id) && holdsSdlcRecord(root, id));
   let treeSchemas = null;
   if (toValidate.length > 0) {
     try {
@@ -818,6 +818,21 @@ function classifyRequestOnlyWorkItems(root, workItemIds) {
   }
   // WI-0242: a request-only work item is skipped without a notice.
   return requestOnly;
+}
+
+/**
+ * WI-0255: true when the index or HEAD holds an sdlc record of a work item: its work-item-request.md, its
+ * work-item.json or a task record (TASK_RECORD_PATH) under its directory. A directory that holds none, and never held one at
+ * HEAD, is not an sdlc work item (a consumer repository's earlier-format work item, for example): it is not validated.
+ * An unborn HEAD lists nothing.
+ */
+function holdsSdlcRecord(root, workItemId) {
+  const directory = `.docs/work-items/${workItemId}/`;
+  const isRecord = (path) => path === `${directory}work-item-request.md` || path === `${directory}work-item.json` || (path.startsWith(directory) && TASK_RECORD_PATH.test(path));
+  const indexed = gitOutput(root, ['ls-files', '-z', '--', directory]).split('\0');
+  if (indexed.some(isRecord)) return true;
+  const atHead = spawnSync('git', ['-C', root, 'ls-tree', '-r', '--name-only', '-z', 'HEAD', '--', directory], { encoding: 'utf8' });
+  return atHead.status === 0 && atHead.stdout.split('\0').some(isRecord);
 }
 
 /**
