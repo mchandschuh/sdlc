@@ -32,6 +32,11 @@
 // Pauses (WI-0231): only the dispatcher runs `pause` and `resume` of the state script, and only on the user's
 // instruction; no other role pauses or resumes dispatching.
 //
+// Request decisions (WI-0268): only the `request-acceptor` role runs `sdlc work-item accept` and `sdlc work-item
+// reject` among the agents, and among the commands that change state it runs nothing else than those two and the
+// `lock`, `unlock` and `flag` commands of the state script. It writes no file apart from the request draft every role may
+// queue.
+//
 // The guard is a best-effort backstop, not a sandbox: shell redirection, indirect writes and scripts
 // that call Git themselves are not analysed. The merge rules are temporary and are to be removed once
 // agents merge through a deterministic `sdlc work-item merge` command.
@@ -43,7 +48,7 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { resolveConfiguration, sdlcHome as configuredSdlcHome } from '../scripts/sdlc-configuration.mjs';
 
 export const SCRATCH = join('.claude', '.scratch');
-export const ROLES = ['read-only', 'dispatcher', 'strategy-reviewer', 'planner', 'implementer', 'reviewer', 'scope-request-reviewer', 'integrator', 'steward', 'stability-improver'];
+export const ROLES = ['read-only', 'dispatcher', 'strategy-reviewer', 'planner', 'implementer', 'reviewer', 'scope-request-reviewer', 'integrator', 'steward', 'stability-improver', 'request-acceptor'];
 
 const PRIMARY_BRANCHES = new Set(['master', 'main']);
 // `git commit --amend`, also abbreviated as Git accepts it.
@@ -519,6 +524,24 @@ function sdlcAction(call) {
   return undefined;
 }
 
+/** The commands of the state script that the request acceptor runs: the main-checkout lock around a decision, and the flag. */
+const REQUEST_ACCEPTOR_STATE_COMMANDS = new Set(['lock', 'unlock', 'flag']);
+
+/** The command word of a state-script call (`lock`, `claim`, ...); undefined when it has none. */
+function stateCommand(call) {
+  const index = call.words.findIndex((word) => word.endsWith(STATE_SCRIPT));
+  return index >= 0 ? call.words[index + 1] : undefined;
+}
+
+/** Whether a state-script call is one the request acceptor may run: `flag`, or `lock` and `unlock` of the main-checkout lock only. */
+function isRequestAcceptorStateCall(call) {
+  const command = stateCommand(call);
+  if (!REQUEST_ACCEPTOR_STATE_COMMANDS.has(command)) return false;
+  if (command === 'flag') return true;
+  const names = call.words.flatMap((word, index) => (word === '--name' ? [call.words[index + 1]] : word.startsWith('--name=') ? [word.slice('--name='.length)] : []));
+  return names.length === 1 && names[0] === 'main-checkout';
+}
+
 /** `request approve` or `request reject` of the state script: the user's decision on a request draft. */
 function isRequestDecision(call) {
   const index = call.words.findIndex((word) => word.endsWith(STATE_SCRIPT));
@@ -829,7 +852,18 @@ function checkBash(role, command, cwd) {
     if (call.tool === 'state') {
       if (role !== 'dispatcher' && isRequestDecision(call)) return 'only the dispatcher approves or rejects request drafts, and only on the user\'s answer';
       if (role !== 'dispatcher' && isPauseCommand(call)) return 'only the dispatcher pauses or resumes dispatching, and only on the user\'s instruction';
+      if (role === 'request-acceptor' && !isRequestAcceptorStateCall(call)) {
+        return `the request acceptor runs only the ${[...REQUEST_ACCEPTOR_STATE_COMMANDS].join(', ')} commands of the state script, and lock and unlock only for --name main-checkout: it takes the main-checkout lock around a decision, releases it, and flags an undecided request`;
+      }
       continue;
+    }
+    // Under the orchestrator only the request acceptor records an acceptance decision; the owner runs the two commands by hand.
+    if (call.tool === 'sdlc' && role !== 'request-acceptor' && ['work-item accept', 'work-item reject'].includes(sdlcAction(call) ?? '')) {
+      return 'only the request acceptor records acceptance decisions under the orchestrator (sdlc work-item accept and reject); the owner runs them by hand';
+    }
+    // It changes nothing but the request, through the two decision commands: no Git change, no other sdlc command that changes state.
+    if (role === 'request-acceptor' && isReadOnlyViolation(call) && !(call.tool === 'sdlc' && ['work-item accept', 'work-item reject'].includes(sdlcAction(call) ?? ''))) {
+      return 'the request acceptor changes repository state only with sdlc work-item accept and reject, under the main-checkout lock; it changes no file and runs no other command that changes state';
     }
     if (role === 'read-only' && isReadOnlyViolation(call)) return 'this agent is read-only and may not change repository state';
     if (role === 'strategy-reviewer' && isReadOnlyViolation(call)) {
@@ -897,6 +931,7 @@ function checkWrite(role, tool, filePath, cwd) {
   if (isInside(path, sdlcHome())) return `no agent writes under the sdlc home ${sdlcHome()} except a new request draft <key>.md, with the Write tool, directly in repositories/<name>/drafts/`;
   if (role === 'read-only') return 'this agent is read-only and may not write files';
   if (role === 'dispatcher') return 'the dispatcher never writes files';
+  if (role === 'request-acceptor') return 'the request acceptor changes no file; it records a decision with sdlc work-item accept or reject, and queues a request only as a new draft, with the Write tool, in the draft directory that `filing-target` of the state script prints';
   if (role === 'stability-improver') return 'the stability improver writes only new request drafts, with the Write tool, into the draft directory that `filing-target` of the state script prints (requires-approval/ of a main checkout, or drafts/ of the sdlc home)';
   const target = repository(path);
   // Scratch files are allowed in the temporary directory, but a repository or worktree that

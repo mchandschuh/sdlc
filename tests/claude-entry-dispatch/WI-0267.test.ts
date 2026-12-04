@@ -279,7 +279,7 @@ describe('the accept stage of the dispatch preview (WI-0267)', () => {
     expect(stageOf(byId, R).reason).toContain('rejected');
     expect(stageOf(byId, X).stage).toBe('other');
     expect(stageOf(byId, DEP).stage, 'the dependency is itself undecided').toBe('accept');
-    expect(start.map((entry) => [entry.workItemId, entry.agent, entry.stage]), 'one planner, for the accepted request').toEqual([[A, 'sdlc-planner', 'plan']]);
+    expect(start.map((entry) => [entry.workItemId, entry.agent, entry.stage]), 'one acceptor under the default cap (WI-0268), and one planner, for the accepted request').toEqual([[DEP, 'sdlc-request-acceptor', 'accept'], [A, 'sdlc-planner', 'plan']]);
 
     expect(START_ORDER[START_ORDER.indexOf('accept') + 1], 'accept directly before plan').toBe('plan');
     expect(START_ORDER.filter((stage) => stage !== 'accept'), 'every other stage keeps its place').toEqual(
