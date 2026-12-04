@@ -6,6 +6,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { ALL_GIT_HOOKS, DISPATCHING_GIT_HOOKS, SHIM_GIT_HOOKS } from './git_hooks.mjs';
 
 const START = '# >>> sdlc managed hook >>>';
@@ -440,7 +441,12 @@ A default run (not --help, --dry-run, --link-source or --from-bundle):
     existing registry, and removed from that file, and the report's registry.migrated names the migration; a
     config.json that cannot be migrated is refused), installs the Git hooks, and adds the line .claude/.scratch/
     to the info/exclude of the repository's common Git directory when it has none (no .gitignore commit); without
-    --bind it makes no commit.
+    --bind it makes no commit;
+  - when the repository has a legacy .claude/sdlc-orchestrator.json (in its main checkout, otherwise the version its
+    primary branch last committed before deleting it) and no per-user repository file
+    <home>/repositories/<slug>-<id8>/config.json exists, writes that file from it (the keys sdlc-config/v2 defines and
+    the committed .sdlc/config.json does not set) and prints one line on standard error naming it; an existing file is
+    never overwritten.
   It changes no PATH, no shell startup file and no directory on PATH. To put the shim on the PATH of one terminal,
   evaluate in that terminal, in a directory of a bound repository:
       eval "$(node "\${SDLC_HOME:-$HOME/.sdlc}/bin/init.mjs")"
@@ -978,6 +984,90 @@ function unpublishedCommitWarning(commit, id) {
   return `sdlc: warning: the commit ${commit} that the binding pins is on no remote-tracking branch of origin in ${SDLC_ROOT}, so a clone on a machine without an sdlc checkout that holds it cannot install the bundle ${id}; push the commit, or evaluate \`node scripts/init.mjs --sdlc ${SDLC_ROOT}\` in the clone on a machine that has the checkout.`;
 }
 
+// WI-0295: the per-user repository file. A repository that still has the legacy `.claude/sdlc-orchestrator.json` (WI-0283 stopped
+// reading it) gets the per-user repository file `<sdlc home>/repositories/<slug>-<id8>/config.json` that the configuration
+// resolution reads for it, so that no hand-written file is needed: from the legacy file in its main checkout, otherwise from the
+// version its primary branch last committed before a commit of that branch deleted it. The file holds `schema` and the keys of the
+// legacy file that sdlc-config/v2 defines and that the `.sdlc/config.json` committed on the primary branch does not set. An
+// existing file is never replaced, a dry run and a refused run write nothing, and the one line printed names the file written.
+const LEGACY_CONFIG_PATH = '.claude/sdlc-orchestrator.json';
+const COMMITTED_CONFIG_PATH = '.sdlc/config.json';
+
+/** The legacy configuration of the repository whose main checkout is `root`: { text, source }, or undefined when there is none. */
+function legacyConfiguration(root, branch) {
+  const path = join(root, LEGACY_CONFIG_PATH);
+  if (existsSync(path)) {
+    try {
+      return { text: readFileSync(path, 'utf8'), source: path };
+    } catch {
+      return undefined;
+    }
+  }
+  if (branch === undefined) return undefined;
+  const deleted = runGit(root, ['log', '-1', '--diff-filter=D', '--format=%H', `refs/heads/${branch}`, '--', LEGACY_CONFIG_PATH]);
+  const commit = deleted.ok ? deleted.stdout.trim() : '';
+  if (commit === '') return undefined;
+  const blob = runGit(root, ['show', `${commit}^:${LEGACY_CONFIG_PATH}`]);
+  if (!blob.ok) return undefined;
+  return { text: blob.stdout, source: `${LEGACY_CONFIG_PATH} as the branch ${branch} committed it before ${commit.slice(0, 12)} deleted it` };
+}
+
+/** The keys the `.sdlc/config.json` committed on the primary branch `branch` sets (none when it is not committed or not a JSON object). */
+function committedConfigurationKeys(root, branch) {
+  if (branch === undefined) return [];
+  const listed = runGit(root, ['ls-tree', '--name-only', '-z', `refs/heads/${branch}`, '--', COMMITTED_CONFIG_PATH]);
+  if (!listed.ok || !listed.stdout.split('\0').includes(COMMITTED_CONFIG_PATH)) return [];
+  const blob = runGit(root, ['cat-file', 'blob', `refs/heads/${branch}:${COMMITTED_CONFIG_PATH}`]);
+  try {
+    const value = JSON.parse(blob.ok ? blob.stdout : '');
+    return jsonObject(value) ? Object.keys(value) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Write the per-user repository file of `identity` ({ id, root }, the registry entry after any binding commit) when it is missing and a legacy configuration exists. */
+async function installUserRepositoryFile(identity, home) {
+  const branch = IDENTITY_BRANCHES.find((name) => runGit(identity.root, ['rev-parse', '--verify', '--quiet', `refs/heads/${name}^{commit}`]).ok);
+  const legacy = legacyConfiguration(identity.root, branch);
+  if (legacy === undefined) return;
+  const file = join(home, 'repositories', `${basename(identity.root)}-${identity.id.slice(0, 8)}`, 'config.json');
+  if (await lstatOrNull(file) !== null) return;
+  const skip = (reason) => console.error(`install: did not write the per-user repository file ${file} from ${legacy.source}: ${reason}`);
+  let legacyValue;
+  try {
+    legacyValue = JSON.parse(legacy.text);
+  } catch {
+    legacyValue = undefined;
+  }
+  if (!jsonObject(legacyValue)) return skip('it is not a JSON object; move its values there by hand');
+  let configuration;
+  try {
+    configuration = await import(pathToFileURL(join(SDLC_ROOT, '.claude', 'scripts', 'sdlc-configuration.mjs')).href);
+  } catch (error) {
+    return skip(`the configuration module of ${SDLC_ROOT} cannot be loaded (${error instanceof Error ? error.message : String(error)})`);
+  }
+  const committed = committedConfigurationKeys(identity.root, branch);
+  const values = Object.fromEntries(Object.entries(legacyValue).filter(([key]) => configuration.ALL_KEYS.includes(key) && !committed.includes(key)));
+  if (Object.keys(values).length === 0) return;
+  let problems;
+  try {
+    problems = configuration.validateConfig(configuration.mergeConfigurations(configuration.loadDefaults(SDLC_ROOT), values));
+  } catch (error) {
+    return skip(error instanceof Error ? error.message : String(error));
+  }
+  if (problems.length > 0) return skip(`its values are not valid configuration (${problems.join('; ')}); move them there by hand`);
+  await mkdir(dirname(file), { recursive: true });
+  try {
+    await writeFile(file, `${JSON.stringify({ schema: configuration.CONFIG_SCHEMA_V2, ...values }, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
+  } catch (error) {
+    if (error?.code === 'EEXIST') return;
+    throw error;
+  }
+  const left = committed.filter((key) => Object.hasOwn(legacyValue, key) && key !== 'schema');
+  console.error(`install: wrote the per-user repository file ${file} from ${legacy.source}${left.length > 0 ? `, leaving out ${left.join(', ')}, which the committed ${COMMITTED_CONFIG_PATH} sets` : ''}`);
+}
+
 /** The default run. Returns the report. */
 async function runBundleInstall(options) {
   const root = repositoryRoot();
@@ -1077,6 +1167,7 @@ async function runBundleInstall(options) {
     const registry = await installRegistration(root, { idOverride: repositoryId, dryRun });
     steps.push(`register ${registry.root} under ${registry.id} (${registry.status})`);
     if (registry.migrated) steps.push(`migrate the repositories map of ${registry.migrated.path} (${registry.migrated.repositories.length} entr${registry.migrated.repositories.length === 1 ? 'y' : 'ies'}) into ${registry.path}`);
+    if (!dryRun) await installUserRepositoryFile(registry, home);
 
     const report = {
       schema: REPORT_SCHEMA, mode: 'bundle', dryRun, repositoryRoot: root, registry, hooks, skill, binding,
@@ -1136,6 +1227,7 @@ async function runFromBundle() {
   const hooks = await installHooks(root, false);
   await installExclude(root, false);
   const registry = await installRegistration(root, { dryRun: false });
+  await installUserRepositoryFile(registry, home);
   return `set up ${registry.root} from the installed bundle ${id}: shim ${shimPath}, ${hooks.length} Git hook${hooks.length === 1 ? '' : 's'}, registry entry ${registry.status}.`;
 }
 

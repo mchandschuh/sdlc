@@ -34,7 +34,21 @@
 // the guard hook's `--agent` value, with one added instruction for the entry agent to append it to the agent of a start
 // entry; every other agent name stays as it is. It refuses while `~/.claude/agents` is a link into a source checkout.
 // It also passes SDLC_HOME (the variable when set and not empty, otherwise `<HOME>/.sdlc`) to the claude session. A
-// launch from a source checkout is unchanged.
+// launch from a source checkout is unchanged, except for the development launch below.
+//
+// The development launch (WI-0295): the sdlc repository itself runs from its own main checkout, never from a bundle. When this
+// script runs from a source checkout and the launched repository shares that checkout's Git common directory, the launch needs
+// no `~/.claude/agents` link, which would block every bundle launch on the machine: while `~/.claude/agents` is not a symbolic
+// link it writes, as regular files (creating the directory), one copy of each of the checkout's agent definitions under the
+// suffix `-dev-<8 hex characters of the sha256 of the checkout's path>` (a suffix no bundle id yields: a bundle's starts with
+// `-<digit>`), applied as for a bundle, and with the root derivation `$(cd "$HOME/.claude/agents" && pwd -P)` replaced by the
+// checkout's own `.claude/agents` directory, so that every command of a copy runs the checkout's guard and scripts as they are
+// at each run; it starts the suffixed entry agent. While `~/.claude/agents` is a link to the checkout's own agents the launch
+// runs as before; a link anywhere else is the missing-link error. In both cases the session's PATH starts, once, with a
+// directory in the repository's Git common directory (`sdlc-orchestrator/bin`) whose `sdlc` runs the checkout's bin/cli.js, and
+// one warning line says when the build (`dist/`) is older than the sources: a tracked file under `src/`, or `tsconfig.json`,
+// modified after the newest file under `dist/`. Nothing is written into the checkout's working tree, and a dry run writes
+// nothing. A launch of any other repository is unchanged.
 //
 // Configuration, from six layers merged lowest first (objects member by member; arrays and single values
 // replaced, so a higher layer's gates replace the gates below, and --gate replaces them all):
@@ -58,12 +72,13 @@
 // `sdlc config show --origin` prints the same information without launching.
 
 import { spawn, spawnSync } from 'node:child_process';
-import { accessSync, constants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { accessSync, chmodSync, constants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { basename, delimiter, join, resolve } from 'node:path';
 import {
-  ensureScratchIgnored, entryOwner, git, isAlive, logEvent, recordSession, repositoryRoot, resolveRepositoryConfiguration,
+  commonDirectory, ensureScratchIgnored, entryOwner, git, isAlive, logEvent, recordSession, repositoryRoot, resolveRepositoryConfiguration,
   SCRATCH_DIRECTORY, SDLC_ROOT, stateDirectory, writeJsonFile,
 } from '../.claude/scripts/sdlc-orchestrator-lib.mjs';
 import { DISPATCHING_GIT_HOOKS } from './git_hooks.mjs';
@@ -166,6 +181,10 @@ function readBundle() {
 }
 
 let BUNDLE;
+// WI-0295: true for the launch of this source checkout's own repository (no bundle, same Git common directory).
+let OWN_REPOSITORY = false;
+// WI-0295: true when that launch writes suffixed copies of the checkout's definitions (`~/.claude/agents` is not a link).
+let DEVELOPMENT_COPIES = false;
 
 /** WI-0284: the home the bundles are installed into, as `sdlc bundle install` resolves it. */
 function sdlcHome() {
@@ -196,6 +215,30 @@ function linkedCheckout() {
   const root = resolve(target, '..', '..');
   if (existsSync(join(root, 'bundle.json')) || !existsSync(join(root, '.claude', 'scripts', 'sdlc-orchestrator-lib.mjs'))) return undefined;
   return root;
+}
+
+/** WI-0295: whether `path` is a symbolic link (false when it does not exist). */
+function isLink(path) {
+  try {
+    return lstatSync(path).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+/** WI-0295: whether `directory` (a repository root) shares its Git common directory with the source checkout this script runs from. */
+function sharesCommonDirectory(directory) {
+  const mine = commonDirectory(SDLC_ROOT);
+  const theirs = commonDirectory(directory);
+  return mine !== undefined && theirs !== undefined && (realpath(mine) ?? mine) === (realpath(theirs) ?? theirs);
+}
+
+/**
+ * WI-0295: the suffix of the development copies of this checkout. A bundle suffix is `-<semVer>-<hash12>` and starts with a
+ * digit after the hyphen, so `-dev-` names no bundle; the hash of the checkout's path keeps the copies of two checkouts apart.
+ */
+function developmentSuffix() {
+  return `-dev-${createHash('sha256').update(realpath(SDLC_ROOT) ?? SDLC_ROOT).digest('hex').slice(0, 8)}`;
 }
 
 /**
@@ -268,22 +311,35 @@ function checkManagedHooks(root, errors, warnings) {
   }
 }
 
-/** WI-0284: the suffixed copies of every definition of the bundle's `.claude/agents`, or the problems that prevent them. */
-function agentCopies(bundle) {
+/** WI-0295: the root derivation every agent definition of a checkout holds; a development copy names the checkout's own agent directory instead. */
+const HOME_DERIVATION = '$(cd "$HOME/.claude/agents" && pwd -P)';
+
+/**
+ * WI-0284: the suffixed copies of every definition of the `.claude/agents` of the sdlc root, or the problems that prevent them.
+ * A bundle's definitions name the bundle already (the build replaced the root derivation); WI-0295: with `development` the copies
+ * of a checkout's definitions get the derivation replaced by the checkout's own `.claude/agents` directory, as the bundle build
+ * replaces it for a final path.
+ */
+function agentCopies(set, development = false) {
   const source = join(SDLC_ROOT, '.claude', 'agents');
   const copies = [];
   const problems = [];
+  const remedy = development ? `restore the definitions of ${source} with Git` : 'reinstall the bundle with `sdlc bundle install`';
   let files = [];
   try {
     files = readdirSync(source).filter((file) => file.endsWith('.md')).sort();
   } catch {
-    problems.push(`cannot read the agent definitions of the bundle: ${source}; reinstall the bundle with \`sdlc bundle install\``);
+    problems.push(`cannot read the agent definitions ${development ? 'of the checkout' : 'of the bundle'}: ${source}; ${remedy}`);
   }
+  if (development && /["$`\\\n]/u.test(source)) problems.push(`the checkout path ${source} holds a character (a quote, \`$\`, a backquote, a backslash or a line break) that its agent copies cannot quote; move the checkout`);
   for (const file of files) {
     const name = file.slice(0, -'.md'.length);
-    const copy = suffixedDefinition(readFileSync(join(source, file), 'utf8'), name, bundle.suffix);
-    if (copy.error) problems.push(`cannot write a suffixed copy of ${join(source, file)}: ${copy.error}; reinstall the bundle with \`sdlc bundle install\``);
-    else copies.push({ path: join(agentDirectory(), `${name}${bundle.suffix}.md`), text: copy.text });
+    let text = readFileSync(join(source, file), 'utf8');
+    if (development) text = text.split(HOME_DERIVATION).join(source);
+    const copy = suffixedDefinition(text, name, set.suffix);
+    if (copy.error) problems.push(`cannot write a suffixed copy of ${join(source, file)}: ${copy.error}; ${remedy}`);
+    else if (development && copy.text.includes('$HOME/.claude/agents')) problems.push(`the suffixed copy of ${join(source, file)} would still derive the sdlc root from $HOME/.claude/agents; ${remedy}`);
+    else copies.push({ path: join(agentDirectory(), `${name}${set.suffix}.md`), text: copy.text });
   }
   return { copies, problems };
 }
@@ -359,6 +415,41 @@ function checkLegacyConfigFile(root, config, layers, errors) {
     `and its other values (caps, models, trailer) to the per-user repository file ${perUser}`);
 }
 
+/** The modification time, in milliseconds, of the newest file below `directory` (links are not followed); 0 when there is none. */
+function newestModification(directory) {
+  let newest = 0;
+  let entries;
+  try {
+    entries = readdirSync(directory, { withFileTypes: true });
+  } catch {
+    return 0;
+  }
+  for (const entry of entries) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) newest = Math.max(newest, newestModification(path));
+    else if (entry.isFile()) newest = Math.max(newest, statSync(path).mtimeMs);
+  }
+  return newest;
+}
+
+/**
+ * WI-0295: whether a file of the checkout tracked under `src/`, or its `tsconfig.json`, was modified after the newest file under
+ * `dist/`: the build the CLI, the Git hooks and the scripts that read dist/ run is then older than the checkout's sources.
+ */
+function buildIsOlderThanSources() {
+  const listed = git(SDLC_ROOT, ['ls-files', '-z', '--', 'src', 'tsconfig.json']);
+  if (listed === undefined) return false;
+  const built = newestModification(join(SDLC_ROOT, 'dist'));
+  for (const path of listed.split('\0').filter(Boolean)) {
+    try {
+      if (statSync(join(SDLC_ROOT, path)).mtimeMs > built) return true;
+    } catch {
+      // A tracked file that is not in the working tree has no modification time.
+    }
+  }
+  return false;
+}
+
 /** Problems that would make the session fail or misbehave; warnings are things worth knowing. */
 function preflight(root, config, layers) {
   const errors = [];
@@ -367,9 +458,22 @@ function preflight(root, config, layers) {
   if (version.error || version.status !== 0) errors.push('the `claude` command is not on PATH; install Claude Code, or add its directory to PATH (check with `claude --version`)');
 
   const agents = join(SDLC_ROOT, '.claude', 'agents');
-  if (BUNDLE === undefined) {
+  if (BUNDLE === undefined && DEVELOPMENT_COPIES) {
+    // WI-0295: the development launch needs no link; it writes its copies into the agent directory, which must be a directory.
+    let existing;
+    try {
+      existing = lstatSync(agentDirectory());
+    } catch {
+      existing = undefined;
+    }
+    if (existing !== undefined && !existing.isDirectory()) {
+      errors.push(`${agentDirectory()} (~/.claude/agents) exists and is not a directory, and the launch of the sdlc repository writes its agent copies there; remove it`);
+    }
+    errors.push(...agentCopies({ suffix: developmentSuffix() }, true).problems);
+  } else if (BUNDLE === undefined) {
     if (realpath(join(homedir(), '.claude', 'agents')) !== realpath(agents)) {
-      errors.push(`~/.claude/agents is not linked to ${agents}; run: node ${join(SDLC_ROOT, 'scripts', 'install.mjs')} --link-source`);
+      errors.push(`~/.claude/agents is not linked to ${agents}; run: node ${join(SDLC_ROOT, 'scripts', 'install.mjs')} --link-source` +
+        (OWN_REPOSITORY ? `, or remove the link, and this launch of the sdlc repository writes suffixed copies of ${agents} into the agent directory instead` : ''));
     }
   } else {
     // A bundle needs no link; it writes its copies into the agent directory, which must not lead into a checkout.
@@ -398,6 +502,10 @@ function preflight(root, config, layers) {
   if (!existsSync(join(SDLC_ROOT, 'dist'))) errors.push(`${join(SDLC_ROOT, 'dist')} is missing; run \`yarn build\` in the sdlc repository (the shared Git hooks run it)`);
 
   const primary = ['master', 'main'].find((branch) => git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`]) !== undefined);
+  if (OWN_REPOSITORY && primary && existsSync(join(SDLC_ROOT, 'dist')) && buildIsOlderThanSources()) {
+    warnings.push(`the build of ${SDLC_ROOT} (dist/) is older than its sources on ${primary}: a file of src/ or tsconfig.json was modified after the newest file of dist/; ` +
+      'run `yarn build` there, because the CLI, the Git hooks and the scripts that read dist/ still run the old build');
+  }
   if (!primary) errors.push('the repository has neither a master nor a main branch; create one with a commit on it (for example `git switch -c main`, then commit)');
   const current = git(root, ['symbolic-ref', '--quiet', '--short', 'HEAD'])?.trim();
   if (primary && current !== primary) errors.push(`the main checkout is on "${current ?? 'a detached HEAD'}"; switch it to ${primary} before launching`);
@@ -461,7 +569,12 @@ if (options['print-config']) {
 }
 
 BUNDLE = readBundle();
-const entryAgent = BUNDLE === undefined ? ENTRY_AGENT : `${ENTRY_AGENT}${BUNDLE.suffix}`;
+// WI-0295: the launch of the checkout's own repository from a source checkout writes suffixed copies unless ~/.claude/agents is a link.
+OWN_REPOSITORY = BUNDLE === undefined && sharesCommonDirectory(root);
+// A directory that resolves to the checkout's own agents (`~/.claude` itself is a link) is the link case too: copies would land in the working tree.
+DEVELOPMENT_COPIES = OWN_REPOSITORY && !isLink(agentDirectory()) && realpath(agentDirectory()) !== realpath(join(SDLC_ROOT, '.claude', 'agents'));
+const agentSet = BUNDLE ?? (DEVELOPMENT_COPIES ? { id: 'development', suffix: developmentSuffix() } : undefined);
+const entryAgent = agentSet === undefined ? ENTRY_AGENT : `${ENTRY_AGENT}${agentSet.suffix}`;
 const name = options.name ?? basename(root);
 const { errors, warnings } = preflight(root, config, resolvedLayers);
 for (const warning of warnings) console.error(`launch: warning: ${warning}`);
@@ -499,12 +612,12 @@ try {
 }
 logEvent(root, { type: 'entry-started', name, pid: process.pid, config });
 
-if (BUNDLE !== undefined) {
+if (agentSet !== undefined) {
   try {
-    writeAgentCopies(agentCopies(BUNDLE).copies);
+    writeAgentCopies(agentCopies(agentSet, BUNDLE === undefined).copies);
   } catch (error) {
     release();
-    fail(`cannot write the agent copies of bundle ${BUNDLE.id} into ${agentDirectory()}: ${error instanceof Error ? error.message : String(error)}; check that the directory is writable, then launch again`);
+    fail(`cannot write the agent copies of ${BUNDLE === undefined ? 'the sdlc checkout' : `bundle ${BUNDLE.id}`} into ${agentDirectory()}: ${error instanceof Error ? error.message : String(error)}; check that the directory is writable, then launch again`);
   }
 }
 
@@ -524,14 +637,51 @@ else if (JSON.parse(stabilityBaseline.stdout).created) console.error(`launch: re
 
 /**
  * WI-0287: the PATH of a session a bundle launch starts: `<home>/bin`, where `sdlc` runs the shim, is the first entry, once, so
- * the agents of the session and the commands they run find `sdlc` without a global PATH entry. A launch from a source checkout
- * leaves PATH as it was. Nothing is written.
+ * the agents of the session and the commands they run find `sdlc` without a global PATH entry. WI-0295: the launch of a source
+ * checkout's own repository does the same with the directory of the checkout's `sdlc` (`developmentBin`). Any other launch from
+ * a source checkout leaves PATH as it was and writes nothing.
  */
 function sessionPath() {
   const current = process.env.PATH ?? '';
-  if (BUNDLE === undefined) return current;
-  const bin = join(sdlcHome(), 'bin');
+  const bin = BUNDLE !== undefined ? join(sdlcHome(), 'bin') : OWN_REPOSITORY ? developmentBin() : undefined;
+  if (bin === undefined) return current;
   return [bin, ...current.split(delimiter).filter((entry) => entry !== '' && entry !== bin)].join(delimiter);
+}
+
+/**
+ * WI-0295: the directory of the development session's `sdlc`: `sdlc-orchestrator/bin` of the repository's Git common directory, which
+ * `git status` of the checkout never reports. Its executable `sdlc` runs the checkout's bin/cli.js with the caller's arguments, so
+ * the session runs the CLI of the checkout's current build, not a copy of it. It is written again when its content differs.
+ */
+function developmentBin() {
+  const bin = join(stateDirectory(root), 'bin');
+  const quoted = (value) => `'${value.replaceAll("'", `'\\''`)}'`;
+  const text = `#!/bin/sh\n# Written by ${join(SDLC_ROOT, 'scripts', 'launch.mjs')} for the development session of ${root}.\nexec ${quoted(process.execPath)} ${quoted(join(SDLC_ROOT, 'bin', 'cli.js'))} "$@"\n`;
+  const path = join(bin, 'sdlc');
+  mkdirSync(bin, { recursive: true });
+  let current;
+  try {
+    current = readFileSync(path, 'utf8');
+  } catch {
+    current = undefined;
+  }
+  if (current !== text) {
+    const temporary = `${path}.${process.pid}.tmp`;
+    writeFileSync(temporary, text);
+    chmodSync(temporary, 0o755);
+    renameSync(temporary, path);
+  }
+  return bin;
+}
+
+let launchPath = process.env.PATH ?? '';
+if (BUNDLE !== undefined || OWN_REPOSITORY) {
+  try {
+    launchPath = sessionPath();
+  } catch (error) {
+    release();
+    fail(`cannot write the \`sdlc\` of the session into the Git directory of ${root}: ${error instanceof Error ? error.message : String(error)}; check that the directory is writable, then launch again`);
+  }
 }
 
 const child = spawn('claude', claudeArguments, {
@@ -541,7 +691,9 @@ const child = spawn('claude', claudeArguments, {
     ...process.env,
     SDLC_ORCHESTRATOR_REPOSITORY: root,
     // A bundle's agents locate the installed bundles through SDLC_HOME; a launch from a checkout adds nothing.
-    ...(BUNDLE === undefined ? {} : { SDLC_HOME: sdlcHome(), PATH: sessionPath() }),
+    ...(BUNDLE === undefined ? {} : { SDLC_HOME: sdlcHome() }),
+    // WI-0295: a bundle's session and the development session put their `sdlc` first on PATH; any other launch leaves it.
+    ...(BUNDLE !== undefined || OWN_REPOSITORY ? { PATH: launchPath } : {}),
     // The dispatcher starts every agent itself; agents never start agents.
     CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH: '1',
   },

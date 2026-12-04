@@ -82,7 +82,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -200,4 +200,121 @@ task:
         request the paths where that code now lives with `STATE scope-request`, and request the wording of each criterion and test case that names the old place with `STATE amend-request`. If an existing
         test outside the owned paths pins behavior this task changes (for example WI-0287's TC-SESSION-PATH or TC-LINK-SOURCE-MESSAGES if either launches a checkout's own repository and expects the PATH unchanged or the missing-link error, or a WI-0287 test that
         expects no per-user repository file after an installer run), re-pin it after requesting its file with `STATE scope-request`; a re-pinned test gets no marker. Neither case is a reason to flag the work item."
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: 'scripts/launch.mjs gains the development launch of the checkout''s own repository: when the script runs from a source checkout (no bundle.json) for the repository that shares its Git common directory and ~/.claude/agents is not a symbolic link, a launch that is not a dry run writes suffixed copies (`-dev-<8 hex of the sha256 of the checkout path>`) of every definition of the checkout''s .claude/agents with the root derivation replaced by the checkout''s .claude/agents path and starts the suffixed entry agent; with the link to the checkout''s own agents it runs as before and a link elsewhere is the missing-link error. The same launch, with or without the link, puts `<git common dir>/sdlc-orchestrator/bin` (an executable `sdlc` that runs the checkout''s bin/cli.js) first on the session''s PATH, once, and prints one warning line when a file tracked under src/ or tsconfig.json is newer than the newest file under dist/. scripts/install.mjs writes the missing per-user repository file from the legacy .claude/sdlc-orchestrator.json and names it on standard error. Eight marked tests in tests/sdlc-development/WI-0295.test.ts, and the README.md section `Developing sdlc itself` and the SKILL.md section 7 paragraph `The development mode (WI-0295)`.'
+      changes:
+      - id: WI-0295-20000000_CHANGE-001
+        type: production-code
+        summary: 'scripts/launch.mjs. `sharesCommonDirectory` decides OWN_REPOSITORY (no bundle.json and the repository shares the checkout''s Git common directory, compared by real path); DEVELOPMENT_COPIES is OWN_REPOSITORY and `~/.claude/agents` is not a symbolic link and does not resolve to the checkout''s own agents (a linked `~/.claude` is the link case too, so no copy lands in the working tree). `agentCopies(set, development)` is generalized: with `development` it replaces the root derivation `$(cd "$HOME/.claude/agents" && pwd -P)` by the checkout''s .claude/agents path (as the bundle build does for a final path), refuses a copy that would keep `$HOME/.claude/agents` and a checkout path with a character a copy cannot quote, and reuses `suffixedDefinition` and `writeAgentCopies` of WI-0284 unchanged. The preflight skips the link check only for DEVELOPMENT_COPIES (it then requires `~/.claude/agents` to be absent or a directory); a link elsewhere keeps the missing-link error, extended with a hint that removing the link makes the launch write copies. `developmentBin` writes the executable `sdlc` (`exec <node> <checkout>/bin/cli.js "$@"`) into `<git common dir>/sdlc-orchestrator/bin` after the dry-run exit and the entry lock, and `sessionPath` puts that directory first, once, for the own repository. `buildIsOlderThanSources` compares the newest modification time of the files `git ls-files` lists under src/ and tsconfig.json with the newest file under dist/ and adds one preflight warning that names the primary branch and `yarn build`. The usage comment is updated.'
+        objectiveRefs:
+        - WI-0295-20000000_OBJ-001
+        - WI-0295-20000000_OBJ-002
+        paths:
+        - scripts/launch.mjs
+      - id: WI-0295-20000000_CHANGE-002
+        type: production-code
+        summary: 'scripts/install.mjs. `installUserRepositoryFile(registry, home)` runs at the end of every writing run (the default run after the registration, and `--from-bundle`; never `--dry-run`, `--link-source` or a refused run, which throws before it): it finds the legacy .claude/sdlc-orchestrator.json in the main checkout, otherwise the parent of the last commit of the primary branch that deleted it (`git log -1 --diff-filter=D`), keeps the keys that sdlc-config/v2 defines (`ALL_KEYS` of .claude/scripts/sdlc-configuration.mjs, loaded with a dynamic import so the installer still loads without it) and that the `.sdlc/config.json` committed on the primary branch does not set, checks `validateConfig(mergeConfigurations(defaults, values))`, creates `<home>/repositories/<slug>-<id8>/config.json` with the flag `wx` (never replaces a file) from the registry id after any binding commit, and prints one standard-error line naming the file and its source. An invalid legacy file or invalid values write nothing and print one line saying why. The JSON report is unchanged; the --help text gains a bullet.'
+        objectiveRefs:
+        - WI-0295-20000000_OBJ-003
+        paths:
+        - scripts/install.mjs
+      - id: WI-0295-20000000_CHANGE-003
+        type: test-code
+        summary: 'The new test file with the eight marked tests: a committed fixture sdlc checkout (the fixture source of tests/support/build-bundle.ts with dist and node_modules from the fake yarn in mode `real`, plus a committed tsconfig.json, dispatching hooks that call its own dispatcher, and a build newer than the sources) copied per test; the stub claude, installed bundle and launch repositories of tests/support/launch-bundle.ts; the world, checkout and consumer helpers of tests/support/installer.ts. WI-0295-only helpers stay in the file. No other test changed: no existing test pinned the changed behavior.'
+        objectiveRefs:
+        - WI-0295-20000000_OBJ-001
+        - WI-0295-20000000_OBJ-002
+        - WI-0295-20000000_OBJ-003
+        paths:
+        - tests/sdlc-development/WI-0295.test.ts
+      - id: WI-0295-20000000_CHANGE-004
+        type: documentation
+        summary: 'README.md: the section `Developing sdlc itself` (the development mode, the launch without the link, the session sdlc, the stale-build line, the delay of each component, the steps after a merge, what an agent may and may not rebuild, the per-user repository file), a sentence in `Launch from an installed bundle`, a bullet in `Installation`, and three rows of `Recovery messages`. SKILL.md section 7: the paragraph `The development mode (WI-0295)` with the same items, two sentences of the bundle launch paragraph that said a source launch always needs the link and leaves PATH alone, and the sentence of the migrate paragraph that said the development of the sdlc repository is not decided. No added line holds `/home/`.'
+        objectiveRefs:
+        - WI-0295-20000000_OBJ-004
+        paths:
+        - README.md
+        - SKILL.md
+      testImplementations:
+      - testCaseRef: WI-0295-10000000#test-case/WI-0295-10000000_TC-DEV-COPIES
+        path: tests/sdlc-development/WI-0295.test.ts
+        selector: WI-0295-10000000_TC-DEV-COPIES the launch of the checkout's own repository writes suffixed copies that run the checkout, without the link
+        traceMarker: 'SDLC-TEST-CASE: WI-0295-10000000_TC-DEV-COPIES'
+      - testCaseRef: WI-0295-10000000#test-case/WI-0295-10000000_TC-DEV-COEXIST
+        path: tests/sdlc-development/WI-0295.test.ts
+        selector: WI-0295-10000000_TC-DEV-COEXIST the development launch and bundle launches of another repository share one HOME
+        traceMarker: 'SDLC-TEST-CASE: WI-0295-10000000_TC-DEV-COEXIST'
+      - testCaseRef: WI-0295-10000000#test-case/WI-0295-10000000_TC-DEV-LINK
+        path: tests/sdlc-development/WI-0295.test.ts
+        selector: WI-0295-10000000_TC-DEV-LINK with the link to its own agents the development launch is as before; with another link it refuses
+        traceMarker: 'SDLC-TEST-CASE: WI-0295-10000000_TC-DEV-LINK'
+      - testCaseRef: WI-0295-10000000#test-case/WI-0295-10000000_TC-DEV-PATH
+        path: tests/sdlc-development/WI-0295.test.ts
+        selector: WI-0295-10000000_TC-DEV-PATH the development session's `sdlc` runs the checkout's CLI
+        traceMarker: 'SDLC-TEST-CASE: WI-0295-10000000_TC-DEV-PATH'
+      - testCaseRef: WI-0295-10000000#test-case/WI-0295-10000000_TC-STALE-BUILD
+        path: tests/sdlc-development/WI-0295.test.ts
+        selector: WI-0295-10000000_TC-STALE-BUILD the launch of the own repository reports a build older than the primary branch in one line
+        traceMarker: 'SDLC-TEST-CASE: WI-0295-10000000_TC-STALE-BUILD'
+      - testCaseRef: WI-0295-10000000#test-case/WI-0295-10000000_TC-OTHER-REPOSITORIES
+        path: tests/sdlc-development/WI-0295.test.ts
+        selector: WI-0295-10000000_TC-OTHER-REPOSITORIES a launch of another repository from a source checkout is unchanged
+        traceMarker: 'SDLC-TEST-CASE: WI-0295-10000000_TC-OTHER-REPOSITORIES'
+      - testCaseRef: WI-0295-10000000#test-case/WI-0295-10000000_TC-USER-CONFIG-WRITE
+        path: tests/sdlc-development/WI-0295.test.ts
+        selector: WI-0295-10000000_TC-USER-CONFIG-WRITE install.mjs writes the per-user repository file from the legacy configuration
+        traceMarker: 'SDLC-TEST-CASE: WI-0295-10000000_TC-USER-CONFIG-WRITE'
+      - testCaseRef: WI-0295-10000000#test-case/WI-0295-10000000_TC-USER-CONFIG-KEEP
+        path: tests/sdlc-development/WI-0295.test.ts
+        selector: WI-0295-10000000_TC-USER-CONFIG-KEEP install.mjs never overwrites a per-user repository file and writes none in a dry run, a refused run or without a legacy file
+        traceMarker: 'SDLC-TEST-CASE: WI-0295-10000000_TC-USER-CONFIG-KEEP'
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0295-20000000_OBJ-001
+      - WI-0295-20000000_OBJ-002
+      - WI-0295-20000000_OBJ-003
+      - WI-0295-20000000_OBJ-004
+      tests:
+      - id: WI-0295-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0295-10000000#test-case/WI-0295-10000000_TC-DEV-COPIES
+        - WI-0295-10000000#test-case/WI-0295-10000000_TC-DEV-COEXIST
+        - WI-0295-10000000#test-case/WI-0295-10000000_TC-DEV-LINK
+        - WI-0295-10000000#test-case/WI-0295-10000000_TC-DEV-PATH
+        - WI-0295-10000000#test-case/WI-0295-10000000_TC-STALE-BUILD
+        - WI-0295-10000000#test-case/WI-0295-10000000_TC-OTHER-REPOSITORIES
+        - WI-0295-10000000#test-case/WI-0295-10000000_TC-USER-CONFIG-WRITE
+        - WI-0295-10000000#test-case/WI-0295-10000000_TC-USER-CONFIG-KEEP
+        target: tests/sdlc-development/WI-0295.test.ts
+        command: npx vitest run tests/sdlc-development/WI-0295.test.ts (through STATE gate-run; .claude/.scratch/WI-0295/implementer-test-run-3.txt)
+        status: passed
+        result: 'All 8 tests pass (about 19 s). Without the production change (scripts/launch.mjs and scripts/install.mjs restored from HEAD; .claude/.scratch/WI-0295/implementer-test-run-without-change.txt) 6 fail, each with a behavior failure: TC-DEV-COPIES, TC-DEV-COEXIST and TC-DEV-PATH fail because the launch of the checkout''s own repository without the link exits 1 with the missing-link error; TC-DEV-LINK fails because the session PATH holds no `sdlc` (the shell reports `sdlc` not found); TC-STALE-BUILD fails because the stale own repository prints no build line (expected one line, got none); TC-USER-CONFIG-WRITE fails because no per-user repository file is written. TC-OTHER-REPOSITORIES and TC-USER-CONFIG-KEEP pass either way, as designed: they are negative cases that pin behavior the change must keep (a consumer launch from a source checkout still refuses without the link and keeps PATH; an existing file, a dry run, a refused run and a repository without a legacy file write no per-user file), so they fail only for an implementation that applies the mode to every repository or writes a file where it must not.'
+      - id: WI-0295-20000000_EXEC-002
+        type: inspection
+        testCaseRefs:
+        - WI-0295-10000000#test-case/WI-0295-10000000_TC-DOCS
+        target: README.md and SKILL.md
+        command: Read the added text of both files against every item of WI-0295_REQ_005 and the code; git diff -U0 HEAD -- README.md SKILL.md | grep "^+" | grep -c /home/
+        status: passed
+        result: 'README.md heading `## Developing sdlc itself` and SKILL.md section 7 paragraph `The development mode (WI-0295). The sdlc repository runs from its own main checkout, never from a bundle, and is never bound` each state: the development mode and that the repository is never bound (first paragraph / first sentence; `install.mjs --bind` refuses it); the launch without the link, with the suffixed copies and the derivation replaced (bullet `The launch needs no link` / `No link`); the session `sdlc` (bullet `The session''s sdlc`); the delay of each component as REQ_005 lists them (README table `The delay of each component`, SKILL bullet `The delay of each component`: scripts, guard and hooks handler at the merge; CLI and dist after the post-merge `yarn build` when `sdlcSourceRepository` names the checkout; agent definitions and Monitors at the next launch); the stale-build line (bullet `The stale-build line`); the steps after a merge with the move of other repositories through `install.mjs --bind` / `sdlc bind` and release tags and names left to WI-0159 (`The steps after a merge`); what an agent may rebuild (`yarn build` in its own worktree; the integrator and the merge train in the main checkout) and may not (build, install, bind or select a bundle, run install.mjs, change ~/.sdlc or ~/.claude, relaunch); and the per-user repository file. The grep counts 0 added lines holding /home/.'
+      - id: WI-0295-20000000_EXEC-003
+        type: operational
+        testCaseRefs:
+        - WI-0295-10000000#test-case/WI-0295-10000000_TC-SCOPE-AND-GATES
+        target: the context branch after the final edit
+        command: git diff --name-only master...HEAD and git status --short; yarn typecheck; yarn build; yarn test (each through STATE gate-run); the schema gate of SKILL.md section 8; node ./bin/cli.js work-item validate --work-item WI-0295 --json; STATE validate --work-item WI-0295; sdlc hook precommit testCase
+        status: passed
+        result: 'After the final edit, each through STATE gate-run: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (91 files passed, 1541 tests passed, 1 skipped; .claude/.scratch/WI-0295/implementer-final2-yarn-test.txt), the schema gate exit 0 with no FAIL line (.claude/.scratch/WI-0295/implementer-schema-gate2.txt), work-item validate exit 0 and valid, STATE validate exit 0, `sdlc hook precommit testCase` exit 0. The changed paths are scripts/install.mjs, scripts/launch.mjs, README.md, SKILL.md, tests/sdlc-development/WI-0295.test.ts and this task record: all owned, none forbidden; no existing test, agent definition, hook, orchestrator script, shim, bundle build, binding, configuration or dependency file changed.'
+    limitations:
+    - 'The stub claude stands in for Claude Code: the suffixed user-level copies are resolved by the stub (the file named after --agent in ~/.claude/agents) and not by the real Claude Code, whose project-level definitions of the same base names in the sdlc repository .claude/agents do not carry the suffix. Whether the real Claude Code runs the suffixed copy in the sdlc repository is not proven.'
+    - Modification times in TC-STALE-BUILD are set by the test; the case does not prove when the merge train or the integrator rebuild.
+    - 'The suffix `-dev-<8 hex of the sha256 of the checkout path>` is a choice of this task (a suffix no bundle id yields, distinct per checkout path): copies written for a checkout that is later renamed stay in ~/.claude/agents until removed by hand.'
+    - The per-user file step also runs in `install.mjs --from-bundle`, proved by one run in TC-USER-CONFIG-WRITE (face value of "every run that writes"), and writes nothing, with one line on standard error, when the legacy values are not valid sdlc-config/v2 (the task does not say; a file that the configuration resolution would reject is never written).
+    - 'SR-1 of strategy round 1 (advisory): the first launch of TC-DEV-LINK, with the link to the checkout''s own agents, also asserts that the recorded PATH holds an `sdlc` that prints the fixture version.'
+    - This repository's own legacy file (the parent of the last master commit that deleted it) was checked read-only, outside the tests (.claude/.scratch/WI-0295/implementer-check-legacy.mjs, no install.mjs run against a real home). All nine of its keys are defined by sdlc-config/v2 and the file validates over the defaults, so the step writes the six keys that its committed .sdlc/config.json does not set.
+    - 'Rework round 1 (rebase onto master after WI-0283/0284/0286/0287/0299 landed): README.md and scripts/install.mjs conflicts were resolved keeping both sides (the per-user repository file bullet and installUserRepositoryFile beside the init-script bind paragraph, committedMode, unpublishedCommitWarning and the registry migration step). TC-USER-CONFIG-WRITE asserted an origin of user-repository for every value under /caps, /planner and so on, which fails now that the shipped defaults hold more caps keys than the legacy fixture sets; it now asserts the origin only for the values the written file sets (leafPointers of the written keys), still requiring user-repository for each, and the keys the file does not set keep the origin defaults.'
+    - The case of a linked `~/.claude` (so that `~/.claude/agents` is not a link but resolves to the checkout's agents) is handled by a realpath comparison and is not covered by a test.
