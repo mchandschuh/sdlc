@@ -53,6 +53,7 @@ node ./scripts/install.mjs --link-source   # the layout before the bundles: the 
 node ./scripts/install.mjs --hooks         # managed git hooks (with --link-source: the dispatching hooks)
 node ./scripts/install.mjs --skill ~/.claude/skills/sdlc  # symlink SKILL.md of the installed bundle
 node ./scripts/install.mjs --no-agents     # with --link-source: skip the ~/.claude/agents link
+node <home>/<id>/scripts/install.mjs --from-bundle  # set a clone up from an installed bundle: no checkout, no build
 ```
 
 The sdlc home is `$SDLC_HOME` when that is set and not empty, otherwise `~/.sdlc`. A default run does these steps, each
@@ -79,6 +80,69 @@ idempotent, and prints one `sdlc-install-report/v1` document (`schemas/sdlc-inst
 `.gitignore` commit and the `~/.claude/agents` link into this checkout. The messages of the legacy entry scripts and of a
 source launch name `install.mjs --link-source`.
 
+### Setup for a teammate: `sdlc bootstrap`
+
+A repository that is bound to a bundle (`.sdlc/binding.json`) gives a teammate one script to run in a fresh clone.
+`sdlc bootstrap [--path <file>]` writes it into the repository that holds the working directory: a byte copy of
+`scripts/bootstrap-template.mjs` of the sdlc installation that runs the command, executable, at `scripts/install.mjs` by
+default or at the repository-relative `--path`. It is one Node.js file that imports `node:` modules only and holds no sdlc
+code and no path into an sdlc installation. The command makes no commit (commit the file with the repository), leaves a file
+that already holds the same bytes as it is, and refuses with one line, writing nothing, outside a Git repository, for an
+absolute `--path` or one that leaves the repository, and when the path holds a file with other bytes, which is never
+replaced (so the default path never overwrites the sdlc repository's own installer).
+
+```bash
+node scripts/install.mjs                       # in a fresh clone: install the pinned sdlc and set the clone up
+node scripts/install.mjs --print-id            # print the bundle id the binding pins and nothing else
+node scripts/install.mjs --sdlc <path>         # obtain sdlc from a local sdlc checkout that is at the pinned commit
+node scripts/install.mjs --offline             # use no network (exit 10 when the bundle is not installed)
+node scripts/install.mjs --ci --yes            # never prompt, and trust the network source
+node scripts/install.mjs --help                # every option and exit code
+```
+
+The script reads `.sdlc/binding.json` and does these things in order:
+
+- **The binding and Node.** A binding that is missing, is not valid JSON, or lacks or malforms a value the script needs
+  exits 2 with one line that names the file. A running Node.js that does not satisfy the binding's `sdlc.node` (the range
+  `package.json` `engines.node` gives it, for example `>=22`) exits 16. `--print-id` prints the id and exits 0.
+- **An installed bundle.** When `<home>/<id>` is an installed bundle whose `bundle.json` `hash` equals the binding's, the
+  script fetches, builds and installs nothing and uses no network (it works with the network blocked), and goes on to the
+  setup of the clone. `<home>` is `$SDLC_HOME` when that is set and not empty, otherwise `~/.sdlc`.
+- **Trust.** Before it fetches from a network source (an archive URL or the source URL of the binding) the URL needs a
+  one-time decision: a URL listed in `<home>/trusted-sources.json` (`sdlc-trusted-sources/v1`, a `schema` and a list of
+  `urls`) is trusted; otherwise `--yes` trusts it; without `--yes` and without `--ci` the script asks on standard error and
+  reads one line from standard input (`y` or `yes` trusts, anything else, or no input, does not); `--ci` never asks. An
+  untrusted source exits 15 before anything is fetched or written. A URL trusted by `--yes` or an answer is added to the
+  list once the bundle is installed. `--sdlc <path>` needs no decision. `--offline` forbids every network access: with no
+  installed bundle it exits 10 unless `--sdlc` is given.
+- **The sources, in this order.** (1) `--sdlc <path>`, a local sdlc checkout that must be at the pinned commit, built by
+  its `scripts/build-bundle.mjs` into a temporary directory with the final path `<home>/<id>` (the checkout is never
+  written); (2) otherwise the first archive of the binding's `sdlc.archives`, a download whose sha256 must equal the pinned
+  one before anything is extracted, a gzip tar that holds one copy of a bundle (`bundle.json` at its top level; this script consumes
+  such an archive and does not define a format for packing one); (3) otherwise a `git clone` of `sdlc.source.url` with your own git and ssh
+  credentials, checked out at the exact pinned `sdlc.source.commit` and built like (1). There is no fallback from one
+  source to the next.
+- **Verify, then install.** The script compares the content hash of the built or extracted bundle with the binding's and
+  runs `bundle install` of that bundle only when they are equal, so a wrong commit or a tampered archive installs nothing.
+- **The setup of the clone.** It runs `scripts/install.mjs --from-bundle` of `<home>/<id>` in the clone (below): the shim
+  in `<home>/bin`, the registry entry, the four Git hooks and the `.claude/.scratch/` line in `info/exclude`. It makes no
+  commit. The temporary directory is removed on success, on failure and on SIGINT, SIGTERM and SIGHUP.
+
+Every failure is one line on standard error and one of these exit codes: `2` invalid binding, `10` bundle not installed
+while `--offline`, `11` authentication failure (git, or HTTP 401 and 403), `12` the checkout or clone is not at the pinned
+commit, `13` archive sha256, bundle hash or integrity mismatch, `14` build failure, `15` untrusted source, `16`
+unsupported Node.js, and `1` for any other failure. A private sdlc repository uses your own git and ssh credentials; `--ci`
+sets `GIT_TERMINAL_PROMPT=0` for git.
+
+`install.mjs --from-bundle`, run as `<home>/<id>/scripts/install.mjs` of an installed bundle, is the setup the script runs
+after the install, with no sdlc checkout and no build: it installs the bundle's shim as the executable `<home>/bin/sdlc.mjs`
+with `<home>/bin/sdlc` and `<home>/bin/init.mjs`, writes `<home>/current.json` naming the bundle only when none exists,
+registers the repository, installs the Git hooks and adds the `info/exclude` line, as the default run does after its
+bundle install. It installs no bundle, builds nothing, commits nothing, prints one line and no install report, and
+refuses, with one line on standard error and nothing changed, `--bind`, `--link-source`, `--dry-run` and `--skill`, and a
+run whose own directory is not an installed `<home>/<id>`. The registry stays at `~/.sdlc/registry.json` whatever
+`SDLC_HOME` says. The hooks need the shim `<home>/bin/sdlc.mjs` that this step installs.
+
 ### One terminal, one repository
 
 `<home>/bin/init.mjs` registers the shim on the PATH of one terminal. In a directory of a bound repository run:
@@ -102,6 +166,8 @@ checkout leaves PATH alone.
   there is one) and removes the legacy pin and entry scripts. It commits nothing when the binding already names the bundle,
   and, like `install.mjs --bind`, it refuses in the sdlc repository itself (a repository whose committed `package.json` is
   the sdlc package and that commits `schemas/`, a clone or a linked worktree alike), which is never bound to a bundle.
+- `sdlc bootstrap [--path <file>]` writes the repository's own setup script (section "Setup for a teammate"); it makes no
+  commit.
 - `sdlc unbind` commits the removal of `.sdlc/binding.json` and nothing else, and commits nothing when none exists.
 - `sdlc use <id>` writes `<home>/current.json` for an installed bundle.
 - `sdlc bundle prune`, `sdlc bundle pack`, `sdlc uninstall [--purge]` and the archive form of `sdlc bundle install` are described in
