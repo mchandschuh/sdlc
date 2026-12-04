@@ -40,7 +40,7 @@ conflict, and update the guide in the work item that changed the process.
 The repository-local instruction names this installed file explicitly:
 
 ```text
-/home/michael/.cline/skills/sdlc/SKILL.md
+~/.cline/skills/sdlc/SKILL.md
 ```
 
 The installed skill may live in a separate skills checkout from the target
@@ -170,6 +170,7 @@ The current command registry exposes these families:
 | `unbind` | Commit the removal of `.sdlc/binding.json` and nothing else, on `main` or `master`; no commit without a binding; changes no shim, PATH or terminal. |
 | `use` | `<id>`: write `<home>/current.json` (`sdlc-current/v1`) naming an installed bundle, the one the shim runs when neither `SDLC_BUNDLE` nor a binding chooses one; refuses an id that is not installed. |
 | `doctor` | `[--verify]`: read-only, one line each for binding, bundle, hooks, agents, registry, PATH and node, `ok` or the problem and its fix; exit 1 when a check fails; `--verify` also checks the bytes of every listed bundle file. |
+| `migrate` | `[--dry-run \| --rollback]`: remove the legacy machine layout after recording it: `~/.claude/agents` when it is a symbolic link into an sdlc source checkout (a directory with `.claude/scripts/sdlc-orchestrator-lib.mjs` and no bundle.json) and each `sdlc` entry of a PATH directory that is such a link, never a regular file, a directory or a link elsewhere (a link into `<home>` included); the record `<home>/migrations/<UTC timestamp>.json` (`sdlc-migration-record/v1`, each link's path and target text) is written first, and the output is one line per removal and the line `eval "$(node "${SDLC_HOME:-$HOME/.sdlc}/bin/init.mjs")"`; `--dry-run` prints and writes nothing; `--rollback` recreates the links of the newest record that is not rolled back (a path that already is the recorded link counts as restored, an occupied path refuses with exit 1 and changes nothing) and sets `rolledBackAt`; it runs only from an installed bundle (`${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc migrate`), the removal and `--dry-run` also need `bin/init.mjs` in the home, and it changes no PATH, shell startup file, repository or Git hook (section 7). |
 | `bootstrap` | `[--path <file>]`: write the repository's own setup script, a byte copy of `scripts/bootstrap-template.mjs` of the sdlc installation that runs the command, executable, at `scripts/install.mjs` or at the repository-relative `--path`; no commit; a file at the path with other bytes is never replaced, and a working directory outside a Git repository and an absolute or escaping `--path` are refused with exit 1 and one line, writing nothing (section 7). |
 | `work-item trace` | Read-only matrix of one work item's acceptance criteria against its test cases, testImplementations entries, `SDLC-TEST-CASE` markers in the committed tree (HEAD), and recorded executions; prints each gap with remediation and exits 1 when any gap or unresolved reference remains. |
 | `question list` | Read-only: list the valid entries of the human-questions inbox, `open` ones by default (`--state open\|answered\|resolved\|withdrawn\|all`, `--work-item <ID>`), ordered by priority, asked-at time, and question id; an invalid entry is a finding and exits 1 (section 2, "The human-questions inbox"). |
@@ -1997,6 +1998,45 @@ It then runs `<home>/<id>/scripts/install.mjs --from-bundle` in the clone: the b
 mode builds nothing, installs no bundle, commits nothing, prints one line and no install report, and refuses `--bind`,
 `--link-source`, `--dry-run`, `--skill` and a run outside an installed `<home>/<id>`. The hooks fail closed without the
 shim it installs.
+
+Installed model. The sdlc home (`$SDLC_HOME` when set and not empty, otherwise `~/.sdlc`) holds the installed bundles
+`<semVer>-<hash12>` (read-only, several at once), `sources/<id>.json`, the shim `bin/sdlc` and `bin/sdlc.mjs`, `bin/init.mjs`,
+`current.json` (the bundle the shim runs when nothing else chooses one) and `migrations/`; the registry stays at
+`~/.sdlc/registry.json` whatever `SDLC_HOME` says. A repository chooses
+its bundle with the committed `.sdlc/binding.json`, whose random `repositoryId` is its identity in the registry. It tracks the
+binding, an optional `.sdlc/config.json` and an optional setup script (`scripts/install.mjs`) and no other installation file;
+its Git hooks call the shim, so every clone runs the checks, agents and CLI of its own bound bundle, and nothing at runtime
+refers to the sdlc checkout that built the bundle. README.md "The installed model" describes it.
+
+Migration from the legacy layout. The repository half (the pin `.sdlc/version.json` and the six entry scripts) is migrated by
+`install.mjs --bind` or `sdlc bind <id>` and restored by `install.mjs --link-source`. The machine half is `sdlc migrate
+[--dry-run | --rollback]`: it runs only from an installed bundle through the shim (`${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc
+migrate`), and removing links or `--dry-run` also needs `bin/init.mjs` in the home (otherwise exit 1 with one line naming the
+cause and the fix, nothing changed; `--rollback` needs the installed bundle only), removes
+`~/.claude/agents` when it is a symbolic link into an sdlc source checkout and each `sdlc` entry of a PATH directory that is
+one, after writing the record `<home>/migrations/<UTC timestamp>.json` (schema sdlc-migration-record/v1: the path of each link
+and the text it held), prints one line per removal and the `eval` line of `init.mjs`, and removes nothing else. `--dry-run`
+writes nothing. `--rollback` recreates the links of the newest record whose `rolledBackAt` is null with their recorded text and
+sets `rolledBackAt`; a path that already is the recorded link counts as restored, so it combines in either order with
+`install.mjs --link-source`, and with no record left, or a recorded path that holds anything else (a directory of agent copies
+that a launch from an installed bundle wrote into `~/.claude/agents` included: remove it and run the rollback again) it exits
+1 with one line and changes nothing. It never runs as part of another command, and how the sdlc repository itself is developed
+against an installed sdlc is not decided by it.
+
+Recovery messages. Each of these is one line (the launch preflight prints one for each problem it finds): the shim's `no bundle is chosen ...` (bind the repository, or `sdlc use <id>`),
+`<source> names bundle <id>, which is not installed in <home>` (run the repository's setup script or `sdlc bundle install`;
+the same line blocks `pre-commit` and `pre-push`), `bundle <id> ... is not intact` (make it writable, remove it, install it
+again), an invalid or damaged `.sdlc/binding.json` (restore it with Git or `sdlc bind <id>`), `--repository: repository ... is
+not registered` (run `scripts/install.mjs` there) and `SDLC_STRICT=1 refuses the bundle ...` (bind the repository or unset it);
+the hooks' `<home>/bin/sdlc.mjs does not exist` (run the setup script or the installer); `init.mjs`'s `no .sdlc/binding.json at
+or above ...`, `... is not installed in <home>` and `... does not have the id and hash ...` (change to a bound repository, install
+the bundle, or rebind); the binding-change notice of `post-merge` and `post-checkout` (never an error; install the new bundle
+when it is missing); `launch.mjs`'s `~/.claude/agents ... is a link into the sdlc checkout` from a bundle (`sdlc migrate`, or
+`rm` the link) and `~/.claude/agents is not linked to ...` from a checkout (`install.mjs --link-source`); `doctor`'s
+`<check>: <problem>; fix: <fix>` lines; the bootstrap script's exit codes (2, 10 to 16 and 1, above); and `migrate`'s own
+refusals (`migrate runs only from an installed bundle ...`, `<home>/bin/init.mjs does not exist ...`, `there is no migration
+record to roll back ...`, `cannot roll back <record>: <path> ...`). README.md "Recovery messages" lists each with its cause and
+fix.
 
 Install or refresh the repository-managed wrappers with the one supported
 installer:

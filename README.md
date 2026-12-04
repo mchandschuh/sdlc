@@ -3,20 +3,41 @@
 Schema-first SDLC process definitions and, eventually, a CLI built on top of
 [`langgraph-exec`](https://github.com/mchandschuh/langgraph-exec).
 
-## Current seed
+## The installed model
 
-This repository contains the SDLC type system under [`schemas/`](./schemas) and
-the initial TypeScript/ESM plumbing for the `sdlc` CLI. The implementation
-follows the conventions from the `nodejs-cli-pattern` skill. The CLI is
-intentionally a small runtime boundary: it currently exposes stable help and
-version behavior while leaving command registration and application services
-for later work.
+sdlc is installed once per machine and bound once per repository; nothing at runtime refers to the checkout that built it.
+The sdlc home is `$SDLC_HOME` when that is set and not empty, otherwise `~/.sdlc`:
 
-The initial seed does **not** include the previous SDLC implementation, CLI,
-tests, CUE definitions, generated output, or LangGraph runtime code. The
-previous implementation remains at
-`/home/michael/.cline/skills/sdlc` as a reference until the migration reaches a
-later checkpoint.
+```text
+<home>/
+  <semVer>-<hash12>/    an installed bundle (read-only): bin, dist, scripts, schemas, agents, node_modules, bundle.json
+  sources/<id>.json     where the bundle was built from (sdlc-bundle-source/v1)
+  bin/sdlc, sdlc.mjs    the shim, a version-independent launcher that holds no sdlc logic
+  bin/init.mjs          prints the shell code that puts the shim first on one terminal's PATH
+  current.json          the bundle `sdlc` runs when nothing else chooses one (sdlc-current/v1)
+  migrations/           the records of `sdlc migrate` (sdlc-migration-record/v1)
+```
+
+The repository registry (`sdlc-registry/v1`) is the one file that stays at `~/.sdlc/registry.json` whatever `SDLC_HOME` says.
+
+Several bundles coexist. A repository chooses its bundle with the one file it commits, `.sdlc/binding.json`
+(`sdlc-binding/v1`): the bundle id and hash it uses, where the bundle comes from, and a random `repositoryId` that is the
+repository's identity in the registry, whatever its directory is called. The shim reads the nearest binding, verifies the
+bundle against its manifest and runs it, so teammates bound to different versions each run their own bundle, their own Git
+hooks and their own agents. A bound repository tracks the binding, an optional `.sdlc/config.json` of team policy and an
+optional setup script (`scripts/install.mjs`, written by `sdlc bootstrap`), and no other installation file.
+
+The flow, with the sections that describe each step:
+
+1. A developer runs `node scripts/install.mjs --bind` from a checkout: bundle, shim and `init.mjs` are installed and one
+   commit binds the repository ("Installation").
+2. A teammate runs the committed `node scripts/install.mjs` in a fresh clone: the pinned bundle is installed or reused,
+   verified against the binding, and the clone is set up ("Setup for a teammate: `sdlc bootstrap`").
+3. In a terminal, `eval "$(node "${SDLC_HOME:-$HOME/.sdlc}/bin/init.mjs")"` puts the shim on that terminal's PATH ("One
+   terminal, one repository").
+4. A machine that still has the legacy layout (a `~/.claude/agents` link or an `sdlc` on PATH linked into a checkout) is
+   migrated with `sdlc migrate` ("Migrating from the legacy layout"); the messages every part prints when something is
+   missing are listed in "Recovery messages".
 
 ## CLI plumbing
 
@@ -168,6 +189,8 @@ checkout leaves PATH alone.
   the sdlc package and that commits `schemas/`, a clone or a linked worktree alike), which is never bound to a bundle.
 - `sdlc bootstrap [--path <file>]` writes the repository's own setup script (section "Setup for a teammate"); it makes no
   commit.
+- `sdlc migrate [--dry-run | --rollback]` removes the legacy machine layout, or restores it (section "Migrating from the
+  legacy layout").
 - `sdlc unbind` commits the removal of `.sdlc/binding.json` and nothing else, and commits nothing when none exists.
 - `sdlc use <id>` writes `<home>/current.json` for an installed bundle.
 - `sdlc bundle prune`, `sdlc bundle pack`, `sdlc uninstall [--purge]` and the archive form of `sdlc bundle install` are described in
@@ -259,6 +282,85 @@ The schema set currently covers:
   review, rework, and delivery tasks; and
 - classification and policy-review records.
 
+## Migrating from the legacy layout
+
+The legacy layout is what the installers before the bundles left: on each repository the pin `.sdlc/version.json` and the six
+entry scripts of `.sdlc/scripts/`, on the machine the link `~/.claude/agents` into an sdlc source checkout, and an `sdlc`
+entry in a PATH directory that is a link into one. The two halves are migrated separately:
+
+- **The repository.** `node scripts/install.mjs --bind` (from a checkout) or `sdlc bind <id>` makes one commit on `main` or
+  `master` that adds `.sdlc/binding.json` and removes the pin and the six entry scripts (section "Installation").
+  `install.mjs --link-source` is its rollback: it commits the pin and the entry scripts again.
+- **The machine.** `sdlc migrate` removes the links. It runs only from an installed bundle, through the shim
+  (`${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc migrate`), and removing links or `--dry-run` also needs `<home>/bin/init.mjs`, which
+  the printed `eval` line runs (`--rollback` needs the installed bundle only); run by the CLI of a source checkout, or without
+  `init.mjs`, it exits 1 with one line that names the cause and the fix and changes nothing.
+
+`sdlc migrate` removes `~/.claude/agents` when it is a symbolic link into an sdlc source checkout, and each `sdlc` entry of a
+PATH directory that is a symbolic link whose target resolves into one. A source checkout is a directory that holds
+`.claude/scripts/sdlc-orchestrator-lib.mjs` and no `bundle.json`. Before it removes anything it writes the record
+`<home>/migrations/<UTC timestamp>.json` (`sdlc-migration-record/v1`) with the path of each link and the text the link held
+(a relative target stays relative). It prints one line for each removal and the line
+`eval "$(node "${SDLC_HOME:-$HOME/.sdlc}/bin/init.mjs")"`, which puts the shim on a terminal's PATH. It removes nothing else:
+never a regular file, a directory, or a link that points elsewhere (a link into `<home>` included), and it changes no PATH,
+shell startup file, repository, Git hook or `<home>/bin`. A machine without a legacy link gets one line and no record.
+
+```bash
+"${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc" migrate --dry-run   # print what would be removed; write nothing
+"${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc" migrate             # record, then remove the links
+"${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc" migrate --rollback  # recreate the links of the newest record that is not rolled back
+```
+
+`sdlc migrate --rollback` recreates each recorded link with its recorded text and sets `rolledBackAt` in the record. A path
+that already is the link with the recorded text counts as restored, so the rollback combines in either order with
+`install.mjs --link-source`, which links `~/.claude/agents` again, and a `migrate` after a rollback works again and writes a
+second record. It exits 1 with one line, creating nothing and changing no record, when no record is left to undo or a
+recorded path holds anything else. A launch from an installed bundle writes its agent copies into `~/.claude/agents` as a
+directory, which is such an occupant: remove that directory, then run the rollback again.
+
+How the sdlc repository itself is developed against an installed sdlc is not decided by `sdlc migrate`, and the command never
+runs as part of another command.
+
+## Recovery messages
+
+The shim, the Git hooks, `init.mjs`, `doctor`, the bootstrap script and `migrate` each report a failure as one line that
+names the cause and the fix (`doctor` prints one line for each check; the preflight of `launch.mjs` prints one line for each
+problem it finds). The causes and fixes, by the beginning of the line:
+
+| Message | Printed by | Cause | Fix |
+| ------- | ---------- | ----- | --- |
+| `no bundle is chosen: SDLC_BUNDLE is not set, no .sdlc/binding.json is bound at or above <dir> and <home>/current.json does not exist` | the shim | Not in a bound repository, and no default bundle. | Run in a bound repository, bind it (`sdlc bind <id>`, `install.mjs --bind`), or choose a default with `sdlc use <id>`. |
+| `<binding file, SDLC_BUNDLE or current.json> names bundle <id>, which is not installed in <home>` | the shim; the same line blocks `pre-commit` and `pre-push` | The bundle the binding pins is not installed on this machine. | Run the repository's setup script (`node scripts/install.mjs`), or `sdlc bundle install --bundle <directory>`. |
+| `bundle <id> in <dir> is not intact` | the shim | A listed file of the installed bundle changed or is missing. | Make the bundle writable (`chmod -R u+w`), remove it and install it again. |
+| `binding file <path> ... is not valid JSON` or `has no sdlc object` | the shim, `init.mjs` | `.sdlc/binding.json` was edited or damaged. | Restore it with Git, or rebind with `sdlc bind <id>`. |
+| `--repository: repository "<name>" is not registered` or `--repository needs the registry ...` | the shim | The repository is not in `~/.sdlc/registry.json`. | Run `scripts/install.mjs` in that repository. |
+| `SDLC_STRICT=1 refuses the bundle <id> that current.json names` | the shim | `SDLC_STRICT=1` and no binding chooses the bundle. | Bind the repository, or unset `SDLC_STRICT`. |
+| `sdlc: <home>/bin/sdlc.mjs does not exist, so the pre-commit hook cannot run the checks ...` | the Git hooks | The shim is not installed on this machine. | Run the repository's setup script or the sdlc installer. |
+| `no .sdlc/binding.json at or above <dir>, so no sdlc tool is bound to a repository here` | `init.mjs` | The terminal is outside a bound repository. | Change to a bound repository, or run `sdlc bind <id>` or `install.mjs --bind`. |
+| `<binding> binds this repository to sdlc bundle <id>, which is not installed in <home>` | `init.mjs` | As above, for the terminal registration. | Install it (`install.mjs` from a checkout of that version, or `sdlc bundle install --bundle <directory>`). |
+| `<home>/<id>/bundle.json does not have the id and hash <binding> binds this repository to` | `init.mjs` | The installed bundle is another build than the binding pins. | Reinstall the bundle, or rebind with `sdlc bind <id>`. |
+| `.sdlc/binding.json changed: this repository was bound to ...` | `post-merge`, `post-checkout` | A merge or checkout changed the binding. A notice, never an error. | If the new bundle is not installed, run the repository's setup script. |
+| `<dir> (~/.claude/agents) is a link into the sdlc checkout <path>, and a launch from an installed bundle writes its agent copies there` | `launch.mjs` of a bundle | The legacy agents link is still in place. | `sdlc migrate`, or remove the link with `rm`. |
+| `~/.claude/agents is not linked to <dir>; run: node <sdlc>/scripts/install.mjs --link-source` | `launch.mjs` of a checkout | A launch from a source checkout needs the legacy link. | Run that command, or launch from an installed bundle. |
+| `agents: ~/.claude/agents is a link into the sdlc source checkout ...; fix: remove the link` | `doctor` | As above. | `sdlc migrate`. |
+| `PATH: the first sdlc on PATH is ..., not the shim` or `no sdlc is on PATH` | `doctor` | The terminal did not register the shim, or a legacy `sdlc` comes first. | Evaluate `eval "$(node "${SDLC_HOME:-$HOME/.sdlc}/bin/init.mjs")"`; `sdlc migrate` removes a legacy link. |
+| `migrate runs only from an installed bundle, and this sdlc is a source checkout` | `migrate` | `migrate` was run by the CLI of a checkout. | Run `${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc migrate`. |
+| `<home>/bin/init.mjs does not exist, so the line that puts the shim on a terminal's PATH would not work` | `migrate` | The home has no `init.mjs`. | Run `scripts/install.mjs` from a checkout of sdlc, then `migrate` again. |
+| `there is no migration record to roll back in <home>/migrations` | `migrate --rollback` | `migrate` removed no link, or every record is rolled back. | Nothing to undo. |
+| `cannot roll back <record>: <path> is a file` or `... is a directory ...; remove it and run migrate --rollback again` | `migrate --rollback` | A recorded path holds something else, such as the agent copies of a launch. | Remove it, then run the rollback again. |
+
+The bootstrap script (`scripts/install.mjs` of a bound repository) ends with one line and one exit code: `2` invalid binding,
+`10` bundle not installed while `--offline`, `11` authentication failure, `12` not the pinned commit, `13` archive or bundle
+mismatch, `14` build failure, `15` untrusted source (answer the one-time decision, or pass `--yes`), `16` unsupported
+Node.js (run with a Node that satisfies `sdlc.node`), and `1` any other failure (section "Setup for a teammate").
+`sdlc doctor [--verify]` checks the binding, bundle, hooks, agents, registry, PATH and node of a repository and prints the fix
+of each check that fails.
+
+The acceptance suite of the installer series, `tests/install/WI-0290-acceptance.test.ts`, runs a bound clone with its
+checkout renamed away (the CLI, the hooks, a launch, the commands of the agent definitions and schema validation), scans the
+sdlc home, `~/.claude` and the clone's hooks for the checkout's path, compares everything Git tracks before and after an
+install, and runs two clones bound to two versions at the same time. `tests/install/WI-0290.test.ts` proves `sdlc migrate`.
+
 ## Planned direction
 
 The future application will ship a default process catalog and allow repository
@@ -274,8 +376,6 @@ Those processes will be YAML or JSON definitions consumed through the public
 `langgraph-exec` package. The application layer will own process registration,
 CLI interaction, work-item/task persistence, and status reporting; the process
 definitions will own declarative topology and state flow.
-
-That runtime and configuration surface is intentionally not part of this seed.
 
 ## Schema validation
 

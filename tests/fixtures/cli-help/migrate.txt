@@ -1,0 +1,40 @@
+Usage: sdlc migrate [--dry-run | --rollback]
+
+Remove the legacy links into an sdlc source checkout after recording them, or restore them.
+
+Migrates the machine from the legacy layout to the installed one. It runs only from an installed bundle, through the
+shim (${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc migrate); the removal and --dry-run also need <home>/bin/init.mjs, which the
+printed eval line runs (<home> is $SDLC_HOME when that is set and not empty, otherwise ~/.sdlc). It removes
+~/.claude/agents when that is a symbolic link into an sdlc source checkout, and each sdlc entry in a directory of PATH
+that is a symbolic link whose target resolves into an sdlc source checkout. A source checkout is a directory that holds
+.claude/scripts/sdlc-orchestrator-lib.mjs and no bundle.json.
+
+Before it removes anything it writes the record <home>/migrations/<UTC timestamp>.json (schema sdlc-migration-record/v1)
+with the path of each link and the text the link held. It prints one line for each removal and the line that puts the
+shim on a terminal's PATH: eval "$(node "${SDLC_HOME:-$HOME/.sdlc}/bin/init.mjs")". It removes nothing else: never a
+regular file, a directory, or a link that points elsewhere (a link into <home> included), and it changes no PATH, shell
+startup file, repository, Git hook or <home>/bin. The legacy repository layout (.sdlc/version.json and the six entry
+scripts) is migrated by scripts/install.mjs --bind or sdlc bind.
+
+--dry-run prints what would be removed and writes nothing. --rollback undoes the newest record that is not rolled back:
+it recreates each recorded link with its recorded text and sets rolledBackAt in the record. A path that already is the
+recorded link counts as restored, so it combines in either order with scripts/install.mjs --link-source. It refuses, and
+changes nothing, when no record is left or a recorded path holds anything else; a directory at ~/.claude/agents that a
+launch from an installed bundle filled with agent copies must be removed first.
+
+Options:
+  --dry-run      Print the links that would be removed and write nothing. Default: false.
+  --rollback     Recreate the links of the newest migration record that is not rolled back. Default: false.
+  -h, --help     Show this help.
+  -v, --version  Show the sdlc version.
+
+Examples:
+  sdlc migrate --dry-run
+  sdlc migrate
+  sdlc migrate --rollback
+
+Exit status:
+  0  The links were removed, restored or listed, or there was nothing to migrate.
+  1  The command does not run from an installed bundle, <home>/bin/init.mjs is missing, there is no record to roll back
+     or a recorded path is occupied, --dry-run and --rollback are given together, or an option or argument is not
+     recognized.
