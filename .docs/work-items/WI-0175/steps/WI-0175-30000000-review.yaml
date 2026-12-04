@@ -116,8 +116,8 @@ task:
         required: true
   result:
     status: complete
-    decision: changes_requested
-    summary: "Round 1, re-review of branch tip 154b33cd (the branch rebased onto master db1c19a3; merge base equals the master tip). The earlier round-1 acceptance of c5bd1c6f is replaced by this result. The re-review line named seven files that master and this branch both changed. WI-0119 (complete) moved the classification out of .claude/scripts/sdlc-dispatch-preview.mjs into classify() of src/core/work-item-dispatch-agents.ts, behind `sdlc work-item dispatch agents`, whose response is the closed schema cli-work-item-dispatch-agents/v1 (WI-0119_REQ_001, REQ_004); the preview is now identical to master and only delegates. The other work items that changed these files since the earlier merge base (WI-0231, WI-0243, WI-0267, WI-0268, WI-0272, WI-0273, WI-0274, WI-0275, WI-0283, WI-0293, WI-0294 and the older ones, listed per file with `git log 5d56f707..master -- <file>`) add stages, attention and start kinds, escalation, scoring and branch-refresher behavior in other parts of the same files; none touches the steward or stability-improver start conditions, the `flag` and `clear` commands, or the Attention definition's workItemId, and none of their requirements competes with WI-0175's (the integrator's `STATE rereview` named the files, no requirement of those items concerns flagging a non-item agent). The branch now changes the state script (`flag` and `clear` call workItem(options, true)), classify() and the closed response schema (a `flagged-agent` kind), rule 4 and the attention, ask and clear wording of sdlc-claude-entry.md, and adds four tests. The scope request 7edaedca granted src/core/work-item-dispatch-agents.ts and the response schema as exact paths although the non-goal no-cli-schema-hook-or-guard-change forbids src/ and schemas/; the diff changes no other forbidden path. Gates through STATE gate-run: yarn typecheck 0, yarn build 0, STATE validate 0, work-item validate 0, work-item trace 13 rows with 0 gaps. yarn test exited 1: 1651 tests passed, 1 skipped, 0 failed, and three install suites (tests/install/WI-0287-bind, WI-0287-commands, WI-0290) reported `Hook timed out in 10000ms` at load average 30; the same three files passed on the branch in a rerun through gate-run at load 15 (20 of 20) and on master (20 of 20), so the failure is load-induced and unrelated to this change (the draft WI-0298-sdlc-claude-entry-yarn-test-hook-timeouts-under-load already covers it). One high finding: with a flagged pseudo work item the classification emits a report that violates cli-work-item-dispatch-agents/v1, because the schema's attention `workItemId` pattern `^[A-Z]{1,10}-[0-9]+$` rejects `steward` and `stability-improver`, and no test validates a flagged report against the schema (FIND-001). Two lesser findings, not pursued."
+    decision: accepted
+    summary: "Round 3 review of branch tip 486f102d (merge base db1c19a3; master has since moved to d16d8afd without touching any file this branch changes among the state script, the dispatcher definition, the dispatch-agents core and its schema; no Re-review line in the prompt). The branch changes the state script (`flag` and `clear` call workItem(options, true), the check `claim` and `release` use), classify() of src/core/work-item-dispatch-agents.ts (a flagged-agent attention entry and a !flaggedAgents term on the two start conditions), the closed response schema, the dispatcher definition (rule 4 value, attention, ask and clear wording) and adds four tests. The one high finding of the previous review, FIND-001 (the Attention workItemId pattern rejected steward and stability-improver, so a flagged-agent report broke the closed cli-work-item-dispatch-agents/v1 schema), is fixed: the pattern is `^([A-Z]{1,10}-[0-9]+|steward|stability-improver)$`, the description and examples name the flagged agent, no other schema property changed, and TC-STEWARD-FLAG-STOP and TC-STABILITY-FLAG-STOP now assert with validateAgainstSchema that the flagged classification validates. Gates through STATE gate-run, each after reading the final tree: yarn typecheck 0, yarn build 0, yarn test 0 (1652 tests: 1651 passed, 1 skipped, 0 failed; all four WI-0175 tests passed in the JSON results), STATE validate 0, work-item validate 0 (valid, 4 objects), work-item trace 13 rows with 0 gaps and 0 unresolved references. No high finding. Two lesser findings from the previous review stay waived."
     actor:
       id: sdlc-reviewer
       role: code-reviewer
@@ -125,23 +125,23 @@ task:
     criteriaEvaluations:
       - criterionRef: "#criterion/CRIT-001"
         status: satisfied
-        summary: "WI-0175_REQ_001 met by the code: only `flag` and `clear` changed to workItem(options, true), the check `claim` and `release` use, so exactly `steward` and `stability-improver` pass besides work-item identifiers. I ran the state script against a scratch repository (HOME and SDLC_HOME isolated, .claude/.scratch/WI-0175/reviewer-fixture): `flag --work-item steward` exits 0 and `flag --work-item reviewer` exits 1 with `is not a work-item identifier`. TC-FLAG-REFUSED compares the item-state directory byte for byte around four refused names for both commands and then shows the steward flag succeeds."
+        summary: "WI-0175_REQ_001 met by the code: PSEUDO_WORK_ITEMS is ['steward','stability-improver'] and workItem(options, allowPseudo) accepts it only where the command passes true; the diff changes only `flag` and `clear`. TC-FLAG-REFUSED compares the item-state directory around four refused names (reviewer, Steward, stability-improver-2, WI-0001-x) for both commands, expecting exit 1 with `is not a work-item identifier`, then shows the steward flag writes steward.json."
         evidenceRefs:
           - WI-0175-20000000#result/implementation
           - EVID-001
         findingRefs: []
       - criterionRef: "#criterion/CRIT-002"
-        status: unsatisfied
-        summary: "WI-0175_REQ_002 and REQ_003 are met as the acceptance criteria are worded (no start entry while flagged, due or not; one `flagged-agent` attention entry with kind, stage, workItemId and reason; start entry again after clear; the `steward` report unchanged), and TC-STEWARD-FLAG-STOP and TC-STABILITY-FLAG-STOP assert each, with other agents still starting so the absence is not vacuous; removing either `!flaggedAgents.has(...)` term or the attention push fails them. The criterion is nevertheless unsatisfied: the entry classify() emits is not valid under the closed response schema the same change edits (FIND-001), so `sdlc work-item dispatch agents --json` prints a report that breaks WI-0119_REQ_001's closed cli-work-item-dispatch-agents/v1 contract whenever an agent is flagged. TC-STEWARD-FLAG-STOP runs in-process with HOME pointed at an empty temporary directory by tests/support/git-config-isolation.ts, so the steward lock it reads is not the live one."
+        status: satisfied
+        summary: "WI-0175_REQ_002 and REQ_003 met: classify() reads readItemState(root, pseudo).needsUser for each pseudo work item, pushes one `flagged-agent` / `needs-user` attention entry with reason `flagged by <by>: <reason>`, and adds !flaggedAgents.has(...) to the steward and stability-improver start conditions; the due computations are untouched. Both tests assert no start entry flagged (below and at the threshold), the exact attention entry, other agents still starting (so the absence is not vacuous), schema validity of the flagged report (FIND-001 fixed), and after clear the restored start entry with its `Completed since the last review` prompt. Removing the attention push, either start term or the schema pattern change makes them fail; the implementer's EXEC-004 records the old pattern failing both tests on /attention/0/workItemId [pattern]. The steward test runs in a disposable sdlc checkout, so the live steward lock decides nothing."
         evidenceRefs:
           - WI-0175-20000000#result/implementation
           - EVID-001
-          - EVID-003
+          - EVID-002
         findingRefs:
           - "#finding/WI-0175-30000000_FIND-001"
       - criterionRef: "#criterion/CRIT-003"
         status: satisfied
-        summary: "WI-0175_REQ_004 met. The diff of sdlc-claude-entry.md changes rule 4's flag command from `--work-item <ID>` to `--work-item <workItemId>` and nothing else in rule 4 (master's later changes to the file are untouched); the attention description, the needs-user attention list of \"Ask the user\" and the `clear ... --key needs-user` line name flagged agents and both pseudo work items. TC-DISPATCHER-RULE-4 pins them; it is a text pin, which the strategy states as a limitation."
+        summary: "WI-0175_REQ_004 met. Rule 4 changes only `--work-item <ID>` to `--work-item <workItemId>`; the attention description, the needs-user attention list of \"Ask the user\" and the clear line name flagged agents and both pseudo work items. TC-DISPATCHER-RULE-4 pins this as a text pin, which the strategy states as a limitation."
         evidenceRefs:
           - WI-0175-20000000#result/implementation
           - EVID-001
@@ -149,7 +149,7 @@ task:
           - "#finding/WI-0175-30000000_FIND-002"
       - criterionRef: "#criterion/CRIT-004"
         status: satisfied
-        summary: "WI-0175_REQ_005 and the non-goals met on the rebased tip. `git diff --name-only master...HEAD` lists the state script, the dispatcher definition, the two test files, src/core/work-item-dispatch-agents.ts, the response schema and the WI-0175 task records; every path is in the implementation task's ownedPaths or under .docs/work-items/WI-0175/. The two paths of src/ and schemas/ are granted by the approval commit 7edaedca for exactly those paths, which names the non-goal and its forbiddenFileWrites entries; the Git hooks, the guard, the watch and status scripts, SKILL.md, .claude/sdlc-orchestrator.json and scripts/launch.mjs are unchanged, and `sdlc work-item dispatch` is untouched (classify() belongs to `dispatch agents`). The due computations, `stewardEvery` and `stabilityImproverEvery` defaults and coverage records are unchanged. The test diffs have 0 removed lines. New tests use temporary repositories and a disposable sdlc checkout and read no live HOME or orchestrator state. Each of the four executable cases has exactly one marker directly above its test, one testImplementations entry and its id in the title; TC-SCOPE-AND-GATES is operational with a passed verification entry (its recorded result cites the pre-rebase run, FIND-003). Trace: 13 rows, 0 gaps. The strategy's merge-check command is not registered on this build."
+        summary: "WI-0175_REQ_005 and the non-goals met. `git diff --name-only master...HEAD` lists the state script, the dispatcher definition, the two test files, src/core/work-item-dispatch-agents.ts, the response schema and WI-0175 records; all are in the implementation task's ownedPaths or under .docs/work-items/WI-0175/. The two src/ and schemas/ paths are granted by approval commit 7edaedca for exactly those paths (it names the non-goal and its forbiddenFileWrites entries); the schema change in this round touches only the property that FIND-001 identified, within the granted single file. No hook, guard, watch, status, SKILL.md, launch.mjs or .claude/sdlc-orchestrator.json change; `sdlc work-item dispatch` is untouched. Due rules, defaults and coverage records are unchanged. The test diffs only add lines, use temporary repositories and a disposable sdlc checkout, and read no live HOME or orchestrator state. Four executable cases each have exactly one marker directly above a test whose title has the id, and one testImplementations entry; TC-SCOPE-AND-GATES is operational with a passed verification entry that now cites the round-3 gate run (FIND-003 refreshed). Trace: 13 rows, 0 gaps."
         evidenceRefs:
           - WI-0175-20000000#result/verification
           - EVID-002
@@ -158,21 +158,19 @@ task:
     findings:
       - id: WI-0175-30000000_FIND-001
         severity: required
-        status: open
-        message: "Priority high; a requirement of another work item regressed and no test can see it. classify() adds `{ kind: 'flagged-agent', stage: 'needs-user', workItemId: 'steward' | 'stability-improver', reason }` to `attention`, but in schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json the Attention property `workItemId` is `{ type: string, pattern: ^[A-Z]{1,10}-[0-9]+$, description: For stale-claim, the work item of the claim ... }`, and the object is closed. The change added the `flagged-agent` enum value and the attention description and left the pattern alone. Reproduced: in a scratch repository with HOME isolated, `flag --work-item steward --by sdlc-claude-entry --reason \"failed twice\"` exits 0, `node ./bin/cli.js work-item dispatch agents --json` exits 0 and prints attention `[{ kind: flagged-agent, stage: needs-user, workItemId: steward, reason: flagged by sdlc-claude-entry: failed twice }, ...]`, and `schema-validate --root schemas --schema <that schema> --document <that output>` fails with `/attention/0/workItemId [pattern] must match pattern \"^[A-Z]{1,10}-[0-9]+$\"` (exit 1; fixture and output under .claude/.scratch/WI-0175/reviewer-fixture). WI-0119_REQ_001 (complete on master) makes the response of `dispatch agents` the closed cli-work-item-dispatch-agents/v1 response, so the report of a flagged agent is invalid under its own contract. The scope request that granted the schema said one enum value and description were all that was needed; the pattern was missed. The gates pass because no test validates a flagged report against the schema (the existing tests that validate a report use reports without a pseudo work item)."
-        requestedChange: "In the response schema (the one path granted for the schema), let Attention `workItemId` accept `steward` and `stability-improver` besides work-item identifiers (for example `^([A-Z]{1,10}-[0-9]+|steward|stability-improver)$`, or an anyOf) and update its description to say it also names the flagged agent of a `flagged-agent` entry and give an example; change no other schema property. Then add to TC-STEWARD-FLAG-STOP and TC-STABILITY-FLAG-STOP, the work item's own tests, an assertion that the flagged classification validates against schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json (validateAgainstSchema of tests/claude-entry-dispatch.test.ts, as the WI-0243 test does), and prove it fails against the unchanged pattern. Record the change and the proof in the implementation result, rerun the gates after the final edit, and send the item to review again."
+        status: resolved
+        message: "Resolved in 486f102d. The Attention workItemId pattern now accepts steward and stability-improver besides work-item identifiers, its description and examples name the flagged agent, and both flag-stop tests validate the flagged classification against the closed response schema, failing against the old pattern (EXEC-004)."
         criterionRefs:
           - "#criterion/CRIT-002"
         affectedRefs:
           - schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json
-          - src/core/work-item-dispatch-agents.ts
           - tests/claude-entry-dispatch.test.ts
         evidenceRefs:
-          - EVID-003
+          - EVID-002
       - id: WI-0175-30000000_FIND-002
         severity: informational
         status: waived
-        message: "Lesser. The two pseudo work item names are written twice, in PSEUDO_WORK_ITEMS of the state script and in the loop of classify() of src/core/work-item-dispatch-agents.ts, and now a third time in the schema pattern the fix of FIND-001 needs, so a third non-item agent would need three lists changed. The scope names the two agents and the duplication is literals; a shared constant crosses a .mjs script and the compiled core. Not pursued: a refactor beyond this work item with no defect today."
+        message: "Lesser, unchanged. The two pseudo work item names are written in the state script, in classify() and in the schema pattern, so a third non-item agent needs three lists changed. Not pursued: the scope names two agents, the literals cross a .mjs script and compiled core, and there is no defect today."
         criterionRefs:
           - "#criterion/CRIT-003"
         affectedRefs:
@@ -183,43 +181,36 @@ task:
       - id: WI-0175-30000000_FIND-003
         severity: informational
         status: waived
-        message: "Lesser. (a) The new tests are added to tests/claude-entry-dispatch.test.ts and tests/agent-definitions.test.ts, although SKILL.md section 3.3 asks for per-work-item files under tests/claude-entry-dispatch/ and tests/agent-definitions/; the plan, the strategy and the task's ownedPaths name the shared files and the helpers are local to the first. (b) The verification entry EXEC-003 cites the gate run before the rework onto master (54 files, 1204 tests); the rework commits record 1638 passed in their messages and the task record was not refreshed, and the rework fail-before proof (EXEC-001) restores only .claude/ paths, so it does not exercise the src/core change (the tests do fail without it, as the flagged-agent assertions need the new entry). The next round's implementation result refreshes both, which the fix of FIND-001 requires anyway. Not pursued as separate drafts: no defect results."
+        message: "Lesser, partly resolved. The new tests are in the shared test files rather than per-work-item files (the plan, strategy and ownedPaths name the shared files, and a new file would need a scope request); the stale verification entry was refreshed by the round-3 implementation result. Not pursued as a draft: no defect results."
         criterionRefs:
           - "#criterion/CRIT-004"
         affectedRefs:
           - tests/claude-entry-dispatch.test.ts
           - tests/agent-definitions.test.ts
-          - .docs/work-items/WI-0175/steps/WI-0175-20000000-implementation.yaml
         evidenceRefs:
           - EVID-001
     evidence:
       - id: EVID-001
         kind: diff
         ref: WI-0175-20000000#result/implementation
-        claim: "Read `git diff master...HEAD` of the state script, src/core/work-item-dispatch-agents.ts, the response schema, the dispatcher definition and both test files in full; the scope approval commit 7edaedca; readItemState and lockDirectory in sdlc-orchestrator-lib.mjs; tests/support/git-config-isolation.ts and sdlc-home-isolation.ts (HOME is an empty temporary directory and SDLC_HOME is removed for every test file); sdlc-dispatch-watch.mjs, which lists needs-user attention entries by kind."
+        claim: "Read `git diff master...HEAD` for the state script, src/core/work-item-dispatch-agents.ts, the response schema, the dispatcher definition and both test files in full, the scope approval 7edaedca, and the delta a4158e10..486f102d (schema pattern, description and examples; three added schema assertions; implementation record)."
         tier: inspection
         source: repository
       - id: EVID-002
         kind: validation
         ref: WI-0175-20000000#result/verification
-        claim: "Through STATE gate-run: yarn typecheck exit 0, yarn build exit 0 (logs .claude/.scratch/WI-0175/reviewer-yarn-typecheck.txt, reviewer-yarn-build.txt); yarn test exit 1 with 1651 passed, 1 skipped, 0 failed tests and three install suites failing their hook at 10000 ms under load average 30 (reviewer-yarn-test.txt), the four WI-0175 tests passed in that run; the three install files alone: exit 1 at load 30 (reviewer-install-rerun.txt), exit 0 with 20 of 20 on master (reviewer-install-rerun-master.txt) and exit 0 with 20 of 20 on the branch at load 15 (reviewer-install-rerun-2.txt). `STATE validate --work-item WI-0175` exit 0 and `node ./bin/cli.js work-item validate --work-item WI-0175 --json` exit 0 (reviewer-validate.json). `work-item trace --work-item WI-0175`: 13 rows, 0 gaps, 0 unresolved references. `STATE gates --work-item WI-0175` prints yarn typecheck, yarn build and yarn test. No escalation area applies: master has no .docs/repository-guidelines.md."
-        tier: cli-audit
-        source: host
-      - id: EVID-003
-        kind: validation
-        ref: WI-0175-20000000#result/implementation
-        claim: "In a scratch repository with an isolated HOME, `flag --work-item steward` through the branch's state script, then `node ./bin/cli.js work-item dispatch agents --json` (exit 0), then `node bin/schema-validate.js --root schemas --schema schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json --document <output>` exits 1 with `/attention/0/workItemId [pattern] must match pattern \"^[A-Z]{1,10}-[0-9]+$\"`."
+        claim: "Through STATE gate-run on branch tip 486f102d: yarn typecheck exit 0, yarn build exit 0, yarn test --reporter=json exit 0 (1652 tests, 1651 passed, 1 skipped, 0 failed; the four WI-0175 tests passed; results in .claude/.scratch/WI-0175/reviewer-test-results.json, logs reviewer-gate-*.txt). STATE validate and work-item validate exit 0; work-item trace 13 rows, 0 gaps."
         tier: cli-audit
         source: host
     limitations:
       - "`sdlc work-item merge-check` is not registered on this build (unknown arguments), so no merge-check result exists."
-      - "`yarn test` did not exit 0 in my run: three install suites timed out their hooks under load; they pass alone, so the gate is not proven by one clean full run."
       - "The rule 4 test is a text pin; it proves what the dispatcher definition says, not what a dispatcher session does. No dispatcher session or agent was started."
-      - "I did not mutate a temporary copy of the code; the mutation checks are by reasoning from the assertions."
-      - "I did not run the status or watch scripts against a flagged agent; I read the watch script, which lists needs-user attention entries by kind."
+      - "I did not mutate a temporary copy of the code; the mutation checks are by reasoning from the assertions and the implementer's recorded fail-before runs (EXEC-001, EXEC-004)."
+      - "I did not run the status or watch scripts against a flagged agent."
+      - "The repository has no .docs/repository-guidelines.md, so there are no escalation areas and nothing escalates."
       - "The reviewer is an agent working in a separate pass, not an independent human review."
     nonClaims:
       - This review does not approve deployment, remote publication, or production readiness.
     executionReceipt:
-      executionId: WI-0175-30000000_EXEC-REVIEW-2
+      executionId: WI-0175-30000000_EXEC-REVIEW-3
       status: succeeded
