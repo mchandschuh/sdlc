@@ -51,7 +51,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -103,4 +103,101 @@ task:
         ref: .docs/work-items/WI-0248/steps/WI-0248-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: |-
+      Round 1 review, re-review of the rebased branch tip 773a6ec2 (rebased onto master fb98bf3d, the merge of WI-0234; the first review accepted tip ea104244 on master 793ff5f3). Decision: accepted, with no high finding.
+      Re-review: the primary branch changed .claude/scripts/sdlc-request-filer.mjs and tests/orchestrator-request-drafts.test.ts through WI-0234 (f7832427: `undoFiling` moves master from the filer's own commit to that commit's own parent, so a commit that reached master in between stays; one marked test, TC-FILER-UNDO-KEEPS-INJECTED-COMMIT). The rebase conflicted in both files and was resolved. The merged filer keeps WI-0234's parent-based update-ref and its note texts, and only the recognition of an unreported request commit differs (`ownRequestCommit` in place of the subject-and-parent check); the two demands do not compete, because WI-0234 handles a request commit that is not on `before` and WI-0248 a foreign one on `before`. The merged test file keeps the WI-0234 test and the other existing tests unchanged (`git diff fb98bf3d...HEAD` adds 119 lines to it and deletes none). Master has moved since (WI-0288, WI-0290) without touching a file this branch changes. The trace gate and the review criteria were run again on the rebased tip.
+      With no reported commit, `undoFiling` now moves master only when `ownRequestCommit` shows the tip is this filing's request commit: its parent is `before`, it adds exactly one path `.docs/work-items/<WI>/work-item-request.md`, its subject is `<WI>: request: <draft title>`, and the document it adds has front matter of exactly title, priority, `authoredBy` (the draft's `requestedBy`) and `fromRepository`, followed by a blank line and the draft body unchanged. Any other tip, or one that cannot be read, stays on master and the reason gets the existing `; master moved to <tip> and was left there` note. Both new tests pass, the trace has 3 rows and 0 gaps, and the gates pass.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: |-
+          Met in the code and by the test.
+          - The old condition (subject `^WI-[0-9]{4}: request:` and parent equal to `before`) is gone. `ownRequestCommit` also requires one added path of the request form, the exact subject with the draft's title, and a document whose parsed header has exactly four keys equal to the draft's title, priority and origin, and a body equal to the draft body. Subject, parent and work-item id alone no longer suffice.
+          - I read formatRequestDocument (src/core/work-item-request.ts), createWorkItemNew and requestContent (src/core/work-item-new.ts) and parseRequestDraft: the document is `---\n<YAML front matter>---\n\n<body>`, the title is trimmed, the body is the unchanged file content, and the draft values are one-line and trimmed. The check matches that format.
+          - The foreign-commit test makes the filer's `work-item new` fail on its compare-and-swap, because a git wrapper lands F on `before` at the `update-ref` that carries the request message. F adds the request path the filer's `work-item new` allocated (WI-0001). Two scenarios on fresh fixtures: another title, and the draft's own title with another priority, origin and body (same subject). Each checks one `failed <key>: ...` line ending with the note, master equal to F, F's document unchanged, the draft in failed/ unchanged, the reason file ending with the note, and the lock free.
+          - Fail-before: the old undo takes F for its own commit (subject matches, parent is `before`) and moves master off F, so the assertion on the note fails (recorded by the implementer in EXEC-001). The second scenario is rejected only by the document comparison, as I confirmed by reading: its subject matches and nothing else rejects it.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: |-
+          Met. The own-commit test makes the real `work-item new` update master to its request commit C and ends the CLI by SIGKILL before it reports. The undo accepts C through `ownRequestCommit`, moves master back to `before`, and removes the request from the index and working tree. The test checks one failure line without a `master moved to` or `could not be moved back` note, master equal to `before`, C not an ancestor of master, no WI-0001 path in the working tree or the index, no tracked changes, accepted/ empty, the draft in failed/ unchanged and the lock free. It also asserts that C adds only the request path with the draft's title. It passes before and after the change, as the strategy says, and guards against a fix that never moves master.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: |-
+          Met.
+          - `git diff --name-only master...HEAD` lists .claude/scripts/sdlc-request-filer.mjs, tests/orchestrator-request-drafts.test.ts and records under .docs/work-items/WI-0248/. No forbidden path is touched (src/, the library, the state script, hooks, agents).
+          - The filer diff holds header step 6, `ownRequestCommit`, the `undoFiling` doc comment and condition, and `const filing = { draft };`. The filing pass, the locks, the undo of a reported or rewritten commit and the outcome lines are unchanged, and no seam is added. The `yaml` package is loaded inside the helper with `process.getBuiltinModule('node:module').createRequire`, as the library does, so no import line changes.
+          - The test diff only appends `gitWrapper` and a new describe block; existing tests are unchanged.
+          - Each of the two executable cases has one testImplementations entry and one marker directly above an `it(` whose title holds the id. `sdlc work-item trace` shows 3 rows, 0 gaps, 0 unresolved, with the operational case proven by EXEC-002. No test case was added during implementation.
+          - The tests use temporary fixtures and a wrapper in the fixture's directory; they read no live .docs, HOME or network.
+          - Gates: yarn typecheck 0, yarn build 0, full suite 0 (1279 tests, 1278 passed, 0 failed, 1 pre-existing skip), STATE validate passes.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+    findings:
+      - id: WI-0248-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. A foreign request commit whose document is byte for byte the one this filing's `work-item new` would write (same id, parent, title, priority, origin and body) cannot be told apart from the filer's own commit and is still undone. The implementation records it as a limitation, and the request names no way to tell the two apart; it needs two identical drafts filed within the same window."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/scripts/sdlc-request-filer.mjs
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0248-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The undo depends on the exact front-matter layout that formatRequestDocument writes. A change to it makes the undo leave master alone with the note, which is the safe direction and costs a manual cleanup. The implementation names it as a limitation."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - .claude/scripts/sdlc-request-filer.mjs
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0248-20000000#result/implementation
+        tier: inspection
+        source: agent
+        claim: "The reviewer read work-item.json, the task records, the amendments output (all requirements in force) and the full `git diff master...HEAD`: the filer, the test file and the records. It read formatRequestDocument, createWorkItemNew, requestContent, titleValue and parseRequestDraft to check that ownRequestCommit matches what `work-item new` writes for a draft."
+      - id: EVID-002
+        kind: test
+        ref: tests/orchestrator-request-drafts.test.ts
+        tier: integration
+        source: host
+        claim: "Re-review on tip 773a6ec2, through STATE gate-run --work-item WI-0248 --agent sdlc-reviewer: yarn typecheck exit 0; yarn build exit 0; `yarn test --reporter=json` exit 0 with 1321 tests, 1320 passed, 0 failed, 1 skipped (.claude/.scratch/WI-0248/reviewer-suite.json). Both WI-0248 tests, the WI-0234 test and the WI-0232 filer tests passed in that report; work-item validate WI-0248 exit 0 through STATE gate-run."
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0248/work-item.json
+        tier: inspection
+        source: host
+        claim: "`sdlc work-item trace --work-item WI-0248`: 3 rows, 0 gaps, 0 unresolved references; each executable case has one implementation entry and one marker (lines 603 and 637 of tests/orchestrator-request-drafts.test.ts on the rebased tip) and a passed execution (re-run on tip 773a6ec2, trace exit 0, .claude/.scratch/WI-0248/reviewer-trace.json). `STATE validate --work-item WI-0248` passes. `sdlc work-item merge-check` is not registered in this build."
+    limitations:
+      - "The tests act at one point of each window through a git wrapper; they do not race a real concurrent writer."
+      - "I did not rerun the fail-before or the mutation run; I relied on the recorded implementer runs and on reading the old and new conditions (the foreign commit of both scenarios has a request subject and `before` as parent, so the old condition takes it for its own)."
+      - "merge-check is not registered, so its result is not recorded."
+    nonClaims:
+      - This review is not an approval to deploy or publish; integration into master is the integrator's step.
+    executionReceipt:
+      executionId: WI-0248-30000000_EXEC-R1
+      status: succeeded

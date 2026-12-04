@@ -545,3 +545,122 @@ describe('the request filer undo keeps commits it did not create (WI-0234)', () 
     expect(existsSync(mainCheckoutLock(fx)), 'the lock is free after the pass').toBe(false);
   }, TEST_TIMEOUT_MS);
 });
+
+// WI-0248: when `sdlc work-item new` reports no commit, the filer's undo moves master only when it shows that the tip is
+// the request commit this filing's `work-item new` made. Both tests put a `git` executable first on the filer's PATH,
+// so that it reaches the `git update-ref` of `work-item new` (the one whose message starts `WI-####: request:`) and, once,
+// either lands a request commit that something else made on `before` (so the compare-and-swap fails) or lets the
+// update-ref succeed and ends `work-item new` before it can report. Every other Git call passes through unchanged.
+
+/**
+ * Writes the `git` wrapper into the fixture's temporary directory and returns the environment that puts it first on
+ * PATH. `report` receives the commit the wrapper made (foreign) or the commit `work-item new` made (own).
+ */
+async function gitWrapper(fx: Fixture, mode: 'foreign' | 'own', report: string, foreign = { title: '', document: '' }): Promise<NodeJS.ProcessEnv> {
+  const directory = join(fx.base, 'git-wrapper');
+  await mkdir(directory, { recursive: true });
+  const realGit = (await execFileAsync('which', ['git'], { encoding: 'utf8', env: fx.environment })).stdout.trim();
+  const script = `#!${process.execPath}
+const { spawnSync } = require('node:child_process');
+const { existsSync, writeFileSync } = require('node:fs');
+const args = process.argv.slice(2);
+const real = process.env.WRAPPER_REAL_GIT;
+const mode = process.env.WRAPPER_MODE;
+const report = process.env.WRAPPER_REPORT;
+const message = args[args.indexOf('-m') + 1] ?? '';
+const git = (argv, options = {}) => spawnSync(real, argv, { encoding: 'utf8', ...options });
+if (!args.includes('update-ref') || !/^WI-[0-9]{4}: request:/u.test(message) || existsSync(report)) {
+  process.exit(spawnSync(real, args, { stdio: 'inherit' }).status ?? 1);
+}
+const reference = args.indexOf('refs/heads/master');
+if (mode === 'own') {
+  const result = git(args);
+  if (result.status !== 0) { process.stderr.write(result.stderr); process.exit(result.status ?? 1); }
+  writeFileSync(report, args[reference + 1] + '\\n');
+  process.kill(process.ppid, 'SIGKILL');
+  process.exit(0);
+}
+const before = args[reference + 2];
+const id = /^(WI-[0-9]{4}): request:/u.exec(message)[1];
+const path = '.docs/work-items/' + id + '/work-item-request.md';
+const blob = git(['hash-object', '-w', '--stdin'], { input: process.env.WRAPPER_FOREIGN_DOCUMENT }).stdout.trim();
+const env = { ...process.env, GIT_INDEX_FILE: report + '.index' };
+git(['read-tree', before], { env });
+git(['update-index', '--add', '--cacheinfo', '100644,' + blob + ',' + path], { env });
+const tree = git(['write-tree'], { env }).stdout.trim();
+const commit = git(['commit-tree', tree, '-p', before, '-m', id + ': request: ' + process.env.WRAPPER_FOREIGN_TITLE], { env }).stdout.trim();
+git(['update-ref', 'refs/heads/master', commit, before]);
+writeFileSync(report, commit + '\\n');
+process.exit(spawnSync(real, args, { stdio: 'inherit' }).status ?? 1);
+`;
+  await writeFile(join(directory, 'git'), script, { mode: 0o755 });
+  return {
+    PATH: `${directory}:${fx.environment.PATH ?? ''}`, WRAPPER_REAL_GIT: realGit, WRAPPER_MODE: mode, WRAPPER_REPORT: report, WRAPPER_FOREIGN_TITLE: foreign.title, WRAPPER_FOREIGN_DOCUMENT: foreign.document,
+  };
+}
+
+describe('the request filer undoes only the request commit it can show is its own (WI-0248)', () => {
+  // SDLC-TEST-CASE: WI-0248-10000000_TC-FILER-UNDO-KEEPS-FOREIGN-REQUEST
+  it('WI-0248-10000000_TC-FILER-UNDO-KEEPS-FOREIGN-REQUEST keeps on master a request commit another process landed on before when the filer\'s work-item new fails without committing', async () => {
+    // The foreign commit adds the request path of the work-item id the filer's work-item new allocates; once under another
+    // title, and once under the draft's own title (so its subject matches) with another priority, origin and body.
+    const scenarios = [
+      { label: 'another title', title: 'Another request', document: ['---', 'title: Another request', 'priority: high', 'authoredBy: someone else', 'fromRepository: elsewhere', '---', '', 'Another body.', ''].join('\n') },
+      { label: 'the draft\'s title, another body', title: 'The filer request', document: ['---', 'title: The filer request', 'priority: high', 'authoredBy: someone else', 'fromRepository: elsewhere', '---', '', 'Another body.', ''].join('\n') },
+    ];
+    for (const scenario of scenarios) {
+      const fx = await fixture();
+      const content = draft('foreign-key', 'The filer request', 'medium');
+      await putDraft(fx, 'accepted', 'foreign-key.md', content);
+      const before = await masterTip(fx);
+      const report = join(fx.base, 'wrapper-report');
+
+      const pass = await filer(fx, await gitWrapper(fx, 'foreign', report, scenario));
+      expect(pass.status, `${scenario.label}: ${pass.stderr}`).toBe(0);
+      const foreign = (await readFile(report, 'utf8')).trim();
+      expect(foreign, `${scenario.label}: the wrapper landed a commit`).toMatch(/^[0-9a-f]{40}$/u);
+      expect(await git(fx, ['rev-parse', `${foreign}^`]), `${scenario.label}: the foreign commit sits on before`).toBe(before);
+      const note = `; master moved to ${foreign} and was left there`;
+      const lines = outputLines(pass);
+      expect(lines, `${scenario.label}: one line`).toHaveLength(1);
+      expect(lines[0], `${scenario.label}: the line is a failure`).toMatch(/^failed foreign-key: \S/u);
+      expect(lines[0].endsWith(note), `${scenario.label}: the line ends with the note: ${lines[0]}`).toBe(true);
+      expect(await masterTip(fx), `${scenario.label}: master is the foreign commit`).toBe(foreign);
+      expect(await git(fx, ['show', `${foreign}:.docs/work-items/WI-0001/work-item-request.md`]), `${scenario.label}: its request is unchanged`).toBe(scenario.document.trim());
+      expect(await markdownFiles(join(fx.main, DRAFTS, 'accepted')), `${scenario.label}: accepted/ is empty`).toEqual([]);
+      expect(await readFile(draftPath(fx, 'failed', 'foreign-key.md'), 'utf8'), `${scenario.label}: the draft is in failed/ unchanged`).toBe(content);
+      expect((await readFile(draftPath(fx, 'failed', 'foreign-key.reason'), 'utf8')).trim().endsWith(note), `${scenario.label}: the reason ends with the note`).toBe(true);
+      expect(existsSync(mainCheckoutLock(fx)), `${scenario.label}: the lock is free after the pass`).toBe(false);
+    }
+  }, TEST_TIMEOUT_MS);
+
+  // SDLC-TEST-CASE: WI-0248-10000000_TC-FILER-UNDO-OWN-UNREPORTED-COMMIT
+  it('WI-0248-10000000_TC-FILER-UNDO-OWN-UNREPORTED-COMMIT still moves master back to before and removes the request when work-item new made its request commit and ended without reporting it', async () => {
+    const fx = await fixture();
+    const content = draft('own-key', 'The filer request', 'medium');
+    await putDraft(fx, 'accepted', 'own-key.md', content);
+    const before = await masterTip(fx);
+    const report = join(fx.base, 'wrapper-report');
+
+    const pass = await filer(fx, await gitWrapper(fx, 'own', report));
+    expect(pass.status, pass.stderr).toBe(0);
+    const own = (await readFile(report, 'utf8')).trim();
+    expect(own, 'work-item new moved master to its request commit').toMatch(/^[0-9a-f]{40}$/u);
+    expect(await git(fx, ['rev-parse', `${own}^`]), 'its request commit sits on before').toBe(before);
+    expect(await git(fx, ['show', '--name-status', '--format=', own]), 'it adds only its request').toBe('A\t.docs/work-items/WI-0001/work-item-request.md');
+    expect(requestDocument(await git(fx, ['show', `${own}:.docs/work-items/WI-0001/work-item-request.md`])).title, 'with the draft\'s title').toBe('The filer request');
+    const lines = outputLines(pass);
+    expect(lines, 'one line').toHaveLength(1);
+    expect(lines[0], 'the line is a failure').toMatch(/^failed own-key: \S/u);
+    expect(lines[0], 'no note').not.toMatch(/master moved to|could not be moved back/u);
+    expect(await masterTip(fx), 'master is before').toBe(before);
+    expect(await git(fx, ['merge-base', '--is-ancestor', own, 'refs/heads/master']).then(() => true, () => false), 'the request commit is not on master').toBe(false);
+    expect(existsSync(join(fx.main, '.docs', 'work-items', 'WI-0001')), 'no request in the working tree').toBe(false);
+    expect(await git(fx, ['ls-files', '--', '.docs/work-items/WI-0001']), 'no request in the index').toBe('');
+    expect(await git(fx, ['status', '--porcelain', '--untracked-files=no']), 'no tracked changes').toBe('');
+    expect(await markdownFiles(join(fx.main, DRAFTS, 'accepted')), 'accepted/ is empty').toEqual([]);
+    expect(await readFile(draftPath(fx, 'failed', 'own-key.md'), 'utf8'), 'the draft is in failed/ unchanged').toBe(content);
+    expect((await readFile(draftPath(fx, 'failed', 'own-key.reason'), 'utf8')).trim(), 'a reason').not.toBe('');
+    expect(existsSync(mainCheckoutLock(fx)), 'the lock is free after the pass').toBe(false);
+  }, TEST_TIMEOUT_MS);
+});
