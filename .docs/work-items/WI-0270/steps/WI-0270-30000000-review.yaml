@@ -4,7 +4,7 @@ taskUid: WI-0270-30000000
 orderKey: "30000000"
 parentTaskUid: null
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the requester guidelines instructions
 objective: Independently review the WI-0270 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -49,7 +49,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -101,4 +101,84 @@ task:
         ref: .docs/work-items/WI-0270/steps/WI-0270-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip a1102543 (WI-0270-requesters-read-guidelines). Decision accepted; no high finding. The change adds one group of sentences, with the same wording, after the sentence that cites the repository and work item in the draft section of ten agent definitions (planner, strategy reviewer, implementer, reviewer, integrator, scope-request reviewer, steward, stability improver, claude-entry, work-item scorer) and one paragraph in SKILL.md section 3.1: read the guidelines of the repository the request is for with `sdlc --repository <name> guidelines show` before writing; name the scope clause the request falls under, or say that none does and why it should still be accepted; say in the draft that the repository has no guidelines file when `guidelines show` reports that it has none. The sentence about the sdlc repository itself is kept, only moved to its own line. tests/agent-definitions/WI-0270.test.ts adds five marked tests. Gates pass through STATE gate-run: typecheck 0, build 0, yarn test 0 (1600 tests, 1599 passed, 1 skipped, 0 failed), STATE validate 0, work-item trace 0 (20 rows, 0 gaps). Reviewer mutation: in a git-archive copy of HEAD, the name-the-clause sentence removed from sdlc-stability-improver.md makes TC-AGENTS-NAME-CLAUSE and TC-CLAUSE-REMOVAL fail naming that definition and clause."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "The ten files that contain `<draftDirectory>` are exactly the ten files that gained the sentences (the remaining definitions, sdlc-request-acceptor.md and sdlc-advisor.md, write no draft); the review criterion says nine, the amended acceptance criteria (916e226e, in force per `work-item amendments`) say ten, and ten is correct. The three clauses are in the section that names the draft path in each definition and in SKILL.md section 3.1 (diff read in full). WI-0270_REQ_001_AC_001/002, REQ_002_AC_001 and REQ_003_AC_001/002 are each met by the text and proven by a required test case with one marker and one testImplementations entry."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "The diff of the ten definitions only adds lines, apart from re-flowing the existing sentence 'When you work in the sdlc repository itself, the draft goes to the same place.' onto its own line without a changed word (in every definition, where it was joined to the previous sentence). `git diff --name-only master...HEAD` lists no sdlc-advisor.md, src/, schemas/, scripts/, .claude/hooks/, .claude/scripts/ or .docs/repository-guidelines.md. Every changed path is in the implementation task's ownedPaths (the scorer file by the approved scope request 8ff9c4dd)."
+        evidenceRefs:
+          - EVID-001
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "`work-item trace --work-item WI-0270`: 20 rows, 0 gaps, 0 unresolved references; each of the five executable cases has one implementation entry and one marker directly above an it() whose title contains the id; TC-SCOPE-AND-GATES (operational) has verification entry EXEC-002, which the reviewer reproduced (diff scope above and the gates through STATE gate-run). No test case was added or removed by the implementer. The test file reads only the definitions and SKILL.md of the checkout as text (no live .docs data, HOME or network). Fail-without-change: the implementer recorded all five failing before the edits and four failing before the scorer edit; the reviewer's own mutation (EVID-003) confirms the tests fail when a clause is removed from one definition."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+    findings:
+      - id: WI-0270-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The objective, the scope entry agent-definitions, the versionSuggestion rationale and the test strategy's prose copies, and the criteria of this review task, still say nine definitions after the amendment to ten. They are prose copies; the requirements, acceptance criteria and test cases, which are what the trace follows, say ten and agree with the code. Value of rewording a work item's records after the fact is low and the risk of leaving it is low."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .docs/work-items/WI-0270/work-item.json
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0270-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The `<name>` of the sentence is the repository the draft is for; for a draft for the sdlc repository itself it is `sdlc`, and the instruction does not say so separately. The request and the requirements do not ask for a separate rule, and an agent reading `sdlc --repository <name>` can name its own repository."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/agents
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0270-20000000#result/implementation
+        claim: "The reviewer read `git diff master...HEAD` at a1102543 in full for the ten definitions, SKILL.md and the test file, the work item, the strategy and implementation records, and the requirements in force (`work-item amendments --work-item WI-0270`: all in force, history shows the two approved amendments). No escalation area is declared (the repository has no guidelines file on master). The dependency WI-0264 is complete."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: command
+        ref: .claude/.scratch/WI-0270/reviewer-test.txt
+        claim: "Through STATE gate-run at a1102543: yarn typecheck exit 0 (reviewer-typecheck.txt), yarn build exit 0 (reviewer-build.txt), yarn test exit 0 (reviewer-test.json: 1600 tests, 1599 passed, 1 skipped, 0 failed; the five WI-0270 tests passed). STATE validate exit 0. `work-item trace` exit 0, 20 rows, 0 gaps. `work-item merge-check` is not registered in this build (unknown arguments)."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: .claude/.scratch/WI-0270/reviewer-mutated
+        claim: "In a git-archive copy of HEAD, the sentence 'name the scope clause the request falls under, or say that none does and why the request should still be accepted' was removed from .claude/agents/sdlc-stability-improver.md. `vitest run tests/agent-definitions/WI-0270.test.ts`: exit 1, 2 failed, 3 passed (TC-AGENTS-NAME-CLAUSE and TC-CLAUSE-REMOVAL, naming 'sdlc-stability-improver.md: name the scope clause or say that none applies and why')."
+        tier: unit
+        source: host
+    limitations:
+      - This build registers `work-item trace` but not `work-item merge-check`; no merge-check result exists.
+      - The tests prove what the definitions and SKILL.md say, not that an agent reads the guidelines or follows the instruction.
+      - One mutation was run; the in-memory removals of TC-CLAUSE-REMOVAL cover each clause of each document.
+    nonClaims:
+      - This review does not approve deployment, remote publication, or production readiness.
+    executionReceipt:
+      executionId: WI-0270-30000000_EXEC-REVIEW-R1
+      status: succeeded
