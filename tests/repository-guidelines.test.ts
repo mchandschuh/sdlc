@@ -213,7 +213,7 @@ describe('WI-0263 the guidelines parser and front-matter schema', { timeout: TES
     ].join('\n');
     const result = parseRepositoryGuidelines(bare);
     expect(result.findings).toEqual([]);
-    expect(result.clauses).toEqual({ scope: [], bounds: [], constraints: [], roadmap: [] });
+    expect(result.clauses).toEqual({ scope: [], bounds: [], constraints: [], roadmap: [], escalation: [] });
     expect(result.roadmap).toEqual({ now: [], next: [], later: [], notPlanned: [] });
     expect(parseRepositoryGuidelines(EXAMPLE.replaceAll('\n', '\r\n')).findings).toEqual([]);
   });

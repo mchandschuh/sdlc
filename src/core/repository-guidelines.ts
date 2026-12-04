@@ -9,11 +9,14 @@ import YAML from 'yaml';
  *   closing `---` line);
  * - an optional level-one title and HTML comments anywhere, which are ignored;
  * - the level-two sections `## Vision` (with `### Now` and `### Direction`), `## Scope`, `## Bounds`,
- *   `## Constraints`, `## Roadmap` (with `### Now`, `### Next`, `### Later` and `### Not planned`) and
- *   `## Change log`, all present and in this order; and
- * - clauses: list items `- <ID>: <text>` whose identifier is `SCOPE-n`, `BOUND-n`, `CONSTRAINT-n` or `ROADMAP-n`, each
- *   kind in its own section (Scope, Bounds, Constraints, or one of the four Roadmap subsections), every identifier
- *   unique across the file. The text may continue on following lines.
+ *   `## Constraints`, `## Roadmap` (with `### Now`, `### Next`, `### Later` and `### Not planned`), the optional
+ *   `## Escalation areas` (WI-0272), which stands after `## Roadmap` and before `## Change log` when present, and
+ *   `## Change log`, all present (the escalation areas optional) and in this order; and
+ * - clauses: list items `- <ID>: <text>` whose identifier is `SCOPE-n`, `BOUND-n`, `CONSTRAINT-n`, `ROADMAP-n` or
+ *   `ESCALATION-n`, each kind in its own section (Scope, Bounds, Constraints, one of the four Roadmap subsections, or
+ *   Escalation areas), every identifier unique across the file. The text may continue on following lines. An
+ *   escalation clause may give path globs as hints on a continuation line `Paths: <glob>, <glob>, ...`, which is not
+ *   part of its text.
  *
  * The rules the owner keeps (a `version` that rises by one, retired identifiers, the form of change-log entries and
  * links) need history or judgement and are not checked here.
@@ -26,7 +29,7 @@ export interface GuidelinesFrontMatter {
   readonly owner: string;
 }
 
-export type GuidelinesClauseKind = 'scope' | 'bounds' | 'constraints' | 'roadmap';
+export type GuidelinesClauseKind = 'scope' | 'bounds' | 'constraints' | 'roadmap' | 'escalation';
 export type GuidelinesRoadmapSection = 'now' | 'next' | 'later' | 'notPlanned';
 
 /** One clause: its identifier, its text after the colon (continuation lines joined with one space), and its line. */
@@ -37,11 +40,16 @@ export interface GuidelinesClause {
   readonly line: number;
 }
 
+/** An escalation clause (WI-0272): a clause with the globs of its `Paths:` continuation line, in order; empty without one. */
+export interface GuidelinesEscalationClause extends GuidelinesClause {
+  readonly paths: readonly string[];
+}
+
 export interface RepositoryGuidelines {
   /** The front matter; undefined when it breaks the rule. */
   readonly frontMatter: GuidelinesFrontMatter | undefined;
   /** The clauses that stand in their own section, by kind, in file order. */
-  readonly clauses: Readonly<Record<GuidelinesClauseKind, readonly GuidelinesClause[]>>;
+  readonly clauses: Readonly<Record<Exclude<GuidelinesClauseKind, 'escalation'>, readonly GuidelinesClause[]>> & { readonly escalation: readonly GuidelinesEscalationClause[] };
   /** The roadmap clauses by subsection, in file order. */
   readonly roadmap: Readonly<Record<GuidelinesRoadmapSection, readonly GuidelinesClause[]>>;
   /** The text of the two Vision subsections (WI-0264): lines without HTML comments, trimmed; empty when there is none. */
@@ -69,6 +77,8 @@ interface SubsectionRule {
 interface SectionRule {
   readonly heading: string;
   readonly kind: GuidelinesClauseKind | undefined;
+  /** The section may be absent; when present it stands in its place and once. */
+  readonly optional?: true;
   readonly subsections: readonly SubsectionRule[];
 }
 
@@ -86,14 +96,17 @@ const SECTIONS: readonly SectionRule[] = [
   { heading: 'Bounds', kind: 'bounds', subsections: [] },
   { heading: 'Constraints', kind: 'constraints', subsections: [] },
   { heading: 'Roadmap', kind: 'roadmap', subsections: ROADMAP_SUBSECTIONS },
+  { heading: 'Escalation areas', kind: 'escalation', subsections: [], optional: true },
   { heading: 'Change log', kind: undefined, subsections: [] },
 ];
 
 /** The identifier prefix of each clause kind. */
-const KIND_PREFIX: Readonly<Record<GuidelinesClauseKind, string>> = { scope: 'SCOPE', bounds: 'BOUND', constraints: 'CONSTRAINT', roadmap: 'ROADMAP' };
-const KIND_SECTION: Readonly<Record<GuidelinesClauseKind, string>> = { scope: 'Scope', bounds: 'Bounds', constraints: 'Constraints', roadmap: 'Roadmap' };
+const KIND_PREFIX: Readonly<Record<GuidelinesClauseKind, string>> = { scope: 'SCOPE', bounds: 'BOUND', constraints: 'CONSTRAINT', roadmap: 'ROADMAP', escalation: 'ESCALATION' };
+const KIND_SECTION: Readonly<Record<GuidelinesClauseKind, string>> = { scope: 'Scope', bounds: 'Bounds', constraints: 'Constraints', roadmap: 'Roadmap', escalation: 'Escalation areas' };
 
-const CLAUSE = /^(SCOPE|BOUND|CONSTRAINT|ROADMAP)-([0-9]+):(?:\s+(.*))?$/su;
+const CLAUSE = /^(SCOPE|BOUND|CONSTRAINT|ROADMAP|ESCALATION)-([0-9]+):(?:\s+(.*))?$/su;
+/** The continuation line of an escalation clause that lists its path globs. */
+const PATHS_LINE = /^Paths:(?:\s+(.*))?$/u;
 const LIST_ITEM = /^(?:[-*+]|[0-9]+[.)])(?:\s+(.*))?$/u;
 const HEADING = /^(#{1,6})[ \t]+(.*?)[ \t]*$/u;
 const FENCE = /^ {0,3}(?:`{3,}|~{3,})/u;
@@ -216,6 +229,8 @@ interface Item {
   readonly section: string | undefined;
   readonly subsection: string | undefined;
   text: string;
+  /** The first line's text and each continuation line, each trimmed (an escalation clause reads its `Paths:` line from them). */
+  readonly parts: string[];
 }
 
 /** The order of the first occurrences of the named headings against the order the format requires. */
@@ -278,23 +293,26 @@ export function parseRepositoryGuidelines(source: string): RepositoryGuidelines 
     }
     const listItem = LIST_ITEM.exec(text);
     if (listItem) {
-      item = { line: number, section, subsection, text: (listItem[1] ?? '').trim() };
+      const first = (listItem[1] ?? '').trim();
+      item = { line: number, section, subsection, text: first, parts: [first] };
       items.push(item);
     } else if (item !== undefined && (/^[ \t]/u.test(text) || !afterBlank)) {
       item.text = `${item.text} ${text.trim()}`.trim();
+      item.parts.push(text.trim());
     } else {
       item = undefined;
     }
     afterBlank = false;
   }
 
-  // Sections: each present once, in order.
+  // Sections: each present once, in order; the optional ones may be absent.
   const requiredSections = SECTIONS.map((rule) => rule.heading);
   const firstOfSection: Heading[] = [];
   for (const rule of SECTIONS) {
     const matches = sections.filter((candidate) => candidate.name === rule.heading);
-    if (matches.length === 0) findings.push(`Section "## ${rule.heading}" is missing.`);
-    else {
+    if (matches.length === 0) {
+      if (rule.optional !== true) findings.push(`Section "## ${rule.heading}" is missing.`);
+    } else {
       firstOfSection.push(matches[0]!);
       for (const extra of matches.slice(1)) findings.push(`Section "## ${rule.heading}" appears again at line ${extra.line}; it must appear once, at line ${matches[0]!.line}.`);
     }
@@ -318,20 +336,32 @@ export function parseRepositoryGuidelines(source: string): RepositoryGuidelines 
   }
 
   // Clauses.
-  const clauses: Record<GuidelinesClauseKind, GuidelinesClause[]> = { scope: [], bounds: [], constraints: [], roadmap: [] };
+  const clauses: { scope: GuidelinesClause[]; bounds: GuidelinesClause[]; constraints: GuidelinesClause[]; roadmap: GuidelinesClause[]; escalation: GuidelinesEscalationClause[] } = { scope: [], bounds: [], constraints: [], roadmap: [], escalation: [] };
   const roadmap: Record<GuidelinesRoadmapSection, GuidelinesClause[]> = { now: [], next: [], later: [], notPlanned: [] };
   const seen = new Map<string, { line: number; where: string }>();
   for (const entry of items) {
     const rule = SECTIONS.find((candidate) => candidate.heading === entry.section);
     const expectedKind = rule?.kind;
     const where = entry.section === undefined ? 'before the first section' : `"## ${entry.section}"${entry.subsection !== undefined && rule?.subsections.length ? ` / "### ${entry.subsection}"` : ''}`;
-    const match = CLAUSE.exec(entry.text);
+    // An escalation clause keeps its `Paths:` continuation line out of its text and reads its globs from it.
+    const paths: string[] = [];
+    let entryText = entry.text;
+    if (entry.parts[0]!.startsWith('ESCALATION-')) {
+      const kept: string[] = [entry.parts[0]!];
+      for (const part of entry.parts.slice(1)) {
+        const pathsLine = PATHS_LINE.exec(part);
+        if (pathsLine) paths.push(...(pathsLine[1] ?? '').split(',').map((glob) => glob.trim()).filter((glob) => glob !== ''));
+        else kept.push(part);
+      }
+      entryText = kept.join(' ').trim();
+    }
+    const match = CLAUSE.exec(entryText);
     // A clause-bearing context: the section of a kind, and for the roadmap one of its four subsections.
     const roadmapSection = expectedKind === 'roadmap' ? ROADMAP_SUBSECTIONS.find((candidate) => candidate.heading === entry.subsection) : undefined;
     const inClauseContext = expectedKind !== undefined && (expectedKind !== 'roadmap' || roadmapSection !== undefined);
     if (!match) {
-      if (inClauseContext) findings.push(`List item at line ${entry.line} under ${where} is not a clause: "${entry.text}"; a clause is a list item "- ${KIND_PREFIX[expectedKind]}-<n>: <text>".`);
-      else if (expectedKind === 'roadmap') findings.push(`List item at line ${entry.line} under ${where} is not in a roadmap subsection ("### Now", "### Next", "### Later" or "### Not planned"): "${entry.text}".`);
+      if (inClauseContext) findings.push(`List item at line ${entry.line} under ${where} is not a clause: "${entryText}"; a clause is a list item "- ${KIND_PREFIX[expectedKind]}-<n>: <text>".`);
+      else if (expectedKind === 'roadmap') findings.push(`List item at line ${entry.line} under ${where} is not in a roadmap subsection ("### Now", "### Next", "### Later" or "### Not planned"): "${entryText}".`);
       continue;
     }
     const id = `${match[1]}-${match[2]}`;
@@ -345,6 +375,10 @@ export function parseRepositoryGuidelines(source: string): RepositoryGuidelines 
     else seen.set(id, { line: entry.line, where });
     if (kind !== expectedKind || !inClauseContext) continue;
     if (text === '') findings.push(`Clause ${id} at line ${entry.line} has no text after its identifier.`);
+    if (kind === 'escalation') {
+      clauses.escalation.push({ id, text, line: entry.line, paths });
+      continue;
+    }
     const clause: GuidelinesClause = { id, text, line: entry.line };
     clauses[kind].push(clause);
     if (roadmapSection?.key) roadmap[roadmapSection.key].push(clause);

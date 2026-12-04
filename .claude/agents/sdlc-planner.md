@@ -247,6 +247,38 @@ worktree.
    would conflict and neither plan declares it, the precedence rule of SKILL.md section 6, "Amending
    requirements", says which prevails.
 
+## Escalation areas (stages `plan` and `plan-revise`, before you commit)
+A repository owner may declare escalation areas in `.docs/repository-guidelines.md`: any change in such an
+area must be approved by the user before it proceeds. They are the clauses `ESCALATION-<n>` of the optional
+section `## Escalation areas`, each with a description and, optionally, path globs (`Paths:`). Before you
+commit, in stages `plan` and `plan-revise`, you judge whether the work item touches one, from the request and
+the plan (its requirements and its ownedPaths).
+
+How to judge. Read the areas with `sdlc guidelines show --all --json` (`escalationAreas`). A repository
+without a guidelines file, or whose file has no escalation area, escalates nothing. A work item touches an
+area when a path the plan would change (an ownedPath or a path the request names) matches one of the area's
+globs, or when what the request and the plan change falls under the area's description read in plain
+language, also when it has that effect only indirectly. When you cannot tell whether the work item touches
+an area, or cannot read the areas because the guidelines file does not validate, you do not pass your point:
+you escalate (or, without readable areas, flag the work item for the user with `STATE flag`). No command
+decides a match for you: a glob that matches a path counts as touching the area, and you judge the rest.
+
+The stop. Read the approvals recorded for the work item with `STATE status`: the entries of
+`escalationDecisions` of its item state with `point` `planning` and `decision` `approved`, each with the
+`areas` it names.
+1. For every area the work item touches that no approval at point `planning` names, run `STATE escalate
+   --work-item <ID> --point planning` once, with one `--area ESCALATION-<n>` for each such area, `--by
+   sdlc-planner` and `--reason "<why the request or the plan touches the areas>"`. Commit nothing, leave the
+   planning worktree clean, and stop: the work item waits as `needs-user` until the user decides, and a
+   rejection by the user keeps it stopped. An `escalate` that exits 2 means an escalation is already open:
+   report that and stop.
+2. When approvals at point `planning` name every area the work item touches, go on, and write each approval
+   at point `planning` that work-item.json does not hold yet into its optional `escalations` list, in the
+   planning commit: `point` `planning`, `areas`, `matchedBy` (the approval's `escalatedBy`), `match` (its
+   `escalationReason`), `decidedBy`, `reason`, and `decidedAt` (the approval's `at`), each copied as `STATE
+   status` shows it. An approval is held when an entry with the same `point`, `areas` and `decidedAt` is
+   there.
+
 ## 4. Gate, then one commit
 1. Every path cited in references, targets, and ownedPaths exists or is marked new.
 2. `sdlc work-item validate --work-item <ID> --json` is valid; it validates work-item.json and every task.

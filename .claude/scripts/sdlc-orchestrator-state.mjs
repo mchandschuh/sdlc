@@ -155,6 +155,26 @@
 //            the item `integrate` while the record's committed content is the one decided on. Refuses
 //            anything else with exit 1 and records nothing. Changes no file in a worktree, no index, no ref.
 //
+//   escalate --work-item <ID> --point <acceptance|planning|review|merge> --area <ESCALATION-n> [--area <ESCALATION-n> ...]
+//            --by <agent> --reason <text>
+//            Record that the work item touches the escalation areas of the repository guidelines (WI-0272) at one
+//            of the four points an agent judges it: request acceptance (`acceptance`), planning (`planning`), review
+//            (`review`) or before merge (`merge`). The agent runs it instead of passing its point and then stops.
+//            Records { point, areas, by, reason, at } as the open `escalation` of the item state and logs one
+//            `escalate` event; the dispatch classification then lists the work item `needs-user` with an `escalation`
+//            property and starts no agent for it, while every other work item is dispatched as before. A missing or
+//            invalid option (a point other than the four, no --area, an --area that is not ESCALATION-<n>, no --by or
+//            --reason) exits 1 and records nothing; an escalation that is already open exits 2 and leaves it as it is.
+//   escalation-decide --work-item <ID> --decision <approved|rejected> --by <who decided> --reason <text>
+//            Record the user's decision on the open escalation of the work item. Run only to carry out an answer the
+//            user gave; the agent guard lets only the dispatcher run it, with --by the name of the user. Removes the
+//            open escalation, appends { workItemId, point, areas, escalatedBy, escalationReason, escalatedAt,
+//            decision, decidedBy, reason, at } to `escalationDecisions` of the item state (kept for the agents and the
+//            guard) and logs one `escalation-decide` event. An approval changes no stage: the work item is classified
+//            as it would be without the escalation. A rejection also flags the item (`needsUser`), so that it stays
+//            `needs-user` until `clear --key needs-user`. Without an open escalation, or with a missing or invalid
+//            option, it exits 1 and records nothing.
+//
 //   primary-gates      [--primary <branch>]
 //            Run every command `gates` prints, in order, on the tip of the primary branch (default: the
 //            classification's primary branch), in a temporary detached checkout of that commit outside the
@@ -310,9 +330,11 @@ const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
 const FILING_TARGET_SCHEMA = 'https://schemas.handschuh.dev/sdlc/orchestrator-filing-target/v1';
 const PLANNING_STATUSES = ['drafting', 'upgrade-requested', 'revise-requested', 'findings-declined'];
 const SCOPE_DECISIONS = ['approved', 'rejected'];
+const ESCALATION_POINTS = ['acceptance', 'planning', 'review', 'merge'];
+const ESCALATION_AREA = /^ESCALATION-[0-9]+$/u;
 const REPEATABLE = new Set(['path', 'file']);
 // Options that only some commands accept more than once; every other command keeps a single value.
-const REPEATABLE_FOR = { 'amend-request': new Set([...REPEATABLE, 'target', 'text', 'conflicts-with']), 'steward-reviewed': new Set([...REPEATABLE, 'work-item']), 'wait-planning': new Set([...REPEATABLE, 'on']), 'merge-as-is': new Set([...REPEATABLE, 'finding']) };
+const REPEATABLE_FOR = { 'amend-request': new Set([...REPEATABLE, 'target', 'text', 'conflicts-with']), 'steward-reviewed': new Set([...REPEATABLE, 'work-item']), 'wait-planning': new Set([...REPEATABLE, 'on']), 'merge-as-is': new Set([...REPEATABLE, 'finding']), escalate: new Set([...REPEATABLE, 'area']) };
 // Pseudo work items: agents that do not work on one work item, claimed under these names.
 const PSEUDO_WORK_ITEMS = ['steward', 'stability-improver'];
 
@@ -1379,6 +1401,55 @@ const commands = {
     updateItemState(root, id, (current) => ({ ...current, mergeAsIs: decision }));
     logEvent(root, { type: 'merge-as-is', ...decision });
     print(decision);
+  },
+
+  escalate(root, options) {
+    const id = workItem(options);
+    const point = required(options, 'point');
+    if (!ESCALATION_POINTS.includes(point)) throw new UsageError(`--point must be one of ${ESCALATION_POINTS.join(', ')}`);
+    const areas = [...new Set(options.area ?? [])];
+    if (areas.length === 0) throw new UsageError('missing --area; name every escalation area the work item touches, each with its own --area ESCALATION-<n>');
+    const invalid = areas.filter((area) => !ESCALATION_AREA.test(area));
+    if (invalid.length > 0) throw new UsageError(`--area must be an escalation area identifier ESCALATION-<n>, not ${invalid.map((area) => `"${area}"`).join(', ')}`);
+    const by = required(options, 'by');
+    const reason = required(options, 'reason').trim();
+    if (reason.length === 0) throw new UsageError('--reason must say why the work item touches the areas');
+    const open = readItemState(root, id).escalation;
+    if (open) {
+      print({ escalated: false, reason: 'an escalation is already open for this work item; wait for the user\'s decision', open });
+      return 2;
+    }
+    const escalation = { point, areas, by, reason, at: new Date().toISOString() };
+    updateItemState(root, id, (current) => ({ ...current, escalation }));
+    logEvent(root, { type: 'escalate', workItemId: id, ...escalation });
+    print(escalation);
+  },
+
+  'escalation-decide'(root, options) {
+    const id = workItem(options);
+    const decision = required(options, 'decision');
+    if (!SCOPE_DECISIONS.includes(decision)) throw new UsageError('--decision must be approved or rejected');
+    const decidedBy = required(options, 'by');
+    const reason = required(options, 'reason').trim();
+    if (reason.length === 0) throw new UsageError('--reason must give the user\'s reason');
+    const open = readItemState(root, id).escalation;
+    if (!open) throw new UsageError(`${id} has no open escalation to decide`);
+    const at = new Date().toISOString();
+    const record = {
+      workItemId: id, point: open.point, areas: open.areas, escalatedBy: open.by, escalationReason: open.reason, escalatedAt: open.at,
+      decision, decidedBy, reason, at,
+    };
+    updateItemState(root, id, (current) => {
+      const { escalation: _open, ...rest } = current;
+      const next = { ...rest, escalationDecisions: [...(Array.isArray(current.escalationDecisions) ? current.escalationDecisions : []), record] };
+      // A rejection keeps the work item stopped until the user clears the flag.
+      if (decision === 'rejected') {
+        next.needsUser = { by: decidedBy, reason: `escalation at point ${open.point} (${open.areas.join(', ')}) rejected: ${reason}`, at };
+      }
+      return next;
+    });
+    logEvent(root, { type: 'escalation-decide', ...record });
+    print(record);
   },
 
   'primary-gates'(root, options) {

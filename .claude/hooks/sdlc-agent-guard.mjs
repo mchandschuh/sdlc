@@ -32,6 +32,10 @@
 // Pauses (WI-0231): only the dispatcher runs `pause` and `resume` of the state script, and only on the user's
 // instruction; no other role pauses or resumes dispatching.
 //
+// Escalation (WI-0272): only the dispatcher runs `escalation-decide`, the user's decision on an escalated work item;
+// the request acceptor may run `escalate` besides `lock`, `unlock` and `flag`, and the integrator writes its work item's
+// work-item.json (never a task record) while the user's approval at point `merge` is recorded for it.
+//
 // Request decisions (WI-0268): only the `request-acceptor` role runs `sdlc work-item accept` and `sdlc work-item
 // reject` among the agents, and among the commands that change state it runs nothing else than those two and the
 // `lock`, `unlock` and `flag` commands of the state script. It writes no file apart from the request draft every role may
@@ -466,8 +470,17 @@ export function toolCalls(command, cwd, depth = 0, configCwd = cwd) {
  * alias that wraps the script is not recognised (the guard is a best-effort backstop).
  */
 export function runsMergeAsIs(command, depth = 0) {
+  return runsStateCommand(command, 'merge-as-is', depth);
+}
+
+/** True when the command line runs the state script's `escalation-decide` command (WI-0272), found as `runsMergeAsIs` finds its command. */
+export function runsEscalationDecide(command) {
+  return runsStateCommand(command, 'escalation-decide');
+}
+
+function runsStateCommand(command, name, depth = 0) {
   for (const words of simpleCommands(command)) {
-    if (words.some((word, index) => basename(word) === STATE_SCRIPT && words[index + 1] === 'merge-as-is')) return true;
+    if (words.some((word, index) => basename(word) === STATE_SCRIPT && words[index + 1] === name)) return true;
     if (depth >= 3) continue;
     let first = 0;
     while (first < words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/u.test(words[first]) || WRAPPERS.has(words[first]))) first += 1;
@@ -475,11 +488,25 @@ export function runsMergeAsIs(command, depth = 0) {
     if (head === undefined) continue;
     if (SHELLS.has(basename(head))) {
       const flag = words.findIndex((word, index) => index > first && /^-[a-z]*c$/u.test(word));
-      if (flag >= 0 && words[flag + 1] !== undefined && runsMergeAsIs(words[flag + 1], depth + 1)) return true;
+      if (flag >= 0 && words[flag + 1] !== undefined && runsStateCommand(words[flag + 1], name, depth + 1)) return true;
     }
-    if (head === 'eval' && runsMergeAsIs(words.slice(first + 1).join(' '), depth + 1)) return true;
+    if (head === 'eval' && runsStateCommand(words.slice(first + 1).join(' '), name, depth + 1)) return true;
   }
   return false;
+}
+
+/**
+ * True while the orchestrator item state of `workItemId` records the user's approval at point `merge` (WI-0272): the
+ * latest decision kept for that point is an approval, so a later rejection withdraws an earlier approval.
+ */
+function hasMergeEscalationApproval(commonDirectory, workItemId) {
+  try {
+    const state = JSON.parse(readFileSync(join(commonDirectory, 'sdlc-orchestrator', 'items', `${workItemId}.json`), 'utf8'));
+    const atMerge = (Array.isArray(state?.escalationDecisions) ? state.escalationDecisions : []).filter((decision) => decision?.point === 'merge');
+    return atMerge.length > 0 && atMerge[atMerge.length - 1].decision === 'approved';
+  } catch {
+    return false;
+  }
 }
 
 /** True while the orchestrator item state of `workItemId` holds the user's recorded merge-as-is decision. */
@@ -525,7 +552,7 @@ function sdlcAction(call) {
 }
 
 /** The commands of the state script that the request acceptor runs: the main-checkout lock around a decision, and the flag. */
-const REQUEST_ACCEPTOR_STATE_COMMANDS = new Set(['lock', 'unlock', 'flag']);
+const REQUEST_ACCEPTOR_STATE_COMMANDS = new Set(['lock', 'unlock', 'flag', 'escalate']);
 
 /** The command word of a state-script call (`lock`, `claim`, ...); undefined when it has none. */
 function stateCommand(call) {
@@ -537,7 +564,7 @@ function stateCommand(call) {
 function isRequestAcceptorStateCall(call) {
   const command = stateCommand(call);
   if (!REQUEST_ACCEPTOR_STATE_COMMANDS.has(command)) return false;
-  if (command === 'flag') return true;
+  if (command === 'flag' || command === 'escalate') return true;
   const names = call.words.flatMap((word, index) => (word === '--name' ? [call.words[index + 1]] : word.startsWith('--name=') ? [word.slice('--name='.length)] : []));
   return names.length === 1 && names[0] === 'main-checkout';
 }
@@ -844,6 +871,9 @@ function checkBash(role, command, cwd) {
   if (role !== 'dispatcher' && runsMergeAsIs(command)) {
     return 'only the dispatcher runs merge-as-is, and only to carry out an answer the user gave; no agent records a user decision on its own judgment';
   }
+  if (role !== 'dispatcher' && runsEscalationDecide(command)) {
+    return 'only the dispatcher runs escalation-decide, and only to carry out the user\'s answer on an escalated work item; no agent records a user decision on its own judgment';
+  }
   for (const call of calls) {
     const subcommand = call.subcommand;
     if (call.tool === 'sdlc' && sdlcAction(call) === 'work-item new') {
@@ -853,7 +883,7 @@ function checkBash(role, command, cwd) {
       if (role !== 'dispatcher' && isRequestDecision(call)) return 'only the dispatcher approves or rejects request drafts, and only on the user\'s answer';
       if (role !== 'dispatcher' && isPauseCommand(call)) return 'only the dispatcher pauses or resumes dispatching, and only on the user\'s instruction';
       if (role === 'request-acceptor' && !isRequestAcceptorStateCall(call)) {
-        return `the request acceptor runs only the ${[...REQUEST_ACCEPTOR_STATE_COMMANDS].join(', ')} commands of the state script, and lock and unlock only for --name main-checkout: it takes the main-checkout lock around a decision, releases it, and flags an undecided request`;
+        return `the request acceptor runs only the ${[...REQUEST_ACCEPTOR_STATE_COMMANDS].join(', ')} commands of the state script, and lock and unlock only for --name main-checkout: it takes the main-checkout lock around a decision, releases it, flags an undecided request, and escalates one that touches an escalation area (escalate)`;
       }
       continue;
     }
@@ -976,9 +1006,11 @@ function checkWrite(role, tool, filePath, cwd) {
     return isInside(path, join(target.root, WORK_ITEMS, id)) ? undefined : `the reviewer writes only task records and work-item.json under ${WORK_ITEMS}/${id}/; defects are findings, not fixes`;
   }
   if (role === 'integrator') {
-    // The one record the integrator writes: the work item's work-item.json in its own context worktree,
-    // to set its status to complete, and only while the user's merge-as-is decision is recorded for it.
-    if (id && canonical(path) === canonical(join(target.root, WORK_ITEMS, id, 'work-item.json')) && hasMergeAsIsDecision(target.commonDirectory, id)) return undefined;
+    // The one record the integrator writes: the work item's work-item.json in its own context worktree, to set its
+    // status to complete while the user's merge-as-is decision is recorded for it, or to add the user's approval at
+    // point `merge` to its `escalations` list (WI-0272) while that approval is recorded for it.
+    if (id && canonical(path) === canonical(join(target.root, WORK_ITEMS, id, 'work-item.json'))
+      && (hasMergeAsIsDecision(target.commonDirectory, id) || hasMergeEscalationApproval(target.commonDirectory, id))) return undefined;
     const unmerged = (git(target.root, ['diff', '--name-only', '--diff-filter=U']) ?? '').split('\n').filter(Boolean);
     return unmerged.some((file) => canonical(join(target.root, file)) === canonical(path)) ? undefined : 'the integrator edits only files with unresolved merge conflicts';
   }
