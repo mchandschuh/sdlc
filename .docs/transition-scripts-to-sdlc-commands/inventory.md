@@ -27,23 +27,26 @@ The keys of this document are the inventory; prose that mentions another script 
 
 ### `bin/cli.js`
 
-- **What it does.** The launcher of the sdlc CLI: a 10-line file that imports `main` from the compiled CLI in `dist/` (built
+- **What it does.** The launcher of the sdlc CLI: an 11-line file that imports `main` from the compiled CLI in `dist/` (built
   from `src/cli/main.ts`), runs it with the command-line arguments, and sets the exit code; an uncaught error is one line on
   standard error and exit code 1. It holds no logic of its own.
 - **How it is run / what runs it.** `package.json` names it as the `sdlc` bin; `yarn start` and the documented
   the documented invocations of the built CLI run it from a checkout. In an installed bundle the shim runs the bundle's copy. Other scripts
-  run it by path: `sdlc-request-filer.mjs` runs `work-item new` through it, and `install.mjs` runs the installed bundle's copy
-  for `bundle install` and probes `--version` with it. Agents and gates run its `work-item validate` command.
+  run it by path: `sdlc-request-filer.mjs` runs `work-item new` through it, and `install.mjs` runs the CLI of the freshly built bundle
+  for `bundle install` (and for `bind` with `--bind`), and probes the checkout's copy with `--version` for `--hooks` and in the
+  sdlc repository itself. Agents and gates run its `work-item validate` command.
 
 ### `bin/schema-validate.js`
 
 - **What it does.** The launcher of the JSON-Schema validator vendored in `src/vendor/schema-validate/`: it imports
   `main` from the compiled copy of the vendored CLI in `dist/` and runs it, with the same error handling as `cli.js`.
-- **How it is run / what runs it.** `src/core/work-item-validation.ts` spawns it (found relative to the package root, with
-  `SDLC_SCHEMA_VALIDATE` as the only override and no `PATH` search) for work-item, task and schema-document validation, so
-  `work-item validate`, `task validate` and the pre-commit hook depend on it at run time. It has no `bin` entry in
-  `package.json`. The `schema-validate` that the schema gate of `SKILL.md` section 8 and `README.md` ("Schema validation")
-  runs from `PATH` is a separately installed command, not this file; a developer can run this launcher directly with `node`.
+- **How it is run / what runs it.** `src/core/work-item-validation.ts` names it as the package's own validator (found relative
+  to the package root, with `SDLC_SCHEMA_VALIDATE` as the only override and no `PATH` search). When it can, that code
+  validates in process with the vendored classes; otherwise it spawns this launcher with `node` for work-item, task and
+  schema-document validation (`work-item validate`, `task validate` and the pre-commit hook go through that code). It has no
+  `bin` entry in `package.json`, and a developer can run it directly with `node`. The schema gate of `SKILL.md` section 8
+  and `README.md` ("Schema validation") runs `schema-validate` by name from `PATH`, which `README.md` calls the locally
+  installed validator; nothing in this repository installs it, and this launcher is not run by name.
 
 ## scripts/
 
@@ -174,7 +177,7 @@ The keys of this document are the inventory; prose that mentions another script 
   `pause`, `merge-as-is` and `work-item start`, the request-draft and sdlc-home draft locations, and the steward's
   proposal-only mode. It recognises the state script by the file name `sdlc-orchestrator-state.mjs`, and it imports
   `resolveConfiguration` and `sdlcHome` from `sdlc-configuration.mjs`.
-- **How it is run / what runs it.** Claude Code runs it before each tool call. The frontmatter of every agent definition in
+- **How it is run / what runs it.** Claude Code runs it before each tool call. The frontmatter of every one of the ten agent definitions in
   `.claude/agents/` registers it as a PreToolUse `command` hook that runs `node` on the guard with the arguments
   `<role> --agent <name>`, with the sdlc root derived from the `~/.claude/agents` link (or baked in by the bundle build);
   `launch.mjs` rewrites its `--agent` value in the suffixed copies of a bundle launch.
@@ -260,8 +263,8 @@ The keys of this document are the inventory; prose that mentions another script 
   `stability-baseline`, `stability-reviewed`) and the request-draft decisions (`request approve|reject`). Exit codes: 0 done,
   1 usage or state error, 2 held by someone else, 3 refused or a gate failed. It imports `sdlc-dispatch-preview.mjs` and
   `sdlc-run-usage.mjs`.
-- **How it is run / what runs it.** Agents run it as `STATE` in every agent definition of `.claude/agents/` (claims, gates,
-  flags, scope and amendment requests, locks, the steward and the request filing target), the dispatcher runs `claim`,
+- **How it is run / what runs it.** Agents run it as `STATE` in nine of the ten agent definitions of `.claude/agents/`, all but `sdlc-advisor.md` (claims, gates,
+  flags, scope and amendment requests, locks, the steward and the request filing target), the dispatcher (as `node SCRIPTS/<script>` in its own definition) runs `claim`,
   `release`, `release-ended`, `event`, `flag`, `pause`, `resume` and `request`, `launch.mjs` runs `steward-baseline` and
   `stability-baseline`, and the agent guard's rules are keyed to its file name. `sdlc-merge-train.mjs` runs its
   `validate` subcommand, and `sdlc-request-filer.mjs` and `sdlc-merge-train.mjs` use the lock and state helpers of the

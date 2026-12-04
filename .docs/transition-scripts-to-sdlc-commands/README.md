@@ -41,13 +41,13 @@ The destinations follow the request's definition:
 | `sdlc-dev` | 0 | none (see below) |
 | `no change` | 10 | `cli.js`, `schema-validate.js`, `bootstrap-template.mjs`, `build-bundle.mjs`, `init.mjs`, `install.mjs`, `repository-entry.mjs`, `sdlc-shim.mjs`, `sdlc-configuration.mjs`, `sdlc-orchestrator-lib.mjs` |
 
-- **Every `sdlc` script is orchestrator or hook automation.** Nine of the ten belong to the orchestrator and are proposed
-  as one group, `sdlc orchestrator <name>` (the state script becomes about 40 subcommands, listed in
-  `recommendations.md`); the tenth, `git_hooks.mjs`, backs the four `sdlc hook` commands that already exist, and the
-  classification already is `sdlc work-item dispatch agents`.
+- **Every `sdlc` script is orchestrator or hook automation.** Seven of the ten are orchestrator scripts proposed as one new
+  group, `sdlc orchestrator <name>` (the state script becomes about 40 subcommands, listed in `recommendations.md`);
+  `launch.mjs` is proposed as the top-level `sdlc launch`; `git_hooks.mjs` backs the four `sdlc hook` commands that already
+  exist; and the classification of `sdlc-dispatch-preview.mjs` already is `sdlc work-item dispatch agents`.
 - **No whole script is development-only.** The files that look it (`build-bundle.mjs`, `install.mjs`,
   `schema-validate.js`) are also reached on consumers' machines: a committed bootstrap script runs the first two by path in a
-  fresh clone before any CLI exists, and the CLI itself spawns the third for every validation. That is why `sdlc-dev` has no
+  fresh clone before any CLI exists, and the CLI's validation uses the third as its fallback. That is why `sdlc-dev` has no
   row, and it is a result of the review, not an omission; the optional wrapper below would give it its first commands.
 
 ## Findings outside the scope of these documents
@@ -63,7 +63,9 @@ These were observed while reviewing; none is acted on here.
 4. The compiled CLI loads `sdlc-configuration.mjs` and `sdlc-orchestrator-lib.mjs` from `.claude/scripts/` at run time
    (`src/core/configuration.ts`, `src/core/work-item-dispatch-agents.ts`), and the adapter loads `dist/` in the other
    direction: package code and the script directory depend on each other.
-5. Some code is duplicated on purpose because a file must run alone: `install.mjs` repeats the repository identity
+5. The header of `sdlc-dispatch-preview.mjs` names the state-script subcommands `planning-overlap` and `scope-request`; the state
+   script has `overlap`, `scope-request` and `scope-check` (it has no `planning-overlap`).
+6. Some code is duplicated on purpose because a file must run alone: `install.mjs` repeats the repository identity
    computation of `src/core/repository-identity.ts`, and `git_hooks.mjs` repeats the request-title rule of
    `src/core/work-item-request.ts`; both say so in comments. A port must keep or replace that property deliberately.
 
