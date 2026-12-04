@@ -2224,6 +2224,16 @@ function classify(root: Json, options: Json, collected?: Json) {
     }
   }
 
+  // Agents that do not work on one work item (WI-0175): the pseudo work items `steward` and `stability-improver`.
+  // A needs-user flag on one stops its agent, as it stops a work item: no start entry below, and the user is asked.
+  const flaggedAgents = new Set<string>();
+  for (const pseudo of ['steward', 'stability-improver']) {
+    const flag = readItemState(root, pseudo).needsUser;
+    if (!flag) continue;
+    flaggedAgents.add(pseudo);
+    attention.push({ kind: 'flagged-agent', stage: 'needs-user', workItemId: pseudo, reason: `flagged by ${flag.by ?? 'an agent'}: ${flag.reason ?? 'no reason recorded'}` });
+  }
+
   // Steward: due after `stewardEvery` work items completed on the primary branch since the last review.
   // The covered list is this repository's own steward state (stewardStateFile in sdlc-orchestrator-lib.mjs).
   const covered = stewardCovered(root);
@@ -2314,7 +2324,7 @@ function classify(root: Json, options: Json, collected?: Json) {
       ...ranking.get(item.workItemId).fields,
     });
   }
-  if (steward.due && !locks.steward && !claimOf.has('steward') && !paused('steward')) {
+  if (steward.due && !locks.steward && !claimOf.has('steward') && !paused('steward') && !flaggedAgents.has('steward')) {
     start.push({
       workItemId: 'steward', stage: 'steward', agent: AGENT_OF_ROLE.steward,
       prompt: [`Repository: ${root}`, `Primary branch: ${fallbackPrimary}`, 'Stage: steward', `Completed since the last review: ${uncovered.join(', ')}`].join('\n'),
@@ -2325,7 +2335,7 @@ function classify(root: Json, options: Json, collected?: Json) {
   // scripts/launch.mjs records the baseline.
   const coverage = readStabilityCoverage(root);
   const notReviewed = coverage ? completed.filter((id: Json) => !coverage.covered.includes(id)) : [];
-  if (coverage && notReviewed.length >= config.stabilityImproverEvery && !claimOf.has('stability-improver') && !paused('stability-improver')) {
+  if (coverage && notReviewed.length >= config.stabilityImproverEvery && !claimOf.has('stability-improver') && !paused('stability-improver') && !flaggedAgents.has('stability-improver')) {
     start.push({
       workItemId: 'stability-improver', stage: 'stability-improver', agent: AGENT_OF_ROLE.stabilityImprover,
       prompt: [`Repository: ${root}`, `Primary branch: ${fallbackPrimary}`, 'Stage: stability-improver', `Completed since the last review: ${notReviewed.join(', ')}`].join('\n'),
