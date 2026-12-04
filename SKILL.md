@@ -2267,7 +2267,7 @@ sets `rolledBackAt`; a path that already is the recorded link counts as restored
 `install.mjs --link-source`, and with no record left, or a recorded path that holds anything else (a directory of agent copies
 that a launch from an installed bundle wrote into `~/.claude/agents` included: remove it and run the rollback again) it exits
 1 with one line and changes nothing. It never runs as part of another command, and how the sdlc repository itself is developed
-against an installed sdlc is not decided by it.
+against an installed sdlc is the development mode of section 7, which it does not touch.
 
 Recovery messages. Each of these is one line (the launch preflight prints one for each problem it finds): the shim's `no bundle is chosen ...` (bind the repository, or `sdlc use <id>`),
 `<source> names bundle <id>, which is not installed in <home>` (for a binding, run the repository's init script, whose path and
@@ -2524,7 +2524,8 @@ by a command of the CLI: it reports the bundle's id, version and source (`pin`, 
 A launch from an installed bundle (`node <home>/<id>/scripts/launch.mjs`, WI-0284) starts the orchestrator with that
 bundle's agents. The scripts of a bundle are known to be a bundle's by its `bundle.json` in the sdlc root; a launch from a
 source checkout has none and is unchanged: it still requires `~/.claude/agents` to link to the checkout's agent
-definitions, passes no agent-loading argument and exports no `SDLC_HOME`. A launch from a bundle needs no
+definitions, passes no agent-loading argument and exports no `SDLC_HOME`, except for the launch of the checkout's own
+repository (the development mode, below). A launch from a bundle needs no
 `~/.claude/agents` link, never passes `--agents` and loads the agents by version-suffixed agent files, the mechanism the
 recorded spike selected: Claude Code resolves a definition of `claude --add-dir <bundle>` behind a same-named definition
 in the repository's own `.claude/agents`, so `--add-dir` was not selected. The launch writes, as regular files into
@@ -2534,9 +2535,53 @@ and starts the suffixed entry agent. The suffix goes only on the `name:` value, 
 `Agent(...)` list and on the guard hook's `--agent` value, and the entry agent's copy has one added instruction to append
 it to the `agent` of a start entry; every other agent name (`--by`, `authoredBy`, claim records, schema enums) stays plain.
 Copies of two bundles coexist, and two repositories launched at once from two bundles each use their own. The launch
-refuses, writing nothing, while `~/.claude/agents` is still a link into a source checkout (`install.mjs --link-source` makes it): remove the link first. It also puts `<home>/bin` first on the session's PATH, once; a launch from a checkout leaves PATH alone. It passes `SDLC_HOME` to the claude session: the variable when set and not empty, otherwise
+refuses, writing nothing, while `~/.claude/agents` is still a link into a source checkout (`install.mjs --link-source` makes it): remove the link first. It also puts `<home>/bin` first on the session's PATH, once; a launch from a checkout leaves PATH alone, except the development launch below. It passes `SDLC_HOME` to the claude session: the variable when set and not empty, otherwise
 `<HOME>/.sdlc`. The paths of the guard hook and the script commands in the copies are the absolute paths the bundle build
 bakes in, so they work with the checkout renamed away. README.md describes it in full.
+
+The development mode (WI-0295). The sdlc repository runs from its own main checkout, never from a bundle, and is never
+bound: `install.mjs --bind` refuses it, and no `.sdlc/binding.json` is committed there; every other repository on the
+machine runs from its bound bundle. The development mode is what `scripts/launch.mjs` of a source checkout does for the
+repository that shares the checkout's Git common directory:
+- **No link.** While `~/.claude/agents` is not a symbolic link, a launch that is not a dry run writes into it, as regular
+  files and creating the directory, one copy of each of the checkout's agent definitions under the suffix
+  `-dev-<8 hex characters of the sha256 of the checkout's path>` (the suffix is applied as WI-0284 applies a bundle's, and
+  no bundle id yields it: a bundle's starts with `-` and a digit), with the root derivation
+  `$(cd "$HOME/.claude/agents" && pwd -P)` replaced by the checkout's own `.claude/agents` directory, so the guard and the
+  script commands of a copy run the checkout's files as they are at each run; it starts the suffixed entry agent. Development
+  copies and bundle copies coexist in one `~/.claude/agents`, so a bundle launch of another repository is not blocked. While
+  `~/.claude/agents` is a link to the checkout's own `.claude/agents` the launch runs as before; a link to any other directory
+  is the missing-link error and writes nothing. A dry run writes nothing, and no launch writes into the checkout's working
+  tree. A launch of any other repository from a source checkout still requires the link, writes no copy and leaves PATH as it
+  was.
+- **The session's `sdlc`.** The same launch, with or without the link, starts claude with a PATH whose first entry, held
+  once, is `sdlc-orchestrator/bin` of the repository's Git common directory, where `sdlc` runs the checkout's `bin/cli.js`
+  with its arguments; `git status` of the checkout never reports it.
+- **The stale-build line.** The launch (and `--dry-run`) prints one warning line, naming the primary branch and
+  `yarn build`, when a file tracked under `src/`, or `tsconfig.json`, was modified after the newest file under `dist/`;
+  never for another repository.
+- **The delay of each component.** The orchestrator scripts, the agent guard and the Git hooks' handler run the merged master
+  at the merge, because the main checkout holds them and each run reads them there. The CLI, and what the scripts take from
+  `dist/` (the repository identity, the hooks' CLI), run it after the post-merge `yarn build` that the merge train and the
+  integrator run in the main checkout when `sdlcSourceRepository` names it, and after the developer's own `yarn build`
+  otherwise. The agent definitions and the Monitors the dispatcher started run it at the next launch.
+- **The steps after a merge.** A developer runs `yarn build` in the main checkout unless the post-merge build has run (the
+  stale-build line says when it has not); when the agent definitions, the dispatcher or one of its scripts changed, ends the
+  session and runs `node scripts/launch.mjs` again (`--take-over` replaces a stale entry lock); and, to move another
+  repository to a bundle of the new master, runs `node <checkout>/scripts/install.mjs --bind` in it, on `main` or
+  `master` (`sdlc bind <id>` binds an installed bundle), after which teammates run the repository's setup script. Release
+  tags and names are left to WI-0159.
+- **What an agent inside the sdlc repository may rebuild.** An agent may run `yarn build` in its own worktree, for its
+  gates; the integrator and the merge train run it in the main checkout after a merge. An agent never builds, installs,
+  binds or selects a bundle, never runs `install.mjs`, never changes `~/.sdlc` or `~/.claude`, and never relaunches the
+  orchestrator. No guard enforces this: it is a rule of the process.
+- **The per-user repository file.** A writing run of `scripts/install.mjs` (neither `--dry-run` nor `--link-source`, and not
+  refused) creates `<sdlc home>/repositories/<slug>-<id8>/config.json` (the `user-repository` layer of "Orchestrator
+  configuration") when it does not exist and the repository has a legacy `.claude/sdlc-orchestrator.json`: the file in its
+  main checkout, otherwise the version its primary branch last committed before a commit deleted it. The file is an
+  `sdlc-config/v2` layer with the keys of the legacy file that `sdlc-config/v2` defines and that the committed
+  `.sdlc/config.json` does not set; one line on standard error names it and says where its values came from. An existing
+  file is never overwritten, and without a legacy file nothing is written.
 
 Hook behavior is centralized in `scripts/git_hooks.mjs`. The installer preserves
 unmanaged hook content and is idempotent, and it installs into the hooks
