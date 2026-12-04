@@ -137,7 +137,7 @@ release the integrator lock. It does these steps, in this order, and you do none
    directory, so a conflict means something is wrong: the command aborts the merge and reports it as the
    failed step `merge`; no merge landed, so the planning branch and its worktree stay.
    Once the merge commit is on the primary branch, the command starts the verification of the new tip
-   (`STATE primary-gates-verify`) in a background process and does not wait for its result.
+   (`STATE primary-gates-verify --primary <primary>`) in a background process; do not wait for its result.
 4. `sdlc work-item validate --work-item <ID> --json` in the main checkout is valid. Planning changes no code
    and tests never read the repository's own `.docs` data, so neither the planner nor you run the test suite
    for planning. If it is not valid the merge has already landed and is never reverted: the command goes on
