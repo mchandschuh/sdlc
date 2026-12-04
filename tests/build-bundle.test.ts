@@ -215,7 +215,7 @@ describe('WI-0279 bundle build', { timeout: BUILD_TEST_TIME_LIMIT_MS }, () => {
     // Default final path: the output directory.
     const files = await placeholderFiles(shared.out);
     const agents = files.filter((file) => file.path.startsWith('.claude/agents/'));
-    expect(agents).toHaveLength(10);
+    expect(agents).toHaveLength(11);
     for (const file of files) expect(file.text.includes(PLACEHOLDER), file.path).toBe(false);
     for (const file of files.filter((candidate) => !candidate.path.startsWith('scripts/'))) expect(file.text.includes('$HOME/.claude/agents'), file.path).toBe(false);
     expect(await readFile(join(shared.out, SCRIPT_WITH_PLACEHOLDER), 'utf8')).toContain(`export const home = '${finalPath}';`);

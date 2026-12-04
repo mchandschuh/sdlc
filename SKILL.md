@@ -1601,10 +1601,25 @@ runs `sdlc guidelines validate` once per classification when a request needs it.
 configuration that `launch.mjs` records in `<git-common-dir>/sdlc-orchestrator/config.json`,
 and treats it as `off` when that file is missing, is not a JSON object, or does
 not hold `"on"`; the preview takes it from the configuration it loads. `accept`
-stands directly before `plan` in the preview's start order, so a request is
-decided before a planner could be started for it, but no agent is started for it
-yet: the preview has no role or agent for `accept`, lists no start entry for it,
-and does not count it as startable. A rejected request is also refused by the
+stands directly before `plan` in the start order, so a request is decided before a
+planner could be started for it, and the dispatcher starts `sdlc-request-acceptor`
+for it: the start list holds one entry for each `accept` item, in start-list order,
+within the cap `caps.requestAcceptor` (default 1; a running claim of stage `accept`
+counts against it, and the role has no urgent cap). The agent reads the request with
+`sdlc work-item summary` and the guidelines with `sdlc guidelines show --all --json`,
+applies the check of `.docs/work-item-request-acceptance/stage.md` in its order
+(a bound clause or a `Not planned` roadmap entry: rejected; a constraint the request
+cannot be done without breaking: rejected; a scope clause: accepted; otherwise
+undecided), and records the decision with `sdlc work-item accept` or `sdlc
+work-item reject`, each with `--by sdlc-request-acceptor` and one `--clause` for each
+clause it cites, between taking and releasing the main-checkout lock. For an
+undecided request it records nothing and flags the work item with one question for
+the owner (`STATE flag --by sdlc-request-acceptor`), so that it waits as
+`needs-user` until the owner decides. Its guard role, `request-acceptor`, lets it run
+only those two commands, the `lock`, `unlock` and `flag` commands of the state
+script and reading commands, and lets it write no file; no other agent role may run
+`sdlc work-item accept` or `sdlc work-item reject`, and the owner runs them by hand.
+A rejected request is also refused by the
 sdlc-planner precondition (a request that records `decision: rejected`, and,
 while `STATE config --key acceptance` prints `on`, a request that records no
 decision unless its planning branch already has planning commits, is reported
@@ -2058,8 +2073,8 @@ regular `SKILL.md` file at the destination is never overwritten.
 
 With `--link-source`, every installer run also links `~/.claude/agents` to this repository's
 `.claude/agents/` directory, which holds the sdlc agent definitions (planner,
-strategy reviewer, implementer, reviewer, integrator, advisor, steward, stability
-improver), so they
+strategy reviewer, implementer, reviewer, scope-request reviewer, request acceptor,
+integrator, advisor, steward, stability improver), so they
 are available in every repository. Pass `--no-agents` to skip it. An existing
 symlink elsewhere is replaced; an existing real `~/.claude/agents` directory is
 never replaced and is reported as `skipped`.
@@ -2672,8 +2687,8 @@ layer file):
   classified `accept` (or `blocked` while the repository guidelines are missing
   or invalid) instead of `plan`; with `"off"` it is planned as before. A
   rejected request is never planned whatever the setting says (section 5).
-  There is no `launch.mjs` option for it, and no agent is started for `accept`
-  yet.
+  There is no `launch.mjs` option for it; the dispatcher starts `sdlc-request-acceptor`
+  for each `accept` item (section 5).
 - The effective configuration is recorded in
   `<git-common-dir>/sdlc-orchestrator/config.json`. `session.json` next to it
   records only the launch options, as `{ "schema": ".../orchestrator-session/v1",
