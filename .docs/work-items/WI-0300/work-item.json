@@ -1,0 +1,293 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0300",
+  "status": "planned",
+  "title": "BUG: [installer] A launch from an installed bundle cannot start while ~/.claude/agents links into the sdlc checkout: load the bundle's agents with --add-dir",
+  "type": "bugfix",
+  "priority": "urgent",
+  "authoredBy": "claude",
+  "fromRepository": "personal-tracker",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "high"
+  },
+  "objective": "Let a bound repository's orchestrator launch on a machine where `~/.claude/agents` links into the sdlc checkout: a launch from an installed bundle starts `claude` with `--add-dir <home>/<id>` and the plain entry agent `sdlc-claude-entry`, writes nothing to `~/.claude/agents` or the repository, and refuses a repository definition that would shadow a bundle agent; the version-suffixed copies and the name rewriting of the bundle launch are removed, `sdlc migrate` removes and records the copies earlier launches left, `sdlc doctor`'s `agents` line checks the bound bundle's definitions and shadowing instead of the link, and README.md and SKILL.md describe it. The planning probe with the real Claude Code established that the bundle root loads only its agents, so no other directory is added.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0300-bundle-agents-add-dir",
+      "created": false,
+      "rationale": "Isolates the launch, doctor and migrate changes, the migration-record schema extension, the re-pinned tests of WI-0284, WI-0287 and WI-0290, the new tests and the documentation from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed\n\nIn `personal-tracker`, bound to bundle `0.16.0-f00e27d5ae32`, on a machine where the sdlc repository's own orchestrator runs from its checkout:\n\n```bash\ncd <a bound repository>\nnode \"$HOME/.sdlc/$(node -p \"require('./.sdlc/binding.json').sdlc.id\")/scripts/launch.mjs --dry-run\n# launch: cannot launch:\n#   - ~/.claude/agents is a link into the sdlc checkout ..., and a launch from an installed bundle writes its agent copies there; remove the link with: rm ~/.claude/agents\n# launch: error: claude was not started.\n```\n\nA launch from the sdlc checkout requires that same link (`~/.claude/agents is not linked to <dir>; run: install.mjs --link-source`). So on one machine either the sdlc repository's own orchestrator can be launched or a bound repository's, never both. `sdlc doctor` exits 1 in every bound repository for the same reason. No bound repository on the sdlc developer's machine can run its orchestrator.\n\n## Cause\n\nA bundle launch loads its agents by writing version-suffixed copies of the bundle's definitions into `~/.claude/agents` (WI-0284). That makes the user's agents directory shared, written state, which collides with the legacy directory link.\n\nWI-0284 recorded a spike with the real Claude Code: definitions reachable only through `claude --add-dir <bundle>` start with `--agent`, resolve as subagents, run their PreToolUse hook, keep the entry agent's `Agent(...)` allowlist, and win against a same-named definition in `~/.claude/agents`. It was not selected only because a same-named definition in the repository's own `.claude/agents` wins against them.\n\n## Confirmed with the real Claude Code\n\nRun on 2026-12-04 with Claude Code 2.1.335, from an empty Git repository as the working directory, with one probe agent definition that exists nowhere else:\n\n```bash\nS=$(mktemp -d); mkdir -p \"$S/bundle/.claude/agents\" \"$S/flat\" \"$S/work\"\ncat > \"$S/bundle/.claude/agents/probe-entry.md\" <<'AGENT'\n---\nname: probe-entry\ndescription: Probe agent for an add-dir test.\ntools: Read\nmodel: haiku\n---\nYou are the probe agent. Whatever you are asked, reply with exactly: PROBE-ENTRY-LOADED\nAGENT\ncp \"$S/bundle/.claude/agents/probe-entry.md\" \"$S/flat/\"\ncd \"$S/work\" && git init -q .\nP='-p --model haiku --no-session-persistence --max-budget-usd 0.3'\nclaude $P --add-dir \"$S/bundle\" --agent probe-entry \"who are you?\" < /dev/null\n#   PROBE-ENTRY-LOADED\nclaude $P --add-dir \"$S/bundle/.claude/agents\" --agent probe-entry \"who are you?\" < /dev/null\n#   --agent 'probe-entry' not found. Available agents: ...\nclaude $P --add-dir \"$S/flat\" --agent probe-entry \"who are you?\" < /dev/null\n#   --agent 'probe-entry' not found. Available agents: ...\n```\n\nSo `--add-dir <dir>` makes the definitions of `<dir>/.claude/agents` available to `--agent`. The directory to name is the one that holds `.claude/agents`, not the agents directory itself and not a directory that holds the definition files directly. An installed bundle already has that shape: `<home>/<id>/.claude/agents`.\n\nNot established by this probe: subagent resolution, the guard hook, the `Agent(...)` allowlist (WI-0284's spike covers those), and what else of the named directory the session loads.\n\n## Required behavior\n\n1. A launch from an installed bundle starts `claude` with `--add-dir` naming the directory of the bound bundle from which Claude Code resolves that bundle's agent definitions (a directory that holds `.claude/agents`; today `<home>/<id>` has that shape), and `--agent sdlc-claude-entry` with the plain name. It writes nothing to `~/.claude/agents`, and neither reads nor checks whether that path is a link.\n2. The agent definitions stay in the installed bundle only. Nothing is written to the repository: no copies, no links, no `.gitignore` or `info/exclude` entry for agents.\n3. The launch refuses, with one line that names each file and the fix, when the repository's own `.claude/agents` holds a definition with the name of a bundle agent, because that definition would be used in place of the bundle's.\n4. The planner establishes by test with the real Claude Code, and records, what else `--add-dir <bundle>` brings into the session (instruction files, skills, settings, commands of that directory) and what file access it grants, and shapes the directory so that only what is intended is loaded. If the bundle root brings in more than the agents, the bundle gets a directory that holds only what the session should load, and `--add-dir` names that.\n5. The version-suffixed copies and the name rewriting that exists only for them (the suffix on `name:`, on the entry agent's `Agent(...)` list, on the guard hook's `--agent` value, and the added instruction to suffix a start entry's agent) are removed. Suffixed copies that earlier launches left in `~/.claude/agents` are removed by `sdlc migrate` and reported by `sdlc doctor`.\n6. `sdlc doctor`'s `agents` line no longer fails for a `~/.claude/agents` link into a checkout; it reports instead whether the bound bundle's agent definitions are present and whether the repository shadows any of them. A launch from a source checkout is unchanged.\n7. Two repositories bound to two bundles, launched at the same time, each run their own bundle's agents.\n8. README.md and SKILL.md describe the launch as implemented.\n\n## Reproduction\n\n```bash\nls -l ~/.claude/agents                       # a link into the sdlc checkout's .claude/agents\ncd <a repository bound with install.mjs --bind>\n\"$HOME/.sdlc/bin/sdlc\" doctor                # agents: ... is a link into the sdlc source checkout ...; exit 1\nnode \"$HOME/.sdlc/$(node -p \"require('./.sdlc/binding.json').sdlc.id\")/scripts/launch.mjs\" --dry-run\n#   launch: cannot launch: ... remove the link with: rm ~/.claude/agents\n#   launch: error: claude was not started.\n```\n\nBoth commands were run in `personal-tracker` on 2026-12-04 with these results.\n\n## Proposed test cases\n\nIn new files under `tests/install/`, with a temporary HOME, a stub `claude` that records its arguments and environment, and no network.\n\n| Test case | Setup | Expected |\n|---|---|---|\n| TC-LAUNCH-ADD-DIR | Bound clone; bundle launch | The stub is started with `--add-dir <the bundle's agents root>` and `--agent sdlc-claude-entry`; `~/.claude/agents` does not exist afterwards. |\n| TC-LAUNCH-WITH-LEGACY-LINK | As above, with `~/.claude/agents` a link into a fixture checkout | The launch starts; the link and the checkout's files are byte-identical afterwards. |\n| TC-LAUNCH-WRITES-NOTHING | Bundle launch and a launch dry run | No path under `~/.claude`, and no tracked or untracked path of the repository, is created or changed. |\n| TC-LAUNCH-SHADOWED | The repository tracks `.claude/agents/sdlc-planner.md` | The launch exits non-zero with one line naming the file; the stub is not started. |\n| TC-LAUNCH-TWO-BUNDLES | Two clones bound to two bundles | Each stub is started with its own bundle's directory. |\n| TC-MIGRATE-SUFFIXED-COPIES | `~/.claude/agents` holds suffixed copies of an earlier launch and one unrelated agent file | `sdlc migrate` removes the copies, records them, and leaves the unrelated file; `doctor` reported them before. |\n| TC-DOCTOR-AGENTS | Bound clone with the legacy link; a clone that shadows an agent | `agents: ok` for the first; a line naming the shadowing file and exit 1 for the second. |\n| TC-ADD-DIR-REAL (manual, recorded) | The real Claude Code with `--add-dir` of the chosen directory | The entry agent starts, a subagent resolves, the guard hook runs with the plain `--agent` value, and the recorded list of what else the directory loaded is empty or intended. |\n\n## Out of scope\n\n- How the sdlc repository itself is developed against an installed sdlc (WI-0295), except that this request removes the need for the bundle launch to care about the legacy link.\n- The models of the agents.\n",
+    "sha256": "39de491d32d98600d4f9121ec259e6800ea3c7e4bdea68c7aaa14200d8dbe811"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "bundle-launch-add-dir",
+      "description": "Make scripts/launch.mjs, when it runs from a bundle, pass `--add-dir <bundle root>` and `--agent sdlc-claude-entry`, drop the agent copies, the suffix, the name rewriting and the `~/.claude/agents` link check for that launch, and refuse a repository definition that shadows a bundle agent.",
+      "reason": "Request, required behaviors 1, 2, 3 and 5."
+    },
+    {
+      "name": "add-dir-probe",
+      "description": "Record the planning probe of what `--add-dir` loads and confirm it with a recorded run of the real Claude Code against a bundle installed from the context branch.",
+      "reason": "Request, required behavior 4."
+    },
+    {
+      "name": "migrate-and-doctor",
+      "description": "Make `sdlc migrate` remove and record leftover suffixed copies, extend sdlc-migration-record/v1 with the optional list of removed files, and make doctor's `agents` line check the bound bundle's definitions and shadowing and report leftover copies.",
+      "reason": "Request, required behaviors 5 and 6."
+    },
+    {
+      "name": "documentation",
+      "description": "Describe the launch, the refusal, the probe's outcome, `migrate` and `doctor` in README.md, SKILL.md section 7 and the help of `migrate` and `doctor`.",
+      "reason": "Request, required behavior 8."
+    },
+    {
+      "name": "tests",
+      "description": "Add tests/install/WI-0300.test.ts and tests/install/WI-0300-machine.test.ts for the test cases, make the stub `claude` resolve agents through `--add-dir`, and change the tests of WI-0284, WI-0287 and WI-0290 that pin the suffixed copies and the link failure.",
+      "reason": "Request, proposed test cases: \"In new files under `tests/install/`, with a temporary HOME, a stub `claude` that records its arguments and environment, and no network.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "sdlc-repository-development",
+      "description": "Do not change how the sdlc repository itself is developed (WI-0295): a launch from a source checkout, the development launch included, keeps its behavior, and the suffixing code it uses stays for it.",
+      "reason": "Request, out of scope: \"How the sdlc repository itself is developed against an installed sdlc (WI-0295), except that this request removes the need for the bundle launch to care about the legacy link.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "bundle-layout-and-shim",
+      "description": "Do not change the bundle build, the bundle install or the shim: the probe showed the bundle root loads only its agents, so the bundle keeps its layout and no new directory is added.",
+      "reason": "Request, required behavior 4 adds a directory only \"If the bundle root brings in more than the agents\", which the probe did not find.",
+      "forbiddenFileWrites": [
+        "scripts/build-bundle.mjs",
+        "src/core/bundle-install.ts",
+        "scripts/sdlc-shim.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "agent-definitions-and-guard",
+      "description": "Do not change the agent definitions, their models or the agent guard: the bundle's definitions are used as installed, with their plain names.",
+      "reason": "Request, out of scope: \"The models of the agents.\"; required behavior 1 starts the plain entry agent, which needs no change to a definition.",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/hooks/sdlc-agent-guard.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "real-machine-state",
+      "description": "Automated tests never run the real `claude`, read or write the user's HOME, SDLC_HOME or SDLC_CONFIG, a real ~/.sdlc or ~/.claude, the network, or the repository's own `.docs/work-items` data; only the recorded run of TC-ADD-DIR-REAL runs the real Claude Code, in a temporary repository and sdlc home, writing nothing into the user's `~/.claude/agents`.",
+      "reason": "Request, proposed test cases: \"with a temporary HOME, a stub `claude` that records its arguments and environment, and no network\" and TC-ADD-DIR-REAL \"(manual, recorded)\".",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0300_REQ_001",
+        "name": "bundle-launch-adds-the-bundle-directory",
+        "description": "When scripts/launch.mjs runs from an installed bundle (its sdlc root holds bundle.json), it starts `claude` with `--add-dir` naming, once, the directory of that bundle from which Claude Code resolves the bundle's agent definitions, the bundle's root `<home>/<id>`, which holds `.claude/agents`, and with `--agent sdlc-claude-entry`, the plain name. It writes nothing to `~/.claude/agents`, neither reads nor checks whether that path is a link, writes no version-suffixed copy of a definition and rewrites no agent name: the bundle's definitions are used as installed.",
+        "reason": "Request, required behavior 1: \"A launch from an installed bundle starts `claude` with `--add-dir` naming the directory of the bound bundle from which Claude Code resolves that bundle's agent definitions (a directory that holds `.claude/agents`; today `<home>/<id>` has that shape), and `--agent sdlc-claude-entry` with the plain name. It writes nothing to `~/.claude/agents`, and neither reads nor checks whether that path is a link.\"; required behavior 5: \"The version-suffixed copies and the name rewriting that exists only for them (the suffix on `name:`, on the entry agent's `Agent(...)` list, on the guard hook's `--agent` value, and the added instruction to suffix a start entry's agent) are removed.\"; proposed test cases TC-LAUNCH-ADD-DIR and TC-LAUNCH-WITH-LEGACY-LINK.",
+        "amends": [
+          {
+            "ref": "WI-0284_REQ_003",
+            "kind": "supersedes",
+            "reason": "A launch from a bundle always uses `--add-dir` with the bundle's root and writes no agent file; the version-suffixed agent files that WI-0284's spike selected are no longer written, so the mechanism no longer depends on that spike's outcome."
+          },
+          {
+            "ref": "WI-0284_REQ_001",
+            "kind": "amends",
+            "reason": "The spike's outcome no longer selects the mechanism: the repository's own same-named definition, which made check 5 fail, is now refused by the launch (WI-0300_REQ_003), so `--add-dir` is used. The recorded spike stays as WI-0284 recorded it."
+          },
+          {
+            "ref": "WI-0284_REQ_002",
+            "kind": "amends",
+            "reason": "The entry definition a session resolves is the bundle's own `.claude/agents/sdlc-claude-entry.md` named through `--add-dir`, not a suffixed copy under HOME (REQ_002_AC_002 as amended); every other part of WI-0284_REQ_002 stays."
+          },
+          {
+            "ref": "WI-0295_REQ_001",
+            "kind": "amends",
+            "reason": "Its second criterion expects the bundle's suffixed copies in `~/.claude/agents` beside the development copies; a launch from a bundle writes no copy any more, so only the development copies are there. The development launch itself is unchanged."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0300_REQ_001_AC_001",
+            "description": "From a bundle installed under a temporary SDLC_HOME, with a temporary HOME that has no `.claude`, `launch.mjs --dry-run` and a launch with a stub `claude` each exit 0; the printed command and the arguments the stub records each hold `--add-dir` exactly once, followed by the bundle's directory `<SDLC_HOME>/<id>`, whose `.claude/agents/sdlc-claude-entry.md` is the bundle's entry definition, and `--agent sdlc-claude-entry`, and hold no `--agents` and no agent name with a suffix derived from the bundle id; HOME has no `.claude` afterwards."
+          },
+          {
+            "id": "WI-0300_REQ_001_AC_002",
+            "description": "With the temporary HOME's `.claude/agents` a symbolic link into a fixture sdlc source checkout's `.claude/agents`, the dry run and the launch from the bundle each exit 0 and print no error or warning that names `.claude/agents`; afterwards the link holds the same target text and every file of the checkout has the bytes it had before."
+          },
+          {
+            "id": "WI-0300_REQ_001_AC_003",
+            "description": "scripts/launch.mjs holds no code by which a launch from a bundle writes agent copies, derives a suffix from the bundle id, rewrites a definition or adds the instruction to suffix a start entry's agent, and no check of `~/.claude/agents` for that launch; code of that kind that remains serves only a launch from a source checkout (the development launch of WI-0295, when it has landed)."
+          }
+        ]
+      },
+      {
+        "id": "WI-0300_REQ_002",
+        "name": "nothing-in-the-repository",
+        "description": "The agent definitions stay in the installed bundle only: a launch from a bundle writes nothing into the repository for the agents, no copy, no link, and no `.gitignore` or `info/exclude` entry for agents.",
+        "reason": "Request, required behavior 2: \"The agent definitions stay in the installed bundle only. Nothing is written to the repository: no copies, no links, no `.gitignore` or `info/exclude` entry for agents.\"; proposed test case TC-LAUNCH-WRITES-NOTHING.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0300_REQ_002_AC_001",
+            "description": "After a dry run and a launch from a bundle in a fixture repository, every path of the repository's working tree (tracked, untracked and ignored) and the output of `git status --porcelain --ignored` are as before, the repository has no `.claude/agents`, its `.gitignore` is unchanged, `info/exclude` gains no line other than the `.claude/.scratch/` line a launch already adds, and no file of the installed bundle changes."
+          }
+        ]
+      },
+      {
+        "id": "WI-0300_REQ_003",
+        "name": "refuse-shadowing-definitions",
+        "description": "A launch from a bundle, the dry run included, refuses, without starting `claude` and writing nothing, when the repository's own `.claude/agents` holds a definition whose front-matter `name` is the name of an agent definition of the bundle (a bundle definition's name is its file name without `.md`), because Claude Code would use that definition in place of the bundle's; the refusal is one line that names each such file and the fix (rename or remove the definition).",
+        "reason": "Request, required behavior 3: \"The launch refuses, with one line that names each file and the fix, when the repository's own `.claude/agents` holds a definition with the name of a bundle agent, because that definition would be used in place of the bundle's.\"; proposed test case TC-LAUNCH-SHADOWED. The planning probe (Decisions) showed that Claude Code resolves by the front-matter `name`: a repository file `other.md` with the name of an added definition was used in its place.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0300_REQ_003_AC_001",
+            "description": "In a fixture repository whose `.claude/agents` holds `sdlc-planner.md` with `name: sdlc-planner`, `my-reviewer.md` with `name: sdlc-reviewer` and `helper.md` with `name: helper`, the dry run and the launch from a bundle each exit 1 with exactly one error line that names both `sdlc-planner.md` and `my-reviewer.md` and the fix and does not name `helper.md`; the stub `claude` is not started and nothing is written under HOME; with only `helper.md` there the launch exits 0."
+          }
+        ]
+      },
+      {
+        "id": "WI-0300_REQ_004",
+        "name": "the-added-directory-loads-only-the-agents",
+        "description": "The directory a launch from a bundle names with `--add-dir` brings into the session the bundle's agent definitions and nothing else that Claude Code loads. The planning probe with the real Claude Code 2.1.335 (recorded in the planning commit) found that `--add-dir <dir>` loads the agent definitions of `<dir>/.claude/agents`, the skills of `<dir>/.claude/skills` and the commands of `<dir>/.claude/commands`, does not load `<dir>/CLAUDE.md`, `<dir>/.claude/CLAUDE.md`, a root `SKILL.md`, `<dir>/.claude/settings.json`, `<dir>/.claude/settings.local.json` (neither its environment nor its hooks) or `<dir>/.mcp.json`, and grants read access to the files below `<dir>` without a prompt; whether it grants edit access was not established, because the probe's directory lay below a `.claude` path and Claude Code refused the edit as a sensitive file, and an installed bundle's files and directories are read-only on disk (`bundle install` removes their write bits). An installed bundle's root holds `.claude/agents`, `.claude/hooks` and `.claude/scripts` and no `.claude/skills` or `.claude/commands`, so the bundle root is named as it is and no other directory is added. The implementation confirms this with a recorded run of the real Claude Code against a bundle installed from the context branch.",
+        "reason": "Request, required behavior 4: \"The planner establishes by test with the real Claude Code, and records, what else `--add-dir <bundle>` brings into the session (instruction files, skills, settings, commands of that directory) and what file access it grants, and shapes the directory so that only what is intended is loaded. If the bundle root brings in more than the agents, the bundle gets a directory that holds only what the session should load, and `--add-dir` names that.\"; proposed test case TC-ADD-DIR-REAL (\"The entry agent starts, a subagent resolves, the guard hook runs with the plain `--agent` value, and the recorded list of what else the directory loaded is empty or intended.\").",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0300_REQ_004_AC_001",
+            "description": "The directory that a launch from a bundle installed from a fixture source names with `--add-dir` holds `.claude/agents` with the bundle's agent definitions and holds no `.claude/skills` and no `.claude/commands`."
+          },
+          {
+            "id": "WI-0300_REQ_004_AC_002",
+            "description": "The implementation result records, with its Claude Code version, a run of the real Claude Code in a temporary repository with `--add-dir` naming a bundle built from the context branch and installed under a temporary SDLC_HOME, and `--agent sdlc-claude-entry`, writing nothing into the user's `~/.claude/agents`, any sdlc checkout or the installed bundle: the entry agent starts from the bundle's definition, a subagent the entry agent starts by its plain name is the bundle's definition, the guard hook of the bundle runs with the plain `--agent` value (a Bash call every role is refused is blocked with the guard's message), and the session's init event lists no skill, command or MCP server from the bundle, and anything else it lists from the bundle is named in the result; the run is made while the user's `~/.claude/agents` holds definitions with the bundle's agent names (on the sdlc developer's machine the legacy link into the checkout), or the result says that none did, and the guard file the hook ran is the bundle's own (its baked path); and the result records the outcome of a Read and of an Edit attempt on a file of the installed bundle outside its `.claude` directory (saying so when Claude Code refused the edit as a sensitive path) and that every file of the bundle has its bytes afterwards."
+          }
+        ]
+      },
+      {
+        "id": "WI-0300_REQ_005",
+        "name": "migrate-removes-leftover-copies",
+        "description": "Version-suffixed copies that launches from a bundle left in `~/.claude/agents` are removed by `sdlc migrate` and reported by `sdlc doctor`. A leftover copy is a regular file in the `~/.claude/agents` directory named `<agent><suffix>.md`, where `<agent>` is the name of an sdlc agent (`sdlc-` followed by lowercase letters and hyphens) and `<suffix>` is derived from a bundle id as WI-0284 derived it (`-`, then the id lowercased with each run of other characters one hyphen, so `-<semVer>-<12 hex>`). `migrate` removes each such file after recording its path in the migration record (sdlc-migration-record/v1 gains an optional list of removed files, and a record lists at least one link or one file), prints one line per removal, and leaves every other file (another agent definition, a file of another name with a bundle-shaped suffix, a development copy of WI-0295, whose suffix starts with `-dev-`) as it is; `--dry-run` prints the removals and writes nothing; `--rollback` recreates links only, never a copy, and passes over a record that lists no link. Doctor's `agents` line, while such copies are there, stays ok and names their number and `sdlc migrate`.",
+        "reason": "Request, required behavior 5: \"Suffixed copies that earlier launches left in `~/.claude/agents` are removed by `sdlc migrate` and reported by `sdlc doctor`.\"; proposed test case TC-MIGRATE-SUFFIXED-COPIES (\"`sdlc migrate` removes the copies, records them, and leaves the unrelated file; `doctor` reported them before.\"). The record extends the closed schema because the request asks that the copies be recorded. A copy is not restored by `--rollback` because no launch uses it any more. Doctor does not fail on copies, because a repository still bound to an older bundle writes them again at each launch, and a failing line would then never clear.",
+        "amends": [
+          {
+            "ref": "WI-0290_REQ_001",
+            "kind": "amends",
+            "reason": "`migrate` also removes the regular files that are version-suffixed agent copies of a bundle launch from a `~/.claude/agents` directory, records their paths, and the closed schema sdlc-migration-record/v1 gains the optional list of removed files; it still removes no other regular file or directory. `work-item amendments` shows WI-0290_REQ_001 followed by WI-0299_REQ_001 and WI-0299_REQ_005, which amend only the bind commit and the doctor lines; the removal rule is stated here."
+          },
+          {
+            "ref": "WI-0290_REQ_002",
+            "kind": "amends",
+            "reason": "`--rollback` recreates links only and passes over a record that lists only removed copies; no launch fills `~/.claude/agents` with copies any more, so a directory there that holds copies is one an earlier sdlc wrote, and it still refuses the rollback."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0300_REQ_005_AC_001",
+            "description": "In a consumer repository bound by `install.mjs --bind` with its bundle installed and `<home>/bin` first on PATH, with a temporary HOME whose `~/.claude/agents` is a directory holding the suffixed copies of two bundle ids, `my-agent.md`, `my-agent-0-12-3-0123456789ab.md`, `sdlc-planner.md` and `sdlc-planner-dev-0123abcd.md`: `doctor`'s agents line is ok and names the number of copies and `sdlc migrate`; `migrate --dry-run` exits 0, prints one line per copy and changes nothing under HOME or the sdlc home; `migrate` exits 0, removes exactly the copies, prints one line per removed copy, writes one record that validates against sdlc-migration-record/v1 and lists exactly the removed paths and no link, and leaves the other four files byte-identical; `doctor`'s agents line then names no copy; and `migrate --rollback` exits 1 with one line saying there is no record to roll back and recreates nothing."
+          },
+          {
+            "id": "WI-0300_REQ_005_AC_002",
+            "description": "The schema schemas/sdlc-migration-record/v1/sdlc-migration-record.schema.json accepts a record with links only, one with removed files only and one with both, and rejects one that lists neither, a removed-file entry without a path and a removed-file entry with another property; it passes the schema gate."
+          }
+        ]
+      },
+      {
+        "id": "WI-0300_REQ_006",
+        "name": "doctor-agents-line",
+        "description": "`sdlc doctor`'s `agents` line no longer fails for a `~/.claude/agents` link into a checkout; it reports instead whether the bound bundle's agent definitions are present (its `.claude/agents` directory exists and holds at least one `.md` definition; a definition's name is its file name without `.md`) and whether the repository's own `.claude/agents` shadows any of them, failing with the shadowing files or the missing directory named and a fix.",
+        "reason": "Request, required behavior 6: \"`sdlc doctor`'s `agents` line no longer fails for a `~/.claude/agents` link into a checkout; it reports instead whether the bound bundle's agent definitions are present and whether the repository shadows any of them.\"; proposed test case TC-DOCTOR-AGENTS (\"`agents: ok` for the first; a line naming the shadowing file and exit 1 for the second.\").",
+        "amends": [
+          {
+            "ref": "WI-0299_REQ_005",
+            "kind": "amends",
+            "reason": "WI-0299_REQ_005 keeps every other check as WI-0287_REQ_008 states it, whose second criterion makes a `~/.claude/agents` link into a checkout fail the `agents` line; the line now checks the bound bundle's agent definitions and shadowing instead, and the link no longer fails it."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0300_REQ_006_AC_001",
+            "description": "In a consumer repository bound by `install.mjs --bind` with its bundle installed and `<home>/bin` first on PATH: with `~/.claude/agents` a symbolic link into a fixture sdlc checkout, `doctor` exits 0 and its agents line is ok and names the bound bundle's agent directory; with the repository's `.claude/agents` holding `sdlc-planner.md` with `name: sdlc-planner`, `doctor` exits 1 and its agents line names that file and a fix; and run through another installed bundle while the bound bundle is not installed, its agents line fails and names the bound bundle's agent directory."
+          }
+        ]
+      },
+      {
+        "id": "WI-0300_REQ_007",
+        "name": "two-bundles-at-once",
+        "description": "Two repositories bound to two bundles, launched at the same time, each run their own bundle's agents: each session's `--add-dir` names its own bundle, and the definitions it resolves and the guard they run are that bundle's.",
+        "reason": "Request, required behavior 7: \"Two repositories bound to two bundles, launched at the same time, each run their own bundle's agents.\"; proposed test case TC-LAUNCH-TWO-BUNDLES.",
+        "amends": [
+          {
+            "ref": "WI-0290_REQ_006",
+            "kind": "amends",
+            "reason": "Each stub `claude` still resolves its own bundle's agent definitions, now in that bundle's directory named by `--add-dir`; the agent copies of both bundles are no longer present in `~/.claude/agents`, because no launch writes them."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0300_REQ_007_AC_001",
+            "description": "Two fixture repositories launched at the same time from two bundles of different versions installed under one temporary SDLC_HOME, with one temporary HOME and a stub `claude` that stays running until both have started and resolves the entry agent as Claude Code does (the repository's `.claude/agents`, then each `--add-dir` directory's `.claude/agents`, then HOME's): both launches exit 0; each stub's `--add-dir` names its own bundle's directory; the entry definition each resolves lies in its own bundle; its guard hook command runs its own bundle's guard file and exits 2 for a call every role is refused; nothing either session receives names the other bundle; and HOME has no `.claude` afterwards."
+          }
+        ]
+      },
+      {
+        "id": "WI-0300_REQ_008",
+        "name": "documentation",
+        "description": "README.md and SKILL.md (section 7, and the `migrate` and `doctor` rows of the command table of section 2) describe the launch from an installed bundle as implemented: `--add-dir` with the bundle's root and the plain entry agent, no write to and no check of `~/.claude/agents`, the refusal of a repository definition that shadows a bundle agent, what `--add-dir` loads and why the bundle root is named, `migrate`'s removal of leftover copies and `doctor`'s `agents` line; they no longer say that a launch from a bundle writes suffixed copies or refuses the `~/.claude/agents` link. The help of `sdlc migrate` and `sdlc doctor` states the same.",
+        "reason": "Request, required behavior 8: \"README.md and SKILL.md describe the launch as implemented.\" The help of `migrate` and `doctor` describes the two behaviors this work item changes, so it is updated with them.",
+        "amends": [
+          {
+            "ref": "WI-0284_REQ_006",
+            "kind": "amends",
+            "reason": "The documents describe the `--add-dir` launch instead of the version-suffixed agent files; WI-0295_REQ_005, which also amends WI-0284_REQ_006, is not complete, and its development-mode text stays."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0300_REQ_008_AC_001",
+            "description": "README.md and SKILL.md (section 7 and the `migrate` and `doctor` rows of section 2) state each item of this requirement, say nothing of a launch from a bundle that the code does not do, and hold no path below `/home/` in the changed text; the golden help files of `sdlc doctor` and `sdlc migrate` state the `agents` check and the removal of leftover copies as implemented."
+          }
+        ]
+      },
+      {
+        "id": "WI-0300_REQ_009",
+        "name": "otherwise-unchanged",
+        "description": "A launch from a source checkout is unchanged, and existing behavior is otherwise unchanged.",
+        "reason": "Request, required behavior 6: \"A launch from a source checkout is unchanged.\"; and the one criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0300_REQ_009_AC_001",
+            "description": "A launch of a fixture repository by this checkout's scripts/launch.mjs with a temporary HOME without `.claude/agents` exits 1 with the error that `~/.claude/agents` is not linked to the checkout's agent definitions, and with the link it exits 0 with a command that holds `--agent sdlc-claude-entry` and no `--add-dir`, and leaves the link and HOME's `.claude` as they were."
+          },
+          {
+            "id": "WI-0300_REQ_009_AC_002",
+            "description": "The diff of the context branch against master changes only the owned paths of the implementation task (and paths a later approved scope request grants) and none a non-goal forbids, and typecheck, build, the complete test suite, the schema gate and `work-item validate` pass after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0300/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "A launch from a bundle loads its agents with `--add-dir` and refuses shadowing definitions, `sdlc migrate` also removes leftover agent copies and its record schema gains an optional property, and doctor's `agents` check changes; every other command and schema behaves as before.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
