@@ -104,6 +104,8 @@ checkout leaves PATH alone.
   the sdlc package and that commits `schemas/`, a clone or a linked worktree alike), which is never bound to a bundle.
 - `sdlc unbind` commits the removal of `.sdlc/binding.json` and nothing else, and commits nothing when none exists.
 - `sdlc use <id>` writes `<home>/current.json` for an installed bundle.
+- `sdlc bundle prune`, `sdlc bundle pack`, `sdlc uninstall [--purge]` and the archive form of `sdlc bundle install` are described in
+  "Prune, uninstall, pack and archive install" (after "Bundle install and list").
 - `sdlc doctor [--verify]` prints one line for each of `binding`, `bundle`, `hooks`, `agents`, `registry`, `PATH` and
   `node`, each `ok (...)` or the problem with its fix, exits 1 when a check fails and writes nothing; `--verify` also checks
   the bytes of every listed bundle file.
@@ -363,9 +365,69 @@ command.
 With `--json`, `bundle install` prints `schema`, `status` (`created` or `unchanged`), `id`, `version` and `path`, and
 `bundle list` prints `schema`, `home` and `bundles` (each with `id`, `version`, `path`, `sizeBytes` and `referencedBy`),
 as the closed schemas `sdlc-cli-bundle-install/v1` and `sdlc-cli-bundle-list/v1` (`schemas/sdlc-cli-bundle-install/v1`
-and `schemas/sdlc-cli-bundle-list/v1`). Nothing prunes installed bundles; `install.mjs` and `sdlc bind` bind a repository to one and `install.mjs` links the shim
+and `schemas/sdlc-cli-bundle-list/v1`). `install.mjs` and `sdlc bind` bind a repository to one and `install.mjs` links the shim
 (section "Installation"). `tests/bundle-install.test.ts` proves both commands on fixture bundles; the install of a bundle built with the
 real `yarn` is recorded in the work item's implementation result.
+
+### Prune, uninstall, pack and archive install
+
+`sdlc bundle prune [--yes] [--keep <n>] [--json]` lists, and with `--yes` removes, the installed bundles that nothing needs.
+Without `--yes` it is a dry run: it prints one line `<action> <id> <reason>` for every installed bundle and writes nothing
+(no bundle is removed and no file or directory of the home is created or changed). A bundle is kept when `<home>/current.json`
+names it (`current`), or when the `sdlc.id` of the `.sdlc/binding.json` committed at the HEAD of the main checkout, at the HEAD
+of any linked worktree, or at the tip of the primary branch (`master`, otherwise `main`) of a repository registered in
+`~/.sdlc/registry.json` names it (`referenced`); of the other bundles the newest `--keep` (default 2) are kept
+(`newest-unreferenced`), by the modification time of the bundle directory, ties by id, and the rest are removed
+(`unreferenced`). With `--yes` each bundle to remove is checked against the references once more right before its removal,
+so a bundle that a repository came to reference meanwhile is kept and reported as `referenced`, and it is removed by one
+rename into `<home>/.staging` followed by a deletion, so a shim that starts meanwhile finds a bundle whole or absent. When the
+references cannot be determined (`--keep` is not a non-negative integer, the registry or `current.json` is not valid, or a
+binding committed at one of those places is not a valid binding) the command exits 1 with one line on standard error and
+removes nothing.
+
+`sdlc uninstall [--purge] [--json]` removes what sdlc put on the machine and nothing else: each `sdlc` entry in a directory
+of `PATH` that is a symbolic link whose target lies inside `<home>`, the managed hook blocks that call the shim
+`<home>/bin/sdlc.mjs` from the four hooks of every repository registered in `~/.sdlc/registry.json` (only the lines of the
+block; a hook file left with nothing but its `#!/bin/sh` line is removed), and the registry file. With `--purge` it also
+removes every installed bundle of `<home>`. It never touches a regular file at a `PATH` location, a link that points
+elsewhere, a hook line outside a shim block, a managed block that does not call the shim (the dispatching blocks of the sdlc
+repository), a committed `.sdlc/binding.json` or any other file of a repository, so a bound repository keeps its binding. It
+does not remove `<home>/bin`, `current.json`, `sources`, a shell startup file or the legacy layout.
+
+`sdlc bundle pack --id <id> [--out <file>] [--json]` verifies the installed bundle `<home>/<id>` against its manifest and
+writes it as a gzip-compressed tar archive (default `./<id>.tar.gz`) of directories and regular files with names relative
+to the bundle root; it reports the archive path and its sha256. Symbolic links are not archived and never followed, so the
+links of `node_modules` are missing from a bundle installed from an archive; the archive keeps the final paths of its build;
+the same bundle always gives the same archive. An id that is not installed, or a bundle that fails the verification, writes
+no archive and exits 1.
+
+`sdlc bundle install --archive <file> --expect-hash <sha256> [--json]` installs the bundle in such an archive as `--bundle`
+installs a directory, but only when the sha256 of the archive file (the `archives[].sha256` of a binding) equals
+`--expect-hash`, a value of 64 lowercase hex characters that is compared before any member is read. Every member must be a
+directory or a regular file with a relative name without a `..` segment: an absolute, `..`, symbolic-link, hard-link or other
+special member, a wrong, malformed, repeated or missing hash, and an archive whose content does not verify against its
+`bundle.json` install nothing, create nothing in the home and write nothing outside it. The members are extracted into a
+temporary directory outside the home that is removed afterwards. `--expect-hash` is the only check of `node_modules`, which
+`bundle.json` does not list: a tampered `node_modules` file is caught by the archive hash and by nothing else.
+
+`sdlc bundle install --archive <file> --print-id` checks the archive as the install does (the members, the manifest and, when
+`--expect-hash` is given, the archive hash), prints the bundle id on one line of standard output and installs nothing. The
+id is the cache key of a CI job that caches `<home>/<id>`:
+
+```sh
+# The binding records the sha256 of the archive; the archive is stored where the CI job can read it.
+HASH=<archives[].sha256 of .sdlc/binding.json>
+ID="$(sdlc bundle install --archive ./sdlc.tar.gz --print-id --expect-hash "$HASH")"
+# Cache the directory "${SDLC_HOME:-$HOME/.sdlc}/$ID" under the key "sdlc-$ID". On a cache miss install it:
+sdlc bundle install --archive ./sdlc.tar.gz --expect-hash "$HASH"
+```
+
+With `--json`, `bundle prune` prints `schema`, `home`, `dryRun`, `keep` and `bundles` (each with `id`, `action` and `reason`),
+`bundle pack` prints `schema`, `id`, `archive`, `sizeBytes` and `sha256`, and `uninstall` prints `schema`, `home`, `purge`,
+`pathLinks`, `hooks`, `registry` and `bundles`, as the closed schemas `sdlc-cli-bundle-prune/v1`, `sdlc-cli-bundle-pack/v1`
+and `sdlc-cli-uninstall/v1` (`schemas/sdlc-cli-bundle-prune/v1`, `schemas/sdlc-cli-bundle-pack/v1` and
+`schemas/sdlc-cli-uninstall/v1`). `tests/bundle-lifecycle/WI-0289.test.ts` proves the four commands on fixture homes,
+repositories, `PATH` directories and archives.
 
 ## Version-independent shim
 
