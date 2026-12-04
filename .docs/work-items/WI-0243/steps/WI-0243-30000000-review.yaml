@@ -4,7 +4,7 @@ taskUid: WI-0243-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0243-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review edit drafts of request-only work items
 objective: Independently review the WI-0243 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -58,7 +58,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -110,4 +110,99 @@ task:
         ref: .docs/work-items/WI-0243/steps/WI-0243-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: |-
+      Round 3 review of branch tip 0c3d529b (the fix of finding WI-0243-30000000_FIND-003 on top of the round-1 re-review commit 44a59f2d). Decision: accepted, no high finding. The one open high finding, the conflict of WI-0243_REQ_002_AC_001 with WI-0119_REQ_001_AC_001, is resolved: the schema sdlc-cli-work-item-dispatch-agents/v1 now defines the optional `workItem` property (pattern ^WI-[0-9]{4}$) on its `requests` items, `required` and additionalProperties false unchanged, so the response of `work-item dispatch agents` validates with an edit draft in `requests`, and a new-request entry stays valid. The new case TC-EDIT-QUEUE-SCHEMA validates the report of a temporary repository that holds a new draft and two edit drafts against the closed schema and rejects `workItem: WI-1`; the implementer's fail-before run shows it fails against the unchanged schema. Gates through STATE gate-run on the branch tip: yarn typecheck exit 0, yarn build exit 0, STATE validate --work-item WI-0243 exit 0, sdlc work-item trace 30 rows, 0 gaps, 0 unresolved references. yarn test exit 1 with 1544 tests, 1542 passed, 1 failed, 1 skipped: the one failure is WI-0149-10000000_TC-WITHOUT-REPOSITORY-FILE (tests/claude-entry-dispatch.test.ts), which reads `.sdlc/config.json` from the tip of master, where WI-0294 has since added the key `scoring` that this branch's orchestrator library (not rebased, no WI-0243 change to it in that area) does not know yet; it is a consequence of master moving past the branch and not of WI-0243, and the rebase onto master that the integrator or merge train performs removes it; all ten WI-0243 executable cases passed. Because the branch is behind master (WI-0294 also edits this schema and the classification), the integrator must run every gate after the rebase. `sdlc work-item merge-check` is not registered in this build.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Met. parseRequestDraft branches into parseEditDraft on Object.hasOwn(header, 'workItem'); a draft without it takes the unchanged path. pendingRequests (src/core/work-item-dispatch-agents.ts) adds `workItem` only for an edit draft, so a new-request entry keeps its keys, and the schema now lists the property, so the entry validates. TC-EDIT-DRAFT-PARSE, TC-EDIT-QUEUE-LISTING and TC-EDIT-QUEUE-SCHEMA pass."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "Met, unchanged since the round-1 re-review: the filer checks the target before approval and again under the main-checkout lock, applies approved edits only with `work-item new edit` with the Request-Draft line and the trailer, never twice, and undoes a failed edit filing without removing the request. TC-FILER-EDITS, TC-FILER-EDIT-LOCKS-AND-IDEMPOTENCE, TC-FILER-EDIT-ROLLBACK, TC-FILER-REFUSE-BEFORE-APPROVAL and TC-FILER-REFUSE-ON-APPLY pass."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "Met. FIND-003 is resolved by the schema change, which the scope extension 0e28978b granted for exactly that path against the non-goal cli-and-schemas (forbiddenFileWrites entry schemas/); the change adds one optional property to a response schema and no command, option, help or behavior, and the rest of schemas/ is untouched. The guard, the state script and the CLI command modules are unchanged; every changed path is inside ownedPaths or .docs/work-items/WI-0243/; no existing test was changed; the tests use temporary repositories; the new case is in the strategy as an addition with coverage and a minimum-required entry and has one implementation and one marker. The schema passes schema-validate. Gates: see the summary, with the one failure caused by master moving."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+    findings:
+      - id: WI-0243-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Lesser, not pursued (carried from the first review). The filer moves an edit draft that changes nothing to failed/ with a reason; no criterion states it and no test covers it. It fails safe and avoids a crash on a null commit."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - WI-0243-20000000#result/implementation
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0243-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Lesser, not pursued (carried from the first review). The work-item.json half of TC-FILER-REFUSE-ON-APPLY would also pass without the second target check, because the CLI itself refuses such a target; the planning-branch half fails without the check, so the case can fail."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - WI-0243-10000000#test-case/WI-0243-10000000_TC-FILER-REFUSE-ON-APPLY
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0243-30000000_FIND-003
+        severity: required
+        status: resolved
+        message: "Resolved in commit 0c3d529b. The edit-draft entry of `requests` carried `workItem`, which the closed response schema forbade, against WI-0119_REQ_001_AC_001. The schema gains the optional `workItem` property; TC-EDIT-QUEUE-SCHEMA validates a report holding both kinds of draft and rejects a malformed `workItem`, and failed before the schema change (.claude/.scratch/WI-0243/implementer-fail-before-schema.txt)."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - src/core/work-item-dispatch-agents.ts
+          - schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json
+          - WI-0243_REQ_002_AC_001
+          - WI-0119_REQ_001_AC_001
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0243-20000000#result/implementation
+        tier: inspection
+        source: agent
+        claim: "Read work-item.json, the three task records, the implementation result and `git diff master...HEAD` at tip 0c3d529b, with attention to the changes since the round-1 re-review: the schema property, the TC-EDIT-QUEUE-SCHEMA test and strategy entries, and the scope extension 0e28978b. The schema change is one optional property with a pattern, `required` and additionalProperties unchanged. `work-item amendments` lists no amendment or conflict for WI-0243."
+      - id: EVID-002
+        kind: test
+        ref: .claude/.scratch/WI-0243/reviewer-r3-test.json
+        tier: integration
+        source: host
+        claim: "`yarn test --reporter=json` through STATE gate-run on the tip: exit 1, 1544 tests, 1542 passed, 1 failed (WI-0149-10000000_TC-WITHOUT-REPOSITORY-FILE: master:.sdlc/config.json holds `scoring`, unknown to this branch's library, as WI-0294 landed on master after the branch's merge base d7cbdeb9), 1 skipped. All ten WI-0243-10000000_TC-* executable cases passed, TC-EDIT-QUEUE-SCHEMA included. typecheck and build exit 0 (reviewer-r3-typecheck.txt, reviewer-r3-build.txt)."
+      - id: EVID-003
+        kind: command
+        ref: .claude/.scratch/WI-0243/reviewer-r3-trace.txt
+        tier: cli-audit
+        source: host
+        claim: "`node ./bin/cli.js work-item trace --work-item WI-0243`: 30 rows, 0 gaps, 0 unresolved references; every executable case has one implementation and one marker, TC-EXISTING-AND-GATES is operational with a passed execution. STATE validate --work-item WI-0243 exit 0 (reviewer-r3-validate.json). schema-validate of the changed schema: PASS."
+    limitations:
+      - "The branch is not rebased: master has moved by WI-0294 (the scorer, which also edits this schema and the classification) and others since the merge base d7cbdeb9. The one yarn test failure is explained by that, but I did not run the suite on a rebased tip, because reviewers never rebase; the integrator or merge train runs every gate after the rebase and a conflict in the schema or in src/core/work-item-dispatch-agents.ts requires a re-review."
+      - "No mutation was run on a temporary copy of the filer; the branch of undoFiling that reaches ownEditCommit is untested (lesser, not pursued, as in the round-1 re-review)."
+      - "The tests prove single filing (--once), the classification, the schema validity of the report, guard decisions and definition text. They do not prove the filer's Monitor loop, a live dispatcher's AskUserQuestion exchange, or an agent writing a draft."
+      - "`work-item merge-check` is not registered in this build, so there is no merge-check result."
+    nonClaims:
+      - This review is not an approval to deploy or publish; integration into master is the integrator's step.
+    executionReceipt:
+      executionId: WI-0243-30000000_EXEC-REVIEW-R3
+      status: succeeded

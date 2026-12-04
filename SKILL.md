@@ -664,6 +664,28 @@ working tree, and the index are left as they were. If `master` moved again
 before that rollback, `master` is left alone and the line names the edit commit
 to revert and the `git reset -- <request path>` the checkout needs.
 
+An agent never runs `work-item new edit` (the agent guard refuses it to every role, as it refuses
+`work-item new`). It proposes the edit as an edit draft through the approval queue that new requests use:
+
+- It writes the draft as a new file `<main checkout>/.claude/.scratch/sdlc-work-item-new/requires-approval/<key>.md`
+  of the main checkout, with the Write tool, like a new request draft.
+- The header holds `workItem` (the request-only target, a `WI-` identifier with four digits), `requestedBy`
+  and `key`, and `title` when the title changes; it holds no `priority`, which `work-item new edit` takes
+  none of. The body below the header, when it holds more than whitespace, is the new request body. At least
+  one of the title and the body is given; a draft with neither, with a `priority` or with an invalid
+  `workItem` does not parse.
+- The classification lists the draft in `requests` with `workItem` set, and the dispatcher asks the user
+  whether to apply it as an edit of that work item's request. `request approve <key>` moves it to
+  `accepted/`; the request filer then runs `work-item new edit --work-item <target>` with `--title` and
+  `--request` as the draft gives them, in the main checkout under the main-checkout lock, and commits it as
+  `<target>: request(edit): <resulting title>` with a `Request-Draft: <key>` line.
+- The filer moves an edit draft to `failed/`, with the reason, when its target is not request-only on
+  `master`: it has no `work-item-request.md`, it has a `work-item.json`, or the branch `<target>-planning`
+  exists. It does so before approval, in each pass over `requires-approval/`, and again before it applies an
+  approved draft. The planner owns the request of a qualified work item.
+- A reviewer whose finding concerns a request that a work item filed prescribes an edit draft, not a direct
+  `work-item new edit`.
+
 ### 3.2 Qualify `work-item.json`
 
 A new work item uses:
