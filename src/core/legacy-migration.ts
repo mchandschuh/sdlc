@@ -4,14 +4,14 @@ import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from 'no
 import { fileURLToPath } from 'node:url';
 import { BUNDLE_MANIFEST, resolveBundleHome } from './bundle-install.js';
 import { DiscoveryError } from './discovery.js';
-import { INIT_EVAL } from './doctor.js';
+import { INIT_EVAL, findLeftoverCopies } from './doctor.js';
 import { validateAgainstSchema } from './work-item-validation.js';
 
-/** `sdlc migrate [--dry-run | --rollback]` (WI-0290): remove the legacy machine layout after recording it, and restore it from the record. See README.md, section "Migrating from the legacy layout". */
+/** `sdlc migrate [--dry-run | --rollback]` (WI-0290, WI-0300): remove the legacy machine layout (and the agent copies of earlier launches) after recording it, and restore the links from the record. See README.md, section "Migrating from the legacy layout". */
 
 export const MIGRATION_RECORD_SCHEMA = 'https://schemas.handschuh.dev/sdlc/migration-record/v1';
 export const MIGRATION_RECORD_SCHEMA_PATH = 'sdlc-migration-record/v1/sdlc-migration-record.schema.json';
-/** The directory of the home that holds the records, one file `<id>.json` for each run of `migrate` that removed a link. */
+/** The directory of the home that holds the records, one file `<id>.json` for each run of `migrate` that removed a link or an agent copy. */
 export const MIGRATIONS_DIRECTORY = 'migrations';
 const ORCHESTRATOR_LIBRARY = join('.claude', 'scripts', 'sdlc-orchestrator-lib.mjs');
 
@@ -22,12 +22,20 @@ export interface MigrationLink {
   readonly target: string;
 }
 
+export interface MigrationRemovedFile {
+  /** The absolute path of the version-suffixed agent copy the run removed. */
+  readonly path: string;
+}
+
 export interface MigrationRecord {
   readonly schema: typeof MIGRATION_RECORD_SCHEMA;
   /** The file name of the record without `.json`: the UTC time of the run with milliseconds, with `-<n>` when that name was taken. */
   readonly id: string;
   readonly createdAt: string;
-  readonly links: readonly MigrationLink[];
+  /** The links the run removed; absent when it removed none. */
+  readonly links?: readonly MigrationLink[];
+  /** WI-0300: the version-suffixed agent copies the run removed; absent when it removed none. A rollback never restores them. */
+  readonly removedFiles?: readonly MigrationRemovedFile[];
   /** The time of the rollback that restored the links, or null while the record has not been rolled back. */
   readonly rolledBackAt: string | null;
 }
@@ -48,6 +56,8 @@ export interface MigrateResult {
   readonly dryRun: boolean;
   /** The links found, whether removed or (in a dry run) only found. */
   readonly links: readonly MigrationLink[];
+  /** The version-suffixed agent copies found, whether removed or (in a dry run) only found. */
+  readonly copies: readonly string[];
   /** The path of the record that was written; null in a dry run and when nothing was legacy. */
   readonly record: string | null;
   /** The lines to print. */
@@ -153,24 +163,34 @@ async function writeRecordFile(directory: string, record: Omit<MigrationRecord, 
 }
 
 /**
- * Migrate the machine: find the legacy links, write the record, remove the links. A dry run only reports. Nothing is created when
- * no link is legacy. The links are removed with `unlink`, one by one, after the record that lists them is complete.
+ * Migrate the machine: find the legacy links and the version-suffixed agent copies of earlier launches (WI-0300), write the record,
+ * remove them. A dry run only reports. Nothing is created when there is neither. The record that lists them is complete before
+ * anything is removed; the links and the copies are removed with `unlink`, one by one.
  */
 export async function migrate(options: MigrateOptions = {}): Promise<MigrateResult> {
   const home = options.home ?? resolveBundleHome();
   await requireInstalledBundle(options.sdlcRoot ?? runningRoot(), home, true);
-  const links = await findLegacyLinks({ home, homeDirectory: options.homeDirectory ?? homedir(), path: options.path ?? process.env.PATH ?? '' });
+  const homeDirectory = options.homeDirectory ?? homedir();
+  const links = await findLegacyLinks({ home, homeDirectory, path: options.path ?? process.env.PATH ?? '' });
+  const copies = await findLeftoverCopies(homeDirectory);
   const describe = (item: MigrationLink): string => `${item.path} (a link to ${item.target})`;
-  if (links.length === 0) {
-    return { dryRun: options.dryRun === true, links, record: null, lines: ['nothing to migrate: no symbolic link into an sdlc source checkout was found at ~/.claude/agents or as an sdlc entry of PATH'] };
+  if (links.length === 0 && copies.length === 0) {
+    return { dryRun: options.dryRun === true, links, copies, record: null, lines: ['nothing to migrate: no symbolic link into an sdlc source checkout was found at ~/.claude/agents or as an sdlc entry of PATH'] };
   }
   if (options.dryRun === true) {
-    return { dryRun: true, links, record: null, lines: links.map((item) => `would remove link ${describe(item)}`) };
+    return { dryRun: true, links, copies, record: null, lines: [...links.map((item) => `would remove link ${describe(item)}`), ...copies.map((path) => `would remove agent copy ${path}`)] };
   }
   const now = (options.now ?? (() => new Date()))();
-  const written = await writeRecordFile(join(home, MIGRATIONS_DIRECTORY), { schema: MIGRATION_RECORD_SCHEMA, createdAt: now.toISOString(), links, rolledBackAt: null }, now);
+  const written = await writeRecordFile(join(home, MIGRATIONS_DIRECTORY), {
+    schema: MIGRATION_RECORD_SCHEMA,
+    createdAt: now.toISOString(),
+    ...(links.length > 0 ? { links } : {}),
+    ...(copies.length > 0 ? { removedFiles: copies.map((path) => ({ path })) } : {}),
+    rolledBackAt: null,
+  }, now);
   for (const item of links) await unlink(item.path);
-  return { dryRun: false, links, record: written.path, lines: [...links.map((item) => `removed link ${describe(item)}`), INIT_EVAL] };
+  for (const path of copies) await unlink(path);
+  return { dryRun: false, links, copies, record: written.path, lines: [...links.map((item) => `removed link ${describe(item)}`), ...copies.map((path) => `removed agent copy ${path}`), INIT_EVAL] };
 }
 
 interface StoredRecord {
@@ -214,7 +234,7 @@ async function inspectRecordedPath(item: MigrationLink): Promise<Occupant> {
     return { refusal: `${item.path} is a link to ${held}, not to ${item.target}; remove it and run migrate --rollback again` };
   }
   if (stat.isDirectory()) {
-    return { refusal: `${item.path} is a directory (a launch from an installed bundle writes agent copies into ~/.claude/agents); remove it and run migrate --rollback again` };
+    return { refusal: `${item.path} is a directory (it may hold agent copies that an earlier launch from a bundle wrote there); remove it and run migrate --rollback again` };
   }
   return { refusal: `${item.path} is a file; remove it and run migrate --rollback again` };
 }
@@ -233,19 +253,21 @@ export async function rollback(options: Pick<MigrateOptions, 'home' | 'sdlcRoot'
   const home = options.home ?? resolveBundleHome();
   await requireInstalledBundle(options.sdlcRoot ?? runningRoot(), home, false);
   const directory = join(home, MIGRATIONS_DIRECTORY);
-  const stored = (await readRecords(directory)).find((candidate) => candidate.record.rolledBackAt === null);
+  // WI-0300: a record that lists no link (only removed agent copies) has nothing to restore and is passed over.
+  const stored = (await readRecords(directory)).find((candidate) => candidate.record.rolledBackAt === null && (candidate.record.links?.length ?? 0) > 0);
   if (stored === undefined) {
     throw new DiscoveryError(`there is no migration record to roll back in ${directory}: migrate has not removed any link, or every record there is already rolled back`);
   }
   const states = new Map<MigrationLink, Occupant>();
-  for (const item of stored.record.links) {
+  const links = stored.record.links ?? [];
+  for (const item of links) {
     const state = await inspectRecordedPath(item);
     if (typeof state === 'object') throw new DiscoveryError(`cannot roll back ${stored.path}: ${state.refusal}`);
     states.set(item, state);
   }
   const created: string[] = [];
   try {
-    for (const item of stored.record.links) {
+    for (const item of links) {
       if (states.get(item) !== 'absent') continue;
       await mkdir(dirname(item.path), { recursive: true });
       await symlink(item.target, item.path);
@@ -256,6 +278,6 @@ export async function rollback(options: Pick<MigrateOptions, 'home' | 'sdlcRoot'
     throw new DiscoveryError(`cannot roll back ${stored.path}: ${error instanceof Error ? error.message : String(error)}; the links it created were removed again`);
   }
   await markRolledBack(stored, (options.now ?? (() => new Date()))());
-  const lines = stored.record.links.map((item) => (states.get(item) === 'absent' ? `restored link ${item.path} (a link to ${item.target})` : `link ${item.path} (a link to ${item.target}) was already in place`));
-  return { record: stored.path, links: stored.record.links, restored: created, lines };
+  const lines = links.map((item) => (states.get(item) === 'absent' ? `restored link ${item.path} (a link to ${item.target})` : `link ${item.path} (a link to ${item.target}) was already in place`));
+  return { record: stored.path, links, restored: created, lines };
 }

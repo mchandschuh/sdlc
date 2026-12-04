@@ -1,15 +1,14 @@
-import { spawn } from 'node:child_process';
-import { lstat, mkdir, readFile, readdir, readlink, symlink } from 'node:fs/promises';
+import { mkdir, readFile, readlink, symlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
-  bundleScript, cleanup, createCheckoutCopy, createLaunchRepository, createStubClaude, installBundle, launch, listTree, packageRoot, readStubRecord, temporaryDirectory,
+  bundleScript, cleanup, createLaunchRepository, createStubClaude, installBundle, launch, listTree, packageRoot, readStubRecord, temporaryDirectory,
   temporarySdlcHome, type InstalledBundle, type StubClaude,
 } from './support/launch-bundle.js';
 
 // WI-0284: scripts/launch.mjs run from an installed bundle loads that bundle's agent definitions. The spike recorded in the
-// implementation result of WI-0284 (TC-SPIKE) selected version-suffixed agent files: `claude --add-dir` loses to a
-// same-named definition in the repository's own `.claude/agents`. Every test passes its own HOME and SDLC_HOME, runs the
+// implementation result of WI-0284 (TC-SPIKE) selected version-suffixed agent files; WI-0300 replaced them by `claude --add-dir
+// <bundle root>` and the plain entry agent, and the tests below are pinned to that. Every test passes its own HOME and SDLC_HOME, runs the
 // installed bundles' launch.mjs with a stub `claude`, and never touches this checkout's launch state, a real ~/.sdlc or
 // ~/.claude, or the network.
 
@@ -33,49 +32,16 @@ beforeAll(async () => {
   stub = await createStubClaude(stubParent);
 }, TIME_LIMIT_MS);
 
-/** The suffix the launch derives from a bundle id, written here from the rule: lowercase, runs of other characters as one hyphen. */
-function suffixOf(bundle: InstalledBundle): string {
-  return `-${bundle.id.toLowerCase().replace(/[^a-z0-9]+/gu, '-')}`;
-}
-
 async function freshHome(): Promise<string> {
   const home = join(await temporaryDirectory('sdlc-lb-run-'), 'home');
   await mkdir(home);
   return home;
 }
 
-async function definitions(directory: string): Promise<Map<string, string>> {
-  const result = new Map<string, string>();
-  for (const file of (await readdir(directory)).filter((entry) => entry.endsWith('.md')).sort()) result.set(file.slice(0, -3), await readFile(join(directory, file), 'utf8'));
-  return result;
-}
-
-async function contents(directory: string): Promise<Record<string, string>> {
-  const result: Record<string, string> = {};
-  for (const path of await listTree(directory)) {
-    const stat = await lstat(join(directory, path));
-    result[path] = stat.isFile() ? await readFile(join(directory, path), 'utf8') : stat.isSymbolicLink() ? `link ${await readlink(join(directory, path))}` : 'directory';
-  }
-  return result;
-}
-
 function hookCommand(text: string): string {
   const match = /^ {10}command: '(.*)'$/mu.exec(text);
   if (!match) throw new Error('no hook command');
   return match[1]!;
-}
-
-function runShell(command: string, input: unknown, cwd: string, home: string): Promise<{ code: number | null; stderr: string }> {
-  return new Promise((resolvePromise, reject) => {
-    const environment: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: home };
-    const child = spawn('sh', ['-c', command], { cwd, env: environment, stdio: ['pipe', 'ignore', 'pipe'] });
-    let stderr = '';
-    child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString(); });
-    child.on('error', reject);
-    child.on('close', (code) => resolvePromise({ code, stderr }));
-    child.stdin.on('error', () => {});
-    child.stdin.end(JSON.stringify(input));
-  });
 }
 
 describe('WI-0284 launch from an installed bundle', { timeout: TIME_LIMIT_MS }, () => {
@@ -88,7 +54,7 @@ describe('WI-0284 launch from an installed bundle', { timeout: TIME_LIMIT_MS }, 
     for (const line of result.errorLines) expect(line).not.toContain('.claude/agents');
     expect(result.command, result.stdout).toBeDefined();
     const words = result.command!.split(' ');
-    expect(words.slice(words.indexOf('--agent'), words.indexOf('--agent') + 2)).toEqual(['--agent', `${ENTRY}${suffixOf(bundleA)}`]);
+    expect(words.slice(words.indexOf('--agent'), words.indexOf('--agent') + 2)).toEqual(['--agent', ENTRY]);
     expect(words.filter((word) => word === '--agents')).toEqual([]);
     expect(words.filter((word) => word.startsWith('--agents'))).toEqual([]);
     // A dry run writes nothing into HOME.
@@ -97,86 +63,13 @@ describe('WI-0284 launch from an installed bundle', { timeout: TIME_LIMIT_MS }, 
 
   // SDLC-TEST-CASE: WI-0284-10000000_TC-MECHANISM
   it('WI-0284-10000000_TC-MECHANISM a launch from a bundle writes version-suffixed agent copies, the mechanism the spike selected', async () => {
+    // WI-0300 removed the suffixed copies, their lines and guard, their coexistence and the refusal of a link into a source
+    // checkout; what stays is that the launch starts the bundle's entry agent under its plain name.
     const home = await freshHome();
-    const parent = await temporaryDirectory('sdlc-lb-repo-');
-    const first = await createLaunchRepository(parent, 'first', bundleA.directory);
-    const second = await createLaunchRepository(parent, 'second', bundleB.directory);
-    const suffix = suffixOf(bundleA);
-    const agentDirectory = join(home, '.claude', 'agents');
-    const originals = await definitions(join(bundleA.directory, '.claude', 'agents'));
-    expect([...originals.keys()]).toContain(ENTRY);
-
+    const first = await createLaunchRepository(await temporaryDirectory('sdlc-lb-repo-'), 'first', bundleA.directory);
     const launched = await launch({ script: bundleScript(bundleA), home, sdlcHome, stub, repository: first });
     expect(launched.code, launched.stderr).toBe(0);
-    const copies = await definitions(agentDirectory);
-    expect([...copies.keys()]).toEqual([...originals.keys()].map((name) => `${name}${suffix}`));
-    for (const file of await readdir(agentDirectory)) expect((await lstat(join(agentDirectory, file))).isFile(), file).toBe(true);
-    expect((await readStubRecord(first.record)).args.slice(0, 2)).toEqual(['--agent', `${ENTRY}${suffix}`]);
-
-    for (const [name, original] of originals) {
-      const copy = copies.get(`${name}${suffix}`)!;
-      const originalLines = original.split('\n');
-      let copyLines = copy.split('\n');
-      if (name === ENTRY) {
-        const added = copyLines.findIndex((line) => line.includes('carry the suffix'));
-        expect(added, name).toBeGreaterThan(0);
-        expect(copyLines[added - 1], name).toBe('');
-        expect(copyLines[added + 1], name).toBe('');
-        expect(copyLines[added], name).toContain(suffix);
-        copyLines = [...copyLines.slice(0, added), ...copyLines.slice(added + 2)];
-      }
-      expect(copyLines.length, name).toBe(originalLines.length);
-      const changed = copyLines.map((line, index) => (line === originalLines[index] ? -1 : index)).filter((index) => index >= 0);
-      const kinds = changed.map((index) => {
-        // Taking the suffix out of a changed line gives the original line, and the line is one of the three that may change.
-        expect(copyLines[index]!.split(suffix).join(''), `${name}: line ${index + 1}`).toBe(originalLines[index]);
-        const line = copyLines[index]!;
-        return line.startsWith('name: ') ? 'name' : line.startsWith('tools: ') ? 'tools' : line.includes('sdlc-agent-guard.mjs') ? 'guard' : `other: ${line}`;
-      });
-      expect(kinds.sort(), name).toEqual(name === ENTRY ? ['guard', 'name', 'tools'] : ['guard', 'name']);
-      expect(copyLines.find((line) => line.startsWith('name: ')), name).toBe(`name: ${name}${suffix}`);
-      expect(hookCommand(copy), name).toMatch(new RegExp(`--agent ${name}${suffix}$`, 'u'));
-      if (name === ENTRY) {
-        const tools = copyLines.find((line) => line.startsWith('tools: '))!;
-        const names = /Agent\(([^)]*)\)/u.exec(tools)![1]!.split(', ');
-        const originalNames = /Agent\(([^)]*)\)/u.exec(originalLines.find((line) => line.startsWith('tools: '))!)![1]!.split(', ');
-        expect(names).toEqual(originalNames.map((entry) => `${entry}${suffix}`));
-      }
-    }
-    // Values stored as data keep their plain agent names: the implementer's own definition still passes `--agent sdlc-implementer` to gate-run.
-    expect(copies.get(`sdlc-implementer${suffix}`)).toContain('--agent sdlc-implementer --command');
-    expect(copies.get(`sdlc-implementer${suffix}`)).not.toContain(`--agent sdlc-implementer${suffix} --command`);
-
-    // The guard of a copy applies the role's rules to the suffixed agent only: `git commit` is refused to the planner and allowed to others.
-    const plannerCommand = hookCommand(copies.get(`sdlc-planner${suffix}`)!);
-    const commit = { tool_name: 'Bash', cwd: home, tool_input: { command: 'git commit -m change' } };
-    expect((await runShell(plannerCommand, { ...commit, agent_type: `sdlc-planner${suffix}` }, home, home)).code).toBe(2);
-    expect((await runShell(plannerCommand, { ...commit, agent_type: 'sdlc-planner' }, home, home)).code).toBe(0);
-
-    // A second bundle gets other copies, and both sets remain.
-    const secondLaunch = await launch({ script: bundleScript(bundleB), home, sdlcHome, stub, repository: second });
-    expect(secondLaunch.code, secondLaunch.stderr).toBe(0);
-    expect(suffixOf(bundleB)).not.toBe(suffix);
-    const both = [...(await definitions(agentDirectory)).keys()];
-    expect(both).toHaveLength(originals.size * 2);
-    for (const name of originals.keys()) {
-      expect(both).toContain(`${name}${suffix}`);
-      expect(both).toContain(`${name}${suffixOf(bundleB)}`);
-    }
-
-    // A link from the agent directory into a source checkout makes the launch refuse and write nothing.
-    const linked = await freshHome();
-    const checkout = await createCheckoutCopy(await temporaryDirectory('sdlc-lb-checkout-'));
-    await mkdir(join(linked, '.claude'), { recursive: true });
-    await symlink(join(checkout, '.claude', 'agents'), join(linked, '.claude', 'agents'));
-    const before = await contents(checkout);
-    const homeBefore = await contents(linked);
-    const refused = await launch({ script: bundleScript(bundleA), home: linked, sdlcHome, stub, repository: first });
-    expect(refused.code, refused.stderr).toBe(1);
-    expect(refused.stderr).toContain(join(linked, '.claude', 'agents'));
-    expect(refused.stderr).toContain('link');
-    expect(await contents(checkout)).toEqual(before);
-    expect(await contents(linked)).toEqual(homeBefore);
+    expect((await readStubRecord(first.record)).args.slice(2, 4)).toEqual(['--agent', ENTRY]);
   });
 
   // SDLC-TEST-CASE: WI-0284-10000000_TC-CONCURRENT
@@ -198,12 +91,10 @@ describe('WI-0284 launch from an installed bundle', { timeout: TIME_LIMIT_MS }, 
     expect(records[1]!.startedAt).toBeLessThan(records[0]!.endedAt);
     const sessions = [{ bundle: bundleA, other: bundleB, record: records[0]! }, { bundle: bundleB, other: bundleA, record: records[1]! }];
     for (const { bundle, other, record } of sessions) {
-      const suffix = suffixOf(bundle);
-      // The entry definition Claude Code resolves for the entry agent is the copy of this bundle's own definition...
-      expect(record.entry).toBe(`${ENTRY}${suffix}`);
-      expect(record.definition).toBe(join(home, '.claude', 'agents', `${ENTRY}${suffix}.md`));
+      // The entry definition Claude Code resolves for the entry agent is this bundle's own definition (WI-0300: through --add-dir)...
+      expect(record.entry).toBe(ENTRY);
+      expect(record.definition).toBe(join(bundle.directory, '.claude', 'agents', `${ENTRY}.md`));
       const definition = await readFile(record.definition!, 'utf8');
-      expect(definition).toContain(`name: ${ENTRY}${suffix}`);
       expect(hookCommand(definition)).toContain(bundle.directory);
       // ...and its guard hook runs the guard file of this bundle, which refuses a push.
       expect(record.guardFile).toBeTruthy();

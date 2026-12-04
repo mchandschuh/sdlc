@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { chmod, mkdir, readdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import { validateAgainstSchema } from '../../src/core/work-item-validation.js';
 import {
@@ -219,11 +219,6 @@ describe('WI-0287 sdlc bind, unbind, use and doctor', { timeout: 300_000 }, () =
     expect(await doctor('hooks')).toContain('pre-commit');
     await writeFile(hook, hookBytes);
     await chmod(hook, 0o755);
-
-    await mkdir(join(world.home, '.claude'), { recursive: true });
-    await symlink(join(one.source, '.claude', 'agents'), join(world.home, '.claude', 'agents'));
-    expect(await doctor('agents')).toContain(one.source);
-    await rm(join(world.home, '.claude', 'agents'));
 
     const registryPath = join(sdlcHome, 'registry.json');
     const registryBytes = await readFile(registryPath);

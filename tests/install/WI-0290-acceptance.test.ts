@@ -117,19 +117,18 @@ describe('WI-0290 acceptance: no checkout, no tracked artifacts, two clones', { 
       STUB_RECORD: join(world.parent, 'stub-record.json'),
     }));
     expect(launched.code, launched.stderr).toBe(0);
-    expect((await readdir(join(world.home, '.claude', 'agents'))).length).toBeGreaterThan(0);
 
     const needles = [original, moved];
     const home = await scanTree(sdlcHome(world), needles);
-    const claude = await scanTree(join(world.home, '.claude'), needles);
+    // WI-0300: a launch from a bundle writes nothing into ~/.claude, so the directory may not exist.
+    const claude = existsSync(join(world.home, '.claude')) ? await scanTree(join(world.home, '.claude'), needles) : { hits: [] as string[], files: 0 };
     const hooks = await scanTree(join(clone, '.git', 'hooks'), needles);
     expect(home.hits).toEqual([]);
     expect(claude.hits).toEqual([]);
     expect(hooks.hits).toEqual([]);
-    // The scan reached what it must: many files, node_modules, the agent copies and the hooks.
+    // The scan reached what it must: many files, node_modules and the hooks.
     expect(home.files).toBeGreaterThan(200);
     expect(home.filesUnderNodeModules).toBeGreaterThan(0);
-    expect(claude.files).toBeGreaterThan(0);
     expect(hooks.files).toBeGreaterThan(0);
 
     // The same scan finds the path planted in a text file, in a binary file under node_modules and as a link target.
@@ -267,12 +266,10 @@ describe('WI-0290 acceptance: no checkout, no tracked artifacts, two clones', { 
       expect(record.guardFile).toBe(`${join(sdlcHome(world), id)}/.claude/agents/../hooks/sdlc-agent-guard.mjs`);
       expect(record.guardStatus).toBe(2);
       expect(record.entry).toBe(record.definition!.split('/').at(-1)!.replace(/\.md$/u, ''));
+      // WI-0300: the definition resolved is the bundle's own, through --add-dir.
+      expect(record.definition!.endsWith(`/${id}/.claude/agents/${record.entry}.md`), record.definition!).toBe(true);
     }
-    expect(recordOne.entry).not.toBe(recordTwo.entry);
-    const suffix = (id: string): string => `-${id.toLowerCase().replaceAll(/[^a-z0-9]+/gu, '-')}.md`;
-    const copies = await readdir(join(world.home, '.claude', 'agents'));
-    expect(copies.some((name) => name.endsWith(suffix(a.id)))).toBe(true);
-    expect(copies.some((name) => name.endsWith(suffix(b.id)))).toBe(true);
+    expect(recordOne.definition).not.toBe(recordTwo.definition);
 
     expect(await snapshotTree(bundles.one)).toEqual(stateBefore.one);
     expect(await snapshotTree(bundles.two)).toEqual(stateBefore.two);
