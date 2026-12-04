@@ -4,7 +4,7 @@ taskUid: WI-0246-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Pin that work-item list --search skips YAML keys inside sequence items
 objective: Add a FIX-SEARCH-REPO item whose only `priority` is a key inside a YAML sequence item and the marked test WI-0246-10000000_TC-SEARCH-SKIPS-SEQUENCE-ITEM-KEYS to tests/work-item-list-filter.test.ts, prove with the non-recursing mutation of `yamlKeyRanges` that the test detects it, and record the scope and gate runs.
 references:
@@ -62,7 +62,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -114,4 +114,62 @@ task:
       - "Add WI-0246-10000000_TC-SEARCH-SKIPS-SEQUENCE-ITEM-KEYS as a new test at the end of the WI-0167 describe block, using its fixture and the `ids` helper. Precede it with exactly one `// SDLC-TEST-CASE: WI-0246-10000000_TC-SEARCH-SKIPS-SEQUENCE-ITEM-KEYS` line and put the id in its title. Assert what the test case's passCriteria name."
       - "Run the new test against an uncommitted copy of the tree under .claude/.scratch/WI-0246/ in which the `YAML.isSeq(node)` alternative is removed from the condition of `yamlKeyRanges`, and against the unmutated tree; capture both runs' output there and cite them in a verification.tests entry for WI-0246-10000000_TC-NON-RECURSING-MUTANT-DETECTED."
       - Run the gates after the final edit and record verification.tests entries for WI-0246-10000000_TC-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "tests/work-item-list-filter.test.ts only: FIX-SEARCH-REPO (SEARCH_FIXTURE_FILES) gains the work item WI-0041, whose only occurrence of `priority` is a mapping key of a map that is an item of a block-style YAML sequence in its task record, and which holds a new token (SEARCH_SEQUENCE_VALUE_TOKEN) as a value of that same sequence item; a new marked test in the WI-0167 describe block asserts that `--search priority` still lists exactly WI-0004 and that a search for the token lists exactly WI-0041. No source file changed."
+      changes:
+        - id: WI-0246-20000000_CHANGE-001
+          type: test-code
+          summary: "Fixture: the constant SEARCH_SEQUENCE_VALUE_TOKEN, a work-item.json for WI-0041 built by `record('WI-0041', 'planned')`, and the task record .docs/work-items/WI-0041/steps/WI-0041-10000000.yaml of the fixture repository (`task.intent.inputs` is a block sequence whose one item holds `id`, `priority: low` and `purpose: <token>`). The WI-0167 comment above SEARCH_VALUE_TOKEN gains two lines naming WI-0041; no other fixture item, constant or comment line changes."
+          objectiveRefs:
+            - WI-0246-20000000_OBJ-001
+          paths:
+            - tests/work-item-list-filter.test.ts
+        - id: WI-0246-20000000_CHANGE-002
+          type: test-code
+          summary: "One new test at the end of the WI-0167 describe block, preceded by one SDLC-TEST-CASE marker of WI-0246-10000000_TC-SEARCH-SKIPS-SEQUENCE-ITEM-KEYS, using the file's `ids` helper and the block's fixture: `--search priority` equals ['WI-0004'] and `--search <token>` equals ['WI-0041'] (the positive control). The `ids` helper already asserts exit 0 and no findings. No existing test, marker, title or expected list changed."
+          objectiveRefs:
+            - WI-0246-20000000_OBJ-001
+            - WI-0246-20000000_OBJ-002
+          paths:
+            - tests/work-item-list-filter.test.ts
+      testImplementations:
+        - testCaseRef: WI-0246-10000000#test-case/WI-0246-10000000_TC-SEARCH-SKIPS-SEQUENCE-ITEM-KEYS
+          path: tests/work-item-list-filter.test.ts
+          selector: "WI-0246-10000000_TC-SEARCH-SKIPS-SEQUENCE-ITEM-KEYS does not list an item whose only occurrence of the searched text is a mapping key inside a YAML sequence item"
+          traceMarker: "SDLC-TEST-CASE: WI-0246-10000000_TC-SEARCH-SKIPS-SEQUENCE-ITEM-KEYS"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0246-20000000_OBJ-001
+        - WI-0246-20000000_OBJ-002
+      tests:
+        - id: WI-0246-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0246-10000000#test-case/WI-0246-10000000_TC-SEARCH-SKIPS-SEQUENCE-ITEM-KEYS
+          target: "tests/work-item-list-filter.test.ts in the WI-0246 worktree"
+          command: "yarn vitest run tests/work-item-list-filter.test.ts"
+          status: passed
+          result: "On the unmutated tree all 38 tests of the file pass, the new one included (.claude/.scratch/WI-0246/implementer-unmutated-run.txt). The test is test-only and passes on the current code by design; its failure without the behavior is shown by EXEC-002."
+        - id: WI-0246-20000000_EXEC-002
+          type: cli-audit
+          testCaseRefs:
+            - WI-0246-10000000#test-case/WI-0246-10000000_TC-NON-RECURSING-MUTANT-DETECTED
+          target: "an uncommitted copy of the tree under .claude/.scratch/WI-0246/mutated-tree (removed after the run) in which `YAML.isMap(node) || YAML.isSeq(node)` in yamlKeyRanges of src/core/work-item-list-filter.ts was changed to `YAML.isMap(node)`"
+          command: "yarn vitest run tests/work-item-list-filter.test.ts in the mutated copy, against the unmutated run of EXEC-001"
+          status: passed
+          result: "Mutated run (.claude/.scratch/WI-0246/implementer-mutated-run.txt): 2 failed, 36 passed. The new WI-0246 test fails at its `--search priority` assertion with `expected [ 'WI-0004', 'WI-0041' ] to deeply equal [ 'WI-0004' ]`, an assertion failure, not a load error; the existing WI-0167-10000000_TC-SEARCH-SKIPS-FIELD-NAMES test, which also searches `priority` in the same fixture, fails the same way, because the new item is now listed for it too. Unmutated run: all pass. The committed tree holds no mutation."
+        - id: WI-0246-20000000_EXEC-003
+          type: cli-audit
+          testCaseRefs:
+            - WI-0246-10000000#test-case/WI-0246-10000000_TC-SCOPE-AND-GATES
+          target: "the WI-0246 context-branch worktree after the final edit"
+          command: "git diff --name-only master...HEAD; git diff -- tests/work-item-list-filter.test.ts; yarn typecheck; yarn build; yarn test (each gate through STATE gate-run); node ./bin/cli.js work-item validate --work-item WI-0246 --json"
+          status: passed
+          result: "yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (58 files, 1277 tests passed, 1 skipped; output in .claude/.scratch/WI-0246/implementer-gate-yarn-test.txt); work-item validate and sdlc hook precommit testCase are recorded in the commit body. The test-file diff only adds lines: the new constant, the two fixture entries, two comment lines and the new test; no existing line is removed or changed."
+    limitations:
+      - "One block-style sequence item is pinned; flow-style sequences take the same code path but are not asserted (strategy limitation)."
+      - "The mutation proof removes one alternative only; it does not prove that every regression of yamlKeyRanges is caught."
+      - "Environment: the shared node_modules of the main checkout lacked nodejs-common when the first full `yarn test` ran (36 files failed to load it, unrelated to this change). The worktree's node_modules, a git-ignored symlink, was replaced by a directory of links to the same entries plus a link to ../nodejs-common; every gate was rerun afterwards and passed."
