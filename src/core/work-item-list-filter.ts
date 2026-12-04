@@ -318,12 +318,11 @@ async function committedGuidelinesVersion(repositoryRoot: string): Promise<{ rea
 }
 
 /**
- * Whether a discovered work item is a rejected request-only work item whose decision was made under no guidelines
- * (`guidelinesVersion` null) or under a version lower than `version`. A withdrawn request is listed as withdrawn,
- * not rejected, and its decision cannot be reconsidered, so it is never stale.
+ * Whether a discovered work item is a request-only work item whose request records the decision `rejected` under no
+ * guidelines (`guidelinesVersion` null) or under a version lower than `version`.
  */
 async function isStaleDecision(repositoryRoot: string, item: WorkItemSummary, version: number): Promise<boolean> {
-  if (item.status !== 'rejected' || !item.path.endsWith('/work-item-request.md')) return false;
+  if (!item.path.endsWith('/work-item-request.md')) return false;
   try {
     const acceptance = parseRequestDocument(await readFile(join(repositoryRoot, item.path), 'utf8'))?.acceptance;
     return acceptance?.decision === 'rejected' && (acceptance.guidelinesVersion === null || acceptance.guidelinesVersion < version);

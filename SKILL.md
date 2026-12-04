@@ -1128,9 +1128,8 @@ node ./bin/cli.js work-item reconsider \
   user, or an agent the user starts, runs it.
 
 `work-item list --stale-decisions` shows which decisions the guidelines have
-outgrown. It keeps only the rejected request-only work items (a withdrawn request
-is listed as withdrawn, and its decision cannot be reconsidered) whose
-`acceptance.guidelinesVersion` is `null`, a decision made without guidelines, or
+outgrown. It keeps only the request-only work items whose request records the
+decision `rejected` and whose `acceptance.guidelinesVersion` is `null`, a decision made without guidelines, or
 lower than the `version` of `.docs/repository-guidelines.md` committed on the
 primary branch (`master`, otherwise `main`), which it reads with read-only Git
 commands and never from the working tree. Without a guidelines file there it
