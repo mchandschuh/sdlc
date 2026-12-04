@@ -53,7 +53,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -105,4 +105,180 @@ task:
       ref: .docs/work-items/WI-0288/steps/WI-0288-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: 'Round 1 review of branch WI-0288-bootstrap-script at tip c44898a3 (one implementation commit on master: sdlc bootstrap,
+      scripts/bootstrap-template.mjs, the --from-bundle mode of scripts/install.mjs, the schema sdlc-trusted-sources/v1, help
+      and characterization files, the pinned-list entries, README.md, SKILL.md and 13 marked tests). Decision: accepted, no high
+      finding.
+
+      I read work-item.json, all three task records, the full diff and the changed code and tests themselves. The generator (src/cli/commands/bootstrap.command.ts)
+      resolves --path below the repository root, refuses an absolute path, one that leaves the repository, a non-repository and
+      a differing file (flag wx, never overwritten), writes the template bytes executable and commits nothing. The template reads
+      and checks .sdlc/binding.json (exit 2, naming the file), prints only the id for --print-id, checks Node against sdlc.node
+      (16), goes straight to the setup when <home>/<id>/bundle.json has the pinned hash, honors --offline (10) before any trust
+      decision, decides trust before any fetch (allow-list, --yes, one answer line, --ci never asks; 15) and records a URL only
+      after the install, obtains sdlc from --sdlc, the first archive or a clone checked out at the pinned commit, maps authentication
+      (11), commit (12), sha256/hash/integrity (13) and build (14) failures, compares the bundle hash and id with the pin before
+      running the bundle''s own `bundle install`, and removes its temporary directory on every exit path and on SIGINT, SIGTERM
+      and SIGHUP (children spawned asynchronously, the build''s TMPDIR kept inside the script''s directory). The --from-bundle
+      mode of scripts/install.mjs decides every refusal (not <home>/<id> of an installed bundle, --bind, --link-source, --dry-run,
+      --skill) before the first write, reuses the helpers of the default run, writes current.json only when absent, and the default
+      run, --bind, --dry-run and --link-source are unchanged in the diff (one help paragraph, one option, one dispatch branch).
+      The schema is closed. The README and SKILL.md additions name every item of REQ_006_AC_002 and add no /home/ path.
+
+      Gates through STATE gate-run on the tip: yarn typecheck 0, yarn build 0, yarn test 0 (1502 tests: 1501 passed, 1 skipped,
+      0 failed; the 13 WI-0288 tests passed), the documented schema gate 0, STATE validate 0. `sdlc work-item trace --work-item
+      WI-0288`: 45 rows, 0 gaps, 0 unresolved references. `work-item merge-check` is not registered in this build. Every changed
+      path is inside the implementation task''s ownedPaths (plus the two WI-0288 task records) and outside every forbiddenFileWrites
+      entry; the three existing tests changed (tests/command-discovery.test.ts, tests/collection-list-removal.test.ts, tests/cli-help.test.ts)
+      only gain a list entry and keep their markers and titles.'
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: '#criterion/CRIT-001'
+      status: satisfied
+      summary: Met by the code and by tests that fail if it breaks. bootstrap.command.ts refuses before writing (absolute path,
+        relative-escape via path.relative, non-repository, differing existing file) and writes with flag wx, so no overwrite race;
+        TC-GENERATE compares the bytes with the template, checks every import specifier starts with node:, that the text holds
+        neither the checkout path nor {{SDLC_HOME}}, the executable bit, an unchanged tree on a rerun, HEAD unchanged and git
+        status listing only the two new files; TC-GENERATE-REFUSALS snapshots the consumer, the outside directory and the parent
+        for each of the four refusals. In the template readBinding rejects every shape the criterion names and names .sdlc/binding.json
+        in the one line; TC-BINDING-REFUSALS runs each with and without --print-id against whole-tree snapshots and asserts that
+        no stand-in (fetch, clone, yarn) was used, and runs >=999 to exit 16 with the running Node and the range on the line.
+        TC-INSTALLED-NOOP makes every network stand-in and the build record use, asserts the bundle tree byte-identical, the id
+        and a newline only for --print-id, the setup done, and a second --offline run that changes nothing.
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-002'
+      status: satisfied
+      summary: 'Met by the code. Order in main(): binding, --print-id, Node, installed-bundle check, then the --offline exit 10
+        (before any decision), then decideTrust before mkdtemp and before every fetch; the allow-list is written only after the
+        bundle''s hash is re-read from <home>/<id> (so a failed or interrupted install records nothing). obtain() uses --sdlc,
+        else archives[0] only, else the clone, with git checkout --detach of the pinned commit and a HEAD comparison (exit 12),
+        the sha256 compared with the pin as the stream is written and before tar extraction (exit 13), the bundle.json hash and
+        id compared with the binding before `bundle install` runs (exit 13), 401 and 403 and git authentication text mapped to
+        11, a failing build to 14. Reasoning check of the tests by mutation in the head: dropping the hash or the commit comparison
+        makes the ''archive with another bundle hash'' and ''checkout at another commit'' scenarios of TC-FETCH-FAILURES exit
+        0 instead of 13 or 12, and each scenario snapshots the clone and asserts the home does not exist; TC-TRUST asserts no
+        fetch and no write before a decision, no prompt under --ci, an empty answer is not trust, the allow-list validates against
+        the schema and lists the URL, and no allow-list for --sdlc; TC-TEMP-SIGNALS starts the script, waits until the fake git
+        announces itself and asserts the temporary directory exists, then that the exit code is 130, 143 or 129, TMPDIR is empty
+        and the home does not exist, for each of the three signals; TC-CLONE-SOURCE redirects the URL to a repository whose tip
+        is later than the pin and asserts sourceCommit; TC-ARCHIVE-SOURCE asserts only the first archive was requested, no clone
+        and no build.'
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      findingRefs:
+      - '#finding/WI-0288-30000000_FIND-002'
+    - criterionRef: '#criterion/CRIT-003'
+      status: satisfied
+      summary: 'Met. runFromBundle() resolves the script''s own directory and refuses, before the first write, unless it is <home>/<id>
+        with a bundle.json naming that id; parseArguments refuses --bind, --link-source, --dry-run and --skill with --from-bundle
+        (the first two are the requirement''s, the other two are extra, recorded in the implementer''s limitations and harmless);
+        it places the bundle''s shim (0755), the sdlc link, init.mjs, current.json only when absent, the hooks, the exclude line
+        and the registry entry, and prints one line and no report. TC-FROM-BUNDLE uses a current.json naming another installed
+        bundle and asserts it unchanged, no commit, the fake yarn never called and, for each refusal, an unchanged whole-tree
+        snapshot of the home and the clone; TC-FRESH-CLONE-INSTALL asserts the end state of the fresh clone, no file in the home
+        or the hooks containing the checkout path, and that `sdlc.mjs version` and a commit through the hooks work with the checkout
+        renamed away. The schema is closed (additionalProperties false, required schema and urls; TC-HELP-AND-SCHEMA rejects an
+        extra property and a missing urls). Changed existing tests gained list entries only and keep markers and titles. Scope
+        and non-goals: changed paths all inside ownedPaths, none in a forbiddenFileWrites entry (scripts/sdlc-shim.mjs, git_hooks.mjs,
+        build-bundle.mjs, bundle-install.ts, repository-binding.ts, the four schema directories, agents, hooks, scripts, config,
+        package.json and yarn.lock are untouched). The two recorded verification entries were reproduced: the documentation inspection
+        (no /home/ in the added text; each item of REQ_006_AC_002 is named in README.md Installation and in SKILL.md section 2
+        and section 7) and the gate run. Requirements of other work items: `sdlc work-item amendments` shows WI-0288_REQ_005 declares
+        amends of WI-0287_REQ_001 and WI-0287_REQ_013 (both complete), which prevail by declaration and are respected; the default
+        run, --bind and --link-source of the installer are unchanged.'
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs:
+      - '#finding/WI-0288-30000000_FIND-001'
+    findings:
+    - id: WI-0288-30000000_FIND-001
+      severity: informational
+      status: waived
+      message: 'Priority lesser; not pursued. `install.mjs --from-bundle`, unlike the default run, does not refuse the sdlc repository
+        itself: the bundle is not in a Git checkout, so isSelfRepository is false and a run of `<home>/<id>/scripts/install.mjs
+        --from-bundle` inside the sdlc working tree would replace its development hook blocks with shim blocks (which pass silently
+        without a binding) and add the exclude line. The series constraint says the installer, shim and hooks never modify the
+        sdlc repository itself. It needs a deliberate run of the bundle''s installer inside the sdlc repository, the generated
+        script cannot reach it (the sdlc repository has no binding, so the script exits 2, and `sdlc bootstrap` never overwrites
+        its scripts/install.mjs), the requirement lists the refusals and does not include this one, and the implementer recorded
+        it as a limitation. Not worth a request of its own; WI-0290 can fold it into the migration gate if it wants.'
+      requestedChange: None in this work item.
+      criterionRefs:
+      - '#criterion/CRIT-003'
+      affectedRefs:
+      - scripts/install.mjs
+      evidenceRefs:
+      - EVID-001
+    - id: WI-0288-30000000_FIND-002
+      severity: informational
+      status: waived
+      message: Priority lesser; not pursued. `sdlc bootstrap --path` checks the path lexically (path.relative), so a --path whose
+        directory component is a symlink in the repository that points outside it is followed by mkdir and writeFile. The user
+        who runs the generator controls both the path and the repository, so it crosses no trust boundary, and the file written
+        is the template.
+      requestedChange: None.
+      criterionRefs:
+      - '#criterion/CRIT-001'
+      affectedRefs:
+      - src/cli/commands/bootstrap.command.ts
+      evidenceRefs:
+      - EVID-001
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0288-20000000#result/implementation
+      tier: inspection
+      source: agent
+      claim: The reviewer read work-item.json, every task record and `git diff master...HEAD` in full (scripts/bootstrap-template.mjs,
+        scripts/install.mjs, src/cli/commands/bootstrap.command.ts, the schema, tests/install/WI-0288.test.ts, tests/support/bootstrap.ts,
+        the characterization row, the golden helps, the three pinned lists, README.md, SKILL.md and the two task records), compared
+        every requirement and acceptance criterion with the code, and ran `sdlc work-item amendments --work-item WI-0288` and
+        for WI-0287 (WI-0288_REQ_005 amends WI-0287_REQ_001 and WI-0287_REQ_013, both complete, which prevail and are respected).
+    - id: EVID-002
+      kind: test
+      ref: tests/install/WI-0288.test.ts
+      tier: integration
+      source: host
+      claim: 'Through `STATE gate-run --work-item WI-0288 --agent sdlc-reviewer` on tip c44898a3: yarn typecheck 0 (.claude/.scratch/WI-0288/reviewer-typecheck.txt),
+        yarn build 0 (reviewer-build.txt), yarn test 0 (reviewer-test.txt and reviewer-test.json: 1502 tests, 1501 passed, 1 skipped,
+        0 failed; all 13 tests of tests/install/WI-0288.test.ts passed), the documented schema gate 0 (every schema PASS) and
+        STATE validate 0. `STATE gates` prints yarn typecheck, yarn build and yarn test. The implementer''s fail-without-change
+        proof (.claude/.scratch/WI-0288/implementer-fail-without-installer-mode.txt and the EXEC-001 result: all 13 fail without
+        the production change) was checked by reading; the five cases that pass without the installer mode stop before the setup
+        step by design and are failed by the template mutations reasoned in CRIT-002.'
+    - id: EVID-003
+      kind: command
+      ref: .docs/work-items/WI-0288/work-item.json
+      tier: cli-audit
+      source: host
+      claim: '`sdlc work-item trace --work-item WI-0288` (.claude/.scratch/WI-0288/reviewer-trace.txt): 45 rows, 0 gaps, 0 unresolved
+        references; each of the 13 executable cases has one testImplementations entry and one marker directly above a test whose
+        title holds the id; TC-DOCS (inspection) and TC-SCOPE-AND-GATES (operational) have recorded executions that passed and
+        no marker. `sdlc work-item merge-check` is not registered in this build (`Unknown arguments`), so there is no merge-check
+        result.'
+    limitations:
+    - '`work-item merge-check` is not registered in this build, so there is no merge-check result; the merge train and the integrator
+      judge conflicts.'
+    - 'The real network, a real yarn install, a real https or ssh transport and a real credential prompt were not exercised: the
+      tests use a preloaded fetch replacement, a fake git, a git URL redirection and a fake yarn, as the strategy requires.'
+    - The test mutations in CRIT-002 were reasoned, not run; the only runs of the tests without the change are the implementer's
+      recorded ones.
+    - The success row of tests/support/cli-command-fixtures/bootstrap.json pins the sha256 of the template, so every later edit
+      of scripts/bootstrap-template.mjs (WI-0289, WI-0290) must re-pin it; the implementer recorded this.
+    nonClaims:
+    - This review is not an approval to deploy or publish; integration is the integrator's step.
+    executionReceipt:
+      executionId: WI-0288-30000000_EXEC-REVIEW-R1
+      status: succeeded
