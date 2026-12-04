@@ -1,0 +1,187 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0298",
+  "status": "planned",
+  "title": "BUG: install.mjs --bind does not migrate the legacy repositories map into the registry",
+  "type": "bugfix",
+  "priority": "urgent",
+  "authoredBy": "claude (personal-tracker session)",
+  "fromRepository": "personal-tracker",
+  "complexity": {
+    "planning": "high",
+    "implementation": "moderate",
+    "testing": "moderate"
+  },
+  "objective": "Make every run of scripts/install.mjs that finds a `repositories` map in `~/.sdlc/config.json` migrate it into `~/.sdlc/registry.json` and remove it from `config.json`, whether or not the registry file exists. Today the migration runs only while no registry exists, and the bind step of `install.mjs --bind` creates the registry before the registration step runs, so a `--bind` run on a machine in the legacy layout leaves every other repository unregistered and the map in place. With the change, such a run migrates the map, and a machine already left with a registry beside a leftover map is repaired by its next installer run. The `registry` entry of the install report names the migration, also on `--dry-run`, and the installer help, README.md and SKILL.md describe the rule.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0298-legacy-map-migration",
+      "created": false,
+      "rationale": "Isolates the registration step of the installer, the install report schema, the documentation and the new tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## What happened\n\n`node <sdlc>/scripts/install.mjs --bind` was run in a consumer repository (`personal-tracker`) on a machine whose sdlc home had the legacy layout: `~/.sdlc/config.json` with a `repositories` map of four entries (`json-schema-authoring`, `llm`, `divorce`, `personal-tracker`) and no `~/.sdlc/registry.json`.\n\nAfter the run:\n\n- `~/.sdlc/registry.json` exists and holds exactly one repository, the one that was bound, under the `repositoryId` of its new binding.\n- `~/.sdlc/config.json` still holds the whole `repositories` map, unchanged, with all four entries. Its modification time did not change.\n- The install report says `\"registry\": { \"status\": \"present\" }`.\n- `sdlc --repository sdlc work-item list` fails with: `--repository: repository \"sdlc\" is not registered in ~/.sdlc/registry.json; run scripts/install.mjs in that repository to register it.` The other three legacy names are not resolvable either.\n\n## What the documentation says should happen\n\nREADME, section on the registry: \"When there is no registry yet, the `repositories` map that older installers wrote to `~/.sdlc/config.json` is migrated into it and removed from that file, which keeps every other property.\" The installer's `--help` says the same of a default run.\n\nSo the three other repositories should have been carried into the registry, and the map removed from `config.json`.\n\n## Why it matters\n\n- Every repository registered by an older installer silently stops resolving by name with `--repository <name>` as soon as any repository on the machine is installed with `--bind`.\n- A work item's `dependsOn` entry that names a work item of another repository is resolved through the registry, so such dependencies become \"repository unavailable\" without any message at install time.\n- A consumer repository cannot file a request into the sdlc repository with `sdlc --repository sdlc work-item new ... --from-repository <name>` until someone runs the installer inside the sdlc checkout.\n- The stale map stays in `config.json` and is still printed by `sdlc config show --origin` as `/repositories/...  (user)`, which suggests the entries are in effect.\n\n## Suspected cause (not verified)\n\nThe report's `registry.status` was `present`, not created or migrated, in a run where no registry existed beforehand. That suggests the bind step, which registers the repository under its new `repositoryId`, creates `registry.json` before the installer's registration step runs, so the \"no registry yet\" condition that triggers the migration is never true in a `--bind` run. A `--dry-run --bind` on the same machine just before reported `\"status\": \"would-register\"` for the registry and said nothing about a migration.\n\n## What is asked for\n\n1. A `--bind` run on a machine with a legacy `repositories` map and no registry migrates the map into the registry and removes it from `config.json`, as documented, and the report says so.\n2. A machine already left in the state above (a registry that exists, and a legacy map still in `config.json`) is repaired: either the next installer run or `sdlc doctor` detects the leftover map and migrates it, or `doctor` reports it with the fix. Today `sdlc doctor` prints `registry: ok` on this machine.\n3. `--dry-run` reports the migration it would perform.\n\n## How to reproduce\n\n1. A sdlc home with `config.json` holding a `repositories` map of several entries and no `registry.json`.\n2. In a consumer repository on `master`, run `node <sdlc checkout>/scripts/install.mjs --bind`.\n3. Read `~/.sdlc/registry.json` and `~/.sdlc/config.json`, and run `sdlc --repository <a legacy name> work-item list`.\n\nObserved with the bundle `0.16.0-ca62dfdda8ec` built from sdlc commit `d6fce23b7f9b7b9d94a91374de39afd19c5a39fc`.\n",
+    "sha256": "42f28303e8e9624f51109992f5ba44a92c725405d87ee7db4c38bdd25f38ace8"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "registration-migration",
+      "description": "In the registration step of scripts/install.mjs, migrate the `repositories` map of `~/.sdlc/config.json` into the registry whenever `config.json` holds one, starting from the registry file when it exists, and then remove the map from `config.json`.",
+      "reason": "Request: \"1. A `--bind` run on a machine with a legacy `repositories` map and no registry migrates the map into the registry and removes it from `config.json`, as documented\" and \"2. A machine already left in the state above (a registry that exists, and a legacy map still in `config.json`) is repaired: either the next installer run or `sdlc doctor` detects the leftover map and migrates it\"."
+    },
+    {
+      "name": "report",
+      "description": "The `registry` entry of the install report gains the optional member `migrated`, defined in schemas/sdlc-install-report/v1/sdlc-install-report.schema.json, on real runs and on `--dry-run`.",
+      "reason": "Request: \"... and the report says so.\" and \"3. `--dry-run` reports the migration it would perform.\""
+    },
+    {
+      "name": "documentation",
+      "description": "The `--help` text of scripts/install.mjs, the registry paragraph of README.md and the registry bullet of SKILL.md section 7 state the new condition and the report member.",
+      "reason": "Request: \"README, section on the registry: 'When there is no registry yet, the `repositories` map ... is migrated into it ...' The installer's `--help` says the same of a default run.\" This work item widens that documented condition."
+    },
+    {
+      "name": "tests",
+      "description": "The new test file tests/install/WI-0298.test.ts proves the migration, the repair, the refusals, the report and the dry run with temporary HOMEs, fixture sdlc checkouts and temporary repositories.",
+      "reason": "Every acceptance criterion needs a marked test; tests never touch the user's HOME or the repository's own .docs data."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "doctor-bind-commands-and-readers",
+      "description": "Do not change `sdlc doctor`, `sdlc bind`, `sdlc unbind`, or how the readers of the registry (`--repository`, the dependency resolution, `repository list`, `config show`) read the registry or the map: the next installer run repairs a leftover map, which is the first of the options request item 2 offers.",
+      "reason": "Request item 2 asks for one of \"the next installer run or `sdlc doctor` detects the leftover map and migrates it, or `doctor` reports it with the fix\"; `sdlc doctor` changes no file (WI-0287_REQ_008_AC_001), and its fix could only name an installer run.",
+      "forbiddenFileWrites": [
+        "src/core/doctor.ts",
+        "src/core/repository-bind.ts",
+        "src/core/repository-registry.ts",
+        "src/core/repository-selection.ts",
+        "src/cli/commands/doctor.command.ts",
+        "src/cli/commands/bind.command.ts",
+        "src/cli/commands/unbind.command.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "registry-and-binding-contracts",
+      "description": "Do not change the registry schema, the binding schema, the identity rule or the placement of roots: the migration registers each mapped path exactly as WI-0281 registers it.",
+      "reason": "The request asks for the documented migration to happen, not for a new registry or identity contract.",
+      "forbiddenFileWrites": [
+        "schemas/sdlc-registry/",
+        "schemas/sdlc-binding/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "earlier-records",
+      "description": "Do not edit the records of WI-0281 or WI-0287; the requirement this work item changes is declared in `amends`.",
+      "reason": "A complete work item's record is never edited (SKILL.md section 6, \"Amending requirements\").",
+      "forbiddenFileWrites": [
+        ".docs/work-items/WI-0281/",
+        ".docs/work-items/WI-0287/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "real-machine-state",
+      "description": "Tests never read or write the user's HOME, SDLC_HOME or SDLC_CONFIG, a real ~/.sdlc or ~/.claude, the network, or the repository's own .docs/work-items data.",
+      "reason": "Repository test rule: tests use temporary repositories and a temporary HOME.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0298_REQ_001",
+        "name": "migrate-the-map-whenever-present",
+        "description": "Every run of scripts/install.mjs that registers the repository it runs in, and finds a `repositories` map in `~/.sdlc/config.json`, migrates that map into `~/.sdlc/registry.json` as WI-0281 migrates it while no registry exists (each mapped path registered under its identity, a linked worktree as its main checkout, a path that does not exist under its path identity), whether or not the registry file exists, starting from the registry's entries and placing each mapped root as WI-0281 places a root, and then rewrites `~/.sdlc/config.json` without `repositories`, keeping every other property. A `--bind` run on a machine with such a map and no registry therefore ends with every mapped repository registered, and a machine that already has a registry beside a leftover map is repaired by its next installer run. A `config.json` that cannot be migrated is refused as WI-0281 refuses it, also when the registry exists: one stderr line that names the file, and both files unchanged.",
+        "reason": "Request: \"1. A `--bind` run on a machine with a legacy `repositories` map and no registry migrates the map into the registry and removes it from `config.json`, as documented\" and \"2. A machine already left in the state above (a registry that exists, and a legacy map still in `config.json`) is repaired: either the next installer run or `sdlc doctor` detects the leftover map and migrates it, or `doctor` reports it with the fix.\"",
+        "amends": [
+          {
+            "ref": "WI-0281_REQ_004",
+            "kind": "amends",
+            "reason": "The installer migrates the `repositories` map of ~/.sdlc/config.json whenever that file holds one, also when ~/.sdlc/registry.json already exists, instead of only while no registry exists."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0298_REQ_001_AC_001",
+            "description": "In a consumer repository on `main`, with a temporary HOME whose `~/.sdlc/config.json` holds another property and a `repositories` map naming the consumer and two other repositories, each by its directory name (one of them with a committed work item), and with no `~/.sdlc/registry.json`, `install.mjs --bind` exits 0; the registry then validates against sdlc-registry/v1 and holds each of the two other repositories' roots under its identity and the consumer's root only under the `repositoryId` of its committed `.sdlc/binding.json`; `~/.sdlc/config.json` has no `repositories` and keeps the other property; and `sdlc --repository <directory name of the repository with the work item> work-item list --json`, run with that HOME from the consumer, exits 0 and lists that work item."
+          },
+          {
+            "id": "WI-0298_REQ_001_AC_002",
+            "description": "With a temporary HOME whose `~/.sdlc/registry.json` registers a repository R and whose `~/.sdlc/config.json` holds another property and a `repositories` map naming a repository A by its directory name, an `install.mjs` run in a repository C exits 0; the registry then holds R's root under the id it had, A's root under A's identity and C's root under C's identity; `~/.sdlc/config.json` has no `repositories` and keeps the other property; and a second run exits 0 and leaves both files byte-identical."
+          },
+          {
+            "id": "WI-0298_REQ_001_AC_003",
+            "description": "With a valid `~/.sdlc/registry.json`, a `~/.sdlc/config.json` that is not valid JSON, and one whose `repositories` map has an entry that is not an absolute path, each make an `install.mjs` run exit non-zero with exactly one stderr line that names the path of `~/.sdlc/config.json`, and the registry and `~/.sdlc/config.json` are byte-identical afterwards."
+          }
+        ]
+      },
+      {
+        "id": "WI-0298_REQ_002",
+        "name": "report-the-migration",
+        "description": "The `registry` entry of the install report of a run that migrates a `repositories` map has the member `migrated`, which names `~/.sdlc/config.json` and, for each entry of the map, its name, the mapped path, and the repository id and root it is registered under; a run that migrates no map has no `migrated`, and `status` keeps its meaning. schemas/sdlc-install-report/v1/sdlc-install-report.schema.json defines `migrated` as an optional, closed object of the `Registry` definition.",
+        "reason": "Request: \"... migrates the map into the registry and removes it from `config.json`, as documented, and the report says so.\" The observed report said only `\"registry\": { \"status\": \"present\" }`.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0298_REQ_002_AC_001",
+            "description": "In the runs of WI-0298_REQ_001_AC_001 and the first run of WI-0298_REQ_001_AC_002, the report validates against sdlc-install-report/v1 and `registry.migrated` names the path of `~/.sdlc/config.json` and exactly the map's entries, each with its name and mapped path and the id and root under which the registry written by the run holds it; the second run of WI-0298_REQ_001_AC_002 reports no `migrated`; and sdlc-install-report/v1 rejects a report whose `migrated` has a property the schema does not define."
+          }
+        ]
+      },
+      {
+        "id": "WI-0298_REQ_003",
+        "name": "dry-run-reports-the-migration",
+        "description": "`install.mjs --dry-run` reports in `registry.migrated` the migration that WI-0298_REQ_001 would perform, naming each map entry with its root and the id the dry run computes for it (for the repository a `--dry-run --bind` would bind, its identity before the binding, since the binding's repositoryId does not exist yet), and writes neither `~/.sdlc/registry.json` nor `~/.sdlc/config.json`.",
+        "reason": "Request: \"3. `--dry-run` reports the migration it would perform.\"; the observed `--dry-run --bind` \"reported `\\\"status\\\": \\\"would-register\\\"` for the registry and said nothing about a migration\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0298_REQ_003_AC_001",
+            "description": "With a temporary HOME whose `~/.sdlc/config.json` holds a `repositories` map naming the consumer and another repository and with no registry, `install.mjs --dry-run --bind` in the consumer exits 0 and its report, valid against sdlc-install-report/v1, has `registry.migrated` naming `~/.sdlc/config.json` and both map entries with their roots; with a registry beside the map, `install.mjs --dry-run --link-source` reports the same; after each dry run the registry is absent or byte-identical, `~/.sdlc/config.json` is byte-identical and the consumer's branches and HEAD are unchanged; and a dry run with no `repositories` map reports no `migrated`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0298_REQ_004",
+        "name": "documentation",
+        "description": "The `--help` text of scripts/install.mjs, the registry paragraph of README.md and the registry bullet of SKILL.md section 7 say that a run migrates the `repositories` map whenever `~/.sdlc/config.json` holds one, also beside an existing registry, that a `--dry-run` reports the migration it would perform, and that the report's `registry.migrated` names it; none of them says any longer that the map is migrated only when there is no registry.",
+        "reason": "Request: \"README, section on the registry: 'When there is no registry yet, the `repositories` map that older installers wrote to `~/.sdlc/config.json` is migrated into it and removed from that file, which keeps every other property.' The installer's `--help` says the same of a default run.\" The documented condition is the one this work item widens.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0298_REQ_004_AC_001",
+            "description": "`install.mjs --help`, README.md and SKILL.md section 7 each state that the map is migrated whenever `~/.sdlc/config.json` holds one, also beside an existing registry, that `--dry-run` reports it, and the `registry.migrated` member; none says that the migration happens only when there is no registry yet; the changed text contains no `/home/` path."
+          }
+        ]
+      },
+      {
+        "id": "WI-0298_REQ_005",
+        "name": "otherwise-unchanged",
+        "description": "Everything else is unchanged: a run that finds no `repositories` map registers and reports as before, and `sdlc doctor`, `sdlc bind`, `sdlc unbind` and the registry readers keep their behavior; the change stays inside the implementation task's owned paths with the gates passing.",
+        "reason": "Unchanged-behavior criterion for the fix of request items 1 to 3.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0298_REQ_005_AC_001",
+            "description": "The existing tests of the installer and the registry (tests/repository-registry.test.ts and tests/install/) pass with their assertions unchanged; the diff of the context branch against master changes only the owned paths of the implementation task and none a non-goal forbids; and typecheck, build, the complete test suite, the schema gate and `work-item validate` pass after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0298/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "The installer migrates a leftover `repositories` map also beside an existing registry and refuses a `config.json` it cannot migrate there, and the install report schema gains the optional `registry.migrated` member; no command, other schema or hook changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
