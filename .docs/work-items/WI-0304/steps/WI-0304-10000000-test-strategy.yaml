@@ -1,0 +1,359 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0304
+taskUid: WI-0304-10000000
+orderKey: "10000000"
+parentTaskUid: null
+taskType: test-strategy
+processingStatus: unprocessed
+title: Define the test strategy for the review-commit detection of the dispatch classification
+objective: Define the cases that prove the dispatch classifications count a commit as a review commit only when it is a review, read the decision of the last counted review commit, give the merge-as-is facts the same history, and change nothing else.
+references:
+  required:
+    - .docs/work-items/WI-0304/work-item.json
+    - .docs/work-items/WI-0304/steps/WI-0304-10000000-test-strategy.yaml
+    - src/core/work-item-dispatch.ts
+    - src/core/work-item-dispatch-agents.ts
+    - tests/support/claude-entry-dispatch.ts
+  informational:
+    - .docs/work-items/WI-0119/work-item.json
+    - tests/work-item-dispatch.test.ts
+    - tests/claude-entry-dispatch.test.ts
+dependsOn: []
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0304/steps/WI-0304-10000000-test-strategy.yaml
+  commitSubject: "WI-0304: docs(planning): count only real reviews as review commits"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0304
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: defined
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
+  intent:
+    summary: Four marked executable tests in the new file tests/claude-entry-dispatch/WI-0304.test.ts, run on temporary repositories against both dispatch classifications and the merge-as-is facts, plus two operational cases that record the unchanged existing dispatch tests and the gates. No case reads the repository's own .docs data.
+    inputs:
+      - id: WI-0304-10000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0304#work-item.json#requirement/WI-0304_REQ_001
+        purpose: "Requirement: review-commit-detection."
+        required: true
+      - id: WI-0304-10000000_INPUT-REQ-001-AC-001
+        kind: acceptanceCriterion
+        ref: WI-0304#work-item.json#acceptance-criterion/WI-0304_REQ_001_AC_001
+        purpose: Trace WI-0304_REQ_001_AC_001.
+        required: true
+      - id: WI-0304-10000000_INPUT-REQ-001-AC-002
+        kind: acceptanceCriterion
+        ref: WI-0304#work-item.json#acceptance-criterion/WI-0304_REQ_001_AC_002
+        purpose: Trace WI-0304_REQ_001_AC_002.
+        required: true
+      - id: WI-0304-10000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0304#work-item.json#requirement/WI-0304_REQ_002
+        purpose: "Requirement: last-review-decision."
+        required: true
+      - id: WI-0304-10000000_INPUT-REQ-002-AC-001
+        kind: acceptanceCriterion
+        ref: WI-0304#work-item.json#acceptance-criterion/WI-0304_REQ_002_AC_001
+        purpose: Trace WI-0304_REQ_002_AC_001.
+        required: true
+      - id: WI-0304-10000000_INPUT-REQ-002-AC-002
+        kind: acceptanceCriterion
+        ref: WI-0304#work-item.json#acceptance-criterion/WI-0304_REQ_002_AC_002
+        purpose: Trace WI-0304_REQ_002_AC_002.
+        required: true
+      - id: WI-0304-10000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0304#work-item.json#requirement/WI-0304_REQ_003
+        purpose: "Requirement: otherwise-unchanged."
+        required: true
+      - id: WI-0304-10000000_INPUT-REQ-003-AC-001
+        kind: acceptanceCriterion
+        ref: WI-0304#work-item.json#acceptance-criterion/WI-0304_REQ_003_AC_001
+        purpose: Trace WI-0304_REQ_003_AC_001.
+        required: true
+    requirements:
+      - id: REQ-001
+        kind: requirement
+        statement: "The dispatch classification counts a commit of a context branch as a review commit only when it is a review: a commit that changes a review task record only in its `task.intent` (the rest of the parsed record equals the parent's version) is not a review commit, so with the implementation record it is an implementation commit. A commit that changes the review record in any other way, for example its `task.result` or `task.status`, stays a review commit, also when it touches the implementation record too. Both classifications, the one of `sdlc work-item dispatch` (src/core/work-item-dispatch.ts) and the one the orchestrator runs (src/core/work-item-dispatch-agents.ts, reached through the dispatch preview), apply the rule."
+        inputRefs:
+          - WI-0304-10000000_INPUT-REQ-001
+        required: true
+      - id: REQ-001-AC-001
+        kind: acceptanceCriterion
+        statement: On a context branch with an implementation commit, a review commit requesting changes, an implementation commit that changes only the implementation record, and then an implementation commit that also changes only the `task.intent` of the review record, both classifications give the work item stage `review` with round 2, the round of the branch without the last commit, not `rework` with round 3.
+        inputRefs:
+          - WI-0304-10000000_INPUT-REQ-001-AC-001
+        required: true
+      - id: REQ-001-AC-002
+        kind: acceptanceCriterion
+        statement: "On a context branch with an implementation commit and then one commit that changes both the implementation record and the review record's `task.result` to a decision requesting changes, both classifications count that commit as a review: the stage is `rework` with round 2."
+        inputRefs:
+          - WI-0304-10000000_INPUT-REQ-001-AC-002
+        required: true
+      - id: REQ-002
+        kind: requirement
+        statement: The decision a classification reads, and the review commit and record that the merge-as-is facts (`reviewLimitState`) name, come from the last commit counted as a review, not from the last commit that touches a review record.
+        inputRefs:
+          - WI-0304-10000000_INPUT-REQ-002
+        required: true
+      - id: REQ-002-AC-001
+        kind: acceptanceCriterion
+        statement: "On a context branch with two review records, one reviewed with a decision requesting changes in an earlier commit and one reviewed with an accepting decision in a later commit, followed by a commit that changes only the `task.intent` of the first, both classifications read the accepting decision: the stage is the one the branch has without the last commit (not `rework`)."
+        inputRefs:
+          - WI-0304-10000000_INPUT-REQ-002-AC-001
+        required: true
+      - id: REQ-002-AC-002
+        kind: acceptanceCriterion
+        statement: At the review-round limit, after a review commit requesting changes and a commit that changes only the review record's `task.intent`, `reviewLimitState` reports that review commit as its `reviewCommit` and no problem; after a commit that changes only the implementation record and then one that also changes the review record's `task.intent` only, it reports round 1 and a problem that the latest review does not request changes after the last implementation commit.
+        inputRefs:
+          - WI-0304-10000000_INPUT-REQ-002-AC-002
+        required: true
+      - id: REQ-003
+        kind: requirement
+        statement: "Nothing else changes: a commit that changes a review record in any way other than its `task.intent` alone counts as a review as before, and the scope-request flow, the review task schema, the review round limit and every record already on a branch stay as they are."
+        inputRefs:
+          - WI-0304-10000000_INPUT-REQ-003
+        required: true
+      - id: REQ-003-AC-001
+        kind: acceptanceCriterion
+        statement: The existing dispatch tests (tests/work-item-dispatch.test.ts and tests/claude-entry-dispatch.test.ts) pass unchanged, and the change touches no schema, no orchestrator script and no agent definition.
+        inputRefs:
+          - WI-0304-10000000_INPUT-REQ-003-AC-001
+        required: true
+    invariants:
+      - id: WI-0304-10000000_INV-001
+        statement: The scope-request flow, the review task schema, the review round limit, the orchestrator scripts and every existing test stay as they are.
+        inputRefs:
+          - WI-0304-10000000_INPUT-REQ-003
+        required: true
+    objectives:
+      - id: WI-0304-10000000_OBJ-001
+        statement: "review-commit-detection: The dispatch classification counts a commit of a context branch as a review commit only when it is a review: a commit that changes a review task record only in its `task.intent` (the rest of the parsed record equals the parent's version) is not a review commit, so with the implementation record it is an implementation commit. A commit that changes the review record in any other way, for example its `task.result` or `task.status`, stays a review commit, also when it touches the implementation record too. Both classifications, the one of `sdlc work-item dispatch` (src/core/work-item-dispatch.ts) and the one the orchestrator runs (src/core/work-item-dispatch-agents.ts, reached through the dispatch preview), apply the rule."
+        inputRefs:
+          - WI-0304-10000000_INPUT-REQ-001
+          - WI-0304-10000000_INPUT-REQ-001-AC-001
+          - WI-0304-10000000_INPUT-REQ-001-AC-002
+        requirementRefs:
+          - REQ-001
+          - REQ-001-AC-001
+          - REQ-001-AC-002
+        invariantRefs:
+          - WI-0304-10000000_INV-001
+      - id: WI-0304-10000000_OBJ-002
+        statement: "last-review-decision: The decision a classification reads, and the review commit and record that the merge-as-is facts (`reviewLimitState`) name, come from the last commit counted as a review, not from the last commit that touches a review record."
+        inputRefs:
+          - WI-0304-10000000_INPUT-REQ-002
+          - WI-0304-10000000_INPUT-REQ-002-AC-001
+          - WI-0304-10000000_INPUT-REQ-002-AC-002
+        requirementRefs:
+          - REQ-002
+          - REQ-002-AC-001
+          - REQ-002-AC-002
+        invariantRefs:
+          - WI-0304-10000000_INV-001
+      - id: WI-0304-10000000_OBJ-003
+        statement: "otherwise-unchanged: Nothing else changes: a commit that changes a review record in any way other than its `task.intent` alone counts as a review as before, and the scope-request flow, the review task schema, the review round limit and every record already on a branch stay as they are."
+        inputRefs:
+          - WI-0304-10000000_INPUT-REQ-003
+          - WI-0304-10000000_INPUT-REQ-003-AC-001
+        requirementRefs:
+          - REQ-003
+          - REQ-003-AC-001
+        invariantRefs:
+          - WI-0304-10000000_INV-001
+    nonGoals:
+      - Do not test a rewrite of records already on branches; the change reads history only.
+      - Do not add cases for review-record edits beyond `task.intent` that the request does not mention; the existing dispatch tests keep pinning those.
+  result:
+    status: defined
+    testCases:
+      - id: WI-0304-10000000_TC-INTENT-EDIT-NOT-REVIEW
+        title: An implementation commit that also changes only a review record's intent is not a review round
+        type: integration
+        requirementLevel: required
+        purpose: "Negative case: covers WI-0304_REQ_001_AC_001; the miscount of the intent edit must fail the test."
+        procedure:
+          executionMode: executable
+          target: classifyRepositoryAgents of src/core/work-item-dispatch-agents.ts and the classification of `work-item dispatch` (src/core/work-item-dispatch.ts), each asserted side by side on one temporary repository, as WI-0119-10000000_TC-REWORK-RECORD-NEXT-ROUND asserts both
+          steps:
+            - Build the fixture repository of tests/support/claude-entry-dispatch.ts, whose WI-0006 branch has an implementation commit and a review commit requesting changes, and classify it.
+            - Commit a change of only the implementation record, then classify; then commit a change of the implementation record that also changes only the `task.intent` of the review record, and classify again, with both classifications each time.
+        expectedOutcome: Before the last commit WI-0006 is `review` with round 2 in both classifications. After it, both still give `review` with round 2.
+        passCriteria: The test passes only when both classifications give `review` round 2 for WI-0006 after the intent edit; it fails when either gives `rework` or round 3 (the intent edit counted as a review round, which also happens when only the stage is corrected).
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-TEMPORARY-REPOSITORY
+        limitations:
+          - Proves the stage and round, not the agent that is started.
+      - id: WI-0304-10000000_TC-REVIEW-WITH-IMPLEMENTATION-RECORD
+        title: A commit that changes the implementation record and the review record result is still counted as a review
+        type: integration
+        requirementLevel: required
+        purpose: "Positive case: covers WI-0304_REQ_001_AC_002; a rule that never counts a commit touching the implementation record as a review must fail."
+        procedure:
+          executionMode: executable
+          target: the same two classifications, side by side, on a temporary repository
+          steps:
+            - On a branch with an implementation commit, commit one change that updates the implementation record and sets the review record to reviewed with a decision requesting changes, and classify it.
+        expectedOutcome: Both classifications give WI-0005 stage `rework` with round 2.
+        passCriteria: The test passes only when both classifications give `rework` round 2; it fails when the commit is not counted as a review (stage `review`).
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-TEMPORARY-REPOSITORY
+        limitations: []
+      - id: WI-0304-10000000_TC-LAST-REVIEW-DECISION
+        title: The decision read is that of the last commit counted as a review, not of the last commit touching a review record
+        type: integration
+        requirementLevel: required
+        purpose: "Positive case: covers WI-0304_REQ_002_AC_001; a lookup by the last commit that touches a review record must fail."
+        procedure:
+          executionMode: executable
+          target: the same two classifications, side by side, on a temporary repository
+          steps:
+            - On a branch with an implemented implementation task, commit a first review record reviewed with a decision requesting changes, then a second review record reviewed with an accepting decision, and classify.
+            - Commit a change of only the first review record's `task.intent`, and classify again.
+        expectedOutcome: Both classifications give the same stage before and after the last commit, and it is not `rework`.
+        passCriteria: The test passes only when the stage after the intent edit equals the stage before it and is not `rework` in both classifications; it fails when the first record, the one touched last, supplies the decision requesting changes.
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-TEMPORARY-REPOSITORY
+        limitations: []
+      - id: WI-0304-10000000_TC-MERGE-AS-IS-FACTS
+        title: The merge-as-is facts name the last review commit and no longer see an intent edit as a review
+        type: integration
+        requirementLevel: required
+        purpose: "Negative case: covers WI-0304_REQ_002_AC_002; a decision to merge as it is must not be recordable on an implementation commit that edited review intent."
+        procedure:
+          executionMode: executable
+          target: reviewLimitState (src/core/work-item-dispatch-agents.ts) on a temporary repository whose configured review-round limit is 1
+          steps:
+            - Read the facts for a branch with an implementation commit, a review commit requesting changes and a commit that changes only the review record's `task.intent`.
+            - Commit a change of only the implementation record, then a change of the implementation record that also changes only the review record's `task.intent`, and read the facts again.
+        expectedOutcome: The first reading has the review commit as `reviewCommit`, round 1, decision `changes_requested` and no `problem`. The second reading has round 1 and a `problem` that the latest review does not request changes after the last implementation commit.
+        passCriteria: The test passes only when the first reading names the review commit (not the intent edit) and has no problem and the second reading has round 1 and the problem; it fails when the intent edit is named as the review commit, the second reading counts a second round, or it has no problem.
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-TEMPORARY-REPOSITORY
+        limitations:
+          - Reads the facts the state script uses; it does not run `merge-as-is`.
+      - id: WI-0304-10000000_TC-OTHER-BEHAVIOR-UNCHANGED
+        title: The existing dispatch tests pass unchanged and no schema, script or definition changes
+        type: operational
+        requirementLevel: required
+        purpose: "Positive case: covers WI-0304_REQ_003_AC_001."
+        procedure:
+          executionMode: operational
+          target: the context branch
+          steps:
+            - Run `yarn build`, then `yarn test tests/work-item-dispatch.test.ts tests/claude-entry-dispatch.test.ts` and `git diff --name-only master...HEAD`.
+        expectedOutcome: Both test files pass with no change to them; the name list holds only the implementation task's ownedPaths and paths under .docs/work-items/WI-0304/.
+        passCriteria: Both commands report no failing test and the diff of those two test files is empty; the name list contains no path under schemas/, .claude/scripts/, .claude/agents/, .claude/hooks/ or scripts/. The recorded run states the test counts.
+        evidenceTier: cli-audit
+        fixtureRefs:
+          - FIX-QUALITY-GATES
+        limitations: []
+      - id: WI-0304-10000000_TC-GATES
+        title: The quality gates pass after the final edit
+        type: operational
+        requirementLevel: required
+        purpose: "Positive case: covers every acceptance criterion through the full suite."
+        procedure:
+          executionMode: operational
+          target: the context branch
+          steps:
+            - Run `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0304 --json` after the final edit.
+        expectedOutcome: Every command exits 0.
+        passCriteria: All four commands exit 0 in one run after the final edit, with the test counts recorded in a verification.tests entry.
+        evidenceTier: cli-audit
+        fixtureRefs:
+          - FIX-QUALITY-GATES
+        limitations: []
+    fixtures:
+      - id: FIX-TEMPORARY-REPOSITORY
+        name: temporary-repository
+        purpose: A Git repository in the system temporary directory, built by the test with the helpers of tests/support/claude-entry-dispatch.ts; no work-item data of this repository, HOME or network is read.
+        setup: Created by the test.
+        teardown: Removed by the test.
+        sourceRefs:
+          - WI-0304#work-item.json#requirement/WI-0304_REQ_001
+          - WI-0304#work-item.json#requirement/WI-0304_REQ_002
+      - id: FIX-QUALITY-GATES
+        name: quality-gate-worktree
+        purpose: The clean WI-0304 context-branch worktree, rebased onto master.
+        setup: Clean working tree on the context branch.
+        teardown: Remove temporary output only.
+        sourceRefs:
+          - WI-0304#work-item.json#requirement/WI-0304_REQ_003
+    coverage:
+      - id: COV-001
+        requirementRefs:
+          - REQ-001
+          - REQ-001-AC-001
+          - REQ-001-AC-002
+        invariantRefs:
+          - WI-0304-10000000_INV-001
+        objectiveRefs:
+          - WI-0304-10000000_OBJ-001
+        testCaseRefs:
+          - WI-0304-10000000_TC-INTENT-EDIT-NOT-REVIEW
+          - WI-0304-10000000_TC-REVIEW-WITH-IMPLEMENTATION-RECORD
+        rationale: Every acceptance criterion is proven by at least one case that fails when the criterion is violated.
+      - id: COV-002
+        requirementRefs:
+          - REQ-002
+          - REQ-002-AC-001
+          - REQ-002-AC-002
+        invariantRefs:
+          - WI-0304-10000000_INV-001
+        objectiveRefs:
+          - WI-0304-10000000_OBJ-002
+        testCaseRefs:
+          - WI-0304-10000000_TC-LAST-REVIEW-DECISION
+          - WI-0304-10000000_TC-MERGE-AS-IS-FACTS
+        rationale: Every acceptance criterion is proven by at least one case that fails when the criterion is violated.
+      - id: COV-003
+        requirementRefs:
+          - REQ-003
+          - REQ-003-AC-001
+        invariantRefs:
+          - WI-0304-10000000_INV-001
+        objectiveRefs:
+          - WI-0304-10000000_OBJ-003
+        testCaseRefs:
+          - WI-0304-10000000_TC-OTHER-BEHAVIOR-UNCHANGED
+          - WI-0304-10000000_TC-GATES
+        rationale: Every acceptance criterion is proven by at least one case that fails when the criterion is violated.
+    minimumRequiredTestCaseRefs:
+      - WI-0304-10000000_TC-INTENT-EDIT-NOT-REVIEW
+      - WI-0304-10000000_TC-REVIEW-WITH-IMPLEMENTATION-RECORD
+      - WI-0304-10000000_TC-LAST-REVIEW-DECISION
+      - WI-0304-10000000_TC-MERGE-AS-IS-FACTS
+      - WI-0304-10000000_TC-OTHER-BEHAVIOR-UNCHANGED
+      - WI-0304-10000000_TC-GATES
+    recommendedTestCaseRefs: []
+    evidenceLimitations:
+      - The strategy defines procedures and expected outcomes; it does not claim that any test has executed or passed.
+      - The tests prove the classification of temporary repositories, not what a started agent does.
