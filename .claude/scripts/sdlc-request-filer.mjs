@@ -22,13 +22,11 @@
 //   5. Each valid draft, in key order: when a commit on master has the line `Request-Draft: <key>`, the draft
 //      is already filed and is deleted. Otherwise `node <sdlc>/bin/cli.js work-item new --title <title>
 //      --authored-by <requestedBy> --from-repository <fromRepository> --request <file holding the body>
-//      --priority <priority> --json` runs in the main checkout (WI-0150: the draft's origin); its request
-//      commit C is replaced on master by a commit with the same tree, parent and author whose message is C's
-//      subject, a blank line, `Request-Draft: <key>`, and, when `commitTrailer` is set, a blank line and the
-//      trailer (`git commit-tree`, then `git update-ref` from C to the new commit). Once the new commit is
-//      confirmed on master, the draft is deleted.
-//      Crash window: `work-item new` moves master to C itself, so a crash between that and the update-ref
-//      leaves C on master without its Request-Draft line, and the next pass files the draft again.
+//      --priority <priority> --message-line 'Request-Draft: <key>' [--message-line <trailer>] --json` runs in the
+//      main checkout (WI-0150: the draft's origin; WI-0235: the message lines). Its one request commit is the
+//      filing commit: its message is the subject, a blank line, `Request-Draft: <key>`, and, when `commitTrailer`
+//      is set, the trailer on the next line. Nothing rewrites it, so master never holds a filed request without
+//      its Request-Draft line. Once the commit is confirmed on master, the draft is deleted.
 //   6. A filing that fails at any step is undone: when the master tip is one of that filing's own commits,
 //      master is moved back to that commit's own parent (compare-and-swap), which is the tip from before the
 //      filing unless a commit that is not the filer's reached master in between, and then it is that commit;
@@ -47,8 +45,11 @@
 //      target and the cause; nothing else is touched and no lock is taken. An edit draft of accepted/ is checked
 //      again under the main-checkout lock, with the same outcome. It is applied with `node <sdlc>/bin/cli.js
 //      work-item new edit --work-item <target> [--title <title>] [--request <file holding the body>] --json` in
-//      the main checkout, and its commit is replaced as for a new draft (the `Request-Draft: <key>` line and the
-//      trailer). Its outcome line is `filed <key> as <target> at <sha>`. The undo of a failed edit filing puts
+//      the main checkout. `work-item new edit` takes no `--message-line`, so an edit's commit C is replaced on master
+//      by a commit with the same tree, parent and author whose message is C's subject, a blank line,
+//      `Request-Draft: <key>`, and, when `commitTrailer` is set, a blank line and the trailer (`git commit-tree`, then
+//      `git update-ref` from C to the new commit); a crash between the two leaves C without its line (the
+//      next pass then finds the edit already applied and fails it). Its outcome line is `filed <key> as <target> at <sha>`. The undo of a failed edit filing puts
 //      the target's request in the main checkout's index and working tree back to master's version instead of
 //      removing it. An edit that changes nothing (the request already holds the title and body) commits
 //      nothing: the draft goes to failed/ with that reason.
@@ -57,7 +58,7 @@
 // dispatcher is woken once per waiting spell and once per outcome.
 //
 // Test seam, inert unless set: SDLC_REQUEST_FILER_TEST_FAIL_KEY=<key> makes the filing of that draft fail after
-// `work-item new` (or `work-item new edit`) and the message rewrite have succeeded, before the commit is confirmed on master; when
+// `work-item new` (or `work-item new edit` and its message rewrite) has succeeded, before the commit is confirmed on master; when
 // SDLC_REQUEST_FILER_TEST_REPORT=<file> is also set, { key, lockOwner } (the main-checkout lock's owner record
 // at that moment) is written there first.
 
@@ -279,12 +280,17 @@ function editTargetProblem(main, target) {
   return causes.length === 0 ? undefined : `${target} is not a request-only work item: ${causes.join('; ')}`;
 }
 
-/** The CLI arguments that file `draft`: a new request, or an edit of its target's request. */
-function filingArguments(draft, bodyFile) {
+/**
+ * The CLI arguments that file `draft`: a new request, which carries its `Request-Draft` line and the trailer as
+ * message lines of its one commit (WI-0235), or an edit of its target's request, whose command takes no message
+ * lines (its commit is replaced afterwards, in fileDraft).
+ */
+function filingArguments(draft, bodyFile, trailer) {
   const cli = join(SDLC_ROOT, 'bin', 'cli.js');
   if (draft.workItem === undefined) {
     return [cli, 'work-item', 'new', '--title', draft.title, '--authored-by', draft.requestedBy,
-      '--from-repository', draft.fromRepository, '--request', bodyFile, '--priority', draft.priority, '--json'];
+      '--from-repository', draft.fromRepository, '--request', bodyFile, '--priority', draft.priority,
+      '--message-line', `Request-Draft: ${draft.key}`, ...(trailer ? ['--message-line', trailer] : []), '--json'];
   }
   return [cli, 'work-item', 'new', 'edit', '--work-item', draft.workItem, ...(draft.title === null ? [] : ['--title', draft.title]),
     ...(draft.body === null ? [] : ['--request', bodyFile]), '--json'];
@@ -301,7 +307,7 @@ function fileDraft(root, main, draft, trailer) {
   try {
     const bodyFile = join(temporary, 'request.md');
     writeFileSync(bodyFile, draft.body ?? '');
-    const run = spawnSync(process.execPath, filingArguments(draft, bodyFile), { cwd: main, encoding: 'utf8', env: environment(), maxBuffer: 16 * 1024 * 1024 });
+    const run = spawnSync(process.execPath, filingArguments(draft, bodyFile, trailer), { cwd: main, encoding: 'utf8', env: environment(), maxBuffer: 16 * 1024 * 1024 });
     if (run.error || run.status !== 0) {
       throw new Error(`sdlc ${command} failed: ${oneLine(run.stderr || run.stdout || run.error?.message || `exit ${run.status}`)}`);
     }
@@ -316,19 +322,23 @@ function fileDraft(root, main, draft, trailer) {
     filing.requestPath = report.requestPath ?? filing.requestPath;
     const parent = gitOptional(main, ['rev-parse', '--verify', '--quiet', `${report.commit}^`]);
     if (parent !== before) throw new Error(`the request commit ${report.commit} is not on ${before}`);
-    const subject = git(main, ['log', '-1', '--format=%s', report.commit]).trim();
-    const [name, email, date] = git(main, ['log', '-1', '--format=%an%x00%ae%x00%ad', '--date=raw', report.commit]).trim().split('\0');
-    const message = `${subject}\n\nRequest-Draft: ${draft.key}\n${trailer ? `\n${trailer}\n` : ''}`;
-    filing.rewritten = git(main, ['commit-tree', `${report.commit}^{tree}`, '-p', before, '-F', '-'], {
-      input: message, env: { GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_AUTHOR_DATE: date },
-    }).trim();
-    git(main, ['update-ref', '-m', `sdlc-request-filer: Request-Draft: ${draft.key}`, PRIMARY_REF, filing.rewritten, report.commit]);
+    if (edit) {
+      // `work-item new edit` has no message lines, so an edit's commit is replaced by one with the same tree, parent and author.
+      const subject = git(main, ['log', '-1', '--format=%s', report.commit]).trim();
+      const [name, email, date] = git(main, ['log', '-1', '--format=%an%x00%ae%x00%ad', '--date=raw', report.commit]).trim().split('\0');
+      const message = `${subject}\n\nRequest-Draft: ${draft.key}\n${trailer ? `\n${trailer}\n` : ''}`;
+      filing.rewritten = git(main, ['commit-tree', `${report.commit}^{tree}`, '-p', before, '-F', '-'], {
+        input: message, env: { GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_AUTHOR_DATE: date },
+      }).trim();
+      git(main, ['update-ref', '-m', `sdlc-request-filer: Request-Draft: ${draft.key}`, PRIMARY_REF, filing.rewritten, report.commit]);
+    }
+    const filed = filing.rewritten ?? report.commit;
     testSeam(root, draft.key);
-    if (gitOptional(main, ['merge-base', '--is-ancestor', filing.rewritten, PRIMARY_REF]) === undefined) {
-      throw new Error(`the filing commit ${filing.rewritten} is not on ${PRIMARY_BRANCH}`);
+    if (gitOptional(main, ['merge-base', '--is-ancestor', filed, PRIMARY_REF]) === undefined) {
+      throw new Error(`the filing commit ${filed} is not on ${PRIMARY_BRANCH}`);
     }
     rmSync(draft.path, { force: true });
-    return `filed ${draft.key} as ${report.workItemId} at ${filing.rewritten}`;
+    return `filed ${draft.key} as ${report.workItemId} at ${filed}`;
   } catch (error) {
     const note = undoFiling(main, before, filing);
     throw new Error(`${oneLine(error?.message ?? error)}${note}`);
