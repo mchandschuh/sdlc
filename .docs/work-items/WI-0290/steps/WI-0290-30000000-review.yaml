@@ -51,7 +51,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -109,4 +109,100 @@ task:
     nonGoals:
     - id: NON-001
       statement: This review does not approve a release, deployment, remote publication, or production readiness.
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: 'Round 1 review of branch WI-0290-legacy-migration-gate at tip 4e305765 (one implementation commit on master: sdlc migrate with --dry-run and --rollback in src/core/legacy-migration.ts and src/cli/commands/migrate.command.ts, the closed schema sdlc-migration-record/v1, the golden help, characterization and pinned-list entries, tests/install/WI-0290.test.ts (7 marked tests), tests/install/WI-0290-acceptance.test.ts (5 marked tests), tests/support/legacy-migration.ts, README.md and SKILL.md). Decision: accepted, no high finding.
+
+      I read work-item.json, all three task records, the full diff and the changed code and tests themselves. migrate refuses unless the running sdlc root holds bundle.json (and, for removal and --dry-run, <home>/bin/init.mjs), finds ~/.claude/agents and the sdlc entry of each absolute PATH directory (each link once by real directory), keeps a link only when its realpath is outside the sdlc home and the nearest directory at or above it that holds the orchestrator library has no bundle.json, writes the record through a temporary file and link(2) (a name is never overwritten) before the first unlink, and prints one line per removal plus INIT_EVAL; a clean machine gets one line, no record and no migrations directory; --dry-run writes nothing. rollback validates every record against the schema, takes the newest with rolledBackAt null, checks every recorded path first (absent or already the link with the recorded text, otherwise one refusal that names the path and says to remove it and run the rollback again), creates the links only after every check passed (undoing them if one fails) and marks the record through a temporary file and a rename. The schema is closed and passes the documented schema gate. The tests assert whole-tree snapshots of the home, both PATH directories, the checkout and the repository before and after, so they fail when a link look-alike is removed, a refusal changes anything, or a record target is resolved instead of kept as text. README.md and SKILL.md have no seed text and no /home/ path (grep, and TC-DOCS-SCAN), and the recovery messages I compared with scripts/sdlc-shim.mjs, scripts/init.mjs, scripts/install.mjs, scripts/launch.mjs and src/core/doctor.ts match the code.
+
+      Gates through STATE gate-run on the tip: yarn typecheck 0, yarn build 0, yarn test 0 (90 files, 1526 passed, 1 skipped, 0 failed; all 12 WI-0290 tests passed), the documented schema gate 0 (no FAIL), STATE validate 0, work-item validate valid. `sdlc work-item trace --work-item WI-0290`: 55 rows, 0 gaps, 0 unresolved references. `work-item merge-check` is not registered in this build. Every changed path is inside the implementation task''s ownedPaths (plus the WI-0290 task records) and outside every forbiddenFileWrites entry; scripts/, .claude/, config/defaults.json, package.json, yarn.lock and the series libraries are untouched. `sdlc work-item amendments --work-item WI-0290` shows every requirement in force and no amends or conflict entries.'
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: '#criterion/CRIT-001'
+      status: satisfied
+      summary: 'Met by the code and by tests that fail if it breaks. legacyLink uses lstat (a regular file or directory is never a link), realpath (a link into the sdlc home or to a non-checkout is kept, a dangling link is kept) and insideSourceCheckout (a bundle holds the library and a bundle.json, so it is not a checkout); the record is complete before any unlink; requireInstalledBundle runs before anything is written, so the source-checkout and missing-init refusals change nothing. TC-MIGRATE-REMOVES asserts the exact output lines, one record that validates and holds the three paths with their link text (the relative one relative), and unchanged home, PATH, checkout and repository snapshots; TC-MIGRATE-KEEPS builds three scenarios of look-alikes (file, link into the home, directory, link elsewhere, dangling link, directory without library, link into a bundle, directory with bundle.json) and asserts one `nothing to migrate` line, an equal snapshot and no record, and removes only the legacy link beside a file; TC-MIGRATE-REFUSALS covers the source checkout, the missing init.mjs, --dry-run with --rollback, --dry-run and a clean machine against equal snapshots with no record. The implementer''s mutations (a bundle counted as a checkout, a resolved target in the record) are reproducible by reading: each flips one of those assertions.'
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      findingRefs:
+      - '#finding/WI-0290-30000000_FIND-001'
+    - criterionRef: '#criterion/CRIT-002'
+      status: satisfied
+      summary: 'Met. rollback inspects every recorded path before it creates one, so one occupied path (file, directory of agent copies written by a launch, a link with other text) leaves the other links and the record as they were (TC-ROLLBACK-REFUSALS snapshots the machine after each refusal and runs a real launch from the installed bundle to fill ~/.claude/agents). A path that is already the link with the recorded text counts as restored and is not touched (TC-ROLLBACK compares inode, mtime and ctime), which is how it combines with `install.mjs --link-source` in either order; TC-LEGACY-END-TO-END runs both orders on a real legacy consumer repository after --bind and migrate and checks that the pin and the six entry scripts are tracked again, the links have their original text, and git status is clean, and that the doctor of the migrated machine prints ok on all seven checks. A migrate after a rollback writes a second record.'
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-003'
+      status: satisfied
+      summary: 'Met. The scan (tests/support/legacy-migration.ts scanTree) matches each needle against file content, link target text and the relative path of every entry, counts what it read, and the test asserts more than 200 files under the home, files under node_modules, agent copies and hooks, then plants the path in a text file, in a binary file under node_modules and as a link target in a copy of the bundle and asserts exactly those three hits, and a mirror tree whose directories spell the path for the name hit; so it cannot pass vacuously. TC-NO-TRACKED-ARTIFACTS compares the whole sorted `git ls-files` before and after for a plain consumer and one that tracks its own scripts/install.mjs and .sdlc/config.json, after a launch dry-run and a commit of an existing file, and checks git status and the ignore rule. TC-TWO-CLONES holds both stub claude sessions on a barrier until the commands ran in both clones and asserts each session started before the other ended, each clone''s own hook-handler marker in its own log only, each bundle''s own guard path, and unchanged bundles (snapshotTree), bindings and registry. The tests use temporary worlds (HOME, SDLC_HOME, PATH) and fixture checkouts; TC-DOCS-SCAN reads only README.md and SKILL.md of the working directory.'
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs:
+      - '#finding/WI-0290-30000000_FIND-002'
+    - criterionRef: '#criterion/CRIT-004'
+      status: satisfied
+      summary: 'Met. README.md and SKILL.md name the installed layout, shim and current.json, the binding and its repositoryId identity, the bootstrap flow with its exit codes, migrate with --dry-run and --rollback, the repository migration (--bind) and its rollback (--link-source), and a table of recovery messages; the quoted fragments exist in the scripts and src/core/doctor.ts (checked by grep). `grep -n /home/` finds nothing in either file and README.md has no `seed`. The schema is closed, has descriptions and examples on every property, and passes the schema gate. The diff touches only owned paths (the existing tests tests/cli-help.test.ts, tests/command-discovery.test.ts and tests/collection-list-removal.test.ts, and tests/fixtures/cli-help/root.txt, are owned); the cli-help change is a pinned-list entry plus the INSTALLED_BUNDLE_ONLY set, which a requirement of this work item (a source CLI must refuse migrate with exit 1) makes necessary, and the exit 0 of migrate is proven by a marked test of this item; no tag, push or release. Gates pass as recorded.'
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs: []
+    findings:
+    - id: WI-0290-30000000_FIND-001
+      severity: informational
+      status: waived
+      message: 'Priority lesser; not pursued. migrate keeps a dangling link (its checkout was removed) and does not look at a PATH entry that is not an absolute path, because it decides by realpath into a checkout; this is what the requirement says (a link whose target resolves into a source checkout) and the implementer recorded it as a limitation. A link to a deleted checkout does no harm that migrate could undo with the evidence it has, and `doctor` still reports it.'
+      requestedChange: None in this work item.
+      criterionRefs:
+      - '#criterion/CRIT-001'
+      affectedRefs:
+      - src/core/legacy-migration.ts
+      evidenceRefs:
+      - EVID-001
+    - id: WI-0290-30000000_FIND-002
+      severity: informational
+      status: waived
+      message: 'Priority lesser; not pursued. TC-NO-CHECKOUT-RUN, TC-NO-CHECKOUT-SCAN, TC-NO-TRACKED-ARTIFACTS and TC-TWO-CLONES test the series (WI-0278 to WI-0289), which is on the branch already, so they pass without the migrate change and have no fail-without-change proof; that is the purpose of a gate suite, and the implementer says so. Their strength is the planted-path scan, the whole-list comparison and the barrier, which I read; the scan mutation that matches basenames only is reasoned to fail the name hit assertion.'
+      requestedChange: None.
+      criterionRefs:
+      - '#criterion/CRIT-003'
+      affectedRefs:
+      - tests/install/WI-0290-acceptance.test.ts
+      evidenceRefs:
+      - EVID-001
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0290-20000000#result/implementation
+      tier: inspection
+      source: agent
+      claim: 'The reviewer read work-item.json, every task record and `git diff master...HEAD` in full (the module, the command, the schema, both test files, tests/support/legacy-migration.ts, the characterization row, the golden helps, the three pinned lists, README.md, SKILL.md and the two task records), compared every requirement and acceptance criterion with the code, and ran `sdlc work-item amendments --work-item WI-0290` (every requirement in force, no amends or conflictRefs).'
+    - id: EVID-002
+      kind: test
+      ref: tests/install/WI-0290.test.ts
+      tier: integration
+      source: host
+      claim: 'Through `STATE gate-run --work-item WI-0290 --agent sdlc-reviewer` on tip 4e305765: yarn typecheck 0 (.claude/.scratch/WI-0290/reviewer-gate-typecheck.txt), yarn build 0 (reviewer-gate-build.txt), yarn test 0 (reviewer-gate-test.txt: 90 files, 1526 passed, 1 skipped, 0 failed; all 12 tests of tests/install/WI-0290.test.ts and tests/install/WI-0290-acceptance.test.ts passed), the documented schema gate 0 with no FAIL line (reviewer-schema-gate.txt), STATE validate 0 and `node ./bin/cli.js work-item validate --work-item WI-0290 --json` valid. `STATE gates` prints yarn typecheck, yarn build and yarn test.'
+    - id: EVID-003
+      kind: command
+      ref: .docs/work-items/WI-0290/work-item.json
+      tier: cli-audit
+      source: host
+      claim: '`sdlc work-item trace --work-item WI-0290` (.claude/.scratch/WI-0290/reviewer-trace.json): 55 rows, 0 gaps, 0 unresolved references; each of the 12 executable cases has one testImplementations entry and one marker directly above a test whose title holds the id; TC-DOCS (inspection) and TC-SCOPE-AND-GATES (operational) have recorded executions that passed and no marker, and I reproduced both (the documentation grep and comparison, the gates). `sdlc work-item merge-check` is not registered in this build (`Unknown arguments`), so there is no merge-check result.'
+    limitations:
+    - '`work-item merge-check` is not registered in this build, so there is no merge-check result; the merge train and the integrator judge conflicts.'
+    - 'The implementer''s fail-without-change proof and mutations (implementer-fail-without-change.txt, implementer-mutation-run.txt) were checked by reading and by reasoning about the assertions; I ran no mutation myself.'
+    - 'The fixture bundles use the fake yarn of the series in mode real, so their node_modules is this checkout''s and not a production install; a production node_modules was not scanned. A real Claude Code session was not run: the stub claude stands in for it.'
+    - 'The recovery-message table was compared with the code by grep of each quoted fragment and by reading the surrounding lines, not by triggering every message.'
+    nonClaims:
+    - This review is not an approval to deploy or publish; integration is the integrator's step.
+    executionReceipt:
+      executionId: WI-0290-30000000_EXEC-REVIEW-R1
+      status: succeeded

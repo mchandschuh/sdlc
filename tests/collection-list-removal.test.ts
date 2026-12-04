@@ -821,6 +821,7 @@ describe('remaining commands', () => {
       'cli/commands/hook/pre-push.command.ts',
       'cli/commands/hook/precommit-test-case.command.ts',
       'cli/commands/hook/precommit.command.ts',
+      'cli/commands/migrate.command.ts',
       'cli/commands/question/list.command.ts',
       'cli/commands/question/show.command.ts',
       'cli/commands/ref/migrate-task-local-up.command.ts',
