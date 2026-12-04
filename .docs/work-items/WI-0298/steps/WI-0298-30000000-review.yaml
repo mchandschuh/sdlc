@@ -55,7 +55,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -111,4 +111,117 @@ task:
       ref: .docs/work-items/WI-0298/steps/WI-0298-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch WI-0298-legacy-map-migration at tip f124a3de (one implementation commit on master: installRegistration of scripts/install.mjs, the optional closed registry.migrated
+      member of sdlc-install-report/v1, the installer help, README.md, SKILL.md section 7 and tests/install/WI-0298.test.ts with 4 marked tests). Decision: accepted, no high finding. I read
+      work-item.json, all task records, the full diff and the changed code and tests. installRegistration now reads the registry when it exists, then config.json whenever it exists, with every refusal
+      (invalid registry, config.json not JSON, not an object, a repositories value that is not an object, an entry that is not an absolute path without ..) raised before the first write; it places each
+      mapped path with repositoryIdentity and placeRoot on top of the registry entries, places the root of the repository the run is in last, writes the registry only when its content changed and then
+      rewrites config.json without repositories, keeping other properties. A run without a map keeps today's statuses (present only when the registry already held the root before the migration).
+      registry.migrated (config path and each entry with name, path, id, root, the id read back from the final placement) is returned on real and dry runs and is absent without a map; the --from-bundle
+      one-line output is unchanged as planned. The schema member is closed at both levels with descriptions and examples. Help, README.md and SKILL.md state the rule, the dry run and the member; no
+      added line has a /home/ path; the readers' text is unchanged. `sdlc work-item amendments --work-item WI-0298` shows every requirement in force and the amends link of REQ_001 to WI-0281_REQ_004
+      (WI-0281 complete), which is what the code follows."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: Met by the code and by tests that fail if it breaks. TC-BIND-MIGRATES runs a real --bind in a legacy HOME (map of consumer, alpha, beta plus gateConcurrency, no registry) and asserts the
+          whole registry (alpha and beta under their path identities, the consumer only under the binding repositoryId), config.json reduced to the other properties and a real `--repository alpha
+          work-item list` that lists WI-0001. TC-LEFTOVER-REPAIRED registers R, leaves a map with A and a custom property, and asserts R under its id, A and C under theirs, the map gone, and a second
+          run byte-identical for both files. TC-LEFTOVER-REFUSED runs a config.json that is not JSON and a map with a relative entry beside a registry and asserts a non-zero exit, exactly one stderr
+          line naming config.json and both files unchanged. The implementer's fail-without-change proof (all 4 fail against master's install.mjs and schema) is recorded, and reading the assertions
+          confirms each flips when the condition `existsSync(registryPath)` once again gates the migration.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs:
+          - "#finding/WI-0298-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: Met. migrated is built before the dry-run return, so a dry run reports it and returns before any write; the id is read back from the registry the run holds, so the consumer of a --bind run is
+          reported under the binding id and, on a dry run, under its identity before the binding. TC-DRY-RUN-MIGRATION validates the report, asserts the expected entries for --dry-run --bind without a
+          registry and --dry-run --link-source beside a registry, asserts the registry and config.json bytes and the consumer repository snapshot unchanged, and asserts no migrated once the map is gone.
+          TC-LEFTOVER-REPAIRED asserts the second run reports none and that the schema rejects an unknown property at both levels of migrated.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: Met. Help, README.md and SKILL.md each state the whenever condition, the beside-a-registry case, the dry run and registry.migrated; `git diff -U0` added no /home/ line; no passage of the
+          changed text still limits the migration to a missing registry. Only the implementation task's owned paths and the work item's own records changed (git diff --name-only master...HEAD), none a
+          non-goal forbids (src/core, doctor, bind, schemas/sdlc-registry and sdlc-binding, WI-0281 and WI-0287 records untouched); no existing test file changed. Each of the 4 executable cases has one
+          testImplementations entry and one marker directly above a test whose title holds the id; the two non-executable cases have recorded inspection and operational executions that I reproduced. The
+          tests use temporary HOMEs, fixture checkouts and temporary repositories only.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0298-30000000_FIND-002"
+    findings:
+      - id: WI-0298-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. `sdlc doctor` still prints `registry: ok` for a registry beside a leftover map until the next installer run repairs it, and an installer run now refuses an
+          invalid config.json even when it holds no repositories map and a registry exists (the old code ignored it there). The first is the non-goal the plan chose (request item 2 offers the next
+          installer run, and doctor changes no file); the second is what WI-0298_REQ_001 and AC_003 ask and WI-0281 already did without a registry, and an unreadable user config breaks every other
+          reader anyway. Neither adds value that justifies a new work item."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - scripts/install.mjs
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0298-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: Priority lesser; not pursued. A --from-bundle run shares installRegistration and migrates a map but prints one line and reports no migrated, and no test runs it with a map. The plan keeps the
+          one line, the migration code path is the one the other three tests exercise, and the documentation says the report carries the member.
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - scripts/install.mjs
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0298-20000000#result/implementation
+        tier: inspection
+        source: agent
+        claim: The reviewer read work-item.json, every task record and `git diff master...HEAD` in full (installRegistration and its three callers, the schema member, the help, README.md, SKILL.md and
+          tests/install/WI-0298.test.ts), compared each requirement and acceptance criterion with the code, and ran `sdlc work-item amendments --work-item WI-0298`.
+      - id: EVID-002
+        kind: test
+        ref: tests/install/WI-0298.test.ts
+        tier: integration
+        source: host
+        claim: "Through `STATE gate-run --work-item WI-0298 --agent sdlc-reviewer` on tip f124a3de: yarn typecheck 0, yarn build 0, yarn test 0 (.claude/.scratch/WI-0298/sdlc-reviewer-test.json: 1533 tests,
+          1532 passed, 0 failed, 1 skipped; all 4 WI-0298 tests passed), the documented schema gate 0 (no FAIL), STATE validate 0 and `work-item validate --work-item WI-0298 --json` valid. `STATE gates`
+          prints yarn typecheck, yarn build and yarn test."
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0298/work-item.json
+        tier: cli-audit
+        source: host
+        claim: "`sdlc work-item trace --work-item WI-0298`: 14 rows, 0 gaps, 0 unresolved references; TC-DOCS (inspection) and TC-SCOPE-AND-GATES (operational) have recorded executions that passed and no
+          marker, and I reproduced the gates and the changed-path and /home/ checks. `sdlc work-item merge-check` is not registered in this build (`Unknown arguments`), so there is no merge-check
+          result."
+    limitations:
+      - "`work-item merge-check` is not registered in this build, so there is no merge-check result; the merge train and the integrator judge conflicts."
+      - "I ran no mutation myself: the implementer's fail-without-change proof (all 4 tests fail against master's installer and schema) was checked by reading the assertions against the code."
+      - No real ~/.sdlc, provider or remote was used; the migration is proven with fixture checkouts and temporary HOMEs, and a --from-bundle run with a map is not tested.
+    nonClaims:
+      - This review is not an approval to deploy or publish; integration is the integrator's step.
+    executionReceipt:
+      executionId: WI-0298-30000000_EXEC-REVIEW-R1
+      status: succeeded
