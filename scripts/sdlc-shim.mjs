@@ -20,7 +20,7 @@
 
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { lstatSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, statSync } from 'node:fs';
 import { constants as osConstants, homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 
@@ -32,6 +32,8 @@ const SEMVER = /^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/
 const SHA256 = /^[0-9a-f]{64}$/u;
 const NUL = '\u0000';
 const FIX = 'run the repository\'s setup script, or `bundle install` (sdlc bundle install --bundle <directory>)';
+/** The fix of a bundle that is not installed and that no repository init script can install: `bundle install`. */
+const INSTALL_FIX = 'install it with `bundle install` (sdlc bundle install --bundle <directory>)';
 
 /** A refusal: one line on standard error, exit status 1. */
 class Refusal extends Error {}
@@ -87,7 +89,7 @@ function readBinding(path) {
   if (!isObject(sdlc)) return refuse(`binding file ${path} has no \`sdlc\` object that names the bundle; fix it or run the repository's setup script.`);
   const id = checkedId(sdlc.id, `binding file ${path} (sdlc.id)`);
   if (typeof sdlc.hash !== 'string' || !SHA256.test(sdlc.hash)) refuse(`binding file ${path} has no valid sdlc.hash (64 lowercase hex characters).`);
-  return { id, hash: sdlc.hash, from: `binding file ${path}` };
+  return { id, hash: sdlc.hash, from: `binding file ${path}`, root: dirname(dirname(path)) };
 }
 
 /** The registry's roots as `{ id, root }`, the rules of sdlc-registry/v1 in code. */
@@ -141,7 +143,7 @@ function resolveBundle(args, home) {
   const environment = process.env.SDLC_BUNDLE;
   if (environment !== undefined && environment !== '') return { id: checkedId(environment, 'SDLC_BUNDLE'), source: 'env', from: 'SDLC_BUNDLE' };
   const binding = args[0] === '--repository' ? bindingOfRegisteredRepository(args[1]) : nearestBinding();
-  if (binding !== undefined) return { id: binding.id, hash: binding.hash, source: 'pin', from: binding.from };
+  if (binding !== undefined) return { id: binding.id, hash: binding.hash, source: 'pin', from: binding.from, root: binding.root };
   const currentPath = join(home, 'current.json');
   const text = readOptional(currentPath, 'current.json');
   if (text === undefined) {
@@ -162,7 +164,10 @@ function verifyBundle(chosen, directory) {
   const { id } = chosen;
   const disagree = (why) => refuse(`bundle ${id} in ${directory} is not intact: ${why}; reinstall it (${FIX}).`);
   if (!isDirectory(directory)) {
-    return refuse(`${chosen.from} names bundle ${id}, which is not installed in ${dirname(directory)}; ${FIX}.`);
+    // The repository's init script, when it holds one, installs the bundle and registers the terminal; `bundle install` always can.
+    const script = chosen.root === undefined ? undefined : join(chosen.root, 'scripts', 'init.mjs');
+    const init = script !== undefined && existsSync(script) ? `run the repository's init script ${script} (\`eval "$(node scripts/init.mjs)"\` in ${chosen.root}), or ` : '';
+    return refuse(`${chosen.from} names bundle ${id}, which is not installed in ${dirname(directory)}; ${chosen.root === undefined ? FIX : `${init}${INSTALL_FIX}`}.`);
   }
   const manifestPath = join(directory, 'bundle.json');
   let text;

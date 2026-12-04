@@ -117,18 +117,41 @@ export interface Checkout {
 }
 
 /** A committed fixture sdlc checkout of the given package version, holding this checkout's scripts, bin, schemas and .claude. */
-export async function createCheckout(world: World, version: string, options: { readonly origin?: string; readonly tag?: string } = {}): Promise<Checkout> {
+export async function createCheckout(world: World, version: string, options: { readonly origin?: string; readonly tag?: string; readonly initTemplateNote?: string } = {}): Promise<Checkout> {
   const fixture = await createFixtureSource();
   worlds.push(fixture.parent);
   const manifestPath = join(fixture.source, 'package.json');
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as Record<string, unknown>;
   manifest.version = version;
   await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
-  await git(world, fixture.source, ['add', '--', 'package.json']);
+  const paths = ['package.json'];
+  if (options.initTemplateNote !== undefined) {
+    // WI-0299: a template whose bytes differ from the other checkouts', so that a bind to this bundle refreshes the init script.
+    const templatePath = join(fixture.source, 'scripts', 'init-template.mjs');
+    await writeFile(templatePath, `${await readFile(templatePath, 'utf8')}\n// ${options.initTemplateNote}\n`);
+    paths.push('scripts/init-template.mjs');
+  }
+  await git(world, fixture.source, ['add', '--', ...paths]);
   await git(world, fixture.source, ['commit', '--quiet', '--no-verify', '-m', `version ${version}`]);
   if (options.origin !== undefined) await git(world, fixture.source, ['remote', 'add', 'origin', options.origin]);
   if (options.tag !== undefined) await git(world, fixture.source, ['tag', options.tag]);
   return { source: fixture.source, version };
+}
+
+/** WI-0299: an https URL a fixture checkout names as its `origin`; it is only text, never contacted. */
+export const ORIGIN_URL = 'https://example.invalid/owner/sdlc.git';
+
+/** WI-0299: put the remote-tracking branch `origin/master` of a fixture checkout at `revision` (a commit-ish of the checkout), as a fetch would. */
+export async function setOriginTracking(world: World, checkout: Checkout, revision = 'HEAD'): Promise<string> {
+  const commit = await git(world, checkout.source, ['rev-parse', '--verify', `${revision}^{commit}`]);
+  await git(world, checkout.source, ['update-ref', 'refs/remotes/origin/master', commit]);
+  return commit;
+}
+
+/** WI-0299: one more commit on the checked-out branch of a fixture checkout, so that its HEAD is no longer the commit a binding pinned. */
+export async function advanceCheckout(world: World, checkout: Checkout): Promise<string> {
+  await git(world, checkout.source, ['commit', '--quiet', '--no-verify', '--allow-empty', '-m', 'a later commit']);
+  return git(world, checkout.source, ['rev-parse', 'HEAD']);
 }
 
 /** `dist/` of this checkout must be built for a bundle's CLI to answer the commands under test. */

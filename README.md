@@ -24,17 +24,20 @@ Several bundles coexist. A repository chooses its bundle with the one file it co
 (`sdlc-binding/v1`): the bundle id and hash it uses, where the bundle comes from, and a random `repositoryId` that is the
 repository's identity in the registry, whatever its directory is called. The shim reads the nearest binding, verifies the
 bundle against its manifest and runs it, so teammates bound to different versions each run their own bundle, their own Git
-hooks and their own agents. A bound repository tracks the binding, an optional `.sdlc/config.json` of team policy and an
-optional setup script (`scripts/install.mjs`, written by `sdlc bootstrap`), and no other installation file.
+hooks and their own agents. A bound repository tracks the binding, its init script (`scripts/init.mjs`, committed by every
+bind), an optional `.sdlc/config.json` of team policy and an optional setup script (`scripts/install.mjs`, written by
+`sdlc bootstrap`), and no other installation file.
 
 The flow, with the sections that describe each step:
 
 1. A developer runs `node scripts/install.mjs --bind` from a checkout: bundle, shim and `init.mjs` are installed and one
-   commit binds the repository ("Installation").
-2. A teammate runs the committed `node scripts/install.mjs` in a fresh clone: the pinned bundle is installed or reused,
-   verified against the binding, and the clone is set up ("Setup for a teammate: `sdlc bootstrap`").
-3. In a terminal, `eval "$(node "${SDLC_HOME:-$HOME/.sdlc}/bin/init.mjs")"` puts the shim on that terminal's PATH ("One
-   terminal, one repository").
+   commit binds the repository and adds the repository's init script `scripts/init.mjs` ("Installation").
+2. In a terminal of a fresh clone, `eval "$(node scripts/init.mjs)"` installs the pinned bundle when the machine lacks it,
+   sets the clone up and puts `sdlc` on that terminal's PATH ("The repository init script: `scripts/init.mjs`"). The
+   optional setup script of `sdlc bootstrap` installs and sets up without the PATH step ("Setup for a teammate: `sdlc
+   bootstrap`").
+3. In a terminal of a machine that has the bundle, `eval "$(node "${SDLC_HOME:-$HOME/.sdlc}/bin/init.mjs")"` puts the shim
+   on that terminal's PATH ("One terminal, one repository").
 4. A machine that still has the legacy layout (a `~/.claude/agents` link or an `sdlc` on PATH linked into a checkout) is
    migrated with `sdlc migrate` ("Migrating from the legacy layout"); the messages every part prints when something is
    missing are listed in "Recovery messages".
@@ -91,11 +94,18 @@ idempotent, and prints one `sdlc-install-report/v1` document (`schemas/sdlc-inst
 - **The repository.** It registers the repository, installs the Git hooks (four shim hooks; in the sdlc repository itself
   the dispatching hooks), and adds `.claude/.scratch/` to the shared `info/exclude`. It makes no commit and does not touch
   `.gitignore`. In the sdlc repository itself it never writes a binding.
-- **`--bind`.** It adds `.sdlc/binding.json` and removes the legacy `.sdlc/version.json` and the six scripts of
-  `.sdlc/scripts/` in one commit on `main` or `master`, through `sdlc bind`. It refuses, before writing anything, on any
-  other branch, on a detached `HEAD`, with uncommitted changes to the binding or the legacy paths, in the sdlc repository
-  itself, and for a version lower than the bound one unless `--allow-downgrade` is given. A run from a checkout of another
-  bundle than the one the repository is bound to refuses unless `--bind` is given, and changes nothing.
+- **`--bind`.** It adds `.sdlc/binding.json` and the repository's init script `scripts/init.mjs` (an executable byte copy of
+  `scripts/init-template.mjs` of the bundle) and removes the legacy `.sdlc/version.json` and the six scripts of
+  `.sdlc/scripts/` in one commit on `main` or `master`, through `sdlc bind`, and no other path. A bind to another bundle
+  refreshes the script in the same commit. A repository already bound to the bundle gets no commit when its init script has
+  the template's bytes and is executable, and otherwise one commit that adds or updates only the script and leaves
+  `.sdlc/binding.json` and its `repositoryId` as they were. It refuses, before writing anything, on any other branch, on a
+  detached `HEAD`, with uncommitted changes to the binding, the legacy paths or `scripts/init.mjs`, when `scripts/init.mjs`
+  at `HEAD` is not an sdlc init script (it lacks the marker line of the template, so a bind never replaces a script of the
+  repository's own), in the sdlc repository itself, and for a version lower than the bound one unless `--allow-downgrade` is
+  given. A run from a checkout of another bundle than the one the repository is bound to refuses unless `--bind` is given,
+  and changes nothing. After a bind it prints one warning line on standard error when no remote-tracking branch of the
+  checkout's `origin` contains the bound commit, or the checkout has no `origin` ("The repository init script").
 
 `--link-source` restores the layout of the installers before bundles: the legacy pin and entry scripts, the
 `.gitignore` commit and the `~/.claude/agents` link into this checkout. The messages of the legacy entry scripts and of a
@@ -164,6 +174,62 @@ refuses, with one line on standard error and nothing changed, `--bind`, `--link-
 run whose own directory is not an installed `<home>/<id>`. The registry stays at `~/.sdlc/registry.json` whatever
 `SDLC_HOME` says. The hooks need the shim `<home>/bin/sdlc.mjs` that this step installs.
 
+### The repository init script: `scripts/init.mjs`
+
+Every bind commits the repository's own init script, `scripts/init.mjs`: an executable byte copy of
+`scripts/init-template.mjs` of the sdlc installation that runs the bind (`install.mjs --bind` runs the bind of the bundle it
+binds), in the one binding commit beside `.sdlc/binding.json`. The template carries a marker line,
+`// SDLC-REPOSITORY-INIT-SCRIPT v1: ...`; a `scripts/init.mjs` without it is not an sdlc init script and a bind never
+replaces it. It is one Node.js file that imports `node:` modules only, holds no sdlc code and no path into an sdlc home,
+installation or checkout, and is refreshed by every bind, which is why it should not be edited. `sdlc bootstrap` and its
+setup script (the section above) remain as they are; the init script does the same install and setup and then also registers
+the terminal.
+
+A teammate, in a terminal of a fresh clone (any POSIX shell: sh, bash, zsh), runs:
+
+```bash
+eval "$(node scripts/init.mjs)"                              # install the pinned sdlc when it is missing, put sdlc on PATH
+eval "$(node scripts/init.mjs --sdlc <checkout>)"            # obtain sdlc from a local checkout that contains the pinned commit
+eval "$(node scripts/init.mjs --offline --ci --yes)"         # the options of the setup script
+node scripts/init.mjs --print-id                             # print the bundle id the binding pins and nothing else
+node scripts/init.mjs --help                                 # every option and exit code
+```
+
+- **The bundle installed.** When `<home>/<id>` is installed with the pinned hash, the script fetches, builds and installs
+  nothing, uses no network and changes no file of the bundle. `<home>` is `$SDLC_HOME` when that is set and not empty,
+  otherwise `~/.sdlc`.
+- **The bundle missing.** It obtains, verifies and installs the bundle as the setup script does, with the same options
+  (`--sdlc`, `--offline`, `--ci`, `--yes`, `--print-id`, `--help`), trust decision, sources in the same order (`--sdlc`, the
+  first archive, a clone of the source URL) and exit codes (`2`, `10` to `16` and `1`), and removes its temporary
+  directory on success, on failure and on SIGINT, SIGTERM and SIGHUP.
+- **The setup and the PATH.** It runs `install.mjs --from-bundle` of the bundle in the clone (the shim, the registry entry,
+  the four Git hooks and the `info/exclude` line), then runs the bound bundle's `scripts/init.mjs` (the machine-wide
+  `init.mjs` of "One terminal, one repository") in the clone and prints on standard output only the shell code that script
+  prints: `<home>/bin` the first entry of PATH, once. Every message goes to standard error. `<home>/current.json` is
+  written only when none exists (the setup's rule), so two clones bound to two bundles each run their own bundle.
+- **A failure.** The script prints nothing on standard output and one line on standard error that names the cause and the
+  fix, and exits non-zero, so evaluating its output leaves PATH as it was. `--help` and `--print-id` print on standard
+  output, as the setup script does.
+- **`--sdlc <checkout>`.** The checkout must contain the pinned commit; it need not be checked out at it. At the pinned
+  commit it is built in place; checked out at another commit, the pinned commit is built from a temporary clone of it that
+  shares its objects, with no network. The checkout is never written (no ref, HEAD, index, working tree or worktree
+  changes). Only a repository that does not contain the commit exits `12`, with one line that names the commit and
+  installs nothing; a directory that is not a Git checkout exits `1`.
+- **An unpublished commit.** A binding records the commit it was built from and, from `origin`, the source URL; `install.mjs
+  --bind` records no archive. A clone without an sdlc checkout can obtain the bundle only from that URL or an archive. When
+  no remote-tracking branch of the checkout's `origin` contains the bound commit (or the checkout has no `origin`),
+  `install.mjs --bind` still commits the binding and prints one warning line on standard error that names the commit and
+  says that such a clone cannot install the bundle; the fixes are to push the commit, or to evaluate `node scripts/init.mjs
+  --sdlc <checkout>` on a machine that has the checkout. A bound commit that such a branch contains prints no warning. The
+  bind makes no network access, so what the remote holds is judged from the remote-tracking branches of the checkout.
+- **`sdlc doctor`.** The `init` line is `ok` when the repository tracks `scripts/init.mjs`, and otherwise names the fix
+  (`sdlc bind <id>` adds it). The `source` line is `ok` when the binding lists an archive or a source URL, and otherwise says
+  that the bundle can be installed only from an sdlc checkout that holds the bound commit, names the commit and the fix.
+- **The recovery lines.** The line of the shim (and so of the `pre-commit` and `pre-push` hooks) and of
+  `<home>/bin/init.mjs` for a bundle a binding names that is not installed names the absolute path of the repository's
+  `scripts/init.mjs` and `eval "$(node scripts/init.mjs)"` when the repository holds the script, and no init or setup script
+  when it holds none; the shim's line always keeps the binding file, the bundle id and `bundle install`.
+
 ### One terminal, one repository
 
 `<home>/bin/init.mjs` registers the shim on the PATH of one terminal. In a directory of a bound repository run:
@@ -184,8 +250,10 @@ checkout leaves PATH alone.
 
 - `sdlc bind <id> [--allow-downgrade]` binds the repository to the installed bundle `<id>`: one commit on `main` or
   `master` that adds `.sdlc/binding.json` (`source` copied from `<home>/sources/<id>.json`, the repository id kept when
-  there is one) and removes the legacy pin and entry scripts. It commits nothing when the binding already names the bundle,
-  and, like `install.mjs --bind`, it refuses in the sdlc repository itself (a repository whose committed `package.json` is
+  there is one) and the repository's init script `scripts/init.mjs`, and removes the legacy pin and entry scripts. It
+  commits nothing when the binding already names the bundle and the init script has the template's bytes and is
+  executable, makes one commit that adds or updates only the script otherwise, never replaces a `scripts/init.mjs` without
+  the marker line of the template, and, like `install.mjs --bind`, it refuses in the sdlc repository itself (a repository whose committed `package.json` is
   the sdlc package and that commits `schemas/`, a clone or a linked worktree alike), which is never bound to a bundle.
 - `sdlc bootstrap [--path <file>]` writes the repository's own setup script (section "Setup for a teammate"); it makes no
   commit.
@@ -195,9 +263,10 @@ checkout leaves PATH alone.
 - `sdlc use <id>` writes `<home>/current.json` for an installed bundle.
 - `sdlc bundle prune`, `sdlc bundle pack`, `sdlc uninstall [--purge]` and the archive form of `sdlc bundle install` are described in
   "Prune, uninstall, pack and archive install" (after "Bundle install and list").
-- `sdlc doctor [--verify]` prints one line for each of `binding`, `bundle`, `hooks`, `agents`, `registry`, `PATH` and
-  `node`, each `ok (...)` or the problem with its fix, exits 1 when a check fails and writes nothing; `--verify` also checks
-  the bytes of every listed bundle file.
+- `sdlc doctor [--verify]` prints one line for each of `binding`, `init`, `source`, `bundle`, `hooks`, `agents`, `registry`,
+  `PATH` and `node`, each `ok (...)` or the problem with its fix, exits 1 when a check fails and writes nothing (it uses no
+  network); `init` is `ok` when the repository tracks `scripts/init.mjs`, and `source` when the binding lists an archive or a
+  source URL; `--verify` also checks the bytes of every listed bundle file.
 
 `--skill <dir>` (or `--skill=<dir>`) creates `<dir>/SKILL.md` as a symlink to the `SKILL.md` of the installed bundle
 (`<home>/<id>/SKILL.md`; with `--link-source`, to this repository's `SKILL.md`); see `SKILL.md` §7 for details.
@@ -337,16 +406,20 @@ problem it finds). The causes and fixes, by the beginning of the line:
 | Message | Printed by | Cause | Fix |
 | ------- | ---------- | ----- | --- |
 | `no bundle is chosen: SDLC_BUNDLE is not set, no .sdlc/binding.json is bound at or above <dir> and <home>/current.json does not exist` | the shim | Not in a bound repository, and no default bundle. | Run in a bound repository, bind it (`sdlc bind <id>`, `install.mjs --bind`), or choose a default with `sdlc use <id>`. |
-| `<binding file, SDLC_BUNDLE or current.json> names bundle <id>, which is not installed in <home>` | the shim; the same line blocks `pre-commit` and `pre-push` | The bundle the binding pins is not installed on this machine. | Run the repository's setup script (`node scripts/install.mjs`), or `sdlc bundle install --bundle <directory>`. |
+| `<binding file, SDLC_BUNDLE or current.json> names bundle <id>, which is not installed in <home>` | the shim; the same line blocks `pre-commit` and `pre-push` | The bundle the binding pins is not installed on this machine. The line names the repository's init script, with its path and `eval "$(node scripts/init.mjs)"`, when the repository holds `scripts/init.mjs`. | Evaluate the repository's init script in the clone (`eval "$(node scripts/init.mjs)"`), or run `sdlc bundle install --bundle <directory>`. |
 | `bundle <id> in <dir> is not intact` | the shim | A listed file of the installed bundle changed or is missing. | Make the bundle writable (`chmod -R u+w`), remove it and install it again. |
 | `binding file <path> ... is not valid JSON` or `has no sdlc object` | the shim, `init.mjs` | `.sdlc/binding.json` was edited or damaged. | Restore it with Git, or rebind with `sdlc bind <id>`. |
 | `--repository: repository "<name>" is not registered` or `--repository needs the registry ...` | the shim | The repository is not in `~/.sdlc/registry.json`. | Run `scripts/install.mjs` in that repository. |
 | `SDLC_STRICT=1 refuses the bundle <id> that current.json names` | the shim | `SDLC_STRICT=1` and no binding chooses the bundle. | Bind the repository, or unset `SDLC_STRICT`. |
 | `sdlc: <home>/bin/sdlc.mjs does not exist, so the pre-commit hook cannot run the checks ...` | the Git hooks | The shim is not installed on this machine. | Run the repository's setup script or the sdlc installer. |
 | `no .sdlc/binding.json at or above <dir>, so no sdlc tool is bound to a repository here` | `init.mjs` | The terminal is outside a bound repository. | Change to a bound repository, or run `sdlc bind <id>` or `install.mjs --bind`. |
-| `<binding> binds this repository to sdlc bundle <id>, which is not installed in <home>` | `init.mjs` | As above, for the terminal registration. | Install it (`install.mjs` from a checkout of that version, or `sdlc bundle install --bundle <directory>`). |
+| `<binding> binds this repository to sdlc bundle <id>, which is not installed in <home>` | `init.mjs` | As above, for the terminal registration. The line names the repository's init script when the repository holds one. | Evaluate the repository's init script, or install it (`install.mjs` from a checkout of that version, or `sdlc bundle install --bundle <directory>`). |
 | `<home>/<id>/bundle.json does not have the id and hash <binding> binds this repository to` | `init.mjs` | The installed bundle is another build than the binding pins. | Reinstall the bundle, or rebind with `sdlc bind <id>`. |
-| `.sdlc/binding.json changed: this repository was bound to ...` | `post-merge`, `post-checkout` | A merge or checkout changed the binding. A notice, never an error. | If the new bundle is not installed, run the repository's setup script. |
+| `.sdlc/binding.json changed: this repository was bound to ...` | `post-merge`, `post-checkout` | A merge or checkout changed the binding. A notice, never an error. | If the new bundle is not installed, evaluate the repository's init script (`eval "$(node scripts/init.mjs)"`). |
+| `sdlc: warning: the commit <commit> that the binding pins is on no remote-tracking branch of origin in <checkout> ...` | `install.mjs --bind` | The bound commit is on no remote-tracking branch of the checkout's `origin` (or there is no `origin`), so a clone without a checkout that holds it cannot install the bundle. The bind is committed. | Push the commit, or evaluate `node scripts/init.mjs --sdlc <checkout>` on a machine that has the checkout. |
+| `init: ... is not tracked` | `doctor` | The repository tracks no `scripts/init.mjs`. | `sdlc bind <id>` adds it in one commit. |
+| `source: the binding lists no archive and no source URL ...` | `doctor` | The bound bundle can be installed only from an sdlc checkout that holds the bound commit. | Bind from a checkout whose `origin` holds the commit, or evaluate `node scripts/init.mjs --sdlc <checkout>`. |
+| `--bind is refused: scripts/init.mjs at HEAD ... is not an sdlc init script` | `install.mjs --bind`, `sdlc bind` | The repository has a `scripts/init.mjs` of its own, which a bind never replaces. | Move it, commit that, and bind again. |
 | `<dir> (~/.claude/agents) is a link into the sdlc checkout <path>, and a launch from an installed bundle writes its agent copies there` | `launch.mjs` of a bundle | The legacy agents link is still in place. | `sdlc migrate`, or remove the link with `rm`. |
 | `~/.claude/agents is not linked to <dir>; run: node <sdlc>/scripts/install.mjs --link-source` | `launch.mjs` of a checkout | A launch from a source checkout needs the legacy link. | Run that command, or launch from an installed bundle. |
 | `agents: ~/.claude/agents is a link into the sdlc source checkout ...; fix: remove the link` | `doctor` | As above. | `sdlc migrate`. |
@@ -356,12 +429,13 @@ problem it finds). The causes and fixes, by the beginning of the line:
 | `there is no migration record to roll back in <home>/migrations` | `migrate --rollback` | `migrate` removed no link, or every record is rolled back. | Nothing to undo. |
 | `cannot roll back <record>: <path> is a file` or `... is a directory ...; remove it and run migrate --rollback again` | `migrate --rollback` | A recorded path holds something else, such as the agent copies of a launch. | Remove it, then run the rollback again. |
 
-The bootstrap script (`scripts/install.mjs` of a bound repository) ends with one line and one exit code: `2` invalid binding,
+The init script (`scripts/init.mjs` of a bound repository) and the bootstrap script (`scripts/install.mjs`) each end with one line and one exit code: `2` invalid binding,
 `10` bundle not installed while `--offline`, `11` authentication failure, `12` not the pinned commit, `13` archive or bundle
 mismatch, `14` build failure, `15` untrusted source (answer the one-time decision, or pass `--yes`), `16` unsupported
-Node.js (run with a Node that satisfies `sdlc.node`), and `1` any other failure (section "Setup for a teammate").
-`sdlc doctor [--verify]` checks the binding, bundle, hooks, agents, registry, PATH and node of a repository and prints the fix
-of each check that fails.
+Node.js (run with a Node that satisfies `sdlc.node`), and `1` any other failure (sections "Setup for a teammate" and "The
+repository init script"; for the init script `12` means that the checkout given with `--sdlc` does not contain the pinned
+commit). `sdlc doctor [--verify]` checks the binding, init script, source, bundle, hooks, agents, registry, PATH and node of a
+repository and prints the fix of each check that fails.
 
 The acceptance suite of the installer series, `tests/install/WI-0290-acceptance.test.ts`, runs a bound clone with its
 checkout renamed away (the CLI, the hooks, a launch, the commands of the agent definitions and schema validation), scans the
@@ -638,7 +712,8 @@ resolves into an sdlc source checkout, and it writes no file.
   registry that is unreadable, is not valid JSON or names no valid id (`<semVer>-<12 lowercase hex>`, so `../outside`
   is refused before a path is built), and a bundle that fails the verification each exit 1 with one line on standard
   error and run nothing. The line for a missing bundle names the binding file, `SDLC_BUNDLE` or `current.json` that
-  named it, the bundle id and the fix: the repository's setup script, or `bundle install`.
+  named it, the bundle id and the fix: for a binding, the repository's init script (its path and `eval "$(node
+  scripts/init.mjs)"`) when the repository holds `scripts/init.mjs`, and `bundle install` in every case.
 - **`sdlc version [--json]`.** With `version` as the first argument (after an optional leading `--repository <name>`)
   the shim answers itself and does not run the bundle: it resolves and verifies the bundle as for any other run and
   prints one line with the bundle's `id`, its `version` and the source of the resolution (`env`, `pin` or `current`), or

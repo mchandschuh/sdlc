@@ -3,7 +3,7 @@ import { chmod, mkdir, readdir, readFile, rename, rm, symlink, writeFile } from 
 import { delimiter, join } from 'node:path';
 import { validateAgainstSchema } from '../../src/core/work-item-validation.js';
 import {
-  LEGACY_FILES, bundleCli, cleanupWorlds, commitChanges, commitCount, createCheckout, createConsumer, createWorld, git, install, otherSdlcDirectory, parseReport, readJson, refusalLine,
+  LEGACY_FILES, ORIGIN_URL, bundleCli, cleanupWorlds, commitChanges, commitCount, createCheckout, createConsumer, createWorld, git, install, otherSdlcDirectory, parseReport, readJson, refusalLine,
   run, environment, snapshotHome, snapshotRepository, snapshotTree, type Checkout, type World,
 } from '../support/installer.js';
 
@@ -17,7 +17,7 @@ let two: Checkout;
 
 beforeAll(async () => {
   const world = await createWorld();
-  one = await createCheckout(world, '1.0.0');
+  one = await createCheckout(world, '1.0.0', { origin: ORIGIN_URL });
   two = await createCheckout(world, '2.0.0');
 }, 120_000);
 
@@ -49,7 +49,7 @@ describe('WI-0287 sdlc bind, unbind, use and doctor', { timeout: 300_000 }, () =
     const bound = await bundleCli(world, id, ['bind', id], consumer);
     expect(bound.code, bound.stderr).toBe(0);
     expect(await commitCount(world, consumer)).toBe(before + 1);
-    expect(await commitChanges(world, consumer)).toEqual(['A .sdlc/binding.json', ...LEGACY_FILES.map((path) => `D ${path}`)].sort());
+    expect(await commitChanges(world, consumer)).toEqual(['A .sdlc/binding.json', 'A scripts/init.mjs', ...LEGACY_FILES.map((path) => `D ${path}`)].sort());
     const binding = await readJson<Binding>(join(consumer, '.sdlc', 'binding.json'));
     expect(await validateAgainstSchema(BINDING_SCHEMA, binding)).toEqual([]);
     const manifest = await readJson<{ id: string; hash: string; version: string }>(join(world.home, '.sdlc', id, 'bundle.json'));
@@ -172,7 +172,7 @@ describe('WI-0287 sdlc bind, unbind, use and doctor', { timeout: 300_000 }, () =
       const result = await bundleCli(world, id, args, consumer, { PATH: path });
       expect(result.code, `${result.stdout}${result.stderr}`).toBe(0);
       const lines = result.stdout.trim().split('\n');
-      expect(lines.map((line) => line.split(':')[0])).toEqual(['binding', 'bundle', 'hooks', 'agents', 'registry', 'PATH', 'node']);
+      expect(lines.map((line) => line.split(':')[0])).toEqual(['binding', 'init', 'source', 'bundle', 'hooks', 'agents', 'registry', 'PATH', 'node']);
       for (const line of lines) expect(line, line).toMatch(/^[A-Za-z]+: ok \(/u);
       expect(await everything(world, consumer)).toEqual(before);
     }

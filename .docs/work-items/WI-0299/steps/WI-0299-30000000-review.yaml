@@ -52,7 +52,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -110,4 +110,178 @@ task:
     nonGoals:
       - id: NON-001
         statement: This review does not approve a release, deployment, remote publication, or production readiness.
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: 'Round 1 review of branch WI-0299-repository-init-script at tip f886e0f2 (one implementation commit on
+      master: the new template scripts/init-template.mjs, src/core/repository-bind.ts, scripts/install.mjs, scripts/sdlc-shim.mjs,
+      scripts/init.mjs, src/core/doctor.ts, the bind and doctor help, the re-pins of the WI-0287 and WI-0290 tests
+      and the shared fixtures, README.md, SKILL.md, and tests/install/WI-0299.test.ts and WI-0299-init.test.ts with
+      12 marked tests). Decision: accepted, no high finding. I read work-item.json, all task records, the full diff
+      and the changed code and tests, and ran sdlc work-item amendments --work-item WI-0299: every requirement is
+      in force, and REQ_001 declares amends links to WI-0287_REQ_003, WI-0287_REQ_006, WI-0290_REQ_001 and WI-0290_REQ_005
+      (all complete), which is what the code and the re-pins follow.'
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: '#criterion/CRIT-001'
+      status: satisfied
+      summary: Met by the code and by tests that fail if it breaks. bindRepository reads the template of the sdlc
+        root of the running code (readInitTemplate, which also checks the marker line), writes scripts/init.mjs with
+        mode 0755 and git add --chmod=+x in the one commit with the binding and the removed legacy paths and no other
+        path; it makes no commit only when the binding, the legacy paths and the script (bytes and mode 100755 at
+        HEAD) are current, and otherwise commits the script alone with the binding's bytes and repositoryId untouched.
+        The dirty-path check covers scripts/init.mjs and a HEAD script without the marker line is refused before any
+        write; install.mjs repeats the refusal in step 1, before the bundle install, hooks, exclude or registry are
+        written, and compares its own status with the template of the built bundle. TC-BIND-COMMITS-INIT asserts the
+        exact name-status of both bind paths, mode 100755, the template bytes, and no commit on a second bind; TC-REBIND-REFRESHES-INIT
+        asserts one M-binding-and-M-script commit and none on the repeat; TC-BIND-ADDS-INIT-TO-BOUND asserts a lone
+        A-script commit, unchanged binding bytes and one registry id; TC-BIND-INIT-REFUSALS asserts non-zero, a line
+        naming the script and an identical home and repository snapshot for the uncommitted change and the marker-less
+        script through both paths. Removing the marker check or the BIND_PATHS status check would flip these assertions.
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-002'
+      status: satisfied
+      summary: 'Met. scripts/init-template.mjs differs from the unchanged scripts/bootstrap-template.mjs only by the
+        marker line, the evaluated-in-a-terminal usage text, checkoutAtPinnedCommit (rev-parse HEAD, cat-file -e of
+        the commit, git clone --shared --no-checkout into the script''s own temporary directory, detached checkout
+        of the commit, verification), the final registerShell and the stdout discipline: nothing is written to standard
+        output before the end, the shell code of the bound bundle''s scripts/init.mjs is the only thing printed, every
+        message goes to standard error, and a failure prints one line and nothing to evaluate. The imports are node:
+        only, and the text holds no path or placeholder. TC-INIT-HOLDS-NO-SDLC checks the specifiers and the absent
+        paths; TC-INIT-INSTALLED-REGISTERS evaluates twice in a real sh and asserts one PATH entry first, command
+        -v, sdlc version --json with source pin, an unchanged bundle tree, unchanged current.json and --print-id and
+        --help on standard output; TC-INIT-INSTALLS-MISSING rebuilds from a checkout advanced by one commit with an
+        empty home, asserts the pinned hash, the manifest, four managed hooks, the registry, an empty temporary directory,
+        no recorded clone of a URL or download and an unchanged checkout snapshot; TC-INIT-FAILURE-LEAVES-PATH asserts
+        exits 10 and 12, empty standard output, one line, PATH unchanged under eval and an unchanged home; TC-INIT-TWO-REPOSITORIES
+        asserts each clone reports its own id with source pin. git diff master...HEAD changes neither scripts/bootstrap-template.mjs
+        nor bootstrap.command.ts.'
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-003'
+      status: satisfied
+      summary: Met. install.mjs prints the warning after a non-dry-run --bind from git for-each-ref --contains <commit>
+        refs/remotes/origin/ (also when there is no origin), one line that names the commit and --sdlc and the fixes,
+        and still commits; the binding and install report are otherwise unchanged and the report schemas are untouched.
+        TC-BIND-UNPUBLISHED-COMMIT asserts one stderr line for an origin whose remote-tracking branch is at HEAD~1
+        and for a checkout with no origin, source.commit and source.url in the binding, and no such line once the
+        branch is at HEAD. The shim (working-directory binding, and --repository through the registered root, so the
+        pre-commit hook too) and scripts/init.mjs name the absolute script path and the eval line only when the file
+        exists, keep the binding file, id and bundle install in the shim line, and name no init or setup script otherwise;
+        TC-RECOVERY-NAMES-SCRIPT asserts each of those lines, a real git commit blocked by the hook with the line
+        on stderr and no new commit, and the lines without the script. doctor adds init (index only, git ls-files)
+        and source (binding only, no network) directly after binding, with a fix on failure and a failure that refers
+        to the binding line when none is valid; TC-DOCTOR-INIT asserts the nine names in order, all ok with exit 0,
+        and each failure alone with exit 1, the script name or the bound commit, and a fix:.
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      findingRefs:
+      - '#finding/WI-0299-30000000_FIND-001'
+    - criterionRef: '#criterion/CRIT-004'
+      status: satisfied
+      summary: 'Met. The changes to existing tests are the re-pins and fixture changes the implementation task lists:
+        the name-status lists of TC-BIND-MIGRATE, TC-BIND-COMMAND and TC-LEGACY-END-TO-END gain A scripts/init.mjs,
+        the doctor name lists gain init and source, TC-NO-TRACKED-ARTIFACTS gains the script, two checkouts are created
+        with the existing origin option so that source stays ok, FIX-INSTALLED and doctor.json and the golden bind.txt
+        and doctor.txt follow; no marker is added, moved or renamed in a WI-0287 or WI-0290 test, and the amends links
+        of REQ_001 make the re-pins the in-force behavior. The new tests use a temporary HOME, TMPDIR and fake yarn
+        per world, a committed fixture checkout whose origin is only a URL, and stand-ins that record any clone or
+        download; nothing reads the real HOME, SDLC_HOME, network or .docs data. Each of the 12 executable cases has
+        one testImplementations entry and one marker above a test whose title holds the id; the two non-executable
+        cases have recorded inspection and operational executions. README.md and SKILL.md describe the script, what
+        a bind commits and refuses, the warning, the --sdlc rebuild, the doctor lines and the recovery lines as the
+        code does. Every changed path is inside the implementation task''s ownedPaths apart from the strategy status
+        line the series'' implementers also set, and no path a non-goal forbids changed (launch.mjs, repository-registry.ts,
+        the bootstrap template and command, unbind.command.ts, git_hooks.mjs, build-bundle.mjs, the three schema directories
+        and WI-0288.test.ts). The gates pass (see EVID-002).'
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs:
+      - '#finding/WI-0299-30000000_FIND-002'
+    findings:
+    - id: WI-0299-30000000_FIND-001
+      severity: informational
+      status: waived
+      message: Priority lesser; not pursued. The one-line summary of sdlc doctor in src/cli/commands/doctor.command.ts
+        and tests/fixtures/cli-help/root.txt still reads 'Check the binding, bundle, hooks, agents, registry, PATH
+        and node' and does not name init and source, although the description and the golden doctor.txt say nine checks.
+        root.txt is not an owned path of this work item and the implementer recorded it as a limitation. The value
+        of a wording change to one summary line is too small for a new work item, and leaving it harms nothing.
+      requestedChange: None in this work item.
+      criterionRefs:
+      - '#criterion/CRIT-003'
+      affectedRefs:
+      - src/cli/commands/doctor.command.ts
+      - tests/fixtures/cli-help/root.txt
+      evidenceRefs:
+      - EVID-001
+    - id: WI-0299-30000000_FIND-002
+      severity: informational
+      status: waived
+      message: Priority lesser; not pursued. tests/install/WI-0290-acceptance.test.ts changes its afterAll hook to
+        afterAll(cleanupWorlds, 120_000) (a hook timeout, no assertion) and the implementation task's list of re-pins
+        does not name it; the strategy record's status line is also set by the implementer, as in WI-0298. Neither
+        changes behavior or a marker, and a work item for them would add nothing.
+      requestedChange: None.
+      criterionRefs:
+      - '#criterion/CRIT-004'
+      affectedRefs:
+      - tests/install/WI-0290-acceptance.test.ts
+      evidenceRefs:
+      - EVID-001
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0299-20000000#result/implementation
+      tier: inspection
+      source: agent
+      claim: The reviewer read work-item.json, every task record and git diff master...HEAD in full (the template
+        compared line by line with scripts/bootstrap-template.mjs, bindRepository, the installer's status, refusal
+        and warning, the shim and init.mjs lines, the doctor checks, the help, the re-pins, the fixtures, README.md,
+        SKILL.md and both new test files), compared each requirement and acceptance criterion with the code, and ran
+        sdlc work-item amendments --work-item WI-0299.
+    - id: EVID-002
+      kind: test
+      ref: tests/install/WI-0299.test.ts
+      tier: integration
+      source: host
+      claim: 'Through STATE gate-run --work-item WI-0299 --agent sdlc-reviewer on tip f886e0f2: yarn typecheck 0,
+        yarn build 0, yarn test 0 (.claude/.scratch/WI-0299/reviewer-test.json: 1549 tests, 1548 passed, 0 failed,
+        1 skipped, 0 failed suites; all 12 WI-0299 tests passed), the documented schema gate 0, STATE validate and
+        work-item validate --work-item WI-0299 --json valid. STATE gates prints yarn typecheck, yarn build and yarn
+        test.'
+    - id: EVID-003
+      kind: command
+      ref: .docs/work-items/WI-0299/work-item.json
+      tier: cli-audit
+      source: host
+      claim: 'sdlc work-item trace --work-item WI-0299: 55 rows, 0 gaps, 0 unresolved references (.claude/.scratch/WI-0299/reviewer-trace.txt);
+        TC-DOCS (inspection) and TC-SCOPE-AND-GATES (operational) have recorded executions that passed and no marker,
+        and I reproduced the gates and the changed-path check. sdlc work-item merge-check is not registered in this
+        build (Unknown arguments), so there is no merge-check result.'
+    limitations:
+    - work-item merge-check is not registered in this build, so there is no merge-check result; the merge train and
+      the integrator judge conflicts.
+    - 'I ran no mutation myself: the implementer''s fail-without-change proof (all 12 tests fail with the production
+      files at master''s content) was checked by reading the assertions against the code.'
+    - The rebuild from a checkout that only contains the pinned commit is proven with a committed fixture checkout
+      and the fake yarn of the series, not a real yarn install; no test evaluates the script in bash or zsh, only
+      sh, and no real ~/.sdlc, remote, network or provider was used.
+    - The warning reads the local remote-tracking branches only, so a stale branch can warn although the remote holds
+      the commit, and doctor cannot tell whether a remote still holds it.
+    nonClaims:
+    - This review is not an approval to deploy or publish; integration is the integrator's step.
+    executionReceipt:
+      executionId: WI-0299-30000000_EXEC-REVIEW-R1
+      status: succeeded
