@@ -120,19 +120,20 @@ task:
         required: true
   result:
     status: complete
-    decision: accepted
+    decision: changes_requested
     summary: >-
-      Round 1 review of branch WI-0275-integrate-branch-refresher at tip 1692157c (rebased onto master earlier by the implementer; master has
-      since moved by six commits, none touching a file of this work item beyond SKILL.md, which the integrator rebases). The refresher
-      (.claude/scripts/sdlc-branch-refresher.mjs), the branch lock and `refresh` record, `STATE refreshed`, the stage `rebase` with
-      caps.rebaser (ported to src/core/work-item-dispatch-agents.ts and its closed response schema under the approved scope request 86617c06),
-      the guard role `rebaser`, the sdlc-rebaser definition, the dispatcher, integrator and implementer definitions and SKILL.md section 7 meet
-      every requirement and acceptance criterion. The refresher takes the lock first and checks claims second while `claim` writes first and
-      checks the lock second, rebases in the work item's worktree, runs each gate through gate-run, records the outcome, and on a conflict or a
-      failing gate restores the old tip (also on SIGTERM) and releases the lock on every path. Gates through STATE gate-run: yarn typecheck 0,
-      yarn build 0, yarn test 0 (1309 tests, 1308 passed, 1 skipped, 0 failed; all 15 WI-0275 marked tests passed), schema-validate over every
-      schema 0; work-item validate 0, STATE validate 0, sdlc hook precommit testCase no findings; work-item trace: 57 rows, 0 gaps, 0
-      unresolved references. No high finding; two lesser findings.
+      Round 1 re-review of branch WI-0275-integrate-branch-refresher at tip 4467af7e (the branch was rebased onto master a8d2a870 and
+      the rebase stopped on conflicts in .claude/agents/sdlc-claude-entry.md, .claude/scripts/sdlc-orchestrator-lib.mjs,
+      .claude/scripts/sdlc-orchestrator-state.mjs and SKILL.md; two fixup commits followed). The earlier acceptance of the refresher, the branch
+      lock and `refresh` record, `STATE refreshed`, the stage `rebase`, the guard role `rebaser`, the definitions and SKILL.md stands: the
+      merged content of the four conflicted files serves WI-0275 and the work items that changed them on master (WI-0274 merge train: it
+      works on `integrate` items only and a branch-locked item is listed `in-progress`, so the two do not rebase one branch at once; WI-0283
+      layered configuration; WI-0279 bundle build). Gates through STATE gate-run on the rebased tip: yarn typecheck 0, yarn build 0, yarn test 0
+      (1542 tests, 1541 passed, 1 skipped; all 15 WI-0275 marked tests passed); STATE validate 0; work-item trace 57 rows, 0 gaps, 0 unresolved
+      references. One high finding: the rebase fixups changed five paths that are not in the implementation task's ownedPaths, one of them a
+      schema that the non-goal no-cli-schema-hook-or-repository-configuration-change forbids writing and that no scope request granted, so
+      WI-0275_REQ_007_AC_003 and the test case TC-SCOPE-AND-GATES are unmet, and the recorded EXEC-003 result ("lists only ownedPaths") is no
+      longer true.
     actor:
       id: sdlc-reviewer
       role: code-reviewer
@@ -184,7 +185,7 @@ task:
       - EVID-001
       findingRefs: []
     - criterionRef: '#criterion/CRIT-004'
-      status: satisfied
+      status: unsatisfied
       summary: >-
         A failing gate restores the tip, records gates-failed and calls `STATE handoff` with a brief naming the primary commit and each failing
         gate with its output summary; the classification then lists rework with the brief as its record and `refreshed` exits 3
@@ -195,14 +196,20 @@ task:
         hooks, sdlc work-item dispatch and .claude/sdlc-orchestrator.json are untouched. Existing tests changed only by list entries and
         re-pinned values (sdlc-rebaser, rebaser, `rebase` in START_ORDER, caps.rebaser). Each executable case has one marker above a test whose
         title holds its id; the two cases the implementer added (TC-REFRESH-SKIPS, TC-REFRESH-TERMINATED) are justified edge cases of
-        REQ_001_AC_001, REQ_002_AC_001 and REQ_003_AC_002 and are covered. The amendments of 85a71109 only move the classification wording
-        to the file that holds the rules and drop no request sentence.
+        REQ_001_AC_001, REQ_002_AC_001 and REQ_003_AC_002 and are covered. The amendments of 9d94ca4d only move the classification wording
+        to the file that holds the rules and drop no request sentence. Re-review: on the rebased tip `git diff --name-only master...HEAD`
+        lists five paths outside the task's ownedPaths (.claude/scripts/sdlc-configuration.mjs, config/defaults.json,
+        schemas/sdlc-config/v2/sdlc-config.schema.json, tests/build-bundle.test.ts, tests/support/cli-command-fixtures/config-show.json), added
+        by the fixups e6d192e3 and 4467af7e without a scope request; schemas/sdlc-config/v2/sdlc-config.schema.json also matches the
+        forbiddenFileWrites entry `schemas/` of the non-goal no-cli-schema-hook-or-repository-configuration-change, and no grant names it
+        (FIND-003).
       evidenceRefs:
       - WI-0275-20000000#result/implementation
       - EVID-001
       - EVID-002
       findingRefs:
       - '#finding/WI-0275-30000000_FIND-002'
+      - '#finding/WI-0275-30000000_FIND-003'
     findings:
     - id: WI-0275-30000000_FIND-001
       severity: informational
@@ -237,6 +244,36 @@ task:
       - .claude/scripts/sdlc-run-usage.mjs
       evidenceRefs:
       - EVID-001
+    - id: WI-0275-30000000_FIND-003
+      severity: blocker
+      status: open
+      message: >-
+        Priority high (WI-0275_REQ_007_AC_003, TC-SCOPE-AND-GATES, non-goal no-cli-schema-hook-or-repository-configuration-change). After the
+        rebase onto the layered configuration (WI-0283) and the bundle build (WI-0279) the branch changes five paths outside the implementation
+        task's ownedPaths and outside every scope request on the branch: .claude/scripts/sdlc-configuration.mjs (caps.rebaser in CAPS_KEYS),
+        config/defaults.json (caps.rebaser: 1), schemas/sdlc-config/v2/sdlc-config.schema.json (caps.rebaser, which `schemas/` of the non-goal
+        forbids writing and no grant names), tests/support/cli-command-fixtures/config-show.json (re-pin of the two config show literals) and
+        tests/build-bundle.test.ts (re-pin of the agent count 10 to 11). The edits themselves are what REQ_004_AC_001 needs (caps.rebaser, an
+        integer of at least 1, enforced by the configuration check) and the tests pass, but AC_003 reads "Only the implementation task's
+        ownedPaths, as extended by an approved scope request, change", and TC-SCOPE-AND-GATES requires the diff to list only those paths and no
+        forbiddenFileWrites path. The result of EXEC-003 of the implementation task ("lists only ownedPaths ... The branch is 6 commits behind
+        master") no longer describes the branch.
+      requestedChange: >-
+        A fresh implementer requests one scope request (STATE scope-request) naming all five paths, with a reason that names the non-goal for
+        schemas/sdlc-config/v2/sdlc-config.schema.json and says it adds only the `caps.rebaser` property the classification already reports and
+        leaves the CLI commands, hooks and the repository configuration untouched; after the approval it updates the EXEC-003 result of the
+        implementation task to the rebased tip (diff list, gates, test counts), reruns the gates and sends the work item back to review. No code
+        change is needed.
+      criterionRefs:
+      - '#criterion/CRIT-004'
+      affectedRefs:
+      - .claude/scripts/sdlc-configuration.mjs
+      - config/defaults.json
+      - schemas/sdlc-config/v2/sdlc-config.schema.json
+      - tests/build-bundle.test.ts
+      - tests/support/cli-command-fixtures/config-show.json
+      evidenceRefs:
+      - EVID-003
     evidence:
     - id: EVID-001
       kind: diff
@@ -257,12 +294,23 @@ task:
         precommit testCase no findings; sdlc work-item trace --work-item WI-0275: 57 rows, 0 gaps, 0 unresolved references.
       tier: cli-audit
       source: host
+    - id: EVID-003
+      kind: command
+      ref: .claude/.scratch/WI-0275/reviewer-test-rr.json
+      claim: >-
+        Re-review on the rebased tip 4467af7e. Through STATE gate-run --agent sdlc-reviewer: yarn typecheck exit 0, yarn build exit 0, yarn test
+        exit 0 (1542 tests, 1541 passed, 1 skipped; the 15 WI-0275 cases passed); STATE validate exit 0
+        (.claude/.scratch/WI-0275/reviewer-rr-validate.txt); work-item trace: 57 rows, 0 gaps, 0 unresolved references
+        (.claude/.scratch/WI-0275/reviewer-rr-trace.txt). A comparison of `git diff --name-only master...HEAD` with the ownedPaths of
+        WI-0275-20000000 lists the five paths of FIND-003.
+      tier: cli-audit
+      source: host
     limitations:
     - This build does not register work-item merge-check, so no merge-check result exists.
-    - The branch is six commits behind master (WI-0192, WI-0195, WI-0208, WI-0225, WI-0254, WI-0257) and was not rebased by this review; master also changed SKILL.md, which the branch changes, and the integrator brings the branch up to date.
+    - "Re-review: the schema-validate gate over every schema was not rerun; the only schema change since the first round is the caps.rebaser property of sdlc-config/v2, whose validity the passing tests and STATE validate exercise."
     - No agent was run; the rebaser and integrator steps are proven by their definitions, the guard and the state commands the tests drive.
     nonClaims:
     - This review does not approve deployment, remote publication, or production readiness.
     executionReceipt:
-      executionId: WI-0275-30000000_EXEC-REVIEW-R1
+      executionId: WI-0275-30000000_EXEC-REVIEW-R1-REREVIEW
       status: succeeded
