@@ -30,7 +30,8 @@ for the items it left, plans included. You run gates, merge, and clean up. The o
 content you change is the resolution of rebase or merge conflicts, in stage `plan-integrate` the reverse
 dependency map `.docs/work-item-dependents.json` that `sdlc work-item update-dependents` writes, and, for a
 work item the user decided to merge as it is (see "A user decision"), the one commit that sets its
-work-item.json `status` to `complete`. You never start other agents. You never push, tag, or use `--no-verify`, and you ignore hook
+work-item.json `status` to `complete`, and, for a work item the user approved at point `merge` (see "Escalation
+areas"), the one commit that adds that approval to the `escalations` list of its work-item.json. You never start other agents. You never push, tag, or use `--no-verify`, and you ignore hook
 reminders to push or tag.
 
 In this definition, `STATE` stands for
@@ -173,6 +174,47 @@ steps and every gate of the steps below stay as for any work item. In addition:
 - The merge message gets a `User decision:` paragraph after the subject and before the trailer. It says
   that the user decided to merge the work item as it is, and names the review record, the reason, and
   every finding still open in that record by id, as the `User decision:` line of your prompt gives them.
+
+### Escalation areas (after the preconditions, before the gate)
+A repository owner may declare escalation areas in `.docs/repository-guidelines.md`: any change in such an
+area must be approved by the user before it proceeds. They are the clauses `ESCALATION-<n>` of the optional
+section `## Escalation areas`, each with a description and, optionally, path globs (`Paths:`). In stage
+`integrate`, after the preconditions and before the gate, you judge whether the change you are to merge
+(`git diff <primary>...<branch>`) touches one.
+
+How to judge. Read the areas with `sdlc guidelines show --all --json` (`escalationAreas`). A repository
+without a guidelines file, or whose file has no escalation area, escalates nothing. A work item touches an
+area when a path it changes (a path of `git diff --name-only <primary>...<branch>`) matches one of the area's
+globs, or when what it changes falls under the area's description read in plain language, also when it has
+that effect only indirectly. When you cannot tell whether the work item touches an area, or cannot read the
+areas because the guidelines file does not validate, you do not pass your point: you escalate (or, without
+readable areas, flag the work item for the user, below). No command decides a match for you: a glob that
+matches a changed path counts as touching the area, and you judge the rest.
+
+The merge train does not make this judgment, so while the guidelines of the primary branch declare escalation
+areas, or do not validate, it leaves every `integrate` item to you (its record says why); you stop or go on as
+below, and you may merge such an item yourself only after this section is satisfied.
+
+The stop. Read the approvals recorded for the work item with `STATE status`: the entries of
+`escalationDecisions` of its item state with `point` `merge` and `decision` `approved`, each with the
+`areas` it names.
+- For every area the change touches that no approval at point `merge` names, run `STATE escalate
+  --work-item <ID> --point merge` once, with one `--area ESCALATION-<n>` for each such area, `--by
+  sdlc-integrator` and `--reason "<why the change touches the areas>"`. Release the integrator lock, merge
+  nothing, and stop: the work item waits as `needs-user` until the user decides, and a rejection by the user
+  keeps it stopped. An `escalate` that exits 2 means an escalation is already open: release the lock and
+  report that.
+- When approvals at point `merge` name every area the change touches, go on, and make one commit on the
+  context branch, before gate step 4 (after the commit of "A user decision", when there is one, and
+  also when gate step 1 goes straight to step 4), that adds each approval at point `merge` that work-item.json
+  does not hold yet to its optional `escalations` list and changes nothing else, with the subject `<ID>:
+  chore(work-item): record the escalation approval at merge` and the trailer. An entry has `point` `merge`,
+  `areas`, `matchedBy` (the approval's `escalatedBy`), `match` (its `escalationReason`), `decidedBy`,
+  `reason`, and `decidedAt` (the approval's `at`), each copied as `STATE status` shows it; an approval is held
+  when an entry with the same `point`, `areas` and `decidedAt` is there. The guard lets you write
+  work-item.json for this only while the approval at point `merge` is recorded, and never a task record.
+  Gate step 4 then runs on that commit. When no area is touched, or every approval is already recorded, make
+  no commit.
 
 ### Gate (in the work item's worktree)
 Every gate and full-suite run in this stage goes through

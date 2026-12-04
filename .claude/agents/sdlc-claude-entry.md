@@ -136,6 +136,14 @@ classification still knows what is claimed.
 Ask about:
 - every item whose stage is `needs-user`;
 - every `attention` entry whose stage is `needs-user` (stale locks, stale claims, `config-invalid`, `primary-gates-failed`);
+- every `needs-user` item that has an `escalation` property: an agent judged that the work item touches an
+  escalation area of the repository guidelines, so its change needs the user's approval before it proceeds.
+  Ask with AskUserQuestion, with the options to approve it or to reject it, naming the work item (its ID and
+  `title`), the point (`escalation.point`: `acceptance`, `planning`, `review` or `merge`), each area of
+  `escalation.areas` with its description (read the descriptions with `SDLC guidelines show --all --json`,
+  `escalationAreas`), the escalating agent (`escalation.agent`) and its reason (`escalation.reason`). Ask also
+  for the user's reason, and for the user's name when you do not know it. The work item waits as `needs-user`
+  while other work goes on;
 - every draft in `requests`: ask with AskUserQuestion whether to approve or reject it, giving its `key`,
   `title`, `priority` and `requestedBy`. When the user asks to see a draft, show its full text: the file at
   its `path`.
@@ -170,6 +178,13 @@ Carry out the user's answer with the state script, and only with it:
   reason>"`. Run it only to carry out an answer the user gave to merge that work item as it is, with the
   user's reason, never on your own judgment; the integrator then merges it with the decision in its
   merge commit.
+- an escalated work item (a `needs-user` item with an `escalation`) the user answered: `escalation-decide
+  --work-item <ID> --decision approved --by "<the name of the user who answered>" --reason "<the user's
+  reason>"` for an approval, or the same with `--decision rejected` for a rejection. Run it only to carry out
+  an answer the user gave, with the user's own name and reason, never on your own judgment or on an agent's
+  report. An approval lets the work item resume at its point, so the classification lists it as it would
+  without the escalation and the agent of the point is started again; a rejection keeps it `needs-user`
+  until the user hands it back (`clear --work-item <ID> --key needs-user`, the flagged-item answer above);
 - `config-invalid`: nothing to run. The user fixes the configuration file the entry names; until then the
   last valid configuration stays in force. The entry recurs in every classification while the file is
   invalid: ask about it once, not again on every cycle, and keep dispatching.

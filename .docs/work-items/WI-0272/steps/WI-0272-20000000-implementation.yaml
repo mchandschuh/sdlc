@@ -95,7 +95,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -200,6 +200,7 @@ task:
           - WI-0272-10000000#test-case/WI-0272-10000000_TC-REVIEWER-POINT
           - WI-0272-10000000#test-case/WI-0272-10000000_TC-INTEGRATOR-POINT
           - WI-0272-10000000#test-case/WI-0272-10000000_TC-DISPATCHER-QUESTION
+          - WI-0272-10000000#test-case/WI-0272-10000000_TC-TRAIN-LEAVES-ITEM
       - id: WI-0272-20000000_OBJ-006
         statement: Only the planned files change, no assertion is removed, and the gates pass.
         inputRefs:
@@ -241,4 +242,256 @@ task:
       - "Tests: create tests/escalation-areas.test.ts, tests/claude-entry-dispatch/WI-0272.test.ts and tests/agent-definitions/WI-0272.test.ts with the eighteen executable cases of the strategy, using tests/support/claude-entry-dispatch.ts and tests/support/agent-definitions.ts for shared helpers; a helper only this work item uses stays in its own file. Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it, with the id in the test title."
       - "Re-pins (no marker, no test case, no rename): tests/repository-guidelines.test.ts, where TC-VALID-DOCUMENTS compares the whole clause map of a document without clauses (the expected map gains `escalation: []`); tests/guidelines-show.test.ts, where the properties expected of the `all` response gain `escalationAreas`; and tests/support/cli-command-fixtures/guidelines-show.json, whose captured `--all` and `--all --json` literals gain the empty escalation areas. Change only those expected values."
       - Run the operational case after the final edit and record a verification.tests entry with the diff scope, the re-pin inspection and the gate results. If a gate fails in a test outside ownedPaths, request a scope extension once for every such path.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: 'Escalation areas: an optional `## Escalation areas` guidelines section (`ESCALATION-<n>` clauses with `Paths:`
+        globs) shown by `guidelines show --all`; the state commands `escalate` and `escalation-decide`; an open escalation holds
+        the work item as `needs-user` in the dispatch classification until the user approves, and a rejection keeps it held;
+        the guard lets only the dispatcher decide, the four agents escalate and the integrator record an approval at merge;
+        the optional `escalations` list of work-item/v4; the judging rule and the stop at acceptance, planning, review and merge
+        in the four agent definitions, the dispatcher question and SKILL.md section 3.9. The merge train leaves `integrate`
+        items to the integrator while areas are declared.'
+      changes:
+      - id: WI-0272-20000000_CHANGE-001
+        type: production-code
+        summary: 'src/core/repository-guidelines.ts: the optional section `## Escalation areas` between the roadmap and the
+          change log, the clause kind `escalation` (prefix ESCALATION) and the globs of its `Paths:` continuation line (not
+          part of the description); the missing-section finding skips optional sections. src/cli/commands/guidelines/show.command.ts
+          and the closed schema sdlc-cli-guidelines-show/v1: the `Escalation areas` part and the `escalationAreas` property
+          of `--all` (the examples of the schema gain it).'
+        objectiveRefs:
+        - WI-0272-20000000_OBJ-001
+        paths:
+        - src/core/repository-guidelines.ts
+        - src/cli/commands/guidelines/show.command.ts
+        - schemas/sdlc-cli-guidelines-show/v1/sdlc-cli-guidelines-show.schema.json
+      - id: WI-0272-20000000_CHANGE-002
+        type: production-code
+        summary: '.claude/scripts/sdlc-orchestrator-state.mjs: `escalate` (records the open escalation, exit 1 for bad options,
+          exit 2 when one is open) and `escalation-decide` (removes it, appends a record to `escalationDecisions`, and a rejection
+          sets `needsUser`). src/core/work-item-dispatch-agents.ts: an open escalation holds the item as `needs-user` with an
+          `escalation` property (after a hold, before the needsUser flag), and integrationPreconditionProblems is not empty
+          while the guidelines of the primary branch declare escalation areas or do not validate, so the merge train leaves
+          every `integrate` item to the integrator agent. The dispatch-agents response schema gains the closed `escalation`
+          property.'
+        objectiveRefs:
+        - WI-0272-20000000_OBJ-002
+        paths:
+        - .claude/scripts/sdlc-orchestrator-state.mjs
+        - src/core/work-item-dispatch-agents.ts
+        - schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json
+      - id: WI-0272-20000000_CHANGE-003
+        type: production-code
+        summary: '.claude/hooks/sdlc-agent-guard.mjs: `escalation-decide` is blocked for every role but the dispatcher; the
+          request-acceptor role may run `escalate`; the integrator may write work-item.json while it has merge-as-is decision
+          or the latest decision at point `merge` of its item state is an approval (never a task record).'
+        objectiveRefs:
+        - WI-0272-20000000_OBJ-003
+        paths:
+        - .claude/hooks/sdlc-agent-guard.mjs
+      - id: WI-0272-20000000_CHANGE-004
+        type: schema
+        summary: 'schemas/work-item/v4/work-item.schema.json: the optional `escalations` array of closed entries (point, areas,
+          matchedBy, match, decidedBy, reason, decidedAt), with examples.'
+        objectiveRefs:
+        - WI-0272-20000000_OBJ-004
+        paths:
+        - schemas/work-item/v4/work-item.schema.json
+      - id: WI-0272-20000000_CHANGE-005
+        type: documentation
+        summary: The four agent definitions (sdlc-request-acceptor, sdlc-planner, sdlc-reviewer, sdlc-integrator) gain an escalation
+          section with the judging rule and the stop at their point (the integrator also says the merge train leaves its items
+          while areas are declared); sdlc-claude-entry.md asks about an escalated item and carries out the answer with `escalation-decide`;
+          SKILL.md sections 3.6, 3.7, 5 and the new 3.9 document the mechanism.
+        objectiveRefs:
+        - WI-0272-20000000_OBJ-005
+        paths:
+        - .claude/agents/sdlc-request-acceptor.md
+        - .claude/agents/sdlc-planner.md
+        - .claude/agents/sdlc-reviewer.md
+        - .claude/agents/sdlc-integrator.md
+        - .claude/agents/sdlc-claude-entry.md
+        - SKILL.md
+      - id: WI-0272-20000000_CHANGE-006
+        type: test-code
+        summary: 'New marked test files tests/escalation-areas.test.ts (six cases, including the added TC-TRAIN-LEAVES-ITEM),
+          tests/claude-entry-dispatch/WI-0272.test.ts (four) and tests/agent-definitions/WI-0272.test.ts (nine). Re-pins of
+          the expected values only: tests/repository-guidelines.test.ts, tests/guidelines-show.test.ts and tests/support/cli-command-fixtures/guidelines-show.json.'
+        objectiveRefs: &id001
+        - WI-0272-20000000_OBJ-001
+        - WI-0272-20000000_OBJ-002
+        - WI-0272-20000000_OBJ-003
+        - WI-0272-20000000_OBJ-004
+        - WI-0272-20000000_OBJ-005
+        - WI-0272-20000000_OBJ-006
+        paths:
+        - tests/escalation-areas.test.ts
+        - tests/claude-entry-dispatch/WI-0272.test.ts
+        - tests/agent-definitions/WI-0272.test.ts
+        - tests/repository-guidelines.test.ts
+        - tests/guidelines-show.test.ts
+        - tests/support/cli-command-fixtures/guidelines-show.json
+      testImplementations:
+      - testCaseRef: WI-0272-10000000#test-case/WI-0272-10000000_TC-AREAS-VALID
+        path: tests/escalation-areas.test.ts
+        selector: WI-0272-10000000_TC-AREAS-VALID parses and validates an Escalation areas section with and without globs, and
+          a document without it
+        traceMarker: 'SDLC-TEST-CASE: WI-0272-10000000_TC-AREAS-VALID'
+      - testCaseRef: WI-0272-10000000#test-case/WI-0272-10000000_TC-AREAS-INVALID
+        path: tests/escalation-areas.test.ts
+        selector: WI-0272-10000000_TC-AREAS-INVALID reports misplaced, malformed and repeated escalation clauses and a misplaced
+          or repeated section
+        traceMarker: 'SDLC-TEST-CASE: WI-0272-10000000_TC-AREAS-INVALID'
+      - testCaseRef: WI-0272-10000000#test-case/WI-0272-10000000_TC-SHOW-ALL
+        path: tests/escalation-areas.test.ts
+        selector: WI-0272-10000000_TC-SHOW-ALL prints the escalation areas with --all, and the default and --future forms do
+          not
+        traceMarker: 'SDLC-TEST-CASE: WI-0272-10000000_TC-SHOW-ALL'
+      - testCaseRef: WI-0272-10000000#test-case/WI-0272-10000000_TC-RECORD-SCHEMA
+        path: tests/escalation-areas.test.ts
+        selector: WI-0272-10000000_TC-RECORD-SCHEMA accepts escalations entries and reports malformed ones at $.escalations
+        traceMarker: 'SDLC-TEST-CASE: WI-0272-10000000_TC-RECORD-SCHEMA'
+      - testCaseRef: WI-0272-10000000#test-case/WI-0272-10000000_TC-ACCEPT-ESCALATION-CLAUSE
+        path: tests/escalation-areas.test.ts
+        selector: WI-0272-10000000_TC-ACCEPT-ESCALATION-CLAUSE records an escalation clause in the acceptance and refuses an
+          unknown one
+        traceMarker: 'SDLC-TEST-CASE: WI-0272-10000000_TC-ACCEPT-ESCALATION-CLAUSE'
+      - testCaseRef: WI-0272-10000000#test-case/WI-0272-10000000_TC-TRAIN-LEAVES-ITEM
+        path: tests/escalation-areas.test.ts
+        selector: WI-0272-10000000_TC-TRAIN-LEAVES-ITEM leaves an integrate item to the integrator agent while the guidelines
+          declare escalation areas or do not validate, and merges it otherwise
+        traceMarker: 'SDLC-TEST-CASE: WI-0272-10000000_TC-TRAIN-LEAVES-ITEM'
+      - testCaseRef: WI-0272-10000000#test-case/WI-0272-10000000_TC-ESCALATE-HOLDS
+        path: tests/claude-entry-dispatch/WI-0272.test.ts
+        selector: WI-0272-10000000_TC-ESCALATE-HOLDS holds an escalated work item as a needs-user question and still starts
+          the other work items
+        traceMarker: 'SDLC-TEST-CASE: WI-0272-10000000_TC-ESCALATE-HOLDS'
+      - testCaseRef: WI-0272-10000000#test-case/WI-0272-10000000_TC-APPROVE-RESUMES
+        path: tests/claude-entry-dispatch/WI-0272.test.ts
+        selector: WI-0272-10000000_TC-APPROVE-RESUMES returns a work item escalated at each of the four points to its stage
+          and start entry after an approval, and keeps the decision
+        traceMarker: 'SDLC-TEST-CASE: WI-0272-10000000_TC-APPROVE-RESUMES'
+      - testCaseRef: WI-0272-10000000#test-case/WI-0272-10000000_TC-REJECT-HOLDS
+        path: tests/claude-entry-dispatch/WI-0272.test.ts
+        selector: WI-0272-10000000_TC-REJECT-HOLDS keeps a rejected work item needs-user until the user clears it
+        traceMarker: 'SDLC-TEST-CASE: WI-0272-10000000_TC-REJECT-HOLDS'
+      - testCaseRef: WI-0272-10000000#test-case/WI-0272-10000000_TC-STATE-REFUSALS
+        path: tests/claude-entry-dispatch/WI-0272.test.ts
+        selector: WI-0272-10000000_TC-STATE-REFUSALS refuses an invalid escalate and escalation-decide and changes no state
+          and no event log entry
+        traceMarker: 'SDLC-TEST-CASE: WI-0272-10000000_TC-STATE-REFUSALS'
+      - testCaseRef: WI-0272-10000000#test-case/WI-0272-10000000_TC-GUARD-DECIDE
+        path: tests/agent-definitions/WI-0272.test.ts
+        selector: WI-0272-10000000_TC-GUARD-DECIDE lets only the dispatcher run escalation-decide, and lets the request acceptor,
+          planner, reviewer and integrator escalate
+        traceMarker: 'SDLC-TEST-CASE: WI-0272-10000000_TC-GUARD-DECIDE'
+      - testCaseRef: WI-0272-10000000#test-case/WI-0272-10000000_TC-GUARD-INTEGRATOR-RECORD
+        path: tests/agent-definitions/WI-0272.test.ts
+        selector: WI-0272-10000000_TC-GUARD-INTEGRATOR-RECORD lets the integrator write work-item.json only while an approval
+          at point merge is recorded
+        traceMarker: 'SDLC-TEST-CASE: WI-0272-10000000_TC-GUARD-INTEGRATOR-RECORD'
+      - testCaseRef: WI-0272-10000000#test-case/WI-0272-10000000_TC-JUDGE-RULE
+        path: tests/agent-definitions/WI-0272.test.ts
+        selector: WI-0272-10000000_TC-JUDGE-RULE states in the four definitions and SKILL.md how to judge a match and that an
+          agent that is unsure escalates
+        traceMarker: 'SDLC-TEST-CASE: WI-0272-10000000_TC-JUDGE-RULE'
+      - testCaseRef: WI-0272-10000000#test-case/WI-0272-10000000_TC-SKILL-DOC
+        path: tests/agent-definitions/WI-0272.test.ts
+        selector: WI-0272-10000000_TC-SKILL-DOC documents the Escalation areas section, the four points, the two state commands,
+          the hold and the records in SKILL.md
+        traceMarker: 'SDLC-TEST-CASE: WI-0272-10000000_TC-SKILL-DOC'
+      - testCaseRef: WI-0272-10000000#test-case/WI-0272-10000000_TC-ACCEPTOR-POINT
+        path: tests/agent-definitions/WI-0272.test.ts
+        selector: WI-0272-10000000_TC-ACCEPTOR-POINT has the request acceptor escalate at acceptance and record the user's approval in the acceptance
+        traceMarker: 'SDLC-TEST-CASE: WI-0272-10000000_TC-ACCEPTOR-POINT'
+      - testCaseRef: WI-0272-10000000#test-case/WI-0272-10000000_TC-PLANNER-POINT
+        path: tests/agent-definitions/WI-0272.test.ts
+        selector: WI-0272-10000000_TC-PLANNER-POINT has the planner escalate at planning before it commits and record the approval
+          in work-item.json
+        traceMarker: 'SDLC-TEST-CASE: WI-0272-10000000_TC-PLANNER-POINT'
+      - testCaseRef: WI-0272-10000000#test-case/WI-0272-10000000_TC-REVIEWER-POINT
+        path: tests/agent-definitions/WI-0272.test.ts
+        selector: WI-0272-10000000_TC-REVIEWER-POINT has the reviewer escalate at review before it reviews and record the approval
+          in its review commit
+        traceMarker: 'SDLC-TEST-CASE: WI-0272-10000000_TC-REVIEWER-POINT'
+      - testCaseRef: WI-0272-10000000#test-case/WI-0272-10000000_TC-INTEGRATOR-POINT
+        path: tests/agent-definitions/WI-0272.test.ts
+        selector: WI-0272-10000000_TC-INTEGRATOR-POINT has the integrator escalate before merge and record the approval in a
+          commit before the gates
+        traceMarker: 'SDLC-TEST-CASE: WI-0272-10000000_TC-INTEGRATOR-POINT'
+      - testCaseRef: WI-0272-10000000#test-case/WI-0272-10000000_TC-DISPATCHER-QUESTION
+        path: tests/agent-definitions/WI-0272.test.ts
+        selector: WI-0272-10000000_TC-DISPATCHER-QUESTION has the dispatcher ask about an escalated work item and carry out
+          the answer with escalation-decide
+        traceMarker: 'SDLC-TEST-CASE: WI-0272-10000000_TC-DISPATCHER-QUESTION'
+    verification:
+      status: passed
+      objectiveRefs: *id001
+      tests:
+      - id: WI-0272-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0272-10000000#test-case/WI-0272-10000000_TC-AREAS-VALID
+        - WI-0272-10000000#test-case/WI-0272-10000000_TC-AREAS-INVALID
+        - WI-0272-10000000#test-case/WI-0272-10000000_TC-SHOW-ALL
+        - WI-0272-10000000#test-case/WI-0272-10000000_TC-RECORD-SCHEMA
+        - WI-0272-10000000#test-case/WI-0272-10000000_TC-ACCEPT-ESCALATION-CLAUSE
+        - WI-0272-10000000#test-case/WI-0272-10000000_TC-TRAIN-LEAVES-ITEM
+        - WI-0272-10000000#test-case/WI-0272-10000000_TC-ESCALATE-HOLDS
+        - WI-0272-10000000#test-case/WI-0272-10000000_TC-APPROVE-RESUMES
+        - WI-0272-10000000#test-case/WI-0272-10000000_TC-REJECT-HOLDS
+        - WI-0272-10000000#test-case/WI-0272-10000000_TC-STATE-REFUSALS
+        - WI-0272-10000000#test-case/WI-0272-10000000_TC-GUARD-DECIDE
+        - WI-0272-10000000#test-case/WI-0272-10000000_TC-GUARD-INTEGRATOR-RECORD
+        - WI-0272-10000000#test-case/WI-0272-10000000_TC-JUDGE-RULE
+        - WI-0272-10000000#test-case/WI-0272-10000000_TC-SKILL-DOC
+        - WI-0272-10000000#test-case/WI-0272-10000000_TC-ACCEPTOR-POINT
+        - WI-0272-10000000#test-case/WI-0272-10000000_TC-PLANNER-POINT
+        - WI-0272-10000000#test-case/WI-0272-10000000_TC-REVIEWER-POINT
+        - WI-0272-10000000#test-case/WI-0272-10000000_TC-INTEGRATOR-POINT
+        - WI-0272-10000000#test-case/WI-0272-10000000_TC-DISPATCHER-QUESTION
+        target: tests/escalation-areas.test.ts, tests/claude-entry-dispatch/WI-0272.test.ts and tests/agent-definitions/WI-0272.test.ts
+        command: yarn vitest run tests/escalation-areas.test.ts tests/claude-entry-dispatch/WI-0272.test.ts tests/agent-definitions/WI-0272.test.ts
+        status: passed
+        result: 'All 19 executable cases pass with the change (19 tests: 6, 4 and 9). Fail-without-change: with every production
+          path (.claude/agents, .claude/hooks, .claude/scripts, SKILL.md, schemas, src) restored to HEAD, dist rebuilt and the
+          new tests kept, all 19 tests fail (.claude/.scratch/WI-0272/implementer-without-change.txt; the patch that was restored
+          is .claude/.scratch/WI-0272/implementer-production.patch). TC-GUARD-DECIDE fails at its first assertion, the refusal
+          of `escalation-decide` for a role but the dispatcher; its second half (the four agents may run `escalate`) was not reached
+          in that run and may pass either way for the planner, reviewer and integrator. TC-RECORD-SCHEMA
+          asserts the schema findings at the path `/escalations/0` (the form the validator reports), which stands for `$.escalations`
+          of the case.'
+      - id: WI-0272-20000000_EXEC-002
+        type: operational
+        testCaseRefs:
+        - WI-0272-10000000#test-case/WI-0272-10000000_TC-ONLY-ADDS-STOPS
+        target: The WI-0272 context branch after the final edit
+        command: git diff --name-only master...HEAD; git diff master...HEAD for the three existing test files; yarn typecheck,
+          yarn build, yarn test (each through STATE gate-run); the schema gate of SKILL.md section 8; node .claude/scripts/sdlc-orchestrator-state.mjs
+          validate --work-item WI-0272; node bin/cli.js hook precommit testCase
+        status: passed
+        result: 'Run after the final edit: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (96 test files passed,
+          1566 tests passed, 1 skipped; .claude/.scratch/WI-0272/implementer-gates-run-3.txt); the schema gate (node bin/schema-validate.js
+          --root schemas over every *.schema.json, with HOME and SDLC_CONFIG isolated) exit 0 (.claude/.scratch/WI-0272/implementer-schema-gate-final.txt);
+          validate --work-item WI-0272 exit 0 and hook precommit testCase with no finding, both before the commit. The diff
+          lists only the implementation task''s ownedPaths and paths under .docs/work-items/WI-0272/. The three existing test
+          files change in expected values only (the clause map and the printed/JSON shape of `guidelines show --all` gain the
+          escalation entries); no assertion is removed.'
+    limitations:
+    - 'Added during implementation: the strategy gained TC-TRAIN-LEAVES-ITEM (WI-0272_REQ_007_AC_004). The merge train merges
+      conflict-free `integrate` items with no agent judging point `merge`, so the stop was bypassable; integrationPreconditionProblems
+      (src/core/work-item-dispatch-agents.ts, owned) now returns a problem while the guidelines of the primary branch declare
+      escalation areas or do not validate, so the train leaves the item (reason in merge-train.json) and the integrator agent
+      judges. The train script and its header comment are unchanged (outside ownedPaths). Side effect: while areas are declared,
+      the merge train merges nothing; the integrator merges each item.'
+    - The response schema of `sdlc work-item dispatch agents` has no `accept` stage in its `stage` enums (a gap that predates
+      this work item), so TC-ESCALATE-HOLDS validates the response with the acceptance setting off. A request draft was queued
+      in the proposal-only draft directory (WI-0272-sdlc-implementer-dispatch-agents-schema-lacks-accept-stage.md).
+    - '`STATE clear --key all` also clears `escalationDecisions`; an approval recorded before such a clear is lost and the item
+      would be escalated again. Left as is: no requirement names it.'
+    - The definitions say which agent judges and how; nothing tests that an agent run follows them. The judging itself (does
+      a change touch an area) is deliberately left to the agents, as the non-goals require.
+    - 'Re-pins (no marker, no title change): tests/repository-guidelines.test.ts (expected clause map of a document gains `escalation:
+      []`), tests/guidelines-show.test.ts and tests/support/cli-command-fixtures/guidelines-show.json (the `--all` output gains
+      the `Escalation areas` part and the `escalationAreas` property).'

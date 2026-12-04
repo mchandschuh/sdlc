@@ -56,7 +56,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -120,4 +120,119 @@ task:
         ref: .docs/work-items/WI-0272/steps/WI-0272-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: |-
+      Round 1 re-review of the rebased branch tip c16d00fd (two commits on WI-0272-escalation-areas over master eaf5de02; the earlier acceptance was of tip 7f839851 on merge base 0a335a7d). The rebase onto master stopped on a conflict and was resolved, and the primary branch had changed .claude/agents/sdlc-claude-entry.md, sdlc-planner.md, sdlc-reviewer.md, SKILL.md, the dispatch-agents schema and src/core/work-item-dispatch-agents.ts since the first review: WI-0243 (edit drafts of request-only work items: the draft listing and the dispatcher's request questions in sdlc-claude-entry.md, SKILL.md 3.1 and the state script) and WI-0294 (scoring: the `score` stage and the haiku model rule in SKILL.md section 5, the planner and the dispatch-agents code and schema description). They compete with this work item for no behavior: WI-0272 adds a section to each definition and one `needs-user` hold, and `git range-diff` of the old and the rebased commits (.claude/.scratch/WI-0272/reviewer-rangediff.txt) shows only changed context, plus the one resolved conflict, the `stage` description of the dispatch-agents schema, where the merged text keeps the `score` sentence of WI-0294 and the `needs-user` sentence of this work item. Decision: accepted, with no high finding.
+      The guidelines parser accepts the optional `## Escalation areas` section after Roadmap with `ESCALATION-<n>` clauses and `Paths:` globs (kept out of the text), `guidelines show --all` prints them (human part and `escalationAreas`, schema extended, other forms unchanged). The state script gains `escalate` (exit 1 for bad options, exit 2 for an open escalation) and `escalation-decide` (removes the open escalation, appends to `escalationDecisions`, a rejection also sets `needsUser`); classify() holds an open escalation as `needs-user` with the `escalation` property after a manual hold and before the flag, without touching other items. The guard blocks `escalation-decide` for every role but the dispatcher, lets the request acceptor run `escalate`, and lets the integrator write its work-item.json only while the latest decision at point merge is an approval (never a task record). work-item/v4 gains the optional closed `escalations` list; the four agent definitions, the dispatcher definition and SKILL.md 3.9 carry the judging rule, the stop and the records. The implementer also made the merge train leave `integrate` items to the integrator agent while the primary branch's guidelines declare areas or do not validate (TC-TRAIN-LEAVES-ITEM), which closes a bypass of the stop at point merge; it adds a stop only.
+      Gates through STATE gate-run --agent sdlc-reviewer on the rebased tip: yarn typecheck exit 0, yarn build exit 0, yarn test json (1614 tests, 1613 passed, 0 failed, 1 skipped; the 19 executable WI-0272 cases passed) exited 1 only because tests/install/WI-0287-bind.test.ts and tests/install/WI-0287.test.ts hit `Hook timed out in 10000ms` in beforeAll with the machine at load average 22; both files, which this work item does not touch, passed on a rerun through gate-run (12 tests, exit 0), so the failure is timing under load and not a defect of the branch; work-item validate WI-0272 exit 0; STATE validate exit 0; schema gate exit 0; hook precommit testCase exit 0. work-item trace: no gap. work-item amendments: every requirement in force, no amends. Every changed path is in the implementation task's ownedPaths or under .docs/work-items/WI-0272/; the three existing tests changed in expected values only.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: '#criterion/CRIT-001'
+      status: satisfied
+      summary: 'Met by src/core/repository-guidelines.ts (optional SECTIONS entry, CLAUSE regex, Paths: line read from the continuation parts and dropped from the text, the escalation kind in its own section, unique ids, misplaced or repeated section findings) and show.command.ts (part `Escalation areas`, `escalationAreas` only in the --all response). TC-AREAS-VALID, TC-AREAS-INVALID and TC-SHOW-ALL pass, and the three re-pinned expectations changed only in values.'
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-002'
+      status: satisfied
+      summary: 'Met: openEscalation() in classify() lists the item needs-user with the escalation property and no start entry while other items keep their stages (TC-ESCALATE-HOLDS); an approval removes the open escalation so each of the four points resumes at its stage and start entry (TC-APPROVE-RESUMES); a rejection sets needsUser and holds until `clear --key needs-user` (TC-REJECT-HOLDS); every invalid call exits 1 (an open escalation exits 2) and leaves the item state and the event log byte for byte as they were (TC-STATE-REFUSALS). A damaged escalation record still holds the item.'
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-003'
+      status: satisfied
+      summary: 'Met: runsEscalationDecide blocks every ROLES entry except dispatcher in the STATE and the plain-path form; the acceptor''s whitelist gained `escalate`; checkWrite lets the integrator write only its own work-item.json while the latest decision at point merge is an approval, and a task record, no decision, other points and a rejection stay blocked (TC-GUARD-DECIDE, TC-GUARD-INTEGRATOR-RECORD). No existing rule is relaxed.'
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-004'
+      status: satisfied
+      summary: 'Met: the closed `escalations` list of work-item/v4 holds point, areas, matchedBy, match, decidedBy, reason and decidedAt, and `work-item validate` reports malformed entries at /escalations/0 (TC-RECORD-SCHEMA); the acceptance command with `--clause ESCALATION-1` is recorded and an unknown ESCALATION-9 exits 1 changing nothing (TC-ACCEPT-ESCALATION-CLAUSE). The advisory finding concerns a multi-line reason, which the single-line patterns would reject when an agent copies it.'
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs:
+      - '#finding/WI-0272-30000000_FIND-001'
+    - criterionRef: '#criterion/CRIT-005'
+      status: satisfied
+      summary: 'Met: the four definitions and SKILL.md 3.9 state one rule (areas read with guidelines show --all --json, glob or description match, indirect effect, unsure or unreadable escalates), each agent''s stop at its point and the record of the approval it acts on, and the dispatcher asks with the approve/reject options and carries out the answer only with escalation-decide (TC-JUDGE-RULE, TC-SKILL-DOC, the four point cases, TC-DISPATCHER-QUESTION). The diff touches only planned files; the gates pass. The advisory finding is the help text of three commands outside ownedPaths.'
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs:
+      - '#finding/WI-0272-30000000_FIND-002'
+    findings:
+    - id: WI-0272-30000000_FIND-001
+      severity: advisory
+      status: open
+      message: '`escalate --reason` and `escalation-decide --reason` only trim the text, so a multi-line reason is accepted, while the `matchedBy`, `match`, `decidedBy` and `reason` of an `escalations` entry must be single lines (pattern ^[^\r\n]*\S[^\r\n]*$). An agent that copies such a reason as the definitions say would fail work-item validation in its commit. Queued as a draft (requires-approval/WI-0272-sdlc-reviewer-escalation-reason-single-line.md); not a requirement or criterion of this work item.'
+      criterionRefs:
+      - '#criterion/CRIT-004'
+      affectedRefs:
+      - .claude/scripts/sdlc-orchestrator-state.mjs
+      evidenceRefs:
+      - EVID-001
+    - id: WI-0272-30000000_FIND-002
+      severity: advisory
+      status: open
+      message: The help text of the acceptance and rejection commands and of `guidelines validate` still lists the clause kinds as SCOPE, BOUND, CONSTRAINT and ROADMAP; the command modules are outside the ownedPaths. Queued as a nit draft (requires-approval/WI-0272-sdlc-reviewer-guidelines-clause-help-text.md).
+      criterionRefs:
+      - '#criterion/CRIT-005'
+      affectedRefs:
+      - src/cli/commands/work-item/accept.command.ts
+      - src/cli/commands/work-item/reject.command.ts
+      - src/cli/commands/guidelines/validate.command.ts
+      evidenceRefs:
+      - EVID-001
+    - id: WI-0272-30000000_FIND-003
+      severity: informational
+      status: open
+      message: Two behaviors to know, neither a defect against the requirements. (a) An approval is kept for the life of the item state and covers its areas at that point for later rounds, so a later change in an already approved area at the same point does not escalate again; this is the rule of the plan (an approval at the point names the area). (b) While the primary branch's guidelines declare escalation areas, the merge train merges nothing and the integrator agent merges each item, which is the price of closing the merge-point bypass. TC-RECORD-SCHEMA asserts the validator's pointer form /escalations/0, which stands for $.escalations of REQ_005_AC_001.
+      criterionRefs:
+      - '#criterion/CRIT-002'
+      - '#criterion/CRIT-004'
+      affectedRefs: []
+      evidenceRefs:
+      - EVID-001
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0272-20000000#result/implementation
+      claim: The reviewer read work-item.json, every task record, the amendments, the full git diff master...HEAD (source, state script, guard, schemas, definitions, SKILL.md, the three new test files and the three re-pins) and the implementer fail-without-change record.
+      tier: inspection
+      source: agent
+    - id: EVID-002
+      kind: test
+      ref: tests/escalation-areas.test.ts
+      claim: 'Through STATE gate-run --agent sdlc-reviewer on the rebased tip c16d00fd: yarn typecheck exit 0 (.claude/.scratch/WI-0272/reviewer-typecheck.txt), yarn build exit 0 (reviewer-build.txt), yarn test json (reviewer-test.json, reviewer-test.txt): 1614 tests, 1613 passed, 0 failed, 1 skipped, exit 1 for two install test files whose beforeAll hook timed out under load; the rerun of those two files passed, 12 tests, exit 0 (reviewer-install-rerun.txt). The 19 executable WI-0272 cases passed.'
+      tier: integration
+      source: host
+    - id: EVID-003
+      kind: command
+      ref: .docs/work-items/WI-0272/work-item.json
+      claim: work-item validate WI-0272 --json exit 0 (through gate-run); STATE validate exit 0; the schema gate over every *.schema.json exit 0; work-item trace shows every criterion with passing executions and no gap; work-item amendments shows every requirement in force.
+      tier: cli-audit
+      source: host
+    limitations:
+    - work-item merge-check is not registered in this build, so there is no merge-check result.
+    - I did not re-run the implementer fail-without-change run; I relied on the recorded output (all 19 executable tests fail with the production paths restored) and on reading each test against the code. The recorded run notes that the second half of TC-GUARD-DECIDE (planner, reviewer and integrator may escalate) was not reached and may pass either way.
+    - The agent definitions are checked as text; no live agent session followed the new escalation sections, and the guard was exercised through its hook entry in temporary repositories, not in a live session.
+    - This is a re-review after a rebase that stopped on a conflict; the primary branch has since moved by one commit (WI-0253 start, 44947e2d), which changes only .docs/work-items/WI-0253/work-item.json. The full suite did not pass in one run because of the two timeouts named above; the rerun of those files is the only evidence that they pass on this tip.
+    nonClaims:
+    - This review is not an approval to deploy or publish; integration into master is the integrator's step. It does not establish that the agents judge a match correctly.
+    executionReceipt:
+      executionId: WI-0272-30000000_EXEC-REVIEW-R1
+      status: succeeded

@@ -66,6 +66,37 @@ review result as a re-review, naming the branch tip you reviewed. If you find a 
 finding. After committing the re-review, run
 `STATE clear --work-item <ID> --key rereview`.
 
+## Escalation areas (stage `review`, a re-review included, before you review)
+A repository owner may declare escalation areas in `.docs/repository-guidelines.md`: any change in such an
+area must be approved by the user before it proceeds. They are the clauses `ESCALATION-<n>` of the optional
+section `## Escalation areas`, each with a description and, optionally, path globs (`Paths:`). In stage
+`review`, after Read and before you review anything else, you judge whether the change of the branch
+(`git diff <primary>...HEAD`) touches one. Stage `amendment-review` has no such step.
+
+How to judge. Read the areas with `sdlc guidelines show --all --json` (`escalationAreas`). A repository
+without a guidelines file, or whose file has no escalation area, escalates nothing. A work item touches an
+area when a path it changes (a path of `git diff --name-only <primary>...HEAD`) matches one of the area's
+globs, or when what it changes falls under the area's description read in plain language, also when it has
+that effect only indirectly. When you cannot tell whether the work item touches an area, or cannot read the
+areas because the guidelines file does not validate, you do not pass your point: you escalate (or, without
+readable areas, flag the work item for the user with `STATE flag`). No command decides a match for you: a
+glob that matches a changed path counts as touching the area, and you judge the rest.
+
+The stop. Read the approvals recorded for the work item with `STATE status`: the entries of
+`escalationDecisions` of its item state with `point` `review` and `decision` `approved`, each with the
+`areas` it names.
+1. For every area the change touches that no approval at point `review` names, run `STATE escalate
+   --work-item <ID> --point review` once, with one `--area ESCALATION-<n>` for each such area, `--by
+   sdlc-reviewer` and `--reason "<why the change touches the areas>"`. Commit nothing, record no review, and
+   stop: the work item waits as `needs-user` until the user decides, and a rejection by the user keeps it
+   stopped. An `escalate` that exits 2 means an escalation is already open: report that and stop.
+2. When approvals at point `review` name every area the change touches, go on with the review, and write each
+   approval at point `review` that work-item.json does not hold yet into its optional `escalations` list, in
+   your review commit: `point` `review`, `areas`, `matchedBy` (the approval's `escalatedBy`), `match` (its
+   `escalationReason`), `decidedBy`, `reason`, and `decidedAt` (the approval's `at`), each copied as `STATE
+   status` shows it. An approval is held when an entry with the same `point`, `areas` and `decidedAt` is
+   there. That is the only change the escalation makes to work-item.json; the review criteria are unchanged.
+
 ## Amendment review (stage `amendment-review`)
 Your prompt has `Stage: amendment-review`, with `Branch:`, `Requested by:`, an `Amendments:` block (one
 `- <target>: <wording>` line for each amendment; a target may be a requirement of the work item), a

@@ -951,13 +951,19 @@ repository ships one. The form is:
   `### Now`, `### Next`, `### Later` and `### Not planned` under Roadmap, each
   present and in that order. A section may be empty; its heading stays. A
   level-one title line before `## Vision` and HTML comments anywhere are
-  ignored.
+  ignored. The optional level-two section `## Escalation areas` (WI-0272) stands
+  between `## Roadmap` and `## Change log` when the file has it, once, and a file
+  without it validates; section 3.9 says what it is for.
 - Clauses: list items `- <ID>: <text>` whose identifier is `SCOPE-<n>` (under
-  Scope), `BOUND-<n>` (Bounds), `CONSTRAINT-<n>` (Constraints) or `ROADMAP-<n>`
-  (one of the four Roadmap subsections). The text may continue on following
-  lines. A clause outside its own section, a list item in a clause section that
-  does not start with such an identifier, and an identifier used twice anywhere
-  in the file are violations.
+  Scope), `BOUND-<n>` (Bounds), `CONSTRAINT-<n>` (Constraints), `ROADMAP-<n>`
+  (one of the four Roadmap subsections) or `ESCALATION-<n>` (under Escalation
+  areas). The text may continue on following lines. A clause outside its own
+  section, a list item in a clause section that does not start with such an
+  identifier, and an identifier used twice anywhere in the file are violations.
+  An `ESCALATION-<n>` clause may give path globs as hints on a continuation line
+  `Paths: <glob>, <glob>, ...`; the line is not part of the clause's description,
+  and the parser returns its globs, in order, with the clause (clause kind
+  `escalation`).
 
 `sdlc guidelines validate [--file <path>] [--json]` checks that form and
 changes nothing. Without `--file` it reads `.docs/repository-guidelines.md`
@@ -993,7 +999,9 @@ stderr):
   Now`, the clauses of Scope, Bounds and Constraints, and `Roadmap / Now`.
 - `--future`: `Vision / Direction` and the clauses of `Roadmap / Next`, `Later`
   and `Not planned`.
-- `--all`: every part of the file, in file order, with the change log.
+- `--all`: every part of the file, in file order, with the escalation areas
+  (the part `Escalation areas`, each as `<ID>: <description>` with its globs)
+  and the change log.
 - `--history`: the change log and the commits that changed the file on the
   primary branch, newest first, each as its commit and its subject.
 
@@ -1006,7 +1014,9 @@ printed: `schema`, `branch`, `path` and `view` (`current`, `future`, `all` or
 `history`), and the parts of its form: `frontMatter` (`version`, `updated`,
 `owner`), `vision` (`now` and `direction`, as the form holds them), `scope`,
 `bounds` and `constraints` (arrays of `{ id, text }`), `roadmap` (`now`, `next`,
-`later` and `notPlanned`, as the form holds them), `changeLog`, and for
+`later` and `notPlanned`, as the form holds them), for `all` `escalationAreas`
+(an array of `{ id, text, paths }`, `paths` empty for an area without globs, and
+`[]` for a file without the section), `changeLog`, and for
 `history` `commits` (an array of `{ commit, subject }`). A file that does not
 exist on the primary branch, or does not validate (the findings of `guidelines
 validate`), is one line on stderr that names the file, nothing on stdout, and
@@ -1045,7 +1055,7 @@ node ./bin/cli.js work-item accept|reject \
   as `work-item withdraw` converts it (`title`, `priority: medium`, the mapping,
   then every byte after the heading line).
 - **Clauses and version.** `--clause` is repeatable and names a clause
-  (`SCOPE-n`, `BOUND-n`, `CONSTRAINT-n` or `ROADMAP-n`) of
+  (`SCOPE-n`, `BOUND-n`, `CONSTRAINT-n`, `ROADMAP-n` or `ESCALATION-n`) of
   `.docs/repository-guidelines.md` on `master` (section 3.6); an unknown or
   repeated clause is refused. `guidelinesVersion` is the `version` of those
   guidelines, or `null` when `master` has no guidelines file, in which case
@@ -1138,6 +1148,83 @@ filer files the approved ones. The code is in `.claude/scripts/`:
   role may also write a new `<key>.md` directly in
   `<sdlc home>/repositories/<name>/drafts/`, the draft directory of the
   proposal-only mode of section 7, and no other file under the sdlc home.
+
+### 3.9 Escalation areas
+
+A repository owner can declare areas in which any change must be approved by
+the user before it proceeds. The areas live in the optional section `## Escalation
+areas` of `.docs/repository-guidelines.md` (section 3.6), between `## Roadmap` and
+`## Change log`: list items `- ESCALATION-<n>: <description>`, whose description
+is plain language and may continue on following lines, and which may give path
+globs as hints on a continuation line `Paths: <glob>, <glob>, ...`. A repository
+without a guidelines file, or whose file has no escalation area, escalates
+nothing. Escalation only adds stops: every existing gate, hold and check stays
+as it is.
+The merge train cannot judge a match, so while the guidelines of the primary
+branch declare escalation areas, or do not validate, it leaves every `integrate`
+item to the integrator agent, which judges point `merge` and merges.
+
+**How to judge.** The agents read the areas with `sdlc guidelines show --all
+--json` (`escalationAreas`, each `{ id, text, paths }`). A work item touches an
+area when a path it changes (for the request acceptor and the planner, a path
+the request or the plan would change) matches one of the area's globs, or when
+what it changes falls under the area's description read in plain language, also
+when it has that effect only indirectly. An agent that cannot tell whether a work
+item touches an area, or cannot read the areas because the guidelines file does
+not validate, does not pass its point: it escalates (or, without readable areas,
+flags the work item for the user). No command decides a match: a glob that matches
+a changed path counts as touching the area, and the agent judges the rest.
+
+**The four points.** Each point has one agent that judges, before the work
+item passes it:
+
+| Point | Stage | The agent that judges | What it judges |
+| --- | --- | --- | --- |
+| `acceptance` | `accept` | `sdlc-request-acceptor`, for a request its check accepts | the request |
+| `planning` | `plan`, `plan-revise` | `sdlc-planner`, before it commits | the request and the plan (its requirements and ownedPaths) |
+| `review` | `review`, a re-review included | `sdlc-reviewer`, before it reviews | `git diff <primary>...HEAD` |
+| `merge` | `integrate` | `sdlc-integrator`, after the preconditions and before the gate | `git diff <primary>...<branch>` |
+
+**The commands.** The state script (`STATE`, section 6) has two commands:
+
+- `escalate --work-item <ID> --point <acceptance|planning|review|merge> --area
+  <ESCALATION-n> [--area ...] --by <agent> --reason <text>`, run by the agent of
+  the point for every area the work item touches that no approval at that point
+  names. It records the open escalation in the item state and one event, and
+  the agent stops without passing its point (the planner and the reviewer commit
+  nothing, the integrator releases its lock and merges nothing). A missing or
+  invalid option exits 1 and records nothing; an escalation that is already open
+  exits 2.
+- `escalation-decide --work-item <ID> --decision <approved|rejected> --by <who
+  decided> --reason <text>`, run only by the dispatcher (the agent guard blocks
+  every other role), only to carry out the answer the user gave, with the user's
+  name and reason. It closes the open escalation and keeps the decision (the
+  point, the areas, the escalating agent and its reason, the decision, who decided,
+  why, and when) in the `escalationDecisions` of the item state, which `STATE
+  status` prints; without an open escalation it exits 1.
+
+**The hold.** While an escalation is open, the dispatch classification
+(`sdlc work-item dispatch agents`) lists the work item `needs-user` with an
+`escalation` property (`point`, `areas`, `agent`, `reason`, `at`) and starts no
+agent for it, while every other work item is dispatched as before; the dispatcher
+asks the user to approve or reject it. A hold for manual handling still comes
+first. An approval lets the work item resume at its point: it is classified as it
+would be without the escalation, and the agent of the point goes on, recording the
+approval. A rejection keeps the work item `needs-user` (as a flag) until the user
+clears it with `clear --key needs-user`; the rejection stays in the item state.
+
+**Where the match and the approval are recorded.** At point `acceptance` in the
+request's `acceptance` mapping: the request acceptor records the acceptance with
+`sdlc work-item accept` (section 3.7), with `--by` the user who approved,
+`--reason` the user's reason and a `--clause ESCALATION-<n>` for each escalation
+area. At the points `planning`, `review` and `merge` in the optional `escalations`
+list of work-item.json (work-item/v4): one entry for each approval, with `point`,
+`areas`, `matchedBy` and `match` (the agent that found the match and why),
+`decidedBy` and `reason` (who approved and why) and `decidedAt`. The planner
+writes its entries in the planning commit, the reviewer in its review commit, and
+the integrator in one commit on the context branch before gate step 4, which the
+guard allows only while the approval at point `merge` is recorded, and which
+changes nothing else.
 
 ## 4. Branch-safe work-item processing
 
@@ -1643,8 +1730,10 @@ work-item reject`, each with `--by sdlc-request-acceptor` and one `--clause` for
 clause it cites, between taking and releasing the main-checkout lock. For an
 undecided request it records nothing and flags the work item with one question for
 the owner (`STATE flag --by sdlc-request-acceptor`), so that it waits as
-`needs-user` until the owner decides. Its guard role, `request-acceptor`, lets it run
-only those two commands, the `lock`, `unlock` and `flag` commands of the state
+`needs-user` until the owner decides. For a request it accepts it also judges the
+escalation areas of the guidelines and may stop with `STATE escalate` (section 3.9).
+Its guard role, `request-acceptor`, lets it run
+only those two commands, the `lock`, `unlock`, `flag` and `escalate` commands of the state
 script and reading commands, and lets it write no file; no other agent role may run
 `sdlc work-item accept` or `sdlc work-item reject`, and the owner runs them by hand.
 A rejected request is also refused by the
