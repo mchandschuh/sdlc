@@ -57,7 +57,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -121,4 +121,162 @@ task:
         ref: .docs/work-items/WI-0294/steps/WI-0294-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: 'Round 1 review of branch tip a796aa15 (four commits on master d7cbdeb9..). Decision accepted: no high finding. The
+      scorer definition (planner guard role, sonnet, Read/Grep/Glob/Bash/Write, one commit of the score record), the work-item-score/v1
+      schema, the `scoring` setting (config/defaults.json off, sdlc-configuration.mjs, sdlc-config/v2, committed .sdlc/config.json
+      on), the `score` stage (START_ORDER after plan, planner role and caps, AGENT_OF_STAGE, prompt with Planning branch, front-matter
+      and planning-wait holds, upgrade-requested stays plan, a branch whose only commits add the score record is plan), the haiku
+      rule (plan, plan-revise from the planning branch; implement, rework, resume from the primary branch; upgrade model wins;
+      strategy-review and review take none; invalid or higher scores take none), the hook admission (exactly request, or request
+      plus score record) and the planner text are implemented in code, not only asserted. The diff stays inside the implementation
+      ownedPaths (original plus the approved scope request) and WI-0294 records; no forbiddenFileWrites entry is touched. Gates
+      reproduced through STATE gate-run: yarn typecheck 0, yarn build 0, yarn test 1542 passed 1 skipped with one hook timeout
+      in tests/install/WI-0290-acceptance.test.ts under parallel load (a file this branch does not touch; it passes alone, 5 tests),
+      schema-validate of the three schemas the branch touches exit 0, STATE validate 0, work-item validate valid. work-item trace:
+      98 rows, 0 gaps, 0 unresolved references. sdlc work-item merge-check is not registered in this build.'
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: '#criterion/CRIT-001'
+      status: satisfied
+      summary: 'REQ_001: .claude/agents/sdlc-work-item-scorer.md has name, model sonnet, tools Read, Grep, Glob, Bash, Write (no
+        Edit, NotebookEdit or Agent) and one PreToolUse hook `planner --agent sdlc-work-item-scorer`. The body states the stage-score,
+        no-score-record and no-work-item.json preconditions, the `git worktree add -b <ID>-planning` step, the three default keys
+        with level and rationale, the schema form, the one commit with the exact subject and the trailer, and that it writes no
+        other file, runs no STATE planning and never pushes, tags or skips hooks. The guard''s planner rule (writes only under
+        .docs/work-items/<ID>/, never strategy-review) lets the scorer write its record, which I read at .claude/hooks/sdlc-agent-guard.mjs:923-929.
+        TC-SCORER-DEFINITION asserts these and is marked once.'
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-002'
+      status: satisfied
+      summary: 'REQ_002 (amended wording in force): src/core/work-item-dispatch-agents.ts classifyPlanning returns `score` only
+        when config.scoring is `on`, the planner did not record upgrade-requested (that branch returns before), no commit is ahead
+        or none changes a planning record other than the score record and strategy-review, and neither the planning branch (or
+        primary when the branch does not exist) holds the record; blocked holds for front-matter dependsOn and planning waits
+        apply to score as to plan; ROLE_OF_STAGE maps score to planner so caps, urgent caps and claims are shared; the start entry
+        names sdlc-work-item-scorer with no model and the prompt with `Planning branch:`. START_ORDER, the response schema enums,
+        the dispatcher Agent list, DISPATCHED_AGENTS and the pause stage list know score. config/defaults.json is `off`, validateConfig
+        refuses any other value naming the file and key, .sdlc/config.json sets `on` (git diff adds only that line). Tests TC-CONFIG-SETTING,
+        TC-CONFIG-REFUSED, TC-SCORE-STAGE (caps 1 shared between score and plan, claims both ways, blocked and upgraded cases),
+        TC-SCORED-PLANNING-BRANCH, TC-SCORING-OFF, TC-START-ORDER-AND-SCHEMA, TC-SCORER-RUN-RECORDED pass; TC-SDLC-ENABLED reproduced
+        by inspection.'
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-003'
+      status: satisfied
+      summary: 'REQ_003: classifyRequestOnlyWorkItems treats exactly the request, or exactly the request and the score record,
+        as request-only; the title check and the deletion check are unchanged, and any extra file or a score record beside a work-item.json
+        goes to validation. TC-HOOK-SCORE-COMMIT (real CLI exit 0, no output, one commit; a stub CLI that fails every validation
+        still commits and its log has no work-item validate) and TC-HOOK-OTHER-FILES (task record beside the score record is refused
+        with Work item record not found and the index unchanged; work-item.json plus score record is sent to validation, real
+        CLI accepts and a failing stub refuses; a lone request stays request-only) would fail if the admission were widened or
+        dropped.'
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-004'
+      status: satisfied
+      summary: 'REQ_004 and REQ_005: the schema is a closed record whose scores object requires complexity, risk and levelOfEffort,
+        admits keys matching ^[a-z][A-Za-z0-9]*$ and closes each score to level (routine, moderate, high) and a non-empty rationale;
+        TC-SCHEMA-ACCEPTS and TC-SCHEMA-REJECTS cover each defect of AC_002. lowScore() validates the record with Ajv against
+        that schema and requires both complexity and levelOfEffort routine; the model is applied only to plan, plan-revise, implement,
+        rework and resume, only when no upgrade model is set, so strategy-review, review and integration take none. TC-PLANNER-MODEL
+        walks plan, strategy-review, plan-revise round 2 (haiku) and round 3 at upgradeAfterFailedRounds (opus), plus upgrade-requested;
+        TC-IMPLEMENTER-MODEL walks implement, resume, review (none) and rework; TC-MODEL-NOT-LOW covers moderate, high, level
+        low, a non-JSON file and no record for planner and implementer stages. Recorded fail-without-change proof shows 13 of
+        16 tests failing without the change and explains the three that pass either way (CONFIG-REFUSED, SCORING-OFF and HOOK-OTHER-FILES
+        are guards whose positive halves fail). By reasoning, dropping the routine check, adding strategy-review to LOW_SCORE_STAGES
+        or reading the wrong branch for an implementer stage fails these assertions.'
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-005'
+      status: satisfied
+      summary: 'REQ_006, REQ_007, REQ_008 and the non-goals: sdlc-planner.md section 2, section 4 and the Revise section account
+        for the scorer commit and keep the existing clauses (TC-PLANNER-DEFINITION); .docs/work-item-scoring.md has the research
+        (five methods), the criteria of the three levels for each key, the record and custom keys, the setting, the model rule
+        and the alignment section; SKILL.md describes the setting, stage, record, model rule, hook rule and agent and I found
+        no sentence that contradicts the code. No schemas/work-item/, src/core/work-item-dispatch.ts, guard, strategy-reviewer,
+        reviewer, implementer or integrator definition, sdlc-status or the watcher changed. Existing tests change only by the
+        pinned-list entries and re-pins named in the result (agent lists, WI-0267 start order, WI-0099 printed configuration,
+        WI-0283 policy document, config-show literals, bundle agent count) and carry no new marker. The new tests use temporary
+        repositories. All sixteen executable cases have one implementation entry and one marker; the inspection and operational
+        cases have executions EXEC-002 to EXEC-004.'
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs: []
+    findings:
+    - id: WI-0294-30000000_FIND-001
+      severity: informational
+      status: waived
+      message: 'Priority lesser; not pursued. scripts/launch.mjs AGENTS (the list its preflight checks for existing agent definitions)
+        does not name sdlc-work-item-scorer, so a missing scorer definition is not reported by the preflight. The scorer still
+        runs: a bundle launch writes suffixed copies of every file in the bundle''s .claude/agents, and the entry agent''s Agent
+        list was extended. The change is one list entry in a file outside this work item''s ownedPaths and the non-goals forbid
+        a launch.mjs option change, and a missing definition only breaks the optional score stage.'
+      requestedChange: None.
+      criterionRefs:
+      - '#criterion/CRIT-001'
+      affectedRefs:
+      - scripts/launch.mjs
+      evidenceRefs:
+      - EVID-001
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0294-20000000#result/implementation
+      claim: Read the full `git diff master...HEAD` at a796aa15 (27 paths) and the code of classifyPlanning, classify, buildPrompt,
+        lowScore, validScoreRecord, the hook classifier, the scorer and planner definitions, the schema, the tests and the changed
+        test pins. Every changed path is in the implementation ownedPaths (including the seven added by the approved scope request)
+        or under .docs/work-items/WI-0294/.
+      tier: inspection
+      source: host
+    - id: EVID-002
+      kind: test
+      ref: tests/claude-entry-dispatch/WI-0294.test.ts
+      claim: 'Through STATE gate-run on the branch tip: yarn typecheck 0, yarn build 0, yarn test (JSON reporter, .claude/.scratch/WI-0294/reviewer-suite.json):
+        1542 passed, 1 skipped, 1 hook timeout in tests/install/WI-0290-acceptance.test.ts under parallel load, which does not
+        touch this diff and passed alone (5 tests) through gate-run; schema-validate of work-item-score, dispatch-agents and sdlc-config
+        schemas exit 0; STATE validate --work-item WI-0294 exit 0; node bin/cli.js work-item validate valid. work-item trace:
+        98 rows, 0 gaps, 0 unresolved references (.claude/.scratch/WI-0294/reviewer-trace.txt).'
+      tier: integration
+      source: host
+    - id: EVID-003
+      kind: command
+      ref: .docs/work-items/WI-0294/steps/WI-0294-20000000-implementation.yaml
+      claim: 'Reproduced the inspection and operational cases: .sdlc/config.json adds only `scoring: on`, the scoring document
+        and SKILL.md sections were read against REQ_007 and the code; `sdlc work-item amendments --work-item WI-0294` lists the
+        WI-0283-driven amendments of REQ_002_AC_001 and AC_007 as in force. `sdlc work-item merge-check` is not registered (Unknown
+        arguments).'
+      tier: cli-audit
+      source: host
+    limitations:
+    - No mutation was run on a copy; fail-without-change was checked by reading the recorded run and by reasoning on the model-rule
+      and score-stage conditions.
+    - The scorer is proven by the text of its definition and the guard rule, not by an agent run.
+    - The classification validates scoredAt only as a string (Ajv without formats), as the implementation records; the schema
+      itself requires date-time.
+    - The full-suite run had one load-induced hook timeout in an untouched install suite; it passed when rerun alone.
+    nonClaims:
+    - This review is not an approval to deploy or publish; integration into master is the integrator's step.
+    executionReceipt:
+      executionId: WI-0294-30000000_EXEC-REVIEW-R1
+      status: succeeded
