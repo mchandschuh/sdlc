@@ -1,0 +1,107 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0301
+taskUid: WI-0301-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0301-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the target forms of sdlc use and the shim refusal of a conflicting SDLC_BUNDLE and its override flag
+objective: Independently review the WI-0301 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0301/work-item.json
+    - .docs/work-items/WI-0301/steps/WI-0301-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0301/steps/WI-0301-20000000-implementation.yaml
+    - README.md
+    - SKILL.md
+  informational:
+    - scripts/sdlc-shim.mjs
+    - src/cli/commands/use.command.ts
+dependsOn:
+  - WI-0301-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0301/steps/WI-0301-30000000-review.yaml
+  commitSubject: "WI-0301: review(cli): inspect sdlc use targets and the shim override"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0301
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the target forms and refusals of sdlc use, the shim refusal and flag, the re-pins, the documentation, the changed paths and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0301-20000000
+      result:
+        ref: WI-0301-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: "`use` takes a bundle id (a valid id wins over a directory name) or a directory path resolved through the nearest binding at or above it, writes only current.json as today, prints the one line with id, version and for a path the root and the binding file, and refuses each failing target with exit 1, one line and no change."
+        purpose: Verify use.
+        required: true
+        evidenceRefs:
+          - WI-0301-20000000#result/implementation
+      - id: CRIT-002
+        statement: The shim refuses a SDLC_BUNDLE that differs from the binding that applies (nearest binding or --repository) with one line naming both ids and the flag and runs nothing; with the flag, in either order with --repository, it runs the SDLC_BUNDLE bundle with one warning line and does not forward the flag; every other selection is unchanged and the shim writes nothing.
+        purpose: Verify the shim.
+        required: true
+        evidenceRefs:
+          - WI-0301-20000000#result/implementation
+      - id: CRIT-003
+        statement: The re-pins are only the captured literals of use.json, the golden help of use and the removed SDLC_BUNDLE row of TC-PRECEDENCE, with no marker added, moved or renamed; the new tests cannot pass vacuously; README.md and SKILL.md describe the implemented behavior; every changed path is owned and no forbidden path changed; the gates pass.
+        purpose: Verify re-pins, tests, documentation, scope and gates.
+        required: true
+        evidenceRefs:
+          - WI-0301-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0301-20000000#result/implementation
+        purpose: Inspect the command, the shim, the tests, the re-pins and the recorded runs.
+        required: true
+        minimumTier: inspection
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0301/steps/WI-0301-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve a release, deployment, remote publication, or production readiness.
+  result: null
