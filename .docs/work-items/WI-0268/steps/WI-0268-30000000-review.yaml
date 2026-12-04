@@ -115,7 +115,7 @@ task:
   result:
     status: complete
     decision: accepted
-    summary: "Round 1 review of branch WI-0268-request-acceptor-agent, tip d1002e9e. No high finding; decision accepted. The agent definition, the request-acceptor guard role, the refusal of the two decision commands to every other role, the cap `caps.requestAcceptor` (default 1), the role and agent mapping that starts the agent for stage `accept`, the dispatcher definition and SKILL.md each meet their requirement in the code, not only in a test. I re-ran typecheck, build and the full suite through STATE gate-run (all exit 0; 1305 tests, 1304 passed, 0 failed, 1 opt-in skip; all eleven WI-0268 tests passed) and `work-item trace` (41 rows, 0 gaps, 0 unresolved references). Two guard mutations in a copy of the tree outside the worktree were each caught by the expected test. The two paths outside the original ownedPaths (src/core/work-item-dispatch-agents.ts and the closed dispatch-agents schema) overlap forbiddenFileWrites entries of the non-goal no-commands-stage-or-reader and were granted by the approved scope request (commit 54d49374), which names both; the changes add only role/agent map entries, a comment, cap and enum entries. One lesser finding, drafted for the sdlc repository. merge-check is not registered in this build."
+    summary: "Round 1 re-review (the rebase onto master a8d2a870 stopped on conflicts in .claude/hooks/sdlc-agent-guard.mjs, .claude/scripts/sdlc-orchestrator-lib.mjs and SKILL.md) of branch WI-0268-request-acceptor-agent, tip 99a7d078d7b68fc8b5df62ab1771fffc97122f6b. Re-review result: no high finding; decision accepted. The primary branch changed the three files for WI-0231 (pause and resume, dispatcher only), WI-0283 (layered configuration: the defaults moved from DEFAULT_CONFIG in the library to config/defaults.json, the closed sdlc-config/v2 schema and CAPS_KEYS) and WI-0267 (the accept stage text of SKILL.md). The merged guard keeps the pause check and adds the request-acceptor state-call check after it, so both hold; the library takes master unchanged and the cap moved to config/defaults.json, CAPS_KEYS and the closed config schema, files granted by the approved scope request 747eb96f (the schema is a forbidden path, granted for exactly that path and this task, and the change adds one cap property); SKILL.md takes master text with the acceptor start; WI-0283_REQ_005 amends WI-0268_REQ_004_AC_001 (per-user repository file), which TC-CONFIG-CAP follows. Gates re-run on this tip (see EVID-005). First-round text follows. Round 1 review of tip d1002e9e: No high finding; decision accepted. The agent definition, the request-acceptor guard role, the refusal of the two decision commands to every other role, the cap `caps.requestAcceptor` (default 1), the role and agent mapping that starts the agent for stage `accept`, the dispatcher definition and SKILL.md each meet their requirement in the code, not only in a test. I re-ran typecheck, build and the full suite through STATE gate-run (all exit 0; 1305 tests, 1304 passed, 0 failed, 1 opt-in skip; all eleven WI-0268 tests passed) and `work-item trace` (41 rows, 0 gaps, 0 unresolved references). Two guard mutations in a copy of the tree outside the worktree were each caught by the expected test. The two paths outside the original ownedPaths (src/core/work-item-dispatch-agents.ts and the closed dispatch-agents schema) overlap forbiddenFileWrites entries of the non-goal no-commands-stage-or-reader and were granted by the approved scope request (commit 54d49374), which names both; the changes add only role/agent map entries, a comment, cap and enum entries. One lesser finding, drafted for the sdlc repository. merge-check is not registered in this build."
     actor:
       id: sdlc-reviewer
       role: code-reviewer
@@ -184,6 +184,17 @@ task:
       - scripts/launch.mjs
       evidenceRefs:
       - EVID-001
+    - id: WI-0268-30000000_FIND-003
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. The new refusal of `sdlc work-item accept` and `reject` for every role but the request acceptor also refuses their `--help` forms (WI-0157 allows help calls only of `work-item new`, `new edit`, `start` and `ref migrate-*`, which predate the two commands). The refusal is what WI-0268_REQ_003_AC_003 asks for, the agents have no need of that help, and the guard's own help-call list belongs to WI-0157."
+      requestedChange: None in this round.
+      criterionRefs:
+      - "#criterion/CRIT-002"
+      affectedRefs:
+      - .claude/hooks/sdlc-agent-guard.mjs
+      evidenceRefs:
+      - EVID-005
     evidence:
     - id: EVID-001
       kind: diff
@@ -209,10 +220,17 @@ task:
       claim: "Mutations in a copy of the tree (git archive of HEAD with the worktree's node_modules linked) at /tmp/claude-1000/-home-michael-src-github-sdlc/1f7e369a-ce3e-4fd2-8373-158190c68e14/scratchpad/mut268, outside the worktree, running tests/agent-definitions/WI-0268.test.ts: baseline 8 of 8; dropping the `main-checkout` name check failed TC-GUARD-BLOCKS; disabling the other-role refusal of accept and reject failed TC-GUARD-OTHER-ROLES."
       tier: unit
       source: host
+    - id: EVID-005
+      kind: command
+      ref: .docs/work-items/WI-0268/steps/WI-0268-10000000-test-strategy.yaml
+      claim: "Re-review at tip 99a7d078, each through STATE gate-run in the worktree: `yarn typecheck` exit 0, `yarn build` exit 0, `yarn test --reporter=json --outputFile=.claude/.scratch/WI-0268/reviewer-r1b-test-results.json` exit 0: 1538 tests, 1537 passed, 0 failed, 1 skipped; all eleven WI-0268 tests passed. `sdlc work-item trace`: valid, 41 rows, 0 gaps, 0 unresolved references. `STATE validate --work-item WI-0268` and `work-item validate` valid. `git merge-tree --write-tree master HEAD` merges without conflict. The guard run by hand: accept and reject are allowed for request-acceptor and refused for implementer; `work-item list` is allowed for both."
+      tier: cli-audit
+      source: host
     limitations:
     - "The definition tests prove the text of the instructions, not that a live agent follows them or judges a request correctly; the preview tests prove the start list, not that a live dispatcher starts the agent."
     - "`sdlc work-item merge-check` is not registered in this build (Unknown arguments), so it was not run."
     - "Mutation testing was done on two guard sites only; the cap, role mapping and definition tests rest on the implementer's fail-without-change record and on reading the code."
+    - "The re-review repeated no mutation test: the guard and the tests changed only by the conflict resolution and the re-pins named in the implementation result, and the gates and trace pass on the rebased tip. The branch is behind master d7cbdeb9 by unrelated work items; merge-tree shows no conflict."
     nonClaims:
     - This review is not an approval to deploy or publish; integration into master is the integrator's step.
     executionReceipt:
