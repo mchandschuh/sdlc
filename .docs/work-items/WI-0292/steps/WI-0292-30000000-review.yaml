@@ -44,7 +44,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: reviewed
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -96,4 +96,148 @@ task:
         ref: .docs/work-items/WI-0292/steps/WI-0292-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: changes_requested
+    summary: 'Round 1 review of branch tip 8e342045 (one commit on master d41418a5; master has since moved to 7aeaf055). Decision:
+      changes_requested, one high finding. The branch changes only the two task records under .docs/work-items/WI-0292/steps/
+      (git diff --name-status master...HEAD lists 2 M paths); the 13 drafts are untracked files in requires-approval/ of the main
+      checkout, which the reviewer read in the queue itself. Coverage (CRIT-001) is met: the recommendations table has 20 rows,
+      10 `sdlc`, 0 `sdlc-dev`, 10 `no change`; each of the 10 sdlc rows (git_hooks.mjs, launch.mjs, sdlc-agent-guard.mjs, sdlc-dispatch-preview.mjs,
+      sdlc-dispatch-watch.mjs, sdlc-merge-train.mjs, sdlc-orchestrator-state.mjs, sdlc-request-filer.mjs, sdlc-run-usage.mjs,
+      sdlc-status.mjs) is named with its command by a draft, the 41 `commands` entries of the state script (counted by the reviewer
+      on the branch) are split 10+11+6+7+6 plus usage, and no draft is written for a no-change script. Form and unfiled state
+      (CRIT-002, first half) are met: the reviewer parsed all 13 files with readRequestDraft of .claude/scripts/sdlc-orchestrator-lib.mjs
+      (ok for 13, the three sections present in each; reviewer-check-form.mjs), requires-approval/ holds 13 WI-0292- keys and
+      accepted/, rejected/ and failed/ hold none, and no master commit carries a Request-Draft line of these keys. Every repository
+      path the drafts name exists on the branch except the legacy .claude/sdlc-orchestrator.json (named as legacy) and one path
+      written relative to .claude/scripts. The detail half of CRIT-002 is not met, because the drafts contradict the repository
+      on callers (FIND-001): the branch contains WI-0294, which added .claude/agents/sdlc-work-item-scorer.md; the agent names
+      the state script (STATE, `STATE config --key commitTrailer`, `STATE filing-target`) and registers the guard (planner role),
+      so 11 of the 12 agent definitions name the state script and all 12 register the guard, and the guard has 11 roles (request-acceptor).
+      Drafts say ten of eleven, eleven and ten, and list the callers without the scorer. The implementer recorded the same counts
+      in EXEC-002 after rebasing onto WI-0294. Scope (CRIT-003) is met: only .docs/work-items/WI-0292/ changed, no forbidden path,
+      nothing filed, work-item validate and STATE validate exit 0 (valid true, 30 references resolved), work-item trace reports
+      8 rows 0 gaps. Gates through STATE gate-run on 8e342045: yarn typecheck 0, yarn build 0, yarn test 0 (101 files, 1584 passed,
+      1 skipped). `work-item merge-check` is not registered in this build. No test or marker was added, which is correct: all
+      five test cases are inspection or operational.'
+    actor:
+      id: sdlc-reviewer
+      role: design-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: '#criterion/CRIT-001'
+      status: satisfied
+      summary: Every one of the 10 `sdlc` rows of the table (0 `sdlc-dev` rows) has its script path and command named by at least
+        one of the 13 drafts, each draft names at least one such row, and none covers only a `no change` script. The state script
+        row is split into five drafts whose subcommand lists together equal the 41 entries of its commands object on the branch.
+      evidenceRefs:
+      - EVID-001
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-002'
+      status: unsatisfied
+      summary: 'Form and the unfiled state are satisfied (13 of 13 parse, three sections each, all in requires-approval/, none
+        filed). The agreement of "Required behavior" with the scripts and their callers is not: the drafts omit the sdlc-work-item-scorer
+        agent definition from the places that run the state script and the guard and state wrong counts of definitions and guard
+        roles (FIND-001). The strategy case TC-DRAFT-DETAIL fails on any contradiction with the callers.'
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      findingRefs:
+      - '#finding/WI-0292-30000000_FIND-001'
+    - criterionRef: '#criterion/CRIT-003'
+      status: satisfied
+      summary: git diff --name-status master...HEAD lists two modified records under .docs/work-items/WI-0292/steps/ and nothing
+        else; no forbidden path changed, no work item was filed, edited or started, work-item validate and STATE validate exit
+        0 and the three gates pass.
+      evidenceRefs:
+      - EVID-003
+      findingRefs: []
+    findings:
+    - id: WI-0292-30000000_FIND-001
+      severity: required
+      status: open
+      message: 'Priority high: a draft contradicts its callers, which the strategy case WI-0292-10000000_TC-DRAFT-DETAIL fails
+        on and WI-0292_REQ_002_AC_001 asks the drafts to get right (the places that run the script and must run the command instead).
+        The branch is rebased onto master d41418a5, which contains WI-0294 (fc68f3a8: .claude/agents/sdlc-work-item-scorer.md).
+        Evidence on the branch: `grep -l sdlc-orchestrator-state.mjs .claude/agents/*.md` lists 11 of the 12 definitions (all
+        but sdlc-advisor.md; the scorer runs `STATE config --key commitTrailer` and `STATE filing-target`), `grep -l sdlc-agent-guard
+        .claude/agents/*.md` lists 12 (the scorer registers `planner --agent sdlc-work-item-scorer`), and ROLES of .claude/hooks/sdlc-agent-guard.mjs
+        has 11 roles (request-acceptor is the eleventh). The drafts say otherwise: WI-0292-implementer-orchestrator-state-core.md
+        (Observed need: `ten of the eleven agent definitions ... all but sdlc-advisor.md`; Required behavior: `each of the ten
+        agent definitions` and a list of ten files without sdlc-work-item-scorer.md), WI-0292-implementer-orchestrator-guard.md
+        (`rules of ten roles` without request-acceptor, and `each of the eleven agent definitions that registers it` with a list
+        of eleven files without sdlc-work-item-scorer.md), and WI-0292-implementer-orchestrator-filing-steward-requests.md (the
+        `filing-target` callers list omits sdlc-work-item-scorer.md, which runs `STATE filing-target`). The implementation result
+        repeats it: EXEC-002 states the state script is named by ten of the eleven definitions and the guard registered in all
+        eleven, written after the rebase onto WI-0294. A work item carried out from these drafts would leave the scorer definition
+        on the script path, and its agent-definition tests would then fail or pass unnoticed.'
+      requestedChange: 'Correct the drafts in requires-approval/ (edit the three files in place; none was decided) and the implementation
+        record. State the counts as they are on the branch tip when the fix is made (11 of 12 definitions name the state script,
+        12 register the guard, 11 guard roles including request-acceptor) and add `.claude/agents/sdlc-work-item-scorer.md` to
+        the callers in the state-core draft (its `STATE` definition and `STATE config`), the guard draft (its PreToolUse registration)
+        and the filing-steward-requests draft (`filing-target`). Then re-run a search of `.claude/agents/*.md`, `.claude/hooks/`
+        and `scripts/` for each script name and command the drafts replace, against every draft, and fix any other caller or count
+        that differs (the reviewer found none besides these, but checked the other ten drafts by sampling their path and count
+        claims, not by a second full search). Correct EXEC-002 and the implementation summary to the same counts, rerun the form
+        check (readRequestDraft) on the edited files, and confirm that they stay in requires-approval/. Optional, not required:
+        say in the hook-handlers, merge-train, request-filer and state-script drafts that WI-0294 also changed scripts/git_hooks.mjs,
+        sdlc-merge-train.mjs, sdlc-request-filer.mjs and the state script, and that the port carries what each holds at its start.'
+      criterionRefs:
+      - '#criterion/CRIT-002'
+      affectedRefs:
+      - .claude/.scratch/sdlc-work-item-new/requires-approval/WI-0292-implementer-orchestrator-state-core.md
+      - .claude/.scratch/sdlc-work-item-new/requires-approval/WI-0292-implementer-orchestrator-guard.md
+      - .claude/.scratch/sdlc-work-item-new/requires-approval/WI-0292-implementer-orchestrator-filing-steward-requests.md
+      - .docs/work-items/WI-0292/steps/WI-0292-20000000-implementation.yaml
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0292-20000000#result/implementation
+      claim: 'The reviewer read git diff master...HEAD at 8e342045 and the 13 drafts in requires-approval/ of the main checkout
+        (the queue files, not the scratch copies): the table of .docs/transition-scripts-to-sdlc-commands/recommendations.md (20
+        rows, 10 sdlc) against the drafts; counted the 41 entries of the commands object of .claude/scripts/sdlc-orchestrator-state.mjs;
+        listed the agent definitions that name the state script and register the guard, and the guard ROLES; checked every repository
+        path the drafts name for existence; read in full the state-core, group-usage-agents, watch, item-facts, guard, hook-handlers
+        and merge-train drafts and the adapter draft, and the others by their path and count claims.'
+      tier: inspection
+      source: repository
+    - id: EVID-002
+      kind: validation
+      ref: .claude/.scratch/WI-0292/reviewer-check-form.mjs
+      claim: 'reviewer-check-form.mjs applies readRequestDraft to the 13 WI-0292- files of requires-approval/: ok true for all
+        13, and each holds the sections Observed need, Required behavior and Scope limits. requires-approval/ lists 13 WI-0292-
+        keys, accepted/ 0, rejected/ 0, failed/ 0, and `git log master --grep "Request-Draft: WI-0292-"` prints nothing.'
+      tier: cli-audit
+      source: host
+    - id: EVID-003
+      kind: test
+      ref: .claude/.scratch/WI-0292/reviewer-gate-yarn-test.log
+      claim: 'STATE gate-run on 8e342045: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (Test Files 101 passed, Tests
+        1584 passed, 1 skipped; reviewer-gate-summary.txt and the three reviewer-gate-*.log files). STATE validate --work-item
+        WI-0292 exit 0, node ./bin/cli.js work-item validate --work-item WI-0292 --json valid true with 30 references resolved,
+        work-item trace reports 8 rows, 0 gaps, 0 unresolved references (no marker is required: every case is inspection or operational),
+        git diff --name-status master...HEAD lists only the two records of WI-0292.'
+      tier: cli-audit
+      source: host
+    limitations:
+    - The reviewer read eight of the thirteen drafts in full and checked the other five (primary-gates, requests-merge-as-is,
+      file-requests, launch-command, filing-steward-requests apart from its caller list) by their path, count and caller claims
+      against the branch, not line by line; the subcommand lists of the state-script drafts were checked by count and by the union
+      of names, not option by option against the script.
+    - The reviewer judged agreement with the table, the scripts and their callers as read; the in-flight work items the drafts
+      name (WI-0202, WI-0275, WI-0295 and others) were not re-read.
+    - master has moved since the branch (7aeaf055); changes there after d41418a5 were not compared with the drafts.
+    - '`work-item merge-check` is not registered in this build, so no merge-check result exists.'
+    - The drafts are untracked files in the main checkout, so no commit records their bytes; the review reads the queue as it
+      was at review time.
+    nonClaims:
+    - This review does not approve any draft for filing and does not judge whether a recommended transition should be carried
+      out; the user decides each draft.
+    - This review is not an approval to deploy or publish.
+    executionReceipt:
+      executionId: WI-0292-30000000_EXEC-REVIEW-R1
+      status: succeeded
