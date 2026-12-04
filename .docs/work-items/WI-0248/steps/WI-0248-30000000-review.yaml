@@ -107,7 +107,8 @@ task:
     status: complete
     decision: accepted
     summary: |-
-      Round 1 review of tip ea104244 (on master 793ff5f3). Decision: accepted, with no high finding.
+      Round 1 review, re-review of the rebased branch tip 773a6ec2 (rebased onto master fb98bf3d, the merge of WI-0234; the first review accepted tip ea104244 on master 793ff5f3). Decision: accepted, with no high finding.
+      Re-review: the primary branch changed .claude/scripts/sdlc-request-filer.mjs and tests/orchestrator-request-drafts.test.ts through WI-0234 (f7832427: `undoFiling` moves master from the filer's own commit to that commit's own parent, so a commit that reached master in between stays; one marked test, TC-FILER-UNDO-KEEPS-INJECTED-COMMIT). The rebase conflicted in both files and was resolved. The merged filer keeps WI-0234's parent-based update-ref and its note texts, and only the recognition of an unreported request commit differs (`ownRequestCommit` in place of the subject-and-parent check); the two demands do not compete, because WI-0234 handles a request commit that is not on `before` and WI-0248 a foreign one on `before`. The merged test file keeps the WI-0234 test and the other existing tests unchanged (`git diff fb98bf3d...HEAD` adds 119 lines to it and deletes none). Master has moved since (WI-0288, WI-0290) without touching a file this branch changes. The trace gate and the review criteria were run again on the rebased tip.
       With no reported commit, `undoFiling` now moves master only when `ownRequestCommit` shows the tip is this filing's request commit: its parent is `before`, it adds exactly one path `.docs/work-items/<WI>/work-item-request.md`, its subject is `<WI>: request: <draft title>`, and the document it adds has front matter of exactly title, priority, `authoredBy` (the draft's `requestedBy`) and `fromRepository`, followed by a blank line and the draft body unchanged. Any other tip, or one that cannot be read, stays on master and the reason gets the existing `; master moved to <tip> and was left there` note. Both new tests pass, the trace has 3 rows and 0 gaps, and the gates pass.
     actor:
       id: sdlc-reviewer
@@ -184,16 +185,16 @@ task:
         ref: tests/orchestrator-request-drafts.test.ts
         tier: integration
         source: host
-        claim: "Through STATE gate-run --work-item WI-0248 --agent sdlc-reviewer: yarn typecheck exit 0; yarn build exit 0; `yarn test --reporter=json` exit 0 with 1279 tests, 1278 passed, 0 failed, 1 skipped (.claude/.scratch/WI-0248/reviewer-test.json, reviewer-yarn-test.txt). Both WI-0248 tests passed in that report."
+        claim: "Re-review on tip 773a6ec2, through STATE gate-run --work-item WI-0248 --agent sdlc-reviewer: yarn typecheck exit 0; yarn build exit 0; `yarn test --reporter=json` exit 0 with 1321 tests, 1320 passed, 0 failed, 1 skipped (.claude/.scratch/WI-0248/reviewer-suite.json). Both WI-0248 tests, the WI-0234 test and the WI-0232 filer tests passed in that report; work-item validate WI-0248 exit 0 through STATE gate-run."
       - id: EVID-003
         kind: command
         ref: .docs/work-items/WI-0248/work-item.json
         tier: inspection
         source: host
-        claim: "`sdlc work-item trace --work-item WI-0248`: 3 rows, 0 gaps, 0 unresolved references; each executable case has one implementation entry and one marker (lines 548 and 582 of tests/orchestrator-request-drafts.test.ts) and a passed execution. `STATE validate --work-item WI-0248` passes. `sdlc work-item merge-check` is not registered in this build."
+        claim: "`sdlc work-item trace --work-item WI-0248`: 3 rows, 0 gaps, 0 unresolved references; each executable case has one implementation entry and one marker (lines 603 and 637 of tests/orchestrator-request-drafts.test.ts on the rebased tip) and a passed execution (re-run on tip 773a6ec2, trace exit 0, .claude/.scratch/WI-0248/reviewer-trace.json). `STATE validate --work-item WI-0248` passes. `sdlc work-item merge-check` is not registered in this build."
     limitations:
       - "The tests act at one point of each window through a git wrapper; they do not race a real concurrent writer."
-      - "I did not rerun the fail-before or the mutation run; I relied on the recorded implementer runs and on reading the old and new conditions."
+      - "I did not rerun the fail-before or the mutation run; I relied on the recorded implementer runs and on reading the old and new conditions (the foreign commit of both scenarios has a request subject and `before` as parent, so the old condition takes it for its own)."
       - "merge-check is not registered, so its result is not recorded."
     nonClaims:
       - This review is not an approval to deploy or publish; integration into master is the integrator's step.
