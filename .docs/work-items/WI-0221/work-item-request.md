@@ -1,6 +1,7 @@
 ---
 title: Run the bound sdlc version's agents, guard and skill in orchestrator sessions
 priority: medium
+status: withdrawn
 ---
 
 ## Observed need
