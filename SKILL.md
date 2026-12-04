@@ -170,6 +170,7 @@ The current command registry exposes these families:
 | `unbind` | Commit the removal of `.sdlc/binding.json` and nothing else, on `main` or `master`; no commit without a binding; changes no shim, PATH or terminal. |
 | `use` | `<id>`: write `<home>/current.json` (`sdlc-current/v1`) naming an installed bundle, the one the shim runs when neither `SDLC_BUNDLE` nor a binding chooses one; refuses an id that is not installed. |
 | `doctor` | `[--verify]`: read-only, one line each for binding, bundle, hooks, agents, registry, PATH and node, `ok` or the problem and its fix; exit 1 when a check fails; `--verify` also checks the bytes of every listed bundle file. |
+| `bootstrap` | `[--path <file>]`: write the repository's own setup script, a byte copy of `scripts/bootstrap-template.mjs` of the sdlc installation that runs the command, executable, at `scripts/install.mjs` or at the repository-relative `--path`; no commit; a file at the path with other bytes is never replaced, and a working directory outside a Git repository and an absolute or escaping `--path` are refused with exit 1 and one line, writing nothing (section 7). |
 | `work-item trace` | Read-only matrix of one work item's acceptance criteria against its test cases, testImplementations entries, `SDLC-TEST-CASE` markers in the committed tree (HEAD), and recorded executions; prints each gap with remediation and exits 1 when any gap or unresolved reference remains. |
 | `question list` | Read-only: list the valid entries of the human-questions inbox, `open` ones by default (`--state open\|answered\|resolved\|withdrawn\|all`, `--work-item <ID>`), ordered by priority, asked-at time, and question id; an invalid entry is a finding and exits 1 (section 2, "The human-questions inbox"). |
 | `question show` | Read-only: print one inbox entry whole, with its options, who carries each out, the answer, the resolution, and the withdrawal; `--json` emits `cli-question-show/v1`. |
@@ -1975,6 +1976,27 @@ so `sdlc` runs the bundle that repository is bound to; a session started by a bu
 already. The commands `sdlc bind <id>`, `sdlc unbind`, `sdlc use <id>` and `sdlc doctor [--verify]` bind, unbind, choose
 the default bundle and check the installation. README.md "Installation" describes them in full. The sections below describe
 the layout `--link-source` restores and the hooks.
+
+Bootstrap for teammates. `sdlc bootstrap [--path <file>]` writes the repository's own setup script (`scripts/install.mjs`
+by default; one Node.js file that imports `node:` modules only and holds no sdlc code), and the repository commits it. In a
+fresh clone `node scripts/install.mjs` reads `.sdlc/binding.json` (exit 2 when it is missing, not valid JSON, or lacks or
+malforms a value it needs; exit 16 when the running Node does not satisfy `sdlc.node`; `--print-id` prints the bundle id)
+and does nothing to the bundle when `<home>/<id>` is installed with the pinned hash (no network, then the setup below).
+Otherwise it needs a one-time trust decision for the network source (a URL listed in `<home>/trusted-sources.json`, schema
+sdlc-trusted-sources/v1, or `--yes`, or a `y` answer read from standard input; `--ci` never asks; exit 15 when untrusted,
+before anything is fetched), and `--offline` exits 10 without an installed bundle (`--sdlc` works offline). It obtains sdlc
+from, in order, `--sdlc <path>` (a checkout at the pinned commit, never written), the first archive of the binding (its
+sha256 must equal the pin; a gzip tar of one bundle), or a `git clone` of `sdlc.source.url` at the pinned commit with the
+user's own git and ssh credentials; a checkout is built by its `scripts/build-bundle.mjs` into a temporary directory with
+the final path `<home>/<id>`. Exit 11 is an authentication failure, 12 a commit that is not the pinned one, 13 an archive
+sha256, bundle hash or integrity mismatch, 14 a build failure, and 1 any other failure. The content hash is compared with
+the pin before `bundle install` (atomic), so a wrong commit or tampered archive installs nothing; the temporary directory
+is removed on success, failure, SIGINT, SIGTERM and SIGHUP. The allow-list gains a URL only after the bundle is installed.
+It then runs `<home>/<id>/scripts/install.mjs --from-bundle` in the clone: the bundle's shim as `<home>/bin/sdlc.mjs` (and
+`sdlc`, `init.mjs`), `current.json` only when absent, the registry entry, the four hooks and the `info/exclude` line. That
+mode builds nothing, installs no bundle, commits nothing, prints one line and no install report, and refuses `--bind`,
+`--link-source`, `--dry-run`, `--skill` and a run outside an installed `<home>/<id>`. The hooks fail closed without the
+shim it installs.
 
 Install or refresh the repository-managed wrappers with the one supported
 installer:
