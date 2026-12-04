@@ -142,12 +142,13 @@ The current command registry exposes these families:
 
 | Command | Purpose |
 | --- | --- |
-| `work-item list` | List complete work-item records and request-only intake entries. A request-only entry is `written`, `withdrawn` when its front matter says so, otherwise `accepted` or `rejected` when its request records an `acceptance` decision (section 3.1); `--status` accepts each of them. A directory under `.docs/work-items/` that holds no `work-item-request.md`, no `work-item.json` and no task record (a `.yaml`, `.yml` or `.json` file directly under `steps/`) in the working tree, the index or HEAD is not an sdlc work item, so it is neither listed nor reported as a finding, as `work-item next` also passes it over; one that holds one of them anywhere and has no `work-item.json` in the working tree is still reported. |
+| `work-item list` | List complete work-item records and request-only intake entries. A request-only entry is `written`, `withdrawn` when its front matter says so, otherwise `accepted` or `rejected` when its request records an `acceptance` decision (section 3.1); `--status` accepts each of them. A directory under `.docs/work-items/` that holds no `work-item-request.md`, no `work-item.json` and no task record (a `.yaml`, `.yml` or `.json` file directly under `steps/`) in the working tree, the index or HEAD is not an sdlc work item, so it is neither listed nor reported as a finding, as `work-item next` also passes it over; one that holds one of them anywhere and has no `work-item.json` in the working tree is still reported. `--stale-decisions` keeps only the rejected requests decided under an older version of the repository guidelines than the primary branch's (section 3.7). |
 | `work-item new` | Create and commit a titled request artifact on `master`. |
 | `work-item new edit` | Rewrite the title, the body, or the front-matter `dependsOn` (`--add-dependency`, `--remove-dependency`) of a request-only work item's request on `master`, any combination in one commit. |
 | `work-item withdraw` | Withdraw a request-only work item, or a `planned` one whose context branch does not exist, that will not be done: one commit on `master` sets its status to `withdrawn` (section 3.5). |
 | `work-item accept` | Record the decision `accepted` in the `acceptance` mapping of a request-only work item's request: `--work-item <ID> --reason <text> [--clause <id> ...] [--by <name>] [--json]`; one commit on `master` that changes only `work-item-request.md`, with the subject `<ID>: request(accept): <title>` (section 3.7). |
 | `work-item reject` | Record the decision `rejected` with the same options and commit rules; the subject is `<ID>: request(reject): <title>` (section 3.7). |
+| `work-item reconsider` | Remove the `acceptance` mapping of a request-only work item's request: `--work-item <ID> [--reason <text>] [--json]`; one commit on `master` that changes only `work-item-request.md`, with the subject `<ID>: request(reconsider): <title>`, so the request is `written` again (section 3.7). |
 | `work-item update-dependents` | Rebuild the reverse dependency map `.docs/work-item-dependents.json` from the `dependsOn` of every `work-item.json` and write it without committing (section 5). |
 | `work-item update-priority` | Set the priority of one work item in its `work-item-request.md` and `work-item.json` on `master` and on its existing context branch together, bringing the checkouts of both branches in line (section 3.4). |
 | `work-item next` | Select, among the non-complete work items whose `dependsOn` work items are all `complete`, the one with the highest priority (`urgent`, `high`, `medium`, `low`, `nit`; `medium` when none is stated), discovery order breaking ties; skip an item while any work item in its `dependsOn` is not `complete`, whatever its priority, and report the blocking dependencies in that order. A dependency on another repository's work item must be `complete` on that repository's primary branch, read through the `repositories` registry. A request-only work item waits while a work item its request's front-matter `dependsOn` declares has no `work-item.json`. `abandoned`, `withdrawn` and `rejected` work items are passed over as `complete` ones are and are not reported as skipped; a rejected request never satisfies `dependsOn`. |
@@ -1080,9 +1081,64 @@ node ./bin/cli.js work-item accept|reject \
   the decision, the work item, the path and the commit, or says that the decision
   is already recorded.
 
-`work-item reconsider`, the `accept` dispatch stage and the acceptor agent are
-not part of these commands. The agent guard treats both commands as changes to
-repository state, as it treats `work-item new` and `work-item withdraw`.
+The `accept` dispatch stage and the acceptor agent are not part of these
+commands. The agent guard treats both commands as changes to repository state, as
+it treats `work-item new` and `work-item withdraw`.
+
+`work-item reconsider` changes a decision (`.docs/work-item-request-acceptance/stage.md`,
+"Changing a decision"):
+
+```bash
+node ./bin/cli.js work-item reconsider \
+  --work-item <id> \
+  [--reason <text>] \
+  [--json]
+```
+
+- **One commit on `master`.** The command reads the request from `master` only and
+  removes the `acceptance` mapping of its front matter, exactly the lines from its
+  key through its last value line and no other byte (a key after the mapping
+  stays), so the request is `written` again and is checked again when the
+  acceptance stage is on (section 5). It commits only `work-item-request.md`, as
+  `work-item accept` and `reject` do: an isolated index, a compare-and-swap on the
+  `master` tip it read, a refusal when a `master` checkout has uncommitted changes
+  to the request, and the rollback of a commit whose staging in a `master`
+  checkout fails. The subject is `<id>: request(reconsider): <title>`; the
+  trimmed `--reason` becomes the commit body, and without it the message has no
+  body. The command has no `--repository-root`, `--clause` or `--by`, reads no
+  guidelines file, and `sdlc --repository <name>` selects another repository.
+- **Refusals.** Exit status 1, one line naming the cause, and nothing changed,
+  for the targets `work-item accept` and `reject` refuse (a malformed
+  `--work-item`, a work item without a request on `master`, one with
+  `work-item.json` there, a request that breaks the request document rule, a
+  withdrawn request, and one whose planning branch `<id>-planning` exists) and
+  for an empty or repeated `--reason` or a repeated `--work-item`.
+- **No decision.** A request without an `acceptance` mapping, a legacy `# Title`
+  request included, is left byte for byte: the command exits 0, commits nothing
+  and reports `changed: false`.
+- **Report.** `--json` prints `cli-work-item-reconsider/v1`: `schema`,
+  `workItemId`, `path`, `changed`, `commit` (null when nothing was committed) and
+  `message` (the full commit message, null when nothing was committed); without it
+  one line names the work item, the path and the commit, or says that the request
+  records no decision and nothing was committed.
+- **Guard.** The agent guard treats `work-item reconsider` as a change to
+  repository state, as it treats `work-item accept` and `reject`.
+- **Nothing is reconsidered automatically.** No hook, dispatch classification,
+  script or agent runs the command or notices that the guidelines changed; the
+  user, or an agent the user starts, runs it.
+
+`work-item list --stale-decisions` shows which decisions the guidelines have
+outgrown. It keeps only the rejected request-only work items (a withdrawn request
+is listed as withdrawn, and its decision cannot be reconsidered) whose
+`acceptance.guidelinesVersion` is `null`, a decision made without guidelines, or
+lower than the `version` of `.docs/repository-guidelines.md` committed on the
+primary branch (`master`, otherwise `main`), which it reads with read-only Git
+commands and never from the working tree. Without a guidelines file there it
+lists nothing and has no finding; with a file that does not validate it lists
+nothing and reports one finding that names the file, so the exit status is 1. It
+applies with the other filters before sorting and `--limit`, alone or with
+`--status rejected`, reads nothing from the primary branch without the option,
+and leaves the `sdlc-cli-work-item-list/v1` response as it is.
 
 ### 3.8 Request drafts and the request filer
 
