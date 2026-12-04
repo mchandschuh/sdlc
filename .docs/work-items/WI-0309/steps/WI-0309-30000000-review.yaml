@@ -1,0 +1,109 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0309
+taskUid: WI-0309-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0309-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review how the dispatcher reports request drafts
+objective: Independently review the WI-0309 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0309/work-item.json
+    - .docs/work-items/WI-0309/steps/WI-0309-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0309/steps/WI-0309-20000000-implementation.yaml
+    - .claude/agents/sdlc-claude-entry.md
+    - SKILL.md
+    - tests/agent-definitions.test.ts
+    - tests/agent-definitions/WI-0309.test.ts
+  informational:
+    - .docs/work-items/WI-0232/work-item.json
+    - .docs/work-items/WI-0243/work-item.json
+dependsOn:
+  - WI-0309-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0309/steps/WI-0309-30000000-review.yaml
+  commitSubject: "WI-0309: review(agents): inspect how the dispatcher reports request drafts"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0309
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the removed draft questions, the once-only draft report, the unchanged approval rule and other questions, SKILL.md, the re-pinned tests, the new tests, the diff scope, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0309-20000000
+      result:
+        ref: WI-0309-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: The definition has no sentence that tells the dispatcher to ask about a draft, a new one or an edit one, says it never opens a blocking question for a draft, says a draft awaiting approval never delays recording completions or starting entries, and reports each draft once with `key`, `title`, `priority`, `requestedBy` and `path` and later only `counts.requires-approval`.
+        purpose: Verify the requested behavior.
+        required: true
+        evidenceRefs:
+          - WI-0309-20000000#result/implementation
+      - id: CRIT-002
+        statement: "`request approve` and `request reject` still run only on the user's message for that draft, never on the dispatcher's own judgement or an agent's report; the full text is still shown on request; every other question of the 'Ask the user' section stays; and SKILL.md says the same as the definition."
+        purpose: Verify that who approves and the other questions are unchanged.
+        required: true
+        evidenceRefs:
+          - WI-0309-20000000#result/implementation
+      - id: CRIT-003
+        statement: Only the five owned paths and WI-0309 records change; the three re-pinned tests change only expected values, with no marker added, moved or removed and no test renamed; each executable test case has exactly one marker and fails against the definition on master; the operational case has a verification entry; tests read no .docs/work-items data or live state; and the gates pass.
+        purpose: Verify scope, traceability and gates.
+        required: true
+        evidenceRefs:
+          - WI-0309-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0309-20000000#result/implementation
+        purpose: Inspect the definition change, SKILL.md and the tests.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not prove how a live dispatcher session behaves while drafts await approval, and does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0309/steps/WI-0309-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
