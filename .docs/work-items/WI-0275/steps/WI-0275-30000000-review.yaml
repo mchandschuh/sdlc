@@ -60,7 +60,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -118,4 +118,330 @@ task:
         ref: .docs/work-items/WI-0275/steps/WI-0275-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: >-
+      Re-review (same round 3) of the branch rebased onto master at b2dd7e7b after the rebase stopped on a conflict in
+      src/core/work-item-dispatch-agents.ts and the dispatch-agents response schema; branch tip reviewed e58dca15. The primary branch
+      changed eleven files this work item also changes, through WI-0272 (escalation areas: escalate and escalation-decide, the open-escalation
+      hold, the escalation property of the response schema) and WI-0243 (edit drafts: listRequestDrafts and the draft rules of the guard and the
+      state script). Read from their records and `git diff b2dd7e7b...HEAD`: the merged content serves both. In the classification the open
+      escalation sets stage `needs-user` before `refreshBranches` runs, and that function acts only on stage `integrate`, so an escalated work
+      item is neither refreshed nor sent to the rebaser, and an approval returns it to `integrate` as before; the schema keeps the WI-0272
+      `escalation` property and wording and adds only `rebase`, `sdlc-rebaser`, `branch` and `rebaser`; the guard keeps `escalation-decide`
+      dispatcher-only and the rebaser rules are separate; the integrator definition keeps the point-merge escalation section before Gate, so
+      a refreshed branch does not skip it (the integrator's escalation-approval commit moves the branch tip, `STATE refreshed` then exits 3
+      and Gate steps 1 to 5 apply, which is only slower); SKILL.md keeps section 3.9 and adds only the refresher paragraph. No competing
+      demand was found. Gates on the rebased tip through STATE gate-run: yarn typecheck 0, yarn build 0, yarn test 0 (1630 tests, 1629 passed,
+      1 skipped, 0 failed; all 16 WI-0275 marked tests passed), work-item validate 0, STATE validate 0, work-item trace 0 (no gaps);
+      `git diff --name-only master...HEAD` lists only ownedPaths and WI-0275 records; schema-validate of the two changed schemas passes. No
+      high finding; decision accepted. Earlier round 3 summary follows. Round 3 review of branch WI-0275-integrate-branch-refresher at tip 4978c843 (no rebase; master moved by commits that touch no file of this work item
+      since the merge base d41418a5). Both high findings of round 2 are resolved. FIND-004: the refresher now returns without a record, a line or a
+      mutation for every `integrate` work item of a merge target while the merge train holds that target's integrator lock (owner sdlc-merge-train, its
+      process alive; a lock whose pid is gone is stale and holds nobody off), checked when it picks an item (refreshPass) and again right after it takes
+      the branch lock (handle); the classification the train selects with lists a branch-locked item as `in-progress`, so the train does not take a
+      branch the refresher locked before the selection. The remaining span (an item the train selected before the refresher locked its branch, until the
+      train takes its lock) is seconds, recorded by the implementer as a limitation and queued as a lesser draft for the train. New marked case
+      TC-REFRESH-WITH-TRAIN (COV-013, required, justified and covered) holds the integrator lock with a live pid and asserts no line, no moved branch,
+      no refresh record, no gate-start event, no branch lock left, then a dead pid and both branches refreshed; the implementer's recorded run on the
+      previous refresher failed at the first assertion. FIND-005: scope grant 188ede7a adds tests/claude-entry-dispatch/WI-0294.test.ts to both ownedPaths
+      lists (one-line START_ORDER re-pin; it names no forbidden path), and `git diff --name-only master...HEAD` lists only ownedPaths and WI-0275 records.
+      Gates on this tip through STATE gate-run: yarn typecheck 0, yarn build 0, yarn test 0 (1601 tests, 1600 passed, 1 skipped, 0 failed; all 16
+      WI-0275 marked tests passed), work-item validate 0, STATE validate 0, work-item trace 0 (no gaps). No high finding remains; decision accepted.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: '#criterion/CRIT-001'
+      status: satisfied
+      summary: >-
+        Read the whole refresher and its tests. A pass classifies with classifyForRefresh, takes the integrate work items in the start list's order
+        (collected from the sorted candidates), skips precedence (WI-0201), user-decision and covered items, takes the branch lock with its own
+        pid, skips a claimed work item, rebases when the primary tip is not an ancestor, runs every `STATE gates` command through gate-run with
+        agent sdlc-branch-refresher, and records outcome, onto, from, tip, sharedFiles, files, gates and at. TC-REFRESH-CLEAN (probe gate gets
+        exit 2 on the lock), -CURRENT (continuous mode, gates change), -ORDER-AND-SKIPS (urgent before low, claimed, locked and review items
+        untouched), -CONFLICT, -GATE-FAILS, -SKIPS and -TERMINATED assert tips, clean worktrees, no rebase directory, records and lock release; each
+        would fail if the behavior broke (restoreBranch, the precedence filter, the lock and the order are each asserted). One note: the branch
+        is rebased in place while the gates run and restored when they fail, so it is briefly on an untested tip, under the branch lock that keeps
+        every integrator away; recorded as a lesser finding.
+        Round 2 re-review found that the refresher acted on a branch the merge train of WI-0274 was processing (FIND-004). Round 3: it now reads the
+        integrator lock (trainHolds: owner sdlc-merge-train and a live pid) when it picks an item and after it takes the branch lock, and leaves the
+        item alone with no record and no line; TC-REFRESH-WITH-TRAIN asserts it and failed on the earlier refresher. The classification the train uses
+        marks a branch-locked item `in-progress`, so the train skips a branch the refresher locked first. A span from the train's selection to its lock
+        remains (lesser finding FIND-006).
+      evidenceRefs:
+      - WI-0275-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      findingRefs:
+      - '#finding/WI-0275-30000000_FIND-001'
+      - '#finding/WI-0275-30000000_FIND-004'
+      - '#finding/WI-0275-30000000_FIND-006'
+    - criterionRef: '#criterion/CRIT-002'
+      status: satisfied
+      summary: >-
+        The classification (src/core/work-item-dispatch-agents.ts, refreshBranches) lists an integrate work item with a conflict record whose
+        `from` is the branch tip as `rebase`; START_ORDER, ROLE_OF_STAGE, AGENT_OF_ROLE and caps.rebaser (default 1, validateConfig at least 1, no
+        urgent cap) carry it and the prompt names the branch and the conflicting files. After the rebaser's `STATE rereview` the existing rules
+        give review with a re-review and, once accepted, integrate (TC-REBASE-TO-REREVIEW). I ran the guard for role rebaser: git rebase,
+        --continue, add and reset --hard pass in the worktree, merge, cherry-pick, commit, switch, checkout and push are blocked, and `STATE
+        rereview`, `handoff` and `gate-run` pass; Write and Edit are allowed only for unmerged files. The definition states the single job, the
+        gate-run use, the rereview and the restore-then-handoff path.
+      evidenceRefs:
+      - WI-0275-20000000#result/implementation
+      - EVID-001
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-003'
+      status: satisfied
+      summary: >-
+        `STATE refreshed` exits 0 exactly when outcome is refreshed, every gate passed, `tip` is the branch tip and the recorded gate commands equal
+        the commands in force, otherwise 3, and writes nothing (TC-REFRESHED-CHECK compares the item files and the event log before and after,
+        and covers an added gate and a new commit). The integrator definition adds a paragraph before Gate step 1 that applies only without a
+        `User decision:` line, when `refreshed` exits 0 and the primary tip is an ancestor of the recorded tip (so a primary that moved falls
+        back to steps 1 to 5); it still runs STATE validate, the testCase hook and the merge-check, and steps 1 to 5 keep their text
+        (TC-DEFINITION-WIRING).
+      evidenceRefs:
+      - WI-0275-20000000#result/implementation
+      - EVID-001
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-004'
+      status: satisfied
+      summary: >-
+        A failing gate restores the tip, records gates-failed and calls `STATE handoff` with a brief naming the primary commit and each failing
+        gate with its output summary; the classification then lists rework with the brief as its record and `refreshed` exits 3
+        (TC-REFRESH-GATE-FAILS). The implementer definition covers the three brief sources and re-reviews every file changed to make the gates
+        pass. TC-REFRESH-KEEPS-PRECEDENCE shows a branch with an accepted re-review is left alone and the item it holds stays blocked. SKILL.md
+        section 7 describes the flow (TC-SKILL-GUIDE). git diff --name-only master...HEAD lists only ownedPaths (as extended by scope requests
+        86617c06 and c87c077a) and WI-0275 records; src/ and schemas/ changed only in the two granted paths, and the reviewer definition, the
+        hooks, sdlc work-item dispatch and .claude/sdlc-orchestrator.json are untouched. Existing tests changed only by list entries and
+        re-pinned values (sdlc-rebaser, rebaser, `rebase` in START_ORDER, caps.rebaser). Each executable case has one marker above a test whose
+        title holds its id; the two cases the implementer added (TC-REFRESH-SKIPS, TC-REFRESH-TERMINATED) are justified edge cases of
+        REQ_001_AC_001, REQ_002_AC_001 and REQ_003_AC_002 and are covered. The amendments of 9d94ca4d only move the classification wording
+        to the file that holds the rules and drop no request sentence. Round 2: `git diff --name-only master...HEAD` lists only ownedPaths
+        (the five paths of scope grant 9180707a included) and WI-0275 records; the schema grant names the non-goal and its forbiddenFileWrites
+        entry and covers only caps.rebaser (FIND-003 resolved). Round 2 re-review found tests/claude-entry-dispatch/WI-0294.test.ts (the START_ORDER re-pin for `rebase`) outside the ownedPaths (FIND-005). Round 3: scope grant 188ede7a adds it to governance.ownedPaths and task.intent.ownedPaths (it overlaps no forbiddenFileWrites entry); `git diff --name-only master...HEAD` (reviewer-r4-changed.txt) lists only ownedPaths and WI-0275 records, and EXEC-003 now records the gates on the final tip.
+      evidenceRefs:
+      - WI-0275-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      findingRefs:
+      - '#finding/WI-0275-30000000_FIND-002'
+      - '#finding/WI-0275-30000000_FIND-005'
+    findings:
+    - id: WI-0275-30000000_FIND-001
+      severity: informational
+      status: waived
+      message: >-
+        Priority lesser; not pursued. The refresher rebases the branch in its worktree and runs the gates there, so the branch is on a rebased,
+        not yet tested tip for the length of the gate run, and a SIGKILL or power loss in that window leaves it there with a stale branch lock.
+        The branch lock keeps the integrator and every other claim away, a SIGINT, SIGTERM or SIGHUP restores the old tip, and an integrator that
+        later meets the branch finds no covering record (`STATE refreshed` exits 3) and runs the gates as today, so no untested branch is merged.
+        A throwaway worktree would avoid the window at the cost of a second checkout per branch.
+      requestedChange: None.
+      criterionRefs:
+      - '#criterion/CRIT-001'
+      affectedRefs:
+      - .claude/scripts/sdlc-branch-refresher.mjs
+      evidenceRefs:
+      - EVID-001
+    - id: WI-0275-30000000_FIND-002
+      severity: informational
+      status: open
+      message: >-
+        Priority lesser. sdlc-status.mjs (WAITING_STAGES), scripts/launch.mjs (AGENTS) and sdlc-run-usage.mjs (DISPATCHED_AGENTS) keep their own
+        lists and do not name the stage `rebase` or the agent sdlc-rebaser. They are outside this work item's ownedPaths, the implementer
+        recorded the status limitation, and the effect is cosmetic (waiting totals, the launcher's definition-exists check, usage report). Queued
+        as the draft WI-0275-sdlc-reviewer-rebaser-unknown-to-status-launch-usage.
+      requestedChange: None in this work item.
+      criterionRefs:
+      - '#criterion/CRIT-004'
+      affectedRefs:
+      - .claude/scripts/sdlc-status.mjs
+      - scripts/launch.mjs
+      - .claude/scripts/sdlc-run-usage.mjs
+      evidenceRefs:
+      - EVID-001
+    - id: WI-0275-30000000_FIND-003
+      severity: blocker
+      status: resolved
+      message: >-
+        Priority high (WI-0275_REQ_007_AC_003, TC-SCOPE-AND-GATES, non-goal no-cli-schema-hook-or-repository-configuration-change). After the
+        rebase onto the layered configuration (WI-0283) and the bundle build (WI-0279) the branch changes five paths outside the implementation
+        task's ownedPaths and outside every scope request on the branch: .claude/scripts/sdlc-configuration.mjs (caps.rebaser in CAPS_KEYS),
+        config/defaults.json (caps.rebaser: 1), schemas/sdlc-config/v2/sdlc-config.schema.json (caps.rebaser, which `schemas/` of the non-goal
+        forbids writing and no grant names), tests/support/cli-command-fixtures/config-show.json (re-pin of the two config show literals) and
+        tests/build-bundle.test.ts (re-pin of the agent count 10 to 11). The edits themselves are what REQ_004_AC_001 needs (caps.rebaser, an
+        integer of at least 1, enforced by the configuration check) and the tests pass, but AC_003 reads "Only the implementation task's
+        ownedPaths, as extended by an approved scope request, change", and TC-SCOPE-AND-GATES requires the diff to list only those paths and no
+        forbiddenFileWrites path. The result of EXEC-003 of the implementation task ("lists only ownedPaths ... The branch is 6 commits behind
+        master") no longer describes the branch.
+      requestedChange: >-
+        Resolved in round 2: scope request approved in 9180707a for the five paths, EXEC-003 result updated, gates rerun, no code change.
+      criterionRefs:
+      - '#criterion/CRIT-004'
+      affectedRefs:
+      - .claude/scripts/sdlc-configuration.mjs
+      - config/defaults.json
+      - schemas/sdlc-config/v2/sdlc-config.schema.json
+      - tests/build-bundle.test.ts
+      - tests/support/cli-command-fixtures/config-show.json
+      evidenceRefs:
+      - EVID-003
+    - id: WI-0275-30000000_FIND-004
+      severity: blocker
+      status: resolved
+      message: >-
+        Priority high (competing demands with WI-0274, complete on master: WI-0274_REQ_003, WI-0274_REQ_004 and WI-0274_REQ_005; WI-0275_REQ_007;
+        the request's scope limit "it should be designed to work with them"). The merge train (.claude/scripts/sdlc-merge-train.mjs) holds the
+        integrator lock for a whole train and takes neither a claim nor a branch lock on the items it processes; an item it is rebasing or gating stays
+        stage `integrate`, so it is in the refresher's order, and every check the refresher makes before it acts (no claim, its own branch lock free,
+        clean worktree, no rebase in progress, branch tip equal to HEAD, no covering record) holds while the train runs gates in that worktree. The
+        refresher never reads the integrator lock. Evidence: sdlc-branch-refresher.mjs `handle` and `refresh` read the claims and the branch lock
+        only; the scratch test .claude/.scratch/WI-0275/reviewer-scratch-train.test.ts holds the integrator lock as owner sdlc-merge-train and the
+        refresher still rebases the behind branch (output `WI-0001: refreshed onto ...`, tip moved). The consequences that follow from the code, by
+        reasoning and not reproduced: both processes run the gates in one worktree at once; a refresher that fails a gate runs `reset --hard` to the
+        tip it saw (the train's rebased tip), which can move the branch away from the tip the train restored or merges (WI-0274_REQ_005 restores
+        the tip from before the train) and hands the work item to an implementer while the train merges it; the train selects its items before it
+        locks and never rechecks the branch lock (processItem checks only a clean worktree and the tip it formed with). The non-goal
+        other-integrator-perf-requests rests on "the refresher processes only work items the classification lists integrate", which does not
+        separate it from the train. The round 1 re-review (65131917) judged that the two cannot rebase one branch at once because a branch-locked
+        item is `in-progress`; that holds only once the refresher has the lock. A lesser point for the fix to weigh: the train rebases and gates a
+        branch that `STATE refreshed` already covers, which wastes the work the refresher did.
+      requestedChange: >-
+        Resolved in round 3 by the refresher yielding to a live merge train (59299579), TC-REFRESH-WITH-TRAIN and the SKILL.md paragraph; the residual span is FIND-006.
+      criterionRefs:
+      - '#criterion/CRIT-001'
+      affectedRefs:
+      - .claude/scripts/sdlc-branch-refresher.mjs
+      - .claude/scripts/sdlc-merge-train.mjs
+      evidenceRefs:
+      - EVID-005
+    - id: WI-0275-30000000_FIND-005
+      severity: blocker
+      status: resolved
+      message: >-
+        Priority high (WI-0275_REQ_007_AC_003, TC-SCOPE-AND-GATES). `git diff --name-only master...HEAD` lists tests/claude-entry-dispatch/WI-0294.test.ts,
+        which is in neither governance.ownedPaths nor task.intent.ownedPaths of WI-0275-20000000, and no `WI-0275: scope: extend ownedPaths` commit on
+        the branch names it (the three grants name the config, schema, src and WI-0267 paths). It was changed by the last commit, 30ff3f7e
+        ("re-pin the WI-0294 start order for the rebase stage"), one line adding `rebase` to the expected START_ORDER array that WI-0294 (complete
+        on master) pins; the edit itself is a correct re-pin, as the WI-0267 one granted in f62e58b4 is. The AC reads "Only the implementation task's
+        ownedPaths, as extended by an approved scope request, change". The EXEC-003 result of the implementation record ("lists only ownedPaths",
+        1541 tests) no longer describes the branch.
+      requestedChange: >-
+        Resolved in round 3 by scope grant 188ede7a and the updated EXEC-003 result (4978c843); no code change.
+      criterionRefs:
+      - '#criterion/CRIT-004'
+      affectedRefs:
+      - tests/claude-entry-dispatch/WI-0294.test.ts
+      evidenceRefs:
+      - EVID-005
+    - id: WI-0275-30000000_FIND-006
+      severity: informational
+      status: open
+      message: >-
+        Priority lesser. The merge train (sdlc-merge-train.mjs, owned by WI-0274, a non-goal here) selects its items before it takes the integrator lock and never
+        rereads the branch locks, so an item it selected before the refresher locked its branch can be rebased and gated by both for the seconds between the
+        train's selection and its lock (the refresher checks the train's lock after taking the branch lock, and not afterwards). The refresher side is complete
+        and tested; the train side is outside this work item. Queued as the draft WI-0275-sdlc-reviewer-train-skips-branch-locked-items.
+      requestedChange: None in this work item.
+      criterionRefs:
+      - '#criterion/CRIT-001'
+      affectedRefs:
+      - .claude/scripts/sdlc-merge-train.mjs
+      evidenceRefs:
+      - EVID-006
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0275-20000000#result/implementation
+      claim: >-
+        Read work-item.json, the amendments, the three task records, the implementation result and the full git diff master...HEAD (refresher,
+        lib, state script, preview adapter, src classification and schema, guard, five definitions, SKILL.md, three new test files and the pinned-list
+        re-pins). I ran the guard for the rebaser role on the Git and STATE commands the definition names. I ran no mutant; fail-without-change
+        rests on the implementer's recorded run on the start commit (all 15 tests failed) and on reasoning from the assertions.
+      tier: inspection
+      source: repository
+    - id: EVID-002
+      kind: command
+      ref: .claude/.scratch/WI-0275/reviewer-test.json
+      claim: >-
+        Through STATE gate-run --agent sdlc-reviewer: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (1309 tests, 1308 passed, 1
+        skipped; the 15 WI-0275 cases passed), schema-validate over every schema exit 0; work-item validate and STATE validate exit 0; sdlc hook
+        precommit testCase no findings; sdlc work-item trace --work-item WI-0275: 57 rows, 0 gaps, 0 unresolved references.
+      tier: cli-audit
+      source: host
+    - id: EVID-003
+      kind: command
+      ref: .claude/.scratch/WI-0275/reviewer-test-rr.json
+      claim: >-
+        Re-review on the rebased tip 4467af7e. Through STATE gate-run --agent sdlc-reviewer: yarn typecheck exit 0, yarn build exit 0, yarn test
+        exit 0 (1542 tests, 1541 passed, 1 skipped; the 15 WI-0275 cases passed); STATE validate exit 0
+        (.claude/.scratch/WI-0275/reviewer-rr-validate.txt); work-item trace: 57 rows, 0 gaps, 0 unresolved references
+        (.claude/.scratch/WI-0275/reviewer-rr-trace.txt). A comparison of `git diff --name-only master...HEAD` with the ownedPaths of
+        WI-0275-20000000 lists the five paths of FIND-003.
+      tier: cli-audit
+      source: host
+    - id: EVID-004
+      kind: command
+      ref: .claude/.scratch/WI-0275/reviewer-r2b-test.json
+      claim: >-
+        Round 2 at tip f181bcd0. Through STATE gate-run --agent sdlc-reviewer: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0
+        (.claude/.scratch/WI-0275/reviewer-r2b-yarn-test.txt: 1542 tests, 1541 passed, 1 skipped, 0 failed; the 15 WI-0275 cases passed),
+        work-item validate --json exit 0, STATE validate exit 0, sdlc work-item trace: 57 rows, 0 gaps, 0 unresolved references
+        (.claude/.scratch/WI-0275/reviewer-r2-trace.txt). A first full run (.claude/.scratch/WI-0275/reviewer-r2-yarn-test.txt) failed 256 tests
+        with timeouts and ENOENT on temporary directories while the host load average was about 70 from other work items' gates; it was discarded
+        as a host-load artifact and the suite rerun once the load fell, passing in 152 s. A comparison of `git diff --name-only master...HEAD`
+        with the ownedPaths of WI-0275-20000000 lists no path outside them.
+      tier: cli-audit
+      source: host
+    - id: EVID-005
+      kind: command
+      ref: .claude/.scratch/WI-0275/reviewer-r3-test.json
+      claim: >-
+        Re-review on the rebased tip 30ff3f7e. Through STATE gate-run --agent sdlc-reviewer: yarn typecheck exit 0, yarn build exit 0 (outputs
+        .claude/.scratch/WI-0275/reviewer-r3-yarn-typecheck.txt and reviewer-r3-yarn-build.txt), yarn test exit 0 (1600 tests, 1599 passed, 1 skipped,
+        0 failed; the 15 WI-0275 cases passed), work-item validate --json exit 0 (reviewer-r3-wi-validate.txt), STATE validate exit 0, work-item trace
+        57 rows, 0 gaps, 0 unresolved references (reviewer-r3-trace.txt). A comparison of `git diff --name-only master...HEAD`
+        (reviewer-r3-changed.txt) with the ownedPaths of WI-0275-20000000 lists tests/claude-entry-dispatch/WI-0294.test.ts (FIND-005). The scratch
+        test .claude/.scratch/WI-0275/reviewer-scratch-train.test.ts (config reviewer-scratch-vitest.config.ts) shows the refresher acting while
+        the integrator lock is held by sdlc-merge-train (FIND-004).
+      tier: cli-audit
+      source: host
+    - id: EVID-006
+      kind: command
+      ref: .claude/.scratch/WI-0275/reviewer-r4-test.json
+      claim: >-
+        Round 3 at tip 4978c843. Through STATE gate-run --agent sdlc-reviewer: yarn typecheck exit 0, yarn build exit 0 (outputs
+        .claude/.scratch/WI-0275/reviewer-r4-yarn-typecheck.txt and reviewer-r4-yarn-build.txt), yarn test exit 0 (1601 tests, 1600 passed, 1 skipped, 0 failed;
+        the 16 WI-0275 marked tests passed, TC-REFRESH-WITH-TRAIN included; reviewer-r4-yarn-test.txt), work-item validate --json exit 0
+        (reviewer-r4-wi-validate.txt), STATE validate exit 0 (reviewer-r4-state-validate.txt), work-item trace exit 0 (reviewer-r4-trace.txt). A comparison of
+        `git diff --name-only master...HEAD` (reviewer-r4-changed.txt) with the ownedPaths of WI-0275-20000000 lists only WI-0275 records outside them.
+      tier: cli-audit
+      source: host
+    - id: EVID-007
+      kind: command
+      ref: .claude/.scratch/WI-0275/reviewer-r5-test.json
+      claim: >-
+        Re-review on the rebased tip e58dca15. Through STATE gate-run --agent sdlc-reviewer: yarn typecheck exit 0
+        (reviewer-r5-typecheck.txt), yarn build exit 0 (reviewer-r5-build.txt), yarn test exit 0 (1630 tests, 1629 passed, 1 skipped, 0 failed;
+        the 16 WI-0275 marked tests passed; reviewer-r5-test.json), work-item validate --json exit 0 (reviewer-r5-wivalidate.txt), STATE validate
+        exit 0 (reviewer-r5-statevalidate.txt), work-item trace exit 0 with no gap (reviewer-r5-trace.txt). A comparison of
+        `git diff --name-only master...HEAD` (reviewer-r5-changed.txt) with the ownedPaths of WI-0275-20000000 lists only WI-0275 records outside
+        them. schema-validate of schemas/sdlc-cli-work-item-dispatch-agents/v1 and schemas/sdlc-config/v2 passes.
+      tier: cli-audit
+      source: host
+    limitations:
+    - "Re-review at tip e58dca15: master moved by WI-0246 (a test of work-item list) after b2dd7e7b, which touches no file of this work item; the branch was not rebased onto it. No merge train or agent was run; the interplay with WI-0272 and WI-0243 is judged from the diffs, the records and the passing tests."
+    - "Round 3: the interaction of a live merge train and the refresher is proven by TC-REFRESH-WITH-TRAIN (a held lock record with a live pid), not by running sdlc-merge-train.mjs; the residual span of FIND-006 is reasoning from the code, not a reproduction. Fail-without-change rests on the implementer's recorded run (implementer-fail-before-train.txt) and the assertions, not on a mutant of mine."
+    - "Round 2 re-review at tip 30ff3f7e: the harm of FIND-004 beyond the scratch run (concurrent gates in one worktree, a reset of the branch, a handoff while the train merges) is reasoning from the code, not a reproduction; no merge train process was run."
+    - "The schema-validate gate over every schema was not run in this re-review; STATE gates prints only typecheck, build and test."
+    - This build does not register work-item merge-check, so no merge-check result exists.
+    - "The schema-validate gate over every schema was not rerun; the only schema change since the first round is the caps.rebaser property of sdlc-config/v2, whose validity the passing tests and STATE validate exercise."
+    - No agent was run; the rebaser and integrator steps are proven by their definitions, the guard and the state commands the tests drive.
+    nonClaims:
+    - This review does not approve deployment, remote publication, or production readiness.
+    executionReceipt:
+      executionId: WI-0275-30000000_EXEC-REVIEW-R3-REREVIEW
+      status: succeeded
