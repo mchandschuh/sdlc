@@ -1,0 +1,107 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0330
+taskUid: WI-0330-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0330-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the hook timeouts and the worker cap of the test configuration
+objective: Independently review the WI-0330 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0330/work-item.json
+    - .docs/work-items/WI-0330/steps/WI-0330-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0330/steps/WI-0330-20000000-implementation.yaml
+    - vitest.config.ts
+    - tests/vitest-config/WI-0330.test.ts
+  informational:
+    - tests/live-work-items-guard.test.ts
+    - tests/vitest-collection.test.ts
+dependsOn:
+  - WI-0330-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0330/steps/WI-0330-30000000-review.yaml
+  commitSubject: "WI-0330: review(tests): inspect the hook timeouts and the worker cap"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0330
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the configuration values, the hook timeouts, the recorded five-round load run, the unchanged tests, the scope and the traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0330-20000000
+      result:
+        ref: WI-0330-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: vitest.config.ts sets `hookTimeout` to 120000 and a fixed `poolOptions.forks` cap with `minForks` and `maxForks` of at most 4, every hook call of the listed install files and of the WI-0295 test has a timeout argument of at least 120000, and the marked tests fail on the unchanged files.
+        purpose: Verify the configuration, the hook timeouts and their tests.
+        required: true
+        evidenceRefs:
+          - WI-0330-20000000#result/implementation
+      - id: CRIT-002
+        statement: The recorded run shows five consecutive passing rounds, each started together with two other runs; no test is deleted, skipped or weakened, and every marker and title of an existing test is unchanged.
+        purpose: Verify the acceptance run and that nothing is weakened.
+        required: true
+        evidenceRefs:
+          - WI-0330-20000000#result/implementation
+      - id: CRIT-003
+        statement: Every changed path is inside the implementation task's ownedPaths and outside every forbiddenFileWrites entry, and the gates pass.
+        purpose: Verify scope and the gates.
+        required: true
+        evidenceRefs:
+          - WI-0330-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0330-20000000#result/implementation
+        purpose: Inspect the configuration, the hook lines, the new tests and the recorded operational runs.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0330/steps/WI-0330-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
