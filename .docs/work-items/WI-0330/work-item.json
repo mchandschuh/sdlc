@@ -1,0 +1,176 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0330",
+  "status": "planned",
+  "title": "Make `yarn test` stable under load: the install suites' 10 s hook timeouts fail gates, ejections and master checks",
+  "type": "bugfix",
+  "priority": "high",
+  "authoredBy": "sdlc-claude-entry WI-0298",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "routine",
+    "testing": "moderate"
+  },
+  "objective": "Stop `yarn test` failing with \"Hook timed out in 10000ms\" when several test runs share the host, by the request's recommended options A and B: set `hookTimeout` to 120 s in vitest.config.ts and give every hook of the tests/install suites an explicit timeout, and cap the test workers with a fixed `poolOptions.forks` limit that vitest 2.1.9 accepts. A recorded run proves five consecutive passes under two concurrent runs, and no test is deleted, skipped or weakened.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0330-stable-test-runs",
+      "created": false,
+      "rationale": "Isolates the vitest configuration, the hook timeouts of the install suites and the new test from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nIn the sdlc repository, `yarn test` fails on \"Hook timed out in 10000ms\" whenever several agents run gates at the same time (host load average 20 to 80 on 18 CPUs). The failing files are always from `tests/install/` (WI-0287-bind, WI-0287-commands, WI-0287, WI-0288, WI-0290, WI-0290-acceptance); the other 1,500+ tests pass. Each file passes alone (5 to 13 tests, minutes of wall time).\n\nCost seen on 2026-12-04, in this dispatcher session:\n- The merge train ejected WI-0268 and WI-0298 on `yarn test` and the regular integrator had to redo them (about 1 hour each).\n- Master's post-merge gates failed twice (9487e4cb, dade406e), each held every integration until the user answered a question and the gates were rerun.\n- Reviewers and integrators of WI-0268, WI-0275, WI-0291, WI-0296, WI-0269 and WI-0298 each ran the suite two or three times (gate-run turns waited tens of minutes) and wrote \"load-induced\" waivers instead of a clean pass. WI-0268 merged on a split run of 40 files, not one full run.\n- WI-0296's implementer needed three full runs.\n\nEvidence on the cause:\n- Every install file already sets an explicit `beforeAll` timeout (120 s to 300 s), yet the failure message says 10000 ms. The default `hookTimeout` of vitest is 10 s. A hook without an explicit timeout is therefore the one failing; `afterAll(cleanupWorlds)` (`tests/support/installer.ts`, a recursive chmod and `rm` of a whole world) has none and is the first suspect. Not confirmed: the first task below is to find which hook.\n- `vitest.config.ts` sets no `hookTimeout`, `testTimeout`, `pool` or `maxWorkers`, so each `yarn test` starts one worker per CPU (18) while `gateConcurrency` (config/defaults.json, 2) lets two such runs overlap per repository, and other worktrees' runs add to that.\n- Related drafts: `WI-0262-sdlc-stability-improver-test-runs-outside-gate-run` (runs outside the gate-run turns add load). This request is about the timeouts themselves.\n\n## Required behavior\n\nOptions, for the user to choose from. The work item implements the chosen ones; the recommendation is A plus B, with C if a full run under load still fails.\n\n- **A. Give every hook an explicit, generous timeout.** Set `hookTimeout` (and `testTimeout` if needed) in `vitest.config.ts` to 120 s, and give `afterAll(cleanupWorlds)` and any other hook of `tests/install/` and `tests/support/installer.ts` an explicit timeout. Cheapest; removes the observed failure; does not reduce load.\n- **B. Cap the test workers.** Set `poolOptions.forks.maxForks` or `maxWorkers` in `vitest.config.ts` (the integrator's rerun with `maxForks=4` passed 881 tests where the 18-worker run failed 228). Reduces timeouts from every cause; makes one run slower on an idle host.\n- **C. Make the world setup cheaper.** `createWorld`, `createCheckout` and `cleanupWorlds` build and remove a full bundle tree per file. Share one built bundle across the files of `tests/install/` (a vitest `globalSetup`), and replace the recursive chmod-and-rm with a single `rm` where the tree is writable. Largest effect and largest change; touches tests only.\n- **D. Run the install suites in their own gate step.** Keep them out of the parallel run (a separate vitest project with one worker), so the other 1,500 tests never wait on them. Needs a gate list change (`STATE gates` and the integrator/reviewer definitions), so it is a larger process change.\n- **E. Lower `gateConcurrency` to 1** in `config/defaults.json`. One gate run at a time per repository; slower throughput, no test change. A stop-gap, not a fix.\n- **F. Retry only the failed files once** in gate handling (the integrator's manual split run, automated). Hides real flakes; not recommended.\n\nAcceptance, for whichever options are chosen: `yarn test` passes in one run with two other `yarn test` runs going at the same time on the same host, five times in a row; no test is skipped or weakened; every changed test keeps its `SDLC-TEST-CASE` marker and title.\n\n## Scope limits\n\n- Tests, `tests/support/`, `vitest.config.ts` and (only if option E or D is chosen) `config/defaults.json` and the gate list. No change to CLI behavior, schemas, hooks or agent behavior unless option D is chosen.\n- No test is deleted, skipped, or has its assertions loosened to pass.\n- Does not change the merge train, the integrator's retry rules, or the primary-gates hold.\n",
+    "sha256": "f9414ebff48c8144034947f4983bbf7a9b736be2fe9858e0c2f250c9cba481a0"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "vitest-configuration",
+      "description": "In vitest.config.ts: `test.hookTimeout` of 120000 and `test.poolOptions.forks` with `minForks` and `maxForks`, beside the existing `exclude` and `setupFiles`.",
+      "reason": "Request, options A and B."
+    },
+    {
+      "name": "install-suite-hooks",
+      "description": "The explicit timeout argument of each hook call in the ten files of tests/install/ and in tests/sdlc-development/WI-0295.test.ts that lacks one; no other line of those files changes.",
+      "reason": "Request, option A: \"give `afterAll(cleanupWorlds)` and any other hook ... an explicit timeout\"."
+    },
+    {
+      "name": "tests",
+      "description": "Marked tests in a new file, tests/vitest-config/WI-0330.test.ts, and recorded operational runs for the load acceptance, the diff inspection and the gates.",
+      "reason": "Request, \"Required behavior\" acceptance, and the repository policy that each work item adds its own test file."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "options-not-chosen",
+      "description": "The request leaves the options to the user and recommends A plus B. Options C (a shared bundle through a vitest `globalSetup`, a cheaper `cleanupWorlds`), D (a separate gate step or vitest project for the install suites), E (`gateConcurrency` of 1) and F (retrying failed files in gate handling) are not implemented. If the load acceptance of the request still fails after the worker cap is lowered within its range, the choice of a further option is the user's.",
+      "reason": "Request: \"The work item implements the chosen ones; the recommendation is A plus B, with C if a full run under load still fails.\" No choice of another option is recorded.",
+      "forbiddenFileWrites": [
+        "config/defaults.json",
+        "src/",
+        "schemas/",
+        "scripts/",
+        ".claude/agents/",
+        ".claude/hooks/",
+        ".claude/scripts/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "behavior-outside-tests",
+      "description": "Do not change CLI behavior, schemas, Git hooks, agent behavior, the merge train, the integrator's retry rules or the primary-gates hold, and do not delete, skip or loosen any test.",
+      "reason": "Request, \"Scope limits\".",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/",
+        "scripts/",
+        ".claude/",
+        "config/",
+        "SKILL.md",
+        "README.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0330_REQ_001",
+        "name": "hook-timeout-config",
+        "description": "vitest.config.ts sets `hookTimeout` to 120000 ms in its `test` options, so a hook that sets no timeout of its own waits 120 s instead of the vitest default of 10 s.",
+        "reason": "Request, \"Required behavior\", option A: \"Set `hookTimeout` ... in `vitest.config.ts` to 120 s\". `testTimeout` is not set: the request says \"if needed\", and the failures it reports are hook timeouts.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0330_REQ_001_AC_001",
+            "description": "The configuration object that vitest.config.ts exports has `test.hookTimeout` equal to 120000."
+          }
+        ]
+      },
+      {
+        "id": "WI-0330_REQ_002",
+        "name": "explicit-hook-timeouts",
+        "description": "Every `beforeAll`, `afterAll`, `beforeEach` and `afterEach` call in the ten test files of tests/install/ that exist today and in tests/sdlc-development/WI-0295.test.ts, which also runs `cleanupWorlds` in a hook, passes an explicit timeout of at least 120000 ms in the call itself (a numeric literal, or a name that the same file binds to such a literal, as the `TIME_LIMIT_MS` of WI-0295.test.ts is), including each `afterAll(cleanupWorlds)`. tests/support/installer.ts defines no hook, so it needs no timeout.",
+        "reason": "Request, \"Required behavior\", option A: \"give `afterAll(cleanupWorlds)` and any other hook of `tests/install/` and `tests/support/installer.ts` an explicit timeout\". The WI-0295 test is included because its `afterAll` runs the same `cleanupWorlds`.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0330_REQ_002_AC_001",
+            "description": "In each of those files every call of the four hook functions has as its second argument a numeric literal of at least 120000, or an identifier that the same file binds with `const` to such a literal (the `TIME_LIMIT_MS` of WI-0295.test.ts); a call without one, or with a smaller one, is a failure."
+          }
+        ]
+      },
+      {
+        "id": "WI-0330_REQ_003",
+        "name": "worker-cap",
+        "description": "vitest.config.ts caps the number of test workers at a fixed small number in `test.poolOptions.forks`: `maxForks` is an integer from 1 to 4 and `minForks` an integer from 1 to `maxForks` (vitest 2.1.9 refuses a `maxForks` below the CPU count when no lower `minForks` is set), and the pool stays the default `forks`.",
+        "reason": "Request, \"Required behavior\", option B: \"Cap the test workers. Set `poolOptions.forks.maxForks` or `maxWorkers` in `vitest.config.ts` (the integrator's rerun with `maxForks=4` passed ...)\". Checked on vitest 2.1.9 in a scratch root: `maxForks: 4` alone, or `maxWorkers: 4` alone, ends with \"RangeError: options.minThreads and options.maxThreads must not conflict\", and `minForks: 1` with `maxForks: 4` runs; the pool key is `poolOptions.forks.maxForks` because the default pool of that version is `forks`.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0330_REQ_003_AC_001",
+            "description": "The configuration object that vitest.config.ts exports has `test.poolOptions.forks.maxForks` as an integer from 1 to 4 and `test.poolOptions.forks.minForks` as an integer from 1 to `maxForks`, and sets no `test.pool` other than `forks`."
+          },
+          {
+            "id": "WI-0330_REQ_003_AC_002",
+            "description": "A vitest run that uses the pool and timeout options of the repository configuration on a temporary root with one passing test starts and exits 0 with that test passed."
+          }
+        ]
+      },
+      {
+        "id": "WI-0330_REQ_004",
+        "name": "stable-under-load",
+        "description": "`yarn test` passes in one run while two other `yarn test` runs of the same tree are running on the same host, five times in a row.",
+        "reason": "Request, \"Required behavior\", acceptance: \"`yarn test` passes in one run with two other `yarn test` runs going at the same time on the same host, five times in a row\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0330_REQ_004_AC_001",
+            "description": "Five consecutive rounds each start a measured `yarn test` run together with two other `yarn test` runs of the same tree, and the measured run of every round exits 0 with no failed test and no \"Hook timed out\"."
+          }
+        ]
+      },
+      {
+        "id": "WI-0330_REQ_005",
+        "name": "nothing-weakened-nothing-else-changed",
+        "description": "No test is deleted, skipped or has its assertions loosened, every existing test the change touches keeps its `SDLC-TEST-CASE` marker and its title, and nothing but vitest.config.ts and files under tests/ changes: no CLI behavior, schema, Git hook, agent definition, `config/defaults.json`, gate list, merge train or integrator rule.",
+        "reason": "Request, \"Required behavior\" acceptance: \"no test is skipped or weakened; every changed test keeps its `SDLC-TEST-CASE` marker and title\", and \"Scope limits\": tests, `tests/support/`, `vitest.config.ts` only; no test deleted, skipped or loosened; no change to the merge train, the integrator's retry rules or the primary-gates hold.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0330_REQ_005_AC_001",
+            "description": "The diff of the context branch against master deletes no test, adds no `.skip`, `.todo` or `.only`, changes no assertion, and leaves every `SDLC-TEST-CASE` marker line and every test title of the existing files as it was; the changes to existing test files are the timeout arguments of hook calls."
+          },
+          {
+            "id": "WI-0330_REQ_005_AC_002",
+            "description": "The names changed by the context branch are only vitest.config.ts, paths under tests/, and paths under .docs/work-items/WI-0330/."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0330/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only the test configuration and the timeouts of test hooks change; no command, output shape, schema, hook or workflow changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
