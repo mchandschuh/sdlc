@@ -713,9 +713,12 @@ describe('WI-0166 work-item list priority column', { timeout: 120_000 }, () => {
  * a YAML value, and, in a field-name position, in a `.json` and a `.yaml` file that do not parse.
  * WI-0021 declares WI-0042 only in its request front-matter `dependsOn`. WI-0031 and WI-0032 hold
  * SEARCH_COMMENT_TOKEN only in a `#` comment: of a YAML task record, and of request front matter.
+ * WI-0041 (WI-0246) holds `priority` only as a mapping key inside an item of a YAML sequence, and
+ * SEARCH_SEQUENCE_VALUE_TOKEN only as a value of that same sequence item.
  */
 const SEARCH_VALUE_TOKEN = 'kept-value-token';
 const SEARCH_COMMENT_TOKEN = 'kept-comment-token';
+const SEARCH_SEQUENCE_VALUE_TOKEN = 'kept-sequence-item-value-token';
 
 function searchRequest(title: string, body: string): string {
   return `---\ntitle: ${title}\npriority: high\n---\n\n${body}\n`;
@@ -739,6 +742,8 @@ const SEARCH_FIXTURE_FILES: Readonly<Record<string, string>> = {
   '.docs/work-items/WI-0031/work-item.json': record('WI-0031', 'planned'),
   '.docs/work-items/WI-0031/steps/WI-0031-10000000.yaml': `# ${SEARCH_COMMENT_TOKEN} in a task-record comment\ntaskUid: WI-0031-10000000\ntask:\n  intent: {} # trailing comment\n`,
   '.docs/work-items/WI-0032/work-item-request.md': `---\n# ${SEARCH_COMMENT_TOKEN} in a front-matter comment\ntitle: Fixture request WI-0032\npriority: high\n---\n\nRequest body.\n`,
+  '.docs/work-items/WI-0041/work-item.json': record('WI-0041', 'planned'),
+  '.docs/work-items/WI-0041/steps/WI-0041-10000000.yaml': `taskUid: WI-0041-10000000\ntask:\n  intent:\n    inputs:\n      - id: WI-0041-10000000_INPUT-001\n        priority: low\n        purpose: ${SEARCH_SEQUENCE_VALUE_TOKEN}\n`,
 };
 
 /** The `--search` description of the help, its wrapped lines joined with single spaces. */
@@ -797,6 +802,13 @@ describe('WI-0167 work-item list --search without field names', { timeout: 120_0
   // SDLC-TEST-CASE: WI-0167-10000000_TC-SEARCH-KEEPS-COMMENTS
   it('WI-0167-10000000_TC-SEARCH-KEEPS-COMMENTS keeps matching comments of YAML task records and of request front matter', async () => {
     expect(await ids(root, ['--search', SEARCH_COMMENT_TOKEN])).toEqual(['WI-0031', 'WI-0032']);
+  });
+
+  // SDLC-TEST-CASE: WI-0246-10000000_TC-SEARCH-SKIPS-SEQUENCE-ITEM-KEYS
+  it('WI-0246-10000000_TC-SEARCH-SKIPS-SEQUENCE-ITEM-KEYS does not list an item whose only occurrence of the searched text is a mapping key inside a YAML sequence item', async () => {
+    expect(await ids(root, ['--search', 'priority'])).toEqual(['WI-0004']);
+    // Positive control: WI-0041 and its sequence item are discovered and searched, so the assertion above is not vacuous.
+    expect(await ids(root, ['--search', SEARCH_SEQUENCE_VALUE_TOKEN])).toEqual(['WI-0041']);
   });
 });
 
