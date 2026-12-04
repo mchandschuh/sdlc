@@ -51,7 +51,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -109,4 +109,96 @@ task:
         ref: .docs/work-items/WI-0289/steps/WI-0289-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: |-
+      Round 1 review of branch WI-0289-bundle-prune-uninstall-archives at tip 47cbb33b (one implementation commit on top of master). Decision: accepted, no high finding.
+      Read in full: work-item.json, the three task records, src/core/bundle-prune.ts, bundle-archive.ts, uninstall.ts, the four command modules, the install command diff, the three schemas, tests/bundle-lifecycle/WI-0289.test.ts and its support file, the re-pinned help and characterization files, and the README.md and SKILL.md diffs.
+      Gates through STATE gate-run on the tip: yarn test 0 (1502 tests: 1501 passed, 0 failed, 1 skipped, the pre-existing WI-0056 live-data skip; all 13 WI-0289 cases passed), yarn typecheck 0, yarn build 0; the documented schema gate 0 (every schema PASS); `work-item validate --work-item WI-0289 --json` valid and STATE validate valid. `sdlc work-item trace --work-item WI-0289`: 48 rows, 0 gaps, 0 unresolved references; 13 executable cases each have one implementation entry and one marker, the two inspection and operational cases have recorded executions. `work-item merge-check` is not registered in this build; `git merge-tree --write-tree master HEAD` exits 0.
+      Changed paths: every path of the diff is in the implementation task's ownedPaths; none is in a forbiddenFileWrites entry (bundle-install.ts, bundle-list.ts, the shim, hooks, installer, agents, package.json untouched). The existing tests change only by pinned-list entries (command-discovery, collection-list-removal, cli-help topLevel) and the re-pinned bundle-install help and characterization rows. The added README.md and SKILL.md text has no /home/ path and the statements that nothing prunes bundles are removed.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Met by the code. pruneBundles reads current.json (invalid file is an error), the registry (invalid is an error) and, for each registered root, the binding committed at the primary branch tip and at the HEAD of every `git worktree list` entry, with an invalid binding an error; unreferenced bundles are sorted by directory mtime newest first with id tie-break and the newest `keep` kept; references are read again before each removal (beforeRemove hook is code-only); removal is one rename into a unique .staging directory then a delete, so a shim start sees the bundle whole or absent. Dry run writes nothing (TC-PRUNE-DRY-RUN compares a full tree snapshot). TC-PRUNE-SELECTION covers current, HEAD, primary-only and worktree-only references with ages chosen so id order and reverse id order both give the wrong answer; TC-PRUNE-RECHECK commits a binding between list and removal; TC-PRUNE-REFUSALS covers eight refusals. The implementer's mutation runs (re-read dropped, bound references ignored, removal without --yes, invalid binding read as none) each fail the named cases. TC-PRUNE-CONCURRENT passes in both variants of the mutation, as the implementer states; the deterministic proof of the re-read is TC-PRUNE-RECHECK."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "Met by the code. removePathLinks acts only on an lstat symbolic link named sdlc in an absolute PATH directory whose resolved target is inside the home (or its realpath); withoutShimBlocks removes a managed block only when a line of it contains `/bin/sdlc.mjs\" hook`, which is the text scripts/install.mjs writes (checked against shimBlock there), so the dispatching blocks of the sdlc repository and every line outside a block stay; a hook left with only `#!/bin/sh` is removed; a tracked hooks directory is left alone; the registry is read first so an invalid one ends the call before anything is removed; --purge makes each bundle writable and removes it. No binding, repository file, <home>/bin, current.json or sources is touched. TC-UNINSTALL-REMOVES and TC-UNINSTALL-KEEPS compare bytes, mode, git HEAD, index, working tree and status of a bound repository; the implementer's mutation (any sdlc link removed) fails both."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "Met by the code. packBundle verifies the installed bundle against its manifest first, skips symbolic links without following them, and writes a deterministic ustar archive through a temporary file and a rename. installArchive compares the archive sha256 (required unless --print-id, 64 lowercase hex) before parsing; readArchive parses without writing and rejects every non-file, non-directory type (hard link, symlink, device, pax and GNU headers), absolute, `..`, empty and `.` segments, backslash and NUL names, duplicates, members below a file, a bad checksum, a truncated archive and an oversized decompression; extraction is into a mkdtemp directory outside the home with a second containment check; the extracted tree goes through verifyBundleDirectory or the existing installBundle, so a listed file altered after packing refuses with the id named; the extraction directory is removed on every path. Tests use an independent tar writer (tests/support/bundle-archive.ts) for the unsafe archives and prove the same archive without the unsafe member installs. The `..` name check is redundant with the containment check in extract(), which the implementer records; both are in code and a `..` member is refused either way."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "The three schemas are closed (additionalProperties false and every nested object closed with required equal to properties; TC-REPORT-SCHEMAS asserts this and rejects a missing or extra property at every level) and pass the schema gate; $ids are cli-bundle-prune/v1, cli-bundle-pack/v1 and cli-uninstall/v1. Changed paths are all owned and none forbidden. Help metadata, golden help files and characterization rows exist and the coverage guard passes. README.md and SKILL.md (table and section 7) name prune, pack, uninstall, --purge, --expect-hash, --print-id and the cache key, README shows the CI use, and the added text has no /home/ path. No tag was created. typecheck, build, the full suite, the schema gate and work-item validate pass."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+    findings:
+      - id: WI-0289-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. A bundle installed from an archive lacks the symbolic links of its node_modules (for example .bin entries), because the archive holds no symbolic links; and bundle.json does not list node_modules, so only the archive hash guards it. Both are required by WI-0289_REQ_003 and REQ_004 and stated in the help, README.md and SKILL.md; the plan chose this form (Decisions). Reconsidering it would be a new work item if a CI bundle needs a .bin link, and no consumer needs it now."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - src/core/bundle-archive.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0289-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. Between the re-read of the references and the rename of a bundle there remains a window a binding commit could fall into; no process-wide lock exists to close it, and the requirement asks only for the re-read immediately before removal, which is implemented and tested."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - src/core/bundle-prune.ts
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0289-20000000#result/implementation
+        tier: inspection
+        source: agent
+        claim: "The reviewer read `git diff master...HEAD` (30 files) and the code and tests named in the summary, compared the managed-block text with scripts/install.mjs, compared the owned paths with the changed paths, and reasoned about each recorded mutation (.claude/.scratch/WI-0289/implementer-mutation-run.txt and -2.txt) against the tests."
+      - id: EVID-002
+        kind: test
+        ref: tests/bundle-lifecycle/WI-0289.test.ts
+        tier: integration
+        source: host
+        claim: "Through `STATE gate-run --work-item WI-0289 --agent sdlc-reviewer` on tip 47cbb33b: yarn test --reporter=json (.claude/.scratch/WI-0289/reviewer-suite-run-1.json, output reviewer-suite-out.txt): 1502 tests, 1501 passed, 0 failed, 1 skipped (WI-0056 live-data guard, pre-existing); all 13 WI-0289 cases passed. yarn typecheck 0 and yarn build 0. The documented schema gate exit 0. `work-item validate --work-item WI-0289 --json` valid; STATE validate valid."
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0289/work-item.json
+        tier: cli-audit
+        source: host
+        claim: "`sdlc work-item trace --work-item WI-0289`: 48 rows, 0 gaps, 0 unresolved references. `sdlc work-item amendments --work-item WI-0289`: every requirement and criterion in force, no amendment. `work-item merge-check` is not registered in this build; `git merge-tree --write-tree master HEAD` exits 0."
+    limitations:
+      - "`work-item merge-check` is not registered in this build, so there is no merge-check result."
+      - The real ~/.sdlc, a real network and a real CI cache were not exercised; the tests use temporary homes, repositories, PATH directories and archives. The concurrency case runs the shim against a prune in a child process and passes with or without the re-read (the re-read is proven by TC-PRUNE-RECHECK).
+      - I did not mutate the source myself; the fail-without-change proof is the implementer's recorded runs, checked by reasoning against the tests.
+    nonClaims:
+      - This review is not an approval to deploy or publish; integration is the integrator's step.
+    executionReceipt:
+      executionId: WI-0289-30000000_EXEC-REVIEW-R1
+      status: succeeded
