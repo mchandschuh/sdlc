@@ -72,7 +72,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: complete
+  status: active
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -171,7 +171,7 @@ task:
             - .claude/scripts/sdlc-orchestrator-state.mjs
         - id: WI-0175-20000000_CHANGE-002
           type: production-code
-          summary: ".claude/scripts/sdlc-dispatch-preview.mjs: before the steward block, classifyRepository reads readItemState(root, <pseudo work item>).needsUser for `steward` and `stability-improver`; a held flag adds one attention entry { kind: 'flagged-agent', stage: 'needs-user', workItemId, reason: `flagged by ${by ?? 'an agent'}: ${reason ?? 'no reason recorded'}` } (the fallbacks the work-item flag uses) and keeps the agent out of the start list: the two start conditions gain a `!flaggedAgents.has(...)` term. The due computations, the `steward` report and the coverage reads are unchanged."
+          summary: "Rework round 1 (rebase onto master 64bb4060, which moved the classification out of .claude/scripts/sdlc-dispatch-preview.mjs into src/core/work-item-dispatch-agents.ts): the preview script is back at master's version (it only delegates). The same rule is to be applied in `classify` of src/core/work-item-dispatch-agents.ts, before the steward block: for `steward` and `stability-improver` a held needs-user flag read with readItemState adds one attention entry { kind: 'flagged-agent', stage: 'needs-user', workItemId, reason: `flagged by ${by ?? 'an agent'}: ${reason ?? 'no reason recorded'}` } and the two start conditions gain a `!flaggedAgents.has(...)` term; and the closed attention schema schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json gains the kind `flagged-agent` in the `Attention` kind enum and the attention description. That change is not committed yet: both paths are outside ownedPaths, so a scope request is open; the ready patch is kept in .claude/.scratch/WI-0175/implementer-core-schema.patch (scratch) and, with it applied, typecheck, build and the full suite pass (1638 passed, 1 skipped; .claude/.scratch/WI-0175/implementer-gate-yarn-test-r1.txt)."
           objectiveRefs:
             - WI-0175-20000000_OBJ-002
           paths:
@@ -246,6 +246,7 @@ task:
           status: passed
           result: "After the final edit of the scripts, the definition and the tests, each through STATE gate-run: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (54 test files, 1204 passed, 1 skipped, 1205 tests; output in .claude/.scratch/WI-0175/implementer-gate-yarn-test.txt). Only .docs records changed after those runs. Then node ./bin/cli.js work-item validate --work-item WI-0175 --json exit 0, STATE validate --work-item WI-0175 exit 0 and sdlc hook precommit testCase with no findings (see the commit). git diff --name-only master...HEAD lists only the implementation task's ownedPaths, the test-strategy record and .docs/work-items/WI-0175/ records; the diffs of the two test files only add lines, and the script diffs touch only the usage comments, the two command name checks and the two start conditions and one block in classifyRepository: no default, due computation or coverage-record command."
     limitations:
+      - "Rework round 1: the context branch was rebased onto master 64bb4060 (conflicts in the state script comment, the dispatcher definition and both shared test files resolved by keeping both sides; no conflict in the classification, which master moved). The task is `active` until the scope request for src/core/work-item-dispatch-agents.ts and the dispatch-agents response schema is decided; the tests of TC-STEWARD-FLAG-STOP and TC-STABILITY-FLAG-STOP fail on this commit without that change. The WI-0175 tests stay in the two shared test files: their helpers (cadence fixture, disposable sdlc checkout) are local to tests/claude-entry-dispatch.test.ts, and moving them into per-work-item files would also change tests/support."
       - "The new tests are added to tests/claude-entry-dispatch.test.ts and tests/agent-definitions.test.ts, the files the implementation task owns, not to per-work-item files under tests/claude-entry-dispatch/ and tests/agent-definitions/ that the current process names; a new file would have needed a scope request, and the plan and the strategy name the existing files."
       - "The dispatch watch and status scripts, which are non-goals, were not changed; they show every needs-user attention entry by its workItemId, so a flagged agent appears under `steward` or `stability-improver`. The status script's title for a `stability-improver` claim (WI-0110 FIND-004) is not aligned."
       - "A text pin proves what the dispatcher definition tells the dispatcher, not what a dispatcher session does. Nothing started a dispatcher session or an agent."
