@@ -37,6 +37,20 @@
 //                                         running. Logs one release-ended event per claim (work item, stage,
 //                                         agent, ended session) and prints { released: [claims] }. Claims of
 //                                         the running session, locks and item state are left as they are.
+//   release-stale-integrator-locks        With the orchestrator setting `staleLock` `release-integrator-when-clean` (WI-0324),
+//                                         release without asking every integrator lock whose holder is gone, by the two
+//                                         conditions the classification reports it stale by (it was taken in an entry
+//                                         session that has ended, or the running entry session has no live integrator claim
+//                                         for the lock's merge target), when the main checkout has the merge target
+//                                         checked out, has no merge, rebase or cherry-pick in progress and has no tracked
+//                                         file with an uncommitted change (mainCheckoutFindings in sdlc-orchestrator-lib.mjs).
+//                                         An integrator lock held by the merge train, and the main-checkout, steward and
+//                                         branch locks, are never released. Logs one stale-lock-released event per lock
+//                                         (lock, target, heldBy { owner, workItemId, entryPid }, condition `entry-session-ended`
+//                                         or `no-integrator-claim`) and prints { released: [entries] }; with `needs-user`,
+//                                         the default, it releases nothing and prints { released: [] }. It starts and repairs
+//                                         nothing and writes no claim, item state, flag or ref. Run by the dispatcher first
+//                                         in every dispatch cycle.
 //   lock    --name <integrator|main-checkout|steward|branch> --owner <agent> [--work-item <ID>] [--target <branch>]
 //           [--pid <pid>]
 //   unlock  --name <integrator|main-checkout|steward|branch> --owner <agent> [--work-item <ID>] [--target <branch>]
@@ -333,12 +347,13 @@ import {
 import { constants as osConstants, tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { isDeepStrictEqual } from 'node:util';
 import { amendmentRequestCheck, classifyRepository, fallbackPrimaryBranch, pausableStages, planningOverlap, reviewLimitState, scopeRequestCheck } from './sdlc-dispatch-preview.mjs';
 import { defaultTranscriptsDirectory, isDirectory, mainWorkingTree, planningTiers, runRecords, usageReport } from './sdlc-run-usage.mjs';
 import {
   acquireLock, claimPath, COMMITTED_STEWARD_STATE_PATH, entryOwner, git, isAlive, isStale, itemStatePath, listClaims, loadConfig, LOCK_NAMES,
-  lockOwner, logEvent, integratorLocks, isSdlcRepository, mainCheckout, masterBrokenPath, primaryGatesPassedPath, primaryGatesPath, readItemState, readJsonFile, readMasterBroken, readPrimaryGates,
-  readPrimaryGatesPassed, readRefresh, readStabilityCoverage, refreshCoversTip, releaseLock,
+  lockOwner, logEvent, integratorLocks, isSdlcRepository, mainCheckout, mainCheckoutFindings, MERGE_TRAIN_OWNER, masterBrokenPath, primaryGatesPassedPath, primaryGatesPath, readItemState, readJsonFile, readMasterBroken, readPrimaryGates,
+  readPrimaryGatesPassed, readRefresh, readStabilityCoverage, refreshCoversTip, releaseLock, sessionConfiguration,
   filingTarget, readPauses, repositoryRoot, REQUEST_DRAFT_KEY, requestDraftDirectory, SDLC_ROOT, sdlcStewardStateFile, sourceRepository, stabilityCoveragePath, stateDirectory,
   stewardStateFile,
   updateItemState, withCommonDirectoryMemo, writeJsonFile, writePauses, writeStabilityCoverage,
@@ -1147,6 +1162,38 @@ const commands = {
       rmSync(join(directory, name), { force: true });
       logEvent(root, { type: 'release-ended', workItemId: claim.workItemId, stage: claim.stage, agent: claim.agent, endedSession: claim.entryPid });
       released.push(claim);
+    }
+    print({ released });
+  },
+
+  // Run by the dispatcher at the start of every dispatch cycle (WI-0324). With `staleLock` `release-integrator-when-clean`
+  // it releases each integrator lock that the classification reports stale for a gone holder (not the merge train's lock) when
+  // the main checkout passes its checks, the same ones the classification names in the reason of a lock it keeps. It starts and
+  // repairs nothing: the only things it writes are the lock directory it removes and the event it logs.
+  'release-stale-integrator-locks'(root, options) {
+    const unexpected = Object.keys(options);
+    if (unexpected.length > 0) throw new UsageError(`release-stale-integrator-locks takes no options besides --repository; got --${unexpected[0]}`);
+    const released = [];
+    if (sessionConfiguration(root).config.staleLock !== 'release-integrator-when-clean') {
+      print({ released });
+      return;
+    }
+    const entry = entryOwner(root);
+    for (const attention of classifyRepository(root).attention) {
+      if (attention.kind !== 'stale-lock' || attention.lock !== 'integrator' || typeof attention.target !== 'string') continue;
+      const { target, owner } = attention;
+      // The merge train's lock is judged by its process, whatever its entry session says.
+      if (typeof owner !== 'object' || owner === null || owner.owner === MERGE_TRAIN_OWNER) continue;
+      if (mainCheckoutFindings(root, target).failed.length > 0) continue;
+      // The lock must still be the one that was classified: another holder may have taken it since.
+      if (!isDeepStrictEqual(lockOwner(root, 'integrator', target), owner)) continue;
+      const condition = isStale(owner, entry) ? 'entry-session-ended' : 'no-integrator-claim';
+      const result = releaseLock(root, 'integrator', { owner: owner.owner, workItemId: owner.workItemId }, { override: true, target });
+      if (!result.released) continue;
+      const heldBy = { owner: owner.owner ?? null, workItemId: owner.workItemId ?? null, entryPid: owner.entryPid ?? null };
+      const release = { lock: 'integrator', target, heldBy, condition };
+      logEvent(root, { type: 'stale-lock-released', ...release });
+      released.push(release);
     }
     print({ released });
   },

@@ -888,7 +888,7 @@ describe('sdlc agent definitions', () => {
     const report = markdownSection(body, '## Report');
     expect(report, 'the draft count after every cycle').toMatch(/After each cycle:[^.]*`counts\.requires-approval`/u);
     const ask = markdownSection(body, '## Ask the user');
-    expect(ask, 'asks about each draft').toContain('every draft in `requests`: ask with AskUserQuestion whether to approve or reject it');
+    expect(ask, 'asks about each draft').toContain('Never open a blocking question (AskUserQuestion) for a draft, a new draft or an edit draft');
     expect(ask, 'shows the full text on request').toContain('When the user asks to see a draft, show its full text: the file at its `path`.');
     expect(ask, 'approve on the answer').toContain('a draft the user approved: `request approve <key>`');
     expect(ask, 'reject on the answer').toContain('a draft the user rejected: `request reject <key> --reason <the user\'s reason>`');
@@ -3078,7 +3078,7 @@ describe('sdlc-claude-entry pause and resume duties (WI-0231)', () => {
     expect(report, 'every pause in force after each cycle').toMatch(/After each cycle, the report also names every pause in force from `pauses`, each with its stage, its reason \(`no reason given` when it is null\) and its time `at`/u);
     // What the existing tests pin stays.
     expect(report, 'the draft count after every cycle').toMatch(/After each cycle:[^.]*`counts\.requires-approval`/u);
-    expect(markdownSection(body, '## Ask the user'), 'asks about each draft').toContain('every draft in `requests`: ask with AskUserQuestion whether to approve or reject it');
+    expect(markdownSection(body, '## Ask the user'), 'asks about each draft').toContain('Never open a blocking question (AskUserQuestion) for a draft, a new draft or an edit draft');
     expect(report, 'the first-cycle release-ended line').toContain('The report of the first cycle also names, in one line, the claims `release-ended` released at the start');
   });
 });
@@ -3541,7 +3541,7 @@ describe('edit drafts of request-only work items (WI-0243)', () => {
 
     const entry = await agentBody('sdlc-claude-entry.md');
     const ask = flat(markdownSection(entry, '## Ask the user'));
-    expect(ask, 'an edit of the work item named by workItem').toMatch(/a `requests` entry that has `workItem` is an edit draft: ask whether to approve or reject it as an edit of the request of that work item, naming the work item/u);
+    expect(ask, 'an edit of the work item named by workItem').toMatch(/A `requests` entry that has `workItem` is an edit draft: the user approves or rejects it as an edit of the request of that work item/u);
     expect(ask, 'carried out with request approve or reject').toContain('Carry out the answer with `request approve <key>` or `request reject <key> --reason <the user\'s reason>`, as for a new draft');
     expect(ask, 'approve moves it to accepted/').toContain('`request approve <key>` moves an edit draft from `requires-approval/` to `accepted/`, where the filer applies it');
   });
