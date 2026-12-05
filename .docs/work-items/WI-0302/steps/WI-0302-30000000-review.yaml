@@ -49,7 +49,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -95,4 +95,86 @@ task:
         ref: .docs/work-items/WI-0302/steps/WI-0302-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: |-
+      Round 1 review of tip b928955e (implementation commits 226772eb and b928955e plus the scope commit ee79547f on WI-0302-discoverable-command-line). Decision: accepted, with no high finding. No guidelines file exists on master, so no escalation area applies.
+      Root help (REQ_001): src/cli/help.ts holds ROOT_HELP_SECTIONS (Work, Setup, Inspect, Internal) and ROOT_OTHER_SECTION; rootSections assigns catalog entries to a section by table membership, sorts each alphabetically and puts every unnamed entry under Other, drops empty sections and never shows a table name the catalog lacks. The rows share one label width through twoColumnRows; group help, command help, the Options section and the closing line are untouched. tests/fixtures/cli-help/root.txt shows the result.
+      Suggestion (REQ_002): suggestCommand walks the words before the first option down the help catalog, takes the first word that names no command at its level and suggests only when exactly one name at that level is within Levenshtein distance 2; it is called after the existing lines in the fail handler, so the exit status and the other lines are unchanged, an option is never an unknown word, a leaf command (no listing) gives no suggestion and nothing is run (a parse failure never reaches a handler).
+      Completion (REQ_003): completion.ts generates both scripts from createHelpCatalog (names per path, documented options plus --help and --version, only [A-Za-z0-9._-] words so no quote or glob character reaches the script); the command prints with console.log, writes no file, and throws one DiscoveryError line naming bash and zsh for no shell, another shell or a second argument. command-discovery loads every module when a selected module sets needsFullCatalog, so a start of `sdlc completion` lists every command of the bundle and every other start keeps WI-0089's selection (the declared amends of WI-0089_REQ_001). I read the bash and zsh scripts: the path walk matches words against names at the current path, options complete after a word starting with `-`.
+      Scope (REQ_004): changed paths are all in ownedPaths (tests/collection-list-removal.test.ts through the approved scope commit ee79547f, which names no forbidden path); under src/cli/commands only the new completion.command.ts is added; under tests/fixtures/cli-help only root.txt and completion.txt change; no forbiddenFileWrites path is touched. The only existing assertions changed are the pinned-list entries (command-discovery, collection-list-removal), the INSTALLED_BUNDLE_ONLY entry, the top-level list and the root headings expectation of tests/cli-help.test.ts, and the root readers of tests/support/cli-help-checks.ts: re-pins of values the changed root help makes different, no marker added to a test of another work item. Documentation (REQ_005): SKILL.md (section 2 row and the Command help standard) and README.md name Work, Setup, Inspect, Internal and Other, the Did you mean line and `sdlc completion bash|zsh` with `eval "$(sdlc completion bash)"`; no /home/ path.
+      Tests: the seven marked tests in tests/cli-help/WI-0302.test.ts each carry one marker, run the CLI in process in a temporary repository with its own HOME, compare against sets computed from the discovered modules and an independent edit-distance function, drive the bash script in a child bash after `bash -n`, and check that the repository and HOME are unchanged. Reasoning check of fail-without-change: the recorded run on the base tree fails 6 of 7 (ROOT-SECTIONS and ROOT-OTHER on the flat Commands list, SUGGEST-ONE on the missing line, the three completion tests on an unknown command); SUGGEST-NONE is a negative case for unchanged output and fails for an implementation that suggests a far, tied or distance-1-versus-2 word or an option (the `near.length === 1` condition and the threshold are what it pins); not run against such a mutant.
+      Gates through STATE gate-run: yarn typecheck 0, yarn build 0, work-item validate valid and STATE validate valid; the full yarn test with the json reporter ran 1668 tests with 23 failures, all in 7 files outside this work item and all from the shared /tmp tmpfs being out of inodes (ENOSPC, 965k of 1048k used) or load (tests/claude-entry-dispatch/WI-0273.test.ts); those 7 files (20 files with tests/install) rerun with TMPDIR on the main disk passed 388 of 388. Every WI-0302 test and the six files the work item pins passed in the full run. sdlc work-item trace: 18 rows, 0 gaps, 0 unresolved references. work-item merge-check is not registered in this build.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: '#criterion/CRIT-001'
+        status: satisfied
+        summary: |-
+          Met in the code (ROOT_HELP_SECTIONS and rootSections, suggestCommand in the fail handler, completion.ts and completion.command.ts with needsFullCatalog discovery) and by TC-ROOT-SECTIONS, TC-ROOT-OTHER, TC-SUGGEST-ONE, TC-SUGGEST-NONE, TC-COMPLETION-BASH, TC-COMPLETION-ZSH and TC-COMPLETION-ERRORS, which pass and, apart from the negative TC-SUGGEST-NONE, fail on the base tree.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: '#criterion/CRIT-002'
+        status: satisfied
+        summary: |-
+          Every changed path is in ownedPaths and outside forbiddenFileWrites; tests/fixtures/cli-help changes only root.txt and completion.txt and src/cli/commands only gains completion.command.ts; the changed existing assertions are re-pins; the seven tests carry one marker each and use temporary directories and their own HOME; SKILL.md and README.md state the three changes; typecheck, build and every test pass after the final edit (the full run's 23 failures are ENOSPC or load in unrelated files and pass on rerun with a free TMPDIR).
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+    findings:
+      - id: WI-0302-30000000_FIND-001
+        severity: advisory
+        status: open
+        message: |-
+          TC-SUGGEST-NONE picks its tie and distance-1-versus-2 words from a list of candidates and throws when none fits the catalog's current names (for example `asd` needs exactly two commands at distance 2), so a later command added to the catalog can make it fail without any defect in the suggestion. Not pursued: it fails loudly with a message naming the candidates and fixing it means adding a candidate word; a request would cost more than the next failure.
+        criterionRefs:
+          - '#criterion/CRIT-001'
+        affectedRefs: []
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0302-30000000_FIND-002
+        severity: advisory
+        status: open
+        message: |-
+          The completion scripts treat any non-option word equal to a subcommand name as that subcommand, so an option value that happens to equal one (for example `sdlc bundle list --id list`) moves the completion path; the scripts complete no option value, and the limitation is recorded in the implementation result. Not pursued: it only affects which candidates follow such a word, the request excludes option-value completion, and a fix needs option arity in the catalog.
+        criterionRefs:
+          - '#criterion/CRIT-001'
+        affectedRefs: []
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0302-20000000#result/implementation
+        tier: inspection
+        source: agent
+        claim: 'The reviewer read work-item.json, every task record, the amendments, the full git diff master...HEAD, the changed code of help.ts, command-runner.ts, command-discovery.ts, completion.ts and completion.command.ts, the whole test file, the re-pinned tests and fixtures, and the SKILL.md and README.md text.'
+      - id: EVID-002
+        kind: test
+        ref: tests/cli-help/WI-0302.test.ts
+        tier: integration
+        source: host
+        claim: 'Through STATE gate-run --agent sdlc-reviewer: yarn typecheck exit 0, yarn build exit 0, yarn test with the json reporter (.claude/.scratch/WI-0302/reviewer-test-results.json): 1668 tests, 1644 passed, 23 failed, 1 skipped, the failures in claude-entry-dispatch, git-hooks, install and sdlc-development files outside this work item, from ENOSPC on /tmp (inodes exhausted by other runs) and load; rerun of those files with TMPDIR on the main disk (.claude/.scratch/WI-0302/reviewer-rerun.txt): 20 files, 388 tests, all passed. All seven WI-0302 tests passed in the full run.'
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0302/work-item.json
+        tier: cli-audit
+        source: host
+        claim: 'sdlc work-item trace --work-item WI-0302: 18 rows, 0 gaps, 0 unresolved references; TC-DOCS (inspection) and TC-GATES (operational) have passed verification entries; sdlc work-item validate --work-item WI-0302 --json valid; STATE validate valid; sdlc work-item amendments lists the amends of WI-0060, WI-0058 and WI-0089 requirements, all declared.'
+    limitations:
+      - The suggestion's fail-without-change for TC-SUGGEST-NONE was checked by reading, not by running a mutant.
+      - The zsh script is checked as text; no zsh was run by me.
+      - 'The full yarn test did not pass in one piece: 23 tests in 7 files outside this work item failed from /tmp inode exhaustion or load and passed on rerun with another TMPDIR.'
+      - work-item merge-check is not registered in this build, so there is no merge-check result.
+    nonClaims:
+      - This review is not an approval to deploy or publish; integration into master is the integrator's step.
+    executionReceipt:
+      executionId: WI-0302-30000000_EXEC-REVIEW-R1
+      status: succeeded
