@@ -4,7 +4,7 @@ taskUid: WI-0252-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0252-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review holding needs-user, in-progress and blocked work items on an open blocking question
 objective: Independently review the WI-0252 implementation against its requirements, non-goals, test strategy, and rule 1 of "Dispatching" in .docs/human-questions-design.md, before merge.
 references:
@@ -50,7 +50,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -96,4 +96,97 @@ task:
         ref: .docs/work-items/WI-0252/steps/WI-0252-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review, re-review of the rebased branch WI-0252-question-hold-before-needs-user at tip 43eef13543cf85893ea641e944c5abc2acd29b91 (the earlier acceptance was of tip 5cbad0a5; the integrator rebased the branch onto master 3b30e2f7 and the rebase stopped on a conflict in src/core/work-item-dispatch-agents.ts, which also changed in tests/claude-entry-dispatch.test.ts on master). Decision accepted; no high finding. Re-review of the two files: master changed src/core/work-item-dispatch-agents.ts for WI-0231, WI-0267, WI-0268, WI-0272, WI-0274, WI-0275, WI-0281, WI-0283, WI-0286, WI-0293 and WI-0294 and the test file for WI-0231, WI-0243, WI-0267, WI-0274 and WI-0275 (from their commits); the only conflict was the START_ORDER constant line, which master extended (`rebase`, `accept`, `score`, exported) beside this work item's HELD_STAGES line; the merged content keeps master's START_ORDER and PAUSABLE_STAGES whole and the new HELD_STAGES constant after it. `git range-diff` of the old and new branch commits shows the implementation commit differs only in that context. No competing demand: no other work item defines the hold; WI-0173 (complete) states the hold only for start-order stages and its criteria do not exclude held stages; WI-0311 (request only) keeps the hold as WI-0252 defines it. The new start-order stages `rebase`, `accept` and `score` are held by the question as the other start-order stages are, and `refreshBranches` (WI-0275), which runs after the hold, skips items that are no longer `integrate`. `holdForOpenQuestions` in src/core/work-item-dispatch-agents.ts (the home of the classification since WI-0119; the preview script is an adapter, and the scope request approved in ca36a640 granted the forbidden `src/` entry for exactly this path) holds an item an open blocking question names when its stage is in START_ORDER or in HELD_STAGES (`needs-user`, `in-progress`, `blocked`); `other` is skipped. A `blocked` item keeps its dependsOn and gets `<old reason>; waiting for the answer to HQ-####: <title>`; every other held item gets the question reason alone. I re-ran typecheck, build and the full suite through STATE gate-run on the rebased tip (all exit 0; 1651 tests, 1650 passed, 0 failed, 1 opt-in skip; the three WI-0173 and the three WI-0252 tests passed) and the work-item validation (exit 0). `work-item trace`: 7 rows, 0 gaps, 0 unresolved references. merge-check is not registered in this build. Two lesser findings, neither pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: "#criterion/CRIT-001"
+      status: satisfied
+      summary: "Read in the code: the hold line `if (!START_ORDER.includes(item.stage) && !HELD_STAGES.includes(item.stage)) continue;` admits needs-user, in-progress and blocked; the reason is the question text alone except for `blocked`, where it is the previous reason, `; `, then the question text; `item.stage = 'blocked'` follows, and no other field, claim or state record is written. holdForOpenQuestions runs after the other holds and before the start list is built, so a held item has no start entry. TC-NEEDS-USER-HELD asserts the exact reason (toBe, so the needs-user reason is gone) for a flagged item and an unflagged needs-user item, and no start entry; TC-CLAIMED-AND-BLOCKED-HELD asserts the in-progress item is blocked with only the question, claimedBy and the claim file bytes unchanged, a blocked item keeps dependsOn and has `<reason>; <question>`. The implementer's fail-before run (.claude/.scratch/WI-0252/implementer-fail-before.txt) shows both fail without the change. Mutation in a copy outside the worktree: dropping the append for blocked items fails TC-CLAIMED-AND-BLOCKED-HELD."
+      evidenceRefs:
+      - WI-0252-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      - EVID-005
+      findingRefs: []
+    - criterionRef: "#criterion/CRIT-002"
+      status: satisfied
+      summary: "openBlockingQuestions is unchanged, so answered, resolved, withdrawn and empty-blocks questions still hold nothing; TC-OTHER-QUESTIONS-HOLD-NOTHING builds all four, plus a question that names an `other` item and one naming a different item, and compares every item and start entry before and after. It passes with and without the change by design (a negative case for the WI-0173 rules); mutation adding `other` to HELD_STAGES fails it. `git diff master...HEAD --name-only` lists tests/claude-entry-dispatch.test.ts, src/core/work-item-dispatch-agents.ts and WI-0252 records only; all are in the task's ownedPaths, the src file by the approved scope request, which names the non-goal entry `src/` and why the change (stage and reason values of one existing rule, no command, option, schema or inbox change) stays clear of it. The diff to tests/claude-entry-dispatch.test.ts extends the `question` helper (`true` and `false` keep their meaning) and removes no assertion or marker from the three WI-0173 tests. Tests use temporary repositories. The gates pass."
+      evidenceRefs:
+      - WI-0252-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      - EVID-005
+      findingRefs:
+      - "#finding/WI-0252-30000000_FIND-001"
+      - "#finding/WI-0252-30000000_FIND-002"
+    findings:
+    - id: WI-0252-30000000_FIND-001
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. The plan named .claude/scripts/sdlc-dispatch-preview.mjs as the file to change although WI-0119 had moved the classification into src/core/work-item-dispatch-agents.ts; the implementer found it and the scope request resolved it correctly, and the plan's text stays as a historical record. A draft would add nothing for a one-off planning slip."
+      requestedChange: None in this round.
+      criterionRefs:
+      - "#criterion/CRIT-002"
+      affectedRefs:
+      - .docs/work-items/WI-0252/work-item.json
+      evidenceRefs:
+      - EVID-001
+    - id: WI-0252-30000000_FIND-002
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. A held in-progress item is listed `blocked` while its claim stays, and the start list counts running agents from claims, so it still occupies its role's slot; this is the design's `the claim stays as it is` and the implementer records it as a limitation. The `START_ORDER` comment above the constant still describes only the start-order stages, but the new HELD_STAGES line and the function comment say what changed."
+      requestedChange: None in this round.
+      criterionRefs:
+      - "#criterion/CRIT-001"
+      affectedRefs:
+      - src/core/work-item-dispatch-agents.ts
+      evidenceRefs:
+      - EVID-001
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0252-20000000#result/implementation
+      claim: "Read `git diff master...HEAD` in full (three files) and the surrounding classification code, including the call order of holdForOpenQuestions and the code that produces needs-user, in-progress and blocked. `work-item amendments --work-item WI-0252` shows every requirement and criterion in force with no amendments."
+      tier: inspection
+      source: repository
+    - id: EVID-002
+      kind: command
+      ref: .docs/work-items/WI-0252/steps/WI-0252-10000000-test-strategy.yaml
+      claim: "Each through STATE gate-run in the worktree: `yarn typecheck` exit 0, `yarn build` exit 0, `yarn test --reporter=json` exit 0 (.claude/.scratch/WI-0252/reviewer-test-results.json): 1280 tests, 1279 passed, 0 failed, 1 skipped; `node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0252` exit 0. `STATE gates` prints yarn typecheck, yarn build and yarn test."
+      tier: cli-audit
+      source: host
+    - id: EVID-003
+      kind: test
+      ref: .docs/work-items/WI-0252/steps/WI-0252-10000000-test-strategy.yaml
+      claim: "`sdlc work-item trace --work-item WI-0252`: 7 rows, 0 gaps, 0 unresolved references; each of the three executable cases has one implementation entry and one marker directly above a test whose title starts with the id; TC-SCOPE-AND-GATES is operational with an execution entry (EXEC-002) that I reproduced through the gates above."
+      tier: cli-audit
+      source: host
+    - id: EVID-004
+      kind: command
+      ref: src/core/work-item-dispatch-agents.ts
+      claim: "Mutations in a built copy of the tree outside the worktree (the session scratchpad directory `mut252`), running the WI-0252 tests: baseline 3 of 3 passed; `other` added to HELD_STAGES failed TC-OTHER-QUESTIONS-HOLD-NOTHING; the append for already blocked items disabled failed TC-CLAIMED-AND-BLOCKED-HELD."
+      tier: unit
+      source: host
+    - id: EVID-005
+      kind: command
+      ref: src/core/work-item-dispatch-agents.ts
+      claim: "Re-review at tip 43eef13543cf85893ea641e944c5abc2acd29b91: through STATE gate-run in the worktree `yarn typecheck` exit 0, `yarn build` exit 0, `yarn test --reporter=json` exit 0 (.claude/.scratch/WI-0252/reviewer-test-results.json): 1651 tests, 1650 passed, 0 failed, 1 skipped, the six WI-0173 and WI-0252 hold tests among the passed; `node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0252` exit 0 (.claude/.scratch/WI-0252/reviewer-validate-rr.json); `node ./bin/cli.js work-item trace --work-item WI-0252` 7 rows, 0 gaps, 0 unresolved references. `git range-diff c6b8f0ae..03f60437 3b30e2f7..43eef135` shows the conflict resolution changed only the context lines of START_ORDER and PAUSABLE_STAGES, and `git diff 3b30e2f7...HEAD` touches only owned paths and WI-0252 records."
+      tier: cli-audit
+      source: host
+    limitations:
+    - "The tests run the classification through the preview adapter in temporary repositories; they do not prove how a live orchestrator session dispatches once agents ask through the inbox."
+    - "`sdlc work-item merge-check` is not registered in this build, so it was not run."
+    - "The branch is behind master by request and planning commits that do not touch its files; this re-review is of the rebased tip 43eef135, and a later rebase that stops on a conflict needs another re-review."
+    nonClaims:
+    - This review is not an approval to deploy or publish; integration into master is the integrator's step.
+    executionReceipt:
+      executionId: WI-0252-30000000_EXEC-REVIEW-R1
+      status: succeeded

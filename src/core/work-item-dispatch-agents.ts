@@ -136,6 +136,8 @@ const GLOBAL_WORK_ITEM = /^sdlc:\/\/repo\/((?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+)
 // would be `plan` is `score`, and sdlc-work-item-scorer runs under the planner caps before the planner. The two
 // stages never compete for a work item, so their relative order matters only for the cap they share.
 export const START_ORDER = ['plan-integrate', 'integrate', 'rebase', 'review', 'strategy-review', 'scope-request-review', 'amendment-review', 'rework', 'resume', 'implement', 'plan-revise', 'accept', 'plan', 'score'];
+// Stages outside the start order that an open blocking question also holds (WI-0252).
+const HELD_STAGES = ['needs-user', 'in-progress', 'blocked'];
 const INTEGRATOR_STAGES = ['plan-integrate', 'integrate'];
 /** The stages a start entry can have, which `pause` and `resume` of the state script accept besides `all` (WI-0231). */
 export const PAUSABLE_STAGES: readonly string[] = [...START_ORDER, 'steward', 'stability-improver'];
@@ -1407,22 +1409,27 @@ function openBlockingQuestions(objects: Json, primary: Json) {
 
 /**
  * An open blocking question holds the work items it blocks (WI-0173; rule 1 of "Dispatching" in
- * .docs/human-questions-design.md): every item in a start-order stage that such a question names in `blocks`
- * is listed `blocked`, with the reason `waiting for the answer to HQ-####: <title>` for each question that
- * holds it, so no agent is started for it. A non-blocking, answered, resolved or withdrawn question holds
- * nothing, and an item no open blocking question names keeps its classification, including the work item a
- * question came from. Runs after the other holds, so they see the stages they always saw; only `stage` and
- * `reason` change, and no wait between work items is added.
+ * .docs/human-questions-design.md, which comes before the needs-user rule, WI-0252): every item that such a
+ * question names in `blocks` is listed `blocked`, with the reason `waiting for the answer to HQ-####: <title>` for
+ * each question that holds it, so no agent is started for it. The stages held are the start-order stages, `needs-user`
+ * (flagged, a stale claim, or a missing context branch: the question comes first, so the user is not asked twice),
+ * `in-progress` (the running agent's claim stays as it is, and so does `claimedBy`) and `blocked`: an item that is
+ * already `blocked` keeps its `dependsOn` and its reason, and the question text follows that reason after `; `.
+ * An item in any other stage (`other`), a non-blocking, answered, resolved or withdrawn question, and an item no
+ * open blocking question names keep their classification, including the work item a question came from. Runs after
+ * the other holds, so they see the stages they always saw; only `stage` and `reason` change, and no claim, record or
+ * wait between work items is written or added.
  */
 function holdForOpenQuestions(objects: Json, primary: Json, items: Json) {
   const questions = openBlockingQuestions(objects, primary);
   if (questions.length === 0) return;
   for (const item of items) {
-    if (!START_ORDER.includes(item.stage)) continue;
+    if (!START_ORDER.includes(item.stage) && !HELD_STAGES.includes(item.stage)) continue;
     const holding = questions.filter((question: Json) => question.blocks.includes(item.workItemId));
     if (holding.length === 0) continue;
+    const waiting = holding.map((question: Json) => `waiting for the answer to ${question.questionId}${question.title === undefined ? '' : `: ${question.title}`}`).join('; ');
+    item.reason = item.stage === 'blocked' && typeof item.reason === 'string' && item.reason.length > 0 ? `${item.reason}; ${waiting}` : waiting;
     item.stage = 'blocked';
-    item.reason = holding.map((question: Json) => `waiting for the answer to ${question.questionId}${question.title === undefined ? '' : `: ${question.title}`}`).join('; ');
   }
 }
 
