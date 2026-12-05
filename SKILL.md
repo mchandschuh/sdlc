@@ -2548,7 +2548,13 @@ definitions of `<dir>/.claude/agents`, the skills of `<dir>/.claude/skills` and 
 does not load `<dir>/CLAUDE.md`, `<dir>/.claude/CLAUDE.md`, a root `SKILL.md`, `<dir>/.claude/settings.json`,
 `<dir>/.claude/settings.local.json` or `<dir>/.mcp.json`, and that it grants read access to the files below `<dir>`; an
 installed bundle's root holds `.claude/agents`, `.claude/hooks` and `.claude/scripts` and no skills or commands, so the bundle
-root is named as it is and the session loads from it the agent definitions and nothing else. Two repositories launched at once
+root is named as it is and the session loads from it the agent definitions and nothing else. Claude Code runs the guard
+hook of an agent only when the folder the definition came from is trusted, and an `--add-dir` folder is not trusted by default,
+so the launch, the dry run included, checks that `~/.claude.json` has a `projects` entry with `hasTrustDialogAccepted: true` for
+`<home>/<id>` or a parent, and otherwise exits 1 naming the directory and both fixes: `--trust`, which sets that one entry itself
+(keeping the rest of the file, creating it when absent, replacing it atomically; `--dry-run` writes nothing and prints the entry),
+or running `claude` once in that directory and accepting the trust prompt; an unparseable `~/.claude.json` is never overwritten
+and is refused with or without `--trust`. `launch.mjs --help` describes every option. Two repositories launched at once
 from two bundles each use their own: each session's `--add-dir` names its own bundle. Launches before WI-0300 left
 version-suffixed copies in `~/.claude/agents`; `sdlc doctor` reports them and `sdlc migrate` removes them. It also puts
 `<home>/bin` first on the session's PATH, once; a launch from a checkout leaves PATH alone, except the development launch below. It passes `SDLC_HOME` to the claude

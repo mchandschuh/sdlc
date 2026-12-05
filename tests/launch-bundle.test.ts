@@ -2,7 +2,7 @@ import { mkdir, readFile, readlink, symlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
-  bundleScript, cleanup, createLaunchRepository, createStubClaude, installBundle, launch, listTree, packageRoot, readStubRecord, temporaryDirectory,
+  bundleScript, cleanup, createLaunchRepository, createStubClaude, installBundle, launch, listTree, packageRoot, readStubRecord, temporaryDirectory, trustDirectories,
   temporarySdlcHome, type InstalledBundle, type StubClaude,
 } from './support/launch-bundle.js';
 
@@ -32,9 +32,11 @@ beforeAll(async () => {
   stub = await createStubClaude(stubParent);
 }, TIME_LIMIT_MS);
 
-async function freshHome(): Promise<string> {
+async function freshHome(trusted = true): Promise<string> {
   const home = join(await temporaryDirectory('sdlc-lb-run-'), 'home');
   await mkdir(home);
+  // WI-0300: a launch from a bundle needs the bundle directory trusted in Claude Code's record; the temporary SDLC_HOME is.
+  if (trusted) await trustDirectories(home, [sdlcHome]);
   return home;
 }
 
@@ -57,8 +59,8 @@ describe('WI-0284 launch from an installed bundle', { timeout: TIME_LIMIT_MS }, 
     expect(words.slice(words.indexOf('--agent'), words.indexOf('--agent') + 2)).toEqual(['--agent', ENTRY]);
     expect(words.filter((word) => word === '--agents')).toEqual([]);
     expect(words.filter((word) => word.startsWith('--agents'))).toEqual([]);
-    // A dry run writes nothing into HOME.
-    expect(await listTree(home)).toEqual([]);
+    // A dry run writes nothing into HOME: it holds Claude Code's trust record (WI-0300) and nothing else.
+    expect(await listTree(home)).toEqual(['.claude.json']);
   });
 
   // SDLC-TEST-CASE: WI-0284-10000000_TC-MECHANISM
@@ -134,12 +136,12 @@ describe('WI-0284 launch from an installed bundle', { timeout: TIME_LIMIT_MS }, 
     const checkoutScript = join(packageRoot, 'scripts', 'launch.mjs');
     const parent = await temporaryDirectory('sdlc-lb-repo-');
     const repository = await createLaunchRepository(parent, 'repository', packageRoot);
-    const withoutLink = await freshHome();
+    const withoutLink = await freshHome(false);
     const missing = await launch({ script: checkoutScript, home: withoutLink, stub, repository, dryRun: true });
     expect(missing.code, missing.stderr).toBe(1);
     expect(missing.errorLines.some((line) => line.includes(`~/.claude/agents is not linked to ${join(packageRoot, '.claude', 'agents')}`)), missing.stderr).toBe(true);
 
-    const linkedHome = await freshHome();
+    const linkedHome = await freshHome(false);
     await mkdir(join(linkedHome, '.claude'));
     await symlink(join(packageRoot, '.claude', 'agents'), join(linkedHome, '.claude', 'agents'));
     const linked = await launch({ script: checkoutScript, home: linkedHome, stub, repository, dryRun: true });

@@ -152,6 +152,26 @@ export async function readStubRecord(path: string): Promise<StubRecord> {
   return JSON.parse(await readFile(path, 'utf8')) as StubRecord;
 }
 
+/** The path of Claude Code's record of trusted folders in a temporary HOME (WI-0300). */
+export function claudeRecordPath(home: string): string {
+  return join(home, '.claude.json');
+}
+
+/**
+ * Write `<home>/.claude.json` in the shape the real Claude Code keeps (WI-0300): a `projects` object with one entry for each
+ * directory, `hasTrustDialogAccepted` set as given. A launch from a bundle refuses a bundle directory that this record does not
+ * trust (itself or a parent of it), so a test that launches from a bundle trusts the SDLC_HOME its bundles are installed in.
+ */
+export async function writeClaudeRecord(home: string, projects: Readonly<Record<string, boolean>>, extra: Record<string, unknown> = {}): Promise<void> {
+  const entries = Object.fromEntries(Object.entries(projects).map(([directory, trusted]) => [directory, { allowedTools: [], mcpServers: {}, hasTrustDialogAccepted: trusted }]));
+  await writeFile(claudeRecordPath(home), `${JSON.stringify({ ...extra, projects: entries }, null, 2)}\n`);
+}
+
+/** Trust each of `directories` (a bundle directory, or the SDLC_HOME that holds bundles) in the temporary HOME. */
+export async function trustDirectories(home: string, directories: readonly string[]): Promise<void> {
+  await writeClaudeRecord(home, Object.fromEntries(directories.map((directory) => [directory, true])));
+}
+
 const MANAGED_START = '# >>> sdlc managed hook >>>';
 const MANAGED_END = '# <<< sdlc managed hook <<<';
 const DISPATCHING_HOOKS = ['pre-commit', 'post-merge', 'pre-push'] as const;
@@ -190,6 +210,8 @@ export interface LaunchOptions {
   readonly stub: StubClaude;
   readonly repository: LaunchRepository;
   readonly dryRun?: boolean;
+  /** Further launch options, for example `--trust` (WI-0300). */
+  readonly extraArguments?: readonly string[];
   readonly extraEnvironment?: NodeJS.ProcessEnv;
 }
 
@@ -204,9 +226,9 @@ export function bundleScript(bundle: InstalledBundle): string {
   return join(bundle.directory, 'scripts', 'launch.mjs');
 }
 
-/** Run `node <script> --repository <repository> [--dry-run]` with the stub `claude` first on PATH. */
+/** Run `node <script> --repository <repository> [--dry-run] [<extra arguments>]` with the stub `claude` first on PATH. */
 export async function launch(options: LaunchOptions): Promise<LaunchResult> {
-  const args = [options.script, '--repository', options.repository.directory, ...(options.dryRun === true ? ['--dry-run'] : [])];
+  const args = [options.script, '--repository', options.repository.directory, ...(options.dryRun === true ? ['--dry-run'] : []), ...(options.extraArguments ?? [])];
   const result = await run(process.execPath, args, options.repository.directory, {
     HOME: options.home,
     XDG_CONFIG_HOME: join(options.home, '.config'),

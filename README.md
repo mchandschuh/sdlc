@@ -783,6 +783,18 @@ repository, the sdlc repository itself, which needs no link ("Developing sdlc it
   line, nothing started or written) while a `.md` file directly in the repository's `.claude/agents` has the `name` of a
   bundle definition (a bundle definition's name is its file name without `.md`); the line names each such file and says to
   rename or remove it, or to give it another `name`. A definition with another name is no problem.
+- **Trusted folder.** Claude Code runs the frontmatter hooks of an agent definition, the guard among them, only when the
+  folder the definition came from is trusted, and a folder added with `--add-dir` is not trusted by default (the recorded run
+  of WI-0300 saw the hooks skipped for an untrusted bundle). A launch from a bundle, the dry run included, therefore checks
+  before it starts `claude` that `~/.claude.json`, where Claude Code records the folders it trusts, has a `projects` entry with
+  `hasTrustDialogAccepted: true` for `<home>/<id>` or a parent of it. When it has none, the launch exits 1 without starting
+  anything or writing anything, names the exact directory and gives two fixes: rerun the same launch with `--trust`, or run
+  `claude` once in that directory and accept the trust prompt. `--trust` writes the trust itself: it sets
+  `hasTrustDialogAccepted` to true in the `projects` entry of that one directory, keeps every other key and value, creates the
+  file when it is absent and replaces it atomically; with `--dry-run` it writes nothing and prints the entry it would write. A
+  `~/.claude.json` that cannot be parsed is never overwritten: the launch names the file and exits 1, with or without
+  `--trust`. A directory that is already trusted is unchanged, and `--trust` has no effect on a launch from a source checkout.
+  `node <home>/<id>/scripts/launch.mjs --help` describes every option, `--trust` included.
 - **What `--add-dir` loads.** The probe of WI-0300 with Claude Code 2.1.335 found that `--add-dir <dir>` loads the agent
   definitions of `<dir>/.claude/agents`, the skills of `<dir>/.claude/skills` and the commands of `<dir>/.claude/commands`; it
   does not load `<dir>/CLAUDE.md`, `<dir>/.claude/CLAUDE.md`, a root `SKILL.md`, `<dir>/.claude/settings.json`,
