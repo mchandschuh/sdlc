@@ -76,6 +76,8 @@ const stewardCovered = (root: Json): Json => lib().stewardCovered(root);
 const withCommonDirectoryMemo = <T>(operation: () => T): T => lib().withCommonDirectoryMemo(operation);
 
 const WORK_ITEMS = '.docs/work-items';
+// The reason of the `stale-lock` attention entry of an integrator lock whose holder is gone (WI-0324 appends the failed checks).
+const HOLDER_GONE_REASON = 'the integrator lock is held but no integrator is running in this session';
 // The human-questions inbox of .docs/human-questions-design.md (WI-0123): one committed `<question id>.json` per question.
 const HUMAN_QUESTIONS = '.docs/human-questions';
 // The guidelines file the acceptance stage checks, committed on the primary branch (WI-0154, WI-0267).
@@ -1931,7 +1933,12 @@ function classify(root: Json, options: Json, collected?: Json) {
     }
     const running = integratorClaims.some((entryClaim: Json) => !entryClaim.claim.stale && entryClaim.target === target);
     if (isStale(owner, entry) || (entry !== null && !running)) {
-      staleLock('integrator', owner, 'the integrator lock is held but no integrator is running in this session', target);
+      // With `staleLock` `release-integrator-when-clean` (WI-0324) the reason names each check of the main checkout that
+      // failed and what it found, after today's reason; a lock whose checks all pass keeps today's reason until
+      // `release-stale-integrator-locks` releases it. Under `needs-user` the reason is today's.
+      const failedChecks: Json[] = config.staleLock === 'release-integrator-when-clean' ? lib().mainCheckoutFindings(root, target).failed : [];
+      const reason = [HOLDER_GONE_REASON, ...failedChecks.map((check: Json) => check.message)].join('; ');
+      staleLock('integrator', owner, reason, target);
     }
   }
   if (locks.mainCheckout) {

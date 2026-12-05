@@ -56,7 +56,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -125,4 +125,81 @@ task:
       ref: .docs/work-items/WI-0324/steps/WI-0324-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: >-
+      Round 1, branch tip ce0b6265. No high finding. The setting, the shared main-checkout checks, the release command, the failed-check reason,
+      the dispatcher definition and SKILL.md meet WI-0324_REQ_001 to WI-0324_REQ_007. work-item trace shows 38 rows, 0 gaps; the full suite passes
+      (1673 tests, 1672 passed, 1 skipped) when TMPDIR is disk-backed; typecheck, build and the work-item validation pass. Two lesser observations are
+      recorded as not pursued.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: '#criterion/CRIT-001'
+        status: satisfied
+        summary: validateConfig and both sdlc-config/v2 schema definitions accept exactly needs-user and release-integrator-when-clean and name the file and key for any other value; config/defaults.json, .sdlc/config.json and .claude/sdlc-orchestrator.json are absent from the diff; under needs-user the command prints an empty released list before it classifies and the classification keeps today's reason (TC-NEEDS-USER-UNCHANGED, TC-CONFIG-VALUES, TC-CONFIG-REFUSED pass).
+        evidenceRefs:
+          - WI-0324-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: '#criterion/CRIT-002'
+        status: satisfied
+        summary: The command releases only classified integrator stale-lock entries that the merge train does not hold, re-reads the owner record before releasing, and requires mainCheckoutFindings to report no failure; the classification and the command call the same function. Each release logs one stale-lock-released event and prints the same entry (lock, target, heldBy, condition). A failed check keeps the lock and the needs-user entry, whose reason begins with today's and names the branch or detached HEAD, the operation, or each tracked path. The command writes only the removed lock directory and the event; TC-NOTHING-STARTED proves claims, item state, refs, status and a worktree stopped in a rebase unchanged. Mutating the merge-train skip, the branch, in-progress or uncommitted checks each makes a marked test fail by inspection.
+        evidenceRefs:
+          - WI-0324-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: '#criterion/CRIT-003'
+        status: satisfied
+        summary: Step 1 of the dispatch cycle runs the command before the classification without asking, steps 2 and 3 keep their numbers, the Ask-the-user bullet is unchanged, the Report names each release in one line, and SKILL.md has the staleLock bullet. The main-checkout, steward, branch and merge-train locks stay unreleased (TC-OTHER-LOCKS-UNCHANGED); unlock, release-ended, releaseLock and isStale are untouched. The diff stays inside the implementation task's ownedPaths and outside every forbiddenFileWrites entry; no existing test changed; the new tests use temporary repositories with a temporary HOME and sdlc home; the three gates and the work-item validation pass.
+        evidenceRefs:
+          - WI-0324-20000000#result/implementation
+        findingRefs: []
+    findings:
+      - id: WI-0324-30000000_FIND-001
+        severity: informational
+        status: not-applicable
+        message: Lesser, not pursued. A multi-commit cherry-pick stopped between two picks without a conflict leaves no CHERRY_PICK_HEAD, so the in-progress check does not name it; the implementer records this limitation, and the uncommitted-file check still catches a sequencer that left a tracked change. The window is smaller than the one the user's plain unlock had, and a draft would add a check beyond the request.
+        criterionRefs:
+          - '#criterion/CRIT-002'
+        affectedRefs:
+          - .claude/scripts/sdlc-orchestrator-lib.mjs
+        evidenceRefs:
+          - WI-0324-20000000#result/implementation
+      - id: WI-0324-30000000_FIND-002
+        severity: informational
+        status: not-applicable
+        message: Lesser, not pursued. Full-suite runs on this machine fail with ENOSPC on the shared /tmp tmpfs and with timeouts at load averages above 80; the reviewer's first run did so (250 failures, all outside WI-0324, all WI-0324 tests passing) and a rerun with a disk-backed TMPDIR passed. This predates the work item and WI-0330 (stable full test runs under load) already covers it.
+        criterionRefs:
+          - '#criterion/CRIT-003'
+        affectedRefs: []
+        evidenceRefs: []
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0324-20000000#result/implementation
+        claim: The diff of master...HEAD (tip ce0b6265) was read in full, production code, schema, dispatcher definition, SKILL.md and both new test files, and every changed path is inside ownedPaths or the work item's records.
+        tier: static
+        source: agent
+      - id: EVID-002
+        kind: validation
+        ref: WI-0324-20000000#result/implementation
+        claim: 'sdlc work-item trace --work-item WI-0324 reports 38 rows, 0 gaps, 0 unresolved references. yarn typecheck and yarn build exit 0 through gate-run; yarn test exits 0 through gate-run with a disk-backed TMPDIR (1673 tests, 1672 passed, 1 skipped, 0 failed; both WI-0324 test files pass, 12 tests); STATE validate --work-item WI-0324 exits 0. A first full run with the default /tmp failed 250 tests for ENOSPC and timeouts under load, none in a WI-0324 file.'
+        tier: integration
+        source: agent
+      - id: EVID-003
+        kind: validation
+        ref: WI-0324-20000000#result/implementation
+        claim: The recorded fail-before run (11 of 12 tests fail against the unchanged state script, classification, dispatcher and guide) shows the tests can fail; the one test that passes before the change is the refusal case, whose refusals already held.
+        tier: unit
+        source: referenced-result
+    limitations:
+      - 'The merge-check command is not registered in this build, so no merge-check result is recorded.'
+      - 'The tests run the state script and the classification on temporary repositories; no dispatcher session was run and no live sdlc lock was released.'
+      - 'The first full-suite run failed for environmental reasons (ENOSPC on /tmp, load average above 80); the passing run used a disk-backed TMPDIR.'
+    nonClaims:
+      - This decision does not choose the default of staleLock for any repository, and does not approve deployment, publication or production readiness.
+    executionReceipt:
+      executionId: WI-0324-30000000_EXEC-REVIEW-001
+      status: succeeded
