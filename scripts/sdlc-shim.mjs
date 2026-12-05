@@ -5,10 +5,14 @@
 // the sdlc home from the environment and never from the place its own file is in, so it never resolves into an sdlc
 // source checkout, and it writes nothing.
 //
-// The home is `SDLC_HOME` when that is set and not empty, otherwise `~/.sdlc`. The bundle is chosen by the first of
-// these that applies, and no later one is consulted:
-//   1. SDLC_BUNDLE, the id of an installed bundle (source `env`);
-//   2. a first argument `--repository <name>`, the `.sdlc/binding.json` of the repository registered under that id or
+// The home is `SDLC_HOME` when that is set and not empty, otherwise `~/.sdlc`. The leading arguments are
+// `--repository <name>` and `--force-binding-override`, in either order, before the command; the flag is removed and
+// everything else, `--repository <name>` included, goes to the bundle. The bundle is chosen by the first of these that
+// applies, and no later one is consulted:
+//   1. SDLC_BUNDLE, the id of an installed bundle (source `env`), unless a binding applies to the run (the binding of
+//      the repository `--repository` names, otherwise the nearest one) that pins another id: that is a refusal, one
+//      line naming both ids and `--force-binding-override`, which runs the SDLC_BUNDLE bundle with one warning instead;
+//   2. a leading `--repository <name>`, the `.sdlc/binding.json` of the repository registered under that id or
 //      directory name in `~/.sdlc/registry.json` (source `pin`);
 //   3. the nearest `.sdlc/binding.json` walking up from the working directory (source `pin`);
 //   4. `<home>/current.json` (source `current`): one warning line on standard error, or an error when SDLC_STRICT=1.
@@ -138,11 +142,24 @@ function nearestBinding() {
   }
 }
 
+/** The binding that applies to the run: the one of the repository `--repository` names, otherwise the nearest one; undefined when none. */
+function applicableBinding(repository) {
+  return repository.given ? bindingOfRegisteredRepository(repository.name) : nearestBinding();
+}
+
 /** Choose the bundle: `{ id, source, from, hash? }` (`hash` only with a binding), after the stated order. */
-function resolveBundle(args, home) {
+function resolveBundle(leading, home) {
   const environment = process.env.SDLC_BUNDLE;
-  if (environment !== undefined && environment !== '') return { id: checkedId(environment, 'SDLC_BUNDLE'), source: 'env', from: 'SDLC_BUNDLE' };
-  const binding = args[0] === '--repository' ? bindingOfRegisteredRepository(args[1]) : nearestBinding();
+  if (environment !== undefined && environment !== '') {
+    const id = checkedId(environment, 'SDLC_BUNDLE');
+    const bound = applicableBinding(leading.repository);
+    if (bound === undefined || bound.id === id) return { id, source: 'env', from: 'SDLC_BUNDLE' };
+    if (!leading.force) {
+      return refuse(`SDLC_BUNDLE names bundle ${id}, but the ${bound.from} pins bundle ${bound.id}; refusing to run a bundle other than the pinned one. Unset SDLC_BUNDLE, or pass --force-binding-override before the command to run ${id} anyway.`);
+    }
+    return { id, source: 'env', from: 'SDLC_BUNDLE', warning: `sdlc: warning: --force-binding-override runs bundle ${id} from SDLC_BUNDLE although the ${bound.from} pins bundle ${bound.id}.` };
+  }
+  const binding = applicableBinding(leading.repository);
   if (binding !== undefined) return { id: binding.id, hash: binding.hash, source: 'pin', from: binding.from, root: binding.root };
   const currentPath = join(home, 'current.json');
   const text = readOptional(currentPath, 'current.json');
@@ -232,10 +249,33 @@ function isDirectory(path) {
   }
 }
 
-/** `version [--json]` as the first argument, after an optional leading `--repository <name>`; the arguments after it, or undefined. */
-function versionArguments(args) {
-  const rest = args[0] === '--repository' ? args.slice(2) : args;
-  return rest[0] === 'version' ? rest.slice(1) : undefined;
+/**
+ * The leading arguments: `--repository <name>` and `--force-binding-override`, in either order. Returns the flag, the
+ * repository name when one is given, the arguments the bundle receives (the flag removed, `--repository <name>` kept)
+ * and the command arguments after the leading ones.
+ */
+function parseLeading(args) {
+  let force = false;
+  let repository = { given: false, name: undefined };
+  const forwarded = [];
+  let index = 0;
+  while (index < args.length) {
+    if (args[index] === '--force-binding-override') {
+      force = true;
+      index += 1;
+    } else if (args[index] === '--repository' && !repository.given) {
+      repository = { given: true, name: args[index + 1] };
+      forwarded.push(...args.slice(index, index + 2));
+      index += 2;
+    } else break;
+  }
+  const command = args.slice(index);
+  return { force, repository, forwarded: [...forwarded, ...command], command };
+}
+
+/** `version [--json]` as the first command argument, after the leading arguments; the arguments after it, or undefined. */
+function versionArguments(command) {
+  return command[0] === 'version' ? command.slice(1) : undefined;
 }
 
 function run(directory, args) {
@@ -266,18 +306,18 @@ function run(directory, args) {
 }
 
 function main() {
-  const args = process.argv.slice(2);
+  const leading = parseLeading(process.argv.slice(2));
   const home = sdlcHome();
-  const chosen = resolveBundle(args, home);
+  const chosen = resolveBundle(leading, home);
   const directory = join(home, chosen.id);
   const manifest = verifyBundle(chosen, directory);
   if (chosen.warning !== undefined) console.error(chosen.warning);
-  const requested = versionArguments(args);
+  const requested = versionArguments(leading.command);
   if (requested === undefined) {
-    run(directory, args);
+    run(directory, leading.forwarded);
     return;
   }
-  if (requested.some((argument) => argument !== '--json') || requested.length > 1) refuse('usage: sdlc [--repository <name>] version [--json]');
+  if (requested.some((argument) => argument !== '--json') || requested.length > 1) refuse('usage: sdlc [--repository <name>] [--force-binding-override] version [--json]');
   if (requested.length === 1) console.log(JSON.stringify({ schema: VERSION_SCHEMA, id: manifest.id, version: manifest.version, source: chosen.source }));
   else console.log(`sdlc ${manifest.version} (bundle ${manifest.id}, source ${chosen.source})`);
 }

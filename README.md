@@ -263,7 +263,14 @@ checkout leaves PATH alone.
 - `sdlc migrate [--dry-run | --rollback]` removes the legacy machine layout, or restores it (section "Migrating from the
   legacy layout").
 - `sdlc unbind` commits the removal of `.sdlc/binding.json` and nothing else, and commits nothing when none exists.
-- `sdlc use <id>` writes `<home>/current.json` for an installed bundle.
+- `sdlc use <id|path>` writes `<home>/current.json` for an installed bundle. The one target is a bundle id or the path of a
+  directory (`.` is the working directory): a directory names the bundle id that the nearest `.sdlc/binding.json` at or
+  above it pins, and a target that is a valid bundle id is an id even when a directory has that name. It prints one line
+  that names the bundle id and its version and, for a directory, the repository root and the binding file it read, and
+  writes no other file. A target that is neither a bundle id nor an existing directory, a directory at or below no
+  binding, a malformed binding, a bundle that is not installed or not intact, and no target or more than one are one
+  line on standard error and exit status 1, with `current.json` unchanged. A binding outranks `current.json`, so `use`
+  inside a bound repository sets the machine default and does not refuse.
 - `sdlc bundle prune`, `sdlc bundle pack`, `sdlc uninstall [--purge]` and the archive form of `sdlc bundle install` are described in
   "Prune, uninstall, pack and archive install" (after "Bundle install and list").
 - `sdlc doctor [--verify]` prints one line for each of `binding`, `init`, `source`, `bundle`, `hooks`, `agents`, `registry`,
@@ -408,10 +415,11 @@ problem it finds). The causes and fixes, by the beginning of the line:
 
 | Message | Printed by | Cause | Fix |
 | ------- | ---------- | ----- | --- |
-| `no bundle is chosen: SDLC_BUNDLE is not set, no .sdlc/binding.json is bound at or above <dir> and <home>/current.json does not exist` | the shim | Not in a bound repository, and no default bundle. | Run in a bound repository, bind it (`sdlc bind <id>`, `install.mjs --bind`), or choose a default with `sdlc use <id>`. |
+| `no bundle is chosen: SDLC_BUNDLE is not set, no .sdlc/binding.json is bound at or above <dir> and <home>/current.json does not exist` | the shim | Not in a bound repository, and no default bundle. | Run in a bound repository, bind it (`sdlc bind <id>`, `install.mjs --bind`), or choose a default with `sdlc use <id>` (or `sdlc use <path>` of a bound repository). |
 | `<binding file, SDLC_BUNDLE or current.json> names bundle <id>, which is not installed in <home>` | the shim; the same line blocks `pre-commit` and `pre-push` | The bundle the binding pins is not installed on this machine. The line names the repository's init script, with its path and `eval "$(node scripts/init.mjs)"`, when the repository holds `scripts/init.mjs`. | Evaluate the repository's init script in the clone (`eval "$(node scripts/init.mjs)"`), or run `sdlc bundle install --bundle <directory>`. |
 | `bundle <id> in <dir> is not intact` | the shim | A listed file of the installed bundle changed or is missing. | Make the bundle writable (`chmod -R u+w`), remove it and install it again. |
 | `binding file <path> ... is not valid JSON` or `has no sdlc object` | the shim, `init.mjs` | `.sdlc/binding.json` was edited or damaged. | Restore it with Git, or rebind with `sdlc bind <id>`. |
+| `SDLC_BUNDLE names bundle <id>, but the binding file <path> pins bundle <id>; refusing ...` | the shim | `SDLC_BUNDLE` names another bundle than the binding that applies to the run (the nearest one, or that of `--repository`). | Unset `SDLC_BUNDLE`, or pass `--force-binding-override` before the command to run the `SDLC_BUNDLE` bundle with a warning. |
 | `--repository: repository "<name>" is not registered` or `--repository needs the registry ...` | the shim | The repository is not in `~/.sdlc/registry.json`. | Run `scripts/install.mjs` in that repository. |
 | `SDLC_STRICT=1 refuses the bundle <id> that current.json names` | the shim | `SDLC_STRICT=1` and no binding chooses the bundle. | Bind the repository, or unset `SDLC_STRICT`. |
 | `sdlc: <home>/bin/sdlc.mjs does not exist, so the pre-commit hook cannot run the checks ...` | the Git hooks | The shim is not installed on this machine. | Run the repository's setup script or the sdlc installer. |
@@ -691,8 +699,10 @@ bundle's `bin/cli.js`. `<home>` is `$SDLC_HOME` when that variable is set and no
 resolves into an sdlc source checkout, and it writes no file.
 
 - **Resolution order.** The first of these that applies chooses the bundle, and no later one is consulted:
-  1. `SDLC_BUNDLE`, the id of an installed bundle (source `env`);
-  2. a first argument `--repository <name>`, the `.sdlc/binding.json` of the repository registered under that id or
+  1. `SDLC_BUNDLE`, the id of an installed bundle (source `env`), unless a binding applies to the run (the binding of the
+     repository `--repository` names, otherwise the nearest one) and pins another id: the shim then refuses, see
+     "Refusing a conflicting `SDLC_BUNDLE`" below;
+  2. a leading argument `--repository <name>`, the `.sdlc/binding.json` of the repository registered under that id or
      directory name in `~/.sdlc/registry.json`, the file `sdlc --repository` reads (source `pin`); a name that matches
      no root, more than one root or a root without a binding file is refused and the binding of the working directory
      is not used instead;
@@ -703,14 +713,23 @@ resolves into an sdlc source checkout, and it writes no file.
      on standard error, naming `current.json`, and runs the bundle; with `SDLC_STRICT=1` it exits 1 with one line that
      names `SDLC_STRICT` and runs nothing. With a binding file or `SDLC_BUNDLE`, `SDLC_STRICT` changes nothing.
   When nothing resolves the shim exits 1 with one line and runs nothing; it never falls back to a default bundle.
+- **Refusing a conflicting `SDLC_BUNDLE`.** A bundle other than the pinned one can write work-item records, schemas
+  and task records that the pinned version's validation then rejects, so a stray exported variable must not choose it
+  silently. When `SDLC_BUNDLE` is set and not empty, a binding applies to the run and its `sdlc.id` differs from the id
+  of `SDLC_BUNDLE`, the shim exits 1 with one line on standard error that names both ids and the flag
+  `--force-binding-override`, and runs no bundle. `--force-binding-override` is accepted among the leading arguments,
+  in either order with `--repository <name>` and before the command: with it the shim runs the bundle of `SDLC_BUNDLE`
+  and prints one warning line on standard error that names both ids, and it does not pass the flag to the bundle. With no
+  conflicting `SDLC_BUNDLE` (none set, equal to the binding's id, or no binding applies) the flag has no effect and
+  nothing is printed. The flag is a command-line flag only: no environment variable forces the override.
 - **Verification.** Before the bundle runs, its `bundle.json` must be valid JSON whose `id` is the id chosen, with a
   binding its `hash` must equal the binding's `sdlc.hash`, the hash must follow from the manifest by the formula of the
   build (the `sha256` entries of `files` and `lockfileSha256`), and every listed file, `bin/cli.js` included, must be a
   regular file with the bytes of its `installedSha256`. A bundle named by `SDLC_BUNDLE` or `current.json` has no binding
   and is checked against its own manifest alone. A file edited together with its `installedSha256` entry is not
   detected, and `node_modules` is not hashed.
-- **Forwarding.** The bundle runs as `node <home>/<id>/bin/cli.js` with the arguments exactly as given (a leading
-  `--repository <name>` included), the working directory, the standard streams and the environment of the shim. The
+- **Forwarding.** The bundle runs as `node <home>/<id>/bin/cli.js` with the arguments as given (a leading
+  `--repository <name>` included, `--force-binding-override` removed), the working directory, the standard streams and the environment of the shim. The
   shim exits with the bundle's status, forwards `SIGINT`, `SIGTERM` and `SIGHUP` to it, and ends because of the same
   signal when the bundle does. It writes nothing of its own on a successful run, apart from the `current.json` warning.
 - **Refusals.** A bundle that the resolution names and that is not installed, a binding file, `current.json` or
@@ -719,7 +738,8 @@ resolves into an sdlc source checkout, and it writes no file.
   error and run nothing. The line for a missing bundle names the binding file, `SDLC_BUNDLE` or `current.json` that
   named it, the bundle id and the fix: for a binding, the repository's init script (its path and `eval "$(node
   scripts/init.mjs)"`) when the repository holds `scripts/init.mjs`, and `bundle install` in every case.
-- **`sdlc version [--json]`.** With `version` as the first argument (after an optional leading `--repository <name>`)
+- **`sdlc version [--json]`.** With `version` as the first argument (after the leading `--repository <name>` and
+  `--force-binding-override`, in either order)
   the shim answers itself and does not run the bundle: it resolves and verifies the bundle as for any other run and
   prints one line with the bundle's `id`, its `version` and the source of the resolution (`env`, `pin` or `current`), or
   with `--json` one line of the closed schema `sdlc-cli-version/v1` (`schemas/sdlc-cli-version/v1`) with `schema`, `id`,
