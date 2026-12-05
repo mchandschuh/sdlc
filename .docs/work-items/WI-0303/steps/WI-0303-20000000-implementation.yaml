@@ -1,0 +1,145 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0303
+taskUid: WI-0303-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Give the agent guard's tokenizer the shell's comment rule
+objective: Make the agent guard's tokenizer read a `#` that starts a word outside quotes, a heredoc body and a command substitution's quoted text as a comment that ends at the end of its line, so a comment no longer hides the guarded commands after it, without hiding any command the guard blocks today; and add the WI-0303 guard tests.
+references:
+  required:
+    - .docs/work-items/WI-0303/work-item.json
+    - .docs/work-items/WI-0303/steps/WI-0303-10000000-test-strategy.yaml
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - tests/support/agent-definitions.ts
+    - tests/agent-definitions/WI-0249.test.ts
+  informational:
+    - tests/agent-definitions.test.ts
+    - .docs/work-items/WI-0102/work-item.json
+    - .docs/work-items/WI-0271/work-item.json
+    - .docs/work-items/WI-0249/work-item.json
+    - .docs/work-items/WI-0199/work-item.json
+dependsOn:
+  - WI-0303-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0303/steps/WI-0303-20000000-implementation.yaml
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - tests/agent-definitions/WI-0303.test.ts
+  commitSubject: "WI-0303: fix(agents): end a shell comment at the end of its line in the guard"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0303
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: Add the shell's comment rule to the guard's tokenizer (simpleCommands and the scan behind it) so that no command the guard analyses today is lost, and add seven marked guard tests in the work item's own new test file, tests/agent-definitions/WI-0303.test.ts.
+    changeTypes:
+      - production-code
+      - test-code
+    changeIntent: bugfix
+    inputs:
+      - id: WI-0303-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0303#work-item.json#requirement/WI-0303_REQ_001
+        purpose: A comment ends at the end of its line, so a guarded command after a comment holding a quote or ending in a backslash is blocked with the reason it gets without the comment.
+        required: true
+      - id: WI-0303-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0303#work-item.json#requirement/WI-0303_REQ_002
+        purpose: A `#` inside a word or inside quotes starts no comment.
+        required: true
+      - id: WI-0303-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0303#work-item.json#requirement/WI-0303_REQ_003
+        purpose: The comment rule hides no command that bash runs and the guard blocks today.
+        required: true
+      - id: WI-0303-20000000_INPUT-REQ-004
+        kind: requirement
+        ref: WI-0303#work-item.json#requirement/WI-0303_REQ_004
+        purpose: The existing guard tests keep their decisions, only the comment rule changes, tests use fixture input only, and the gates pass.
+        required: true
+    objectives:
+      - id: WI-0303-20000000_OBJ-001
+        statement: A guarded command on a line after a comment holding a quote or ending in a backslash, on plain lines, as a state-script call, and around a heredoc, is decided as without the comment.
+        inputRefs:
+          - WI-0303-20000000_INPUT-REQ-001
+        testCaseRefs:
+          - WI-0303-10000000#test-case/WI-0303-10000000_TC-COMMENT-QUOTE-LINES
+          - WI-0303-10000000#test-case/WI-0303-10000000_TC-COMMENT-STATE-COMMAND
+          - WI-0303-10000000#test-case/WI-0303-10000000_TC-COMMENT-HEREDOC-LINES
+      - id: WI-0303-20000000_OBJ-002
+        statement: A `#` inside a word or inside quotes starts no comment, so the push after it stays blocked.
+        inputRefs:
+          - WI-0303-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0303-10000000#test-case/WI-0303-10000000_TC-HASH-IN-WORD
+          - WI-0303-10000000#test-case/WI-0303-10000000_TC-HASH-IN-QUOTES
+      - id: WI-0303-20000000_OBJ-003
+        statement: A `#` inside a heredoc body, and a comment whose quote paired with a quote of a heredoc body, hide no guarded command that the guard blocks today.
+        inputRefs:
+          - WI-0303-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0303-10000000#test-case/WI-0303-10000000_TC-HEREDOC-BODY-HASH
+          - WI-0303-10000000#test-case/WI-0303-10000000_TC-NO-HIDDEN-COMMANDS
+      - id: WI-0303-20000000_OBJ-004
+        statement: Every existing guard test keeps its commands and expected values and passes, only owned paths and the tokenizer change, and the gates pass.
+        inputRefs:
+          - WI-0303-20000000_INPUT-REQ-004
+        testCaseRefs:
+          - WI-0303-10000000#test-case/WI-0303-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+      - .claude/hooks/sdlc-agent-guard.mjs
+      - tests/agent-definitions/WI-0303.test.ts
+    nonGoals:
+      - Do not change heredoc handling (WI-0102 and WI-0271, withoutDataHeredocs when it is on master), the quoting of backticks and `$(...)` inside single quotes (blankSingleQuotedBackticks, blankSingleQuotedSubstitutions), the `sh -c` and `eval` recursion, or any guard rule, reason, role, or the block logging (logBlock).
+      - Do not change any existing test file, tests/support/agent-definitions.ts, the agent definitions, SKILL.md, the orchestrator scripts, the CLI, schemas, Git hooks, or the permission settings.
+      - Do not read this repository's .docs data or orchestrator state, the user's HOME or configuration, or the network in tests, and write no orchestrator event log.
+    steps:
+      - "Ordering: WI-0102 (active, the data-heredoc stripping withoutDataHeredocs, which runs before simpleCommands), WI-0271 (planned, after WI-0102, which changes only withoutDataHeredocs), WI-0240 (active), and WI-0172, WI-0217 and WI-0327 (planned) also own .claude/hooks/sdlc-agent-guard.mjs; none of them moves, replaces or removes simpleCommands or its scan. If any has landed on master first, rebase the context branch onto master (never merge master into it), keep both changes, and run the WI-0303 tests against the rebased guard: their command lines are chosen so that their expected decisions hold with and without WI-0102's stripping (the heredocs are redirected to /dev/null, which its write rules do not treat as a file write)."
+      - "Add the seven executable tests first in tests/agent-definitions/WI-0303.test.ts, importing runGuard, fixtureRepository and cleanupTemporaryDirectories from tests/support/agent-definitions.ts as tests/agent-definitions/WI-0249.test.ts does, looping over the guard module's exported ROLES and deciding each command line given in its test case as that exact text; for TC-COMMENT-QUOTE-LINES, TC-COMMENT-STATE-COMMAND and TC-COMMENT-HEREDOC-LINES also decide the comment-less form of each line and compare status and reason. Run them against the unchanged guard and record which tests fail (on master 79109214 the three TC-COMMENT tests and TC-HASH-IN-WORD and TC-HASH-IN-QUOTES fail, through their rows after `# don't`; TC-HEREDOC-BODY-HASH and TC-NO-HIDDEN-COMMANDS pass)."
+      - "In .claude/hooks/sdlc-agent-guard.mjs, give the tokenizer (simpleCommands and the scan behind it, which toolCalls, runsMergeAsIs and runsEscalationDecide use) the comment rule: a `#` that starts a word as bash sees it, outside quotes, outside a heredoc body and outside a command substitution's quoted text, starts a comment that ends at the end of its line, so quotes and backslashes inside it do not change how the following lines are split. A `#` inside a word, including one the splitter sees after a `{` or `}` or after an escaped blank, is not a comment. The change must hide no command the guard analyses today: TC-HEREDOC-BODY-HASH and TC-NO-HIDDEN-COMMANDS hold rows where a rule that reads only the comment-aware split loses a block, because the guard reads quotes inside a heredoc body as master does and heredoc handling stays with WI-0102. Keeping today's split beside a comment-aware one, so that every command line is analysed both ways, keeps those blocks; the comment-aware split must then find word starts as bash does, because the rows of TC-HASH-IN-WORD and TC-HASH-IN-QUOTES after `# don't` are seen by it alone: with the rule `#` after a blank and with no word in progress it still fails the `${x/ #/y}` row, and reading a whole `${...}` expansion as part of its word in the comment-aware split passes every case on master's guard and on the WI-0102 branch's guard (planner-probe-run-7.txt and planner-probe-run-8.txt of the planning worktree, columns m-u, m-uk and b-uk). Choose that or another design that passes every case. Update the doc comment of simpleCommands to describe the comment rule."
+      - "tests/agent-definitions.test.ts asserts the exact return value of simpleCommands for command lines without a comment (the `${...}` expansion and `{ ... }` group tests, about lines 2640 to 2690 on master 79109214); they must pass unchanged, so a design that analyses two splits must not return the words of a command line twice when the two splits agree. That file is not owned and is not changed."
+      - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it, for WI-0303-10000000_TC-COMMENT-QUOTE-LINES, TC-COMMENT-STATE-COMMAND, TC-COMMENT-HEREDOC-LINES, TC-HASH-IN-WORD, TC-HASH-IN-QUOTES, TC-HEREDOC-BODY-HASH and TC-NO-HIDDEN-COMMANDS, with the id in the test title. Change no existing test."
+      - Record fail-before evidence for the five tests that fail on the unchanged guard and that all seven pass after the change.
+      - Run the gates after the final edit and record a verification.tests entry for WI-0303-10000000_TC-SCOPE-AND-GATES, with the guard diff showing that only the tokenizer and its comment changed.
+  result: null
