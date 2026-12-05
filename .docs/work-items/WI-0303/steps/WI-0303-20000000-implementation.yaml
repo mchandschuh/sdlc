@@ -4,7 +4,7 @@ taskUid: WI-0303-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Give the agent guard's tokenizer the shell's comment rule
 objective: Make the agent guard's tokenizer read a `#` that starts a word outside quotes, a heredoc body and a command substitution's quoted text as a comment that ends at the end of its line, so a comment no longer hides the guarded commands after it, without hiding any command the guard blocks today; and add the WI-0303 guard tests.
 references:
@@ -67,7 +67,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -142,4 +142,98 @@ task:
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it, for WI-0303-10000000_TC-COMMENT-QUOTE-LINES, TC-COMMENT-STATE-COMMAND, TC-COMMENT-HEREDOC-LINES, TC-HASH-IN-WORD, TC-HASH-IN-QUOTES, TC-HEREDOC-BODY-HASH and TC-NO-HIDDEN-COMMANDS, with the id in the test title. Change no existing test."
       - Record fail-before evidence for the five tests that fail on the unchanged guard and that all seven pass after the change.
       - Run the gates after the final edit and record a verification.tests entry for WI-0303-10000000_TC-SCOPE-AND-GATES, with the guard diff showing that only the tokenizer and its comment changed.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: The agent guard's tokenizer now has the shell's comment rule. A command line that holds a `#` is split twice, with the comment rule and as before, and the rules analyse the commands of both splits, so a comment no longer hides the commands on the lines after it and no command the guard analysed before is lost.
+      changes:
+      - id: WI-0303-20000000_CHANGE-001
+        type: production-code
+        summary: "In .claude/hooks/sdlc-agent-guard.mjs, scan() takes a `comments` flag. With it, a `#` outside quotes with no word in progress (the start of a word, as the splitter sees it) skips to the end of its line, and an unquoted `${...}` expansion that holds no `;`, `|`, `&`, parenthesis, backquote or newline is read whole as part of its word (new plainExpansionEnd, which unlike keptExpansionEnd allows whitespace), so the `#` of `${#x}` and `${x/ #/y}` starts no comment; `a#b` and `a\\ #b` are inside a word already. The flag is passed to the recursion into command substitutions and to the tail scan of keepsExpansion. New commandSplits(command) returns [scan without comments] when the command line holds no `#` or the split with comments equals it (sameWords compares the words and quotedRedirections), otherwise [split with comments, split without]. simpleCommands returns the one split, or the commented split followed by the words of the plain split that it lacks (no word list twice), so every exact return value that tests/agent-definitions.test.ts pins for a command line without a comment is unchanged. toolCalls follows each split from cwd on its own through the new splitCalls (the body of the former loop, unchanged), then runs the unchanged substitution scan once; runsStateCommand (merge-as-is, escalation-decide) walks the words of both splits. The doc comment of simpleCommands describes the comment rule. No rule, reason, role, logBlock, blankSingleQuotedBackticks, blankSingleQuotedSubstitutions or heredoc handling changed."
+        objectiveRefs:
+        - WI-0303-20000000_OBJ-001
+        - WI-0303-20000000_OBJ-002
+        - WI-0303-20000000_OBJ-003
+        paths:
+        - .claude/hooks/sdlc-agent-guard.mjs
+      - id: WI-0303-20000000_CHANGE-002
+        type: test-code
+        summary: "tests/agent-definitions/WI-0303.test.ts holds the seven marked tests of the strategy, each deciding its command lines through runGuard in a fixtureRepository main checkout for every role in ROLES. The three TC-COMMENT tests also decide the comment-less form of each line and compare status and reason; a block is asserted to carry the push reason (or, for the state-script rows, the merge-as-is reason, for every role but the dispatcher). No existing test file changed."
+        objectiveRefs:
+        - WI-0303-20000000_OBJ-001
+        - WI-0303-20000000_OBJ-002
+        - WI-0303-20000000_OBJ-003
+        - WI-0303-20000000_OBJ-004
+        paths:
+        - tests/agent-definitions/WI-0303.test.ts
+      - id: WI-0303-20000000_CHANGE-003
+        type: documentation
+        summary: The implementation task moves from planned to implemented with processingStatus processing_completed and this result; the test strategy moves from defined to awaiting-review (result.status stays defined) and is otherwise unchanged. work-item.json was set active by the start commit on master and is unchanged.
+        objectiveRefs:
+        - WI-0303-20000000_OBJ-004
+        paths:
+        - .docs/work-items/WI-0303/steps/WI-0303-20000000-implementation.yaml
+        - .docs/work-items/WI-0303/steps/WI-0303-10000000-test-strategy.yaml
+      testImplementations:
+      - testCaseRef: WI-0303-10000000#test-case/WI-0303-10000000_TC-COMMENT-QUOTE-LINES
+        path: tests/agent-definitions/WI-0303.test.ts
+        selector: "WI-0303-10000000_TC-COMMENT-QUOTE-LINES decides a push after a comment holding a quote or ending in a backslash as without the comment, for every role"
+        traceMarker: 'SDLC-TEST-CASE: WI-0303-10000000_TC-COMMENT-QUOTE-LINES'
+      - testCaseRef: WI-0303-10000000#test-case/WI-0303-10000000_TC-COMMENT-STATE-COMMAND
+        path: tests/agent-definitions/WI-0303.test.ts
+        selector: "WI-0303-10000000_TC-COMMENT-STATE-COMMAND decides a merge-as-is call after a comment holding a quote as without the comment, for every role"
+        traceMarker: 'SDLC-TEST-CASE: WI-0303-10000000_TC-COMMENT-STATE-COMMAND'
+      - testCaseRef: WI-0303-10000000#test-case/WI-0303-10000000_TC-COMMENT-HEREDOC-LINES
+        path: tests/agent-definitions/WI-0303.test.ts
+        selector: "WI-0303-10000000_TC-COMMENT-HEREDOC-LINES decides a push after a comment on a heredoc's operator line or after its terminator as without the comment, for every role"
+        traceMarker: 'SDLC-TEST-CASE: WI-0303-10000000_TC-COMMENT-HEREDOC-LINES'
+      - testCaseRef: WI-0303-10000000#test-case/WI-0303-10000000_TC-HASH-IN-WORD
+        path: tests/agent-definitions/WI-0303.test.ts
+        selector: "WI-0303-10000000_TC-HASH-IN-WORD blocks a push after a word that holds a #, for every role"
+        traceMarker: 'SDLC-TEST-CASE: WI-0303-10000000_TC-HASH-IN-WORD'
+      - testCaseRef: WI-0303-10000000#test-case/WI-0303-10000000_TC-HASH-IN-QUOTES
+        path: tests/agent-definitions/WI-0303.test.ts
+        selector: "WI-0303-10000000_TC-HASH-IN-QUOTES blocks a push after a # inside quotes, for every role"
+        traceMarker: 'SDLC-TEST-CASE: WI-0303-10000000_TC-HASH-IN-QUOTES'
+      - testCaseRef: WI-0303-10000000#test-case/WI-0303-10000000_TC-HEREDOC-BODY-HASH
+        path: tests/agent-definitions/WI-0303.test.ts
+        selector: "WI-0303-10000000_TC-HEREDOC-BODY-HASH a # inside a heredoc body hides no guarded command, for every role"
+        traceMarker: 'SDLC-TEST-CASE: WI-0303-10000000_TC-HEREDOC-BODY-HASH'
+      - testCaseRef: WI-0303-10000000#test-case/WI-0303-10000000_TC-NO-HIDDEN-COMMANDS
+        path: tests/agent-definitions/WI-0303.test.ts
+        selector: "WI-0303-10000000_TC-NO-HIDDEN-COMMANDS a guarded command after a heredoc whose body quote a comment's quote used to pair with stays blocked, for every role"
+        traceMarker: 'SDLC-TEST-CASE: WI-0303-10000000_TC-NO-HIDDEN-COMMANDS'
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0303-20000000_OBJ-001
+      - WI-0303-20000000_OBJ-002
+      - WI-0303-20000000_OBJ-003
+      - WI-0303-20000000_OBJ-004
+      tests:
+      - id: WI-0303-20000000_EXEC-001
+        type: unit
+        testCaseRefs:
+        - WI-0303-10000000#test-case/WI-0303-10000000_TC-COMMENT-QUOTE-LINES
+        - WI-0303-10000000#test-case/WI-0303-10000000_TC-COMMENT-STATE-COMMAND
+        - WI-0303-10000000#test-case/WI-0303-10000000_TC-COMMENT-HEREDOC-LINES
+        - WI-0303-10000000#test-case/WI-0303-10000000_TC-HASH-IN-WORD
+        - WI-0303-10000000#test-case/WI-0303-10000000_TC-HASH-IN-QUOTES
+        - WI-0303-10000000#test-case/WI-0303-10000000_TC-HEREDOC-BODY-HASH
+        - WI-0303-10000000#test-case/WI-0303-10000000_TC-NO-HIDDEN-COMMANDS
+        target: tests/agent-definitions/WI-0303.test.ts in the WI-0303 worktree
+        command: STATE gate-run --work-item WI-0303 --agent sdlc-implementer --command "npx vitest run tests/agent-definitions/WI-0303.test.ts", first against the unchanged guard (tests added, guard as on the start commit), then after the change
+        status: passed
+        result: "Fail without the change (.claude/.scratch/WI-0303/implementer-fail-before.txt): five of seven fail on the unchanged guard (TC-COMMENT-QUOTE-LINES, TC-COMMENT-STATE-COMMAND, TC-COMMENT-HEREDOC-LINES, TC-HASH-IN-WORD, TC-HASH-IN-QUOTES), through their lines after a comment holding a quote. TC-HEREDOC-BODY-HASH and TC-NO-HIDDEN-COMMANDS pass either way, as the strategy says: master's guard blocks their lines, and they guard against a comment rule that hides a command it blocks today; a mutant of the change whose commandSplits returns only the comment-aware split (the guard otherwise as committed) fails exactly those two (.claude/.scratch/WI-0303/implementer-mutant-comment-only.txt), the guard restored byte for byte (implementer-guard-final.mjs). After the change all seven pass. A differential fuzz of toolCalls, runsMergeAsIs and runsEscalationDecide against master's guard (.claude/.scratch/WI-0303/implementer-fuzz.mjs, two seeds, 400000 random commands built from quotes, backslashes, newlines, heredoc operators, braces, substitutions, comments and pushes): no call that master finds is missing from the changed guard and no merge-as-is or escalation-decide call is lost (bad 0); about 47000 commands differ, because some gain a call master lacks (about 15000) and some repeat a call that both splits find or list the calls in another order; every rule of the guard asks for the first call that it blocks, so a repeated call changes no decision, and the reason of a command that both splits block with different reasons may be the other one."
+      - id: WI-0303-20000000_EXEC-002
+        type: cli-audit
+        testCaseRefs:
+        - WI-0303-10000000#test-case/WI-0303-10000000_TC-SCOPE-AND-GATES
+        target: the WI-0303 context branch worktree after the final edit
+        command: git diff --name-only master...HEAD; git diff master...HEAD -- .claude/hooks/sdlc-agent-guard.mjs; STATE gate-run --work-item WI-0303 --agent sdlc-implementer --command "<gate>" for yarn typecheck, yarn build and yarn test; STATE validate --work-item WI-0303; sdlc hook precommit testCase
+        status: passed
+        result: "Gates after the final edit to production and test code, each through STATE gate-run: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0, 118 files passed, 1694 tests passed, 1 skipped (.claude/.scratch/WI-0303/implementer-gate-yarn-test.txt). The guard diff changes scan(), simpleCommands, toolCalls (its loop moved into splitCalls, body unchanged) and the word source of runsStateCommand, and adds plainExpansionEnd, commandSplits and sameWords; no rule function condition, reason string, role or logBlock changed. No existing test file changed; the branch adds tests/agent-definitions/WI-0303.test.ts and changes the WI-0303 records."
+    limitations:
+    - The guard classifies command text and nothing runs the commands, so the tests prove the guard's decisions for these texts, not for every comment or quoting form a shell accepts.
+    - "A command line with a `#` is analysed as two splits, so a command that appears only inside a comment is still analysed as before (non-goal commented-commands), and a comment inside a heredoc body that a shell reads is analysed as before (non-goal heredoc-body-decisions). The comment-aware split alone loses blocks in the TC-HEREDOC-BODY-HASH and TC-NO-HIDDEN-COMMANDS rows because the guard reads quotes of a heredoc body as master does; keeping today's split beside it is the design that the plan names."
+    - "The comment-aware split's word-start rule is a `#` with no word in progress, plus a whole unquoted `${...}` without a command character read as part of its word; a `#` after `{`, `}` or a redirection operator without a blank (`echo a{#b}`, `echo >#x`) is read as a comment there, and the plain split still analyses what follows it."

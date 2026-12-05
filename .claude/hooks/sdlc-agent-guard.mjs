@@ -260,6 +260,17 @@ function keptExpansionEnd(command, start) {
   return end;
 }
 
+/**
+ * The index of the `}` that closes the unquoted `${...}` expansion beginning at `start` when it holds no
+ * character that starts a command (`;`, `|`, `&`, a parenthesis, a backquote or a newline), otherwise -1. Unlike
+ * `keptExpansionEnd` it may hold whitespace, so `${x/ #/y}` is one word and its `#` starts no comment.
+ */
+function plainExpansionEnd(command, start) {
+  if (command[start + 1] !== '{') return -1;
+  const end = expansionEnd(command, start);
+  return end === -1 || /[;|&()`\n]/u.test(command.slice(start, end + 1)) ? -1 : end;
+}
+
 /** The index of the first word of a simple command that is not an assignment or a wrapper such as `env`. */
 function commandHead(words) {
   let first = 0;
@@ -297,13 +308,46 @@ function hidesCall(words) {
  * Each list of words also carries `quotedRedirections`, the set of indices of its words that look like a
  * redirection (`REDIRECTION`) but whose leading redirection characters were quoted by single quotes, double
  * quotes or a backslash: such a word is an ordinary argument, not a redirection.
+ *
+ * Comments (WI-0303): a `#` that starts a word outside quotes starts a comment that ends at the end of its line,
+ * as in the shell, so a quote or a trailing backslash inside it does not change how the following lines are
+ * split; a `#` inside a word (`a#b`, `${#x}`, `a\ #b`, `${x/ #/y}`) or inside quotes is not a comment. A command
+ * line with a `#` is split twice, with the comment rule and without it (as the guard split every command line
+ * before): the guard does not read the quotes of a heredoc body, so the two splits can disagree on which quotes
+ * pair, and a command that either split finds is analysed, so the comment rule hides no command the guard
+ * analysed before. When the two splits agree this returns the one split; otherwise it returns the words of the
+ * split with the comment rule followed by those of the other that it lacks. Rules that follow `cd` use
+ * `commandSplits`, which keeps the two splits apart.
  */
 export function simpleCommands(command) {
-  return scan(command, true, false);
+  const [commented, plain] = commandSplits(command);
+  return plain === undefined ? commented : [...commented, ...plain.filter((words) => !commented.some((other) => sameWords(words, other)))];
 }
 
-/** `simpleCommands`; `keep` false splits at every `{` and `}`, `firstOnly` ends the scan at the first command end. */
-function scan(command, keep, firstOnly) {
+/**
+ * The splits of a command line into simple commands that the rules analyse: one split when the command line
+ * holds no `#` or the split with the comment rule equals the split without it, otherwise the split with the
+ * comment rule and then the split without it (see `simpleCommands`).
+ */
+function commandSplits(command) {
+  const plain = scan(command, true, false, false);
+  if (!command.includes('#')) return [plain];
+  const commented = scan(command, true, false, true);
+  return commented.length === plain.length && commented.every((words, index) => sameWords(words, plain[index])) ? [plain] : [commented, plain];
+}
+
+/** True when two simple commands have the same words and the same `quotedRedirections`. */
+function sameWords(first, second) {
+  const quoted = (words) => [...(words.quotedRedirections ?? [])].sort().join(',');
+  return first.length === second.length && first.every((word, index) => word === second[index]) && quoted(first) === quoted(second);
+}
+
+/**
+ * `simpleCommands` without the merge of two splits; `keep` false splits at every `{` and `}`, `firstOnly` ends the
+ * scan at the first command end, `comments` reads a `#` that starts a word outside quotes as a comment to the
+ * end of its line and an unquoted `${...}` expansion that holds no command as a part of its word.
+ */
+function scan(command, keep, firstOnly, comments) {
   const result = [];
   let words = [];
   let word = '';
@@ -339,7 +383,7 @@ function scan(command, keep, firstOnly) {
     if (end === -1) return -1;
     const first = commandHead(words);
     if (!words.slice(first).some(isGit)) return -1;
-    const [tail = []] = scan(command.slice(end + 1), false, true);
+    const [tail = []] = scan(command.slice(end + 1), false, true, comments);
     return hidesCall(tail) ? -1 : end;
   };
   for (let index = 0; index < command.length && !stop; index += 1) {
@@ -357,11 +401,19 @@ function scan(command, keep, firstOnly) {
       started = true;
     } else if (character === '`' || (character === '$' && command[index + 1] === '(')) {
       const end = substitutionEnd(command, character === '`' ? index : index + 1);
-      substituted.push(...simpleCommands(command.slice(character === '`' ? index + 1 : index + 2, end)));
+      substituted.push(...scan(command.slice(character === '`' ? index + 1 : index + 2, end), true, false, comments));
       word += command.slice(index, end + 1);
       started = true;
       index = end;
     } else if (character === '$' && (end = keepsExpansion(index)) !== -1) {
+      word += command.slice(index, end + 1);
+      started = true;
+      index = end;
+    } else if (comments && character === '#' && !started) {
+      const lineEnd = command.indexOf('\n', index);
+      if (lineEnd === -1) break;
+      index = lineEnd - 1;
+    } else if (comments && character === '$' && (end = plainExpansionEnd(command, index)) !== -1) {
       word += command.slice(index, end + 1);
       started = true;
       index = end;
@@ -496,9 +548,26 @@ function blankSingleQuotedSubstitutions(command) {
  */
 export function toolCalls(command, cwd, depth = 0, configCwd = cwd) {
   const calls = [];
+  // Each split of a command line (see `simpleCommands`) is followed from `cwd` on its own.
+  for (const commands of commandSplits(command)) calls.push(...splitCalls(commands, cwd, depth, configCwd));
+  if (depth < 3) {
+    // Substitutions inside double quotes stay inside one word above, so analyse them separately. A backtick
+    // inside a single-quoted word is data, as the shell treats it, and so is a `$(...)` there (`sh -c` and
+    // `eval` command lines are analysed by the recursion above).
+    for (const match of blankSingleQuotedBackticks(blankSingleQuotedSubstitutions(command)).matchAll(/\$\(([^()]+)\)|`([^`]+)`/gu)) {
+      const offset = match.index + (match[1] === undefined ? 1 : 2);
+      calls.push(...toolCalls(command.slice(offset, offset + (match[1] ?? match[2]).length), cwd, depth + 1, configCwd));
+    }
+  }
+  return calls;
+}
+
+/** The tool calls of the simple commands of one split of a command line (see `toolCalls`). */
+function splitCalls(commands, cwd, depth, configCwd) {
+  const calls = [];
   let directory = cwd;
   let configDirectory = configCwd;
-  for (const words of simpleCommands(command)) {
+  for (const words of commands) {
     let first = 0;
     while (first < words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/u.test(words[first]) || WRAPPERS.has(words[first]))) first += 1;
     const head = words[first];
@@ -551,15 +620,6 @@ export function toolCalls(command, cwd, depth = 0, configCwd = cwd) {
     if (basename(head) === 'sdlc' || words.some((word) => /(?:^|\/)bin\/cli\.js$/u.test(word))) calls.push({ tool: 'sdlc', words: words.slice(first) });
     else if (words.some((word, index) => index >= first && word.endsWith(STATE_SCRIPT))) calls.push({ tool: 'state', words: words.slice(first) });
   }
-  if (depth < 3) {
-    // Substitutions inside double quotes stay inside one word above, so analyse them separately. A backtick
-    // inside a single-quoted word is data, as the shell treats it, and so is a `$(...)` there (`sh -c` and
-    // `eval` command lines are analysed by the recursion above).
-    for (const match of blankSingleQuotedBackticks(blankSingleQuotedSubstitutions(command)).matchAll(/\$\(([^()]+)\)|`([^`]+)`/gu)) {
-      const offset = match.index + (match[1] === undefined ? 1 : 2);
-      calls.push(...toolCalls(command.slice(offset, offset + (match[1] ?? match[2]).length), cwd, depth + 1, configCwd));
-    }
-  }
   return calls;
 }
 
@@ -579,7 +639,7 @@ export function runsEscalationDecide(command) {
 }
 
 function runsStateCommand(command, name, depth = 0) {
-  for (const words of simpleCommands(command)) {
+  for (const words of commandSplits(command).flat()) {
     if (words.some((word, index) => basename(word) === STATE_SCRIPT && words[index + 1] === name)) return true;
     if (depth >= 3) continue;
     let first = 0;
