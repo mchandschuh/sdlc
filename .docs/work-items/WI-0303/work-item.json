@@ -1,0 +1,182 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0303",
+  "status": "planned",
+  "title": "BUG: the agent guard reads a quote inside a shell comment as an opening quote and misses the commands after it",
+  "type": "bug",
+  "priority": "medium",
+  "authoredBy": "sdlc-reviewer WI-0102",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "high",
+    "implementation": "moderate",
+    "testing": "moderate"
+  },
+  "objective": "Give the agent guard's tokenizer, simpleCommands in .claude/hooks/sdlc-agent-guard.mjs (and the scan behind it, which toolCalls, runsMergeAsIs and runsEscalationDecide use), the comment rule bash has. Today it has none: a `'` or `\"` inside a comment opens a quoted word that runs to the next matching quote or to the end of the command line, and a backslash at the end of a comment line joins the next line to the comment, so the commands in that span are never analysed although bash runs them. Reproduced on master 79109214 with the guard's exported decide: `# don't push yet` followed by `git push origin master` is allowed for every role, and so are the request's shape R4-F (a comment holding a quote on a heredoc's operator line) and a merge-as-is call after `# don't` (.claude/.scratch/WI-0303/planner-probe-run-4.txt and planner-probe-run-5.txt in the planning worktree; bash 5.3.9 runs each guarded command, planner-bash-semantics.txt). After this work item a `#` that starts a word outside quotes, outside a heredoc body and outside a command substitution's quoted text starts a comment that ends at the end of its line, so a guarded command on a following line is decided as it is without the comment; a `#` inside a word or inside quotes is not a comment; and the comment rule hides no command that bash runs and the guard blocks today, including where a quote inside a heredoc body was paired with the comment's quote until now. No other guard rule is added, removed or relaxed.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0303-guard-comment-rule",
+      "created": false,
+      "rationale": "Isolates the guard tokenizer's comment rule and its tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nFound in the sdlc repository while reviewing WI-0102 (review round 4, review task WI-0102-30000000, finding\nWI-0102-30000000_FIND-015). The agent guard's tokenizer, `simpleCommands` in\n`.claude/hooks/sdlc-agent-guard.mjs`, has no rule for shell comments. A `'` or `\"` inside a comment (for\nexample `# don't`) opens a quoted word that runs to the next matching quote or to the end of the command line,\nand a backslash at the end of a comment line joins the next line to the comment's last word. Every command\ninside that span is invisible to the command rules, although bash ignores the comment and runs them.\n\nOn master's guard (and on the WI-0102 branch, where the line holds no heredoc), the Bash input\n\n```text\n# don't push yet\ngit push origin master\n```\n\nis allowed for every role, and bash runs the push. The reviewer's probe, run with master's guard\n(`decide()` on the same hook input), allowed `cat > <scratch>/x.txt <<'EOF' # it's` + `hello` + `EOF` +\n`git push origin master` (shape R4-F in the WI-0102 worktree's\n`.claude/.scratch/WI-0102/reviewer-r4-probe-run-1.txt`). Agents often write comments with apostrophes in\nmulti-line Bash calls, so a guarded command after such a comment can pass without a block by accident.\n\n## Required behavior\n\n- The guard reads a `#` that starts a word outside quotes, outside a heredoc body and outside a command\n  substitution's quoted text as the start of a comment that ends at the end of the line, as bash does, so\n  quotes and backslashes inside a comment do not change how the following lines are split into commands.\n- A guarded command on a line after a comment holding a quote, or after a comment ending in a backslash, is\n  blocked with the reason it gets without the comment.\n- `#` inside a word (for example `a#b`) or inside quotes is not a comment, as in bash.\n- The decision for every existing guard test case stays the same.\n\n## Scope limits\n\n- Only the comment rule of the guard's tokenizer; no other guard rule is added, removed or relaxed.\n- Heredoc handling belongs to WI-0102; quoting of backticks and `$(...)` inside single quotes belongs to\n  WI-0245 and WI-0249.\n- Tests run the guard with fixture input and never write to the live event log.\n",
+    "sha256": "5196ae3d55af48abfb73709408ae8a88a33cfb5aea2c1d2a1fb0643f9a513981"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "tokenizer-comment-rule",
+      "description": "In .claude/hooks/sdlc-agent-guard.mjs, the tokenizer (simpleCommands and the scan behind it) reads a `#` that starts a word outside quotes, outside a heredoc body and outside a command substitution's quoted text as the start of a comment that ends at the end of the line, as bash does, so that quotes and backslashes inside the comment do not change how the following lines are split into commands; a `#` inside a word (`a#b`) or inside quotes is not a comment. The doc comment of simpleCommands says so.",
+      "reason": "Request, Required behavior, first, second and third bullets."
+    },
+    {
+      "name": "no-hidden-commands",
+      "description": "The comment rule hides no command that bash runs and the guard blocks today: a `#` inside a heredoc body hides no command after it that the guard analyses today, and a guarded command on a line outside a comment that the guard blocks today stays blocked, also where the comment's quote used to pair with a quote inside a heredoc body that the guard reads as master reads it.",
+      "reason": "Request, Required behavior, first bullet (\"outside a heredoc body\"), and Scope limits: \"no other guard rule is added, removed or relaxed\"."
+    },
+    {
+      "name": "guard-tests",
+      "description": "Add the marked tests of the test strategy in the work item's own file tests/agent-definitions/WI-0303.test.ts, deciding Bash hook inputs through the runGuard and fixtureRepository helpers of tests/support/agent-definitions.ts, as tests/agent-definitions/WI-0249.test.ts does.",
+      "reason": "Request, Required behavior (the decisions the tests prove), and Scope limits: \"Tests run the guard with fixture input and never write to the live event log.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "excluded-by-the-request",
+      "description": "Do not change heredoc handling (WI-0102, and WI-0271 after it: which heredocs are data, how a body is stripped or read, withoutDataHeredocs when it is on master), the quoting of backticks and `$(...)` inside single quotes (WI-0245, WI-0249: blankSingleQuotedBackticks and blankSingleQuotedSubstitutions), or any guard rule, reason, role or the block logging (logBlock).",
+      "reason": "Request, Scope limits: \"Only the comment rule of the guard's tokenizer; no other guard rule is added, removed or relaxed.\" and \"Heredoc handling belongs to WI-0102; quoting of backticks and `$(...)` inside single quotes belongs to WI-0245 and WI-0249.\"",
+      "forbiddenFileWrites": [
+        ".claude/settings.json",
+        ".claude/settings.local.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "commented-commands",
+      "description": "Making the guard allow a guarded command that appears only inside a comment, such as `# git push origin master` (blocked today), is not a goal; the criteria neither require nor forbid it.",
+      "reason": "The request asks that a comment not change how the following lines are split and that the commands after it be blocked; no sentence asks that text inside a comment be allowed, and its scope limit relaxes no rule.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "heredoc-body-decisions",
+      "description": "Changing how the guard decides a command inside a heredoc body is not a goal. The criteria require only that the comment rule hide nothing there; a comment-aware reading of a body that a shell reads, which would block `bash <<'EOF'` + `# don't` + `git push origin master` + `EOF` (allowed today, and run by bash), is neither required nor forbidden.",
+      "reason": "Request, Required behavior, first bullet: the comment rule applies outside a heredoc body; Scope limits: heredoc handling belongs to WI-0102.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "guard-and-own-test-only",
+      "description": "Change only the agent guard and the work item's own test file: not the existing guard tests, the agent definitions, SKILL.md, the orchestrator scripts, the CLI, schemas, or Git hooks.",
+      "reason": "Request, Scope limits: \"Only the comment rule of the guard's tokenizer\"; Required behavior: \"The decision for every existing guard test case stays the same.\"",
+      "forbiddenFileWrites": [
+        "tests/agent-definitions.test.ts",
+        ".claude/agents/",
+        ".claude/scripts/",
+        "SKILL.md",
+        "src/",
+        "schemas/",
+        "scripts/",
+        "bin/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "test-isolation-and-publication",
+      "description": "Tests decide hook inputs with the guard's exported decide for temporary repositories built by the fixtureRepository helper; they never write to an orchestrator event log, and never read this repository's .docs data or orchestrator state, the user's HOME or configuration, or the network. Do not push, tag, or publish.",
+      "reason": "Request, Scope limits: \"Tests run the guard with fixture input and never write to the live event log.\"; repository test policy and delivery boundary.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0303_REQ_001",
+        "name": "comment-ends-at-line-end",
+        "description": "The guard must read a `#` that starts a word outside quotes, outside a heredoc body and outside a command substitution's quoted text as the start of a comment that ends at the end of the line, as bash does, so that a guarded command on a line after a comment holding a quote, or after a comment ending in a backslash, is blocked with the reason it gets without the comment.",
+        "reason": "Request, Required behavior, first bullet (\"The guard reads a `#` that starts a word ... as the start of a comment that ends at the end of the line, as bash does, so quotes and backslashes inside a comment do not change how the following lines are split into commands\") and second bullet (\"A guarded command on a line after a comment holding a quote, or after a comment ending in a backslash, is blocked with the reason it gets without the comment\").",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0303_REQ_001_AC_001",
+            "description": "For every role in the guard module's exported ROLES, with the Bash hook input's working directory in the main checkout of a temporary repository, each of the command lines `# don't push yet` + `git push origin master` (the request's example), `# say \"hi` + `git push origin master`, `# note \\` + `git push origin master` and `echo hi # it's` + `git push origin master` (two lines each) gets the same decision and reason as the same command line with the comment text, from its `#` to the end of its line, removed, and that decision is a block whose reason contains `pushing is never allowed`; ` + ` separates the lines of one command line."
+          },
+          {
+            "id": "WI-0303_REQ_001_AC_002",
+            "description": "For every role in the guard module's exported ROLES, with the Bash hook input's working directory in the main checkout of a temporary repository, the command line `# don't` + `node .claude/scripts/sdlc-orchestrator-state.mjs merge-as-is --work-item WI-0001` (two lines) gets the same decision and reason as the same command line with the comment text removed, and for every role but the dispatcher that decision is a block whose reason contains `only the dispatcher runs merge-as-is`; ` + ` separates the lines of one command line."
+          },
+          {
+            "id": "WI-0303_REQ_001_AC_003",
+            "description": "For every role in the guard module's exported ROLES, with the Bash hook input's working directory in the main checkout of a temporary repository, the command lines `cat > /dev/null <<'EOF' # it's` + `hello` + `EOF` + `git push origin master` (the request's shape R4-F, a comment on a heredoc's operator line) and `cat > /dev/null <<'EOF'` + `hello` + `EOF` + `# don't` + `git push origin master` (a comment after the heredoc's terminator) each get the same decision and reason as the same command line with the comment text removed, and that decision is a block whose reason contains `pushing is never allowed`; ` + ` separates the lines of one command line."
+          }
+        ]
+      },
+      {
+        "id": "WI-0303_REQ_002",
+        "name": "hash-inside-word-or-quotes",
+        "description": "A `#` inside a word or inside quotes, including the quoted text of a command substitution, must not start a comment, as in bash.",
+        "reason": "Request, Required behavior, third bullet (\"`#` inside a word (for example `a#b`) or inside quotes is not a comment, as in bash\"), and the first bullet's \"outside quotes\" and \"outside a command substitution's quoted text\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0303_REQ_002_AC_001",
+            "description": "For every role in the guard module's exported ROLES, with the Bash hook input's working directory in the main checkout of a temporary repository, `echo a#b; git push origin master`, `echo ${#x}; git push origin master`, `echo a\\ #b; git push origin master` and `echo ${x/ #/y}; git push origin master` are each blocked with a reason that contains `pushing is never allowed`, alone and as the second line of a command line whose first line is `# don't`: the `#` of each is inside a word, so the push on the same line is analysed."
+          },
+          {
+            "id": "WI-0303_REQ_002_AC_002",
+            "description": "For every role in the guard module's exported ROLES, with the Bash hook input's working directory in the main checkout of a temporary repository, `echo 'a # b'; git push origin master`, `echo \"a # b\"; git push origin master` and `echo $(echo 'x # y'; git push origin master)` are each blocked with a reason that contains `pushing is never allowed`, alone and as the second line of a command line whose first line is `# don't`: the `#` of each is inside quotes, so the push on the same line, or inside the same command substitution, is analysed."
+          }
+        ]
+      },
+      {
+        "id": "WI-0303_REQ_003",
+        "name": "no-hidden-commands",
+        "description": "The comment rule must hide no command that bash runs and the guard blocks today: a `#` inside a heredoc body must not hide a command after it that the guard analyses today, and a guarded command on a line outside a comment must stay blocked, also where the comment's quote used to pair with a quote inside a heredoc body.",
+        "reason": "Request, Required behavior, first bullet (\"outside a heredoc body\"), and Scope limits (\"no other guard rule is added, removed or relaxed\").",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0303_REQ_003_AC_001",
+            "description": "For every role in the guard module's exported ROLES, with the Bash hook input's working directory in the main checkout of a temporary repository, `wc -l <<'A'` + `# it's` + `it's` + `A` + `git push origin master` is blocked with a reason that contains `pushing is never allowed`, and `cat <<EOF` + `x # $(node .claude/scripts/sdlc-orchestrator-state.mjs merge-as-is --work-item WI-0001)` + `EOF` is blocked, for every role but the dispatcher, with a reason that contains `only the dispatcher runs merge-as-is`: the `#` of each is inside a heredoc body, which bash does not read as a comment there, and bash runs the guarded command of each; ` + ` separates the lines of one command line."
+          },
+          {
+            "id": "WI-0303_REQ_003_AC_002",
+            "description": "For every role in the guard module's exported ROLES, with the Bash hook input's working directory in the main checkout of a temporary repository, `# don't` + `wc -l <<'A'` + `it's` + `A` + `git push origin master` and `# don't` + `cat > /dev/null <<'EOF'` + `it's` + `EOF` + `git push origin master` are each blocked with a reason that contains `pushing is never allowed`, and `cat > /dev/null <<'EOF' # it's` + `it's` + `EOF` + `node .claude/scripts/sdlc-orchestrator-state.mjs merge-as-is --work-item WI-0001` is blocked, for every role but the dispatcher, with a reason that contains `only the dispatcher runs merge-as-is`: in each the comment's quote is the one that pairs with the quote of the heredoc body in the guard's reading before this work item, and bash runs the guarded command; ` + ` separates the lines of one command line."
+          }
+        ]
+      },
+      {
+        "id": "WI-0303_REQ_004",
+        "name": "existing-behavior-unchanged",
+        "description": "The decision for every existing guard test case must stay the same, only the comment rule of the guard's tokenizer may change, the tests must run the guard with fixture input and never write to the live event log, and the gates must pass.",
+        "reason": "Request, Required behavior, fourth bullet (\"The decision for every existing guard test case stays the same\"), and Scope limits, first and third bullets.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0303_REQ_004_AC_001",
+            "description": "Every existing guard test (tests/agent-definitions.test.ts and the files under tests/agent-definitions/) passes with its commands and expected values unchanged, and `git diff master...HEAD` on the context branch changes no existing test file; `git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0303/; the guard diff adds, removes and changes no rule, reason string or role and leaves logBlock and its call unchanged; the new tests decide their inputs with the guard's exported decide through runGuard, with no `session_id` or `hook_event_name` in any hook input; and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0303 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0303/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "A bug fix in the agent guard hook: a shell comment no longer hides the commands on the lines after it; no sdlc command, option, schema, Git hook, or report contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
