@@ -81,7 +81,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -202,4 +202,148 @@ task:
       The operational case gets no marker. A helper only these tests use stays in their own file. Use a temporary HOME and sdlc home, and stop every process a test starts, also when the test fails.
     - 'Re-pins. None is expected: under the default `needs-user` every existing stale-lock assertion keeps its value. Run the whole suite before changing any existing assertion; if one must change, it is a re-pin with no marker and no title change, named in the result with the WI-0324 rule that requires it.'
     - Record fail-before evidence for WI-0324-10000000_TC-RELEASE-ENDED-SESSION and WI-0324-10000000_TC-CHECK-UNCOMMITTED against the unchanged state script and classification. Run the gates after the final edit and record a verification.tests entry for WI-0324-10000000_TC-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: The setting `staleLock` accepts `release-integrator-when-clean` beside `needs-user` (default unchanged), the new state-script command `release-stale-integrator-locks` releases each integrator lock not held by the merge train whose holder is gone when the main checkout has the merge target checked out, has no merge, rebase or cherry-pick in progress and no tracked file with an uncommitted change, logging one `stale-lock-released` event and printing one entry for each, the classification's stale-lock reason names each failed check, the dispatcher runs the command first in every dispatch cycle and reports each release, and SKILL.md describes the setting. Twelve marked tests in two new files; no existing test changed.
+      changes:
+        - id: WI-0324-20000000_CHANGE-001
+          type: production-code
+          summary: ".claude/scripts/sdlc-configuration.mjs: `STALE_LOCK_VALUES` (`needs-user`, `release-integrator-when-clean`), and `validateConfig` accepts exactly those two values for `staleLock` in every layer and names both in the error for any other value. schemas/sdlc-config/v2/sdlc-config.schema.json: both `staleLock` definitions (the layer's and the committed file's) are an enum of the two values with a description of each. config/defaults.json, .sdlc/config.json and .claude/sdlc-orchestrator.json are unchanged: the default stays `needs-user`."
+          objectiveRefs:
+            - WI-0324-20000000_OBJ-001
+          paths:
+            - .claude/scripts/sdlc-configuration.mjs
+            - schemas/sdlc-config/v2/sdlc-config.schema.json
+        - id: WI-0324-20000000_CHANGE-002
+          type: production-code
+          summary: ".claude/scripts/sdlc-orchestrator-lib.mjs: the exported `mainCheckoutFindings(root, target)`, the one function that the classification and the command both call. It reads the main checkout with read-only Git commands (`git --no-optional-locks status`, so it never refreshes the index) and returns each failed check as { check, found, message }: `branch` (the branch the checkout has, or a detached HEAD, beside the merge target), `in-progress` (`merge`, `rebase` or `cherry-pick`, from the state files of the checkout's own Git directory, in the order of `git status`), `uncommitted` (the paths of tracked files with a staged or unstaged change; untracked files are not checked). A check that cannot be run, or a main checkout that cannot be found, is a failed check, never a pass."
+          objectiveRefs:
+            - WI-0324-20000000_OBJ-002
+            - WI-0324-20000000_OBJ-003
+          paths:
+            - .claude/scripts/sdlc-orchestrator-lib.mjs
+        - id: WI-0324-20000000_CHANGE-003
+          type: production-code
+          summary: "src/core/work-item-dispatch-agents.ts: in the stale-lock loop, only with `config.staleLock` `release-integrator-when-clean` and only for the integrator lock reported with the reason `the integrator lock is held but no integrator is running in this session` (the merge train's lock keeps its own branch of the loop), the reason is today's reason followed by the message of each failed check of `mainCheckoutFindings`, loaded through `lib()`. A lock whose checks all pass keeps today's reason until the command releases it; under `needs-user` the reason is today's. No entry field or stage changes."
+          objectiveRefs:
+            - WI-0324-20000000_OBJ-001
+            - WI-0324-20000000_OBJ-003
+          paths:
+            - src/core/work-item-dispatch-agents.ts
+        - id: WI-0324-20000000_CHANGE-004
+          type: production-code
+          summary: ".claude/scripts/sdlc-orchestrator-state.mjs: the command `release-stale-integrator-locks` (usage header entry; no option besides --repository). With `staleLock` other than `release-integrator-when-clean`, read through `sessionConfiguration` as the classification reads it, it prints `{ released: [] }` before it classifies and writes nothing. Otherwise it classifies with `classifyRepository`; for each integrator `stale-lock` entry whose owner is not `sdlc-merge-train` and whose `mainCheckoutFindings` has no failed check it re-reads the lock's owner record, releases the lock (`releaseLock` with the override, unchanged) only when the record is unchanged, logs one `stale-lock-released` event (`lock`, `target`, `heldBy` { owner, workItemId, entryPid }, `condition` `entry-session-ended` when `isStale(owner, entry)` holds, otherwise `no-integrator-claim`) and prints the same fields in `released`. It writes no claim, item state, flag, ref or file of any checkout. `release-ended`, `unlock`, `releaseLock` and `isStale` are unchanged."
+          objectiveRefs:
+            - WI-0324-20000000_OBJ-002
+            - WI-0324-20000000_OBJ-003
+          paths:
+            - .claude/scripts/sdlc-orchestrator-state.mjs
+        - id: WI-0324-20000000_CHANGE-005
+          type: documentation
+          summary: '.claude/agents/sdlc-claude-entry.md: step 1 of `## Dispatch cycle` first runs `node SCRIPTS/sdlc-orchestrator-state.mjs release-stale-integrator-locks` without asking the user, keeps the `released` list for the report, says that when the command fails the dispatcher says so in its report and goes on (the classification then lists the lock as a stale lock, which it asks about as before), and then runs the classification; steps 2 and 3 and the `## Start` steps keep their numbers (the last Start step already runs one dispatch cycle, so the command runs at session start); `## Report` names, in one line, each lock the command released with its merge target, former holder (owner, work item and entry session) and condition. The stale-lock bullet of `## Ask the user (AskUserQuestion), never decide` is unchanged. SKILL.md, "Orchestrator configuration": a `staleLock` bullet with the two values, the default, the command and its three checks.'
+          objectiveRefs:
+            - WI-0324-20000000_OBJ-004
+          paths:
+            - .claude/agents/sdlc-claude-entry.md
+            - SKILL.md
+        - id: WI-0324-20000000_CHANGE-006
+          type: test-code
+          summary: "Two new marked test files with twelve tests, one per executable case: tests/claude-entry-dispatch/WI-0324.test.ts (eleven; the state script and the classification run as child processes with a temporary HOME and sdlc home on temporary repositories, the configuration cases through the shared helpers of tests/support/configuration-layers.ts) and tests/agent-definitions/WI-0324.test.ts (one). No existing test, marker or assertion is changed and no re-pin was needed: under the default `needs-user` every existing stale-lock assertion keeps its value."
+          objectiveRefs:
+            - WI-0324-20000000_OBJ-001
+            - WI-0324-20000000_OBJ-002
+            - WI-0324-20000000_OBJ-003
+            - WI-0324-20000000_OBJ-004
+          paths:
+            - tests/claude-entry-dispatch/WI-0324.test.ts
+            - tests/agent-definitions/WI-0324.test.ts
+      testImplementations:
+        - testCaseRef: WI-0324-10000000#test-case/WI-0324-10000000_TC-CONFIG-VALUES
+          path: tests/claude-entry-dispatch/WI-0324.test.ts
+          selector: WI-0324-10000000_TC-CONFIG-VALUES defaults staleLock to needs-user, accepts release-integrator-when-clean in the committed file and the per-user repository file, and has the schema accept both values
+          traceMarker: "SDLC-TEST-CASE: WI-0324-10000000_TC-CONFIG-VALUES"
+        - testCaseRef: WI-0324-10000000#test-case/WI-0324-10000000_TC-CONFIG-REFUSED
+          path: tests/claude-entry-dispatch/WI-0324.test.ts
+          selector: WI-0324-10000000_TC-CONFIG-REFUSED refuses every staleLock value other than the two, naming the file and the key, and has the schema reject release
+          traceMarker: "SDLC-TEST-CASE: WI-0324-10000000_TC-CONFIG-REFUSED"
+        - testCaseRef: WI-0324-10000000#test-case/WI-0324-10000000_TC-NEEDS-USER-UNCHANGED
+          path: tests/claude-entry-dispatch/WI-0324.test.ts
+          selector: WI-0324-10000000_TC-NEEDS-USER-UNCHANGED releases nothing and keeps today's reason under needs-user, also after a tracked file is modified
+          traceMarker: "SDLC-TEST-CASE: WI-0324-10000000_TC-NEEDS-USER-UNCHANGED"
+        - testCaseRef: WI-0324-10000000#test-case/WI-0324-10000000_TC-RELEASE-ENDED-SESSION
+          path: tests/claude-entry-dispatch/WI-0324.test.ts
+          selector: WI-0324-10000000_TC-RELEASE-ENDED-SESSION reports the lock as today, then releases it, logs one event and prints one entry for an ended entry session, then no longer reports it
+          traceMarker: "SDLC-TEST-CASE: WI-0324-10000000_TC-RELEASE-ENDED-SESSION"
+        - testCaseRef: WI-0324-10000000#test-case/WI-0324-10000000_TC-RELEASE-NO-CLAIM
+          path: tests/claude-entry-dispatch/WI-0324.test.ts
+          selector: WI-0324-10000000_TC-RELEASE-NO-CLAIM releases a lock of the running session that has no integrator claim for its merge target, with condition no-integrator-claim
+          traceMarker: "SDLC-TEST-CASE: WI-0324-10000000_TC-RELEASE-NO-CLAIM"
+        - testCaseRef: WI-0324-10000000#test-case/WI-0324-10000000_TC-HOLDER-RUNNING
+          path: tests/claude-entry-dispatch/WI-0324.test.ts
+          selector: WI-0324-10000000_TC-HOLDER-RUNNING releases no lock whose holder runs, nor one taken without an entry session while none is recorded
+          traceMarker: "SDLC-TEST-CASE: WI-0324-10000000_TC-HOLDER-RUNNING"
+        - testCaseRef: WI-0324-10000000#test-case/WI-0324-10000000_TC-CHECK-BRANCH
+          path: tests/claude-entry-dispatch/WI-0324.test.ts
+          selector: WI-0324-10000000_TC-CHECK-BRANCH keeps the lock while the main checkout has another branch checked out, and names that branch and the merge target in the reason
+          traceMarker: "SDLC-TEST-CASE: WI-0324-10000000_TC-CHECK-BRANCH"
+        - testCaseRef: WI-0324-10000000#test-case/WI-0324-10000000_TC-CHECK-IN-PROGRESS
+          path: tests/claude-entry-dispatch/WI-0324.test.ts
+          selector: WI-0324-10000000_TC-CHECK-IN-PROGRESS keeps the lock while a merge, a rebase or a cherry-pick is stopped in the main checkout, and names the operation in the reason
+          traceMarker: "SDLC-TEST-CASE: WI-0324-10000000_TC-CHECK-IN-PROGRESS"
+        - testCaseRef: WI-0324-10000000#test-case/WI-0324-10000000_TC-CHECK-UNCOMMITTED
+          path: tests/claude-entry-dispatch/WI-0324.test.ts
+          selector: WI-0324-10000000_TC-CHECK-UNCOMMITTED keeps the lock while a tracked file has a staged or an unstaged change, and names both paths in the reason
+          traceMarker: "SDLC-TEST-CASE: WI-0324-10000000_TC-CHECK-UNCOMMITTED"
+        - testCaseRef: WI-0324-10000000#test-case/WI-0324-10000000_TC-NOTHING-STARTED
+          path: tests/claude-entry-dispatch/WI-0324.test.ts
+          selector: WI-0324-10000000_TC-NOTHING-STARTED releases the lock and changes no claim, item state, ref, checkout or worktree, a worktree stopped in a rebase included
+          traceMarker: "SDLC-TEST-CASE: WI-0324-10000000_TC-NOTHING-STARTED"
+        - testCaseRef: WI-0324-10000000#test-case/WI-0324-10000000_TC-OTHER-LOCKS-UNCHANGED
+          path: tests/claude-entry-dispatch/WI-0324.test.ts
+          selector: WI-0324-10000000_TC-OTHER-LOCKS-UNCHANGED releases no main-checkout, steward, branch or merge-train lock, and release-ended leaves every lock in place
+          traceMarker: "SDLC-TEST-CASE: WI-0324-10000000_TC-OTHER-LOCKS-UNCHANGED"
+        - testCaseRef: WI-0324-10000000#test-case/WI-0324-10000000_TC-DEFINITIONS
+          path: tests/agent-definitions/WI-0324.test.ts
+          selector: WI-0324-10000000_TC-DEFINITIONS has the dispatcher run release-stale-integrator-locks first in every cycle and report each release, and SKILL.md describe staleLock
+          traceMarker: "SDLC-TEST-CASE: WI-0324-10000000_TC-DEFINITIONS"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0324-20000000_OBJ-001
+        - WI-0324-20000000_OBJ-002
+        - WI-0324-20000000_OBJ-003
+        - WI-0324-20000000_OBJ-004
+      tests:
+        - id: WI-0324-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0324-10000000#test-case/WI-0324-10000000_TC-CONFIG-VALUES
+            - WI-0324-10000000#test-case/WI-0324-10000000_TC-CONFIG-REFUSED
+            - WI-0324-10000000#test-case/WI-0324-10000000_TC-NEEDS-USER-UNCHANGED
+            - WI-0324-10000000#test-case/WI-0324-10000000_TC-RELEASE-ENDED-SESSION
+            - WI-0324-10000000#test-case/WI-0324-10000000_TC-RELEASE-NO-CLAIM
+            - WI-0324-10000000#test-case/WI-0324-10000000_TC-HOLDER-RUNNING
+            - WI-0324-10000000#test-case/WI-0324-10000000_TC-CHECK-BRANCH
+            - WI-0324-10000000#test-case/WI-0324-10000000_TC-CHECK-IN-PROGRESS
+            - WI-0324-10000000#test-case/WI-0324-10000000_TC-CHECK-UNCOMMITTED
+            - WI-0324-10000000#test-case/WI-0324-10000000_TC-NOTHING-STARTED
+            - WI-0324-10000000#test-case/WI-0324-10000000_TC-OTHER-LOCKS-UNCHANGED
+            - WI-0324-10000000#test-case/WI-0324-10000000_TC-DEFINITIONS
+          target: tests/claude-entry-dispatch/WI-0324.test.ts tests/agent-definitions/WI-0324.test.ts
+          command: yarn vitest run tests/claude-entry-dispatch/WI-0324.test.ts tests/agent-definitions/WI-0324.test.ts
+          status: passed
+          result: "All twelve executable cases pass: `yarn vitest run tests/claude-entry-dispatch/WI-0324.test.ts tests/agent-definitions/WI-0324.test.ts` exit 0, 12 tests passed in 2 files. Fail-without-change proof (.claude/.scratch/WI-0324/implementer-fail-before.txt): with the seven production files (.claude/scripts/sdlc-configuration.mjs, sdlc-orchestrator-lib.mjs, sdlc-orchestrator-state.mjs, src/core/work-item-dispatch-agents.ts, schemas/sdlc-config/v2/sdlc-config.schema.json, .claude/agents/sdlc-claude-entry.md, SKILL.md) restored to master, `dist` rebuilt and the new tests kept, 11 of the 12 tests fail, including the two the plan names, TC-RELEASE-ENDED-SESSION (the command does not exist, so nothing is released) and TC-CHECK-UNCOMMITTED (the command does not exist and the classification reason is today's without the paths), and TC-CONFIG-VALUES (the validator refuses `release-integrator-when-clean`). Passes either way: TC-CONFIG-REFUSED, because before the change the validator already refuses every value other than `needs-user`, so `release`, `true` and `RELEASE-INTEGRATOR-WHEN-CLEAN` are refused naming the file and `staleLock` and the schema (const `needs-user`) rejects `release`; the case guards that the new value rule does not over-accept, and its positive half is TC-CONFIG-VALUES."
+        - id: WI-0324-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0324-10000000#test-case/WI-0324-10000000_TC-SCOPE-AND-GATES
+          target: The WI-0324 context branch
+          command: git diff --name-only master...HEAD; git diff master...HEAD -- tests/ config/defaults.json .sdlc/config.json .claude/sdlc-orchestrator.json; git diff master...HEAD -- .claude/agents/sdlc-claude-entry.md; yarn typecheck; yarn build; yarn test; node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0324 (each gate through STATE gate-run)
+          status: passed
+          result: "Diff scope: `git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0324/; `git diff master -- config/defaults.json .sdlc/config.json .claude/sdlc-orchestrator.json` is empty; the diff of .claude/agents/sdlc-claude-entry.md adds the step 1 text and the Report sentence and changes no line of the stale-lock bullet of `## Ask the user (AskUserQuestion), never decide`; the test diff adds two new files and removes or changes no existing test, marker or assertion, and no re-pin was needed. Gates after the final edit of code and records, each through STATE gate-run: `yarn typecheck` exit 0; `yarn build` exit 0; `yarn test` exit 0 in one run (.claude/.scratch/WI-0324/implementer-suite-run-6.txt): 114 files passed, 1672 tests passed, 1 skipped, run with TMPDIR set to a directory on the disk (~/.cache/sdlc-wi0324-tmp, outside every repository) because runs with the default /tmp, a tmpfs shared with other worktrees, failed in different install, bundle and fixture-copying files each time with `ENOSPC: no space left on device` or hook timeouts under load (run-1, run-2, run-4 and run-5 in the same directory; every failed file passed when rerun on its own, rerun-3 and rerun-4 apart from two hook timeouts). `node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0324` exit 0; `node bin/cli.js work-item trace --work-item WI-0324` 38 rows, 0 gaps; `node bin/cli.js hook precommit testCase` exit 0 with no findings."
+    limitations:
+      - "The full suite exits 0 only with TMPDIR on a disk-backed directory: with the default /tmp (a 12G tmpfs shared with the other worktrees of the machine, load average above 20) five full runs failed with ENOSPC or hook timeouts in install, bundle and fixture-copying tests, in different files each run, and every one of those files passed when rerun on its own (.claude/.scratch/WI-0324/implementer-suite-run-1.txt, -run-2, -run-4, -run-5 and the reruns). None of them reads a path this work item changes. A run with TMPDIR inside the worktree was tried and discarded: it breaks tests that assert fixtures are outside the repository. The load sensitivity of the gate is the subject of WI-0330."
+      - "The command and the classification decide from the main checkout at one instant: a merge, rebase or cherry-pick that starts between the check and the release is not seen, which is the window the user's plain `unlock` had as well. The release re-reads the lock's owner record and releases only an unchanged one, so a lock another holder took in between stays."
+      - The tests run the state script and the classification on temporary repositories; they do not run a dispatcher session or measure how long locks were held on the sdlc repository. The agent guard lets the dispatcher run the new command (the guard is unchanged and not tested here); it also lets the integrator role run it, which the work item does not forbid.
+      - A cherry-pick of several commits that stopped between two picks without a conflict leaves no `CHERRY_PICK_HEAD`, so the check does not name it; it is caught by the other checks only when it leaves a tracked change.
