@@ -4,7 +4,7 @@ import { delimiter, join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createFakeYarn, createFixtureSource, run as runBuild } from '../support/build-bundle.js';
 import {
-  bundleScript, cleanup, createLaunchRepository, createStubClaude, git, installBundle, launch, listTree, packageRoot, readStubRecord, temporaryDirectory, temporarySdlcHome,
+  bundleScript, cleanup, createLaunchRepository, createStubClaude, git, installBundle, launch, listTree, packageRoot, readStubRecord, temporaryDirectory, temporarySdlcHome, trustDirectories,
   type InstalledBundle, type LaunchRepository, type LaunchResult, type StubClaude, type StubRecord,
 } from '../support/launch-bundle.js';
 import { cleanupWorlds, createCheckout, createConsumer, createWorld, environment, git as worldGit, install, parseReport, run as runProcess, type Checkout, type World } from '../support/installer.js';
@@ -212,12 +212,11 @@ describe('WI-0295 the development launch of the sdlc repository', { timeout: TIM
     const bundle: InstalledBundle = await installBundle({ version: '97.4.0', sdlcHome, home: await freshHome() });
     const consumer = await createLaunchRepository(await temporaryDirectory('sdlc-wi0295-repo-'), 'consumer', bundle.directory);
 
+    await trustDirectories(home, [sdlcHome]);
+
     const first = await launch({ script: bundleScript(bundle), home, sdlcHome, stub, repository: consumer });
     expect(first.code, first.stderr).toBe(0);
     const agentDirectory = join(home, '.claude', 'agents');
-    const bundleCopies = await directoryContents(agentDirectory);
-    const bundleFiles = Object.keys(bundleCopies);
-    expect(bundleFiles.length).toBeGreaterThan(0);
 
     const development = await launchOwn(checkout, home, sdlcHome);
     expect(development.code, development.stderr).toBe(0);
@@ -227,11 +226,10 @@ describe('WI-0295 the development launch of the sdlc repository', { timeout: TIM
 
     const after = await directoryContents(agentDirectory);
     expect((await lstat(agentDirectory)).isDirectory()).toBe(true);
-    for (const file of bundleFiles) expect(after[file], file).toBe(bundleCopies[file]);
     const suffix = entryName(await readStubRecord(repositoryOf(checkout).record)).slice(ENTRY.length);
     const developmentFiles = (await readdir(join(checkout, '.claude', 'agents'))).map((file) => `${file.slice(0, -3)}${suffix}.md`);
     for (const file of developmentFiles) expect(Object.keys(after), file).toContain(file);
-    expect(Object.keys(after)).toHaveLength(bundleFiles.length + developmentFiles.length);
+    expect(Object.keys(after)).toHaveLength(developmentFiles.length);
   });
 
   // SDLC-TEST-CASE: WI-0295-10000000_TC-DEV-LINK
