@@ -675,8 +675,9 @@ An agent never runs `work-item new edit` (the agent guard refuses it to every ro
   none of. The body below the header, when it holds more than whitespace, is the new request body. At least
   one of the title and the body is given; a draft with neither, with a `priority` or with an invalid
   `workItem` does not parse.
-- The classification lists the draft in `requests` with `workItem` set, and the dispatcher asks the user
-  whether to apply it as an edit of that work item's request. `request approve <key>` moves it to
+- The classification lists the draft in `requests` with `workItem` set, and the dispatcher reports it once,
+  in its cycle report, as an edit of that work item's request; it runs `request approve <key>` or `request
+  reject <key> --reason <text>` when the user says so for that draft in a message. `request approve <key>` moves it to
   `accepted/`; the request filer then runs `work-item new edit --work-item <target>` with `--title` and
   `--request` as the draft gives them, in the main checkout under the main-checkout lock, and commits it as
   `<target>: request(edit): <resulting title>` with a `Request-Draft: <key>` line.
@@ -1166,8 +1167,11 @@ filer files the approved ones. The code is in `.claude/scripts/`:
   that lacks any of the five keys does not parse. The body has the sections
   "Observed need" (the repository and work item where the problem was seen,
   with the evidence), "Required behavior" and "Scope limits".
-- **The decision.** The dispatcher, and no other agent, runs the state script
-  on the user's answer. `request approve <key>` moves
+- **The decision.** The dispatcher reports each draft once, in its cycle report, when it first
+  appears in `requests` (`key`, `title`, `priority`, `requestedBy` and `path`), and later reports give only the
+  number of drafts awaiting approval; it never opens a blocking question for a draft, so a draft awaiting
+  approval delays no other dispatching. The dispatcher, and no other agent, runs the state script's
+  `request approve` or `request reject` command when the user says so for that draft in a message. `request approve <key>` moves
   `requires-approval/<key>.md` to `accepted/`. `request reject <key> --reason
   <text>` moves it to `rejected/` and writes the reason to
   `rejected/<key>.reason`. Each is one rename and logs a `request-approved` or
