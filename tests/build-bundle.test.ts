@@ -444,6 +444,8 @@ describe('WI-0279 bundle build', { timeout: BUILD_TEST_TIME_LIMIT_MS }, () => {
     const home = await temporaryDirectory('sdlc-bb-home-');
     await mkdir(join(home, '.claude'), { recursive: true });
     await symlink(join(out, '.claude/agents'), join(home, '.claude/agents'));
+    // WI-0300: a launch from a bundle refuses an --add-dir folder that Claude Code's record does not trust; the bundle's folder is trusted here.
+    await writeFile(join(home, '.claude.json'), `${JSON.stringify({ projects: { [out]: { hasTrustDialogAccepted: true } } })}\n`);
     const stubs = join(parent, 'stubs');
     await mkdir(stubs);
     await writeFile(join(stubs, 'claude'), '#!/bin/sh\necho "stub claude 0.0.0"\n');
@@ -474,7 +476,7 @@ describe('WI-0279 bundle build', { timeout: BUILD_TEST_TIME_LIMIT_MS }, () => {
     const launch = await run(process.execPath, [join(out, 'scripts/launch.mjs'), '--dry-run', '--repository', launchRepository], launchRepository, environment);
     expect(launch.code, `${launch.stdout}${launch.stderr}`).toBe(0);
     expect(launch.stdout).toContain(`repository: ${launchRepository}`);
-    expect(launch.stdout).toContain('command: claude --agent sdlc-claude-entry');
+    expect(launch.stdout).toContain(`command: claude --add-dir ${out} --agent sdlc-claude-entry`);
     for (const result of [versionRun, list, accepted, refused, launch]) expect(`${result.stdout}${result.stderr}`).not.toContain(renamed);
   });
 });
