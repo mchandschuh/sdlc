@@ -281,6 +281,42 @@
             "description": "The diff of the context branch against master changes only the owned paths of the implementation task (and paths a later approved scope request grants) and none a non-goal forbids, and typecheck, build, the complete test suite, the schema gate and `work-item validate` pass after the final edit."
           }
         ]
+      },
+      {
+        "id": "WI-0300_REQ_010",
+        "name": "refuse-untrusted-added-directory",
+        "description": "A launch from a bundle, the dry run included, checks before starting `claude` that the directory it would pass to `--add-dir` (the bundle's root `<home>/<id>`) is trusted by Claude Code, that is, that Claude Code's own record of trusted folders (the `projects` entry for that directory or for a parent of it in `~/.claude.json`, with `hasTrustDialogAccepted` true) accepts it. When it is not trusted, and the launch was not given `--trust`, it refuses without starting `claude` and writing anything, with an error that names the exact directory (the user never has to work out the version and hash in `<id>`) and gives both ways to fix it: rerun the same launch with `--trust`, or run `claude` once in that directory and accept the trust prompt. With `--trust`, the launch writes the trust for that one directory itself: it sets `hasTrustDialogAccepted` true in the `projects` entry of the directory in `~/.claude.json`, keeping every other byte of meaning in the file, creating the file when it is absent, replacing it atomically, and then continues; with `--trust` and `--dry-run` it writes nothing and prints the line it would write. A `~/.claude.json` that exists but cannot be parsed is never overwritten: the launch refuses and names the file, with or without `--trust`. A launch whose directory is already trusted is unchanged and `--trust` changes nothing. The planner or implementer establishes with the real Claude Code, and records beside the planning probe, where the trust record lives and the shape of the entry, so that the written entry is the one Claude Code itself writes; if the record cannot be read, the directory counts as untrusted.",
+        "reason": "User direction on WI-0300: detect when `--add-dir` names an untrusted Claude directory and, if so, fail with instructions for adding the requested folder to Claude's trusted folders, instead of leaving the user at an unexplained prompt or a silently unloaded agent set. Follow-up direction: offer an option that writes the trust to the file directly, and without it return the error message, so the user can fix it in one step instead of resolving the version and hash of the bundle directory.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0300_REQ_010_AC_001",
+            "description": "With a temporary HOME whose `~/.claude.json` has no trusted entry for `<SDLC_HOME>/<id>` or any parent of it, or is absent, `launch.mjs --dry-run` and a launch from the bundle without `--trust` each exit 1 with an error that names `<SDLC_HOME>/<id>`, tells the user to rerun with `--trust` and tells them to run `claude` in that directory and accept the trust prompt; the stub `claude` is not started and nothing is written under HOME or the repository."
+          },
+          {
+            "id": "WI-0300_REQ_010_AC_002",
+            "description": "With `~/.claude.json` holding `hasTrustDialogAccepted: true` for `<SDLC_HOME>/<id>`, and separately for a parent directory of it, the dry run and the launch each exit 0 and the stub records `--add-dir <SDLC_HOME>/<id>` as in WI-0300_REQ_001_AC_001; adding `--trust` changes nothing in the file."
+          },
+          {
+            "id": "WI-0300_REQ_010_AC_003",
+            "description": "With an untrusted directory, absent or valid `~/.claude.json` and `--trust`, the launch exits 0 and starts the stub with `--add-dir <SDLC_HOME>/<id>`; afterwards `~/.claude.json` parses, holds `hasTrustDialogAccepted: true` for `<SDLC_HOME>/<id>` and holds every other key and value it held before, and a second launch without `--trust` exits 0. With `--trust --dry-run` the file is byte-identical to before and the output names the entry it would write."
+          },
+          {
+            "id": "WI-0300_REQ_010_AC_004",
+            "description": "With a `~/.claude.json` that is not parseable, the launch and the dry run, with and without `--trust`, each exit 1 naming `~/.claude.json`, start no stub and leave the file's bytes unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0300_REQ_011",
+        "name": "launch-help",
+        "description": "`node scripts/launch.mjs --help` states the script's purpose, and for every option it accepts (including `--trust`) its value placeholder, its default, and what it does, naming the file `--trust` writes (`~/.claude.json`) and the directory it trusts; it gives an example of a launch from a bundle and of `--trust`, lists the exit statuses (0 launched, dry run or help; 1 refused, with what is refused: lock, configuration, shadowing definition, untrusted directory), and says how a launch from a bundle differs from one from a source checkout. The help is exit 0 and writes nothing.",
+        "reason": "User direction on WI-0300: scripts and CLIs that modify work items or the user's files carry help with purpose and a description of each parameter, as a default; `--trust` is a new option that writes outside the repository, so its help must say so.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0300_REQ_011_AC_001",
+            "description": "`launch.mjs --help` exits 0, writes nothing, and its output (a) opens with a one-sentence purpose, (b) holds a line for every option the script's parser accepts, each with a description of at least one sentence, (c) states for `--trust` that it writes `~/.claude.json` and for which directory, (d) holds an example that uses `--trust` and a list of the exit statuses; a parser option with no help line fails the check."
+          }
+        ]
       }
     ]
   },
