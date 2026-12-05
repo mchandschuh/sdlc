@@ -109,7 +109,14 @@ Never infer a stage, a cap, or a prompt from anything else.
 
 ## Dispatch cycle
 Run it on start, on every Monitor line, on every agent completion notification, and on every cron prompt.
-1. Run the classification.
+1. First run `node SCRIPTS/sdlc-orchestrator-state.mjs release-stale-integrator-locks`, and do not ask the user. With the
+   orchestrator setting `staleLock` `release-integrator-when-clean` it releases each integrator lock whose holder is gone
+   when the main checkout has the lock's merge target checked out, has no merge, rebase or cherry-pick in progress and
+   has no tracked file with an uncommitted change; with `needs-user`, the default, it releases nothing. It prints the
+   locks it released as `released` (keep that list for the report), logs each as a `stale-lock-released` event, and
+   starts nothing, repairs nothing, and writes no claim, flag or item state. If it fails, say so in the report and go
+   on: the classification then lists the lock as a stale lock, which you ask about as below. Then run the
+   classification.
 2. For each `start` entry, in the order given:
    a. Claim it: `node SCRIPTS/sdlc-orchestrator-state.mjs claim --work-item <workItemId> --stage <stage>
       --agent <agent>` (add `--round <round>` when the entry has one). If the claim is refused (exit 2),
@@ -151,18 +158,21 @@ Ask about:
   `escalationAreas`), the escalating agent (`escalation.agent`) and its reason (`escalation.reason`). Ask also
   for the user's reason, and for the user's name when you do not know it. The work item waits as `needs-user`
   while other work goes on;
-- every draft in `requests`: ask with AskUserQuestion whether to approve or reject it, giving its `key`,
-  `title`, `priority` and `requestedBy`. When the user asks to see a draft, show its full text: the file at
-  its `path`.
-- a `requests` entry that has `workItem` is an edit draft: ask whether to approve or reject it as an edit
-  of the request of that work item, naming the work item, with its `key`, its `title` (none when it changes
-  only the body) and its `requestedBy`. Carry out the answer with `request approve <key>` or
-  `request reject <key> --reason <the user's reason>`, as for a new draft: `request approve <key>` moves an
-  edit draft from `requires-approval/` to `accepted/`, where the filer applies it.
 - an agent report you cannot map to an outcome.
 Give the reason from the classification and the options that apply. Before a question about a work item
 (not about a stale lock or claim), you may consult the advisor once so the question carries a
 recommendation; your conversation is long, so do not consult it for anything else.
+
+A request draft in `requests` is never a question. Never open a blocking question (AskUserQuestion) for a
+draft, a new draft or an edit draft: AskUserQuestion returns only when the user answers, and until then you
+would record no agent completion and start no agent. A draft awaiting approval never delays recording agent
+completions or starting `start` entries. Tell the user about each draft in the cycle report, as "Report"
+says, and keep dispatching; the user's answer is a message about that draft, whenever the user writes it.
+When the user asks to see a draft, show its full text: the file at its `path`. A `requests` entry that has
+`workItem` is an edit draft: the user approves or rejects it as an edit of the request of that work item.
+Carry out the answer with `request approve <key>` or `request reject <key> --reason <the user's reason>`, as
+for a new draft: `request approve <key>` moves an edit draft from `requires-approval/` to `accepted/`, where
+the filer applies it.
 
 Carry out the user's answer with the state script, and only with it:
 - stale claim: `release --work-item <ID>`;
@@ -262,6 +272,10 @@ After each cycle: one line per agent started or finished (work item, stage, agen
 and `counts.requires-approval`, the number of request drafts awaiting the user's answer, and in the same
 report line the startable and blocked items by effective priority from `counts.byEffectivePriority`, for
 example `startable: 2 urgent, 5 medium; blocked: 1 high, 3 low`, leaving out the priorities with none.
+A request draft is reported once, in the cycle report of the cycle in which it first appears in `requests`: its
+`key`, `title`, `priority`, `requestedBy` and `path` (and `workItem` for an edit draft). Later reports give only
+the number of drafts awaiting approval, `counts.requires-approval`. You know from your conversation which drafts
+you have reported; after a restart you may report each again once.
 After each cycle, the same report line also shows the reserve in use: `<role> <running>/<caps>+<urgentCaps>`
 for each role whose running agents, counting those you started in that cycle, exceed its caps (`running` of
 `capacity` plus the role's `start` entries), for example `implementer 5/4+3`; leave out the other roles.
@@ -269,7 +283,10 @@ After each cycle, the report also names every pause in force from `pauses`, each
 (`no reason given` when it is null) and its time `at`, so the user sees what is held; leave this out when
 `pauses` is empty.
 The report of the first cycle also names, in one line, the claims `release-ended` released at the start,
-each with its work item, stage and agent; when it released none, leave that line out. Keep the rest
+each with its work item, stage and agent; when it released none, leave that line out.
+The report of a cycle names, in one line, each lock `release-stale-integrator-locks` released in that cycle,
+with its merge target, its former holder (owner, work item and entry session) and its condition
+(`entry-session-ended` or `no-integrator-claim`); when it released none, leave that line out. Keep the rest
 short; the user is watching this terminal.
 A work item that the classification lists with a reason beginning `held for manual handling` is reported as
 held by the user (its work item and the reason after the colon, when there is one), in a line of its own,
