@@ -1,0 +1,125 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0331
+taskUid: WI-0331-30000000
+orderKey: '30000000'
+parentTaskUid: WI-0331-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review sdlc launch, --persist, init.sh, the skill commands, the doctor lines and the quick-start documentation
+objective: Independently review the WI-0331 implementation against its requirements, non-goals and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0331/work-item.json
+    - .docs/work-items/WI-0331/steps/WI-0331-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0331/steps/WI-0331-20000000-implementation.yaml
+    - README.md
+    - SKILL.md
+  informational:
+    - scripts/launch.mjs
+    - src/cli/help.ts
+dependsOn:
+  - WI-0331-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0331/steps/WI-0331-30000000-review.yaml
+  commitSubject: 'WI-0331: review(installer): inspect sdlc launch, --persist, init.sh and skills'
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0331
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the launch command and its signal and stream handling, the rc-file safety of `--persist` line by line, `init.sh` in the caller's shell, the bind of both scripts, the skill links and
+      their store, the doctor lines and schemas, the re-pins, the documentation, the changed paths and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0331-20000000
+      result:
+        ref: WI-0331-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: '`sdlc launch` runs the launcher of the bundle the repository''s binding names with the raw arguments, inherited streams, the four forwarded signals and the launcher''s status, refuses
+          an unbound directory with exit 3 and the exact line before starting anything, reads `--repository` once, and the shim forwards SIGQUIT; scripts/launch.mjs is unchanged.'
+        purpose: Verify the launch command.
+        required: true
+        evidenceRefs:
+          - WI-0331-20000000#result/implementation
+      - id: CRIT-002
+        statement: '`--persist` follows the five rc-file safety steps in order (realpath, marker pairing, the mkdir lock removed on exit, the one-time backup, the same-directory temporary file with the
+          original mode, flushed and renamed), asks only through `/dev/tty`, prints nothing on standard output, and keeps every other option and output of the init script; an unknown option exits 2.'
+        purpose: Verify `--persist` line by line.
+        required: true
+        evidenceRefs:
+          - WI-0331-20000000#result/implementation
+      - id: CRIT-003
+        statement: '`scripts/init.sh` holds at most 30 lines, uses no `$0`, `exit` in the sourced path, `set --` or unguarded variable, unsets its `__sdlc_*` variables, and both bind paths commit, refresh
+          and protect it as they do `scripts/init.mjs`.'
+        purpose: Verify init.sh and the bind.
+        required: true
+        evidenceRefs:
+          - WI-0331-20000000#result/implementation
+      - id: CRIT-004
+        statement: The skill commands link to the bound bundle and keep the remembered directories only in `<home>/skills.json`, never `<home>/config.json`; `use`, `bind` and `bundle install` re-link without
+          changing their output or exit status; doctor keeps its nine lines and adds `launch`, `skill:<dir>`, `warn` and `--json` in the shared checks schema.
+        purpose: Verify skills and doctor.
+        required: true
+        evidenceRefs:
+          - WI-0331-20000000#result/implementation
+      - id: CRIT-005
+        statement: The re-pins of the WI-0287, WI-0290 and WI-0299 tests change only expected values, with no marker added, moved or renamed; the new tests cannot pass vacuously (no skip when a shell or
+          `script` is missing); README.md and SKILL.md state the implemented behavior; only owned paths change, none a non-goal forbids; the gates pass.
+        purpose: Verify re-pins, tests, documentation, scope and gates.
+        required: true
+        evidenceRefs:
+          - WI-0331-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0331-20000000#result/implementation
+        purpose: Inspect the commands, the init template, init.sh, the bind, the shim, doctor, the schemas, the tests, the re-pins and the recorded runs.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve a release, deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0331/steps/WI-0331-10000000-test-strategy.yaml
+        purpose: Test strategy to trace against.
+        required: true
+  result: null
