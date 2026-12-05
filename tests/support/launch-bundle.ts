@@ -71,8 +71,9 @@ export interface StubClaude {
 /**
  * A directory holding a stub `claude`. `--version` prints a version. Any other invocation records its arguments, working
  * directory and the environment variables below to `$STUB_RECORD` (as JSON, with its start and end times) and ends; with
- * `STUB_RESOLVE=1` it first resolves the entry agent as Claude Code resolves a user-level definition (the file named after
- * `--agent` in `$HOME/.claude/agents`), runs the PreToolUse hook command of that definition in a shell with a hook input
+ * `STUB_RESOLVE=1` it first resolves the entry agent (`--agent`) as Claude Code does (WI-0300): a `.md` file of the
+ * repository's own `.claude/agents` (the working directory) whose front-matter `name` is the entry agent, then
+ * `<dir>/.claude/agents/<name>.md` of each `--add-dir` directory in the order given, then `$HOME/.claude/agents/<name>.md`; it runs the PreToolUse hook command of that definition in a shell with a hook input
  * whose `agent_type` is the entry agent's name and a call every role is refused, and records the definition path, the
  * guard file the command names and the exit status; with `STUB_PEER` it stays running until that file exists (the other
  * session has started), within 20 seconds.
@@ -93,9 +94,18 @@ export async function createStubClaude(parent: string): Promise<StubClaude> {
     "record.allEnvironment = Object.entries(process.env).map(([name, value]) => name + '=' + value);",
     "if (process.env.STUB_RESOLVE === '1') {",
     "  const entry = args[args.indexOf('--agent') + 1];",
-    "  const definition = process.env.HOME + '/.claude/agents/' + entry + '.md';",
+    '  const candidates = [];',
+    "  const own = process.cwd() + '/.claude/agents';",
+    "  if (fs.existsSync(own)) for (const file of fs.readdirSync(own).filter((name) => name.endsWith('.md')).sort()) {",
+    "    const front = /^---\\r?\\n([\\s\\S]*?)\\r?\\n---/u.exec(fs.readFileSync(own + '/' + file, 'utf8'));",
+    "    const named = front ? /^name:[ \\t]*(.*?)[ \\t]*$/mu.exec(front[1]) : null;",
+    "    if (named && named[1] === entry) candidates.push(own + '/' + file);",
+    '  }',
+    "  args.forEach((argument, index) => { if (argument === '--add-dir') candidates.push(args[index + 1] + '/.claude/agents/' + entry + '.md'); });",
+    "  candidates.push(process.env.HOME + '/.claude/agents/' + entry + '.md');",
+    '  const definition = candidates.find((candidate) => fs.existsSync(candidate));',
     '  record.entry = entry;',
-    '  record.definition = fs.existsSync(definition) ? fs.realpathSync(definition) : null;',
+    '  record.definition = definition ? fs.realpathSync(definition) : null;',
     '  if (record.definition) {',
     "    const hook = /^ {10}command: '(.*)'$/mu.exec(fs.readFileSync(definition, 'utf8'));",
     '    record.hookCommand = hook ? hook[1] : null;',
@@ -142,6 +152,26 @@ export async function readStubRecord(path: string): Promise<StubRecord> {
   return JSON.parse(await readFile(path, 'utf8')) as StubRecord;
 }
 
+/** The path of Claude Code's record of trusted folders in a temporary HOME (WI-0300). */
+export function claudeRecordPath(home: string): string {
+  return join(home, '.claude.json');
+}
+
+/**
+ * Write `<home>/.claude.json` in the shape the real Claude Code keeps (WI-0300): a `projects` object with one entry for each
+ * directory, `hasTrustDialogAccepted` set as given. A launch from a bundle refuses a bundle directory that this record does not
+ * trust (itself or a parent of it), so a test that launches from a bundle trusts the SDLC_HOME its bundles are installed in.
+ */
+export async function writeClaudeRecord(home: string, projects: Readonly<Record<string, boolean>>, extra: Record<string, unknown> = {}): Promise<void> {
+  const entries = Object.fromEntries(Object.entries(projects).map(([directory, trusted]) => [directory, { allowedTools: [], mcpServers: {}, hasTrustDialogAccepted: trusted }]));
+  await writeFile(claudeRecordPath(home), `${JSON.stringify({ ...extra, projects: entries }, null, 2)}\n`);
+}
+
+/** Trust each of `directories` (a bundle directory, or the SDLC_HOME that holds bundles) in the temporary HOME. */
+export async function trustDirectories(home: string, directories: readonly string[]): Promise<void> {
+  await writeClaudeRecord(home, Object.fromEntries(directories.map((directory) => [directory, true])));
+}
+
 const MANAGED_START = '# >>> sdlc managed hook >>>';
 const MANAGED_END = '# <<< sdlc managed hook <<<';
 const DISPATCHING_HOOKS = ['pre-commit', 'post-merge', 'pre-push'] as const;
@@ -180,6 +210,8 @@ export interface LaunchOptions {
   readonly stub: StubClaude;
   readonly repository: LaunchRepository;
   readonly dryRun?: boolean;
+  /** Further launch options, for example `--trust` (WI-0300). */
+  readonly extraArguments?: readonly string[];
   readonly extraEnvironment?: NodeJS.ProcessEnv;
 }
 
@@ -194,9 +226,9 @@ export function bundleScript(bundle: InstalledBundle): string {
   return join(bundle.directory, 'scripts', 'launch.mjs');
 }
 
-/** Run `node <script> --repository <repository> [--dry-run]` with the stub `claude` first on PATH. */
+/** Run `node <script> --repository <repository> [--dry-run] [<extra arguments>]` with the stub `claude` first on PATH. */
 export async function launch(options: LaunchOptions): Promise<LaunchResult> {
-  const args = [options.script, '--repository', options.repository.directory, ...(options.dryRun === true ? ['--dry-run'] : [])];
+  const args = [options.script, '--repository', options.repository.directory, ...(options.dryRun === true ? ['--dry-run'] : []), ...(options.extraArguments ?? [])];
   const result = await run(process.execPath, args, options.repository.directory, {
     HOME: options.home,
     XDG_CONFIG_HOME: join(options.home, '.config'),

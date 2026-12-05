@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdir, readdir, readFile, rename, symlink } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
-import { createStubClaude, readStubRecord } from '../support/launch-bundle.js';
+import { createStubClaude, readStubRecord, trustDirectories } from '../support/launch-bundle.js';
 import {
   cleanupWorlds, commitCount, createCheckout, createConsumer, createWorld, environment, filesContaining, git, install, otherSdlcDirectory, packageRoot, parseReport, run,
   snapshotHome, terminal, type Checkout, type World,
@@ -131,6 +131,8 @@ describe('WI-0287 init.mjs, the session PATH and a clone without the checkout', 
     const bin = sdlcBin(world);
     const stub = await createStubClaude(world.parent);
     const record = join(world.parent, 'stub-record.json');
+    // WI-0300: a launch from a bundle needs its --add-dir folder trusted in Claude Code's record.
+    await trustDirectories(world.home, [join(world.home, '.sdlc')]);
     const bundleLaunch = join(world.home, '.sdlc', id, 'scripts', 'launch.mjs');
     const launched = async (script: string, path: string, home = world.home): Promise<string> => {
       const result = await run(process.execPath, [script, '--repository', consumer], consumer, environment(world, { HOME: home, PATH: path, STUB_RECORD: record }));
@@ -168,6 +170,8 @@ describe('WI-0287 init.mjs, the session PATH and a clone without the checkout', 
     await rename(checkoutPath, `${checkoutPath}-renamed`);
     const stub = await createStubClaude(world.parent);
     const home = join(world.home, '.sdlc');
+    // WI-0300: a launch from a bundle needs its --add-dir folder trusted in Claude Code's record.
+    await trustDirectories(world.home, [home]);
 
     const workItem = join(clone, '.docs', 'work-items', 'WI-0001', 'work-item.json');
     const document = JSON.parse(await readFile(workItem, 'utf8')) as Record<string, unknown>;

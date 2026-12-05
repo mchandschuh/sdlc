@@ -384,12 +384,19 @@ entry in a PATH directory that is a link into one. The two halves are migrated s
 
 `sdlc migrate` removes `~/.claude/agents` when it is a symbolic link into an sdlc source checkout, and each `sdlc` entry of a
 PATH directory that is a symbolic link whose target resolves into one. A source checkout is a directory that holds
-`.claude/scripts/sdlc-orchestrator-lib.mjs` and no `bundle.json`. Before it removes anything it writes the record
+`.claude/scripts/sdlc-orchestrator-lib.mjs` and no `bundle.json`. When `~/.claude/agents` is a directory instead, it also
+removes the version-suffixed agent copies that launches from an installed bundle left there before WI-0300 (section "Launch
+from an installed bundle"): the regular files named `<agent><suffix>.md`, where `<agent>` is `sdlc-` followed by lowercase
+letters and hyphens and `<suffix>` is `-<semVer>-<12 hex>`, the bundle id lowercased with each run of other characters one
+hyphen (`sdlc-planner-0-12-3-0123456789ab.md`). Before it removes anything it writes the record
 `<home>/migrations/<UTC timestamp>.json` (`sdlc-migration-record/v1`) with the path of each link and the text the link held
-(a relative target stays relative). It prints one line for each removal and the line
+(a relative target stays relative) and the path of each copy it will remove (`removedFiles`; a record lists at least one link
+or one file). It prints one line for each removal and the line
 `eval "$(node "${SDLC_HOME:-$HOME/.sdlc}/bin/init.mjs")"`, which puts the shim on a terminal's PATH. It removes nothing else:
-never a regular file, a directory, or a link that points elsewhere (a link into `<home>` included), and it changes no PATH,
-shell startup file, repository, Git hook or `<home>/bin`. A machine without a legacy link gets one line and no record.
+never another regular file (another agent definition, a development copy whose suffix starts with `-dev-`, a file of another
+name), a directory, or a link that points elsewhere (a link into `<home>` included), and it changes no PATH, shell startup
+file, repository, Git hook or `<home>/bin`. A machine without a legacy link or a copy gets one line and no record.
+`sdlc doctor` reports the copies first: its `agents` line stays `ok` and names their number and `sdlc migrate`.
 
 ```bash
 "${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc" migrate --dry-run   # print what would be removed; write nothing
@@ -397,12 +404,13 @@ shell startup file, repository, Git hook or `<home>/bin`. A machine without a le
 "${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc" migrate --rollback  # recreate the links of the newest record that is not rolled back
 ```
 
-`sdlc migrate --rollback` recreates each recorded link with its recorded text and sets `rolledBackAt` in the record. A path
+`sdlc migrate --rollback` recreates each recorded link with its recorded text and sets `rolledBackAt` in the record; it never
+recreates a removed agent copy, which no launch uses any more, and passes over a record that lists no link. A path
 that already is the link with the recorded text counts as restored, so the rollback combines in either order with
 `install.mjs --link-source`, which links `~/.claude/agents` again, and a `migrate` after a rollback works again and writes a
 second record. It exits 1 with one line, creating nothing and changing no record, when no record is left to undo or a
-recorded path holds anything else. A launch from an installed bundle writes its agent copies into `~/.claude/agents` as a
-directory, which is such an occupant: remove that directory, then run the rollback again.
+recorded path holds anything else. A directory at `~/.claude/agents`, such as one an earlier launch from a bundle filled with
+agent copies, is such an occupant: remove that directory, then run the rollback again.
 
 How the sdlc repository itself is developed against an installed sdlc is not decided by `sdlc migrate`, and the command never
 runs as part of another command.
@@ -431,16 +439,17 @@ problem it finds). The causes and fixes, by the beginning of the line:
 | `init: ... is not tracked` | `doctor` | The repository tracks no `scripts/init.mjs`. | `sdlc bind <id>` adds it in one commit. |
 | `source: the binding lists no archive and no source URL ...` | `doctor` | The bound bundle can be installed only from an sdlc checkout that holds the bound commit. | Bind from a checkout whose `origin` holds the commit, or evaluate `node scripts/init.mjs --sdlc <checkout>`. |
 | `--bind is refused: scripts/init.mjs at HEAD ... is not an sdlc init script` | `install.mjs --bind`, `sdlc bind` | The repository has a `scripts/init.mjs` of its own, which a bind never replaces. | Move it, commit that, and bind again. |
-| `<dir> (~/.claude/agents) is a link into the sdlc checkout <path>, and a launch from an installed bundle writes its agent copies there` | `launch.mjs` of a bundle | The legacy agents link is still in place. | `sdlc migrate`, or remove the link with `rm`. |
+| `<file> and <file> would be used in place of the definition of the same name of the installed bundle <dir>; rename or remove each file ...` | `launch.mjs` of a bundle | The repository's own `.claude/agents` holds a definition whose front-matter `name` is the name of a bundle agent, which Claude Code would use in place of the bundle's. | Rename or remove each file, or give it another `name`. |
 | `~/.claude/agents is not linked to <dir>; run: node <sdlc>/scripts/install.mjs --link-source` | `launch.mjs` of a checkout | A launch of another repository from a source checkout needs the legacy link; the launch of the checkout's own repository needs none, and refuses only a link to another directory. | Run that command, or launch from an installed bundle; for the sdlc repository itself, remove the link. |
 | `launch: warning: the build of <checkout> (dist/) is older than its sources on <branch> ...` | `launch.mjs` of a checkout, for its own repository | A tracked file of `src/`, or `tsconfig.json`, was modified after the newest file of `dist/`. | Run `yarn build` in that checkout. |
 | `install: did not write the per-user repository file <path> from <source>: ...` | `install.mjs` | The legacy `.claude/sdlc-orchestrator.json` is not a JSON object, or its values are not valid configuration. | Move its values to the per-user repository file by hand. |
-| `agents: ~/.claude/agents is a link into the sdlc source checkout ...; fix: remove the link` | `doctor` | As above. | `sdlc migrate`. |
+| `agents: ... would be used in place of the definition of the same name of the bound bundle ...; fix: rename or remove each file ...` | `doctor` | As the line for `launch.mjs` of a bundle above. | Rename or remove each file, or give it another `name`. |
+| `agents: the agent definitions of the bound bundle <id> are missing: <dir> does not exist or holds no .md definition; fix: ...` | `doctor` | The bundle the binding names is not installed, or its `.claude/agents` is empty. | Install the bundle, or run `doctor` through an installed bundle. |
 | `PATH: the first sdlc on PATH is ..., not the shim` or `no sdlc is on PATH` | `doctor` | The terminal did not register the shim, or a legacy `sdlc` comes first. | Evaluate `eval "$(node "${SDLC_HOME:-$HOME/.sdlc}/bin/init.mjs")"`; `sdlc migrate` removes a legacy link. |
 | `migrate runs only from an installed bundle, and this sdlc is a source checkout` | `migrate` | `migrate` was run by the CLI of a checkout. | Run `${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc migrate`. |
 | `<home>/bin/init.mjs does not exist, so the line that puts the shim on a terminal's PATH would not work` | `migrate` | The home has no `init.mjs`. | Run `scripts/install.mjs` from a checkout of sdlc, then `migrate` again. |
 | `there is no migration record to roll back in <home>/migrations` | `migrate --rollback` | `migrate` removed no link, or every record is rolled back. | Nothing to undo. |
-| `cannot roll back <record>: <path> is a file` or `... is a directory ...; remove it and run migrate --rollback again` | `migrate --rollback` | A recorded path holds something else, such as the agent copies of a launch. | Remove it, then run the rollback again. |
+| `cannot roll back <record>: <path> is a file` or `... is a directory ...; remove it and run migrate --rollback again` | `migrate --rollback` | A recorded path holds something else, such as a directory of agent copies that an earlier launch wrote. | Remove it, then run the rollback again. |
 
 The init script (`scripts/init.mjs` of a bound repository) and the bootstrap script (`scripts/install.mjs`) each end with one line and one exit code: `2` invalid binding,
 `10` bundle not installed while `--offline`, `11` authentication failure, `12` not the pinned commit, `13` archive or bundle
@@ -754,34 +763,60 @@ end-to-end run against a built bundle is in `tests/install/`.
 `node <home>/<id>/scripts/launch.mjs [--repository <path>]` of an installed bundle (see "Bundle install and list") starts
 the orchestrator for a repository with the agents of that bundle. A sdlc root that holds `bundle.json` is a bundle; a launch
 from a source checkout is unchanged: it still requires `~/.claude/agents` to link to the checkout's `.claude/agents`,
-passes no agent-loading argument and exports no `SDLC_HOME`. The one exception is the launch of the checkout's own
+passes no `--add-dir` or other agent-loading argument and exports no `SDLC_HOME`. The one exception is the launch of the checkout's own
 repository, the sdlc repository itself, which needs no link ("Developing sdlc itself").
 
-- **Agents.** A launch from a bundle needs no `~/.claude/agents` link and never passes `--agents` (the agent set would
-  exceed the operating system's argument limit). Its agents are loaded by version-suffixed agent files. The choice follows a
-  spike with the real Claude Code, recorded in the implementation result of WI-0284: definitions reachable only through
-  `claude --add-dir <bundle>` start with `--agent`, resolve as subagents, run their PreToolUse hook and keep the entry
-  agent's `Agent(...)` allowlist, and win against a same-named definition in `~/.claude/agents`, but a definition of the
-  repository's own `.claude/agents` with the same name wins against them, so `--add-dir` was not selected.
-- **Copies.** Outside a dry run the launch writes one copy of each definition of the bundle's `.claude/agents` into
-  `~/.claude/agents` as a regular file named `<name>-<suffix>.md`; the suffix is `-` and the bundle id lowercased, with each
-  run of other characters one hyphen (`sdlc-planner-0-12-3-<hash12>`), and starts the suffixed entry agent. Copies of
-  different bundles coexist. A copy differs from the bundle's definition only in the suffix on the `name:` value, on each
-  name of the entry agent's `Agent(...)` list and on the guard hook's `--agent` value (the guard applies its role rules only
-  when the hook input's `agent_type` equals that value), and the entry agent's copy has one added instruction to append the
-  suffix to the `agent` of a start entry. Names that are data (`--by`, `authoredBy`, claim records, schema enums) stay
-  plain. `--dry-run` prints the suffixed `--agent` and writes nothing.
+- **Agents.** A launch from a bundle starts `claude --add-dir <bundle root> --agent sdlc-claude-entry`, with the directory
+  `<home>/<id>` named once (`--add-dir` takes the directory that holds `.claude/agents`, here the bundle's root, not the agents
+  directory itself) and the plain entry agent. It never passes `--agents` (the agent set would exceed the operating system's
+  argument limit) and rewrites no definition: every agent runs under its plain name, with the bundle's own guard hook.
+  `--dry-run` prints the same command. A spike with the real Claude Code, recorded in the implementation result of WI-0284,
+  showed that definitions reachable only through `--add-dir` start with `--agent`, resolve as subagents, run their PreToolUse
+  hook, keep the entry agent's `Agent(...)` allowlist and win against a same-named definition in `~/.claude/agents`.
+- **Nothing is written, nothing is checked.** The launch writes nothing to `~/.claude/agents`, and neither reads nor checks
+  whether that path is a link, so a machine on which `~/.claude/agents` links into the sdlc checkout (the layout
+  `install.mjs --link-source` leaves, which a launch from a checkout needs) can launch a bound repository. It writes nothing
+  into the repository either: no copy, no link, and no `.gitignore` or `info/exclude` entry for agents. The definitions stay
+  in the installed bundle.
+- **Shadowing refusal.** Claude Code resolves a definition by its front-matter `name`, and a definition of the repository's own
+  `.claude/agents` wins against one that `--add-dir` adds. The launch, the dry run included, therefore refuses (exit 1, one
+  line, nothing started or written) while a `.md` file directly in the repository's `.claude/agents` has the `name` of a
+  bundle definition (a bundle definition's name is its file name without `.md`); the line names each such file and says to
+  rename or remove it, or to give it another `name`. A definition with another name is no problem.
+- **Trusted folder.** Claude Code runs the frontmatter hooks of an agent definition, the guard among them, only when the
+  folder the definition came from is trusted, and a folder added with `--add-dir` is not trusted by default (the recorded run
+  of WI-0300 saw the hooks skipped for an untrusted bundle). A launch from a bundle, the dry run included, therefore checks
+  before it starts `claude` that `~/.claude.json`, where Claude Code records the folders it trusts, has a `projects` entry with
+  `hasTrustDialogAccepted: true` for `<home>/<id>` or a parent of it. When it has none, the launch exits 1 without starting
+  anything or writing anything, names the exact directory and gives two fixes: rerun the same launch with `--trust`, or run
+  `claude` once in that directory and accept the trust prompt. `--trust` writes the trust itself: it sets
+  `hasTrustDialogAccepted` to true in the `projects` entry of that one directory, keeps every other key and value, creates the
+  file when it is absent and replaces it atomically; with `--dry-run` it writes nothing and prints the entry it would write. A
+  `~/.claude.json` that cannot be parsed is never overwritten: the launch names the file and exits 1, with or without
+  `--trust`. A directory that is already trusted is unchanged, and `--trust` has no effect on a launch from a source checkout.
+  `node <home>/<id>/scripts/launch.mjs --help` describes every option, `--trust` included.
+- **What `--add-dir` loads.** The probe of WI-0300 with Claude Code 2.1.335 found that `--add-dir <dir>` loads the agent
+  definitions of `<dir>/.claude/agents`, the skills of `<dir>/.claude/skills` and the commands of `<dir>/.claude/commands`; it
+  does not load `<dir>/CLAUDE.md`, `<dir>/.claude/CLAUDE.md`, a root `SKILL.md`, `<dir>/.claude/settings.json`,
+  `<dir>/.claude/settings.local.json` (neither its environment nor its hooks) or `<dir>/.mcp.json`; and it grants read access
+  to the files below `<dir>` without a prompt (edit access was not established, and the files of an installed bundle are
+  read-only on disk). An installed bundle's root holds `.claude/agents`, `.claude/hooks` and `.claude/scripts` and neither
+  `.claude/skills` nor `.claude/commands`, so the bundle root is named as it is, no other directory is added, and the session
+  loads from the bundle its agent definitions and nothing else that Claude Code loads.
+- **Earlier copies.** Launches before WI-0300 (WI-0284) wrote version-suffixed copies of the definitions into
+  `~/.claude/agents`. Nothing uses them now: `sdlc doctor` reports them and `sdlc migrate` removes them and records their
+  paths (section "Migrating from the legacy layout"). `sdlc doctor`'s `agents` line checks that the bound bundle's
+  `.claude/agents` holds definitions and that the repository shadows none of them, and no longer fails for a
+  `~/.claude/agents` link.
 - **Baked paths.** The guard hook and script commands in a bundle's definitions carry the absolute paths the build bakes
   in (`--final-path`, which must equal the directory `bundle install` puts the bundle in), so every snippet runs with the
   source checkout renamed away and without a `~/.claude/agents` link.
-- **Refusal.** The launch exits 1 naming the link, and writes nothing, while `~/.claude/agents` is a link into a source
-  checkout, as `install.mjs --link-source` leaves it; remove the link first. Any other `~/.claude/agents`, including a
-  link to a directory that is not a checkout, is written to as it is.
 - **`SDLC_HOME`.** The claude session receives `SDLC_HOME`: the value of the variable when it is set and not empty,
   otherwise `<HOME>/.sdlc`, next to `SDLC_ORCHESTRATOR_REPOSITORY` and `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`.
 
-`tests/launch-bundle.test.ts` and `tests/agent-definitions/WI-0284.test.ts` prove it on bundles built and installed in
-temporary directories with a stub `claude`; the spike is recorded in the work item's implementation result.
+`tests/install/WI-0300.test.ts`, `tests/launch-bundle.test.ts` and `tests/agent-definitions/WI-0284.test.ts` prove it on bundles
+built and installed in temporary directories with a stub `claude`; the runs of the real Claude Code are recorded in the
+implementation results of WI-0284 and WI-0300.
 
 ## Developing sdlc itself
 
@@ -795,10 +830,10 @@ mode is what a launch of the checkout's own repository does; everything else is 
   blocks every bundle launch on the machine). While `~/.claude/agents` is not a link, a launch that is not a dry run
   writes into it, as regular files and creating the directory, one copy of each of the checkout's agent definitions under
   the suffix `-dev-<8 hex characters of the sha256 of the checkout's path>`, and starts the suffixed entry agent. The
-  suffix is applied as for a bundle, and no bundle suffix looks like it (a bundle's starts with `-` and a digit). In each copy
+  suffix goes on the `name:` value, the entry agent's `Agent(...)` list and the guard hook's `--agent` value, and no copy that an earlier bundle launch wrote looks like it (its suffix starts with `-` and a digit). In each copy
   the root derivation `$(cd "$HOME/.claude/agents" && pwd -P)` is replaced by the checkout's own `.claude/agents`
   directory, so the guard and every script command of a copy run the checkout's files as they are at each run, never a
-  snapshot. Copies of the development mode and of bundles coexist in one `~/.claude/agents`. While `~/.claude/agents` is a
+  snapshot. A launch from a bundle writes nothing there, so the development copies never block it. While `~/.claude/agents` is a
   link to the checkout's own `.claude/agents` the launch runs as before (no copy, the unsuffixed entry agent); a link to any
   other directory is the error `~/.claude/agents is not linked to <dir>`. A dry run writes nothing, and the launch writes
   nothing into the checkout's working tree. A launch of any other repository from a source checkout is unchanged: it still

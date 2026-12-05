@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
-import { createStubClaude, readStubRecord } from '../support/launch-bundle.js';
+import { createStubClaude, readStubRecord, trustDirectories } from '../support/launch-bundle.js';
 import {
   agentCommands, markHookHandler, plantedCopy, scanTree, shell,
 } from '../support/legacy-migration.js';
@@ -28,6 +28,9 @@ afterAll(cleanupWorlds, 120_000);
 
 const sdlcHome = (world: World): string => join(world.home, '.sdlc');
 
+/** WI-0300: a launch from a bundle needs its directory trusted in Claude Code's record, `~/.claude.json`; the world's sdlc home is. */
+const trustSdlcHome = (world: World): Promise<void> => trustDirectories(world.home, [sdlcHome(world)]);
+
 /** What a bound clone of a fixture repository that holds a valid work item needs: the clone, the id of its bundle, and a terminal-ready stub `claude`. */
 async function boundClone(world: World, checkout: Checkout, name = 'clone'): Promise<{ clone: string; id: string }> {
   const origin = await createConsumer(world, `${name}-origin`, { workItem: 'WI-0001', branch: 'master' });
@@ -35,6 +38,7 @@ async function boundClone(world: World, checkout: Checkout, name = 'clone'): Pro
   await git(world, world.parent, ['clone', '--quiet', origin, clone]);
   const result = await install(world, checkout, { cwd: clone, args: ['--bind'] });
   expect(result.code, result.stderr).toBe(0);
+  await trustSdlcHome(world);
   return { clone, id: parseReport(result).bundle!.id };
 }
 
@@ -117,19 +121,18 @@ describe('WI-0290 acceptance: no checkout, no tracked artifacts, two clones', { 
       STUB_RECORD: join(world.parent, 'stub-record.json'),
     }));
     expect(launched.code, launched.stderr).toBe(0);
-    expect((await readdir(join(world.home, '.claude', 'agents'))).length).toBeGreaterThan(0);
 
     const needles = [original, moved];
     const home = await scanTree(sdlcHome(world), needles);
-    const claude = await scanTree(join(world.home, '.claude'), needles);
+    // WI-0300: a launch from a bundle writes nothing into ~/.claude, so the directory may not exist.
+    const claude = existsSync(join(world.home, '.claude')) ? await scanTree(join(world.home, '.claude'), needles) : { hits: [] as string[], files: 0 };
     const hooks = await scanTree(join(clone, '.git', 'hooks'), needles);
     expect(home.hits).toEqual([]);
     expect(claude.hits).toEqual([]);
     expect(hooks.hits).toEqual([]);
-    // The scan reached what it must: many files, node_modules, the agent copies and the hooks.
+    // The scan reached what it must: many files, node_modules and the hooks.
     expect(home.files).toBeGreaterThan(200);
     expect(home.filesUnderNodeModules).toBeGreaterThan(0);
-    expect(claude.files).toBeGreaterThan(0);
     expect(hooks.files).toBeGreaterThan(0);
 
     // The same scan finds the path planted in a text file, in a binary file under node_modules and as a link target.
@@ -172,6 +175,7 @@ describe('WI-0290 acceptance: no checkout, no tracked artifacts, two clones', { 
 
       const installed = await install(world, checkout, { cwd: consumer, args: ['--bind'] });
       expect(installed.code, installed.stderr).toBe(0);
+      await trustSdlcHome(world);
       const stub = await createStubClaude(world.parent);
       const bundle = join(sdlcHome(world), parseReport(installed).bundle!.id);
       await mkdir(join(consumer, '.claude', '.scratch'), { recursive: true });
@@ -267,12 +271,10 @@ describe('WI-0290 acceptance: no checkout, no tracked artifacts, two clones', { 
       expect(record.guardFile).toBe(`${join(sdlcHome(world), id)}/.claude/agents/../hooks/sdlc-agent-guard.mjs`);
       expect(record.guardStatus).toBe(2);
       expect(record.entry).toBe(record.definition!.split('/').at(-1)!.replace(/\.md$/u, ''));
+      // WI-0300: the definition resolved is the bundle's own, through --add-dir.
+      expect(record.definition!.endsWith(`/${id}/.claude/agents/${record.entry}.md`), record.definition!).toBe(true);
     }
-    expect(recordOne.entry).not.toBe(recordTwo.entry);
-    const suffix = (id: string): string => `-${id.toLowerCase().replaceAll(/[^a-z0-9]+/gu, '-')}.md`;
-    const copies = await readdir(join(world.home, '.claude', 'agents'));
-    expect(copies.some((name) => name.endsWith(suffix(a.id)))).toBe(true);
-    expect(copies.some((name) => name.endsWith(suffix(b.id)))).toBe(true);
+    expect(recordOne.definition).not.toBe(recordTwo.definition);
 
     expect(await snapshotTree(bundles.one)).toEqual(stateBefore.one);
     expect(await snapshotTree(bundles.two)).toEqual(stateBefore.two);

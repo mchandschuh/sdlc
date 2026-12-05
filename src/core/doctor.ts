@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { lstat, readFile, readlink, realpath, stat } from 'node:fs/promises';
+import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { delimiter, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -190,29 +190,62 @@ async function checkHooks(root: string): Promise<DoctorCheck> {
   return pass('hooks', `the ${SHIM_HOOKS.join(', ')} hooks call the shim`);
 }
 
-/** The source checkout `~/.claude/agents` links into, or undefined: a link whose target is `<root>/.claude/agents` of a directory that holds the orchestrator library and no bundle.json. */
-async function linkedCheckout(homeDirectory: string): Promise<string | undefined> {
+/**
+ * WI-0300: the version-suffixed agent copies that launches from a bundle (WI-0284) left in the `~/.claude/agents` directory of
+ * `homeDirectory`: regular files named `<agent><suffix>.md`, where `<agent>` is `sdlc-` followed by lowercase letters and hyphens and
+ * `<suffix>` is `-<semVer>-<12 hex>` as the launch derived it from a bundle id (lowercase, each run of other characters one hyphen).
+ * A development copy (`-dev-<hex>`, WI-0295), another definition and a file of another name are not copies. A `~/.claude/agents` that
+ * is a link, or is missing, holds none: the link is never followed.
+ */
+const LEFTOVER_COPY = /^sdlc-[a-z]+(?:-[a-z]+)*-[0-9]+-[0-9]+-[0-9]+(?:-[0-9a-z]+)*-[0-9a-f]{12}\.md$/u;
+
+export async function findLeftoverCopies(homeDirectory: string): Promise<string[]> {
   const directory = join(homeDirectory, '.claude', 'agents');
-  try {
-    if (!(await lstat(directory)).isSymbolicLink()) return undefined;
-    const target = await realpath(directory);
-    const root = resolve(target, '..', '..');
-    if (!target.endsWith(join('.claude', 'agents'))) return undefined;
-    if (await stat(join(root, BUNDLE_MANIFEST)).then(() => true, () => false)) return undefined;
-    if (!(await stat(join(root, '.claude', 'scripts', 'sdlc-orchestrator-lib.mjs')).then(() => true, () => false))) return undefined;
-    return root;
-  } catch {
-    return undefined;
+  const status = await lstat(directory).catch(() => undefined);
+  if (status === undefined || !status.isDirectory()) return [];
+  const found: string[] = [];
+  for (const name of (await readdir(directory).catch(() => [] as string[])).sort()) {
+    if (!LEFTOVER_COPY.test(name)) continue;
+    const entry = await lstat(join(directory, name)).catch(() => undefined);
+    if (entry?.isFile() === true) found.push(join(directory, name));
   }
+  return found;
 }
 
-async function checkAgents(homeDirectory: string): Promise<DoctorCheck> {
-  const checkout = await linkedCheckout(homeDirectory);
-  if (checkout === undefined) {
-    const link = await readlink(join(homeDirectory, '.claude', 'agents')).catch(() => undefined);
-    return pass('agents', link === undefined ? '~/.claude/agents is not a link into an sdlc source checkout' : `~/.claude/agents links to ${link}, which is not an sdlc source checkout`);
+/** The front-matter `name` of an agent definition, or undefined when it has none. */
+function definitionName(text: string): string | undefined {
+  const front = /^---\r?\n([\s\S]*?)\r?\n---/u.exec(text)?.[1];
+  const value = front === undefined ? undefined : /^name:[ \t]*(.*?)[ \t]*$/mu.exec(front)?.[1];
+  const unquoted = value?.replace(/^(["'])(.*)\1$/u, '$2');
+  return unquoted === undefined || unquoted === '' ? undefined : unquoted;
+}
+
+/**
+ * `agents` (WI-0300): the bound bundle's `.claude/agents` holds definitions, and the repository's own `.claude/agents` holds none whose
+ * front-matter `name` is the name of one of them (Claude Code would use it in place of the bundle's). `~/.claude/agents` is not read
+ * except for leftover copies, and a link there does not fail the check.
+ */
+async function checkAgents(state: BindingState, root: string, home: string, homeDirectory: string): Promise<DoctorCheck> {
+  if ('problem' in state) return fail('agents', 'there is no valid binding to name the bundle whose agent definitions a launch loads', 'bind the repository first (see the binding line)');
+  const { id } = state.binding.sdlc;
+  const directory = join(home, id, '.claude', 'agents');
+  const names = (await readdir(directory).catch(() => [] as string[])).filter((file) => file.endsWith('.md')).sort();
+  if (names.length === 0) {
+    return fail('agents', `the agent definitions of the bound bundle ${id} are missing: ${directory} does not exist or holds no .md definition`, `install the bundle with scripts/install.mjs from a checkout of sdlc ${state.binding.sdlc.version}, or run doctor through a bundle that is installed`);
   }
-  return fail('agents', `~/.claude/agents is a link into the sdlc source checkout ${checkout}`, `remove the link with: rm ${join(homeDirectory, '.claude', 'agents')} (a launch from an installed bundle writes its own agent copies there)`);
+  const bundleNames = new Set(names.map((file) => file.slice(0, -'.md'.length)));
+  const own = join(root, '.claude', 'agents');
+  const shadowing: string[] = [];
+  for (const file of (await readdir(own).catch(() => [] as string[])).filter((entry) => entry.endsWith('.md')).sort()) {
+    const name = definitionName(await readFile(join(own, file), 'utf8').catch(() => ''));
+    if (name !== undefined && bundleNames.has(name)) shadowing.push(join(own, file));
+  }
+  if (shadowing.length > 0) {
+    return fail('agents', `${shadowing.join(' and ')} would be used in place of the definition of the same name of the bound bundle ${id} (${directory})`, 'rename or remove each file, or give it another front-matter `name`');
+  }
+  const copies = await findLeftoverCopies(homeDirectory);
+  const leftover = copies.length === 0 ? '' : `; ${join(homeDirectory, '.claude', 'agents')} holds ${copies.length} version-suffixed agent cop${copies.length === 1 ? 'y' : 'ies'} of earlier launches that nothing uses, remove ${copies.length === 1 ? 'it' : 'them'} with: sdlc migrate`;
+  return pass('agents', `the bound bundle ${id} has ${names.length} agent definition${names.length === 1 ? '' : 's'} in ${directory}, and ${own} shadows none of them${leftover}`);
 }
 
 async function checkRegistry(root: string, homeDirectory: string): Promise<DoctorCheck> {
@@ -285,7 +318,7 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorChec
     checkSource(state),
     await checkBundle(state, home, options.verify === true),
     await checkHooks(root),
-    await checkAgents(homeDirectory),
+    await checkAgents(state, root, home, homeDirectory),
     await checkRegistry(root, homeDirectory),
     await checkPath(home, options.path ?? process.env.PATH ?? ''),
     checkNode(state, options.nodeVersion ?? process.versions.node),

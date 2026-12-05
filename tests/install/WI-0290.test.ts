@@ -1,8 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chmod, lstat, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
-import { basename, delimiter, join } from 'node:path';
+import { basename, join } from 'node:path';
 import { validateAgainstSchema } from '../../src/core/work-item-validation.js';
-import { createStubClaude } from '../support/launch-bundle.js';
 import {
   EVAL_LINE, RECORD_SCHEMA, clearMachine, createLegacyMachine, installBundle, linkText, linkTexts, machineState, migrate, migrationsDirectory, oneErrorLine, outputLines, readRecords,
   type LegacyMachine,
@@ -257,13 +256,9 @@ describe('WI-0290 migrate and its rollback', { timeout: 300_000 }, () => {
     await sameState(state);
     await rm(occupied);
 
-    // The agents path holds the agent copies that a launch from the installed bundle wrote there.
-    const stub = await createStubClaude(world.parent);
-    const launched = await run(process.execPath, [join(world.home, '.sdlc', id, 'scripts', 'launch.mjs'), '--repository', consumer], consumer, environment(world, {
-      PATH: [stub.directory, machine.path].join(delimiter),
-      STUB_RECORD: join(world.parent, 'stub-record.json'),
-    }));
-    expect(launched.code, launched.stderr).toBe(0);
+    // The agents path holds the agent copies that an earlier launch from a bundle wrote there (written directly since WI-0300: no launch writes them now).
+    await mkdir(machine.agents, { recursive: true });
+    await writeFile(join(machine.agents, 'sdlc-planner-0-12-3-0123456789ab.md'), 'a copy of an earlier launch\n');
     expect((await lstat(machine.agents)).isDirectory()).toBe(true);
     expect((await readdir(machine.agents)).length).toBeGreaterThan(0);
     state = await machineState(world, machine, consumer);

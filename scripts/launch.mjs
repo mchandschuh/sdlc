@@ -2,53 +2,42 @@
 // Launches the sdlc orchestrator for one repository: checks the installation, resolves the configuration,
 // takes the entry lock, and runs `claude --agent sdlc-claude-entry` in that repository.
 //
-// Usage: node <sdlc>/scripts/launch.mjs [options] [-- <extra claude arguments>]
+// Usage: node <sdlc>/scripts/launch.mjs [options] [-- <extra claude arguments>]; `--help` lists every option (HELP below).
 //
-//   --repository <path>          Repository to orchestrate (default: the current directory).
-//   --name <name>                Session name (default: the repository directory name).
-//   --planners <n>               Concurrent planners.
-//   --strategy-reviewers <n>     Concurrent strategy reviewers.
-//   --implementers <n>           Concurrent implementers.
-//   --reviewers <n>              Concurrent reviewers.
-//   --steward-every <n>          Completed work items between process reviews.
-//   --review-rounds <n>          Review rounds before the user is asked.
-//   --strategy-rounds <n>        Strategy-review rounds before the user is asked.
-//   --planner-model <alias>      Planner model (sonnet, opus, haiku, fable).
-//   --planner-upgrade-model <alias>   Model for a planner whose scope analysis asks for an upgrade.
-//   --advisor <model|off>        Advisor model for the session and its agents.
-//   --gate <command>             Gate command; repeat for several. Replaces the configured list.
-//   --permission-mode <mode>     Claude Code permission mode (default: acceptEdits).
-//   --take-over                  Replace an entry lock whose process is no longer running.
-//   --print-config               Print the effective configuration as one JSON document (schema
-//                                cli-config-show/v1): the layers read, the configuration, and the layer that
-//                                supplied each value (`flags` for these options), and exit.
-//   --dry-run                    Run every check, print the command, and exit without launching.
-//
-// A launch from an installed bundle (WI-0284): when the sdlc root holds bundle.json, this script was started from a
-// bundle installed under SDLC_HOME (`~/.sdlc/<semVer>-<hash12>`), not from a source checkout. It then loads that
-// bundle's agent definitions without the `~/.claude/agents` link to a checkout and without `--agents`: the spike
-// recorded in WI-0284 showed that definitions loaded through `claude --add-dir` lose to a same-named definition in the
-// repository's own `.claude/agents`, so it writes, as regular files into `<HOME>/.claude/agents`, one copy of each of
-// the bundle's definitions under a name that carries a suffix derived from the bundle id (`sdlc-planner-0-12-3-<hash12>`),
-// and starts the suffixed entry agent. The suffix goes only on the `name:` value, the entry agent's `Agent(...)` list and
-// the guard hook's `--agent` value, with one added instruction for the entry agent to append it to the agent of a start
-// entry; every other agent name stays as it is. It refuses while `~/.claude/agents` is a link into a source checkout.
-// It also passes SDLC_HOME (the variable when set and not empty, otherwise `<HOME>/.sdlc`) to the claude session. A
-// launch from a source checkout is unchanged, except for the development launch below.
+// A launch from an installed bundle (WI-0284, WI-0300): when the sdlc root holds bundle.json, this script was started from a
+// bundle installed under SDLC_HOME (`~/.sdlc/<semVer>-<hash12>`), not from a source checkout. It then starts
+// `claude --add-dir <bundle root> --agent sdlc-claude-entry`: Claude Code resolves the definitions of
+// `<bundle root>/.claude/agents` through `--add-dir` (the directory to name is the one that holds `.claude/agents`), under
+// their plain names, so the launch writes nothing to `~/.claude/agents` or to the repository, and neither reads nor checks
+// whether `~/.claude/agents` is a link. The bundle root holds no `.claude/skills` and no `.claude/commands`, so the session
+// loads from it the agent definitions and nothing else that Claude Code loads. A definition of the repository's own
+// `.claude/agents` would be used in place of a bundle's definition of the same front-matter `name`, so the launch, the dry run
+// included, refuses while the repository holds one, naming each file. It also passes SDLC_HOME (the variable when set and not
+// empty, otherwise `<HOME>/.sdlc`) to the claude session. A launch from a source checkout needs `~/.claude/agents` linked to
+// the checkout's definitions and passes no `--add-dir`, except for the development launch below.
 //
 // The development launch (WI-0295): the sdlc repository itself runs from its own main checkout, never from a bundle. When this
 // script runs from a source checkout and the launched repository shares that checkout's Git common directory, the launch needs
 // no `~/.claude/agents` link, which would block every bundle launch on the machine: while `~/.claude/agents` is not a symbolic
 // link it writes, as regular files (creating the directory), one copy of each of the checkout's agent definitions under the
-// suffix `-dev-<8 hex characters of the sha256 of the checkout's path>` (a suffix no bundle id yields: a bundle's starts with
-// `-<digit>`), applied as for a bundle, and with the root derivation `$(cd "$HOME/.claude/agents" && pwd -P)` replaced by the
-// checkout's own `.claude/agents` directory, so that every command of a copy runs the checkout's guard and scripts as they are
-// at each run; it starts the suffixed entry agent. While `~/.claude/agents` is a link to the checkout's own agents the launch
-// runs as before; a link anywhere else is the missing-link error. In both cases the session's PATH starts, once, with a
-// directory in the repository's Git common directory (`sdlc-orchestrator/bin`) whose `sdlc` runs the checkout's bin/cli.js, and
-// one warning line says when the build (`dist/`) is older than the sources: a tracked file under `src/`, or `tsconfig.json`,
-// modified after the newest file under `dist/`. Nothing is written into the checkout's working tree, and a dry run writes
-// nothing. A launch of any other repository is unchanged.
+// suffix `-dev-<8 hex characters of the sha256 of the checkout's path>` (the copies a bundle launch used to write had the suffix
+// `-<semVer>-<hash12>`, which starts with a digit after the hyphen, so the two never collide). The suffix goes only on the `name:`
+// value, the entry agent's `Agent(...)` list and the guard hook's `--agent` value, with one added instruction for the entry agent
+// to append it to the agent of a start entry; every other agent name stays as it is. The root derivation
+// `$(cd "$HOME/.claude/agents" && pwd -P)` is replaced by the checkout's own `.claude/agents` directory, so that every command of
+// a copy runs the checkout's guard and scripts as they are at each run; the launch starts the suffixed entry agent. While
+// `~/.claude/agents` is a link to the checkout's own agents the launch runs as before; a link anywhere else is the missing-link
+// error. In both cases the session's PATH starts, once, with a directory in the repository's Git common directory
+// (`sdlc-orchestrator/bin`) whose `sdlc` runs the checkout's bin/cli.js, and one warning line says when the build (`dist/`) is
+// older than the sources: a tracked file under `src/`, or `tsconfig.json`, modified after the newest file under `dist/`. Nothing
+// is written into the checkout's working tree, and a dry run writes nothing. A launch of any other repository is unchanged.
+//
+// Trust (WI-0300): Claude Code skips the guard hooks of an agent whose definition comes from a folder it does not trust, and a
+// folder added with --add-dir is not trusted by default. A launch from a bundle therefore checks, before it starts claude, that
+// `~/.claude.json` has a `projects` entry with `hasTrustDialogAccepted: true` for the bundle root or a parent of it, and
+// refuses otherwise, naming the directory and the two ways to fix it: `--trust`, which writes that one entry itself (the file is
+// replaced atomically, created when absent, never overwritten when it cannot be parsed), or running `claude` in the directory
+// once and accepting the trust prompt.
 //
 // Configuration, from six layers merged lowest first (objects member by member; arrays and single values
 // replaced, so a higher layer's gates replace the gates below, and --gate replaces them all):
@@ -76,7 +65,7 @@ import { createHash } from 'node:crypto';
 import { accessSync, chmodSync, constants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
-import { basename, delimiter, join, resolve } from 'node:path';
+import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import {
   commonDirectory, ensureScratchIgnored, entryOwner, git, isAlive, logEvent, recordSession, repositoryRoot, resolveRepositoryConfiguration,
   SCRATCH_DIRECTORY, SDLC_ROOT, stateDirectory, writeJsonFile,
@@ -95,7 +84,73 @@ const VALUE_OPTIONS = new Set([
   'repository', 'name', 'planners', 'strategy-reviewers', 'implementers', 'reviewers', 'steward-every', 'review-rounds',
   'strategy-rounds', 'planner-model', 'planner-upgrade-model', 'advisor', 'gate', 'permission-mode',
 ]);
-const FLAG_OPTIONS = new Set(['take-over', 'print-config', 'dry-run', 'help']);
+const FLAG_OPTIONS = new Set(['take-over', 'print-config', 'dry-run', 'trust', 'help']);
+
+/** WI-0300_REQ_011: `--help`. Every option in VALUE_OPTIONS and FLAG_OPTIONS has a line here that starts with its name. */
+const HELP = `Starts the sdlc agent orchestrator for one Git repository.
+
+It checks the installation, resolves the configuration, takes the entry lock and runs \`claude --agent sdlc-claude-entry\` in
+that repository.
+
+Usage: node <sdlc>/scripts/launch.mjs [options] [-- <extra claude arguments>]
+
+Options:
+  --repository <path>              Repository to orchestrate. Default: the current directory.
+  --name <name>                    Session name. Default: the repository directory name.
+  --planners <n>                   Concurrent planners (integer of at least 1). Default: the configured cap.
+  --strategy-reviewers <n>         Concurrent strategy reviewers (integer of at least 1). Default: the configured cap.
+  --implementers <n>               Concurrent implementers (integer of at least 1). Default: the configured cap.
+  --reviewers <n>                  Concurrent reviewers (integer of at least 1). Default: the configured cap.
+  --steward-every <n>              Completed work items between process reviews. Default: the configured value.
+  --review-rounds <n>              Review rounds before the user is asked. Default: the configured value.
+  --strategy-rounds <n>            Strategy-review rounds before the user is asked. Default: the configured value.
+  --planner-model <alias>          Planner model (sonnet, opus, haiku, fable). Default: the configured model.
+  --planner-upgrade-model <alias>  Model for a planner whose scope analysis asks for an upgrade. Default: the configured model.
+  --advisor <model|off>            Advisor model for the session and its agents, or off. Default: the configured value.
+  --gate <command>                 Gate command to run before a merge; repeat for several. Replaces the configured list.
+  --permission-mode <mode>         Claude Code permission mode. Default: acceptEdits.
+  --take-over                      Replace an entry lock whose process is no longer running. Default: off.
+  --trust                          Launch from an installed bundle only: when Claude Code does not trust the bundle directory
+                                   <sdlc home>/<id> (the --add-dir folder), write its trust into ~/.claude.json (the
+                                   \`projects\` entry of that directory, \`hasTrustDialogAccepted: true\`; the file is created
+                                   when absent, replaced atomically and never overwritten when it cannot be parsed) and
+                                   continue. Without it an untrusted directory is refused. With --dry-run nothing is written.
+                                   No effect on a launch from a source checkout. Default: off.
+  --print-config                   Print the effective configuration as one JSON document (schema cli-config-show/v1) and exit.
+  --dry-run                        Run every check, print the command, and exit without launching or writing anything.
+  --help, -h                       Print this help and exit.
+  -- <claude arguments>            Everything after -- is passed to claude unchanged.
+
+A launch from an installed bundle (this script is <sdlc home>/<id>/scripts/launch.mjs) starts \`claude --add-dir <sdlc home>/<id>
+--agent sdlc-claude-entry\`, so the session uses that bundle's agent definitions; it writes nothing to ~/.claude/agents. A launch
+from a source checkout needs ~/.claude/agents linked to the checkout's definitions and passes no --add-dir, except the launch of the
+sdlc repository itself from its own checkout, which writes development copies when ~/.claude/agents is not a link.
+
+Configuration, from six layers merged lowest first (objects member by member; arrays and single values replaced, so a higher
+layer's gates replace the gates below, and --gate replaces them all):
+  1. defaults         <sdlc>/config/defaults.json, the neutral values shipped with sdlc (no gates, no trailer)
+  2. user             <sdlc home>/config.json
+  3. user-repository  <sdlc home>/repositories/<slug>-<id8>/config.json, per user and never committed; <slug> is the directory name
+                      of the repository and <id8> the first 8 characters of its id
+  4. repository       .sdlc/config.json as committed on the primary branch (master, otherwise main): the team policy keys only
+                      (gates, reviewRounds, strategyRounds, stewardEvery, stabilityImproverEvery, staleLock, acceptance, scoring);
+                      a machine-scope key (caps, models, commitTrailer, paths) is rejected
+  5. environment      <SDLC_CONFIG>/config.json
+  6. flags            the options above
+<sdlc home> is $SDLC_HOME when it is set and not empty, otherwise ~/.sdlc. \`sdlc config show --origin\` prints the effective
+configuration without launching.
+
+Examples:
+  node ~/.sdlc/<id>/scripts/launch.mjs --repository ~/src/app
+  node ~/.sdlc/<id>/scripts/launch.mjs --repository ~/src/app --trust
+  node ~/.sdlc/<id>/scripts/launch.mjs --repository ~/src/app --dry-run
+
+Exit status:
+  0  launched and claude exited normally, or the dry run, --print-config or help finished
+  1  refused, with the reason on standard error: lock held, invalid configuration, failed preflight check, a repository definition
+     that shadows a bundle agent, an untrusted bundle directory (rerun with --trust), or an unparseable ~/.claude.json
+     (claude exits with its own status otherwise)
+`;
 
 function fail(message) {
   console.error(`launch: ${message}`);
@@ -176,8 +231,7 @@ function readBundle() {
   if (typeof manifest?.id !== 'string' || !/^[0-9A-Za-z.+-]+$/u.test(manifest.id)) {
     fail(`${BUNDLE_MANIFEST} has no valid "id"; reinstall the bundle with \`sdlc bundle install\``);
   }
-  // A valid agent name uses lowercase letters, digits and hyphens; the id's own characters become hyphens.
-  return { id: manifest.id, suffix: `-${manifest.id.toLowerCase().replace(/[^a-z0-9]+/gu, '-')}` };
+  return { id: manifest.id };
 }
 
 let BUNDLE;
@@ -192,29 +246,9 @@ function sdlcHome() {
   return value !== undefined && value !== '' ? value : join(homedir(), '.sdlc');
 }
 
-/** WI-0284: the agent directory the copies of a bundle's definitions are written into. */
+/** WI-0284: the agent directory the copies of the development launch's definitions are written into. */
 function agentDirectory() {
   return join(homedir(), '.claude', 'agents');
-}
-
-/**
- * WI-0284: the source checkout `~/.claude/agents` links into, or undefined. A checkout is the root of a link target
- * `<root>/.claude/agents` that holds the orchestrator library and no bundle.json.
- */
-function linkedCheckout() {
-  const directory = agentDirectory();
-  let link;
-  try {
-    link = lstatSync(directory).isSymbolicLink();
-  } catch {
-    return undefined;
-  }
-  if (!link) return undefined;
-  const target = realpath(directory);
-  if (target === undefined || basename(target) !== 'agents' || basename(join(target, '..')) !== '.claude') return undefined;
-  const root = resolve(target, '..', '..');
-  if (existsSync(join(root, 'bundle.json')) || !existsSync(join(root, '.claude', 'scripts', 'sdlc-orchestrator-lib.mjs'))) return undefined;
-  return root;
 }
 
 /** WI-0295: whether `path` is a symbolic link (false when it does not exist). */
@@ -267,6 +301,87 @@ function suffixedDefinition(text, name, suffix) {
   return { text: `---\n${front}\n---\n${body}` };
 }
 
+/**
+ * WI-0300: Claude Code's own record of the folders it trusts is `~/.claude.json`: its `projects` object maps a directory to an
+ * entry whose `hasTrustDialogAccepted` is true once the trust prompt was accepted for it or for a parent. A definition that comes
+ * from a folder that is not trusted runs without its frontmatter hooks, which for a bundle's agents is the guard.
+ */
+function claudeRecordPath() {
+  return join(homedir(), '.claude.json');
+}
+
+/** The parsed record: `{ state: 'absent' }`, `{ state: 'ok', data }` or `{ state: 'unreadable', reason }`; never throws. */
+function readClaudeRecord() {
+  const path = claudeRecordPath();
+  let text;
+  try {
+    text = readFileSync(path, 'utf8');
+  } catch (error) {
+    if (error?.code === 'ENOENT') return { state: 'absent' };
+    return { state: 'unreadable', reason: error instanceof Error ? error.message : String(error) };
+  }
+  try {
+    const data = JSON.parse(text);
+    if (data === null || typeof data !== 'object' || Array.isArray(data)) return { state: 'unreadable', reason: 'it is not a JSON object' };
+    return { state: 'ok', data };
+  } catch (error) {
+    return { state: 'unreadable', reason: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/** True when the record has `hasTrustDialogAccepted: true` for `directory` or a parent of it (a record that cannot be read trusts nothing). */
+function isTrusted(record, directory) {
+  if (record.state !== 'ok') return false;
+  const projects = record.data.projects;
+  if (projects === null || typeof projects !== 'object' || Array.isArray(projects)) return false;
+  const start = [directory, realpath(directory)].filter((value) => value !== undefined);
+  for (const first of start) {
+    for (let current = first; ; current = dirname(current)) {
+      const entry = Object.hasOwn(projects, current) ? projects[current] : undefined;
+      if (entry !== null && typeof entry === 'object' && entry.hasTrustDialogAccepted === true) return true;
+      if (dirname(current) === current) break;
+    }
+  }
+  return false;
+}
+
+/** The text of the entry `--trust` writes, for the dry run's line. */
+function trustLine(directory) {
+  return `projects[${JSON.stringify(directory)}].hasTrustDialogAccepted = true in ${claudeRecordPath()}`;
+}
+
+/**
+ * WI-0300: write the trust of `directory` into `~/.claude.json`: set `hasTrustDialogAccepted` true in its `projects` entry
+ * (a new entry has the shape Claude Code writes), keep every other key and value, create the file when it is absent and replace
+ * it atomically (a temporary file in the same directory, then a rename, with the mode of the file it replaces).
+ */
+function writeTrust(directory) {
+  const path = claudeRecordPath();
+  const record = readClaudeRecord();
+  if (record.state === 'unreadable') throw new Error(`${path} cannot be parsed (${record.reason}); it is not overwritten`);
+  const data = record.state === 'ok' ? record.data : {};
+  if (data.projects === undefined || data.projects === null) data.projects = {};
+  else if (typeof data.projects !== 'object' || Array.isArray(data.projects)) throw new Error(`${path} has a "projects" value that is not an object; it is not overwritten`);
+  const existing = Object.hasOwn(data.projects, directory) ? data.projects[directory] : undefined;
+  if (existing !== undefined && (existing === null || typeof existing !== 'object' || Array.isArray(existing))) {
+    throw new Error(`${path} has a "projects" entry for ${directory} that is not an object; it is not overwritten`);
+  }
+  data.projects[directory] = existing === undefined ? {
+    allowedTools: [], mcpContextUris: [], mcpServers: {}, enabledMcpjsonServers: [], disabledMcpjsonServers: [],
+    hasTrustDialogAccepted: true, hasClaudeMdExternalIncludesApproved: false, hasClaudeMdExternalIncludesWarningShown: false,
+  } : { ...existing, hasTrustDialogAccepted: true };
+  mkdirSync(dirname(path), { recursive: true });
+  const temporary = `${path}.sdlc-${process.pid}.tmp`;
+  try {
+    writeFileSync(temporary, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
+    if (record.state === 'ok') chmodSync(temporary, statSync(path).mode & 0o7777);
+    renameSync(temporary, path);
+  } catch (error) {
+    rmSync(temporary, { force: true });
+    throw error;
+  }
+}
+
 const MANAGED_START = '# >>> sdlc managed hook >>>';
 const MANAGED_END = '# <<< sdlc managed hook <<<';
 const LOCKFILES = { npm: 'package-lock.json', yarn: 'yarn.lock', pnpm: 'pnpm-lock.yaml' };
@@ -315,31 +430,30 @@ function checkManagedHooks(root, errors, warnings) {
 const HOME_DERIVATION = '$(cd "$HOME/.claude/agents" && pwd -P)';
 
 /**
- * WI-0284: the suffixed copies of every definition of the `.claude/agents` of the sdlc root, or the problems that prevent them.
- * A bundle's definitions name the bundle already (the build replaced the root derivation); WI-0295: with `development` the copies
- * of a checkout's definitions get the derivation replaced by the checkout's own `.claude/agents` directory, as the bundle build
- * replaces it for a final path.
+ * WI-0295: the suffixed copies of every definition of the checkout's `.claude/agents`, or the problems that prevent them. The
+ * derivation of the sdlc root from `~/.claude/agents` is replaced by the checkout's own `.claude/agents` directory, as the bundle
+ * build replaces it for a final path. WI-0300: only the development launch writes copies; a bundle's definitions are loaded with
+ * `--add-dir`.
  */
-function agentCopies(set, development = false) {
+function agentCopies(suffix) {
   const source = join(SDLC_ROOT, '.claude', 'agents');
   const copies = [];
   const problems = [];
-  const remedy = development ? `restore the definitions of ${source} with Git` : 'reinstall the bundle with `sdlc bundle install`';
+  const remedy = `restore the definitions of ${source} with Git`;
   let files = [];
   try {
     files = readdirSync(source).filter((file) => file.endsWith('.md')).sort();
   } catch {
-    problems.push(`cannot read the agent definitions ${development ? 'of the checkout' : 'of the bundle'}: ${source}; ${remedy}`);
+    problems.push(`cannot read the agent definitions of the checkout: ${source}; ${remedy}`);
   }
-  if (development && /["$`\\\n]/u.test(source)) problems.push(`the checkout path ${source} holds a character (a quote, \`$\`, a backquote, a backslash or a line break) that its agent copies cannot quote; move the checkout`);
+  if (/["$`\\\n]/u.test(source)) problems.push(`the checkout path ${source} holds a character (a quote, \`$\`, a backquote, a backslash or a line break) that its agent copies cannot quote; move the checkout`);
   for (const file of files) {
     const name = file.slice(0, -'.md'.length);
-    let text = readFileSync(join(source, file), 'utf8');
-    if (development) text = text.split(HOME_DERIVATION).join(source);
-    const copy = suffixedDefinition(text, name, set.suffix);
+    const text = readFileSync(join(source, file), 'utf8').split(HOME_DERIVATION).join(source);
+    const copy = suffixedDefinition(text, name, suffix);
     if (copy.error) problems.push(`cannot write a suffixed copy of ${join(source, file)}: ${copy.error}; ${remedy}`);
-    else if (development && copy.text.includes('$HOME/.claude/agents')) problems.push(`the suffixed copy of ${join(source, file)} would still derive the sdlc root from $HOME/.claude/agents; ${remedy}`);
-    else copies.push({ path: join(agentDirectory(), `${name}${set.suffix}.md`), text: copy.text });
+    else if (copy.text.includes('$HOME/.claude/agents')) problems.push(`the suffixed copy of ${join(source, file)} would still derive the sdlc root from $HOME/.claude/agents; ${remedy}`);
+    else copies.push({ path: join(agentDirectory(), `${name}${suffix}.md`), text: copy.text });
   }
   return { copies, problems };
 }
@@ -357,6 +471,38 @@ function writeAgentCopies(copies) {
     writeFileSync(temporary, text);
     renameSync(temporary, path);
   }
+}
+
+/** WI-0300: the front-matter `name` of an agent definition, or undefined when it has none. */
+function definitionName(text) {
+  const front = /^---\r?\n([\s\S]*?)\r?\n---/u.exec(text)?.[1];
+  const value = front === undefined ? undefined : /^name:[ \t]*(.*?)[ \t]*$/mu.exec(front)?.[1];
+  const unquoted = value?.replace(/^(["'])(.*)\1$/u, '$2');
+  return unquoted === undefined || unquoted === '' ? undefined : unquoted;
+}
+
+/**
+ * WI-0300: the files of the repository's own `.claude/agents` whose front-matter `name` is the name of a definition of the
+ * bundle (its file name without `.md`). Claude Code would use such a file in place of the bundle's definition.
+ */
+function shadowingDefinitions(root) {
+  const own = join(root, '.claude', 'agents');
+  let bundleNames;
+  let files;
+  try {
+    bundleNames = new Set(readdirSync(join(SDLC_ROOT, '.claude', 'agents')).filter((file) => file.endsWith('.md')).map((file) => file.slice(0, -'.md'.length)));
+    files = readdirSync(own).filter((file) => file.endsWith('.md')).sort();
+  } catch {
+    return [];
+  }
+  return files.filter((file) => {
+    try {
+      const name = definitionName(readFileSync(join(own, file), 'utf8'));
+      return name !== undefined && bundleNames.has(name);
+    } catch {
+      return false;
+    }
+  }).map((file) => join(own, file));
 }
 
 function onPath(executable) {
@@ -469,20 +615,29 @@ function preflight(root, config, layers) {
     if (existing !== undefined && !existing.isDirectory()) {
       errors.push(`${agentDirectory()} (~/.claude/agents) exists and is not a directory, and the launch of the sdlc repository writes its agent copies there; remove it`);
     }
-    errors.push(...agentCopies({ suffix: developmentSuffix() }, true).problems);
+    errors.push(...agentCopies(developmentSuffix()).problems);
   } else if (BUNDLE === undefined) {
     if (realpath(join(homedir(), '.claude', 'agents')) !== realpath(agents)) {
       errors.push(`~/.claude/agents is not linked to ${agents}; run: node ${join(SDLC_ROOT, 'scripts', 'install.mjs')} --link-source` +
         (OWN_REPOSITORY ? `, or remove the link, and this launch of the sdlc repository writes suffixed copies of ${agents} into the agent directory instead` : ''));
     }
   } else {
-    // A bundle needs no link; it writes its copies into the agent directory, which must not lead into a checkout.
-    const checkout = linkedCheckout();
-    if (checkout !== undefined) {
-      errors.push(`${agentDirectory()} (~/.claude/agents) is a link into the sdlc checkout ${checkout}, and a launch from an installed bundle writes its agent copies there; ` +
-        `remove the link with: rm ${agentDirectory()}`);
+    // WI-0300: a bundle's definitions are loaded with --add-dir; ~/.claude/agents is neither read nor written.
+    const shadowing = shadowingDefinitions(root);
+    if (shadowing.length > 0) {
+      errors.push(`${shadowing.join(' and ')} would be used in place of the definition of the same name of the installed bundle ${SDLC_ROOT}; ` +
+        'rename or remove each file, or give it another front-matter `name`');
     }
-    errors.push(...agentCopies(BUNDLE).problems);
+    // WI-0300: Claude Code skips the guard hooks of agents from a folder it does not trust; a record that cannot be parsed is never overwritten.
+    const record = readClaudeRecord();
+    if (record.state === 'unreadable') {
+      errors.push(`${claudeRecordPath()} cannot be read as JSON (${record.reason}), so the trust of ${SDLC_ROOT} cannot be checked and the file is never overwritten; ` +
+        'repair or remove it (with --trust too)');
+    } else if (!isTrusted(record, SDLC_ROOT) && options.trust !== true) {
+      errors.push(`${SDLC_ROOT} is not a folder that Claude Code trusts, and Claude Code skips the guard hooks of the agents it loads from an untrusted --add-dir folder; ` +
+        `rerun this launch with --trust, which writes the trust of ${SDLC_ROOT} into ${claudeRecordPath()}, ` +
+        `or run \`claude\` in ${SDLC_ROOT} once and accept the trust prompt`);
+    }
   }
   for (const agent of AGENTS) if (!existsSync(join(agents, `${agent}.md`))) errors.push(`agent definition missing: ${join(agents, `${agent}.md`)}; restore it with: git -C ${SDLC_ROOT} restore .claude/agents/${agent}.md`);
   if (existsSync(join(agents, 'sdlc-advisor.md'))) {
@@ -548,8 +703,13 @@ function takeEntryLock(root, name, takeOver) {
 }
 
 const options = parse(process.argv.slice(2));
+
+/** WI-0300: true when this launch is from a bundle, was given --trust and the bundle directory is not trusted yet. */
+function needsTrust() {
+  return BUNDLE !== undefined && options.trust === true && !isTrusted(readClaudeRecord(), SDLC_ROOT);
+}
 if (options.help) {
-  console.log(readFileSync(import.meta.filename, 'utf8').split('\n').filter((line) => line.startsWith('//')).map((line) => line.slice(3)).join('\n'));
+  process.stdout.write(HELP);
   process.exit(0);
 }
 
@@ -573,14 +733,15 @@ BUNDLE = readBundle();
 OWN_REPOSITORY = BUNDLE === undefined && sharesCommonDirectory(root);
 // A directory that resolves to the checkout's own agents (`~/.claude` itself is a link) is the link case too: copies would land in the working tree.
 DEVELOPMENT_COPIES = OWN_REPOSITORY && !isLink(agentDirectory()) && realpath(agentDirectory()) !== realpath(join(SDLC_ROOT, '.claude', 'agents'));
-const agentSet = BUNDLE ?? (DEVELOPMENT_COPIES ? { id: 'development', suffix: developmentSuffix() } : undefined);
-const entryAgent = agentSet === undefined ? ENTRY_AGENT : `${ENTRY_AGENT}${agentSet.suffix}`;
+// WI-0300: a bundle's entry agent keeps its plain name (--add-dir); only the development launch starts a suffixed one.
+const entryAgent = DEVELOPMENT_COPIES ? `${ENTRY_AGENT}${developmentSuffix()}` : ENTRY_AGENT;
 const name = options.name ?? basename(root);
 const { errors, warnings } = preflight(root, config, resolvedLayers);
 for (const warning of warnings) console.error(`launch: warning: ${warning}`);
 if (errors.length > 0) fail(`cannot launch:\n  - ${errors.join('\n  - ')}\n        Resolve each problem above as it says, then launch again; --dry-run repeats these checks without launching.`);
 
-const claudeArguments = ['--agent', entryAgent, '--name', name, '--permission-mode', options['permission-mode'] ?? 'acceptEdits'];
+// WI-0300: a launch from a bundle names the bundle's root, which holds `.claude/agents`, once.
+const claudeArguments = [...(BUNDLE === undefined ? [] : ['--add-dir', SDLC_ROOT]), '--agent', entryAgent, '--name', name, '--permission-mode', options['permission-mode'] ?? 'acceptEdits'];
 if (config.advisor !== 'off') claudeArguments.push('--advisor', config.advisor);
 claudeArguments.push(...options.extra);
 
@@ -588,6 +749,7 @@ if (options['dry-run']) {
   console.log(`repository: ${root}`);
   console.log(`configuration: ${JSON.stringify(config)}`);
   console.log(`command: claude ${claudeArguments.map((argument) => (/\s/u.test(argument) ? JSON.stringify(argument) : argument)).join(' ')}`);
+  if (needsTrust()) console.log(`trust: would write ${trustLine(SDLC_ROOT)}`);
   process.exit(0);
 }
 
@@ -612,12 +774,12 @@ try {
 }
 logEvent(root, { type: 'entry-started', name, pid: process.pid, config });
 
-if (agentSet !== undefined) {
+if (DEVELOPMENT_COPIES) {
   try {
-    writeAgentCopies(agentCopies(agentSet, BUNDLE === undefined).copies);
+    writeAgentCopies(agentCopies(developmentSuffix()).copies);
   } catch (error) {
     release();
-    fail(`cannot write the agent copies of ${BUNDLE === undefined ? 'the sdlc checkout' : `bundle ${BUNDLE.id}`} into ${agentDirectory()}: ${error instanceof Error ? error.message : String(error)}; check that the directory is writable, then launch again`);
+    fail(`cannot write the agent copies of the sdlc checkout into ${agentDirectory()}: ${error instanceof Error ? error.message : String(error)}; check that the directory is writable, then launch again`);
   }
 }
 
@@ -681,6 +843,15 @@ if (BUNDLE !== undefined || OWN_REPOSITORY) {
   } catch (error) {
     release();
     fail(`cannot write the \`sdlc\` of the session into the Git directory of ${root}: ${error instanceof Error ? error.message : String(error)}; check that the directory is writable, then launch again`);
+  }
+}
+
+if (needsTrust()) {
+  try {
+    writeTrust(SDLC_ROOT);
+    console.error(`launch: trusted ${SDLC_ROOT} in ${claudeRecordPath()} (--trust)`);
+  } catch (error) {
+    fail(`could not trust ${SDLC_ROOT}: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
 
