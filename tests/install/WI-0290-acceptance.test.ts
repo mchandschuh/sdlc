@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
-import { createStubClaude, readStubRecord } from '../support/launch-bundle.js';
+import { createStubClaude, readStubRecord, trustDirectories } from '../support/launch-bundle.js';
 import {
   agentCommands, markHookHandler, plantedCopy, scanTree, shell,
 } from '../support/legacy-migration.js';
@@ -28,6 +28,9 @@ afterAll(cleanupWorlds, 120_000);
 
 const sdlcHome = (world: World): string => join(world.home, '.sdlc');
 
+/** WI-0300: a launch from a bundle needs its directory trusted in Claude Code's record, `~/.claude.json`; the world's sdlc home is. */
+const trustSdlcHome = (world: World): Promise<void> => trustDirectories(world.home, [sdlcHome(world)]);
+
 /** What a bound clone of a fixture repository that holds a valid work item needs: the clone, the id of its bundle, and a terminal-ready stub `claude`. */
 async function boundClone(world: World, checkout: Checkout, name = 'clone'): Promise<{ clone: string; id: string }> {
   const origin = await createConsumer(world, `${name}-origin`, { workItem: 'WI-0001', branch: 'master' });
@@ -35,6 +38,7 @@ async function boundClone(world: World, checkout: Checkout, name = 'clone'): Pro
   await git(world, world.parent, ['clone', '--quiet', origin, clone]);
   const result = await install(world, checkout, { cwd: clone, args: ['--bind'] });
   expect(result.code, result.stderr).toBe(0);
+  await trustSdlcHome(world);
   return { clone, id: parseReport(result).bundle!.id };
 }
 
@@ -171,6 +175,7 @@ describe('WI-0290 acceptance: no checkout, no tracked artifacts, two clones', { 
 
       const installed = await install(world, checkout, { cwd: consumer, args: ['--bind'] });
       expect(installed.code, installed.stderr).toBe(0);
+      await trustSdlcHome(world);
       const stub = await createStubClaude(world.parent);
       const bundle = join(sdlcHome(world), parseReport(installed).bundle!.id);
       await mkdir(join(consumer, '.claude', '.scratch'), { recursive: true });
