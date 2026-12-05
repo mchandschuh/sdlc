@@ -278,8 +278,10 @@ task:
     status: partially-implemented
     implementation:
       summary: 'Implemented and committed (c12fd094) per the plan: the add-dir launch, the shadowing refusal, migrate removing and recording leftover copies, doctor''s agents line, the schema, the documents
-        and the tests. The recorded real Claude Code run (TC-ADD-DIR-REAL) shows that the bundle''s guard hooks are skipped for an untrusted bundle folder, so the work item is flagged before review; the
-        final gate run, the strategy additions and the remaining records were not done.'
+        and the tests. The recorded real Claude Code run (TC-ADD-DIR-REAL) showed that the bundle''s guard hooks are skipped for an untrusted bundle folder; on the user''s direction the work item gained WI-0300_REQ_010
+        (refuse an untrusted --add-dir directory, `--trust` writes the trust itself) and WI-0300_REQ_011 (the help of launch.mjs), which this resume implements with four more marked tests. Three test files outside
+        the owned paths (tests/build-bundle.test.ts, tests/install/WI-0287-terminal.test.ts, and tests/sdlc-development/WI-0295.test.ts once the branch is rebased onto WI-0295) need the trust record, so a scope
+        request is filed and the task stays active: the final gate run, the verification entries of the inspections and the real-run limitation are for the resumed implementer.'
       changes:
       - id: WI-0300-20000000_CHANGE-001
         type: production-code
@@ -337,6 +339,29 @@ task:
         - tests/install/WI-0290-acceptance.test.ts
         - tests/install/WI-0287-commands.test.ts
         - tests/support/cli-command-fixtures/doctor.json
+      - id: WI-0300-20000000_CHANGE-006
+        type: production-code
+        summary: 'scripts/launch.mjs: a launch from a bundle, the dry run included, reads `~/.claude.json` and refuses (exit 1, nothing started or written) unless its `projects` entry for the bundle root or a parent has
+          `hasTrustDialogAccepted: true`, naming the directory, `--trust` and the trust prompt; `--trust` writes the entry (a new entry has the keys Claude Code writes; an existing one keeps its keys; the file is created when
+          absent, other keys kept, mode kept, replaced atomically) and `--trust --dry-run` prints `trust: would write ...` and writes nothing; an unparseable file is refused with and without `--trust` and never overwritten;
+          `--help` prints a written text (purpose, every option with its placeholder and default, the six configuration layers, examples, exit statuses).'
+        objectiveRefs:
+        - WI-0300-20000000_OBJ-001
+        paths:
+        - scripts/launch.mjs
+      - id: WI-0300-20000000_CHANGE-007
+        type: test-code
+        summary: 'Four marked tests added to tests/install/WI-0300.test.ts; tests/support/launch-bundle.ts gains claudeRecordPath, writeClaudeRecord, trustDirectories and the `extraArguments` launch option; the launches of
+          tests/launch-bundle.test.ts and tests/install/WI-0290-acceptance.test.ts trust the temporary SDLC_HOME first (re-pins: the HOME listing now holds `.claude.json`); README.md and SKILL.md describe the check.'
+        objectiveRefs:
+        - WI-0300-20000000_OBJ-001
+        paths:
+        - tests/install/WI-0300.test.ts
+        - tests/support/launch-bundle.ts
+        - tests/launch-bundle.test.ts
+        - tests/install/WI-0290-acceptance.test.ts
+        - README.md
+        - SKILL.md
       testImplementations:
       - testCaseRef: WI-0300-10000000#test-case/WI-0300-10000000_TC-LAUNCH-ADD-DIR
         path: tests/install/WI-0300.test.ts
@@ -375,6 +400,22 @@ task:
         selector: WI-0300-10000000_TC-DOCTOR-AGENTS doctor's agents line passes with a ~/.claude/agents link, fails naming a repository definition that shadows a bundle agent, and fails naming the bundle
           directory when the bound bundle is gone
         traceMarker: 'SDLC-TEST-CASE: WI-0300-10000000_TC-DOCTOR-AGENTS'
+      - testCaseRef: WI-0300-10000000#test-case/WI-0300-10000000_TC-LAUNCH-UNTRUSTED-DIR
+        path: tests/install/WI-0300.test.ts
+        selector: WI-0300-10000000_TC-LAUNCH-UNTRUSTED-DIR a launch from a bundle refuses an --add-dir directory that Claude Code does not trust, and says how to trust it
+        traceMarker: 'SDLC-TEST-CASE: WI-0300-10000000_TC-LAUNCH-UNTRUSTED-DIR'
+      - testCaseRef: WI-0300-10000000#test-case/WI-0300-10000000_TC-LAUNCH-TRUSTED-DIR
+        path: tests/install/WI-0300.test.ts
+        selector: WI-0300-10000000_TC-LAUNCH-TRUSTED-DIR a launch from a bundle proceeds when the --add-dir directory, or a parent of it, is trusted
+        traceMarker: 'SDLC-TEST-CASE: WI-0300-10000000_TC-LAUNCH-TRUSTED-DIR'
+      - testCaseRef: WI-0300-10000000#test-case/WI-0300-10000000_TC-LAUNCH-TRUST-OPTION
+        path: tests/install/WI-0300.test.ts
+        selector: WI-0300-10000000_TC-LAUNCH-TRUST-OPTION The --trust option writes the bundle directory's trust into ~/.claude.json, and an unparseable file is never overwritten
+        traceMarker: 'SDLC-TEST-CASE: WI-0300-10000000_TC-LAUNCH-TRUST-OPTION'
+      - testCaseRef: WI-0300-10000000#test-case/WI-0300-10000000_TC-LAUNCH-HELP
+        path: tests/install/WI-0300.test.ts
+        selector: WI-0300-10000000_TC-LAUNCH-HELP launch.mjs --help states the purpose, every option including --trust, an example and the exit statuses
+        traceMarker: 'SDLC-TEST-CASE: WI-0300-10000000_TC-LAUNCH-HELP'
     verification:
       status: failed
       objectiveRefs:
@@ -422,9 +463,38 @@ task:
         result: 'The nine tests pass. Without the production change 8 of the 9 fail; TC-SOURCE-LAUNCH-UNCHANGED passes either way by design (it pins what must not change). Full suite before this record:
           green except tests/build-bundle.test.ts TC-RENAMED-AWAY (pins `command: claude --agent sdlc-claude-entry`; needs a re-pin outside the owned paths, so a scope request for tests/build-bundle.test.ts
           is still to be filed) and four install suites that hit the 10 s hook timeout under load and pass alone. The gates were not rerun after the final edit.'
+      - id: WI-0300-20000000_EXEC-003
+        type: integration
+        testCaseRefs:
+        - WI-0300-10000000#test-case/WI-0300-10000000_TC-LAUNCH-UNTRUSTED-DIR
+        - WI-0300-10000000#test-case/WI-0300-10000000_TC-LAUNCH-TRUSTED-DIR
+        - WI-0300-10000000#test-case/WI-0300-10000000_TC-LAUNCH-TRUST-OPTION
+        - WI-0300-10000000#test-case/WI-0300-10000000_TC-LAUNCH-HELP
+        target: the four marked tests of REQ-010 and REQ-011 with the stub claude and temporary HOME and SDLC_HOME
+        command: yarn vitest run tests/install/WI-0300.test.ts (through STATE gate-run); the same run with the trust change of scripts/launch.mjs reverted (`git apply -R` of the diff c12fd094..HEAD for that file, re-applied afterwards)
+        status: passed
+        result: 'With the change all 10 tests of the file pass. Without the trust change TC-LAUNCH-UNTRUSTED-DIR, TC-LAUNCH-TRUSTED-DIR (its `--trust` sub-runs fail on the unknown option; the sub-runs without `--trust` pass either way
+          because a trusted directory launches without any check), TC-LAUNCH-TRUST-OPTION and TC-LAUNCH-HELP fail (4 failed, 6 passed). Output: .claude/.scratch/WI-0300/implementer-without-trust-change.txt. The full suite on this
+          base, after the trust change: 1656 passed, 7 failed, all in tests/build-bundle.test.ts, tests/install/WI-0287-terminal.test.ts (outside the owned paths) and tests/install/WI-0290-acceptance.test.ts (owned, fixed afterwards and
+          passing alone: 5 passed).'
+      - id: WI-0300-20000000_EXEC-004
+        type: provider
+        testCaseRefs:
+        - WI-0300-10000000#test-case/WI-0300-10000000_TC-ADD-DIR-REAL
+        target: the shape of Claude Code''s record of trusted folders, read only
+        command: 'node reading keys only of the real ~/.claude.json (Claude Code 2.1.337): top-level keys, `projects` keys, entry keys, `hasTrustDialogAccepted`; saved to .claude/.scratch/WI-0300/implementer-claude-json-shape.json'
+        status: passed
+        result: '`~/.claude.json` is one JSON object with a `projects` object keyed by absolute directory; each entry is an object with the keys allowedTools, mcpContextUris, mcpServers, enabledMcpjsonServers,
+          disabledMcpjsonServers, hasTrustDialogAccepted, hasClaudeMdExternalIncludesApproved, hasClaudeMdExternalIncludesWarningShown and run statistics; 9 entries, all with hasTrustDialogAccepted true, one of them
+          the parent `/home/<user>/src/github` of the sdlc checkouts. EXEC-001 run 1 (untrusted bundle folder) quotes Claude Code''s own debug line, which tells the user to accept the trust dialog or to set `projects["<bundle>"].hasTrustDialogAccepted: true` in ~/.claude.json,
+          run 2 (a bundle below a trusted parent) ran the guard: the check of WI-0300_REQ_010 matches the directory or a parent. Not exercised: a real Claude Code run that reads an entry written by `--trust` (the real
+          ~/.claude.json must not be changed), and the interactive mode.'
     limitations:
+    - A real Claude Code run against an entry that `--trust` wrote was not made (no automated test and no check may write the real ~/.claude.json); the entry has the keys of the real entries and sets the flag the debug line names.
+    - 'The branch is not rebased onto WI-0295, which landed on master after this branch was cut: `STATE primary-gates-check` exits 3 (the primary branch is broken), so the rebase waits. The launch keeps no suffixing code yet;
+      after the rebase the development launch of WI-0295 must be kept, and tests/sdlc-development/WI-0295.test.ts (TC-DEV-COEXIST) needs the scope request filed with the others.'
+    - The task intent (inputs, objectives) does not reference WI-0300_REQ_010 and WI-0300_REQ_011 or the four test cases added for them; the intent was left as planned.
     - 'TC-ADD-DIR-REAL failed: with --add-dir the bundle definition is loaded as a project agent, and its frontmatter hooks (the guard) are skipped unless the bundle folder is trusted in ~/.claude.json;
       observed with -p only.'
-    - The scope request for tests/build-bundle.test.ts, the strategy additions, the TC-NO-REWRITE-CODE, TC-DOCS and TC-SCOPE-AND-GATES records and the final gate run were not done because the work item
-      is flagged.
+    - The TC-NO-REWRITE-CODE, TC-DOCS and TC-SCOPE-AND-GATES records and the final gate run are not done: a scope request is open for the test files that need the trust record.
     - Four install suites fail with a 10 s hook timeout only in a loaded full run; the pre-existing sdlc-advisor.md warning is unchanged.
