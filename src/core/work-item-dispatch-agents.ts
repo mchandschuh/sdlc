@@ -865,6 +865,54 @@ function commitsTouching(objects: Json, primary: Json, branch: Json, paths: Json
   return new Set(lines(objects.run(['log', '--format=%H', `${primary}..${branch}`, '--', ...paths])));
 }
 
+/** A stable text of a parsed value, with object keys sorted, so two parses of equal records compare equal. */
+function canonical(value: Json): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  if (value !== null && typeof value === 'object') return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`).join(',')}}`;
+  return JSON.stringify(value) ?? 'undefined';
+}
+
+/** A task record's `task.intent` and the rest of the parsed record, each as a stable text; undefined when the record has no `task` mapping. */
+function splitIntent(envelope: Json) {
+  const task = envelope?.task;
+  if (envelope === null || typeof envelope !== 'object' || task === null || typeof task !== 'object' || Array.isArray(task)) return undefined;
+  const { intent, ...rest } = task;
+  return { intent: canonical(intent), rest: canonical({ ...envelope, task: rest }) };
+}
+
+/**
+ * Whether a commit changes a task record only in its `task.intent`: the parent has the record, both versions parse, the
+ * parsed record without `task.intent` is equal and `task.intent` differs. A commit that adds or deletes the record, changes
+ * anything else in it, or leaves it parsed-equal (a comment-only change) does not.
+ */
+function changesOnlyIntent(before: Json, after: Json) {
+  if (before === undefined || after === undefined) return false;
+  try {
+    const previous = splitIntent(YAML.parse(before));
+    const current = splitIntent(YAML.parse(after));
+    return previous !== undefined && current !== undefined && previous.rest === current.rest && previous.intent !== current.intent;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The review commits of each review task record: the commits of `primary..branch` that touch the record, without those
+ * whose only change to it is to `task.intent`. Such a commit, which an implementer makes to correct a review record's
+ * intent after a reviewer's finding asked for it through a scope request, is an implementation commit, not a review.
+ */
+function reviewCommitsByRecord(objects: Json, primary: Json, branch: Json, reviews: Json) {
+  const byRecord = new Map();
+  for (const review of reviews) {
+    const counted = new Set();
+    for (const sha of commitsTouching(objects, primary, branch, [review.path])) {
+      if (!changesOnlyIntent(show(objects, `${sha}^`, review.path), show(objects, sha, review.path))) counted.add(sha);
+    }
+    byRecord.set(review.path, counted);
+  }
+  return byRecord;
+}
+
 /** `changes-requested`, `changes_requested` and `Changes Requested` are the same decision. */
 function normalizeDecision(decision: Json) {
   return typeof decision === 'string' ? decision.trim().toLowerCase().replace(/[\s-]+/gu, '_') : undefined;
@@ -873,7 +921,8 @@ function normalizeDecision(decision: Json) {
 /**
  * Review history of a context branch. A round is a run of review commits: a second commit in the same
  * round, or a re-review after merging the primary branch, does not start a new round. Only an
- * implementation commit in between does.
+ * implementation commit in between does. A review commit is a commit that changes a review record in more than
+ * its `task.intent` (`reviewCommitsByRecord`).
  */
 function reviewHistory(order: Json, implementationCommits: Json, reviewCommits: Json) {
   let rounds = 0;
@@ -882,7 +931,7 @@ function reviewHistory(order: Json, implementationCommits: Json, reviewCommits: 
   let lastReview;
   for (const sha of order.keys()) {
     if (reviewCommits.has(sha)) {
-      // A commit that touches both records is the reviewer completing the tasks: a review commit.
+      // A commit that changes a review record beyond its intent is a review, also when it touches the implementation record.
       if (implementedSinceReview) rounds += 1;
       implementedSinceReview = false;
       last = 'review';
@@ -927,8 +976,8 @@ function mergedOverlap(objects: Json, primary: Json, branch: Json, lastReview: J
 
 /**
  * The review history of `workItemId` on its context branch `branch`: the round count, whether the last
- * implementation or review commit is a review, the last review commit, and the review record committed
- * last with its normalized decision. The classification and `merge-as-is` read the same facts from here.
+ * implementation or review commit is a review, the last review commit, and the review record whose last review
+ * commit is the latest with its normalized decision and that commit (`reviewCommit`). The classification and `merge-as-is` read the same facts from here.
  */
 function reviewState(objects: Json, primary: Json, workItemId: Json, branch: Json) {
   const tasks = tasksAt(objects, branch, workItemId);
@@ -936,21 +985,25 @@ function reviewState(objects: Json, primary: Json, workItemId: Json, branch: Jso
   const reviews = tasks.get('review') ?? [];
   const order = commitOrder(objects, primary, branch);
   const implementationCommits = commitsTouching(objects, primary, branch, implementations.map((task: Json) => task.path));
-  const reviewCommits = commitsTouching(objects, primary, branch, reviews.map((task: Json) => task.path));
+  const reviewRecordCommits = reviewCommitsByRecord(objects, primary, branch, reviews);
+  const reviewCommits = new Set([...reviewRecordCommits.values()].flatMap((counted: Json) => [...counted]));
   const { rounds, reviewedAfterImplementation, lastReview } = reviewHistory(order, implementationCommits, reviewCommits);
 
-  // The decision of the review record that was committed last.
+  // The decision of the review record whose last review commit is the latest.
   let review;
   let reviewPosition = -1;
+  let reviewCommit;
   for (const task of reviews) {
-    const position = Math.max(-1, ...[...commitsTouching(objects, primary, branch, [task.path])].map((sha: Json) => order.get(sha) ?? -1));
+    const counted = [...(reviewRecordCommits.get(task.path) ?? [])].sort((left: Json, right: Json) => (order.get(left) ?? -1) - (order.get(right) ?? -1));
+    const position = counted.length === 0 ? -1 : order.get(counted.at(-1)) ?? -1;
     if (position >= reviewPosition) {
       reviewPosition = position;
       review = task;
+      reviewCommit = counted.at(-1);
     }
   }
   const decision = normalizeDecision(review?.envelope?.task?.result?.decision);
-  return { implementations, reviewCommits, rounds, reviewedAfterImplementation, lastReview, review, decision };
+  return { implementations, reviewCommits, rounds, reviewedAfterImplementation, lastReview, review, reviewCommit, decision };
 }
 
 const BLOCKING_SEVERITIES = ['blocker', 'required'];
@@ -1238,7 +1291,8 @@ function holdIntegrationsDuringReReview(root: Json, fallbackPrimary: Json, items
  * newest review commit after the re-review request's tip. A re-review is accepted when the request recorded
  * with `STATE rereview`, the open one or else the one `clear --key rereview` kept, names a tip on the branch
  * that a review commit follows, with no implementation or rework commit after that tip, counted as
- * `reviewHistory` counts them: a commit that also changes a review record is a review commit. A re-review
+ * `reviewHistory` counts them: a commit that changes a review record in more than its `task.intent` is a review commit,
+ * also when it changes an implementation record too. A re-review
  * found from a merge of the primary branch has no request and gets no precedence.
  */
 function acceptedReReviews(objects: Json, fallbackPrimary: Json, items: Json, states: Json) {
@@ -1254,7 +1308,7 @@ function acceptedReReviews(objects: Json, fallbackPrimary: Json, items: Json, st
     const tasks = tasksAt(objects, branch, item.workItemId);
     const implementations = [...(tasks.get('implementation') ?? []), ...(tasks.get('rework') ?? [])];
     const implementationCommits = commitsTouching(objects, primary, branch, implementations.map((task: Json) => task.path));
-    const reviewCommits = commitsTouching(objects, primary, branch, (tasks.get('review') ?? []).map((task: Json) => task.path));
+    const reviewCommits = new Set([...reviewCommitsByRecord(objects, primary, branch, tasks.get('review') ?? []).values()].flatMap((counted: Json) => [...counted]));
     const order = commitOrder(objects, primary, branch);
     const after = lines(objects.run(['rev-list', `${tip}..${branch}`]));
     if (after.some((sha: Json) => implementationCommits.has(sha) && !reviewCommits.has(sha))) continue;
@@ -1476,11 +1530,11 @@ export function reviewLimitState(root: Json, workItemId: Json, options: Json = {
     if (!ref || !refExists(objects, ref) || lines(branchCommits(objects, primary, ref)).length === 0) {
       return { workItemId, problem: `the context branch ${branch ?? '(none declared)'} of ${workItemId} does not exist or has no commits beyond ${primary}` };
     }
-    const { rounds, reviewedAfterImplementation, review, decision } = reviewState(objects, primary, workItemId, ref);
+    const { rounds, reviewedAfterImplementation, review, reviewCommit, decision } = reviewState(objects, primary, workItemId, ref);
     const { open, blocking } = openFindings(review);
     const facts = {
       workItemId, branch, round: rounds, limit: config.reviewRounds, review: review?.path, decision,
-      reviewBlob: review ? recordBlob(objects, ref, review.path) : undefined, reviewCommit: review ? objects.run(['log', '-1', '--format=%H', ref, '--', review.path])?.trim() || undefined : undefined,
+      reviewBlob: review ? recordBlob(objects, ref, review.path) : undefined, reviewCommit,
       openFindings: open, blockingFindings: blocking,
     };
     if (!review || !reviewedAfterImplementation || decision !== 'changes_requested') {

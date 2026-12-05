@@ -67,7 +67,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -129,4 +129,89 @@ task:
       - "Use that one set wherever the module reads review commits: `reviewHistory` (the round count and last review), the decision lookup, `reReviewFiles`, `acceptedReReviews`, and the `reviewCommit` fact of `reviewLimitState` (the last counted commit of the review record, replacing `git log -1 -- <path>`). Update the doc comments that say a commit that also changes a review record is a review commit."
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0304-10000000_TC-* id, with the id in the test title. Existing test files get no marker and no change."
       - Run yarn typecheck, yarn build, yarn test and work-item validate after the final edit, record the operational cases (OTHER-BEHAVIOR-UNCHANGED, GATES) in verification.tests entries with the counts, and note that the dispatch preview reads dist, so `yarn build` precedes the tests that classify through it.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: A commit now counts as a review commit of a context branch only when it changes a review task record in more than its `task.intent`, in both classifications (`sdlc work-item dispatch` and the orchestrator's) and in the merge-as-is facts. The round count, the review record whose decision is read, the re-review checks and the `reviewCommit` fact of `reviewLimitState` all read that set.
+      changes:
+      - id: WI-0304-20000000_CHANGE-001
+        type: production-code
+        summary: 'src/core/work-item-dispatch.ts: `reviewCommitsByRecord` replaces `commitsTouching` as the source of review commits. For each commit that touches a review record it reads the record at the commit and at its parent and leaves the commit out for that record only when the parent has the record, both versions parse, the parsed record without `task.intent` is equal (`canonical`, `splitIntent`) and `task.intent` differs (`changesOnlyIntent`). A commit that adds or deletes the record, changes anything else in it, leaves it parsed-equal (a comment-only change) or has an unparsable version stays a review commit. `classifyBranch` builds the set of all review commits from the per-record sets for `reviewHistory` and reads the decision of the review record whose latest counted commit is the latest. Doc comments updated.'
+        objectiveRefs:
+        - WI-0304-20000000_OBJ-001
+        - WI-0304-20000000_OBJ-002
+        paths:
+        - src/core/work-item-dispatch.ts
+      - id: WI-0304-20000000_CHANGE-002
+        type: production-code
+        summary: 'src/core/work-item-dispatch-agents.ts: the same rule (`canonical`, `splitIntent`, `changesOnlyIntent`, `reviewCommitsByRecord`, reading through `show` of the committed objects). `reviewState` uses it for the round count, the decision lookup and a new `reviewCommit` (the last counted commit of the review record whose decision is read, undefined when none is counted); `reviewLimitState` reports that `reviewCommit` instead of `git log -1 -- <record>`; `acceptedReReviews` builds its review commits from it; `reReviewFiles` reads the same set through `reviewState`. The comments of `reviewHistory`, `reviewState` and `acceptedReReviews` no longer say that every commit touching a review record is a review.'
+        objectiveRefs:
+        - WI-0304-20000000_OBJ-001
+        - WI-0304-20000000_OBJ-002
+        paths:
+        - src/core/work-item-dispatch-agents.ts
+      - id: WI-0304-20000000_CHANGE-003
+        type: test-code
+        summary: 'tests/claude-entry-dispatch/WI-0304.test.ts (new): four marked tests on temporary repositories built with the helpers of tests/support/claude-entry-dispatch.ts, asserting `classifyWorkItems` and `classifyRepositoryAgents` side by side and `reviewLimitState`; a helper of this file only writes a review record that carries a `task.intent`.'
+        objectiveRefs:
+        - WI-0304-20000000_OBJ-001
+        - WI-0304-20000000_OBJ-002
+        paths:
+        - tests/claude-entry-dispatch/WI-0304.test.ts
+      testImplementations:
+      - testCaseRef: WI-0304-10000000#test-case/WI-0304-10000000_TC-INTENT-EDIT-NOT-REVIEW
+        path: tests/claude-entry-dispatch/WI-0304.test.ts
+        selector: 'WI-0304-10000000_TC-INTENT-EDIT-NOT-REVIEW: an implementation commit that also changes only a review record intent is not a review round'
+        traceMarker: 'SDLC-TEST-CASE: WI-0304-10000000_TC-INTENT-EDIT-NOT-REVIEW'
+      - testCaseRef: WI-0304-10000000#test-case/WI-0304-10000000_TC-REVIEW-WITH-IMPLEMENTATION-RECORD
+        path: tests/claude-entry-dispatch/WI-0304.test.ts
+        selector: 'WI-0304-10000000_TC-REVIEW-WITH-IMPLEMENTATION-RECORD: a commit that changes the implementation record and the review record result is still counted as a review'
+        traceMarker: 'SDLC-TEST-CASE: WI-0304-10000000_TC-REVIEW-WITH-IMPLEMENTATION-RECORD'
+      - testCaseRef: WI-0304-10000000#test-case/WI-0304-10000000_TC-LAST-REVIEW-DECISION
+        path: tests/claude-entry-dispatch/WI-0304.test.ts
+        selector: 'WI-0304-10000000_TC-LAST-REVIEW-DECISION: the decision read is that of the last commit counted as a review, not of the last commit touching a review record'
+        traceMarker: 'SDLC-TEST-CASE: WI-0304-10000000_TC-LAST-REVIEW-DECISION'
+      - testCaseRef: WI-0304-10000000#test-case/WI-0304-10000000_TC-MERGE-AS-IS-FACTS
+        path: tests/claude-entry-dispatch/WI-0304.test.ts
+        selector: 'WI-0304-10000000_TC-MERGE-AS-IS-FACTS: the merge-as-is facts name the last review commit and no longer see an intent edit as a review'
+        traceMarker: 'SDLC-TEST-CASE: WI-0304-10000000_TC-MERGE-AS-IS-FACTS'
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0304-20000000_OBJ-001
+      - WI-0304-20000000_OBJ-002
+      - WI-0304-20000000_OBJ-003
+      tests:
+      - id: WI-0304-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0304-10000000#test-case/WI-0304-10000000_TC-INTENT-EDIT-NOT-REVIEW
+        - WI-0304-10000000#test-case/WI-0304-10000000_TC-REVIEW-WITH-IMPLEMENTATION-RECORD
+        - WI-0304-10000000#test-case/WI-0304-10000000_TC-LAST-REVIEW-DECISION
+        - WI-0304-10000000#test-case/WI-0304-10000000_TC-MERGE-AS-IS-FACTS
+        target: tests/claude-entry-dispatch/WI-0304.test.ts
+        command: yarn vitest run tests/claude-entry-dispatch/WI-0304.test.ts
+        status: passed
+        result: 'All four tests pass with the change (4 passed). Fail-without-change: with src/core/work-item-dispatch.ts and src/core/work-item-dispatch-agents.ts checked out from HEAD (the unchanged classifications) and the new test file kept, TC-INTENT-EDIT-NOT-REVIEW, TC-LAST-REVIEW-DECISION and TC-MERGE-AS-IS-FACTS fail (3 failed, 1 passed; .claude/.scratch/WI-0304/implementer-fail-without-change.txt). TC-REVIEW-WITH-IMPLEMENTATION-RECORD passes with or without the change: it guards against a rule that stops counting a commit that also touches the implementation record, which the unchanged code never does.'
+      - id: WI-0304-20000000_EXEC-002
+        type: operational
+        testCaseRefs:
+        - WI-0304-10000000#test-case/WI-0304-10000000_TC-OTHER-BEHAVIOR-UNCHANGED
+        target: The existing dispatch tests and the change set of the branch
+        command: yarn build; yarn test tests/work-item-dispatch.test.ts tests/claude-entry-dispatch.test.ts (through STATE gate-run); git diff --name-only master...HEAD; git diff master...HEAD -- tests/work-item-dispatch.test.ts tests/claude-entry-dispatch.test.ts
+        status: passed
+        result: 'Both files pass unchanged: 2 test files, 248 tests passed, exit 0 (.claude/.scratch/WI-0304/implementer-two-files.txt). The diff of those two files against master is empty. The changed paths are src/core/work-item-dispatch.ts, src/core/work-item-dispatch-agents.ts, tests/claude-entry-dispatch/WI-0304.test.ts and paths under .docs/work-items/WI-0304/; none is under schemas/, .claude/scripts/, .claude/agents/, .claude/hooks/ or scripts/.'
+      - id: WI-0304-20000000_EXEC-003
+        type: operational
+        testCaseRefs:
+        - WI-0304-10000000#test-case/WI-0304-10000000_TC-GATES
+        target: The WI-0304 context branch after the final edit
+        command: yarn typecheck; yarn build; yarn test (each through STATE gate-run); node ./bin/cli.js work-item validate --work-item WI-0304 --json
+        status: passed
+        result: 'Run after the final source and test edit: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (113 test files passed, 1664 tests passed, 1 skipped; .claude/.scratch/WI-0304/implementer-gate-yarn-test.txt). STATE validate, `node ./bin/cli.js work-item validate --work-item WI-0304 --json` and `node ./bin/cli.js hook precommit testCase` were run on the committed records after the commit.'
+    limitations:
+    - 'A commit that adds `task.intent` to a review record that has none, with the rest of the parsed record equal, is an intent-only edit and is not a review commit. The test review commits therefore carry a `summary` in their result so that the intent-carrying record is a real review.'
+    - 'A review record added on the branch (the parent lacks it) and a record version that does not parse count as a review commit, as before; no test covers either.'
+    - 'The tests call `classifyWorkItems` and `classifyRepositoryAgents` directly, not through the CLI or the dispatch preview (which adapts the same function from dist); TC-INTENT-EDIT-NOT-REVIEW does not classify the bare fixture before its first own commit.'
+    - '`reviewCommit` of the merge-as-is facts is now the last counted review commit within primary..branch, and undefined when none is counted; before it was the newest commit of the whole history touching the record. It is read only when a decision to merge as it is can be recorded, which needs a counted review commit.'
+    - The dispatch preview (.claude/scripts/sdlc-dispatch-preview.mjs) loads dist, so the running orchestrator takes the rule once the main checkout is built after the merge.

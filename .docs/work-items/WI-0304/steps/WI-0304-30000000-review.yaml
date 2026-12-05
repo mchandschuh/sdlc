@@ -52,7 +52,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -104,4 +104,80 @@ task:
         ref: .docs/work-items/WI-0304/steps/WI-0304-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: 'Round 1 review of branch WI-0304-review-commit-detection at tip 944d6d85 (one implementation commit on master: src/core/work-item-dispatch.ts, src/core/work-item-dispatch-agents.ts, tests/claude-entry-dispatch/WI-0304.test.ts and the task records). Decision: accepted, no high finding.
+
+      I read work-item.json, all three task records, the full diff and the changed code and tests themselves. Both classifications now build the review commits from reviewCommitsByRecord: for each commit of primary..branch that touches a review record it reads the record at the commit and at its parent and leaves the commit out for that record only when the parent has the record, both versions parse, the parsed record without task.intent is equal (canonical, splitIntent) and task.intent differs. A commit that changes task.result or task.status, with or without the implementation record, a record the commit adds or deletes, a comment-only change (parsed-equal) and an unparsable version stay review commits. classifyBranch and reviewState take the round count, the review record whose decision is read (the one whose last counted commit is the latest) and the new reviewCommit from that set; acceptedReReviews and reReviewFiles read the same set, and reviewLimitState reports reviewCommit from it instead of git log -1 on the record. I grepped both files and the scripts for any other read of review commits by touching a review path: none is left.
+
+      Gates through STATE gate-run on the tip: yarn typecheck 0, yarn build 0, yarn test 0 (second run: 1665 tests, 1664 passed, 1 skipped, 0 failed, 0 failed suites; the first run exited 1 because three tests/install files timed out their 10 s beforeAll hook while my mutation run shared the machine, and the three files pass alone through STATE gate-run: 3 files, 20 tests), STATE validate 0. The trace of sdlc work-item trace --work-item WI-0304: 10 rows, 0 gaps, 0 unresolved references. Every changed path is inside the implementation task''s ownedPaths (plus the WI-0304 task records) and outside every forbiddenFileWrites entry; the diff of tests/work-item-dispatch.test.ts and tests/claude-entry-dispatch.test.ts is empty. sdlc work-item amendments --work-item WI-0304 shows every requirement in force with no amends or conflict entries. The repository has no guidelines file on master, so no escalation area applies.'
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: '#criterion/CRIT-001'
+      status: satisfied
+      summary: 'Met by the code and by tests that fail on the unchanged code. I copied the unchanged master src, .claude/scripts, config and tests/support into .claude/.scratch/WI-0304/reviewer-mutation, kept the new test file and ran it: TC-INTENT-EDIT-NOT-REVIEW, TC-LAST-REVIEW-DECISION and TC-MERGE-AS-IS-FACTS fail, and TC-REVIEW-WITH-IMPLEMENTATION-RECORD passes, as the implementer recorded. That last case is a guard against an over-broad rule (a commit that also touches the implementation record must stay a review, round 2 rework) and fails if the rule ignored review commits that touch the implementation record. TC-INTENT-EDIT-NOT-REVIEW asserts both classifications side by side with the exact stage and round (review 2) after the intent edit, so correcting only the stage or only one classification fails it.'
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      findingRefs:
+      - '#finding/WI-0304-30000000_FIND-001'
+    - criterionRef: '#criterion/CRIT-002'
+      status: satisfied
+      summary: 'Met. The decision lookup takes the position of the last counted commit of each review record (a record with no counted commit gets -1, as an unchanged record always did), the re-review checks (acceptedReReviews, reReviewFiles) read the set of counted commits, and reviewLimitState reports reviewCommit from reviewState. TC-LAST-REVIEW-DECISION makes the first record (changes requested) the one touched last by an intent edit and asserts the stage equals the one before it and is not rework in both classifications; TC-MERGE-AS-IS-FACTS at limit 1 asserts reviewCommit is the real review commit, no problem, and after an implementation commit that also edits the intent, round 1 and the problem that the latest review does not request changes after the last implementation commit.'
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-003'
+      status: satisfied
+      summary: 'Met. tests/work-item-dispatch.test.ts and tests/claude-entry-dispatch.test.ts are untouched (git diff master...HEAD stat lists only the two src files, the new test file and the task records) and pass in the full suite; no schema, orchestrator script or agent definition changed; the new tests use temporary repositories built with the shared helpers, an empty temporary HOME and no live .docs data. The gates pass as recorded.'
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs: []
+    findings:
+    - id: WI-0304-30000000_FIND-001
+      severity: informational
+      status: waived
+      message: 'Priority lesser; not pursued. A comment-only or other parsed-equal change of a review record, a record the commit adds, and a record version that does not parse still count as review commits, and a commit that gives a review record a task.intent it lacked (rest equal) is an intent-only edit; no test covers these edges. They follow from the stated rule (a review is anything but an intent-only change), the implementer recorded them as limitations, and a reviewer always writes a result or status in its commit, so the cost of leaving them untested is low.'
+      requestedChange: None in this work item.
+      criterionRefs:
+      - '#criterion/CRIT-001'
+      affectedRefs:
+      - src/core/work-item-dispatch.ts
+      - src/core/work-item-dispatch-agents.ts
+      evidenceRefs:
+      - EVID-001
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0304-20000000#result/implementation
+      tier: inspection
+      source: agent
+      claim: 'The reviewer read work-item.json, every task record and git diff master...HEAD in full (both classification files and the new test file), compared each requirement and acceptance criterion with the code, and ran sdlc work-item amendments --work-item WI-0304 (every requirement in force, no amends or conflictRefs).'
+    - id: EVID-002
+      kind: test
+      ref: tests/claude-entry-dispatch/WI-0304.test.ts
+      tier: integration
+      source: host
+      claim: 'Through STATE gate-run --work-item WI-0304 --agent sdlc-reviewer on the tip: yarn typecheck 0, yarn build 0, yarn test 0 (.claude/.scratch/WI-0304/reviewer-suite-2.json: 1665 tests, 1664 passed, 1 skipped, 0 failed; the four WI-0304 tests passed), the three tests/install files that timed out their hook in the first run (.claude/.scratch/WI-0304/reviewer-suite.json) pass alone, STATE validate 0. The mutation run on the unchanged src (.claude/.scratch/WI-0304/reviewer-mutation) fails three of the four tests.'
+    - id: EVID-003
+      kind: command
+      ref: .docs/work-items/WI-0304/work-item.json
+      tier: cli-audit
+      source: host
+      claim: 'sdlc work-item trace --work-item WI-0304: 10 rows, 0 gaps, 0 unresolved references; each of the four executable cases has one testImplementations entry and one marker directly above a test whose title holds the id; TC-OTHER-BEHAVIOR-UNCHANGED and TC-GATES (operational) have recorded executions that passed and no marker, and I reproduced both (the empty diff of the two existing test files, the changed-path list, the gates). work-item merge-check is not registered in this build (Unknown arguments), so there is no merge-check result.'
+    limitations:
+    - 'work-item merge-check is not registered in this build, so there is no merge-check result; the merge train and the integrator judge conflicts.'
+    - 'The first full-suite run had three tests/install suites fail their 10 s beforeAll hook under load from my concurrent mutation run; they pass alone and the full suite passes on a second run, so I judge it a timing failure, not a defect of the branch.'
+    - 'The tests call classifyWorkItems and classifyRepositoryAgents directly, not through the CLI or the dispatch preview (which adapts the same function from dist), and merge-as-is was not run, only the facts it reads.'
+    nonClaims:
+    - This review is not an approval to deploy or publish; integration is the integrator's step.
+    executionReceipt:
+      executionId: WI-0304-30000000_EXEC-REVIEW-R1
+      status: succeeded

@@ -152,6 +152,58 @@ async function commitsTouching(root: string, primary: string, branch: string, pa
   return new Set(lines(await git(root, ['log', '--format=%H', `${primary}..${branch}`, '--', ...paths])));
 }
 
+/** A stable text of a parsed value, with object keys sorted, so two parses of equal records compare equal. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  const object = objectValue(value);
+  if (object) return `{${Object.keys(object).sort().map((key) => `${JSON.stringify(key)}:${canonical(object[key])}`).join(',')}}`;
+  return JSON.stringify(value) ?? 'undefined';
+}
+
+/** A task record's `task.intent` and the rest of the parsed record, each as a stable text; undefined when the record has no `task` mapping. */
+function splitIntent(envelope: unknown): { readonly intent: string; readonly rest: string } | undefined {
+  const object = objectValue(envelope);
+  const task = objectValue(object?.task);
+  if (!object || !task) return undefined;
+  const { intent, ...rest } = task;
+  return { intent: canonical(intent), rest: canonical({ ...object, task: rest }) };
+}
+
+/**
+ * Whether a commit changes a task record only in its `task.intent`: the parent has the record, both versions parse, the
+ * parsed record without `task.intent` is equal and `task.intent` differs. A commit that adds or deletes the record, changes
+ * anything else in it, or leaves it parsed-equal (a comment-only change) does not.
+ */
+function changesOnlyIntent(before: string | undefined, after: string | undefined): boolean {
+  if (before === undefined || after === undefined) return false;
+  try {
+    const previous = splitIntent(YAML.parse(before) as unknown);
+    const current = splitIntent(YAML.parse(after) as unknown);
+    return previous !== undefined && current !== undefined && previous.rest === current.rest && previous.intent !== current.intent;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The review commits of each review task record: the commits of `primary..branch` that touch the record, without those
+ * whose only change to it is to `task.intent`. Such a commit, which an implementer makes to correct a review record's
+ * intent after a reviewer's finding asked for it through a scope request, is an implementation commit, not a review.
+ */
+async function reviewCommitsByRecord(root: string, primary: string, branch: string, reviews: readonly TaskRecord[]): Promise<Map<string, Set<string>>> {
+  const byRecord = new Map<string, Set<string>>();
+  for (const review of reviews) {
+    const counted = new Set<string>();
+    for (const sha of await commitsTouching(root, primary, branch, [review.path])) {
+      const before = await git(root, ['show', `${sha}^:${review.path}`]);
+      const after = await git(root, ['show', `${sha}:${review.path}`]);
+      if (!changesOnlyIntent(before, after)) counted.add(sha);
+    }
+    byRecord.set(review.path, counted);
+  }
+  return byRecord;
+}
+
 /** `changes-requested`, `changes_requested` and `Changes Requested` are the same decision. */
 function normalizeDecision(decision: unknown): string | undefined {
   return typeof decision === 'string' ? decision.trim().toLowerCase().replace(/[\s-]+/gu, '_') : undefined;
@@ -159,7 +211,8 @@ function normalizeDecision(decision: unknown): string | undefined {
 
 /**
  * Review history of a context branch. A round is a run of review commits: a second commit in the same
- * round does not start a new round. Only an implementation commit in between does.
+ * round does not start a new round. Only an implementation commit in between does. A review commit is a
+ * commit that changes a review record in more than its `task.intent` (`reviewCommitsByRecord`).
  */
 function reviewHistory(order: ReadonlyMap<string, number>, implementationCommits: ReadonlySet<string>, reviewCommits: ReadonlySet<string>): { rounds: number; reviewedAfterImplementation: boolean } {
   let rounds = 0;
@@ -167,7 +220,7 @@ function reviewHistory(order: ReadonlyMap<string, number>, implementationCommits
   let last: 'review' | 'implementation' | undefined;
   for (const sha of order.keys()) {
     if (reviewCommits.has(sha)) {
-      // A commit that touches both records is the reviewer completing the tasks: a review commit.
+      // A commit that changes a review record beyond its intent is a review, also when it touches the implementation record.
       if (implementedSinceReview) rounds += 1;
       implementedSinceReview = false;
       last = 'review';
@@ -190,15 +243,15 @@ async function classifyBranch(root: string, primary: string, workItemId: string,
   const reviews = tasks.get('review') ?? [];
   const order = await commitOrder(root, primary, branch);
   const implementationCommits = await commitsTouching(root, primary, branch, implementations.map((task) => task.path));
-  const reviewCommits = await commitsTouching(root, primary, branch, reviews.map((task) => task.path));
+  const reviewRecordCommits = await reviewCommitsByRecord(root, primary, branch, reviews);
+  const reviewCommits = new Set([...reviewRecordCommits.values()].flatMap((counted) => [...counted]));
   const { rounds, reviewedAfterImplementation } = reviewHistory(order, implementationCommits, reviewCommits);
 
-  // The decision of the review record that was committed last.
+  // The decision of the review record whose last review commit is the latest.
   let review: TaskRecord | undefined;
   let reviewPosition = -1;
   for (const task of reviews) {
-    const touching = await commitsTouching(root, primary, branch, [task.path]);
-    const position = Math.max(-1, ...[...touching].map((sha) => order.get(sha) ?? -1));
+    const position = Math.max(-1, ...[...(reviewRecordCommits.get(task.path) ?? [])].map((sha) => order.get(sha) ?? -1));
     if (position >= reviewPosition) {
       reviewPosition = position;
       review = task;
