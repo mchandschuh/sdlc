@@ -52,7 +52,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -104,4 +104,104 @@ task:
         ref: .docs/work-items/WI-0330/steps/WI-0330-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch WI-0330-stable-test-runs at tip f94e5580 (two implementation commits on master: vitest.config.ts, the explicit hook timeouts of seven install test files and of the WI-0295 test, and tests/vitest-config/WI-0330.test.ts with 4 marked tests). Decision: accepted, no high finding. I read work-item.json, all task records, the full diff and the changed code and tests, and ran `sdlc work-item amendments --work-item WI-0330` (every requirement in force, no amends or conflicts). vitest.config.ts sets test.hookTimeout 120000 and test.poolOptions.forks { minForks 1, maxForks 2 } beside the unchanged exclude and setupFiles, with no pool key, so the default forks pool stays. Every hook call of the eleven listed files has a literal of at least 120000 or a const bound to one: afterAll(cleanupWorlds, 120_000) in seven files, afterEach(removeTemporaryDirectories, 120_000) in WI-0298, the multi-line afterAll of WI-0295 closing with TIME_LIMIT_MS (300_000); WI-0290-acceptance, WI-0299 and WI-0299-init already had 120_000 on master and are untouched, and tests/support/installer.ts defines no hook. The changed lines of existing test files are exactly those arguments. No escalation area applies: the repository has no .docs/repository-guidelines.md on master."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: >-
+          Met by the code and by tests that fail if it breaks. TC-HOOK-TIMEOUT and TC-WORKER-CAP load the real vitest.config.ts and assert hookTimeout 120000 and integer minForks/maxForks within 1 to 4 (min at most max) and no non-forks pool. TC-EXPLICIT-HOOK-TIMEOUTS parses the eleven files with the TypeScript compiler, resolves a const bound to a numeric literal, requires at least one hook call per file, and checks its own parser against a bad snippet (missing argument, 119_999, a name bound to 10_000, an unbound name) and a good one. TC-CAP-STARTS runs a child vitest on a temporary root with the repository pool and timeout values and expects exit 0 and one passed test. The implementer's fail-without-change proof (.claude/.scratch/WI-0330/implementer-pre-change-run.txt, 3 failed and 1 passed against the unchanged configuration and hook lines) is recorded and I read the assertions against it. I mutated a scratch copy outside the worktree: a child config with `maxForks` 2 alone gives "no tests / Errors 1", so TC-CAP-STARTS does fail for the cap vitest 2.1.9 refuses, and it passing before the change is honest (the old configuration sets no pool values), as the record states.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: >-
+          Met. I re-read the recorded load run (.claude/.scratch/WI-0330/load): five rounds, in each the measured run and two other runs started within 0.2 s of each other, all 15 runs exit 0 with 113 files and 1664 passed, 1 skipped, and 0 "Hook timed out" in all 15 outputs and in the gate-run outputs. The earlier failed attempts (ENOSPC on the full /tmp, an invalid TMPDIR inside the worktree, a maxForks 4 round with test timeouts at load 70 to 105 that led to maxForks 2) are kept and disclosed, and the five rounds were restarted from round 1 as the strategy prescribes. The diff deletes no test, adds no .skip, .todo, .only, xit or xdescribe, changes no assertion, and keeps every marker line and title; the only added SDLC-TEST-CASE lines are the four of tests/vitest-config/WI-0330.test.ts.
+        evidenceRefs:
+          - EVID-001
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0330-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: >-
+          Met. `git diff --name-only master...HEAD` lists vitest.config.ts, eight existing test files and one new one under tests/, and the three task records of this work item; every code path is in the implementation task's ownedPaths, none matches a forbiddenFileWrites entry (config/defaults.json, src/, schemas/, scripts/, .claude/, config/, SKILL.md and README.md are untouched), and the change to the test-strategy record (defined to awaiting-review) is the implementer's status step under .docs/work-items/WI-0330/ that REQ_005_AC_002 allows, as in WI-0298. The gates pass on the tip as I ran them (EVID-002). The new tests use a temporary directory and the repository root only, no live .docs data, network or providers.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs:
+          - "#finding/WI-0330-30000000_FIND-002"
+          - "#finding/WI-0330-30000000_FIND-003"
+    findings:
+      - id: WI-0330-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. testTimeout is not set, and the discarded attempt 4 (maxForks 4, host load 70 to 105) shows tests with the default 5000 ms or explicit 30 s to 180 s timeouts still fail on a saturated host. REQ_001 records that testTimeout is not set because the request says only 'if needed' and its failures are hook timeouts; the request leaves a further option to the user (non-goal options-not-chosen). With the cap of 2, five rounds passed, and my own full run passed. No work item is filed: the choice of a further option is the owner's."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - vitest.config.ts
+        evidenceRefs:
+          - EVID-002
+          - EVID-003
+      - id: WI-0330-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The failing hook of the original 'Hook timed out in 10000ms' failures is inferred (the afterAll(cleanupWorlds) without a timeout), not confirmed, because vitest names only the file. The fix covers every hook with an explicit timeout and a 120 s default, so the cause does not need to be named for the requirements to hold."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - tests/install
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0330-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued, already queued. The tmpfs /tmp of this host ran out of inodes (leaked sdlc-* fixture directories) while the implementer worked, so plain runs failed with ENOSPC and the load run used a TMPDIR on disk. The implementer queued the draft WI-0330-sdlc-implementer-leaked-test-fixtures-exhaust-tmp-inodes in the proposal-only draft directory; I checked it exists and did not duplicate it. At review /tmp had 1 percent of its inodes used and my plain-/tmp full run passed."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - tests/support/installer.ts
+        evidenceRefs:
+          - EVID-002
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0330-20000000#result/implementation
+        tier: inspection
+        source: agent
+        claim: >-
+          The reviewer read work-item.json, every task record and `git diff master...HEAD` in full (vitest.config.ts, the hook lines of eight existing test files, tests/vitest-config/WI-0330.test.ts), compared each requirement and acceptance criterion with the code, checked the changed paths against ownedPaths and forbiddenFileWrites, and ran `sdlc work-item amendments --work-item WI-0330`.
+      - id: EVID-002
+        kind: test
+        ref: tests/vitest-config/WI-0330.test.ts
+        tier: integration
+        source: host
+        claim: "Through `STATE gate-run --work-item WI-0330 --agent sdlc-reviewer` on tip f94e5580: yarn typecheck 0, yarn build 0, yarn test 0 on plain /tmp (.claude/.scratch/WI-0330/reviewer-test.json: 1665 tests, 1664 passed, 0 failed, 1 skipped, 437.6 s; all 4 WI-0330 tests passed), `node ./bin/cli.js work-item validate --work-item WI-0330 --json` 0 with no findings, STATE validate 0. `STATE gates` prints yarn typecheck, yarn build and yarn test."
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0330/work-item.json
+        tier: cli-audit
+        source: host
+        claim: "`sdlc work-item trace --work-item WI-0330`: 12 rows, 0 gaps, 0 unresolved references; the four executable cases have one implementation and one marker each, and the four operational cases have recorded executions that passed and no marker. I reproduced the gates, the changed-path check and the diff inspection. I read the five recorded load rounds (start times, exit codes, counts, Hook timed out counts) but did not repeat them. `sdlc work-item merge-check` is not registered in this build (Unknown arguments), so there is no merge-check result."
+    limitations:
+      - "I did not repeat the five-round load acceptance (three concurrent full runs, five times, about 70 minutes); I read its recorded evidence and ran one full suite under the host load of that moment."
+      - "The recorded load rounds ran with TMPDIR on disk and on a host quieter than during the failures the request names; a host as saturated as the discarded attempt 4 may still fail tests with other timeouts."
+      - "`work-item merge-check` is not registered in this build, so there is no merge-check result."
+      - "The count of master's tests was derived by the implementer, not run; my run of the branch shows 1664 passed and 1 skipped, which is consistent."
+    nonClaims:
+      - This review is not an approval to deploy or publish; integration is the integrator's step.
+    executionReceipt:
+      executionId: WI-0330-30000000_EXEC-REVIEW-R1
+      status: succeeded
