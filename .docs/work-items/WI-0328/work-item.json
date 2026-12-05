@@ -1,0 +1,247 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0328",
+  "status": "planned",
+  "title": "Integrator: merge without a re-review when a conflicted rebase left the accepted change identical, hunk by hunk",
+  "type": "feature",
+  "priority": "high",
+  "authoredBy": "sdlc-stability-improver WI-0266",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "high",
+    "implementation": "moderate",
+    "testing": "moderate"
+  },
+  "objective": "Add a read-only command to the orchestrator state script, `STATE rebase-compare --old-base <commit> --accepted-tip <commit> --rebased-tip <commit> [--primary <branch>]`, that compares the change of an accepted branch (`git diff -U0 <old base> <accepted tip>`) with the change of the same branch after a rebase (`git diff -U0 <new base> <rebased tip>`, the new base being the merge base of the rebased tip and the primary branch), without `index` lines, context lines or hunk line numbers, over every file of either change, and reports `identical` (exit 0) or each file that differs (exit 1). After a rebase that stopped on a conflict, the integrator and the sdlc-rebaser run it: when it reports `identical`, no re-review is recorded and the integrator gates and merges in the same run, naming the resolved files, the accepted and rebased tips and the comparison result in the merge commit; when it reports a difference or cannot run, `STATE rereview` and the re-review follow as today. SKILL.md section 7, the integrator, the rebaser, the reviewer's Re-review section and the `rereview` usage text state the same rule.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0328-identical-rebase-no-rereview",
+      "created": false,
+      "rationale": "Isolates the new `rebase-compare` command of the state script, the integrator, rebaser and reviewer definitions, SKILL.md section 7, the re-pinned WI-0122 and WI-0275 tests and the new tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nObserved in the sdlc repository (~/src/github/sdlc) by the stability review of WI-0119, WI-0145,\nWI-0260, WI-0264 and WI-0266, all merged on 2026-12-02. Sources: the `rereview`, `claim`, `agent-finished`\nand gate events of the orchestrator event log, the commits named below, and the transcripts of the integrator\nand reviewer runs that the dispatcher session of 2026-12-01T20:00:07Z started. All times are UTC.\n\nSince WI-0122 a rebase that stopped on a conflict requires a re-review \"however the conflict was resolved\"\n(SKILL.md section 7; WI-0122_REQ_003; step 3 of the Gate in `.claude/agents/sdlc-integrator.md`). Many of these\nconflicts are positional: two work items add text at the same place (a test block at the end of a shared test\nfile, a section behind the same SKILL.md section), and the resolution keeps both additions. After such a\nresolution the rebased branch makes exactly the change the reviewer accepted. Nothing checks that, so the\nwhole change is reviewed and gated again, and the integration starts over.\n\nBoth integrator-recorded re-reviews of the five reviewed work items were of this kind:\n\n| | WI-0266 | WI-0145 |\n| --- | --- | --- |\n| Accepted tip, rebased tip | 585a381d, c4a2129b | 0cd7078e, 6d57dcc0 |\n| Conflict | `SKILL.md`: WI-0264, merged four minutes earlier, added paragraphs at the end of section 3.6; WI-0266 adds section 3.7 directly behind it | `tests/agent-definitions.test.ts` and `tests/claude-entry-dispatch.test.ts`: both sides added a `describe` block at the end of the file |\n| Change of the accepted branch against its base, and of the rebased branch against its base | identical: 19 files, 26 hunks | identical: 9 files, 15 hunks |\n| First integrator run: gates passed, re-review recorded | 17:30:17, 17:30:21 | 17:34:12, 17:34:18 |\n| Re-review | 17:30:38 to 17:36:47, accepted; typecheck, build and the suite run again on the same tip (173 s waiting for turns, 102 s running) | 17:34:32 to 17:38:27, accepted; the three gates run again on the same tip (103 s running) |\n| Second integrator run | 17:37:18 to 17:41:46: rebase, the three gates again (113 s waiting, 99 s running), merge 5e4ffbed at 17:41:28 | 17:41:48 to 17:46:12: rebase, the three gates again (102 s waiting, 101 s running), merge 8ba15da0 at 17:45:57 |\n| Merge delayed by | about 11 minutes | about 11 minutes |\n\n\"Identical\" is the result of this comparison: `git diff -U0 <old base> <accepted tip>` and\n`git diff -U0 <new base> <rebased tip>`, with the `index` lines dropped and the line numbers of the hunk\nheaders ignored, are the same text: the same files, the same hunks in the same order, the same removed and\nadded lines. A resolution that dropped, changed or split a line of either side would show as a difference.\n\nCost for the two work items: two reviewer runs and two integrator runs that changed no outcome, four more\nfull-suite runs (about 390 s of suite time while `gateConcurrency` is 2), and about nine minutes of the\nintegrator slot of `master` for the two second runs, at a time when the process review of 2026-12-02 counts 16\nwork items in stage `integrate`.\n\nHow often. From 2026-11-30T21:55Z (WI-0122 merged) to 2026-12-02T18:00Z integrators recorded a re-review for\n26 rebased tips. For 25 the accepted tip can be taken from the reviewer's result before the record. The same\ncomparison finds the change identical for 11 of the 25: WI-0144, WI-0173, WI-0178, WI-0262, WI-0133, WI-0134,\nWI-0190, WI-0266, WI-0145, WI-0186 and WI-0245. Ten of these re-reviews have finished; every one accepted the\nbranch and sent no work back (the re-review of WI-0245 was running when this was written). The other 14 show\na difference and would keep their re-review.\n\nWhat remains to come: 23 planned or active work items own `tests/agent-definitions.test.ts` in their\nimplementation task, 14 own `tests/claude-entry-dispatch.test.ts`, and 23 own `SKILL.md`. Their plans were made\nbefore WI-0203 and WI-0277 gave each work item its own test file, and `SKILL.md` has no such split.\n\nThis narrows the independent review, as WI-0122 did on the user's decision of 2026-11-29 (\"if the rebase is\nclean no/op and tests still pass, we can proceed w/ merge confidently\"). Approving this draft is the same kind\nof decision: it treats a conflicted rebase that provably left the change as it was like a clean one.\n\nChecked for a duplicate: none. Nearest: WI-0122 (complete; re-review only after a conflict), WI-0203 and\nWI-0277 (complete; a test file per work item, for plans made after them), WI-0274 (active; merge train of\nnon-conflicting work items), WI-0275 (active; keeps `integrate` branches rebased and sends a conflict to an\n`sdlc-rebaser`, with \"the review and re-review requirements must not be weakened\", WI-0275_REQ_007), WI-0086\nand WI-0201 (complete; holds while a re-review is in progress), and the draft\n`WI-0261-sdlc-stability-improver-group-help-golden-conflicts` (one group help file).\n\n## Required behavior\n\n- A read-only command (the plan decides whether of the sdlc CLI or of the orchestrator state script) compares\n  the change of an accepted branch with the change of the same branch after a rebase: given the old base, the\n  accepted tip and the rebased tip, it reports `identical` when the two changes are the same files with the\n  same hunks, in the same order, with the same removed and added lines, compared without context lines and\n  without line numbers, over every file of the change. Otherwise it names each file that differs. It exits 0\n  for `identical` and 1 otherwise, writes nothing, and the agent guard treats it as read-only.\n- The integrator runs it after a rebase that stopped on a conflict and has finished. When it reports\n  `identical`, the integrator records no re-review: it goes on to the gates and, when every gate passes on the\n  rebased tip, merges in the same run, as after a rebase without a conflict.\n- The merge commit of such a merge names every file whose conflict was resolved, the accepted tip and the\n  rebased tip, and says that the comparison found the change identical, beside the `Shared files:` paragraph.\n- When the command reports a difference, or cannot run, the rule of today applies unchanged: `STATE rereview`,\n  no merge, a re-review of the rebased branch.\n- The rule reads the same wherever it is written: SKILL.md section 7, the integrator's Gate, the reviewer's\n  statement of why a re-review happens, and the usage text of `STATE rereview`. The requirement that changes\n  WI-0122_REQ_003 declares it in `amends`.\n- Tests cover: two additions at the same place resolved by keeping both (`identical`), a resolution that drops\n  a line of the primary branch, one that changes a line of the branch, one that splits the branch's addition\n  around the other side's lines, a file added to or missing from the rebased change, and a rebase without a\n  conflict.\n\n## Scope limits\n\n- The comparison judges text only. It gives what a rebase without a conflict gives, where Git placed the same\n  hunks itself, and no more: two work items that make competing demands on one file without changing the same\n  lines are found by the gates or not at all, as after every clean rebase since WI-0122.\n- No change to the review before the first integration, to the gates, to the round limits, or to the handoff\n  to an implementer. A branch that received implementer commits after its accepted review is reviewed again,\n  as today, also when a handoff led to them.\n- No change to how a conflict is resolved, or to who resolves it. If an `sdlc-rebaser` (WI-0275) resolves the\n  conflict, the same comparison decides about the re-review of its result.\n- No change to the holds of WI-0086 and WI-0201, to the merge train (WI-0274), or to the landed-records rule of\n  WI-0128 and WI-0276.\n- The gates are not reduced: every gate still runs on the rebased tip before the merge.\n",
+    "sha256": "bebf27e969b6b7196be0df9ae30b345acd09abcd2907fc20d0a54754091f56b9"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "rebase-compare-command",
+      "description": "Add `STATE rebase-compare --old-base <commit> --accepted-tip <commit> --rebased-tip <commit> [--primary <branch>]` to .claude/scripts/sdlc-orchestrator-state.mjs, with its entry in the usage text at the top of the script: a read-only comparison of the accepted change with the rebased change that prints its outcome and the files that differ and exits 0 only for `identical`.",
+      "reason": "Request, Required behavior 1."
+    },
+    {
+      "name": "integrator-identical-merge",
+      "description": "In stage `integrate` of .claude/agents/sdlc-integrator.md, Gate step 3: after a rebase that stopped on a conflict, run `STATE rebase-compare`; `identical` goes on to step 4 and the merge in the same run with no `STATE rereview`, a difference or a failure of the command records `STATE rereview` as today. The Merge subsection adds a `Resolved conflicts:` paragraph after the `Shared files:` paragraph for such a merge.",
+      "reason": "Request, Required behaviors 2, 3 and 4."
+    },
+    {
+      "name": "rebaser-identical",
+      "description": "In .claude/agents/sdlc-rebaser.md, \"When every gate passes\": after a rebase that stopped on a conflict, run `STATE rebase-compare`; `identical` records no re-review, a difference or a failure of the command records `STATE rereview` as today.",
+      "reason": "Request, Scope limits 3."
+    },
+    {
+      "name": "rule-wording",
+      "description": "State the rule in SKILL.md section 7 (the rebase rule and the branch-refresher and rebaser paragraph), the integrator's Gate, the Re-review section of .claude/agents/sdlc-reviewer.md and the `rereview` usage text of the state script, and re-pin the expected wording in the existing WI-0122 and WI-0275 tests that pin these passages.",
+      "reason": "Request, Required behavior 5."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-other-process-change",
+      "description": "Do not change the review before the first integration, the gates or their number, the round limits, the handoff to an implementer and its re-review (the implementer's `STATE rereview` after a handoff and the branch refresher's handoff brief), how or by whom a conflict is resolved (Gate step 2 of the integrator and \"Resolve only the conflicts\" of the rebaser), the holds of WI-0086 and WI-0201, the dispatch classification, the merge train, the branch refresher, or the landed-records rule of the Merge subsection.",
+      "reason": "Request, Scope limits 2, 3, 4 and 5.",
+      "forbiddenFileWrites": [
+        ".claude/agents/sdlc-implementer.md",
+        ".claude/scripts/sdlc-merge-train.mjs",
+        ".claude/scripts/sdlc-branch-refresher.mjs",
+        ".claude/scripts/sdlc-dispatch-preview.mjs",
+        "src/core/work-item-dispatch-agents.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "text-only-comparison",
+      "description": "The comparison judges the text of the two changes only: it does not look for competing demands of two work items on one file that change different lines, which the gates find or not, as after every clean rebase.",
+      "reason": "Request, Scope limits 1.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-cli-or-schema-change",
+      "description": "The command is part of the orchestrator state script, not of the sdlc CLI: no new CLI command, golden help, characterization row or schema.",
+      "reason": "Request, Required behavior 1 leaves the choice to the plan; the state script already holds the read-only `refreshed` command and the `rereview` command whose rule this changes (Decisions of the planning commit).",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/",
+        "tests/fixtures/cli-help/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "real-machine-state",
+      "description": "Tests never read or write the user's HOME, SDLC_HOME or SDLC_CONFIG, a real ~/.sdlc or ~/.claude, the network, or the repository's own `.docs/work-items` data; they use temporary repositories.",
+      "reason": "Planning rule for tests; the request names only temporary-repository scenarios.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0328_REQ_001",
+        "name": "rebase-compare-command",
+        "description": "The orchestrator state script must have a read-only command, `STATE rebase-compare --old-base <commit> --accepted-tip <commit> --rebased-tip <commit> [--primary <branch>]`, that compares the change of the accepted branch, `git diff -U0 <old base> <accepted tip>`, with the change of the rebased branch, `git diff -U0 <new base> <rebased tip>`, where the new base is the merge base of the rebased tip and the primary branch (`--primary <branch>`; without it `master` when that branch exists, otherwise `main`), both with the `index` lines dropped and the line numbers of the hunk headers ignored, over every file of either change. When the two are the same files with the same hunks in the same order and the same removed and added lines, it prints one JSON object whose `outcome` is `identical` and whose `files` is empty, and exits 0. Otherwise it prints `outcome` `different` with `files` naming each file whose change differs, a file present in only one of the two changes included, and no file whose change is the same, and exits 1. A missing option or a commit that does not resolve exits 1 with one line on standard error and never reports `identical`. It writes nothing, and the agent guard treats it as read-only.",
+        "reason": "Request, \"Required behavior\" 1: \"A read-only command (the plan decides whether of the sdlc CLI or of the orchestrator state script) compares the change of an accepted branch with the change of the same branch after a rebase: given the old base, the accepted tip and the rebased tip, it reports `identical` when the two changes are the same files with the same hunks, in the same order, with the same removed and added lines, compared without context lines and without line numbers, over every file of the change. Otherwise it names each file that differs. It exits 0 for `identical` and 1 otherwise, writes nothing, and the agent guard treats it as read-only.\" The comparison itself is the one the request defines under \"Observed need\": \"`git diff -U0 <old base> <accepted tip>` and `git diff -U0 <new base> <rebased tip>`, with the `index` lines dropped and the line numbers of the hunk headers ignored, are the same text.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0328_REQ_001_AC_001",
+            "description": "In a temporary repository, for a branch rebased onto a primary branch where both added lines at the same place of one file and the conflict was resolved by keeping both additions, and for a branch rebased without a conflict onto a primary branch whose change moves the lines of the branch's change to other line numbers, `rebase-compare` given the old base, the accepted tip and the rebased tip exits 0 and prints `outcome` `identical` with an empty `files`."
+          },
+          {
+            "id": "WI-0328_REQ_001_AC_002",
+            "description": "With a resolution that drops a line the primary branch added, one that changes a line of the branch's addition, one that splits the branch's addition around the primary branch's lines, a rebased change that changes a file the accepted change does not, and a rebased change that lacks a file the accepted change changes, `rebase-compare` exits 1, prints `outcome` `different`, and its `files` names exactly the file concerned and not another file whose change is the same in both."
+          },
+          {
+            "id": "WI-0328_REQ_001_AC_003",
+            "description": "`rebase-compare` without one of its three commit options, or with a value that names no commit, exits 1 with exactly one line on standard error and prints no `identical` outcome."
+          },
+          {
+            "id": "WI-0328_REQ_001_AC_004",
+            "description": "Every run of `rebase-compare`, whatever its outcome, leaves the refs, the index, the working tree status and the orchestrator state directory of the Git common directory (item state and event log) as they were."
+          },
+          {
+            "id": "WI-0328_REQ_001_AC_005",
+            "description": "The agent guard allows a `rebase-compare` call of the state script for the roles `read-only`, `reviewer`, `strategy-reviewer`, `integrator` and `rebaser`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0328_REQ_002",
+        "name": "integrator-merges-identical",
+        "description": "After its rebase that stopped on a conflict has finished, the integrator must run `STATE rebase-compare` with the old base and the old tip it noted before the rebase (the accepted tip) and the rebased tip. When it reports `identical`, the integrator records no re-review: it goes on to the gate step and, when every gate passes on the rebased tip, merges in the same run, as after a rebase without a conflict.",
+        "reason": "Request, \"Required behavior\" 2: \"The integrator runs it after a rebase that stopped on a conflict and has finished. When it reports `identical`, the integrator records no re-review: it goes on to the gates and, when every gate passes on the rebased tip, merges in the same run, as after a rebase without a conflict.\"",
+        "amends": [
+          {
+            "ref": "WI-0122_REQ_003",
+            "kind": "amends",
+            "reason": "WI-0122_REQ_003 requires a re-review after every rebase that stopped on a conflict, however it was resolved. A conflicted rebase whose resolution `STATE rebase-compare` finds identical to the accepted change, hunk by hunk, is now gated and merged in the same run without a re-review; a difference, or a comparison that cannot run, still requires the re-review of WI-0122_REQ_003_AC_001, and the classification of WI-0122_REQ_003_AC_002 is unchanged."
+          },
+          {
+            "ref": "WI-0131_REQ_007",
+            "kind": "amends",
+            "reason": "WI-0131_REQ_007 keeps the re-review after a conflicted rebase for a work item with a user's merge-as-is decision. That re-review now follows the same rule as for every work item: it is not recorded when `STATE rebase-compare` finds the rebased change identical to the change the decision covers. Every other gate of WI-0131_REQ_007 stays."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0328_REQ_002_AC_001",
+            "description": "In Gate step 3 of stage `integrate` of .claude/agents/sdlc-integrator.md, a rebase that stopped on a conflict, once the test suite of step 2 passes, is followed by `STATE rebase-compare` with `--old-base` the old base, `--accepted-tip` the old tip, `--rebased-tip` the rebased tip and `--primary` the primary branch; when it exits 0 and reports `identical`, the integrator runs no `STATE rereview`, goes on to step 4 (every gate on the rebased tip) and, when every gate passes, merges in the same run."
+          }
+        ]
+      },
+      {
+        "id": "WI-0328_REQ_003",
+        "name": "merge-commit-names-identical-resolution",
+        "description": "The merge commit of a merge after a conflicted rebase that the comparison found identical must name every file whose conflict was resolved, the accepted tip and the rebased tip, and say that the comparison found the change identical, beside the `Shared files:` paragraph.",
+        "reason": "Request, \"Required behavior\" 3: \"The merge commit of such a merge names every file whose conflict was resolved, the accepted tip and the rebased tip, and says that the comparison found the change identical, beside the `Shared files:` paragraph.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0328_REQ_003_AC_001",
+            "description": "The Merge subsection of stage `integrate` of .claude/agents/sdlc-integrator.md gives the merge message, when Gate step 3 found a conflicted rebase identical, a `Resolved conflicts:` paragraph directly after the `Shared files:` paragraph that names every file whose conflict was resolved, the accepted tip and the rebased tip, and says that `STATE rebase-compare` found the change identical."
+          }
+        ]
+      },
+      {
+        "id": "WI-0328_REQ_004",
+        "name": "difference-keeps-rereview",
+        "description": "When the comparison reports a difference, or cannot run, the rule of today must apply unchanged: `STATE rereview`, no merge, a re-review of the rebased branch.",
+        "reason": "Request, \"Required behavior\" 4: \"When the command reports a difference, or cannot run, the rule of today applies unchanged: `STATE rereview`, no merge, a re-review of the rebased branch.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0328_REQ_004_AC_001",
+            "description": "In Gate step 3 of .claude/agents/sdlc-integrator.md, when `STATE rebase-compare` exits with any status other than 0, whether it reports `different` or fails, the integrator records `STATE rereview --work-item <ID> --tip \"$(git rev-parse HEAD)\" --by sdlc-integrator --file <f> [--file <f> ...]` naming the shared files and every other file whose conflict it resolved, releases the lock, reports `re-review-required`, and does not merge; no item of the Gate runs `STATE rereview` outside a rebase that stopped on a conflict."
+          }
+        ]
+      },
+      {
+        "id": "WI-0328_REQ_005",
+        "name": "rule-reads-the-same",
+        "description": "The rule must read the same in SKILL.md section 7, the integrator's Gate, the reviewer's statement of why a re-review happens, and the usage text of `STATE rereview`: a rebase that stopped on a conflict requires a re-review unless `STATE rebase-compare` finds the rebased change identical to the accepted change, in which case it is merged without one once every gate passes.",
+        "reason": "Request, \"Required behavior\" 5: \"The rule reads the same wherever it is written: SKILL.md section 7, the integrator's Gate, the reviewer's statement of why a re-review happens, and the usage text of `STATE rereview`. The requirement that changes WI-0122_REQ_003 declares it in `amends`.\"",
+        "amends": [
+          {
+            "ref": "WI-0122_REQ_004",
+            "kind": "amends",
+            "reason": "WI-0122_REQ_004 has SKILL.md section 7, the reviewer's Re-review section and the `rereview` usage text say that a rebase that stopped on a conflict requires a re-review however the conflict was resolved. They now state the exception of WI-0328_REQ_002: no re-review when `STATE rebase-compare` finds the change identical. The clean-rebase rule, the merge commit naming the shared files, and the refusal of `rereview` without `--file` stay."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0328_REQ_005_AC_001",
+            "description": "Section 7 of SKILL.md, Gate step 3 of .claude/agents/sdlc-integrator.md and the Re-review section of .claude/agents/sdlc-reviewer.md each name `STATE rebase-compare` (in SKILL.md as `rebase-compare` of the state script) and say that a rebase that stopped on a conflict is merged without a re-review when the comparison reports `identical`, and otherwise requires a re-review; none of them still says that a conflicted rebase requires a re-review however the conflict was resolved, without that exception."
+          },
+          {
+            "id": "WI-0328_REQ_005_AC_002",
+            "description": "The `rereview` entry of the usage text at the top of .claude/scripts/sdlc-orchestrator-state.mjs says that a rebase that stopped on a conflict is recorded unless `rebase-compare` reports the change identical, and the command still refuses a request without `--file` with exit 1 and records nothing."
+          }
+        ]
+      },
+      {
+        "id": "WI-0328_REQ_006",
+        "name": "rebaser-uses-the-comparison",
+        "description": "When an sdlc-rebaser resolves the conflict, the same comparison must decide about the re-review of its result: `identical` records no re-review, a difference or a comparison that cannot run records `STATE rereview` as today.",
+        "reason": "Request, \"Scope limits\" 3: \"No change to how a conflict is resolved, or to who resolves it. If an `sdlc-rebaser` (WI-0275) resolves the conflict, the same comparison decides about the re-review of its result.\"",
+        "amends": [
+          {
+            "ref": "WI-0275_REQ_004",
+            "kind": "amends",
+            "reason": "WI-0275_REQ_004 sends every result of the sdlc-rebaser to a re-review (`STATE rereview --by sdlc-rebaser` once the gates pass). The rebaser now runs `STATE rebase-compare` first and records no re-review when it reports `identical`; the branch then returns to stage `integrate` as after a clean rebase. A difference or a failed comparison keeps the re-review, and every other part of WI-0275_REQ_004 stays."
+          },
+          {
+            "ref": "WI-0275_REQ_007",
+            "kind": "amends",
+            "reason": "WI-0275_REQ_007 says the review and re-review requirements must not be weakened, and its AC_002 has SKILL.md say that a conflict of the refresher goes to the rebaser, then to a re-review. On the user's decision that this request records, a conflicted rebase whose change the comparison finds identical is treated like a clean one, without a re-review; the rest of WI-0275_REQ_007 stays."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0328_REQ_006_AC_001",
+            "description": "In \"When every gate passes\" of .claude/agents/sdlc-rebaser.md, after a rebase that stopped on a conflict the rebaser runs `STATE rebase-compare` with `--old-base` the old base, `--accepted-tip` the old tip, `--rebased-tip` the rebased tip and `--primary` the primary branch; when it exits 0 and reports `identical` it runs no `STATE rereview` and reports `identical` with the files whose conflict it resolved, the old tip and the rebased tip; when it exits with another status it records `STATE rereview --work-item <ID> --tip \"$(git rev-parse HEAD)\" --by sdlc-rebaser --file <f> [--file <f> ...]` as before and reports `re-review-required`."
+          },
+          {
+            "id": "WI-0328_REQ_006_AC_002",
+            "description": "The branch refresher and rebaser paragraph of SKILL.md section 7 says that the rebaser records `STATE rereview` only when `rebase-compare` does not report the change identical, and that a rebased branch whose change it finds identical returns to the integrator without a re-review."
+          }
+        ]
+      },
+      {
+        "id": "WI-0328_REQ_007",
+        "name": "otherwise-unchanged",
+        "description": "Existing behavior must otherwise be unchanged: the review before the first integration, the gates (every gate still runs on the rebased tip before the merge), the round limits, the handoff to an implementer and the re-review of its commits, the holds of WI-0086 and WI-0201, the merge train, and the landed-records rule.",
+        "reason": "Request, \"Scope limits\" 2, 4 and 5: \"No change to the review before the first integration, to the gates, to the round limits, or to the handoff to an implementer. A branch that received implementer commits after its accepted review is reviewed again, as today, also when a handoff led to them.\"; \"No change to the holds of WI-0086 and WI-0201, to the merge train (WI-0274), or to the landed-records rule of WI-0128 and WI-0276.\"; \"The gates are not reduced: every gate still runs on the rebased tip before the merge.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0328_REQ_007_AC_001",
+            "description": "`git diff --name-only master...HEAD` of the context branch lists only paths of the implementation task's ownedPaths and the work item's records and none of the non-goals' forbiddenFileWrites; existing tests keep their assertions except re-pinned expected values; and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0328 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0328/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds a read-only command to the orchestrator state script and changes when the integrator and the rebaser record a re-review after a conflicted rebase; no CLI command, schema or Git hook changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
