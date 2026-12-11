@@ -1,0 +1,203 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0321",
+  "status": "planned",
+  "title": "Add sdlc work-item paths-check: report the paths a context branch changes outside its tasks' ownedPaths or inside a non-goal's forbiddenFileWrites",
+  "priority": "medium",
+  "authoredBy": "sdlc-implementer WI-0168",
+  "fromRepository": "sdlc",
+  "type": "feature",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "moderate",
+    "testing": "moderate"
+  },
+  "objective": "Add `sdlc work-item paths-check --work-item <ID> [--json]`, a read-only report of the paths a work item's context branch changes against its boundary: for each path of `git diff --name-status <primary>...<context branch>` (the two sides of a rename each) the tasks whose ownedPaths cover it, counting the paths added by `<ID>: scope: extend ownedPaths of <taskUid>` approval commits, the non-goal forbiddenFileWrites entries that contain it and whether an approval commit granted it, and whether it is a lifecycle file (`work-item.json` and the task records of the work item), which gives no finding. It matches paths with the one implementation `STATE scope-check` uses, exits 0 when every changed path is owned and none is forbidden without a grant and 1 otherwise, naming each path with the task or non-goal entry involved, follows the command help standard, has the response schema cli-work-item-paths-check/v1, is listed in SKILL.md, and is named by the sdlc-reviewer and sdlc-integrator definitions for the ownership step. It is a report only.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0321-paths-check",
+      "created": false,
+      "rationale": "Isolates the paths-check command, its shared matching, response schema, help, SKILL.md text, the two agent definition passages and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nRepository: sdlc. Found by WI-0168 (research of the reliability failure modes of automated SDLC systems). Its report,\n`.docs/work-items/WI-0168/reliability-failure-modes.md` (on branch `WI-0168-reliability-guardrails` until WI-0168 is\nmerged), names this need as failure mode FM-03 \"Work outside its boundary\", which threatens both the system going off\nthe rails and sticking to the repository vision.\n\nThe boundary of a work item is its tasks' `ownedPaths` and the non-goals' `forbiddenFileWrites`. Nothing compares the\npaths a branch changes with them before the branch merges.\n\n- `.claude/agents/sdlc-reviewer.md` requires that \"every changed path is inside ownedPaths\"; the reviewer checks it by\n  reading the diff. `STATE scope-check` checks only the paths of a scope request. `SKILL.md`, section 7, says of schema\n  changes that no hook or merge-time check inspects them: \"What keeps such a change off the primary branch is the\n  review\".\n- `.docs/process-reviews/2026-11-29.md`, issues \"An agent removed the origin URL of the shared repository\" (a planner's\n  probe changed the shared repository's configuration; four work items stopped or flagged), \"An implementer stopped\n  processes by name across the machine\" and \"Launching llm changed a tracked file in the sdlc main checkout and stopped\n  every integration for 10 minutes\": agents acting outside the worktree and the paths that belong to them.\n- `.docs/agentic-sandboxing-phases.md`, phase 4, proposes a merge manifest that lists the changed paths of a branch;\n  `sdlc work-item merge-check` (roadmap `.docs/roadmaps/2026-12-01/`, request 1102) proposes a report that includes them\n  and is not a work item.\n\n## Required behavior\n\n- `sdlc work-item paths-check --work-item <ID> [--json]` reads, without changing anything, the work item's context\n  branch and the primary branch, lists `git diff --name-status <primary>...<context branch>`, and reports for each\n  changed path:\n  - whether it is inside the `ownedPaths` of at least one of the work item's tasks, counting the paths that an approval\n    commit `<ID>: scope: extend ownedPaths of <taskUid>` added;\n  - whether it is inside a `forbiddenFileWrites` entry of a non-goal, and whether a scope-request approval commit granted\n    it as a forbidden path (the grant rule of SKILL.md section 6);\n  - for a rename, both sides.\n- The path matching is the matching `STATE scope-check` uses, so there is one rule for what an entry covers. The plan\n  states how the lifecycle files that every stage writes (`work-item.json` status, the task records of the stage that\n  owns them) are treated, and the command reports no finding for them under that rule.\n- It exits 0 when every changed path is owned and none is forbidden without a grant, and 1 otherwise, naming each path\n  with the task or non-goal entry involved. It follows the command help standard, has a response schema, and is listed\n  in SKILL.md. The sdlc-reviewer and sdlc-integrator definitions name it for the ownership step.\n\n## Scope limits\n\n- A report only; it merges nothing and is not wired into a hook or the integrator (that is the later request, draft key\n  `WI-0168-implementer-wire-reliability-checks`).\n- It is not `work-item merge-check`: it reports no statuses, review decisions, dependencies or release impact, and checks\n  no content of any changed file. That check may call this one.\n- It does not change what a scope request may add, the `ownedPaths` rules, or `STATE scope-check`.\n- Keep the output of this work item to a medium size, at most 6 requirements and 15 test cases (the planner's\n  `moderate` budget). When planning finds it larger, the planner splits it into additional work items instead of\n  producing a large one.\n",
+    "sha256": "f57ca36e39a0ae1a16d951d6b190523f7c49a70bd63a944ddff769ed010586fd"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "paths-check-command",
+      "description": "Add `sdlc work-item paths-check` (src/cli/commands/work-item/paths-check.command.ts with its help metadata) over src/core/work-item-paths-check.ts, which reads committed Git objects only: the work item's work-item.json on the primary branch for the context branch name, the task records and work-item.json at the merge base, `git diff --name-status` of the three-dot range, and the approval commits of the context branch. It reports ownership, forbidden entries, grants and lifecycle files per path, the two sides of a rename each, exits 0 or 1, and writes nothing.",
+      "reason": "Request, Required behavior, bullets 1 and 3."
+    },
+    {
+      "name": "shared-matching",
+      "description": "The matching of an ownedPaths entry and a forbiddenFileWrites entry against a path is one implementation exported by .claude/scripts/sdlc-dispatch-preview.mjs (the module of `scopeRequestCheck`, which backs `STATE scope-check`); scopeRequestCheck calls it with unchanged results and the TypeScript core loads it as src/core/work-item-dispatch-agents.ts loads sdlc-orchestrator-lib.mjs.",
+      "reason": "Request, Required behavior, bullet 2: \"The path matching is the matching `STATE scope-check` uses, so there is one rule for what an entry covers.\""
+    },
+    {
+      "name": "response-schema-help-and-skill",
+      "description": "The closed response schema schemas/sdlc-cli-work-item-paths-check/v1/sdlc-cli-work-item-paths-check.schema.json, the golden help file, the group listing, a characterization contribution file, the pinned command-module lists, and the SKILL.md command table row and text.",
+      "reason": "Request, Required behavior, bullet 3: \"It follows the command help standard, has a response schema, and is listed in SKILL.md.\""
+    },
+    {
+      "name": "agent-definitions",
+      "description": "One passage in each of .claude/agents/sdlc-reviewer.md (its ownership check) and .claude/agents/sdlc-integrator.md (where it reads the branch diff) that names the command as a report whose exit status is not a merge gate.",
+      "reason": "Request, Required behavior, bullet 3, last sentence, and Scope limits."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "report-only",
+      "description": "The command merges nothing, changes no ref, file or worktree, and is not wired into a Git hook, the integrator, the merge train, the gate runs or any dispatch rule. It is not `work-item merge-check`: it reports no statuses, review decisions, dependencies or release impact and checks no content of any changed file. Do not add the wiring request `WI-0168-implementer-wire-reliability-checks`.",
+      "reason": "Request, Scope limits: \"A report only; it merges nothing and is not wired into a hook or the integrator\" and \"It is not `work-item merge-check`\".",
+      "forbiddenFileWrites": [
+        ".claude/hooks/",
+        "scripts/git_hooks.mjs",
+        ".claude/scripts/sdlc-merge-train.mjs",
+        ".claude/scripts/sdlc-branch-refresher.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "scope-rules-unchanged",
+      "description": "Do not change what a scope request may add, the `ownedPaths` rules, or what `STATE scope-check` and `STATE scope-request` decide. The shared matching keeps the results of `scopeRequestCheck` for every input; the state script itself is not edited. Do not add glob matching of forbiddenFileWrites entries (a separate request, WI-0316).",
+      "reason": "Request, Scope limits: \"It does not change what a scope request may add, the `ownedPaths` rules, or `STATE scope-check`.\"",
+      "forbiddenFileWrites": [
+        ".claude/scripts/sdlc-orchestrator-state.mjs",
+        ".claude/scripts/sdlc-orchestrator-lib.mjs",
+        "src/core/work-item-dispatch-agents.ts",
+        "schemas/work-item/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "test-isolation",
+      "description": "Tests use temporary repositories and the package's schemas only: they do not read this repository's own .docs work-item data, the user's HOME configuration or the network, and start no real agent. Do not push, tag or publish.",
+      "reason": "Repository test policy and delivery boundary.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0321_REQ_001",
+        "name": "paths-check-ownership-report",
+        "description": "`sdlc work-item paths-check --work-item <ID> [--json]` must read, without changing anything, the work item's context branch (`context.branch.name` of its work-item.json on the primary branch) and the primary branch, list `git diff --name-status <primary>...<context branch>`, and report for each changed path, the two sides of a rename each as a path, which tasks of the work item own it: the tasks whose `ownedPaths` of the task records at the merge base of the two branches cover it, and the tasks to whose `ownedPaths` a commit of the context branch with the subject `<ID>: scope: extend ownedPaths of <taskUid>` added an entry that covers it.",
+        "reason": "Request, Required behavior, bullet 1 and its first and third sub-bullets: \"reads, without changing anything, the work item's context branch and the primary branch, lists `git diff --name-status <primary>...<context branch>`, and reports for each changed path: whether it is inside the `ownedPaths` of at least one of the work item's tasks, counting the paths that an approval commit ... added; ... for a rename, both sides.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0321_REQ_001_AC_001",
+            "description": "For a context branch that adds, modifies, deletes and renames files, the report lists every path of `git diff --name-status <primary>...<context branch>` exactly once, a renamed file as two paths (the old and the new), and gives each path the uids of every task whose `ownedPaths` at the merge base cover it, an empty list when none does. A file the checkout holds with an uncommitted change, and a file the primary branch changed after the branch was cut, are not listed."
+          },
+          {
+            "id": "WI-0321_REQ_001_AC_002",
+            "description": "A changed path that no task record at the merge base covers is reported as owned by task T when a commit of the context branch with the subject `<ID>: scope: extend ownedPaths of <taskUid>` for task T added an entry that covers it to the `ownedPaths` of T; the same entry added to a task record by a commit with any other subject does not make the path owned."
+          }
+        ]
+      },
+      {
+        "id": "WI-0321_REQ_002",
+        "name": "paths-check-forbidden-and-grants",
+        "description": "`sdlc work-item paths-check` must report for each changed path whether it is inside a `forbiddenFileWrites` entry of a non-goal of the work item (its work-item.json at the merge base), naming the non-goal and the entry, and whether a scope-request approval commit granted it as a forbidden path, by the grant rule of SKILL.md section 6: the commit `<ID>: scope: extend ownedPaths of <taskUid>` added exactly that path to the `ownedPaths` of its task and its message names the path and the entry; the grant covers that path and that task, not the rest of the entry.",
+        "reason": "Request, Required behavior, bullet 1, second sub-bullet: \"whether it is inside a `forbiddenFileWrites` entry of a non-goal, and whether a scope-request approval commit granted it as a forbidden path (the grant rule of SKILL.md section 6).\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0321_REQ_002_AC_001",
+            "description": "A changed path inside a `forbiddenFileWrites` entry is reported with the name of the non-goal and the entry as written, also when a task owns it, and without a grant it is a finding of the report."
+          },
+          {
+            "id": "WI-0321_REQ_002_AC_002",
+            "description": "A forbidden path is reported as granted, with the approval commit and its task, and is no finding, only when an approval commit added exactly that path to the ownedPaths of its task and its message names that path and the entry; another path inside the same entry, and the same path when no approval message names it or the entry added is a directory above it, stay findings."
+          }
+        ]
+      },
+      {
+        "id": "WI-0321_REQ_003",
+        "name": "one-matching-rule-and-lifecycle-files",
+        "description": "The path matching of `sdlc work-item paths-check` must be the matching `STATE scope-check` uses, from one shared implementation, so that there is one rule for what an entry covers. The lifecycle files that every stage writes, `.docs/work-items/<ID>/work-item.json` and the task records under `.docs/work-items/<ID>/steps/`, are reported as lifecycle files and give no finding, whatever the ownedPaths and the non-goals say; no other path of that directory is a lifecycle file. `STATE scope-check`, `STATE scope-request` and the ownedPaths rules otherwise behave as before.",
+        "reason": "Request, Required behavior, bullet 2: \"The path matching is the matching `STATE scope-check` uses, so there is one rule for what an entry covers. The plan states how the lifecycle files that every stage writes ... are treated, and the command reports no finding for them under that rule.\" and Scope limits: \"It does not change what a scope request may add, the `ownedPaths` rules, or `STATE scope-check`.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0321_REQ_003_AC_001",
+            "description": "An ownedPaths entry covers a path, and a forbiddenFileWrites entry overlaps it, in `sdlc work-item paths-check` exactly as in the `scopeRequestCheck` that backs `STATE scope-check`, through one implementation that `.claude/scripts/sdlc-dispatch-preview.mjs` exports and both call: an entry covers a path that equals it or lies below it at a `/` boundary (`src/a` covers `src/a/b.ts`, not `src/ab.ts`). `scopeRequestCheck` returns the same `problems`, `overlaps` and `forbidden` as before for every input."
+          },
+          {
+            "id": "WI-0321_REQ_003_AC_002",
+            "description": "The changed paths `.docs/work-items/<ID>/work-item.json` and the files under `.docs/work-items/<ID>/steps/` are reported as lifecycle files with no finding, also when no task owns them and also inside a `forbiddenFileWrites` entry; another file of `.docs/work-items/<ID>/` and a file under another work item's directory are checked like any path."
+          }
+        ]
+      },
+      {
+        "id": "WI-0321_REQ_004",
+        "name": "paths-check-exit-status",
+        "description": "`sdlc work-item paths-check` must exit 0 when every changed path is owned (or a lifecycle file) and none is forbidden without a grant, and 1 otherwise, naming each path of a finding with the task or the non-goal entry involved in its output and in `--json`. When the work item cannot be checked it exits 1 with one line on standard error and nothing on standard output. No run changes a ref, the index, a file or a worktree.",
+        "reason": "Request, Required behavior, bullet 3, first sentence: \"It exits 0 when every changed path is owned and none is forbidden without a grant, and 1 otherwise, naming each path with the task or non-goal entry involved.\" and bullet 1: \"without changing anything\"; Scope limits: \"A report only; it merges nothing\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0321_REQ_004_AC_001",
+            "description": "A context branch whose changed paths are all owned or lifecycle files, with every forbidden one granted, gives exit 0 and no finding. A changed path that no task owns gives exit 1 and a finding that names the path; a forbidden path without a grant gives exit 1 and a finding that names the path, the non-goal and the entry; a branch with both gives both findings. Text and `--json` name the same paths and the same involved task, non-goal and entry."
+          },
+          {
+            "id": "WI-0321_REQ_004_AC_002",
+            "description": "A missing, malformed or repeated `--work-item`, a work item without a directory or with only a request, and a work item whose context branch is not named or does not exist each give exit 1, one line on standard error and nothing on standard output, with and without `--json`. After every run, successful or not, every ref, the index, the working tree and the worktree list of the repository are as they were."
+          }
+        ]
+      },
+      {
+        "id": "WI-0321_REQ_005",
+        "name": "paths-check-help-schema-and-skill",
+        "description": "`sdlc work-item paths-check` must follow the command help standard (help metadata, a golden help file, the group listing and characterization rows), have a response schema `cli-work-item-paths-check/v1` for its `--json` report, and be listed in SKILL.md with the matching rule, the lifecycle rule, the grant rule and its exit statuses.",
+        "reason": "Request, Required behavior, bullet 3, second sentence: \"It follows the command help standard, has a response schema, and is listed in SKILL.md.\" and bullet 2: \"The plan states how the lifecycle files ... are treated.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0321_REQ_005_AC_001",
+            "description": "The command declares help metadata with `--work-item` required, `--json`, an example and the exit statuses 0 and 1; `tests/fixtures/cli-help/work-item-paths-check.txt` and the `work-item` group listing hold that help, a contribution file of its own under `tests/support/cli-command-fixtures/` holds its characterization rows, captured literals and parser entry, and the existing help and characterization tests pass."
+          },
+          {
+            "id": "WI-0321_REQ_005_AC_002",
+            "description": "The `--json` report of a run that exits 0 and of a run that exits 1 each validates against the closed schema `schemas/sdlc-cli-work-item-paths-check/v1/sdlc-cli-work-item-paths-check.schema.json` (`https://schemas.handschuh.dev/sdlc/cli-work-item-paths-check/v1`)."
+          },
+          {
+            "id": "WI-0321_REQ_005_AC_003",
+            "description": "SKILL.md section 2 lists `work-item paths-check` in the command table and describes the report, the shared matching, the lifecycle rule, the grant reading and the exit statuses as the implementation has them."
+          }
+        ]
+      },
+      {
+        "id": "WI-0321_REQ_006",
+        "name": "reviewer-and-integrator-name-paths-check",
+        "description": "The `sdlc-reviewer` and `sdlc-integrator` agent definitions must name `sdlc work-item paths-check --work-item <ID>` for the ownership step: the reviewer for its check that every changed path is inside ownedPaths, the integrator as the report to read where it reads `git diff <primary>...<branch>`, in both as a report only whose exit status is not a merge gate.",
+        "reason": "Request, Required behavior, bullet 3, last sentence: \"The sdlc-reviewer and sdlc-integrator definitions name it for the ownership step.\" and Scope limits: \"A report only; it merges nothing and is not wired into a hook or the integrator.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0321_REQ_006_AC_001",
+            "description": "The reviewer definition's step that requires every changed path to be inside ownedPaths tells the reviewer to run `sdlc work-item paths-check --work-item <ID>` and weigh each path it reports; the integrator definition names the same command where it reads the branch diff and says its exit status is not a condition of the merge; no other sentence of either definition is removed."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0321/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds the work-item paths-check command with its cli-work-item-paths-check/v1 response schema; existing commands, state-script commands, records and outputs are unchanged.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
