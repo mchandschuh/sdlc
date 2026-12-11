@@ -51,7 +51,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -109,4 +109,165 @@ task:
         ref: .docs/work-items/WI-0303/steps/WI-0303-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: 'Round 1 review of branch WI-0303-guard-comment-rule at tip b70e378a (one implementation commit on
+      the merge base 6d9618a0 of master: .claude/hooks/sdlc-agent-guard.mjs, the new tests/agent-definitions/WI-0303.test.ts
+      with 7 marked tests, and the WI-0303 task records). Decision: accepted, no high finding. I read work-item.json,
+      all task records, the full diff and the changed code and tests, and ran sdlc work-item amendments --work-item
+      WI-0303: every requirement and criterion is in force and none amends or is amended by another work item. The
+      guard file is unchanged on master since the merge base. The guidelines file does not exist on master, so no
+      escalation area applies.'
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: '#criterion/CRIT-001'
+      status: satisfied
+      summary: >-
+        Met by the code and by tests that fail if it breaks. scan() gained a comments flag; with it a '#' that
+        meets no word in progress (started is false, so it is the start of a word as the splitter sees it) skips to
+        the end of its line, so a quote or a trailing backslash in the comment no longer joins the next line. I ran
+        the old guard (merge base copy) and the new one on the request's examples with toolCalls: the push after "#
+        don't push yet", after "# note \", after "echo hi # it's", after a comment on a heredoc operator line, after
+        a comment after the terminator, and after a comment holding a double quote or a backquote is found by the new
+        guard (1 git call) and missed by the old one (0). The state-script walk (runsStateCommand) now reads the words
+        of both splits, so the merge-as-is row is found. The three tests decide every role in ROLES and compare status
+        and stderr with the comment-less line, and assert the push reason or the merge-as-is reason (every role but
+        the dispatcher), so they fail on the old guard (the implementer's fail-before run shows five of seven failing,
+        which matches my probe).
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      - EVID-004
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-002'
+      status: satisfied
+      summary: >-
+        Met. 'a#b' and 'a\ #b' are inside a word (started is true); '${#x}' and '${x/ #/y}' are read whole by
+        the new plainExpansionEnd (an unquoted ${...} with no command character), so their '#' starts no comment; a
+        '#' inside single or double quotes goes to the quote branch, and inside '$(...)' the substitution is scanned
+        with the same flag. TC-HASH-IN-WORD and TC-HASH-IN-QUOTES block the push for every role, alone and after
+        "# don't". The rows alone already pass on the old guard and the rows after "# don't" fail on it, as the
+        implementer's fail-before run records.
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-003'
+      status: satisfied
+      summary: >-
+        Met by construction and measured. A command line that holds a '#' is split twice, with the comment rule
+        and without it (commandSplits), and toolCalls, simpleCommands and runsStateCommand analyse the commands of
+        both splits when they differ, each split followed from the same cwd on its own, so the comment rule cannot
+        hide a command the old split found. I ran my own differential fuzz of toolCalls, runsMergeAsIs and
+        runsEscalationDecide, old against new, with a different token set (heredoc operators including <<-, braces,
+        '$'-quote, bash -c, eval, sh -c, redirections, git -C, subshell parentheses, comments, quotes) over two seeds
+        and 300000 commands: no call the old guard found is missing from the new one, no merge-as-is or
+        escalation-decide detection is lost, and nothing throws (.claude/.scratch/WI-0303/reviewer-fuzz2.mjs). The
+        rows of TC-HEREDOC-BODY-HASH and TC-NO-HIDDEN-COMMANDS are blocked with their reasons for every role; they
+        pass on the old guard too, as the strategy says, and the implementer's mutant (comment-aware split alone)
+        fails exactly those two, so they would fail if the second split were dropped.
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs:
+      - '#finding/WI-0303-30000000_FIND-001'
+    - criterionRef: '#criterion/CRIT-004'
+      status: satisfied
+      summary: >-
+        Met. The guard diff changes scan() (the comments flag), simpleCommands (doc comment and the merge of the
+        splits), toolCalls (its loop moved unchanged into splitCalls) and the word source of runsStateCommand, and adds
+        plainExpansionEnd, commandSplits and sameWords. No rule condition, reason string, role, logBlock, heredoc
+        handling, blankSingleQuoted helper or sh -c / eval recursion changed. git diff --name-only master...HEAD lists
+        only the guard, the new test file and the WI-0303 records (the strategy status line, as in the series); no
+        existing test file changed; the full suite passes. The new tests use runGuard and fixtureRepository, with no
+        session_id or hook_event_name in any input and nothing read from this repository's .docs data, HOME or the
+        network. Each of the 7 executable cases has one testImplementations entry and one marker directly above a
+        test whose title holds its id; TC-SCOPE-AND-GATES is operational with a recorded passed execution. The gates
+        pass (EVID-002).
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      - EVID-005
+      findingRefs: []
+    findings:
+    - id: WI-0303-30000000_FIND-001
+      severity: informational
+      status: waived
+      message: >-
+        Priority lesser; not pursued. The comment-aware split reads a '#' after '{', '}' or a redirection
+        operator without a blank (echo a{#b}, echo >#x) as a comment, as the implementer's limitation states, where
+        bash treats it as part of a word. The plain split is analysed beside it, so nothing is hidden, and the effect
+        is at most the analysis of one extra command that bash does not run (a guard false positive on an unusual
+        text). The value of fixing it is too small for a new work item, and leaving it harms nothing.
+      requestedChange: >-
+        None in this work item.
+      criterionRefs:
+      - '#criterion/CRIT-003'
+      affectedRefs:
+      - .claude/hooks/sdlc-agent-guard.mjs
+      evidenceRefs:
+      - EVID-001
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0303-20000000#result/implementation
+      tier: inspection
+      source: agent
+      claim: >-
+        The reviewer read work-item.json, every task record and git diff master...HEAD in full, the scan, commandSplits,
+        sameWords, splitCalls and runsStateCommand code in the guard, and the new test file, and compared each requirement
+        and acceptance criterion with them.
+    - id: EVID-002
+      kind: test
+      ref: tests/agent-definitions/WI-0303.test.ts
+      tier: integration
+      source: host
+      claim: 'Through STATE gate-run --work-item WI-0303 --agent sdlc-reviewer on tip b70e378a: yarn typecheck 0, yarn
+        build 0, yarn test 0 (.claude/.scratch/WI-0303/reviewer-test.json: 1695 tests, 1694 passed, 0 failed, 1 skipped;
+        all 7 WI-0303 tests passed), STATE validate valid. STATE gates prints yarn typecheck, yarn build and yarn test.'
+    - id: EVID-003
+      kind: command
+      ref: .claude/hooks/sdlc-agent-guard.mjs
+      tier: cli-audit
+      source: agent
+      claim: 'Differential fuzz of the old guard (merge base copy .claude/.scratch/WI-0303/reviewer-master-guard.mjs) against
+        the branch guard with .claude/.scratch/WI-0303/reviewer-fuzz2.mjs, seeds 777 and 4242, 150000 commands each: bad
+        0 (no lost call, no lost merge-as-is or escalation-decide detection, no exception); about 8150 commands differ
+        per seed, all of them additions or reorderings.'
+    - id: EVID-004
+      kind: command
+      ref: .claude/hooks/sdlc-agent-guard.mjs
+      tier: cli-audit
+      source: agent
+      claim: 'toolCalls probe of 19 command lines (.claude/.scratch/WI-0303/reviewer-spot.mjs): the old guard finds a
+        git call in 4 of them (the lines whose # sits inside a word or quotes, and the heredoc line that already paired)
+        and none in the other 15; the new guard finds at least one git call in all 19 (two for the ${x/ #/y} line, one
+        from each split, as the implementer states).'
+    - id: EVID-005
+      kind: command
+      ref: .docs/work-items/WI-0303/work-item.json
+      tier: cli-audit
+      source: host
+      claim: 'sdlc work-item trace --work-item WI-0303: 8 rows, 0 gaps, 0 unresolved references; TC-SCOPE-AND-GATES
+        (operational) has a recorded passed execution and no marker. sdlc work-item merge-check is not registered
+        in this build (Unknown arguments), so there is no merge-check result.'
+    limitations:
+    - work-item merge-check is not registered in this build, so there is no merge-check result; the merge train and
+      the integrator judge conflicts.
+    - 'I ran no mutation of the guard inside the worktree myself: the implementer''s mutant (commandSplits returning only
+      the comment-aware split) and fail-before runs were checked by reading the assertions against my own old-versus-new
+      probe, and the differential fuzz stands in for a mutation of the hiding behavior.'
+    - The guard classifies command text and nothing runs the commands, so the tests prove the guard's decisions for these
+      texts, not every comment or quoting form a shell accepts; the fuzz token set is finite.
+    - Where both splits block a command with different reasons, the reason of the comment-aware split comes first; no
+      test row of this work item or of an existing test hits that case.
+    nonClaims:
+    - This review is not an approval to deploy or publish; integration is the integrator's step.
+    executionReceipt:
+      executionId: WI-0303-30000000_EXEC-REVIEW-R1
+      status: succeeded
