@@ -78,7 +78,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -189,4 +189,142 @@ task:
     - 'Re-pin, with no marker and no rename, the expected wording of existing tests that this change alters (they are not test cases of this work item): in tests/agent-definitions.test.ts WI-0122-10000000_TC-CONFLICT-REREVIEW (the pattern `needs a re-review, however the conflict was resolved`) and WI-0122-10000000_TC-GUIDE-RULE (the SKILL.md sentence `A rebase that stopped on a conflict requires a re-review of the rebased branch, however the conflict was resolved`), and WI-0122-10000000_TC-CLEAN-REBASE-MERGES only if a Gate item that runs `STATE rereview` no longer contains `rebase that stopped on a conflict`; in tests/claude-entry-dispatch.test.ts WI-0122-10000000_TC-STATE-REREVIEW-USAGE only if its pattern no longer matches the usage entry; WI-0122-10000000_TC-MERGE-NAMES-SHARED-FILES and WI-0128-10000000_TC-MERGE-NAMES-LANDED-COMMITS of tests/agent-definitions.test.ts stay as they are when the `Resolved conflicts:` paragraph is inserted after the `then,` that follows the `Shared files:` paragraph; in tests/agent-definitions/WI-0275.test.ts WI-0275-10000000_TC-SKILL-GUIDE and WI-0275-10000000_TC-REBASER-DEFINITION where they quote a sentence the change rewords. Change only expected values; a test whose wording still matches stays untouched. The new tests prove the changed rule.'
     - Run `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0328 --json` after the final edit; record the scope and the gates of TC-SCOPE-AND-GATES (`git diff --name-only master...HEAD` against the owned paths) as a verification entry in the result, and commit only owned paths.
     - 'Ordering: .claude/agents/sdlc-integrator.md is also owned by WI-0160, WI-0193, WI-0202, WI-0270 and WI-0327; .claude/agents/sdlc-reviewer.md by WI-0160, WI-0193, WI-0270 and WI-0327; .claude/scripts/sdlc-orchestrator-state.mjs by WI-0160, WI-0175, WI-0202, WI-0230 and WI-0324; SKILL.md by many work items (among them WI-0118, WI-0159, WI-0160, WI-0162, WI-0193, WI-0230, WI-0257, WI-0270, WI-0302, WI-0309, WI-0324 and WI-0327); tests/agent-definitions.test.ts and tests/claude-entry-dispatch.test.ts by several of them. None of their plans moves Gate step 3, the Merge paragraph list, the rebaser''s "When every gate passes" or the `rereview` entry. If one of them has landed first and moved or reworded a passage this task changes, rebase onto master, request the paths where the text then lives with `STATE scope-request` and the wording of each criterion and test case that names the old place with `STATE amend-request`; do not stop or flag the work item for that.'
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "The orchestrator state script has the read-only command `rebase-compare` (usage entry, JSON outcome identical or different with the differing files, exit 0 only for identical, exit 1 with one line on standard error when it cannot run). After a rebase that stopped on a conflict the integrator (Gate step 3) and the rebaser run it: `identical` records no re-review, the integrator gates and merges in the same run and its merge commit gets a `Resolved conflicts:` paragraph after `Shared files:`; a difference or a failed comparison records `STATE rereview` as before. SKILL.md section 7, the reviewer's Re-review section and the `rereview` usage text state the same rule. Fourteen marked tests in two new files; two expected values of existing WI-0122 tests re-pinned."
+      changes:
+        - id: WI-0328-20000000_CHANGE-001
+          type: production-code
+          summary: ".claude/scripts/sdlc-orchestrator-state.mjs: `rebase-compare --old-base --accepted-tip --rebased-tip [--primary]`. The three commits are resolved with `rev-parse --verify <v>^{commit}` (a value starting with `-` is never a revision; a missing option or an unresolved commit is a UsageError: exit 1, one line on standard error); the primary branch is `--primary`, otherwise the one `fallbackPrimaryBranch` resolves (master, else main), and the new base is `git merge-base <rebased tip> <primary tip>`. Each change is read as `git diff --name-only -z --no-renames` plus `git diff -U0 --binary --no-renames --no-color --no-ext-diff --no-textconv` per file (`:(literal)` pathspec, core.quotepath off), with every `index` line of the header dropped and every `@@ ... @@` hunk header replaced by a constant mark (so line numbers and the section heading are ignored); a Git failure is a usage error and never an empty change. The two changes are compared file by file over the union of their files, and the command prints { outcome, oldBase, acceptedTip, rebasedTip, newBase, primaryBranch, files } and returns 0 only for `identical`. It logs no event and writes no state, as `refreshed`. Usage entry added at the top of the script; the `rereview` usage entry states the identical exception."
+          objectiveRefs:
+            - WI-0328-20000000_OBJ-001
+            - WI-0328-20000000_OBJ-003
+          paths:
+            - .claude/scripts/sdlc-orchestrator-state.mjs
+        - id: WI-0328-20000000_CHANGE-002
+          type: documentation
+          summary: ".claude/agents/sdlc-integrator.md: Gate step 3, the item of a rebase that stopped on a conflict now says it needs a re-review unless `STATE rebase-compare --old-base <old base> --accepted-tip <old tip> --rebased-tip \"$(git rev-parse HEAD)\" --primary <primary>` (run once the suite passes, with the old base and old tip noted before the rebase) reports `identical`: then no `STATE rereview`, step 4 and the merge in the same run; any other exit status records `STATE rereview` exactly as before. The Merge subsection adds a `Resolved conflicts:` paragraph (resolved files, accepted tip, rebased tip, comparison result) directly after the `Shared files:` paragraph. Gate steps 1, 2, 4 and 5 and the landed-records rule are unchanged."
+          objectiveRefs:
+            - WI-0328-20000000_OBJ-002
+          paths:
+            - .claude/agents/sdlc-integrator.md
+        - id: WI-0328-20000000_CHANGE-003
+          type: documentation
+          summary: ".claude/agents/sdlc-rebaser.md: description, opening paragraph and `## When every gate passes` run the same comparison with the old base and old tip; `identical` runs no `STATE rereview` and reports `identical` with the resolved files, the old tip and the rebased tip; any other status records `STATE rereview --by sdlc-rebaser` and reports `re-review-required` as before. Conflict resolution is unchanged. .claude/agents/sdlc-reviewer.md: the Re-review section says that a conflicted rebase reported `identical` is merged without a re-review and any other one requires it. SKILL.md section 7: the rebase rule and the branch refresher and rebaser paragraph state the same rule and define `rebase-compare`."
+          objectiveRefs:
+            - WI-0328-20000000_OBJ-003
+          paths:
+            - .claude/agents/sdlc-rebaser.md
+            - .claude/agents/sdlc-reviewer.md
+            - SKILL.md
+        - id: WI-0328-20000000_CHANGE-004
+          type: test-code
+          summary: "Two new marked test files with fourteen tests, one per executable case: tests/claude-entry-dispatch/WI-0328.test.ts (eight; the state script runs as a child process with a temporary HOME on temporary Git repositories) and tests/agent-definitions/WI-0328.test.ts (six; the guard on fixture repositories and the wording of the definitions and SKILL.md). Re-pin, with no marker and no rename, in tests/agent-definitions.test.ts: the expected pattern of WI-0122-10000000_TC-CONFLICT-REREVIEW (`needs a re-review, unless `STATE rebase-compare` reports the change `identical``) and the SKILL.md sentence of WI-0122-10000000_TC-GUIDE-RULE. tests/claude-entry-dispatch.test.ts and tests/agent-definitions/WI-0275.test.ts needed no change: their patterns still match."
+          objectiveRefs:
+            - WI-0328-20000000_OBJ-001
+            - WI-0328-20000000_OBJ-002
+            - WI-0328-20000000_OBJ-003
+            - WI-0328-20000000_OBJ-004
+          paths:
+            - tests/claude-entry-dispatch/WI-0328.test.ts
+            - tests/agent-definitions/WI-0328.test.ts
+            - tests/agent-definitions.test.ts
+      testImplementations:
+        - testCaseRef: WI-0328-10000000#test-case/WI-0328-10000000_TC-COMPARE-BOTH-KEPT
+          path: tests/claude-entry-dispatch/WI-0328.test.ts
+          selector: "WI-0328-10000000_TC-COMPARE-BOTH-KEPT two additions at the same place, resolved by keeping both, compare identical"
+          traceMarker: "SDLC-TEST-CASE: WI-0328-10000000_TC-COMPARE-BOTH-KEPT"
+        - testCaseRef: WI-0328-10000000#test-case/WI-0328-10000000_TC-COMPARE-CLEAN-REBASE
+          path: tests/claude-entry-dispatch/WI-0328.test.ts
+          selector: "WI-0328-10000000_TC-COMPARE-CLEAN-REBASE a rebase without a conflict compares identical although the line numbers moved"
+          traceMarker: "SDLC-TEST-CASE: WI-0328-10000000_TC-COMPARE-CLEAN-REBASE"
+        - testCaseRef: WI-0328-10000000#test-case/WI-0328-10000000_TC-COMPARE-DROPPED-PRIMARY-LINE
+          path: tests/claude-entry-dispatch/WI-0328.test.ts
+          selector: "WI-0328-10000000_TC-COMPARE-DROPPED-PRIMARY-LINE a resolution that drops a line of the primary branch differs"
+          traceMarker: "SDLC-TEST-CASE: WI-0328-10000000_TC-COMPARE-DROPPED-PRIMARY-LINE"
+        - testCaseRef: WI-0328-10000000#test-case/WI-0328-10000000_TC-COMPARE-CHANGED-BRANCH-LINE
+          path: tests/claude-entry-dispatch/WI-0328.test.ts
+          selector: "WI-0328-10000000_TC-COMPARE-CHANGED-BRANCH-LINE a resolution that changes a line of the branch's addition differs"
+          traceMarker: "SDLC-TEST-CASE: WI-0328-10000000_TC-COMPARE-CHANGED-BRANCH-LINE"
+        - testCaseRef: WI-0328-10000000#test-case/WI-0328-10000000_TC-COMPARE-SPLIT-ADDITION
+          path: tests/claude-entry-dispatch/WI-0328.test.ts
+          selector: "WI-0328-10000000_TC-COMPARE-SPLIT-ADDITION a resolution that splits the branch's addition around the primary branch's lines differs"
+          traceMarker: "SDLC-TEST-CASE: WI-0328-10000000_TC-COMPARE-SPLIT-ADDITION"
+        - testCaseRef: WI-0328-10000000#test-case/WI-0328-10000000_TC-COMPARE-FILE-SET
+          path: tests/claude-entry-dispatch/WI-0328.test.ts
+          selector: "WI-0328-10000000_TC-COMPARE-FILE-SET a file added to or missing from the rebased change differs"
+          traceMarker: "SDLC-TEST-CASE: WI-0328-10000000_TC-COMPARE-FILE-SET"
+        - testCaseRef: WI-0328-10000000#test-case/WI-0328-10000000_TC-COMPARE-CANNOT-RUN
+          path: tests/claude-entry-dispatch/WI-0328.test.ts
+          selector: "WI-0328-10000000_TC-COMPARE-CANNOT-RUN a comparison that cannot run exits 1 and never reports identical"
+          traceMarker: "SDLC-TEST-CASE: WI-0328-10000000_TC-COMPARE-CANNOT-RUN"
+        - testCaseRef: WI-0328-10000000#test-case/WI-0328-10000000_TC-REREVIEW-USAGE
+          path: tests/claude-entry-dispatch/WI-0328.test.ts
+          selector: "WI-0328-10000000_TC-REREVIEW-USAGE the rereview usage text states the identical exception, and rereview still refuses a request without files"
+          traceMarker: "SDLC-TEST-CASE: WI-0328-10000000_TC-REREVIEW-USAGE"
+        - testCaseRef: WI-0328-10000000#test-case/WI-0328-10000000_TC-GUARD-READ-ONLY
+          path: tests/agent-definitions/WI-0328.test.ts
+          selector: "WI-0328-10000000_TC-GUARD-READ-ONLY the agent guard allows rebase-compare for read-only and integrating roles"
+          traceMarker: "SDLC-TEST-CASE: WI-0328-10000000_TC-GUARD-READ-ONLY"
+        - testCaseRef: WI-0328-10000000#test-case/WI-0328-10000000_TC-INTEGRATOR-IDENTICAL-MERGES
+          path: tests/agent-definitions/WI-0328.test.ts
+          selector: "WI-0328-10000000_TC-INTEGRATOR-IDENTICAL-MERGES the integrator gates and merges a conflicted rebase that the comparison finds identical, without a re-review"
+          traceMarker: "SDLC-TEST-CASE: WI-0328-10000000_TC-INTEGRATOR-IDENTICAL-MERGES"
+        - testCaseRef: WI-0328-10000000#test-case/WI-0328-10000000_TC-INTEGRATOR-DIFFERENT-REREVIEW
+          path: tests/agent-definitions/WI-0328.test.ts
+          selector: "WI-0328-10000000_TC-INTEGRATOR-DIFFERENT-REREVIEW a difference or a failed comparison keeps the integrator's re-review"
+          traceMarker: "SDLC-TEST-CASE: WI-0328-10000000_TC-INTEGRATOR-DIFFERENT-REREVIEW"
+        - testCaseRef: WI-0328-10000000#test-case/WI-0328-10000000_TC-MERGE-PARAGRAPH
+          path: tests/agent-definitions/WI-0328.test.ts
+          selector: "WI-0328-10000000_TC-MERGE-PARAGRAPH the merge commit of an identical conflicted rebase names the resolution beside the shared files"
+          traceMarker: "SDLC-TEST-CASE: WI-0328-10000000_TC-MERGE-PARAGRAPH"
+        - testCaseRef: WI-0328-10000000#test-case/WI-0328-10000000_TC-RULE-GUIDE-AND-REVIEWER
+          path: tests/agent-definitions/WI-0328.test.ts
+          selector: "WI-0328-10000000_TC-RULE-GUIDE-AND-REVIEWER SKILL.md section 7 and the reviewer state the identical exception of the conflict rule"
+          traceMarker: "SDLC-TEST-CASE: WI-0328-10000000_TC-RULE-GUIDE-AND-REVIEWER"
+        - testCaseRef: WI-0328-10000000#test-case/WI-0328-10000000_TC-REBASER
+          path: tests/agent-definitions/WI-0328.test.ts
+          selector: "WI-0328-10000000_TC-REBASER the rebaser records a re-review only when the comparison does not report identical"
+          traceMarker: "SDLC-TEST-CASE: WI-0328-10000000_TC-REBASER"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0328-20000000_OBJ-001
+        - WI-0328-20000000_OBJ-002
+        - WI-0328-20000000_OBJ-003
+        - WI-0328-20000000_OBJ-004
+      tests:
+        - id: WI-0328-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0328-10000000#test-case/WI-0328-10000000_TC-COMPARE-BOTH-KEPT
+            - WI-0328-10000000#test-case/WI-0328-10000000_TC-COMPARE-CLEAN-REBASE
+            - WI-0328-10000000#test-case/WI-0328-10000000_TC-COMPARE-DROPPED-PRIMARY-LINE
+            - WI-0328-10000000#test-case/WI-0328-10000000_TC-COMPARE-CHANGED-BRANCH-LINE
+            - WI-0328-10000000#test-case/WI-0328-10000000_TC-COMPARE-SPLIT-ADDITION
+            - WI-0328-10000000#test-case/WI-0328-10000000_TC-COMPARE-FILE-SET
+            - WI-0328-10000000#test-case/WI-0328-10000000_TC-COMPARE-CANNOT-RUN
+            - WI-0328-10000000#test-case/WI-0328-10000000_TC-REREVIEW-USAGE
+            - WI-0328-10000000#test-case/WI-0328-10000000_TC-GUARD-READ-ONLY
+            - WI-0328-10000000#test-case/WI-0328-10000000_TC-INTEGRATOR-IDENTICAL-MERGES
+            - WI-0328-10000000#test-case/WI-0328-10000000_TC-INTEGRATOR-DIFFERENT-REREVIEW
+            - WI-0328-10000000#test-case/WI-0328-10000000_TC-MERGE-PARAGRAPH
+            - WI-0328-10000000#test-case/WI-0328-10000000_TC-RULE-GUIDE-AND-REVIEWER
+            - WI-0328-10000000#test-case/WI-0328-10000000_TC-REBASER
+          target: tests/claude-entry-dispatch/WI-0328.test.ts tests/agent-definitions/WI-0328.test.ts
+          command: yarn vitest run tests/claude-entry-dispatch/WI-0328.test.ts tests/agent-definitions/WI-0328.test.ts
+          status: passed
+          result: "All fourteen executable cases pass (see the full-suite run of EXEC-002 for the final counts; the two new files plus tests/agent-definitions.test.ts, tests/claude-entry-dispatch.test.ts and tests/agent-definitions/WI-0275.test.ts passed together before the rebase: 5 files, 424 tests). Fail-without-change proof (.claude/.scratch/WI-0328/implementer-fail-without-change.txt): with the five production files (.claude/scripts/sdlc-orchestrator-state.mjs, sdlc-integrator.md, sdlc-rebaser.md, sdlc-reviewer.md, SKILL.md) restored to the start commit and the new tests kept, 13 of the 14 tests fail: all eight of tests/claude-entry-dispatch/WI-0328.test.ts (the command does not exist and the rereview usage entry has no exception) and TC-INTEGRATOR-IDENTICAL-MERGES, TC-INTEGRATOR-DIFFERENT-REREVIEW, TC-MERGE-PARAGRAPH, TC-RULE-GUIDE-AND-REVIEWER and TC-REBASER of tests/agent-definitions/WI-0328.test.ts. Passes either way: TC-GUARD-READ-ONLY, because the guard already lets every role except the request acceptor run a state-script command that it does not name (request decisions, pause and resume, escalation-decide); it guards that `rebase-compare` is not made a refused command, and the behavior it relies on (the command exists and writes nothing) is proven by TC-COMPARE-BOTH-KEPT and TC-COMPARE-CANNOT-RUN."
+        - id: WI-0328-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0328-10000000#test-case/WI-0328-10000000_TC-SCOPE-AND-GATES
+          target: The WI-0328 context branch
+          command: git diff --name-only master...HEAD; yarn typecheck; yarn build; yarn test; STATE validate --work-item WI-0328 (each gate through STATE gate-run)
+          status: passed
+          result: "Scope: git diff --name-only master...HEAD lists only owned paths (the five production files, the implementation record and strategy status, tests/agent-definitions.test.ts and the two new test files) and none of the non-goals forbiddenFileWrites. Gates after the final edit, each through STATE gate-run (output .claude/.scratch/WI-0328/implementer-final-gates.txt): yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (122 files passed; 1719 tests passed, 1 skipped, 1720 total); STATE validate --work-item WI-0328 and sdlc hook precommit testCase with no findings."
+    limitations:
+      - "`rebase-compare` judges the text of the two changes only, as WI-0328 requires: it does not look for competing demands of two work items on different lines of one file, which the gates find or not, as after every clean rebase."
+      - "The tests exercise the command on temporary repositories whose rebased tips are written as commits on the new base; they do not run a real `git rebase` that stops on a conflict through the integrator or the rebaser agent, whose behavior (when to run the command and what to do with its exit status) is proven only as definition wording."
+      - "The comparison reads each changed file with one `git diff` process, so its cost grows with the number of files of the two changes."

@@ -56,8 +56,11 @@ requirements that amend it, so the command computes the pointers.
 
 ## Re-review (your prompt has a `Re-review:` line)
 The work item was already accepted, and then its branch was rebased onto the primary branch and the rebase
-stopped on a conflict (or the primary branch was merged into the branch). A rebase that finished without
-stopping on a conflict is merged without a re-review. The line names the files the primary branch and this
+stopped on a conflict, and `STATE rebase-compare` did not report the rebased change identical to the accepted
+change (or the primary branch was merged into the branch). A rebase that finished without
+stopping on a conflict is merged without a re-review, and so is a rebase that stopped on a conflict when
+`STATE rebase-compare` reports the change `identical`; any other rebase that stopped on a conflict requires this
+re-review. The line names the files the primary branch and this
 work item both changed, and the files whose conflict was resolved. For each named file, establish why it changed on the primary
 branch (which work item, which requirement, from that work item's records), check for competing demands
 between the two work items, and confirm the merged content serves both. Then run the whole trace gate and

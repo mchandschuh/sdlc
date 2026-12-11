@@ -260,8 +260,15 @@ Merge sends you back to step 1), the record does not apply and steps 1 to 5 appl
    - A rebase that finished without stopping on a conflict needs no re-review, also when there are shared
      files: go on to step 4, and when every gate passes, merge. Do not run `STATE rereview`. The merge
      commit names the shared files (see "Merge").
-   - A rebase that stopped on a conflict needs a re-review, however the conflict was resolved (by you alone
-     or after consulting the advisor). Once the test suite passes on the rebased branch, record it with
+   - A rebase that stopped on a conflict needs a re-review, unless `STATE rebase-compare` reports the change
+     `identical` (whether you resolved the conflict alone or after consulting the advisor). Once the test suite
+     passes on the rebased branch, run `STATE rebase-compare --old-base <old base> --accepted-tip <old tip>
+     --rebased-tip "$(git rev-parse HEAD)" --primary <primary>`, with the old base and the old tip you noted
+     before the rebase; it only reads, and compares the change of the accepted branch with the change of the
+     rebased branch, hunk by hunk, over every file. When it exits 0 and reports `identical`, run no
+     `STATE rereview`: go on to step 4, and when every gate passes, merge, in the same run. The merge commit names
+     the files whose conflict you resolved, the old tip and the rebased tip (see "Merge"). When it exits with any
+     other status, whether it reports `different` or fails, record the re-review with
      `STATE rereview --work-item <ID> --tip "$(git rev-parse HEAD)" --by sdlc-integrator --file <f>
      [--file <f> ...]`, naming the shared files and every other file whose conflict you resolved, release
      the lock, report `re-review-required` with those files, and stop. Do not merge. The dispatcher starts
@@ -294,7 +301,10 @@ never read as changing nothing.
 Run `git merge --no-ff <branch>`, never a fast-forward; use `sdlc work-item merge` instead once this build
 registers it. Read the commit trailer before you merge, and give the message one `-m` per paragraph: the
 subject `Merge branch '<branch>'`, then, when the Gate found shared files (the files in both lists of its
-step 3), a `Shared files:` paragraph naming each of them, then, when there are landed records, a
+step 3), a `Shared files:` paragraph naming each of them, then, when Gate step 3 found a rebase that stopped on a conflict
+identical (`STATE rebase-compare` reported `identical`), a `Resolved conflicts:` paragraph that names every file whose
+conflict was resolved, the accepted tip (the old tip) and the rebased tip, and says that `STATE rebase-compare` found the
+change identical, then, when there are landed records, a
 `Landed records:` paragraph that names each of those commits by its commit id and lists the paths it
 changed, then, with a user decision, its `User decision:` paragraph (see "A user decision"), then the
 trailer. A commit that is on the primary branch is never amended or replaced: if its

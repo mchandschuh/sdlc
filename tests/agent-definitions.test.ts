@@ -649,7 +649,7 @@ describe('sdlc agent definitions', () => {
     const body = await integratorBody();
     const conflict = gateItems(body).find((item) => item.includes('rebase that stopped on a conflict') && item.includes('`STATE rereview --work-item')) ?? '';
     expect(conflict, 'the conflicted-rebase rule').not.toBe('');
-    expect(conflict, 'needs a re-review however resolved').toMatch(/needs a re-review, however the conflict was resolved/u);
+    expect(conflict, 'needs a re-review however resolved').toMatch(/needs a re-review, unless `STATE rebase-compare` reports the change `identical`/u);
     expect(conflict).toContain('`STATE rereview --work-item <ID> --tip "$(git rev-parse HEAD)" --by sdlc-integrator --file <f>');
     expect(conflict, 'names the shared files and the resolved files').toMatch(/naming the shared files and every other file whose conflict you resolved/u);
     expect(conflict).toContain('release the lock');
@@ -665,7 +665,7 @@ describe('sdlc agent definitions', () => {
     expect(guide, 'section 7').not.toBe('');
     expect(guide, 'clean rebase merges').toContain('A rebase that finished without stopping on a conflict, with every gate passing on the rebased tip, is merged without a re-review, also when the primary branch changed files that the work item changes');
     expect(guide, 'merge commit names the files').toContain('the merge commit names those files');
-    expect(guide, 'conflicted rebase is re-reviewed').toContain('A rebase that stopped on a conflict requires a re-review of the rebased branch, however the conflict was resolved');
+    expect(guide, 'conflicted rebase is re-reviewed').toContain('A rebase that stopped on a conflict requires a re-review of the rebased branch, unless `rebase-compare` of the state script reports the rebased change `identical`');
     expect(guide, 'old rule').not.toContain('the review has to be repeated after the rebase');
 
     const reReview = markdownSection(await agentBody('sdlc-reviewer.md'), '## Re-review');

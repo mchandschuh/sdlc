@@ -94,6 +94,17 @@
 //            otherwise, also without a record or a branch, exit 3. Prints { workItemId, branch, tip, primaryBranch,
 //            primaryTip, refresh, covers, onPrimary }: `refresh` is the record (null when none) and `onPrimary` says
 //            whether the primary tip is an ancestor of the branch tip. Writes nothing, not even an event.
+//   rebase-compare --old-base <commit> --accepted-tip <commit> --rebased-tip <commit> [--primary <branch>]
+//            Read-only (WI-0328): compares the change of an accepted branch, `git diff -U0 <old base> <accepted tip>`, with the
+//            change of the same branch after a rebase, `git diff -U0 <new base> <rebased tip>`, the new base being the merge
+//            base of the rebased tip and the primary branch (--primary, otherwise master when it exists, else main), over every
+//            file of either change, with the `index` lines, the context lines and the hunk headers (line numbers and section
+//            heading) left out: the same files, the same hunks in the same order and the same removed and added lines.
+//            Prints { outcome, oldBase, acceptedTip, rebasedTip, newBase, primaryBranch, files }; `outcome` is `identical`
+//            (`files` empty, exit 0) or `different` (`files` names each file whose change differs, one present in only one of
+//            the changes included, exit 1). A missing option, a commit that does not resolve, a primary branch that does not
+//            exist, a rebased tip without a merge base, or a diff that Git cannot make, is one line on standard error and exit 1,
+//            never `identical`. Writes nothing, not even an event. The text of the changes is all it judges.
 //   flag     --work-item <ID> --by <agent> --reason <text>   Send the item to needs-user.
 //   hold     --work-item <ID> [--reason <text>]
 //            Mark a work item the user handles by hand (WI-0178): the dispatch classification lists it
@@ -122,8 +133,9 @@
 //            lock or state changes and no running agent is touched. A missing or unknown --stage exits 1 before
 //            anything is written or logged.
 //   rereview --work-item <ID> --tip <sha> --by <agent> --file <path> [--file <path> ...]
-//            Records a rebase of a reviewed branch onto the primary branch that stopped on a conflict,
-//            however it was resolved: the files are those both the primary branch and the work item changed
+//            Records a rebase of a reviewed branch onto the primary branch that stopped on a conflict, unless
+//            `rebase-compare` reports the rebased change `identical` to the accepted change, which is merged without
+//            a re-review: the files are those both the primary branch and the work item changed
 //            and every file whose conflict was resolved. A rebase that finished without stopping on a
 //            conflict is merged without one. Sends the item back to review until a review commit exists on
 //            top of <sha>.
@@ -511,6 +523,65 @@ function mergedOnPrimary(root, workItemId, branch) {
   } catch {
     return false;
   }
+}
+
+function failUsage(message) {
+  throw new UsageError(message);
+}
+
+/** The output of `git -C <root> <args>`, or undefined when Git fails (an empty output is a result, not a failure). */
+function readGit(root, args) {
+  try {
+    return execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 256 * 1024 * 1024 });
+  } catch {
+    return undefined;
+  }
+}
+
+/** The commit id `value` names in `root`, or undefined; a value that starts with `-` is never passed to Git as a revision. */
+function commitOf(root, value) {
+  if (value.startsWith('-')) return undefined;
+  const commit = readGit(root, ['rev-parse', '--verify', '--quiet', `${value}^{commit}`])?.trim();
+  return commit || undefined;
+}
+
+// The diff options of `rebase-compare`: the same on both sides, whatever the user's Git configuration says.
+const COMPARE_DIFF_OPTIONS = ['-c', 'core.quotepath=off', 'diff', '-U0', '--binary', '--no-renames', '--no-color', '--no-ext-diff', '--no-textconv', '--src-prefix=a/', '--dst-prefix=b/'];
+const HUNK_MARK = '@@';
+
+/** `diff` for one file without its `index` lines and with every hunk header replaced by a constant mark. */
+function normalizedDiff(diff) {
+  const kept = [];
+  let inHeader = true;
+  for (const line of diff.split('\n')) {
+    if (line.startsWith('diff --git ')) inHeader = true;
+    if (inHeader && line.startsWith('index ')) continue;
+    if (line.startsWith('@@ ')) {
+      inHeader = false;
+      kept.push(HUNK_MARK);
+      continue;
+    }
+    // The header of a binary patch ends at its first data line, as that of a text patch ends at its first hunk.
+    if (inHeader && line.startsWith('GIT binary patch')) inHeader = false;
+    kept.push(line);
+  }
+  return kept.join('\n');
+}
+
+/**
+ * The change `git diff -U0 <from> <to>` makes, as a map from each file it changes to its normalized diff. A Git failure
+ * is a usage error: it must never read as an empty change.
+ */
+function changeOf(root, from, to) {
+  const names = readGit(root, ['-c', 'core.quotepath=off', 'diff', '--name-only', '-z', '--no-renames', from, to]);
+  if (names === undefined) throw new UsageError(`git cannot list the files that ${from} and ${to} differ in`);
+  const change = new Map();
+  for (const file of names.split('\0').filter(Boolean)) {
+    const diff = readGit(root, [...COMPARE_DIFF_OPTIONS, from, to, '--', `:(literal)${file}`]);
+    if (diff === undefined) throw new UsageError(`git cannot compare ${file} between ${from} and ${to}`);
+    change.set(file, normalizedDiff(diff));
+  }
+  return change;
 }
 
 function primaryTip(root, branch) {
@@ -1293,6 +1364,25 @@ const commands = {
     const onPrimary = tip !== undefined && primaryCommit !== undefined ? git(root, ['merge-base', '--is-ancestor', primaryCommit, tip]) !== undefined : false;
     print({ workItemId: id, branch: branch ?? null, tip: tip ?? null, primaryBranch: primary, primaryTip: primaryCommit ?? null, refresh, covers, onPrimary });
     return covers ? 0 : 3;
+  },
+
+  // Read-only (WI-0328): no logEvent, no item state and no configuration; Git is only read.
+  'rebase-compare'(root, options) {
+    const commits = {};
+    for (const [name, key] of [['old-base', 'oldBase'], ['accepted-tip', 'acceptedTip'], ['rebased-tip', 'rebasedTip']]) {
+      const value = required(options, name);
+      commits[key] = commitOf(root, value) ?? failUsage(`--${name} "${value}" names no commit of this repository`);
+    }
+    const primary = options.primary ?? fallbackPrimaryBranch(root);
+    const primaryCommit = primaryTip(root, primary) ?? failUsage(`the primary branch "${primary}" does not exist`);
+    const newBase = readGit(root, ['merge-base', commits.rebasedTip, primaryCommit])?.trim();
+    if (!newBase) throw new UsageError(`the rebased tip ${commits.rebasedTip} and the primary branch "${primary}" have no merge base`);
+    const accepted = changeOf(root, commits.oldBase, commits.acceptedTip);
+    const rebased = changeOf(root, newBase, commits.rebasedTip);
+    const files = [...new Set([...accepted.keys(), ...rebased.keys()])].sort().filter((file) => accepted.get(file) !== rebased.get(file));
+    const outcome = files.length === 0 ? 'identical' : 'different';
+    print({ outcome, ...commits, newBase, primaryBranch: primary, files });
+    return outcome === 'identical' ? 0 : 1;
   },
 
   flag(root, options) {
