@@ -1,0 +1,102 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0337
+taskUid: WI-0337-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0337-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the read-only registry fix for work-item validation
+objective: Independently review the WI-0337 implementation before merge, against its requirements, non-goals and test strategy, including that the copy is writable before it is rewritten and removed afterwards, and that the pre-commit hook test checks the command's report.
+references:
+  required:
+    - .docs/work-items/WI-0337/work-item.json
+    - .docs/work-items/WI-0337/steps/WI-0337-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0337/steps/WI-0337-20000000-implementation.yaml
+    - src/core/work-item-validation.ts
+    - tests/work-item-validate-read-only-registry.test.ts
+    - tests/git-hooks/WI-0337.test.ts
+  informational:
+    - tests/git-hooks/WI-0294.test.ts
+    - .docs/work-items/WI-0117/work-item.json
+dependsOn:
+  - WI-0337-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0337/steps/WI-0337-30000000-review.yaml
+  commitSubject: "WI-0337: review(work-item): inspect read-only registry validation"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0337
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the copy fix in validateTaskPayload, the report and exit status of work-item validate and task validate over the read-only registry, the removal of the copy, the hook test, scope, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0337-20000000
+      result:
+        ref: WI-0337-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: The copy of the registry is owner-writable before it is rewritten, the change touches nothing else in src/core/work-item-validation.ts, and the report, findings and exit status of a run are unchanged apart from the read-only failure.
+        purpose: Verify the requested behavior and the scope limit.
+        required: true
+        evidenceRefs:
+          - WI-0337-20000000#result/implementation
+      - id: CRIT-002
+        statement: Each test case of the strategy has exactly one marker in its file, its test fails on the unchanged source for the reason its pass criteria name, the read-only tests refuse to pass when the registry is writable, no existing test assertion or marker changed, and the gates pass.
+        purpose: Verify traceability and gates.
+        required: true
+        evidenceRefs:
+          - WI-0337-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0337-20000000#result/implementation
+        purpose: Inspect the source change, the two new test files and the existing test files for changed assertions.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve a release, deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0337/steps/WI-0337-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null

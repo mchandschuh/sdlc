@@ -1,0 +1,185 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0315",
+  "status": "active",
+  "title": "Steward: review every registered repository, read its sdlc usage, and record each one",
+  "type": "feature",
+  "priority": "medium",
+  "authoredBy": "sdlc-implementer WI-0194",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "moderate",
+    "testing": "moderate"
+  },
+  "objective": "Change the sdlc-steward definition (.claude/agents/sdlc-steward.md) so that a review reads every registered repository and not only the one in its prompt, reads how each repository uses sdlc, records one section per repository in the process review, and records steward coverage for every repository whose evidence it read. The definition names the repositories a review reads (the repository in the prompt and every registered repository whose directory exists, one review per Git common directory; a missing directory or a linked worktree of a listed repository is skipped and named in the process review); names, for each repository, the pin or binding compared with the sdlc version the review runs from (or that it is the sdlc repository itself), the repository's own orchestrator configuration when it exists, and `STATE usage --repository <path>`, in addition to today's evidence; asks for one process-review section per repository with its directory name, evidence window, number of events read and issues (or that it had no events in the window); and, for each other repository read, takes the completed work items not yet covered from `steward.completedSinceReview` of `sdlc-dispatch-preview.mjs --repository <path>` and runs `STATE steward-reviewed --repository <path> --work-item <ID> ...` for them, with no coverage call, and a statement in the review, for a repository whose classification reports `steward-baseline-missing`. The change is pinned by tests/agent-definitions/WI-0315.test.ts. The STATE commands, the steward state files, the steward lock, `stewardEvery`, when the steward is started, scripts/install.mjs, the registry format, the issue kinds (WI-0314), the sdlc-stability-improver and what the steward writes or quotes in another repository are unchanged.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0315-steward-reads-every-repository",
+      "created": true,
+      "rationale": "Isolates the steward definition change and its pinning tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nWI-0194 (\"Ensure steward can review other repositories\") planned how the sdlc-steward reviews the sdlc process\nand its usage in repositories other than the sdlc repository:\n`.docs/work-items/WI-0194/steward-other-repositories-plan.md` on branch `WI-0194-steward-other-repositories`.\nThis request implements change C2 of that plan, which addresses its lacks L1, L2, L4 and L5 (plan section 1.4):\n\n- L1: `.claude/agents/sdlc-steward.md` (\"Evidence\") asks for evidence \"from every repository that uses sdlc\" but\n  names no list. The `repositories` registry of `~/.sdlc/config.json`, which `scripts/install.mjs` maintains, is\n  not mentioned. The process reviews read other repositories by hand: `.docs/process-reviews/2026-11-28.md` and\n  `2026-11-29.md` say the sdlc repository was \"the only repository with an orchestrator event log\", and\n  `2026-11-30.md` names two other repositories in one free-text line.\n- L2: the definition names no evidence of how a repository uses sdlc: its binding (`.sdlc/version.json` and\n  `.sdlc/scripts/`), its own `.claude/sdlc-orchestrator.json`, or `STATE usage --repository <path>`, which\n  reports token and duration figures per agent run for any repository.\n- L4: the evidence window is one global `reviewedAt` in `~/.sdlc/steward/state.json`, but \"Record\" has the\n  steward run `STATE steward-reviewed` only for the work items named in its prompt, of the prompt's repository.\n  The completed work items of the other repositories it read stay uncovered, and their own steward runs cover\n  them again.\n- L5: \"Record\" requires no section per repository, so a process review does not show which repositories were\n  read, over which window, and with what result.\n\n## Required behavior\n\n- `.claude/agents/sdlc-steward.md` names the repositories a review reads: the repository in the prompt and every\n  entry of the `repositories` registry in `~/.sdlc/config.json` whose directory exists, one review per Git common\n  directory. An entry whose directory is missing, or that is a linked worktree of a repository already listed,\n  is skipped and named in the process review.\n- For each repository the definition names the evidence to read, in addition to today's list: the pin\n  `.sdlc/version.json` compared with the sdlc version the review runs from (or that it is the sdlc repository\n  itself), the repository's own `.claude/sdlc-orchestrator.json` when it exists, and\n  `STATE usage --repository <path>`.\n- The process review has one section per repository read, stating the repository's directory name, its evidence\n  window, the number of events read, and its issues, or that it had no events in the window.\n- The review records coverage for every repository whose evidence it read, not only the prompt's: it takes each\n  other repository's completed work items not yet covered from `steward.completedSinceReview` of\n  `node .claude/scripts/sdlc-dispatch-preview.mjs --repository <path>` and runs\n  `STATE steward-reviewed --repository <path> --work-item <ID> ...` for them. A repository without steward state\n  (the classification reports `steward-baseline-missing`) gets no coverage call, and the process review says so.\n- `tests/agent-definitions.test.ts` pins the new rules of the definition.\n\n## Scope limits\n\n- Only the steward definition and its tests. No change to `STATE` commands, the steward state files, the steward\n  lock, `stewardEvery`, or when the steward is started.\n- `scripts/install.mjs` and the registry format are unchanged; registering linked worktrees is WI-0257.\n- No rules for the kinds of issue (human input, rework, slowdown, wasted tokens, wasted time); that is change C3\n  of the plan, a separate request.\n- The sdlc-stability-improver of WI-0110 is not changed.\n- The steward still writes and commits nothing in another repository, and still quotes or describes nothing of a\n  repository's own content.\n",
+    "sha256": "08fc7866ad795a2adaaa1116fec5d0794f3e13b6137b12b35506c5bbcb433629"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "repositories-read",
+      "description": "The steward definition names the repositories a review reads and the skipped entries, which the process review names.",
+      "reason": "Request, Required behavior, first bullet."
+    },
+    {
+      "name": "evidence-per-repository",
+      "description": "The steward definition names, for each repository read, the binding or pin compared with the running sdlc version (or that it is the sdlc repository), the repository's own orchestrator configuration when it exists, and `STATE usage --repository <path>`.",
+      "reason": "Request, Required behavior, second bullet."
+    },
+    {
+      "name": "section-per-repository",
+      "description": "The process review has one section per repository read, with its directory name, evidence window, number of events read, and issues or that it had no events.",
+      "reason": "Request, Required behavior, third bullet."
+    },
+    {
+      "name": "coverage-per-repository",
+      "description": "The review records coverage for every repository whose evidence it read, from `steward.completedSinceReview` of the dispatch preview and `STATE steward-reviewed --repository <path>`, and records none, saying so, for a repository without steward state.",
+      "reason": "Request, Required behavior, fourth bullet."
+    },
+    {
+      "name": "tests",
+      "description": "The new rules are pinned in tests/agent-definitions/WI-0315.test.ts, which reads the definition with the shared helpers of tests/support/agent-definitions.ts.",
+      "reason": "Request, Required behavior, fifth bullet (the file follows the repository rule that a work item adds its own agent-definition test file)."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "tooling-and-state",
+      "description": "Do not change the STATE commands, the steward state files, the steward lock, `stewardEvery`, or when the steward is started; do not change scripts/install.mjs or the registry format (registering linked worktrees is WI-0257).",
+      "reason": "Request, Scope limits, first and second bullets.",
+      "forbiddenFileWrites": [
+        ".claude/scripts/sdlc-orchestrator-state.mjs",
+        ".claude/scripts/sdlc-orchestrator-lib.mjs",
+        ".claude/scripts/sdlc-dispatch-preview.mjs",
+        "scripts/install.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "issue-kinds",
+      "description": "Do not add rules for the kinds of issue (human input, rework, slowdown, wasted tokens, wasted time); that is WI-0314.",
+      "reason": "Request, Scope limits, third bullet.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-agents-and-boundaries",
+      "description": "Do not change the sdlc-stability-improver or any other agent definition. The steward still writes and commits nothing in another repository and still quotes or describes nothing of a repository's own content; its guard rules are not changed.",
+      "reason": "Request, Scope limits, fourth and fifth bullets.",
+      "forbiddenFileWrites": [
+        ".claude/agents/sdlc-stability-improver.md",
+        ".claude/hooks/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "test-isolation-and-publication",
+      "description": "Tests read only the agent definitions of the checkout under test; they never read or write this repository's .docs data, the user's HOME or configuration, or the network. Do not push, tag, or publish.",
+      "reason": "Repository test policy and delivery boundary.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0315_REQ_001",
+        "name": "repositories-a-review-reads",
+        "description": "The steward definition must name the repositories a review reads, the repository in the prompt and every registered repository whose directory exists, one review per Git common directory, and must say that a registered entry whose directory is missing, or that is a linked worktree of a repository already listed, is skipped and named in the process review.",
+        "reason": "Request, Required behavior, first bullet. The registry the request names as the `repositories` map of ~/.sdlc/config.json is read today through `sdlc repository list --json`, which reads ~/.sdlc/registry.json and, only while that file does not exist, that map (SKILL.md section 2 and 7; the installer rewrites config.json without `repositories`).",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0315_REQ_001_AC_001",
+            "description": "The Evidence section of the steward definition says that a review reads the repository named in its prompt and every entry of the registry of registered repositories (listed with `sdlc repository list --json`) whose directory exists, and that it makes one review per Git common directory."
+          },
+          {
+            "id": "WI-0315_REQ_001_AC_002",
+            "description": "The Evidence section of the steward definition says that an entry whose directory is missing is skipped, that an entry that is a linked worktree of a repository already listed is skipped, and that each skipped entry is named in the process review."
+          }
+        ]
+      },
+      {
+        "id": "WI-0315_REQ_002",
+        "name": "evidence-of-sdlc-usage-per-repository",
+        "description": "For each repository read, the steward definition must name the evidence to read in addition to its current list: the repository's pin or binding compared with the sdlc version the review runs from (or that it is the sdlc repository itself), the repository's own orchestrator configuration when it exists, and `STATE usage --repository <path>`.",
+        "reason": "Request, Required behavior, second bullet. The request's `.sdlc/version.json` and `.claude/sdlc-orchestrator.json` are replaced by the mechanisms that exist now: `.sdlc/binding.json` (the legacy pin `.sdlc/version.json` only in a repository not rebound yet) and the committed `.sdlc/config.json`; tests/agent-definitions/WI-0286.test.ts requires that the steward definition names no `.claude/sdlc-orchestrator.json`, and SKILL.md section 7 says that file is no longer read.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0315_REQ_002_AC_001",
+            "description": "The steward definition names, as evidence of each repository read: its binding `.sdlc/binding.json` (and, for a repository not rebound yet, the legacy pin `.sdlc/version.json`) compared with the sdlc version the review runs from, or that the repository is the sdlc repository itself; its own committed orchestrator configuration (`.sdlc/config.json`) when it exists; and `STATE usage --repository <path>`; the evidence it names today stays in the definition."
+          }
+        ]
+      },
+      {
+        "id": "WI-0315_REQ_003",
+        "name": "process-review-section-per-repository",
+        "description": "The steward definition must require the process review to have one section per repository read, stating the repository's directory name, its evidence window, the number of events read, and its issues, or that it had no events in the window.",
+        "reason": "Request, Required behavior, third bullet.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0315_REQ_003_AC_001",
+            "description": "The steward definition requires one section per repository read in the process review, each stating the repository's directory name, its evidence window, the number of events read, and either its issues or that it had no events in the window."
+          }
+        ]
+      },
+      {
+        "id": "WI-0315_REQ_004",
+        "name": "coverage-for-every-repository-read",
+        "description": "The steward definition must require the review to record coverage for every repository whose evidence it read: for each other repository it takes the completed work items not yet covered from `steward.completedSinceReview` of `sdlc-dispatch-preview.mjs --repository <path>` and runs `STATE steward-reviewed --repository <path> --work-item <ID> ...` for them; a repository without steward state (the classification reports `steward-baseline-missing`) gets no coverage call, and the process review says so.",
+        "reason": "Request, Required behavior, fourth bullet.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0315_REQ_004_AC_001",
+            "description": "The steward definition says that for each repository it read other than the one in its prompt, it takes the work items in `steward.completedSinceReview` of the output of the dispatch preview script run with `--repository <path>` and runs `STATE steward-reviewed --repository <path> --work-item <ID>` with them, and the coverage of the repository in its prompt stays as the definition says today."
+          },
+          {
+            "id": "WI-0315_REQ_004_AC_002",
+            "description": "The steward definition says that a repository whose classification reports `steward-baseline-missing` gets no `STATE steward-reviewed` call and that the process review says so."
+          }
+        ]
+      },
+      {
+        "id": "WI-0315_REQ_005",
+        "name": "everything-else-unchanged",
+        "description": "Apart from these rules, the steward definition and everything else must stay as they are: only the steward definition and the tests of this work item change, the existing rules of the definition (including the ones existing tests pin, its write and commit boundaries and its privacy rule) keep their wording, and the gates pass.",
+        "reason": "Request, Scope limits (only the steward definition and its tests; the steward still writes and commits nothing in another repository and quotes or describes nothing of a repository's own content). This is the one criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0315_REQ_005_AC_001",
+            "description": "The diff against master changes only .claude/agents/sdlc-steward.md, tests/agent-definitions/WI-0315.test.ts and the work item's own records; no path under a non-goal's forbiddenFileWrites changes; the sentences of the definition that say the steward commits nothing in a consumer repository and never quotes, summarizes or refers to material that is not about the sdlc process are still there; the existing pins of the steward definition in tests/agent-definitions.test.ts and tests/agent-definitions/ keep their assertions and pass; every command `STATE gates` prints exits 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0315/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "The steward agent definition gains the rules to review, and record coverage for, every registered repository; no command, schema or record changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}

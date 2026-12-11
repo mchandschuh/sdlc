@@ -1,0 +1,261 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0311",
+  "status": "planned",
+  "title": "Route answered questions and list needs-user conditions as questions in the dispatch classification (human-questions design, item 5)",
+  "type": "feature",
+  "priority": "medium",
+  "authoredBy": "sdlc-steward WI-0161",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "high"
+  },
+  "objective": "Implement item 5 of .docs/human-questions-design.md, \"Route answers and turn needs-user conditions into questions in the classification\", in the dispatch classification the dispatcher reads (`classifyRepositoryAgents` of src/core/work-item-dispatch-agents.ts, which `sdlc work-item dispatch agents` prints and .claude/scripts/sdlc-dispatch-preview.mjs adapts). After this work item the classification routes an `answered` inbox question by its answer's action, as rule 2 of the design's \"Dispatching\" section says: `continue` holds nothing and puts a `Questions: HQ-####` line into the prompt of the next agent started for the work item; an action the dispatcher carries out (`clear-flag`, `restart-planning`, `release-claim`, `unlock`) holds the question's work items `blocked` until the question is resolved and adds an entry naming the exact state-script command to a new `carryOut` list; an action that is the user's (`user`, and `merge-as-is` and `close` until items 9 and 8 add their executors) holds them `blocked` with the step in the reason. It adds an `ask` list with one entry per needs-user condition (key, origin, title, text, options with actions chosen by the condition), left out while a question with its key is open or answered, and a `withdraw` list of the open questions whose condition is no longer reported (rule 4). The report also lists the id and state of every inbox entry, which the dispatch watcher's signature includes, so the watcher wakes the dispatcher when an answer is committed. The response schema describes the four new lists. The question commands, the agent guard, the dispatcher and every agent definition, and the hold of an open blocking question (WI-0173, WI-0252) are not changed.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0311-route-answered-questions",
+      "created": false,
+      "rationale": "Isolates the classification's routing of answered questions, its ask, withdraw and carryOut lists and the watcher signature from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nObserved in the sdlc repository (~/src/github/sdlc) by the process review of 2026-11-30, second\nreview (`.docs/process-reviews/2026-11-30.md`, issue 1). All times are UTC.\n\nThe dispatcher asks the user with a call that returns only when the user answers, so an open question stops\nall dispatching. On 2026-11-30 from 18:43:15 to 20:36:46 a question was open for 3,934 of 6,811 seconds\n(58 %), and at 20:26:18 the user told the dispatcher not to ask questions for four hours.\n\nWI-0161 (\"Prevent needs-user items from blocking dispatch\") is the fix. The user chose its Decision C: it\nbuilds on the human-questions inbox that WI-0123 designed (`.docs/human-questions-design.md`, on master; WI-0123\nis complete). In that design's \"Proposed implementation work items\", WI-0161 is item 6, \"The dispatcher asks\nthrough the inbox\": the dispatcher runs `sdlc question ask` for the classification's `ask` list, carries out\nits `carryOut` list and withdraws its `withdraw` list. Those lists come from item 5. Item 1 is WI-0205\n(planned), item 2 is WI-0206 (request-only) and item 4 is WI-0173 (accepted in review). Items 3 and 5 were\nnever filed:\n\n- The planner of WI-0161 wrote both requests on 2026-11-29 at 21:03, could not file them, and flagged WI-0161\n  (flag of 21:03:48, still `needs-user`). Its texts are\n  `../sdlc-WI-0161-planning/.claude/.scratch/WI-0161/planner-request-item-5-routing.md` and\n  `planner-request-item-3-guard.md` beside it; this request restates the first.\n- `sdlc work-item list --json` on master (781a4d6e) has no work item for item 5. `.claude/scripts/sdlc-dispatch-preview.mjs`\n  has no `ask`, `carryOut` or `withdraw` list. WI-0252 asks only that an open blocking question hold its work\n  items ahead of `needs-user`.\n\nUntil item 5 is a work item, WI-0161 cannot be planned.\n\n## Required behavior\n\nImplement item 5 of `.docs/human-questions-design.md`, \"Route answers and turn needs-user conditions into\nquestions in the classification\", as the design defines it, following the rules of its \"Dispatching\" section\nfor answered questions and needs-user conditions:\n\n- the dispatch classification routes answered questions by their action: the `Questions:` prompt line for\n  `continue`, the hold of an answered question's work items until the dispatcher or the user has carried it\n  out, the `carryOut` list, and the `user` reason;\n- it adds the `ask` list, one entry per needs-user condition, and the `withdraw` list;\n- the dispatch watcher's signature includes the inbox entries.\n\n## Scope limits\n\n- No change to the `sdlc question` commands (WI-0205, WI-0206), the agent guard (item 3), the dispatcher or\n  any agent definition (items 6 to 10), and no change to how an open blocking question holds its work items\n  (item 4: WI-0173, and WI-0252).\n- The design names items 1 (WI-0205) and 4 (WI-0173) as needed first. A deviation from the design is a decision\n  recorded in the plan.\n",
+    "sha256": "e80532d4bc2bca608d64c21c58169335dddc06309b415710d274d736bf3d5c98"
+  },
+  "dependsOn": [
+    "WI-0123",
+    "WI-0173",
+    "WI-0205",
+    "WI-0252"
+  ],
+  "scope": [
+    {
+      "name": "answered-question-routing",
+      "description": "In src/core/work-item-dispatch-agents.ts, read every inbox entry (.docs/human-questions/HQ-####.json on the primary branch's committed tree, as `openBlockingQuestions` reads them) and route each `answered` question by `answer.action.kind`: `continue` holds nothing, and the prompt of every start entry of a work item that is the question's `origin.workItemId` or in its `blocks` ends with one line `Questions: <ids>` (every such question, in id order, separated by `, `); `clear-flag`, `restart-planning`, `release-claim` and `unlock` with values the `carryOut` entry can carry (see carry-out-list) hold the work items in `blocks` with the reason `answer to HQ-#### is being carried out`; `user`, `merge-as-is`, `close` and a dispatcher action whose values the `carryOut` entry cannot carry hold them with the reason `answered HQ-####; the step is yours: <answer>`, `<answer>` being the answer's `text` when it is not empty, otherwise the chosen option's `label`; `steward` holds nothing. An answered question holds the same stages as an open blocking question (WI-0252: the start-order stages, `needs-user`, `in-progress` and `blocked`, a `blocked` item keeping its reason with the question's after `; `), with its own reason; resolved and withdrawn questions are ignored.",
+      "reason": "Request, Required behavior, first bullet: \"the dispatch classification routes answered questions by their action: the `Questions:` prompt line for `continue`, the hold of an answered question's work items until the dispatcher or the user has carried it out, the `carryOut` list, and the `user` reason\"."
+    },
+    {
+      "name": "carry-out-list",
+      "description": "The report gains `carryOut`: one entry `{ questionId, workItemId, action, command }` for every `answered` question whose action is `clear-flag`, `restart-planning`, `release-claim` or `unlock`, in id order, whether or not it blocks: `workItemId` is the question's `origin.workItemId` (null when it has none), `action` the answer's action, and `command` the state-script command that carries it out, written as roundLimitReason names `merge-as-is`: `node SCRIPTS/sdlc-orchestrator-state.mjs clear --work-item <ID> --key needs-user` (clear-flag), `... clear --work-item <ID> --key planning` (restart-planning), `... release --work-item <ID>` (release-claim), and `... unlock --name <lock> --owner sdlc-claude-entry --override 'answer to HQ-####'` (unlock), with `--work-item <ID>` added for the `branch` lock. An entry is written only from values the command can carry: `origin.workItemId` matches the work-item id pattern (`^[A-Z]{1,10}-[0-9]+$`) for `clear-flag`, `restart-planning`, `release-claim` and an `unlock` of the `branch` lock, and the `lock` of an `unlock` is `integrator`, `main-checkout`, `steward` or `branch`; an answer whose values do not meet this has no entry and is routed as an answer whose action is `user`.",
+      "reason": "Request, Required behavior, first bullet (\"the `carryOut` list\"); design, \"Dispatching\", rule 2, and \"Action kinds and their executors\"."
+    },
+    {
+      "name": "ask-and-withdraw-lists",
+      "description": "The report gains `ask`: one entry for every needs-user condition, that is every work item the classification would list `needs-user` without the inbox and every attention entry whose stage is `needs-user`, in the order of `items` and then of `attention`, unless a question with the condition's key is `open` or `answered`. An entry is `{ key, origin, blocks, title, text, options, allowOther, otherAction }`, the values of `sdlc question ask`: `origin` is `{ agent: sdlc-claude-entry, stage, round, workItemId, priority }` with stage `needs-user` and the item's round (null without one) for a work item, stage `dispatch` and round null for an attention entry, `workItemId` the entry's work item when it matches the work-item id pattern, otherwise null, and `priority` the priority the classification reports for that work item, else `medium`; `blocks` is the work item for a work-item condition and empty for an attention entry; `title` is `<subject>: <first line of the reason>`, `<subject>` being the work item, else the attention entry's `lock`, `file`, `branch` or `kind`, as formatAgentsReport names it; `text` is the reason. The key of a condition is `needs-user:<subject>:<kind>`: for a work item the classification would list `needs-user`, `<subject>` is its id and `<kind>` is `flag` (flagged with the state script), `stale-claim` (its claim's entry session is gone), `review-round-limit:<round>` (the last allowed review round requests changes), `strategy-round-limit:<round>` (every `needs-user` of its planning stages), `escalation` (an open escalation), `invalid-record` (work-item.json is not valid JSON), `scope-request-without-branch`, `amendment-request-without-branch` or `missing-context-branch`; for an attention entry, the key is `needs-user:lock:<name>` for a stale lock, followed by `:<target>` for the integrator lock and `:<work item>` for a branch lock, `needs-user:<work item>:stale-claim` for a stale claim (`needs-user:steward:stale-claim` and `needs-user:stability-improver:stale-claim` for a stale claim of those agents, whose `origin.workItemId` is null), `needs-user:config-invalid:<file>` and `needs-user:primary-gates-failed:<branch>:<commit>`. A needs-user condition that a work item landing before this one adds gets the key `needs-user:<subject>:<kind>` with a kind of its own and `user` as its only option, unless its action is in the closed list: the `flagged-agent` attention entry of WI-0175 (a needs-user flag on the steward or the stability improver) is `needs-user:<agent>:flag` with a null `origin.workItemId` and `user` only. The options, with ids A, B, ... and one-line labels, carry these actions in this order: a flag `clear-flag`, `user`; a review round limit `merge-as-is` (with `openFindings` the open `blocker` and `required` findings of the latest review record), `close` (with a `reason`), `user`; a strategy round limit `restart-planning`, `user`; a stale claim of a work item `release-claim`, `user`; a stale lock `unlock` (with `lock` its name), `user`, except an integrator lock whose target is not the primary branch, which has `user` only; every other condition `user` only. `allowOther` is true and `otherAction` is `{ \"kind\": \"user\" }`. The report also gains `withdraw`: one entry `{ questionId, key, reason }` for every `open` question whose `key` starts with `needs-user:` and is the key of no needs-user condition the classification reports, in id order.",
+      "reason": "Request, Required behavior, second bullet: \"it adds the `ask` list, one entry per needs-user condition, and the `withdraw` list\"; design, \"Dispatching\", rule 4."
+    },
+    {
+      "name": "watcher-signature",
+      "description": "The report gains `questions`: `{ questionId, state }` for every inbox entry on the primary branch, in id order; an entry that is not a JSON object, or whose `state` is not `open`, `answered`, `resolved` or `withdrawn`, is left out. `actionableSignature` of .claude/scripts/sdlc-dispatch-watch.mjs includes them (none for a report without the member), so a new entry or a changed state changes the signature, and the Monitor prints a line when an answer is committed, whoever committed it.",
+      "reason": "Request, Required behavior, third bullet: \"the dispatch watcher's signature includes the inbox entries\"; design, \"The dispatcher\", step 3."
+    },
+    {
+      "name": "response-schema",
+      "description": "schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json gains `ask`, `carryOut`, `withdraw` and `questions` as required arrays of closed objects, described as above, so every report of the command validates and an unknown member is rejected.",
+      "reason": "The lists the request asks for are members of the closed response the dispatcher reads (`additionalProperties: false`)."
+    },
+    {
+      "name": "tests",
+      "description": "Marked tests in the work item's own file tests/claude-entry-dispatch/WI-0311.test.ts, which classify temporary repositories through the preview adapter or the command, with the shared helpers of tests/support/claude-entry-dispatch.ts, as tests/claude-entry-dispatch/WI-0324.test.ts does; and the changes to the existing tests whose pinned report or prompt the new members and the `Questions:` line change.",
+      "reason": "Repository test policy: a test about the dispatch classification goes in tests/claude-entry-dispatch/<work item>.test.ts."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "excluded-by-the-request",
+      "description": "Do not change the `sdlc question` commands or their schemas (WI-0205, WI-0206), the agent guard (item 3, WI-0312), the dispatcher or any agent definition (items 6 to 10, WI-0161 among them), or how an open blocking question holds its work items (item 4: WI-0173, and WI-0252).",
+      "reason": "Request, Scope limits, first bullet.",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/hooks/",
+        "src/cli/commands/question/",
+        "schemas/human-question/",
+        "schemas/sdlc-cli-question-list/",
+        "schemas/sdlc-cli-question-show/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "later-design-items",
+      "description": "Do not add the `close` stage (item 8), a `carryOut` entry for a `merge-as-is` answer (item 9), or the steward's `Questions:` line (item 10): until those items, `close` and `merge-as-is` answers are the user's steps and a `steward` answer is routed nowhere. Do not report a `continue` answer for a complete or closed work item as a user step (design, \"Any other answer\"), which is outside the rules of the \"Dispatching\" section the request names.",
+      "reason": "Request, Required behavior names the rules of the design's \"Dispatching\" section for item 5; the design gives items 8, 9 and 10 their own work items and keeps their steps with the user until then.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-commands-and-output",
+      "description": "Do not change `sdlc work-item dispatch` (the non-agent classification), the human output or the help of `sdlc work-item dispatch agents`, the start order, caps, claims, locks, or any stage other than the holds of answered questions.",
+      "reason": "The request asks for lists in the classification and the watcher's signature, not for other output or rules.",
+      "forbiddenFileWrites": [
+        "src/cli/commands/work-item/dispatch.command.ts",
+        "src/cli/commands/work-item/dispatch-agents.command.ts",
+        "tests/fixtures/cli-help/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "test-isolation-and-publication",
+      "description": "Tests build temporary Git repositories and fake orchestrator state; they never read this repository's .docs data or orchestrator state, the user's HOME or configuration, or the network. Do not push, tag, or publish.",
+      "reason": "Repository test policy and delivery boundary.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0311_REQ_001",
+        "name": "continue-questions-line",
+        "description": "An `answered` question whose answer's action is `continue` must hold no work item, and the prompt of every start entry of a work item must end with one line `Questions: <ids>` listing, in id order separated by `, `, every `answered` question with the action `continue` whose `origin.workItemId` is that work item or whose `blocks` names it; a start entry of a work item without such a question has no such line.",
+        "reason": "Request, Required behavior, first bullet: \"routes answered questions by their action: the `Questions:` prompt line for `continue`\"; design, \"Dispatching\", rule 2, and \"An agent\", step 4 (\"listing every `answered` question of the work item whose action is `continue`\"; \"A non-blocking answer reaches the next agent started for the work item the same way\").",
+        "amends": [
+          {
+            "ref": "WI-0173_REQ_001_AC_002",
+            "kind": "amends",
+            "reason": "Once a blocking question is answered with the action `continue`, the work item it blocked has the stage and reason it has without the question, as WI-0173 says, but its start entry's prompt now ends with the `Questions:` line naming the question (rule 2 of \"Dispatching\" in .docs/human-questions-design.md); the start entry is otherwise the one it has without the question."
+          },
+          {
+            "ref": "WI-0252_REQ_003_AC_001",
+            "kind": "amends",
+            "reason": "A work item named only in the `blocks` of an `answered` question whose action is `continue`, or that is such a question's origin, keeps its stage and reason, but its start entry's prompt now ends with the `Questions:` line (rule 2 of \"Dispatching\" in .docs/human-questions-design.md); the start entry is otherwise unchanged."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0311_REQ_001_AC_001",
+            "description": "With an `answered` question HQ-0001 whose action is `continue`, whose `blocks` is [A] and whose origin is the work item C, an `answered` non-blocking question HQ-0002 with the action `continue` from C, a `resolved` question HQ-0003 with the action `continue` that blocks A, an `open` non-blocking question HQ-0004 from A, and an `answered` non-blocking question HQ-0005 with the action `user` from B, where A, B and C are work items that start without the inbox: A, B and C have the stage and reason they have without the inbox; the start entry of A is the one it has without the inbox with the prompt followed by the line `Questions: HQ-0001`; that of C is followed by `Questions: HQ-0001, HQ-0002`; that of B is the one it has without the inbox; and no prompt has any other line starting with `Questions:`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0311_REQ_002",
+        "name": "answered-question-hold",
+        "description": "An `answered` question whose action the dispatcher carries out (`clear-flag`, `restart-planning`, `release-claim`, `unlock`, with values its `carryOut` entry can carry) must hold the work items in its `blocks` with the reason `answer to HQ-#### is being carried out`, and one whose action is the user's (`user`, `merge-as-is`, `close`, or a dispatcher action whose values its `carryOut` entry cannot carry) with the reason `answered HQ-####; the step is yours: <answer>`, `<answer>` being the answer's `text` when it is not empty, otherwise the chosen option's `label`, until the question is resolved or withdrawn; it holds the stages an open blocking question holds (WI-0252), and a work item that is already `blocked` keeps its `dependsOn` and gets the question's reason after its own and `; `, and an answer whose action is `steward` holds nothing.",
+        "reason": "Request, Required behavior, first bullet: \"the hold of an answered question's work items until the dispatcher or the user has carried it out ... and the `user` reason\"; design, \"States\" and \"Dispatching\", rule 2; design, \"Action kinds and their executors\" (until the commands of items 8 and 9 exist, `close` and `merge-as-is` are the user's steps).",
+        "amends": [
+          {
+            "ref": "WI-0173_REQ_001",
+            "kind": "amends",
+            "reason": "Once a blocking question is answered, its work items are classified as without it only when the answer's action is `continue` (or `steward`); an answer that the dispatcher or the user carries out keeps them `blocked` until the question is resolved or withdrawn (rule 2 of \"Dispatching\" in .docs/human-questions-design.md, which the design assigns to item 5)."
+          },
+          {
+            "ref": "WI-0252_REQ_003",
+            "kind": "amends",
+            "reason": "An `answered` question no longer holds nothing in every case: one whose action the dispatcher or the user carries out holds the work items in its `blocks` in the stages WI-0252 holds for an open question, with its own reason, until it is resolved or withdrawn; non-blocking, resolved and withdrawn questions still hold nothing."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0311_REQ_002_AC_001",
+            "description": "With `answered` questions that each block one work item and whose actions are `clear-flag` (blocking a work item flagged for the user, so `needs-user` without the inbox), `restart-planning` (blocking a work item in `plan`), `release-claim` (blocking a claimed `in-progress` work item) and `unlock` (blocking a work item that is `blocked` on an incomplete dependency): the first three work items are listed `blocked` with the reason exactly `answer to HQ-#### is being carried out` of their question, the claimed one keeps its `claimedBy`, and the fourth stays `blocked` with its `dependsOn` and the reason it has without the inbox followed by `; answer to HQ-#### is being carried out`; none has a start entry. After the `clear-flag` question is committed as `resolved` and the `restart-planning` question as `withdrawn`, their work items have the stage, reason and start entry they have without the inbox, and the other two stay held."
+          },
+          {
+            "id": "WI-0311_REQ_002_AC_002",
+            "description": "With `answered` questions that each block one work item in a start stage and whose answers are an option with the action `user` and a non-empty `text`, an option with the action `merge-as-is` and no `text`, an option with the action `close` and no `text`, and a free-text answer (null `optionId`) whose action is `user`, each held work item is listed `blocked` with the reason exactly `answered HQ-####; the step is yours: <answer>` (the text for the first and the fourth, the chosen option's label for the second and the third) and has no start entry; a work item blocked only by an `answered` question whose action is `steward` has the stage, reason and start entry it has without the inbox."
+          }
+        ]
+      },
+      {
+        "id": "WI-0311_REQ_003",
+        "name": "carry-out-list",
+        "description": "The report must have a `carryOut` list with one entry `{ questionId, workItemId, action, command }` for every `answered` question whose action is `clear-flag`, `restart-planning`, `release-claim` or `unlock`, in id order, where `workItemId` is the question's `origin.workItemId` (null without one), `action` is the answer's action, and `command` is the state-script command that carries it out, as the work item's carry-out-list scope gives it; an entry is written only when `origin.workItemId` is a work-item id where the command needs one and the `lock` of an `unlock` is `integrator`, `main-checkout`, `steward` or `branch`, and an answer that does not meet this is routed as one whose action is `user`; no other question has an entry.",
+        "reason": "Request, Required behavior, first bullet: \"the `carryOut` list\"; design, \"Dispatching\", rule 2 (\"an entry `{ questionId, workItemId, action, command }` naming the exact state-script command\").",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0311_REQ_003_AC_001",
+            "description": "With `answered` questions HQ-0001 (`clear-flag`, origin WI-A), HQ-0002 (`restart-planning`, origin WI-B), HQ-0003 (`release-claim`, origin WI-C), HQ-0004 (`unlock` of the `main-checkout` lock, origin work item null, no `blocks`) and HQ-0005 (`unlock` of the `branch` lock, origin WI-D, no `blocks`), answered questions HQ-0006 (`clear-flag` with a null `origin.workItemId`, blocking WI-E) and HQ-0007 (`unlock` of a lock named `other; rm -rf`, no `blocks`), and `answered` questions whose actions are `continue`, `user`, `merge-as-is`, `close` and `steward`, an `open` and a `resolved` question whose option actions are `clear-flag`: `carryOut` equals exactly, in this order, the five entries of HQ-0001 to HQ-0005 with the `action` of each answer and the commands `node SCRIPTS/sdlc-orchestrator-state.mjs clear --work-item WI-A --key needs-user`, `node SCRIPTS/sdlc-orchestrator-state.mjs clear --work-item WI-B --key planning`, `node SCRIPTS/sdlc-orchestrator-state.mjs release --work-item WI-C`, `node SCRIPTS/sdlc-orchestrator-state.mjs unlock --name main-checkout --owner sdlc-claude-entry --override 'answer to HQ-0004'` and `node SCRIPTS/sdlc-orchestrator-state.mjs unlock --name branch --work-item WI-D --owner sdlc-claude-entry --override 'answer to HQ-0005'` (WI-A to WI-D standing for the fixture's ids, the `workItemId` of HQ-0004's entry null); WI-E is listed `blocked` with the reason `answered HQ-0006; the step is yours: <answer>`; after HQ-0001 is committed as `resolved`, its entry is gone and the other four remain."
+          }
+        ]
+      },
+      {
+        "id": "WI-0311_REQ_004",
+        "name": "ask-list",
+        "description": "The report must have an `ask` list with one entry for every needs-user condition (every work item the classification would list `needs-user` without the inbox, and every attention entry whose stage is `needs-user`), with the key, origin, blocks, title, text and options the work item's ask-and-withdraw-lists scope gives; an entry is left out while a question with its key is `open` or `answered`.",
+        "reason": "Request, Required behavior, second bullet: \"it adds the `ask` list, one entry per needs-user condition\"; design, \"Dispatching\", rule 4 (\"with a `key`, the origin fields, a title, a text and options with actions chosen by the condition (for a round limit: merge as it is, close, something else). An `ask` entry is left out while a question with its key is `open` or `answered`\").",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0311_REQ_004_AC_001",
+            "description": "In a repository whose classification has exactly six needs-user conditions, a work item F of priority `high` flagged for the user, a work item R whose last allowed review round requests changes with an open `required` finding, a work item P whose strategy review in its last allowed round still returns revise, a work item C whose claim's entry session is gone, an `active` work item M whose context branch does not exist, and a stale `main-checkout` lock, and whose inbox is empty: `ask` has exactly six entries, those of the work items in the order of `items` and then the lock's, with the keys `needs-user:F:flag`, `needs-user:R:review-round-limit:<round>`, `needs-user:P:strategy-round-limit:<round>`, `needs-user:C:stale-claim`, `needs-user:M:missing-context-branch` and `needs-user:lock:main-checkout`; the action kinds of their options are, in the same order, [`clear-flag`, `user`], [`merge-as-is` with `openFindings` the open finding's id, `close`, `user`], [`restart-planning`, `user`], [`release-claim`, `user`], [`user`] and [`unlock` with `lock` `main-checkout`, `user`]; the entries of the work items have `origin.stage` `needs-user`, `origin.workItemId` and `blocks` their work item, and R's and P's `origin.round` their round, F's `origin.priority` is `high` and every other entry's `medium`, and the lock's entry has `origin.stage` `dispatch`, `origin.workItemId` null and empty `blocks`; every entry has `allowOther` true and `otherAction` `{ \"kind\": \"user\" }`; each `title` is `<subject>: <first line of the condition's reason>` and each `text` the reason; and each entry, completed with `schema`, a `questionId`, `state` `open`, `origin.askedAt` and null `answer`, `resolution` and `withdrawal`, validates against human-question/v1."
+          },
+          {
+            "id": "WI-0311_REQ_004_AC_002",
+            "description": "In the same repository, with an `open` question whose key is F's and that blocks F, an `answered` question whose key is the lock's, and a `resolved` and a `withdrawn` question whose key is R's: `ask` has exactly the entries of R, P, C and M; F is listed `blocked` by its question; and no `withdraw` entry names the questions with F's or the lock's key."
+          },
+          {
+            "id": "WI-0311_REQ_004_AC_003",
+            "description": "For each of the other needs-user conditions, a work item whose work-item.json is not valid JSON, a work item with an open scope request and no context branch, a work item with an open amendment request and no context branch, a work item with an open escalation, a stale integrator lock of the primary branch, a stale integrator lock of another merge target, a stale branch lock of a work item, a stale claim of the steward, an invalid orchestrator configuration file and a failed primary-branch gate run, the classification of a repository that has that condition has exactly one `ask` entry for it, with the key the work item's ask-and-withdraw-lists scope gives it (`needs-user:<ID>:invalid-record`, `needs-user:<ID>:scope-request-without-branch`, `needs-user:<ID>:amendment-request-without-branch`, `needs-user:<ID>:escalation`, `needs-user:lock:integrator:<primary branch>`, `needs-user:lock:integrator:<target>`, `needs-user:lock:branch:<ID>`, `needs-user:steward:stale-claim`, `needs-user:config-invalid:<file>` and `needs-user:primary-gates-failed:<branch>:<commit>`) and options whose action kinds are [`unlock` with `lock` `integrator`, `user`] for the integrator lock of the primary branch, [`unlock` with `lock` `branch`, `user`] for the branch lock, whose `origin.workItemId` is its work item, and [`user`] for each other condition; the steward's entry has `origin.workItemId` null."
+          }
+        ]
+      },
+      {
+        "id": "WI-0311_REQ_005",
+        "name": "withdraw-list",
+        "description": "The report must have a `withdraw` list with one entry `{ questionId, key, reason }` for every `open` question whose key starts with `needs-user:` and is the key of no needs-user condition the classification reports, in id order, and no entry for any other question.",
+        "reason": "Request, Required behavior, second bullet: \"and the `withdraw` list\"; design, \"Dispatching\", rule 4 (\"When the classification no longer reports a condition whose question is still `open`, it lists that question in a `withdraw` list\").",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0311_REQ_005_AC_001",
+            "description": "With an `open` question HQ-0001 whose key is `needs-user:W:flag` for a work item W that is not flagged, an `open` question whose key is the key of a condition the classification reports, an `answered` question whose key names a condition that is not reported, an `open` question without a key, and an `open` question whose key does not start with `needs-user:`: `withdraw` has exactly one entry, with `questionId` HQ-0001, `key` `needs-user:W:flag` and a non-empty `reason`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0311_REQ_006",
+        "name": "watcher-signature",
+        "description": "The report must list the id and state of every inbox entry, and the dispatch watcher's signature must include them, so that a new inbox entry or a changed state changes the signature.",
+        "reason": "Request, Required behavior, third bullet: \"the dispatch watcher's signature includes the inbox entries\"; design, \"The dispatcher\", step 3 (\"includes the id and state of every inbox entry in its signature\").",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0311_REQ_006_AC_001",
+            "description": "In a temporary repository, `questions` of the report lists `{ questionId, state }` of every committed inbox entry in id order; `actionableSignature` of .claude/scripts/sdlc-dispatch-watch.mjs differs between the reports before and after an `open` non-blocking question is committed as `answered` with the action `user`, and before and after a new non-blocking entry is committed, while the reports before and after a commit that changes only a file outside .docs/ have the same signature."
+          }
+        ]
+      },
+      {
+        "id": "WI-0311_REQ_007",
+        "name": "schema-and-unchanged-behavior",
+        "description": "The response schema of `sdlc work-item dispatch agents` must describe `ask`, `carryOut`, `withdraw` and `questions` as required members whose entries are closed objects, and existing behavior must otherwise stay the same: the hold of open blocking questions, the human output and help, every other stage, and the existing tests apart from those whose pinned report or prompt the `Questions:` line or the new members change.",
+        "reason": "Request, Scope limits, first bullet (\"no change to how an open blocking question holds its work items\"), and the closed response the requested lists are added to.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0311_REQ_007_AC_001",
+            "description": "A report whose `ask`, `carryOut`, `withdraw` and `questions` are each non-empty validates against schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json, and that report with any one of the four members removed, or with an extra property added to an entry of any one of them, does not."
+          },
+          {
+            "id": "WI-0311_REQ_007_AC_002",
+            "description": "`git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0311/; an existing test changes only where a requirement of this work item changes the behavior it pins (the `Questions:` line or the four new report members), keeps its markers and title, gets no WI-0311 marker, and is named in the implementation result with that requirement; every other existing test, including the other WI-0173 and WI-0252 tests and the golden help files, passes unchanged; and `yarn typecheck`, `yarn build`, `yarn test`, the schema gate and `node ./bin/cli.js work-item validate --work-item WI-0311 --json` exit 0 after the final edit."
+          }
+        ],
+        "amends": [
+          {
+            "ref": "WI-0091_REQ_002_AC_001",
+            "kind": "amends",
+            "reason": "The report of `classifyRepository` gains the members `ask`, `carryOut`, `withdraw` and `questions` (the lists the request asks for and the inbox entries the watcher signature reads); every member WI-0091 pins keeps its value for the same committed and orchestrator state."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0311/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "The response of `sdlc work-item dispatch agents` (sdlc-cli-work-item-dispatch-agents/v1) gains four members and the classification holds the work items of answered questions whose step is not yet carried out; no command, option or existing member is removed.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}

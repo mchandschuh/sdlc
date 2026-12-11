@@ -1,0 +1,273 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0206",
+  "status": "active",
+  "title": "Add the sdlc question ask, answer, resolve and withdraw commands",
+  "type": "feature",
+  "priority": "medium",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "moderate"
+  },
+  "objective": "Build item 2 of .docs/human-questions-design.md, \"Inbox write commands\", as the design defines it: `sdlc question ask`, `sdlc question answer`, `sdlc question resolve` and `sdlc question withdraw`, with the options, the question-id allocation, the state transitions, the key rule, the closed list of action kinds, what each records in the entry, the commit subjects, the output and the response schemas `cli-question-ask/v1`, `cli-question-answer/v1`, `cli-question-resolve/v1` and `cli-question-withdraw/v1` of the design's \"Commands\" section; each command commits only its one entry file to the primary branch through the `work-item new` commit path (an isolated index and a compare-and-swap on the primary-branch tip), retries a moved tip, changes nothing when it fails, runs in the main checkout whatever directory it is started from, and holds the orchestrator's `main-checkout` lock while it writes, exiting 2 with one line naming the holder when another holder has it; help metadata, golden help files and characterization rows for the four commands; and SKILL.md documenting them. The agent guard, the dispatch classification, the dispatch watcher, the dispatcher and every agent definition are unchanged.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0206-question-write-commands",
+      "created": true,
+      "rationale": "Isolates the four inbox write commands, their commit path and lock use, their response schemas, help, characterization rows, SKILL.md text and tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nRepository: sdlc. Observed while planning WI-0200 (\"Script to poll human-questions for human operator to\nmonitor\"), whose request says: \"This work item depends on the human-questions feature being complete. If this\nwork item additionally requires additional sdlc cli commands, we can create those work items as well and make\nthis work item dependent on the sdlc cli commands it requires\".\n\nThe script of WI-0200 lets the user answer a question of the human-questions inbox, and its tests need\nquestions to answer. It needs the command that records an answer, and the one that puts a question into the\ninbox. Neither exists, and no work item is filed for them:\n\n- WI-0123 designs the inbox in `.docs/human-questions-design.md` (on branch WI-0123-human-questions-design,\n  review accepted at 96192df7, not yet merged). It plans only; its non-goals forbid filing the work items it\n  proposes.\n- The design's \"Proposed implementation work items\", item 2, \"Inbox write commands\", is this request. It\n  needs item 1 (the human-question schema and `sdlc question list` and `show`), filed as WI-0205.\n- `sdlc work-item list --json` on master (de205c32) has no work item for `sdlc question ask`, `answer`,\n  `resolve` or `withdraw`.\n\n## Required behavior\n\nImplement item 2 of `.docs/human-questions-design.md` as the design defines it:\n\n- `sdlc question ask`, `sdlc question answer`, `sdlc question resolve` and `sdlc question withdraw`, with the\n  options, the id allocation, the state transitions, the key rule, the closed list of action kinds, what each\n  records in the entry, the commit subjects, the output and the response schemas (`cli-question-ask/v1`,\n  `cli-question-answer/v1`, `cli-question-resolve/v1`, `cli-question-withdraw/v1`) of the design's \"Commands\"\n  section;\n- the commit path of the design's \"Where the entries live\": the `work-item new` commit path (isolated index,\n  compare-and-swap on the primary-branch tip, retry on a moved tip, nothing changed on failure), run in the\n  main checkout whatever directory the command is started from, under the orchestrator's `main-checkout`\n  lock, exiting 2 with one line naming the holder when the lock is held;\n- help metadata, golden help files and characterization rows for the four commands, and SKILL.md documenting\n  them.\n\n## Scope limits\n\n- No agent guard rule (the design's item 3), no change to the dispatch classification, the dispatch watcher,\n  the dispatcher or any agent definition (items 4 to 10).\n- Depends on WI-0123 and WI-0205 (the design's item 1); plan it after both are planned, and follow\n  the design; a deviation from it is a decision recorded in the plan.\n",
+    "sha256": "e756761d4cb7542e97200771cd67add962d5b898b14613de71dfe4ffc07cc513"
+  },
+  "dependsOn": [
+    "WI-0123",
+    "WI-0205"
+  ],
+  "scope": [
+    {
+      "name": "question-write-commands",
+      "description": "Add the command modules src/cli/commands/question/ask.command.ts, answer.command.ts, resolve.command.ts and withdraw.command.ts and the code they share (src/core/human-question-write.ts, and src/core/human-questions.ts where the reader is reused): option parsing, id allocation, the key rule, the state transitions, the entry each writes, validated against human-question/v1 before anything is written, the commit subjects and the output.",
+      "reason": "Request, Required behavior, first bullet: \"`sdlc question ask`, `sdlc question answer`, `sdlc question resolve` and `sdlc question withdraw`, with the options, the id allocation, the state transitions, the key rule, the closed list of action kinds, what each records in the entry, the commit subjects, the output and the response schemas ... of the design's \"Commands\" section\"."
+    },
+    {
+      "name": "response-schemas",
+      "description": "Add the closed response schemas schemas/sdlc-cli-question-ask/v1/sdlc-cli-question-ask.schema.json, schemas/sdlc-cli-question-answer/v1/sdlc-cli-question-answer.schema.json, schemas/sdlc-cli-question-resolve/v1/sdlc-cli-question-resolve.schema.json and schemas/sdlc-cli-question-withdraw/v1/sdlc-cli-question-withdraw.schema.json.",
+      "reason": "Request, Required behavior, first bullet: \"the response schemas (`cli-question-ask/v1`, `cli-question-answer/v1`, `cli-question-resolve/v1`, `cli-question-withdraw/v1`)\"."
+    },
+    {
+      "name": "main-checkout-commit-path-and-lock",
+      "description": "Each write command finds the main checkout (the first worktree `git worktree list` names), writes the entry file there and commits only that file to the primary branch with an isolated index and a compare-and-swap on the tip it read, re-reads and retries a moved tip, rolls back and changes nothing on failure, and holds the orchestrator's `main-checkout` lock while it writes.",
+      "reason": "Request, Required behavior, second bullet: \"the commit path of the design's \"Where the entries live\": the `work-item new` commit path (isolated index, compare-and-swap on the primary-branch tip, retry on a moved tip, nothing changed on failure), run in the main checkout whatever directory the command is started from, under the orchestrator's `main-checkout` lock, exiting 2 with one line naming the holder when the lock is held\"."
+    },
+    {
+      "name": "help-characterization-and-skill",
+      "description": "Help metadata in the four command modules; golden help files tests/fixtures/cli-help/question-ask.txt, question-answer.txt, question-resolve.txt and question-withdraw.txt, the re-pinned question.txt and root.txt; one characterization contribution file per command under tests/support/cli-command-fixtures/; the four modules added to the pinned module lists of tests/command-discovery.test.ts and tests/collection-list-removal.test.ts; SKILL.md rows and text for the four commands.",
+      "reason": "Request, Required behavior, third bullet: \"help metadata, golden help files and characterization rows for the four commands, and SKILL.md documenting them\"."
+    },
+    {
+      "name": "tests",
+      "description": "Add tests/question-write-commands.test.ts, which runs the four commands against temporary repositories.",
+      "reason": "Every acceptance criterion is proven by a test case; no existing test file covers a write command of the inbox."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "guard-dispatch-and-agents",
+      "description": "Add no agent guard rule and do not change the dispatch classification, the dispatch watcher, the dispatcher, the orchestrator scripts or any agent definition (the design's items 3 to 10).",
+      "reason": "Scope limits: \"No agent guard rule (the design's item 3), no change to the dispatch classification, the dispatch watcher, the dispatcher or any agent definition (items 4 to 10).\" The guard rules are WI-0312.",
+      "forbiddenFileWrites": [
+        ".claude/hooks/",
+        ".claude/agents/",
+        ".claude/scripts/",
+        "src/core/work-item-dispatch.ts",
+        "src/core/work-item-dispatch-agents.ts",
+        "src/cli/commands/work-item/dispatch.command.ts",
+        "src/cli/commands/work-item/dispatch-agents.command.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "read-commands-and-entry-schema",
+      "description": "Do not change `sdlc question list` or `sdlc question show`, the human-question/v1 schema, or the cli-question-list/v1 and cli-question-show/v1 response schemas; the write commands write entries that the existing schema accepts.",
+      "reason": "The request asks for the design's item 2 only; item 1 is complete as WI-0205.",
+      "forbiddenFileWrites": [
+        "src/cli/commands/question/list.command.ts",
+        "src/cli/commands/question/show.command.ts",
+        "schemas/human-question/",
+        "schemas/sdlc-cli-question-list/",
+        "schemas/sdlc-cli-question-show/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "design-and-inbox-data",
+      "description": "Do not change .docs/human-questions-design.md, and create no `.docs/human-questions/` directory or entry in this repository. A deviation from the design is a decision recorded in this plan, not an edit of the design.",
+      "reason": "Scope limits: \"follow the design; a deviation from it is a decision recorded in the plan\".",
+      "forbiddenFileWrites": [
+        ".docs/human-questions-design.md",
+        ".docs/human-questions/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-commands-and-hooks",
+      "description": "Do not change the existing commands (`work-item new` keeps its commit path without a retry), the Git hooks, the installer or the launcher.",
+      "reason": "The request adds four commands to the `question` family and reuses the `work-item new` commit path; it does not change that command.",
+      "forbiddenFileWrites": [
+        "src/core/work-item-new.ts",
+        "src/cli/commands/work-item/",
+        "src/cli/commands/task/",
+        "src/cli/commands/ref/",
+        "src/cli/commands/hook/",
+        "scripts/",
+        "bin/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data",
+      "description": "Tests do not read, copy or write the repository's own .docs data, its Git common directory or orchestrator locks, the user's HOME or Git configuration, or the network.",
+      "reason": "Tests use temporary repositories only.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0206_REQ_001",
+        "name": "question-ask",
+        "description": "`sdlc question ask --agent <name> --stage <stage> [--round <n>] [--work-item <ID>] [--priority <p>] --title <text> --text <text | path> --option '<label>=<action json>' [--option ...] [--allow-other --other-action <action json>] [--recommend <id> --because <text>] [--blocks <ID> ...] [--no-blocks] [--key <key>] [--json]` must write a new `open` entry `.docs/human-questions/HQ-####.json` on the primary branch (`master`, otherwise `main`). The id is `HQ-` and at least four digits, one more than the highest id among the entry files on the primary-branch tip (`HQ-0001` when there is none). The options get the ids `A`, `B`, ... in the order given, each with the label before the first `=` and the action parsed from the JSON after it; an action whose kind is not in the design's closed list (`continue`, `clear-flag`, `restart-planning`, `release-claim`, `unlock`, `merge-as-is`, `close`, `steward`, `user`) or lacks that kind's parameters is refused. `--text` that names an existing file reads the file, as `work-item new --request` does. The entry holds `allowOther` (true with `--allow-other`, which requires `--other-action`), `otherAction`, `recommendation` (`--recommend` naming one of the options, with `--because`) and `key` only when given; `origin` with `agent`, `stage`, `round` (null without `--round`), `workItemId` (null without `--work-item`), `priority` (`--priority`, else the work item's priority on the primary branch from its work-item.json or its request front matter, else `medium`) and `askedAt` (the UTC time of writing); `blocks` (the `--blocks` values, else `[<work item>]` when `--work-item` is given, `[]` with `--no-blocks` or without a work item); and null `answer`, `resolution` and `withdrawal`. The entry is validated against human-question/v1 before anything is written. A `--key` that an `open` or `answered` entry on the primary branch already has writes nothing and exits 0 naming that entry's id. The commit subject is `HQ-####: question: <title>`. The output names the id, the work items the question blocks or that it blocks nothing, and the commit; `--json` prints `cli-question-ask/v1` (`https://schemas.handschuh.dev/sdlc/cli-question-ask/v1`, schemas/sdlc-cli-question-ask/v1/sdlc-cli-question-ask.schema.json): `{ schema, question, commit }`, with `commit` null when an existing entry with the key is returned. An invalid option or value exits 1 with one stderr line and writes nothing.",
+        "reason": "Request, Required behavior, first bullet: \"`sdlc question ask` ... with the options, the id allocation, the state transitions, the key rule, the closed list of action kinds, what each records in the entry, the commit subjects, the output and the response schemas (`cli-question-ask/v1`, ...) of the design's \"Commands\" section\". The options, defaults, key rule, validation, subject and output are the design's \"sdlc question ask\" subsection; the id allocation its \"Layout\"; the origin fields and the priority default its \"One entry\"; the closed list its \"Any other answer\" (\"`sdlc question ask` refuses any action outside the closed list\"). The `commit: null` of a key match is the plan's choice (Decisions).",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0206_REQ_001_AC_001",
+            "description": "In a repository whose master holds valid entries HQ-0001 and HQ-0007, `question ask --json` with `--agent sdlc-reviewer --stage review --round 2 --work-item WI-0001 --priority high`, a title, an inline text, two `--option` values (a `continue` action and a `merge-as-is` action with `openFindings`), `--allow-other --other-action '{\"kind\":\"user\"}'`, `--recommend A --because <reason>`, `--blocks WI-0001 --blocks WI-0002` and `--key <key>` exits 0; master's tip is then one new commit on the previous tip whose subject is `HQ-0008: question: <title>` and which adds only `.docs/human-questions/HQ-0008.json`; that entry validates against human-question/v1 and holds exactly the given title and text, options A and B with the given labels and actions, `allowOther` true with the `user` other action, the recommendation, `origin` `{ sdlc-reviewer, review, 2, WI-0001, high, <askedAt within the run> }`, `blocks` `[WI-0001, WI-0002]`, the key, `state` `open` and null `answer`, `resolution` and `withdrawal`; and stdout is a document valid against schemas/sdlc-cli-question-ask/v1/sdlc-cli-question-ask.schema.json whose `schema` is `https://schemas.handschuh.dev/sdlc/cli-question-ask/v1`, whose `question` deep-equals the committed entry and whose `commit` is master's new tip. Without `--json`, an ask prints the new id, the work items it blocks, and the commit. In a repository whose master has no `.docs/human-questions` directory, the first ask writes HQ-0001."
+          },
+          {
+            "id": "WI-0206_REQ_001_AC_002",
+            "description": "Without `--priority`, `origin.priority` is the `priority` of the work item's work-item.json on master for a qualified work item, the front-matter `priority` of its request for a request-only work item, and `medium` without `--work-item`; without `--blocks`, `blocks` is `[<work item>]` with `--work-item` and `[]` without it, and `--no-blocks` with `--work-item` gives `[]`; without `--round` and `--work-item`, `origin.round` and `origin.workItemId` are null; with `allowOther` not requested the entry has `allowOther` false and no `otherAction`, `recommendation` or `key`; and a `--text` that names an existing file records the file's content as `text`."
+          },
+          {
+            "id": "WI-0206_REQ_001_AC_003",
+            "description": "With master holding an `open` entry with key K1, an `answered` entry with key K2 and a `withdrawn` entry with key K3: `question ask --key K1` and `question ask --key K2` each exit 0, print the existing entry's id, and leave master's tip and the main checkout unchanged; with `--json` the `question` is the existing entry and `commit` is null; `question ask --key K3` writes a new `open` entry with key K3."
+          },
+          {
+            "id": "WI-0206_REQ_001_AC_004",
+            "description": "Each of these asks exits 1 with exactly one stderr line, and master's tip, the main checkout's index and `git status --porcelain` are as before: an option whose action kind is not in the closed list; an `unlock` action without `lock`; an `--option` value without `=`; an action that is not valid JSON; `--allow-other` without `--other-action`; `--recommend` naming an option that does not exist; an `--agent` that is not one of the agents human-question/v1 allows; no `--option`; and `--blocks` together with `--no-blocks`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0206_REQ_002",
+        "name": "question-answer",
+        "description": "`sdlc question answer --question <HQ-####> (--option <id> [--text <text>] | --text <text>) [--via cli|dispatcher] [--json]` must change one `open` entry on the primary branch to `answered`, recording `answer` with `optionId` (the chosen option, or null for a free-text answer), `text` (the `--text` value, or null when an option is chosen without it), `action` (the chosen option's action, or `otherAction` for a free-text answer, copied), `by` `user`, `via` (`--via`, default `cli`) and `answeredAt` (the UTC time of writing), and changing no other field. It is refused with exit 1 and one stderr line, and writes nothing, when the entry is not `open`, the option does not exist, the answer is empty, or a free-text answer is given for an entry without `allowOther: true`. It commits only that file with the subject `HQ-####: answer: <title>`. Its first output line is `Answered <id> with <option id> (<action kind>). Carried out by: <executor>.` (with `free text` in place of the option id for a free-text answer), the executor being the one `question show` names for that kind, and the output names the commit; `--json` prints `cli-question-answer/v1` (`https://schemas.handschuh.dev/sdlc/cli-question-answer/v1`, schemas/sdlc-cli-question-answer/v1/sdlc-cli-question-answer.schema.json): `{ schema, question, commit }` with the updated entry.",
+        "reason": "Request, Required behavior, first bullet: \"`sdlc question answer` ... with the options, ... the state transitions, ... what each records in the entry, the commit subjects, the output and the response schemas (... `cli-question-answer/v1` ...)\". The options, refusals, record, subject and output, with the example line \"Answered HQ-0003 with A (merge-as-is). Carried out by: the dispatcher.\", are the design's \"sdlc question answer\" subsection; the transition `open` to `answered` its \"States\". The free-text form of the first line is the plan's choice (Decisions).",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0206_REQ_002_AC_001",
+            "description": "For an `open` entry with option A (`merge-as-is` with `openFindings`), option B (`user`) and `allowOther` true with the other action `user`, `question answer --option A --text <words>` exits 0; master's tip is one new commit on the previous tip whose subject is `HQ-####: answer: <title>` and which changes only that entry; the committed entry validates against human-question/v1, has `state` `answered` and `answer` `{ optionId: A, text: <words>, action: <option A's action>, by: user, via: cli, answeredAt: <within the run> }`, and every other field equal to the entry before; stdout's first line is exactly `Answered <id> with A (merge-as-is). Carried out by: the dispatcher.` and stdout names master's new tip. On two further `open` entries, `--option B` without `--text` records `text` null, and `--text <words> --via dispatcher` without `--option` records `optionId` null, the `user` other action and `via` `dispatcher`. With `--json` stdout is a document valid against schemas/sdlc-cli-question-answer/v1/sdlc-cli-question-answer.schema.json whose `schema` is `https://schemas.handschuh.dev/sdlc/cli-question-answer/v1`, whose `question` deep-equals the committed entry and whose `commit` is master's new tip."
+          },
+          {
+            "id": "WI-0206_REQ_002_AC_002",
+            "description": "Each of these answers exits 1 with exactly one stderr line, and master's tip, the main checkout's index and `git status --porcelain` are as before: an answer to an `answered`, a `resolved` and a `withdrawn` entry; `--option` naming an option the entry does not have; `--text` without `--option` for an entry whose `allowOther` is false; neither `--option` nor `--text`; a `--text` of only whitespace without `--option`; a `--via` value other than `cli` and `dispatcher`; and a question id that is not in the inbox."
+          }
+        ]
+      },
+      {
+        "id": "WI-0206_REQ_003",
+        "name": "question-resolve-and-withdraw",
+        "description": "`sdlc question resolve --question <HQ-####> --by <agent|user> --outcome <text> [--json]` must change one `answered` entry to `resolved` with `resolution` `{ by, at, outcome }`, and `sdlc question withdraw --question <HQ-####> --by <agent|user> --reason <text> [--json]` one `open` or `answered` entry to `withdrawn` with `withdrawal` `{ by, at, reason }`, `at` being the UTC time of writing, each changing no other field. Each refuses an entry in another state, and a missing or empty `--by`, `--outcome` or `--reason`, with exit 1 and one stderr line, and writes nothing. Each commits only that file with the subject `HQ-####: resolve: <title>` or `HQ-####: withdraw: <title>`, prints the id, the new state and the commit, and with `--json` prints `cli-question-resolve/v1` (`https://schemas.handschuh.dev/sdlc/cli-question-resolve/v1`) or `cli-question-withdraw/v1` (`https://schemas.handschuh.dev/sdlc/cli-question-withdraw/v1`), each `{ schema, question, commit }` with the updated entry, under schemas/sdlc-cli-question-resolve/v1/ and schemas/sdlc-cli-question-withdraw/v1/.",
+        "reason": "Request, Required behavior, first bullet: \"`sdlc question resolve` and `sdlc question withdraw`, with the options, ... the state transitions, ... what each records in the entry, the commit subjects, the output and the response schemas (... `cli-question-resolve/v1`, `cli-question-withdraw/v1`)\". The options, records, refusals, subjects and output are the design's \"sdlc question resolve and sdlc question withdraw\" subsection; the transitions (`answered` to `resolved`; `open` or `answered` to `withdrawn`) its \"States\" table and \"Commands\" table.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0206_REQ_003_AC_001",
+            "description": "`question resolve --by sdlc-claude-entry --outcome <text>` of an `answered` entry exits 0; master's tip is one new commit on the previous tip whose subject is `HQ-####: resolve: <title>` and which changes only that entry; the committed entry validates against human-question/v1, has `state` `resolved`, `resolution` `{ by: sdlc-claude-entry, at: <within the run>, outcome: <text> }`, and every other field, the `answer` included, equal to the entry before; stdout names the id, `resolved` and master's new tip; and with `--json` (on another answered entry) stdout is a document valid against schemas/sdlc-cli-question-resolve/v1/sdlc-cli-question-resolve.schema.json with that `schema` URI, the committed entry as `question` and master's new tip as `commit`."
+          },
+          {
+            "id": "WI-0206_REQ_003_AC_002",
+            "description": "`question withdraw --by user --reason <text>` of an `open` entry and of an `answered` entry each exit 0 with one new commit on master whose subject is `HQ-####: withdraw: <title>` and which changes only that entry; each committed entry validates against human-question/v1, has `state` `withdrawn`, `withdrawal` `{ by: user, at: <within the run>, reason: <text> }` and every other field equal to the entry before (the open one's `answer` stays null, the answered one's `answer` stays as it was); stdout names the id, `withdrawn` and master's new tip; and with `--json` stdout is a document valid against schemas/sdlc-cli-question-withdraw/v1/sdlc-cli-question-withdraw.schema.json with that `schema` URI, the committed entry and the commit."
+          },
+          {
+            "id": "WI-0206_REQ_003_AC_003",
+            "description": "Each of these exits 1 with exactly one stderr line, and master's tip, the main checkout's index and `git status --porcelain` are as before: `question resolve` of an `open`, a `resolved` and a `withdrawn` entry; `question withdraw` of a `resolved` and a `withdrawn` entry; `question resolve` without `--outcome` and with an `--outcome` of only whitespace; and `question withdraw` without `--reason`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0206_REQ_004",
+        "name": "main-checkout-commit-path",
+        "description": "Each write command must commit through the `work-item new` commit path: whatever directory it is started from, it finds the main checkout (the first worktree `git worktree list` names), writes the entry file there, and commits only that file to the primary branch from there with an isolated index and a compare-and-swap on the tip it read; in the main checkout only the entry's path changes, in the working tree and the index, and every other checkout and worktree and every other ref is left alone. When the tip moved, it re-reads the tip (and `ask` allocates its id and checks its key again) and retries, up to three times; after that it fails. On every failure, the moved-tip failure and a failure to stage the entry in the main checkout after the branch moved included, it changes nothing: the primary branch, the main checkout's working tree and index stay as they were (a commit that reached the branch is moved back with a compare-and-swap, as `work-item new` rolls back), and it exits 1 with one stderr line.",
+        "reason": "Request, Required behavior, second bullet: \"the commit path of the design's \"Where the entries live\": the `work-item new` commit path (isolated index, compare-and-swap on the primary-branch tip, retry on a moved tip, nothing changed on failure), run in the main checkout whatever directory the command is started from\". The design's \"Where the entries live\" gives \"A moved tip is retried up to three times by re-reading; after that the command fails and changes nothing\", \"they find the main checkout (the first entry of `git worktree list`), write the entry file there, and commit from there\", and \"In the main checkout only the entry's path changes, in the working tree and the index ... every other checkout and worktree is left alone\"; item 2 of its \"Proposed implementation work items\" names the rollback.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0206_REQ_004_AC_001",
+            "description": "In a repository whose main checkout is on master with a staged change, an unstaged change and an untracked file of other paths, and which has a linked worktree on another branch: `question ask`, then `question answer` of the new entry, each run with the working directory in a subdirectory of the linked worktree, exit 0 and each adds one commit to master; afterwards the main checkout's working tree and index hold the entry with the bytes of master's tip, the main checkout's `git status --porcelain` lines for every other path are as before, the linked worktree's HEAD, index and `git status --porcelain` are as before, and every ref other than refs/heads/master is as before."
+          },
+          {
+            "id": "WI-0206_REQ_004_AC_002",
+            "description": "When another writer commits a new entry HQ-0002 to master after `question ask` read the tip and before its compare-and-swap, the ask exits 0 with the id HQ-0003 and a commit whose parent is the other writer's commit, and both entries are on master; when master moves once in the same way during `question answer`, the answer exits 0 with a commit on the moved tip. When master moves before every compare-and-swap, `question ask` exits 1 with one stderr line after four attempts (the first and three retries): master is the other writer's last commit, no commit of the ask is on master, the main checkout's index is as before, and the ask left no file under `.docs/human-questions/` in the main checkout."
+          },
+          {
+            "id": "WI-0206_REQ_004_AC_003",
+            "description": "While the main checkout's index is locked by another Git process (its `index.lock` exists), `question ask` exits 1 with one stderr line, master's tip is as before (a commit that reached it was moved back), and the main checkout has no entry file and its index is as before."
+          }
+        ]
+      },
+      {
+        "id": "WI-0206_REQ_005",
+        "name": "main-checkout-lock",
+        "description": "Each write command must take the orchestrator's `main-checkout` lock (the lock `STATE lock --name main-checkout` takes, a directory in the repository's Git common directory with an owner record) before it writes, recording an owner record whose `owner` is `sdlc-question-<command>` and whose `at` is the time it took the lock, and release it before it exits, on success and on failure. When another holder has the lock, it writes nothing, leaves the lock as it is, and exits 2 with one stderr line naming the holder.",
+        "reason": "Request, Required behavior, second bullet: \"under the orchestrator's `main-checkout` lock, exiting 2 with one line naming the holder when the lock is held\". The design's \"Where the entries live\": \"they take the orchestrator's `main-checkout` lock for the seconds they write ... and release it before they exit. When another holder has it, they write nothing and exit 2 with one line naming the holder.\" The owner name is the plan's choice (Decisions).",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0206_REQ_005_AC_001",
+            "description": "While the `main-checkout` lock is held by owner `sdlc-implementer` for WI-0001, taken as `STATE lock --name main-checkout` takes it, `question ask`, `question answer`, `question resolve` and `question withdraw` (each with options that would otherwise succeed) each exit 2 with exactly one stderr line that contains `sdlc-implementer`; master's tip, the main checkout's index and `git status --porcelain` are as before; and the lock is still held with its owner record unchanged."
+          },
+          {
+            "id": "WI-0206_REQ_005_AC_002",
+            "description": "When master is updated by a write command, the `main-checkout` lock is held with an owner record whose `owner` is `sdlc-question-<command>`; after a successful run, and after a run that failed with exit 1 once it had taken the lock (master moving before every compare-and-swap), the lock is free."
+          }
+        ]
+      },
+      {
+        "id": "WI-0206_REQ_006",
+        "name": "help-characterization-and-skill",
+        "description": "The four commands must declare help metadata under the command help standard, with golden help files for each and the `question` group help listing them, and characterization rows; SKILL.md must document them.",
+        "reason": "Request, Required behavior, third bullet: \"help metadata, golden help files and characterization rows for the four commands, and SKILL.md documenting them\". The `question` group summary, which says the group lists and shows questions, is updated so the group help describes all six commands (Decisions).",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0206_REQ_006_AC_001",
+            "description": "src/cli/commands/question/ask.command.ts, answer.command.ts, resolve.command.ts and withdraw.command.ts each export HELP metadata with a summary, every option they register with its value placeholder, `--json`, at least one example, and exit statuses 0, 1 and 2; tests/fixtures/cli-help/question-ask.txt, question-answer.txt, question-resolve.txt and question-withdraw.txt exist, and question.txt lists the six `sdlc question` commands; the `question` group summary in question.txt and root.txt names writing as well as reading the inbox; tests/support/cli-command-fixtures/ has one contribution file per command with rows covering a success, a `--json` success, a missing required option, an invalid option value and an unknown option; and tests/cli-help.test.ts and tests/cli-command-behavior.test.ts pass."
+          },
+          {
+            "id": "WI-0206_REQ_006_AC_002",
+            "description": "SKILL.md has `question ask`, `question answer`, `question resolve` and `question withdraw` rows in the section 2 command table, no longer says that no command writes entries, and describes the four commands: their options, the id allocation, the key rule, the closed list of action kinds, the state transitions, what each records, the commit subjects, the main checkout, the retry of a moved tip, the `main-checkout` lock and exit status 2, the output and the four response schemas, in agreement with the implementation."
+          }
+        ]
+      },
+      {
+        "id": "WI-0206_REQ_007",
+        "name": "existing-behavior-unchanged",
+        "description": "Existing behavior is otherwise unchanged, and the gates pass.",
+        "reason": "Scope limits: \"No agent guard rule ..., no change to the dispatch classification, the dispatch watcher, the dispatcher or any agent definition\"; the one criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0206_REQ_007_AC_001",
+            "description": "The diff changes no path under a forbiddenFileWrites entry; every existing test passes with its assertions unchanged apart from the four command modules added to the pinned lists of tests/command-discovery.test.ts and tests/collection-list-removal.test.ts and the re-pinned golden help files tests/fixtures/cli-help/question.txt and root.txt; and `yarn typecheck`, `yarn build`, `yarn test`, the schema-validate gate over every schemas/**/*.schema.json, and `node ./bin/cli.js work-item validate --work-item WI-0206 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0206/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds four commands to the question family and four response schemas; no existing command, schema or contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
