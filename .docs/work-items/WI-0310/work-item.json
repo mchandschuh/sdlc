@@ -1,0 +1,195 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0310",
+  "status": "planned",
+  "title": "BUG: request drafts that do not parse are offered for approval, and approving one can only fail",
+  "priority": "low",
+  "authoredBy": "sdlc-steward WI-0150",
+  "fromRepository": "sdlc",
+  "type": "bug",
+  "complexity": {
+    "planning": "high",
+    "implementation": "moderate",
+    "testing": "moderate"
+  },
+  "objective": "Stop offering request drafts that do not parse for approval. Today the `requests` list of the dispatch classification (`pendingRequests` in src/core/work-item-dispatch-agents.ts, reached through .claude/scripts/sdlc-dispatch-preview.mjs) lists a draft of `requires-approval/` that `readRequestDraft` of .claude/scripts/sdlc-orchestrator-lib.mjs does not parse like any other draft, and `request approve <key>` of .claude/scripts/sdlc-orchestrator-state.mjs moves it to `accepted/` and logs `request-approved` without reading it, after which the request filer moves it to `failed/` and files nothing. The classification entry of such a draft carries the parser's `reason` (an optional member of the closed `requests` items of the sdlc-cli-work-item-dispatch-agents/v1 response schema), the dispatcher definition reports such a draft with its reason and offers only its rejection, and `request approve` refuses it with an error naming the reason, moving nothing and logging nothing; `request reject`, the draft parser and header format, and the filer stay as they are, and SKILL.md section 3.8 describes the change.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0310-unparsed-draft-approval",
+      "created": false,
+      "rationale": "Isolates the classification entry, the response-schema member, the state-script refusal, the dispatcher definition and SKILL.md wording and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nObserved in the sdlc repository by the process review of 2026-12-01 (`.docs/process-reviews/2026-12-01.md`,\nissue 1).\n\nWI-0150 (merged at ed54ac0c, 2026-11-30T20:57:56Z) made `fromRepository` a required key of a request draft's\nheader: `parseRequestDraft` in `.claude/scripts/sdlc-orchestrator-lib.mjs` fails a draft without it, and no value\nis substituted. Eight drafts written before that merge still wait in\n`.claude/.scratch/sdlc-work-item-new/requires-approval/` of the main checkout:\n\n- `WI-0149-steward-draft-approvals-stop-dispatch` (`high`)\n- `WI-0161-steward-question-answer-routing`\n- `WI-0161-steward-question-guard-rules`\n- `WI-0166-steward-load-measurement-beside-gates`\n- `WI-0174-implementer-dispatch-preview-overrides`\n- `WI-0179-implementer-stale-dependson-schema-description`\n- `WI-0237-steward-config-edit-stops-integration`\n- `WI-0242-reviewer-tests-ignore-caller-sdlc-config`\n\n`readRequestDraft`, run on each of the 22 drafts waiting on 2026-12-01 at about 18:25Z, returns\n`the header has no non-empty single-line fromRepository` for these eight and parses the other fourteen.\n\nNothing tells the user or the dispatcher before the approval:\n\n- `pendingRequests` in `.claude/scripts/sdlc-dispatch-preview.mjs` lists a draft that does not parse like any\n  other, with the header values it could read. The classification of 2026-12-01T18:12Z listed all 20 drafts then\n  waiting with `key`, `title`, `priority`, `requestedBy` and `path`, and counted them in\n  `counts[\"requires-approval\"]`. The dispatcher's report of 18:12:18Z says \"20 request drafts await your approval\"\n  and \"I'll ask about the 20 drafts next\".\n- `request approve <key>` of `.claude/scripts/sdlc-orchestrator-state.mjs` moves the file to `accepted/` and logs\n  `request-approved` without reading it.\n- The request filer then moves the draft to `failed/` with the reason, 60 seconds after its last modification, and\n  files nothing. The user has answered a question, the event log says the draft was approved, and no work item\n  exists.\n\nThe review of WI-0150 recorded the change as finding WI-0150-30000000_FIND-010 (waived, \"reported to the\ndispatcher\"), and the implementation result lists it as a limitation. The dispatcher session that was told ended\non 2026-12-01 at 00:31Z; the session started at 18:00:50Z offers the eight drafts for approval. No draft has\nfailed this way yet: `failed/` is empty, because none of the eight has been approved.\n\nHow often: 8 of the 22 drafts waiting. The same happens to any draft an agent writes with a missing or\nmisspelled header key, a priority outside the five values, or a `key` that differs from the file name.\n\n## Required behavior\n\n- The classification says which waiting drafts do not parse: each entry of `requests` for such a draft carries\n  the parser's reason, and the other entries carry none.\n- The dispatcher does not ask the user to approve a draft that does not parse. It reports the draft with the\n  reason and asks only whether to reject it.\n- `request approve <key>` refuses a draft that does not parse: it exits with an error that names the reason,\n  moves nothing and logs no `request-approved` event. `request reject` is unchanged.\n- Tests cover a draft without `fromRepository`, a draft with an unknown priority, and a valid draft, for the\n  classification entry and for `request approve`.\n\n## Scope limits\n\n- No value is substituted for a missing header key: the decision of WI-0150 stands.\n- The header format, the filer, and the rule that agents never edit, move or delete a draft are unchanged.\n- The eight drafts named above are not migrated by this work item. The user decides what happens to them.\n- No change to `request reject`, to `rejected/`, `accepted/` or `failed/`, or to how the filer treats a draft\n  that stops parsing after it was approved.\n",
+    "sha256": "bb885faca9d031520ee25aebd9449f500e4e27eebe743a12679bbfce9987bc1b"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "classification-reason",
+      "description": "In `pendingRequests` of src/core/work-item-dispatch-agents.ts, give each `requests` entry of a draft that `readRequestDraft` does not parse a `reason` member holding the parser's reason, and none for a draft that parses; add `reason` as an optional member of the `requests` items of schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json.",
+      "reason": "Request, Required behavior 1: \"The classification says which waiting drafts do not parse: each entry of `requests` for such a draft carries the parser's reason, and the other entries carry none.\""
+    },
+    {
+      "name": "dispatcher-reject-only",
+      "description": "In .claude/agents/sdlc-claude-entry.md, have the dispatcher report a `requests` entry that has `reason` with that reason and offer only its rejection, never its approval; describe the same in SKILL.md section 3.8.",
+      "reason": "Request, Required behavior 2: \"The dispatcher does not ask the user to approve a draft that does not parse. It reports the draft with the reason and asks only whether to reject it.\""
+    },
+    {
+      "name": "approve-refusal",
+      "description": "In the `request` command of .claude/scripts/sdlc-orchestrator-state.mjs, have `request approve <key>` read the draft with `readRequestDraft` and refuse one that does not parse with an error naming the reason, before anything is moved or logged; `request reject` is unchanged. Update the command's usage comment and SKILL.md section 3.8.",
+      "reason": "Request, Required behavior 3: \"`request approve <key>` refuses a draft that does not parse: it exits with an error that names the reason, moves nothing and logs no `request-approved` event. `request reject` is unchanged.\""
+    },
+    {
+      "name": "tests",
+      "description": "Marked tests in tests/claude-entry-dispatch/WI-0310.test.ts (the classification entry, the schema, `request approve` and `request reject`) and tests/agent-definitions/WI-0310.test.ts (the dispatcher definition and SKILL.md), on temporary repositories or the checkout's definitions, with a draft without `fromRepository`, a draft with an unknown priority and a valid draft.",
+      "reason": "Request, Required behavior 4: \"Tests cover a draft without `fromRepository`, a draft with an unknown priority, and a valid draft, for the classification entry and for `request approve`.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-substituted-values",
+      "description": "Do not substitute a value for a missing header key, and do not change the draft header format or the draft parser (`parseRequestDraft`, `readRequestDraft`): a draft without `fromRepository` still does not parse, as WI-0150 decided.",
+      "reason": "Request, Scope limits: \"No value is substituted for a missing header key: the decision of WI-0150 stands.\" and \"The header format, the filer, and the rule that agents never edit, move or delete a draft are unchanged.\"",
+      "forbiddenFileWrites": [
+        ".claude/scripts/sdlc-orchestrator-lib.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "filer-and-draft-directories-unchanged",
+      "description": "Do not change the request filer, including how it treats a draft that stops parsing after it was approved, `request reject`, or what `accepted/`, `rejected/` and `failed/` hold or mean.",
+      "reason": "Request, Scope limits: \"No change to `request reject`, to `rejected/`, `accepted/` or `failed/`, or to how the filer treats a draft that stops parsing after it was approved.\"",
+      "forbiddenFileWrites": [
+        ".claude/scripts/sdlc-request-filer.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "drafts-untouched",
+      "description": "Do not edit, move or delete any draft of a real queue, the eight drafts the request names included, and do not change the agent guard's rule that agents never edit, move or delete a draft. Tests use drafts of temporary repositories only.",
+      "reason": "Request, Scope limits: \"The eight drafts named above are not migrated by this work item. The user decides what happens to them.\" and \"the rule that agents never edit, move or delete a draft are unchanged.\"",
+      "forbiddenFileWrites": [
+        ".claude/hooks/sdlc-agent-guard.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Repository policy: push and tag only with the user's approval; the request asks for neither.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0310_REQ_001",
+        "name": "classification-reason",
+        "description": "Each entry of the classification's `requests` for a draft of `requires-approval/` that does not parse must carry the parser's reason, and the entries of drafts that parse must carry none.",
+        "reason": "Request, Required behavior 1: \"The classification says which waiting drafts do not parse: each entry of `requests` for such a draft carries the parser's reason, and the other entries carry none.\" and Required behavior 4 for the three drafts the criteria name.",
+        "amends": [
+          {
+            "ref": "WI-0232_REQ_005",
+            "kind": "amends",
+            "reason": "WI-0232_REQ_005 lists each draft with `key`, `title`, `priority`, `requestedBy` and `path`; the entry of a draft that does not parse now also has `reason`. Every draft is still listed and counted, and the entry of a draft that parses is unchanged."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0310_REQ_001_AC_001",
+            "description": "With a draft without `fromRepository`, a draft whose priority is not one of the five values, and a valid draft in `requires-approval/` of the main checkout, the report of the classification (`classifyRepository` of .claude/scripts/sdlc-dispatch-preview.mjs, which runs `pendingRequests` of src/core/work-item-dispatch-agents.ts) lists all three in key order, each with `key`, `title`, `priority`, `requestedBy` and `path` as before; the entries of the first two have `reason` equal to the reason `readRequestDraft` returns for that file, and the entry of the valid draft has no `reason` member; `counts.requires-approval` is 3."
+          },
+          {
+            "id": "WI-0310_REQ_001_AC_002",
+            "description": "The `requests` items of schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json stay closed, keep their required members, and define an optional `reason`, a non-empty string; a report whose `requests` hold an entry with `reason` validates, and one whose entry has an empty or non-string `reason` does not."
+          }
+        ]
+      },
+      {
+        "id": "WI-0310_REQ_002",
+        "name": "dispatcher-offers-only-rejection",
+        "description": "The dispatcher must not ask the user to approve a draft that does not parse: it reports the draft with its reason and offers only to reject it.",
+        "reason": "Request, Required behavior 2: \"The dispatcher does not ask the user to approve a draft that does not parse. It reports the draft with the reason and asks only whether to reject it.\"",
+        "amends": [
+          {
+            "ref": "WI-0309_REQ_002",
+            "kind": "amends",
+            "reason": "WI-0309_REQ_002 reports each draft once with `key`, `title`, `priority`, `requestedBy` and `path`; a draft that does not parse is reported with its `reason` too, and the report offers only its rejection. The once-only report, the count in later reports and the rule that no draft is a blocking question (WI-0309_REQ_001) stay."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0310_REQ_002_AC_001",
+            "description": ".claude/agents/sdlc-claude-entry.md says that a `requests` entry with `reason` is a draft that does not parse; that the dispatcher reports it with its `reason` in the once-only draft report and tells the user it cannot be approved and can only be rejected; that it never offers to approve such a draft and never runs `request approve` for it; and that it carries out the user's rejection with `request reject <key> --reason <the user's reason>`. No draft becomes a blocking question."
+          },
+          {
+            "id": "WI-0310_REQ_002_AC_002",
+            "description": "The bullet \"The decision.\" of SKILL.md section 3.8 says that the dispatcher reports a draft whose `requests` entry has a `reason` with that reason and offers only its rejection."
+          }
+        ]
+      },
+      {
+        "id": "WI-0310_REQ_003",
+        "name": "approve-refuses-unparsed-draft",
+        "description": "`request approve <key>` must refuse a draft that does not parse, exiting with an error that names the reason, moving nothing and logging no `request-approved` event; `request reject` is unchanged.",
+        "reason": "Request, Required behavior 3: \"`request approve <key>` refuses a draft that does not parse: it exits with an error that names the reason, moves nothing and logs no `request-approved` event. `request reject` is unchanged.\" and Required behavior 4 for the three drafts the criteria name.",
+        "amends": [
+          {
+            "ref": "WI-0232_REQ_004",
+            "kind": "amends",
+            "reason": "WI-0232_REQ_004 has `request approve <key>` move every draft of `requires-approval/` to `accepted/`; a draft that does not parse is now refused and stays where it is. `request reject` and the approval of a draft that parses are unchanged."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0310_REQ_003_AC_001",
+            "description": "`request approve <key>` of .claude/scripts/sdlc-orchestrator-state.mjs, for a draft without `fromRepository` and for a draft whose priority is not one of the five values, each in `requires-approval/`, exits 1 with standard error containing the reason `readRequestDraft` returns for that file; the draft keeps its bytes in `requires-approval/`, `accepted/` holds no `<key>.md`, and the event log holds no `request-approved` event."
+          },
+          {
+            "id": "WI-0310_REQ_003_AC_002",
+            "description": "`request approve <key>` of a valid draft exits 0, moves it to `accepted/<key>.md` with its bytes and logs one `request-approved` event, as before; `request reject <key> --reason <text>` of a draft without `fromRepository` exits 0, moves it to `rejected/<key>.md` with its bytes, writes `rejected/<key>.reason` and logs one `request-rejected` event, as before."
+          },
+          {
+            "id": "WI-0310_REQ_003_AC_003",
+            "description": "The bullet \"The decision.\" of SKILL.md section 3.8 names a draft that does not parse among the cases in which `request approve` exits 1 before anything is moved, with an error that names the parser's reason, and still says that `request reject` moves a draft to `rejected/`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0310_REQ_004",
+        "name": "otherwise-unchanged",
+        "description": "Apart from these changes, the classification, the state script, the dispatcher definition and the existing tests must behave as before, and the gates must pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged, and the request's Scope limits.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0310_REQ_004_AC_001",
+            "description": "`git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0310/, and no path a non-goal's forbiddenFileWrites names; in tests/claude-entry-dispatch.test.ts only the `draft` helper changes (it gains a `fromRepository` line so its drafts parse), with no test, marker or title changed; and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0310 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0310/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds the optional `reason` member to the `requests` entries of the sdlc-cli-work-item-dispatch-agents/v1 response and a refusal to the state script's `request approve`; entries of drafts that parse, `request reject` and every other output stay as they are.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
