@@ -1,0 +1,211 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0319",
+  "status": "planned",
+  "title": "Add sdlc work-item evidence-check: report whether the recorded evidence of a work item is complete and current at the branch tip",
+  "priority": "medium",
+  "authoredBy": "sdlc-implementer WI-0168",
+  "fromRepository": "sdlc",
+  "type": "feature",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "moderate",
+    "testing": "moderate"
+  },
+  "objective": "Add a read-only command, `sdlc work-item evidence-check --work-item <ID> [--json]`, that reads a work item's records on the branch it runs on and that branch's Git history and reports, with the path and a remediation for each, four findings of FM-02 \"Completion accepted on missing, stale or open evidence\" of WI-0168: `open-finding-on-accepted-review` (the latest review result is `accepted` and has a finding with status `open`), `criterion-not-evaluated` (an acceptance criterion the latest review result does not evaluate), `evidence-stale` (an implementation or review record with a result is older than a later commit that changes a path outside `.docs/work-items/<ID>/`) and `trace-gap` (the gap count of `sdlc work-item trace`, reused and not recomputed). It exits 0 without and 1 with a finding, follows the command help standard, has a response schema and is listed in SKILL.md, and the reviewer and implementer definitions name it. It is a report only.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0319-evidence-check",
+      "created": false,
+      "rationale": "Isolates the evidence-check command, its response schema, help and fixtures, the SKILL.md row, the two definition changes and their tests from master until the gates and review pass."
+    }
+  },
+  "dependsOn": [],
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nRepository: sdlc. Found by WI-0168 (research of the reliability failure modes of automated SDLC systems). Its report,\n`.docs/work-items/WI-0168/reliability-failure-modes.md` (on branch `WI-0168-reliability-guardrails` until WI-0168 is\nmerged), names this need as failure mode FM-02 \"Completion accepted on missing, stale or open evidence\".\n\nA work item is accepted when its implementation result and its review record say so. Nothing derives from the branch\nwhether that evidence is complete, or whether it is older than the code it covers.\n\n- `.docs/process-reviews/2026-11-29.md`, issue \"Lesser findings left `open` on an accepted review\": WI-0061's accepted\n  review has 10 findings with status `open` (2 advisory, 8 informational) and WI-0044's has 10; the same issue recurs with\n  4 of 9 and 8 of 19 accepted reviews checked. The review schema allows the finding statuses `open`, `resolved` and\n  `waived` (`schemas/sdlc-task-review/v1/sdlc-task-review.schema.json`), and the schema does not tie the decision\n  `accepted` to them.\n- The same file, issue \"A re-review after a rebase without a conflict found a required defect that every gate passed\"\n  (WI-0090, FIND-003), and issue \"An accepted review with a criterion that failed as written\" (WI-0077\n  REQ_003_AC_001, recorded `failed` in the execution and `satisfied` in the review).\n- `.docs/agentic-completeness-phases.md`, \"Distinct facts and gates\" and phase 6, \"Execution, review, validation, and\n  freshness closure\", ask for evidence that is current; `sdlc work-item trace` checks that a test case has a\n  marker, an implementation entry and an execution, and checks nothing about when the evidence was recorded.\n\n## Required behavior\n\n- `sdlc work-item evidence-check --work-item <ID> [--json]` reads, without changing anything, the work item's records on\n  the branch it runs on (HEAD) and the Git history of that branch, and reports each of these as a finding with the path\n  and its remediation:\n  - `open-finding-on-accepted-review`: the latest review result of the work item has the decision `accepted` and a\n    finding whose status is `open`, with its identifier and severity;\n  - `criterion-not-evaluated`: an acceptance criterion of `work-item.json` that the latest review result does not\n    evaluate;\n  - `evidence-stale`: for each implementation and review task record that has a result, the commit that last changed\n    the record is older than a later commit on the branch that changes a path outside `.docs/work-items/<ID>/`;\n  - `trace-gap`: the gap count of `sdlc work-item trace` for the work item, with the command to run (the check reuses\n    that result and does not recompute it).\n- It exits 0 with no finding and 1 with any finding, follows the command help standard, has a response schema, and is\n  listed in SKILL.md. The sdlc-reviewer definition names it for the review's evidence step and the sdlc-implementer\n  definition for the step before it sets a task `implemented`.\n\n## Scope limits\n\n- A report only; it decides no lifecycle transition and is not wired into a hook or an agent's gate (that is the later\n  request, draft key `WI-0168-implementer-wire-reliability-checks`).\n- It is not `work-item completion-check` (roadmap `.docs/roadmaps/2026-12-01/`, request 1103, a proposal that is not a work\n  item): it does not derive completion eligibility, dependencies or merge state. That check may call this one.\n- It changes no record, no schema and no review rule, and does not change how reviewers set finding statuses; it reports\n  the state they left.\n- Keep the output of this work item to a medium size, at most 6 requirements and 15 test cases (the planner's\n  `moderate` budget). When planning finds it larger, the planner splits it into additional work items instead of\n  producing a large one.\n",
+    "sha256": "2d57a58c41ad5dd5bb7ca944ab87b254a1e7e761462ef72a93a4231b154f7a21"
+  },
+  "scope": [
+    {
+      "name": "evidence-check-command",
+      "description": "Add `sdlc work-item evidence-check --work-item <ID> [--json]` (src/cli/commands/work-item/evidence-check.command.ts with its help metadata, over src/core/work-item-evidence-check.ts), read-only, reporting open-finding-on-accepted-review, criterion-not-evaluated, evidence-stale and trace-gap findings with path and remediation, exit status 0 without and 1 with a finding.",
+      "reason": "Request, Required behavior, first and second bullets."
+    },
+    {
+      "name": "response-schema",
+      "description": "Add the response schema schemas/sdlc-cli-work-item-evidence-check/v1/sdlc-cli-work-item-evidence-check.schema.json (`$id` https://schemas.handschuh.dev/sdlc/cli-work-item-evidence-check/v1).",
+      "reason": "Request, Required behavior: \"has a response schema\"."
+    },
+    {
+      "name": "help-standard-and-listing",
+      "description": "Help metadata, the golden help files, the characterization rows in a contribution file of the command's own, the pinned command-module lists and the row of SKILL.md section 2.",
+      "reason": "Request, Required behavior: \"follows the command help standard ... and is listed in SKILL.md\"."
+    },
+    {
+      "name": "agent-definitions",
+      "description": "The sdlc-reviewer definition names the command for the review's evidence step and the sdlc-implementer definition for the step before it sets a task `implemented`.",
+      "reason": "Request, Required behavior: \"The sdlc-reviewer definition names it for the review's evidence step and the sdlc-implementer definition for the step before it sets a task `implemented`.\""
+    },
+    {
+      "name": "tests",
+      "description": "tests/work-item-evidence-check.test.ts for the command, tests/agent-definitions/WI-0319.test.ts for the SKILL.md row and the two definitions, following WI-0269 and WI-0259.",
+      "reason": "Repository practice: every work item adds its own test file; the request names no test."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "report-only",
+      "description": "The command decides no lifecycle transition and is not wired into a Git hook, the agent guard, a gate of any agent or the dispatch classification; the definitions of the reviewer and the implementer only name it. It changes no record, schema or review rule, does not change how reviewers set finding statuses, and does not derive completion eligibility, dependencies or merge state (it is not `work-item completion-check`).",
+      "reason": "Scope limits: \"A report only; it decides no lifecycle transition and is not wired into a hook or an agent's gate\", \"It is not `work-item completion-check`\", \"It changes no record, no schema and no review rule, and does not change how reviewers set finding statuses\".",
+      "forbiddenFileWrites": [
+        "scripts/git_hooks.mjs",
+        ".claude/hooks/",
+        "src/core/work-item-dispatch.ts",
+        "src/core/work-item-trace.ts",
+        "schemas/sdlc-task-review/",
+        "schemas/work-item/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-agent-definitions-unchanged",
+      "description": "Only the sdlc-reviewer and sdlc-implementer definitions change; the orchestrator scripts and every other agent definition stay as they are, and the later request that wires the checks into the agents (draft key WI-0168-implementer-wire-reliability-checks) is not done here.",
+      "reason": "Scope limit: the wiring \"is the later request, draft key `WI-0168-implementer-wire-reliability-checks`\".",
+      "forbiddenFileWrites": [
+        ".claude/scripts/",
+        ".claude/agents/sdlc-planner.md",
+        ".claude/agents/sdlc-integrator.md",
+        ".claude/agents/sdlc-strategy-reviewer.md",
+        ".claude/agents/sdlc-scope-request-reviewer.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "test-isolation-and-publication",
+      "description": "Tests use temporary repositories and the package's schemas; they never read or write this repository's .docs data, the user's HOME or configuration, or the network. Do not push, tag, or publish.",
+      "reason": "Repository test policy and delivery boundary.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0319_REQ_001",
+        "name": "evidence-check-command",
+        "description": "`sdlc work-item evidence-check --work-item <ID> [--json]` must read, without changing anything, the work item's records on the branch it runs on (HEAD) and the Git history of that branch, and report each finding with its code, the path and its remediation; it must exit 0 with no finding and 1 with any finding, and `--json` must emit a response that a response schema validates.",
+        "reason": "Request, Required behavior, first bullet: \"`sdlc work-item evidence-check --work-item <ID> [--json]` reads, without changing anything, the work item's records on the branch it runs on (HEAD) and the Git history of that branch, and reports each of these as a finding with the path and its remediation\" and, second bullet, \"It exits 0 with no finding and 1 with any finding, follows the command help standard, has a response schema\". The refusal criterion covers the failures this implies (a missing, malformed or unknown target, no mutation on failure).",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0319_REQ_001_AC_001",
+            "description": "On a work item whose records produce no finding, `sdlc work-item evidence-check --work-item <ID>` exits 0 with no finding, and with `--json` prints a response whose `schema` is https://schemas.handschuh.dev/sdlc/cli-work-item-evidence-check/v1, whose `workItemId` is the work item and whose `findings` is empty, and which validates against schemas/sdlc-cli-work-item-evidence-check/v1/sdlc-cli-work-item-evidence-check.schema.json."
+          },
+          {
+            "id": "WI-0319_REQ_001_AC_002",
+            "description": "On a work item whose records produce one finding of each of the four codes, the command exits 1; each finding, in the plain output and in the `--json` `findings`, has its `code`, a repository-relative `path` and a non-empty `remediation`; the JSON response validates against the response schema; and after the run the working tree, the index, HEAD and every ref are as they were."
+          },
+          {
+            "id": "WI-0319_REQ_001_AC_003",
+            "description": "A missing, repeated or malformed `--work-item`, a work item that does not exist and a request-only work item each exit 1 with one line on standard error that names the cause, nothing on standard output, and nothing changed."
+          }
+        ]
+      },
+      {
+        "id": "WI-0319_REQ_002",
+        "name": "open-finding-on-accepted-review",
+        "description": "When the latest review result of the work item has the decision `accepted` and a finding whose status is `open`, the command must report an `open-finding-on-accepted-review` finding for each such finding, naming its identifier and its severity; the latest review result is the result of the work item's review task that has a result and the highest `orderKey`.",
+        "reason": "Request, Required behavior, first bullet: \"`open-finding-on-accepted-review`: the latest review result of the work item has the decision `accepted` and a finding whose status is `open`, with its identifier and severity\". Observed need: accepted reviews of WI-0061 and WI-0044 keep findings with status `open`. \"Latest\" is read as the review task with a result and the highest orderKey (Decisions).",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0319_REQ_002_AC_001",
+            "description": "Where the latest review result has the decision `accepted` and findings with status `open`, `resolved` and `waived`, the command reports exactly one `open-finding-on-accepted-review` finding, for the `open` finding, naming its identifier and its severity and the path of the review task record; a review result with another decision (`changes_requested`) that has an `open` finding produces none, and an earlier review task's result with an `open` finding on an accepted decision produces none while the latest review result has none."
+          }
+        ]
+      },
+      {
+        "id": "WI-0319_REQ_003",
+        "name": "criterion-not-evaluated",
+        "description": "For each acceptance criterion of `work-item.json` that the latest review result does not evaluate, the command must report a `criterion-not-evaluated` finding naming the criterion; a review result evaluates a criterion when its identifier appears, as a whole identifier, in the `summary` of a `criteriaEvaluations` entry of the result or in the `statement` or `purpose` of the review criterion that such an entry's `criterionRef` names; a work item with no review task that has a result gets neither this finding nor `open-finding-on-accepted-review`.",
+        "reason": "Request, Required behavior, first bullet: \"`criterion-not-evaluated`: an acceptance criterion of `work-item.json` that the latest review result does not evaluate\". A review result links to its review task's criteria (CRIT-nnn), not to acceptance criteria, so the request gives no structured link; \"evaluates\" is read as naming the identifier in the evaluated criterion's text or the evaluation's summary, the way WI-0077's review names its criteria (Decisions). The second sentence is the failure case the request implies for the implementer, who runs the check before any review exists.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0319_REQ_003_AC_001",
+            "description": "Where the latest review result evaluates two of three acceptance criteria (one by naming it in the `summary` of an evaluation, one by naming it in the `statement` of a review criterion that an evaluation references) and names the third nowhere, or only in a review criterion that no evaluation references, the command reports exactly one `criterion-not-evaluated` finding, which names the third criterion's identifier and the path of the review task record."
+          },
+          {
+            "id": "WI-0319_REQ_003_AC_002",
+            "description": "Where no review task of the work item has a result, the command reports no `criterion-not-evaluated` and no `open-finding-on-accepted-review` finding."
+          }
+        ]
+      },
+      {
+        "id": "WI-0319_REQ_004",
+        "name": "evidence-stale",
+        "description": "For each implementation and review task record of the work item that has a result, the command must report an `evidence-stale` finding, naming the record's path and the later commit, when the commit that last changed the record is older than a later commit on the branch that changes a path outside `.docs/work-items/<ID>/`.",
+        "reason": "Request, Required behavior, first bullet: \"`evidence-stale`: for each implementation and review task record that has a result, the commit that last changed the record is older than a later commit on the branch that changes a path outside `.docs/work-items/<ID>/`\". The finding names the earliest such later commit (Decisions).",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0319_REQ_004_AC_001",
+            "description": "In a repository where the implementation record's last commit is followed by a commit that changes a source path, the command reports one `evidence-stale` finding for the implementation record, naming its path and that later commit; a review record whose last commit is the newest commit, an implementation record committed together with the last source change, a record whose later commits change only paths under `.docs/work-items/<ID>/`, and a record whose result is null produce none."
+          }
+        ]
+      },
+      {
+        "id": "WI-0319_REQ_005",
+        "name": "trace-gap",
+        "description": "When `sdlc work-item trace` reports gaps for the work item, the command must report one `trace-gap` finding with the gap count and the command to run, `sdlc work-item trace --work-item <ID>`, taking the count from the trace report of src/core/work-item-trace.ts (`buildWorkItemTrace`), which stays unchanged, and not recomputing it.",
+        "reason": "Request, Required behavior, first bullet: \"`trace-gap`: the gap count of `sdlc work-item trace` for the work item, with the command to run (the check reuses that result and does not recompute it)\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0319_REQ_005_AC_001",
+            "description": "For a work item whose `sdlc work-item trace --json` reports a gap count greater than 0, the command reports exactly one `trace-gap` finding whose message names that same gap count and the command `sdlc work-item trace --work-item <ID>`; for a work item whose trace reports 0 gaps it reports none."
+          },
+          {
+            "id": "WI-0319_REQ_005_AC_002",
+            "description": "The gap count of the finding is the `gapCount` of the report that `buildWorkItemTrace` returns, obtained by one call to it; the command computes no gap itself, and src/core/work-item-trace.ts is not changed."
+          }
+        ]
+      },
+      {
+        "id": "WI-0319_REQ_006",
+        "name": "command-conformance-and-guidance",
+        "description": "The command must follow the command help standard (help metadata, golden help files and characterization rows in a contribution file of its own); SKILL.md must list it in the section 2 command table; the sdlc-reviewer definition must name it for the review's evidence step and the sdlc-implementer definition for the step before it sets a task `implemented`; and no existing record, schema, hook, agent guard or review rule changes.",
+        "reason": "Request, Required behavior, second bullet: \"follows the command help standard, has a response schema, and is listed in SKILL.md. The sdlc-reviewer definition names it for the review's evidence step and the sdlc-implementer definition for the step before it sets a task `implemented`.\" Scope limits: \"A report only; ... It changes no record, no schema and no review rule\" (the unchanged-behavior criterion).",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0319_REQ_006_AC_001",
+            "description": "The command declares help metadata with `--work-item` required, `--json`, at least one example and the exit statuses 0 and 1; tests/fixtures/cli-help/work-item-evidence-check.txt and a line of tests/fixtures/cli-help/work-item.txt show it; a contribution file tests/support/cli-command-fixtures/work-item-evidence-check.json holds its rows, captured literals and parser entry; and tests/cli-help.test.ts and tests/cli-command-behavior.test.ts pass."
+          },
+          {
+            "id": "WI-0319_REQ_006_AC_002",
+            "description": "SKILL.md has a row for `work-item evidence-check` in its section 2 command table; the sdlc-reviewer definition names `sdlc work-item evidence-check --work-item <ID>` in its `Trace gate` section, where it reads the evidence; and the sdlc-implementer definition names it in its `Gates and commits` section, as run before the implementation task is left `implemented`; each mention says that the command only reports, so its exit status is no condition for finishing a task or accepting a review."
+          },
+          {
+            "id": "WI-0319_REQ_006_AC_003",
+            "description": "The diff changes only the implementation task's ownedPaths and paths under `.docs/work-items/WI-0319/`; it writes no record of another work item, no existing schema, Git hook, the agent guard or `src/core/work-item-trace.ts`; every existing test passes with only the pinned command-module lists and the work-item group's golden help listing extended; and the quality gates pass."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0319/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds a read-only command with a response schema and a SKILL.md row; no existing command, record, schema or output changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}

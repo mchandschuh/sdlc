@@ -1,0 +1,140 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0337",
+  "status": "active",
+  "title": "BUG: work-item validate exits 1 with EACCES on cleanup for implementation and review tasks in a repository without schemas",
+  "type": "bug",
+  "priority": "urgent",
+  "authoredBy": "sdlc manual dispatch session",
+  "fromRepository": "personalpt",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "routine",
+    "testing": "moderate"
+  },
+  "objective": "Make `work-item validate` and `task validate` print their validation report, valid or with findings, for a planned or otherwise result-optional task record in a repository whose schema registry is read-only (as the registry of an installed bundle is), and remove the temporary copy of the registry after every run, by making the copy that validateTaskPayload writes in src/core/work-item-validation.ts owner-writable. The pre-commit hook follows, because it runs the same validator. Proof is by the marked tests of the WI-0337 test strategy, in one new file and one new hook test file; no schema, hook or command module changes.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0337-validate-read-only-registry",
+      "created": true,
+      "rationale": "Isolates the copy fix and its tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nIn the repository `personalpt`, bound to sdlc bundle `0.16.0-2ce15003cb4f` (the `sdlc.id` of its `.sdlc/binding.json`), the planner of WI-0005 cannot validate its plan. The planning worktree is `personalpt-WI-0005-planning` on branch `WI-0005-planning`.\n\nCommands run from the planning worktree, with the shim `~/.sdlc/bin/sdlc` (no `SDLC_BUNDLE` set):\n\n- `sdlc work-item validate --work-item WI-0005 --json`: exit 1, empty stdout, stderr one line:\n  `EACCES: permission denied, unlink '/tmp/sdlc-work-item-validation-<random>/WI-0005-20000000-schemas/README.md'`\n- `sdlc task validate --task WI-0005-20000000 --json`: the same stderr line, exit 1, no JSON report.\n- `sdlc task validate --task WI-0005-30000000 --json`: the same stderr line, exit 1, no JSON report.\n- `sdlc task validate --task WI-0005-10000000 --json`: exit 0, `valid: true`. This is the test-strategy task. It has an empty `dependsOn`.\n\nEvidence observed:\n\n- The temporary directory `/tmp/sdlc-work-item-validation-<random>/` keeps a copy `WI-0005-<task>-schemas/` with mode `dr-xr-xr-x`, and its files with mode `r--r--r--`. The validator cannot unlink the copied `README.md` in that read-only directory, so it exits 1 before it writes a report. Sixteen such directories are in `/tmp` now. Some are from 2026-12-05, so the failure is not new.\n- Control: `sdlc task validate --task WI-0296-20000000 --repository-root <sdlc checkout>` exits 0. That checkout has its own `schemas/` directory. The personalpt repository has no `schemas/` directory.\n- With `SDLC_BUNDLE=0.16.0-2ce15003cb4f` set to the pinned bundle, the crash for `WI-0005-20000000` is the same.\n- Difference observed, not proven as the trigger: the implementation and review task records each have a task-level `dependsOn` that names a task of the same work item (`WI-0005-10000000`, `WI-0005-20000000`). The test-strategy record has an empty `dependsOn`.\n\nEffect: `work-item validate` cannot pass for WI-0005. The pre-commit hook validates the staged work item with the same validator, so the planning commit is refused. The planner commits nothing, and the plan stays uncommitted in its worktree.\n\n## Required behavior\n\n- `sdlc work-item validate` and `sdlc task validate` in a repository without its own `schemas/` directory print the validation report, valid or with findings, for every task type. They do not exit 1 with a bare EACCES line and no report. This includes a task whose `dependsOn` names another task of the same work item.\n- The temporary schema copy is removed whatever the modes of its files and directories. Either the copy is written with owner-writable modes, or read-only entries are made writable before they are removed.\n- The pre-commit hook gives the same result for the staged work item as the command does.\n- To reproduce: in a repository without `schemas/` and bound to a bundle, add an implementation task record with `dependsOn: [<ID>-10000000]` to a complete work item, then run `sdlc task validate --task <ID>-20000000 --json`. Expected: the report. Observed: EACCES on cleanup, exit 1.\n\n## Scope limits\n\n- The fix is in the validator's temporary copy of the schemas and its cleanup. It changes no schema content, no work item, and no personalpt file.\n- Nothing is bypassed. The planner did not use `--no-verify`, did not remove or change the modes of the `/tmp` directories, and did not validate through another sdlc checkout to obtain a pass.\n- The `/tmp/sdlc-work-item-validation-*` directories are left as they are. They belong to the validator.\n- WI-0005 stays in its planning worktree, uncommitted, until the validator passes for its records.\n",
+    "sha256": "5d0a144e56c40a5d61aa4f7cff503f1d1ebc6cbfdc7e256ba2e84dd9eacd93ae"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "read-only-registry-copy",
+      "description": "In src/core/work-item-validation.ts, the copy of the schema registry that validateTaskPayload makes for a task whose lifecycle status makes its result optional (for example planned) is made owner-writable before the copy is rewritten, so the rewrite succeeds and the temporary directory is removed whatever the modes of the registry it was copied from.",
+      "reason": "Request: \"`sdlc work-item validate` and `sdlc task validate` in a repository without its own `schemas/` directory print the validation report ... The temporary schema copy is removed whatever the modes of its files and directories.\""
+    },
+    {
+      "name": "tests",
+      "description": "Marked tests in the new file tests/work-item-validate-read-only-registry.test.ts, which runs the CLI in process with SDLC_CONFIG naming a temporary configuration whose schemaRegistryRoot is a temporary copy of the schemas made read-only, and a marked hook test in the new file tests/git-hooks/WI-0337.test.ts.",
+      "reason": "Repository test policy: every work item adds its own test file. The hook test proves the pre-commit sentence of the request."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-schema-hook-command-or-bundle-change",
+      "description": "Do not change a schema, a Git hook, a command module under src/cli/, the report contract sdlc-work-item-validation/v2, the installed bundles, the registry or any binding.",
+      "reason": "The request asks for the copy and its cleanup to work; the report contract and the installed bundles are unchanged.",
+      "forbiddenFileWrites": [
+        "schemas/",
+        "scripts/git_hooks.mjs",
+        "src/cli/",
+        ".sdlc/",
+        ".claude/hooks/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "validation-decisions-unchanged",
+      "description": "Do not change which findings validation reports, the lifecycle relaxation of the result that the copy holds, or the cleanup of the other temporary directories of validation (validateAgainstSchema and the schema-validate run).",
+      "reason": "The request concerns only the EACCES failure; the findings of a passing or failing run are the same as before.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data",
+      "description": "Tests do not read, copy or write the repository's own .docs data, the user's HOME or configuration, the installed bundles under the sdlc home, or the network. They use temporary repositories and a temporary copy of the schemas.",
+      "reason": "Repository test policy.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0337_REQ_001",
+        "name": "report-printed-for-result-optional-tasks",
+        "description": "In a repository whose schema registry is read-only, `work-item validate` and `task validate` print the validation report, valid or with findings, for a task record of any task type whose lifecycle status makes its result optional, including a task whose dependsOn names another task of the same work item. They do not exit with a bare EACCES line and no report.",
+        "reason": "Request: \"`sdlc work-item validate` and `sdlc task validate` in a repository without its own `schemas/` directory print the validation report, valid or with findings, for every task type. They do not exit 1 with a bare EACCES line and no report. This includes a task whose `dependsOn` names another task of the same work item.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0337_REQ_001_AC_001",
+            "description": "With the schema registry read-only and a work item whose planned implementation, planned review and planned test-strategy task records are valid, `work-item validate --work-item <ID> --json` prints its sdlc-work-item-validation/v2 report, with each of the three tasks as a valid object, and exits 0; `task validate --task <planned implementation task> --json` prints its report, valid, and exits 0. The planned implementation task declares a dependsOn entry naming the planned test-strategy task. Neither run writes a line that names EACCES."
+          },
+          {
+            "id": "WI-0337_REQ_001_AC_002",
+            "description": "With the same read-only registry, a planned review task record that breaks its envelope schema makes `task validate --task <that task> --json` print a report with valid set to false whose findings name the task record, and exit 1 with nothing on standard error."
+          }
+        ]
+      },
+      {
+        "id": "WI-0337_REQ_002",
+        "name": "copy-removed-whatever-its-modes",
+        "description": "The temporary copy of the schema registry that validation makes is removed after each run, whatever the modes of its files and directories, and a run leaves no validation directory under the temporary directory it used.",
+        "reason": "Request: \"The temporary schema copy is removed whatever the modes of its files and directories.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0337_REQ_002_AC_001",
+            "description": "After each run of WI-0337_REQ_001_AC_001 and WI-0337_REQ_001_AC_002, with TMPDIR set to an empty directory for the run, that directory holds no entry whose name starts with sdlc-work-item-validation-."
+          }
+        ]
+      },
+      {
+        "id": "WI-0337_REQ_003",
+        "name": "hook-gives-the-command-result",
+        "description": "The pre-commit hook gives the same result for a staged work item as `work-item validate` does: a commit that stages a planned task record of a work item is accepted exactly when the report of `work-item validate --json` for that work item is valid, and the hook output names no EACCES.",
+        "reason": "Request: \"The pre-commit hook gives the same result for the staged work item as the command does.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0337_REQ_003_AC_001",
+            "description": "In a temporary repository whose index holds no schemas path, with the hooks installed and the read-only registry in the environment of the commit, a commit that adds a work item with a valid planned implementation record is accepted, and a commit that adds a work item whose planned implementation record breaks its envelope schema is refused with the findings of its work-item validation report."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0337/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Fixes a crash: work-item validate and task validate exit 1 with EACCES instead of a report in a repository whose schema registry is read-only. No command, schema, hook or output contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}

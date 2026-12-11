@@ -1,0 +1,165 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0313
+taskUid: WI-0313-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Add STATE load-run, give it time exclusive of other work items' gate runs, and name it in two definitions
+objective: Add the state-script command `load-run`, which runs a command as gate-run does but only while no gate run of another work item executes, holds those gate runs (gate-run and the primary-gates commands) back while it runs, is not passed while it waits, holds nothing once its process has ended, and logs load-start and load-end events; say in the implementer's and reviewer's definitions, next to their gate-run rule, that runs that load the host on purpose go through it; and add the marked tests.
+references:
+  required:
+    - .docs/work-items/WI-0313/work-item.json
+    - .docs/work-items/WI-0313/steps/WI-0313-10000000-test-strategy.yaml
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - .claude/scripts/sdlc-orchestrator-lib.mjs
+    - .claude/agents/sdlc-implementer.md
+    - .claude/agents/sdlc-reviewer.md
+    - tests/support/claude-entry-dispatch.ts
+    - tests/support/primary-gates.ts
+    - tests/support/agent-definitions.ts
+  informational:
+    - tests/orchestrator-gate-run.test.ts
+    - .docs/work-items/WI-0108/steps/WI-0108-20000000-implementation.yaml
+    - .docs/work-items/WI-0247/steps/WI-0247-20000000-implementation.yaml
+    - .docs/work-items/WI-0327/work-item.json
+dependsOn:
+  - WI-0313-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0313/steps/WI-0313-20000000-implementation.yaml
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - .claude/scripts/sdlc-orchestrator-lib.mjs
+    - .claude/agents/sdlc-implementer.md
+    - .claude/agents/sdlc-reviewer.md
+    - tests/claude-entry-dispatch/WI-0313.test.ts
+    - tests/agent-definitions/WI-0313.test.ts
+  commitSubject: "WI-0313: feat(orchestrator): run load measurements through STATE load-run"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0313
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: The `load-run` command and the waiting rule of the gate turns in .claude/scripts/sdlc-orchestrator-state.mjs (with its usage comment, and the state-layout comment of .claude/scripts/sdlc-orchestrator-lib.mjs when the turn directory's contents change); one rule each in .claude/agents/sdlc-implementer.md and .claude/agents/sdlc-reviewer.md; seven marked integration tests in tests/claude-entry-dispatch/WI-0313.test.ts and one marked definition test in tests/agent-definitions/WI-0313.test.ts.
+    changeTypes:
+      - production-code
+      - documentation
+      - test-code
+    changeIntent: feature
+    inputs:
+      - id: WI-0313-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0313#work-item.json#requirement/WI-0313_REQ_001
+        purpose: load-run runs a command as gate-run does and refuses invalid input.
+        required: true
+      - id: WI-0313-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0313#work-item.json#requirement/WI-0313_REQ_002
+        purpose: load-run's time is exclusive of other work items' gate runs.
+        required: true
+      - id: WI-0313-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0313#work-item.json#requirement/WI-0313_REQ_003
+        purpose: load-start and load-end events.
+        required: true
+      - id: WI-0313-20000000_INPUT-REQ-004
+        kind: requirement
+        ref: WI-0313#work-item.json#requirement/WI-0313_REQ_004
+        purpose: The implementer's and reviewer's definitions name load-run.
+        required: true
+      - id: WI-0313-20000000_INPUT-REQ-005
+        kind: requirement
+        ref: WI-0313#work-item.json#requirement/WI-0313_REQ_005
+        purpose: Everything else unchanged.
+        required: true
+    objectives:
+      - id: WI-0313-20000000_OBJ-001
+        statement: "`load-run --work-item <ID> --agent <name> --command <command line>` runs its command once through the shell in the current directory, passes output and exit status through unchanged (128 plus the signal number for a signal), adds no output, never retries, and refuses a missing `--agent` or `--command` or a `--work-item` that is not a work-item identifier with exit 1 before it starts or logs anything; it logs `load-start` before any wait and `load-end` with `waitMs`, `runMs` and `exitCode` when its command ends, and no gate event."
+        inputRefs:
+          - WI-0313-20000000_INPUT-REQ-001
+          - WI-0313-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0313-10000000#test-case/WI-0313-10000000_TC-PASS-THROUGH-AND-EVENTS
+          - WI-0313-10000000#test-case/WI-0313-10000000_TC-INVALID-INPUT
+      - id: WI-0313-20000000_OBJ-002
+        statement: A `load-run` starts its command only when no gate run of another work item executes, no gate run of another work item (gate-run, primary-gates, primary-gates-rerun, primary-gates-verify and its probes) starts while it runs, gate runs that started waiting after a waiting load-run do not pass it, gate runs of the load-run's own work item are not held by it, and a load-run whose process has ended, killed or not, holds nothing back.
+        inputRefs:
+          - WI-0313-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0313-10000000#test-case/WI-0313-10000000_TC-WAITS-FOR-GATE-RUN
+          - WI-0313-10000000#test-case/WI-0313-10000000_TC-HOLDS-OTHER-GATE-RUNS
+          - WI-0313-10000000#test-case/WI-0313-10000000_TC-NOT-PASSED-WHILE-WAITING
+          - WI-0313-10000000#test-case/WI-0313-10000000_TC-PRIMARY-GATES
+          - WI-0313-10000000#test-case/WI-0313-10000000_TC-KILLED-LOAD-RUN
+      - id: WI-0313-20000000_OBJ-003
+        statement: The implementer's `## Gates and commits` gets a bullet directly after its gate-run bullet, and the reviewer's trace-gate step 1 a sentence after its gate-run text, each saying that a run that loads the host on purpose goes through `STATE load-run --work-item <ID> --agent <own agent> --command "<command>"`, never straight to the command, and that it waits for and holds back other work items' gate runs.
+        inputRefs:
+          - WI-0313-20000000_INPUT-REQ-004
+        testCaseRefs:
+          - WI-0313-10000000#test-case/WI-0313-10000000_TC-DEFINITIONS
+      - id: WI-0313-20000000_OBJ-004
+        statement: Nothing outside the scope changes, no existing test file changes, and the gates pass.
+        inputRefs:
+          - WI-0313-20000000_INPUT-REQ-005
+        testCaseRefs:
+          - WI-0313-10000000#test-case/WI-0313-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+      - .claude/scripts/sdlc-orchestrator-state.mjs
+      - .claude/scripts/sdlc-orchestrator-lib.mjs
+      - .claude/agents/sdlc-implementer.md
+      - .claude/agents/sdlc-reviewer.md
+      - tests/claude-entry-dispatch/WI-0313.test.ts
+      - tests/agent-definitions/WI-0313.test.ts
+    nonGoals:
+      - Do not limit the processes a load-run's command starts or change vitest's concurrency (vitest.config.ts is not changed).
+      - Do not change the rule that every gate and full-suite run goes through STATE gate-run, or gateConcurrency, its default or validation (config/defaults.json, schemas/sdlc-config/ and .sdlc/config.json are not changed); without a load-run, gate runs take their turns exactly as today.
+      - Do not change the records of WI-0104, WI-0106 or WI-0209, or the agent guard (.claude/hooks/).
+      - Do not use the repository's own .docs data or orchestrator state, the user's HOME or configuration, or the network in tests.
+    steps:
+      - "Ordering: other non-complete work items own the same files. WI-0160, WI-0175, WI-0202, WI-0230 and WI-0328 own the state script; WI-0160 and WI-0258 the orchestrator library; WI-0160, WI-0193, WI-0270 and WI-0327 the implementer definition; WI-0160, WI-0193, WI-0270, WI-0327 and WI-0328 the reviewer definition. WI-0327 adds, next to the same gate-run rules, that runs of named test files go through STATE gate-run. If any of them lands on master first, rebase the context branch onto master (never merge master into it) and keep both changes. If a landed work item has moved the gate-run turn code or the gate-run rules this task changes, request the paths where they now live with `STATE scope-request` and the wording of each criterion and test case that names the old place with `STATE amend-request`."
+      - Add the marked tests first and run them against the unchanged script and definitions; record which fail. Build the state-script tests in tests/claude-entry-dispatch/WI-0313.test.ts on the helpers of tests/support/claude-entry-dispatch.ts and, for TC-PRIMARY-GATES, tests/support/primary-gates.ts; helpers only this file uses stay in it (the gate-run helpers of tests/orchestrator-gate-run.test.ts are file-local and that file is not changed). Build the definition test in tests/agent-definitions/WI-0313.test.ts on tests/support/agent-definitions.ts.
+      - "In .claude/scripts/sdlc-orchestrator-state.mjs add the `load-run` command and document it in the usage comment beside `gate-run`. Run its command as `gate-run` runs one (shell, current directory, inherited streams, the signals gate-run forwards, the exit status rule). Make the waiting rule part of the turn code that gate-run and the primary-gates commands share (takeGateTurn, otherTurns, withGateTurn), so that every run that takes a turn obeys it, and keep it free of any state a run must clean up itself: as for a turn, a load-run whose process has died holds nothing. A gate run that only waits must still wait in the order runs started waiting, so a waiting load-run is not passed by later runs. Without a load-run, the turn order and the limit must behave exactly as today."
+      - "If the contents of the turn directory change, update its line in the state-layout comment of .claude/scripts/sdlc-orchestrator-lib.mjs; change nothing else there."
+      - "In .claude/agents/sdlc-implementer.md, add a bullet to `## Gates and commits` directly after the bullet \"Every run of a gate or of the full test suite goes through `STATE gate-run` ...\": a run that loads the host on purpose (test processes started side by side, or test runs started so that they overlap, for example a measurement under load) goes through `STATE load-run --work-item <ID> --agent sdlc-implementer --command \"<command>\"`, never straight to the command; it waits until no gate run of another work item executes, holds those runs back while it runs, and passes the command's output and exit code through. In .claude/agents/sdlc-reviewer.md, add the same in step 1 of `## Trace gate`, after its gate-run sentences, with `--agent sdlc-reviewer`. Leave both gate-run rules as they are."
+      - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0313-10000000_TC-* id, with the id in the test title. Change no existing test file."
+      - Run the gates through `STATE gate-run` and the diff-scope check after the final edit, and record a verification.tests entry for TC-SCOPE-AND-GATES.
+  result: null
