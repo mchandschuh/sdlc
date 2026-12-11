@@ -755,6 +755,82 @@ export function mainCheckout(root) {
   return line?.slice('worktree '.length);
 }
 
+/**
+ * The checks that make an integrator lock whose holder is gone safe to release (WI-0324), read from the main checkout of
+ * `root`'s repository, where the integrator merges, with read-only Git commands (the status call takes no optional lock, so it
+ * never refreshes the index of a checkout other agents commit in). Returns `{ checkout, failed }`: `checkout` is the main
+ * checkout's path (undefined when it cannot be found) and `failed` lists each check that failed, in this order, as
+ * `{ check, found, message }`:
+ * - `branch`: the checkout does not have `target` checked out; `found` is the branch it has, or `null` for a detached HEAD;
+ * - `in-progress`: a merge, a rebase or a cherry-pick is in progress; `found` is `merge`, `rebase` or `cherry-pick`, the first
+ *   in that order, as `git status` names it, from the state files of the checkout's own Git directory;
+ * - `uncommitted`: tracked files have a staged or an unstaged change (untracked files are not checked, and an unmerged path
+ *   counts); `found` is their repository-relative paths.
+ * A check that cannot be run counts as failed (`found` `undefined`), never as passed. The classification and the command
+ * `release-stale-integrator-locks` both call this function, so they cannot disagree.
+ */
+export function mainCheckoutFindings(root, target) {
+  const checkout = mainCheckout(root);
+  if (checkout === undefined || checkout.length === 0) {
+    return { checkout: undefined, failed: [{ check: 'checkout', found: undefined, message: 'the main checkout of the repository cannot be found' }] };
+  }
+  const failed = [];
+  const head = git(checkout, ['symbolic-ref', '--quiet', 'HEAD']);
+  const branch = head === undefined ? undefined : head.trim().replace(/^refs\/heads\//u, '');
+  const detached = head === undefined && git(checkout, ['rev-parse', '--verify', '--quiet', 'HEAD']) !== undefined;
+  if (head === undefined && !detached) {
+    failed.push({ check: 'branch', found: undefined, message: `the branch of the main checkout cannot be read, so it is not known to have ${target} checked out` });
+  } else if (detached) {
+    failed.push({ check: 'branch', found: null, message: `the main checkout has a detached HEAD, not ${target} checked out` });
+  } else if (branch !== target) {
+    failed.push({ check: 'branch', found: branch, message: `the main checkout has ${branch} checked out, not ${target}` });
+  }
+  const state = (path) => {
+    const located = git(checkout, ['rev-parse', '--git-path', path])?.trim();
+    return located === undefined || located.length === 0 ? undefined : existsSync(resolve(checkout, located));
+  };
+  const operations = [['merge', 'MERGE_HEAD'], ['rebase', 'rebase-merge'], ['rebase', 'rebase-apply'], ['cherry-pick', 'CHERRY_PICK_HEAD']];
+  const checked = operations.map(([operation, path]) => [operation, state(path)]);
+  const operation = checked.find(([, present]) => present === true)?.[0];
+  if (operation !== undefined) {
+    failed.push({ check: 'in-progress', found: operation, message: `${operation} in progress in the main checkout` });
+  } else if (checked.some(([, present]) => present === undefined)) {
+    failed.push({ check: 'in-progress', found: undefined, message: 'whether a merge, rebase or cherry-pick is in progress in the main checkout cannot be read' });
+  }
+  const paths = trackedChanges(checkout);
+  if (paths === undefined) {
+    failed.push({ check: 'uncommitted', found: undefined, message: 'the tracked files of the main checkout cannot be checked for uncommitted changes' });
+  } else if (paths.length > 0) {
+    failed.push({ check: 'uncommitted', found: paths, message: `tracked files of the main checkout have uncommitted changes: ${paths.join(', ')}` });
+  }
+  return { checkout, failed };
+}
+
+/** The repository-relative paths of the tracked files of `checkout` with a staged or unstaged change; undefined when Git cannot say. */
+function trackedChanges(checkout) {
+  let output;
+  try {
+    output = execFileSync('git', ['--no-optional-locks', '-C', checkout, 'status', '--porcelain=v1', '-z', '--untracked-files=no', '--ignore-submodules=none'], {
+      encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
+    });
+  } catch {
+    return undefined;
+  }
+  const entries = output.split('\0');
+  const paths = [];
+  for (let index = 0; index < entries.length; index += 1) {
+    const entry = entries[index];
+    if (entry.length < 4) continue;
+    paths.push(entry.slice(3));
+    // A rename or a copy is followed by its original path.
+    if (/[RC]/u.test(entry.slice(0, 2))) {
+      index += 1;
+      if (entries[index]) paths.push(entries[index]);
+    }
+  }
+  return paths.sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
+}
+
 /** `<main checkout>/.claude/.scratch/sdlc-work-item-new/<state>` of `root`'s repository; undefined outside a repository. */
 export function requestDraftDirectory(root, state) {
   if (!REQUEST_DRAFT_STATES.includes(state)) throw new Error(`unknown draft state "${state}"; expected one of ${REQUEST_DRAFT_STATES.join(', ')}`);

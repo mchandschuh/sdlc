@@ -45,6 +45,11 @@ export const ORCHESTRATOR_KEYS = [
 ];
 /** Every key a layer may set. */
 export const ALL_KEYS = [...CLI_KEYS, ...ORCHESTRATOR_KEYS];
+/**
+ * The values of `staleLock` (WI-0324): `needs-user` asks the user about every stale lock; `release-integrator-when-clean`
+ * has the dispatcher release an integrator lock whose holder is gone when the main checkout shows no unfinished integration.
+ */
+export const STALE_LOCK_VALUES = ['needs-user', 'release-integrator-when-clean'];
 /** The team policy keys: the only keys the committed .sdlc/config.json may set. Every other key is machine-scope. */
 export const POLICY_KEYS = ['gates', 'reviewRounds', 'strategyRounds', 'stewardEvery', 'stabilityImproverEvery', 'staleLock', 'acceptance', 'scoring'];
 
@@ -114,7 +119,7 @@ export function validateConfig(config, { sourceRepository = false } = {}) {
   for (const key of ['stewardEvery', 'stabilityImproverEvery', 'reviewRounds', 'strategyRounds', 'gateConcurrency']) {
     if (!positive(config[key])) errors.push(`${key} must be an integer of at least 1`);
   }
-  if (config.staleLock !== 'needs-user') errors.push('staleLock supports only "needs-user"');
+  if (!STALE_LOCK_VALUES.includes(config.staleLock)) errors.push(`staleLock must be one of ${STALE_LOCK_VALUES.map((value) => `"${value}"`).join(', ')}`);
   if (!Array.isArray(config.gates) || config.gates.some((gate) => typeof gate !== 'string' || gate.length === 0)) errors.push('gates must be an array of command strings');
   if (typeof config.commitTrailer !== 'string') errors.push('commitTrailer must be a string');
   if (config.acceptance !== 'on' && config.acceptance !== 'off') errors.push('acceptance must be "on" or "off"');
