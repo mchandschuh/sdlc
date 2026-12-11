@@ -1,0 +1,197 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0322",
+  "status": "planned",
+  "title": "Add sdlc work-item plan-currency: report what landed on the primary branch since a plan that the plan or its tests depend on",
+  "priority": "medium",
+  "authoredBy": "sdlc-implementer WI-0168",
+  "fromRepository": "sdlc",
+  "type": "feature",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "moderate",
+    "testing": "moderate"
+  },
+  "objective": "Add the read-only command `sdlc work-item plan-currency --work-item <ID> [--json]`, which reports from committed trees and Git history what landed on the primary branch since the commit at which a work item's plan landed and that the plan or its tests depend on: `touched-path` (a landing that changed a path the tasks own, require as a reference, or record or name as a test file), `overlapping-work-item` (a work item completed since the baseline whose tasks own overlapping paths) and `plan-record-changed` (the work item's own work-item.json, request or task records changed). It exits 0 without findings and 1 with any, has a response schema, help and a SKILL.md entry, and the sdlc-implementer and sdlc-reviewer definitions run it before the first change and before each review round and read the findings as input, not as defects. It judges nothing about conflicts, blocks and flags nothing, and is not wired into a hook.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0322-plan-currency",
+      "created": false,
+      "rationale": "Isolates the command, its response schema, the two agent definitions, SKILL.md and the tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nRepository: sdlc. Found by WI-0168 (research of the reliability failure modes of automated SDLC systems). Its report,\n`.docs/work-items/WI-0168/reliability-failure-modes.md` (on branch `WI-0168-reliability-guardrails` until WI-0168 is\nmerged), names this need as failure mode FM-07 \"Plans and requirements overtaken by later landings\".\n\nA plan is written against the primary branch as it was when the planner read it. By the time an implementer or a\nreviewer works on it, other work items have landed, and the conflict with them is found late, at review, at rebase or\nwhen the work stops for a decision. Evidence from `.docs/process-reviews/2026-12-01.md`, issue \"Work that waited met rules\nthat landed while it waited\" (seven work items in the table):\n\n- WI-0242: WI-0121 defined a re-pin after the plan; review round 2 (FIND-006, required) found a modified test without a\n  marker, fixed in round 3.\n- WI-0235: WI-0150 changed `work-item new` 107 minutes after its planning commit; strategy review SR-1 (required)\n  came 23 hours after the plan was written.\n- WI-0127: WI-0232 and WI-0128 added callers that release a lock without an owner; 8 tests failed after the rebase and\n  the handoff took a scope request for two files.\n- WI-0118: WI-0187 added a hook notice that its requirements exclude; it has been flagged for the user since\n  2026-11-30T18:45.\n- WI-0160, WI-0154 and WI-0194: WI-0232 forbade agents to run the command their plans tell them to run.\n\n`.docs/process-reviews/2026-11-29.md`, issue \"A re-review after a rebase without a conflict found a required defect that\nevery gate passed\", is the same case: WI-0090's branch added a temporary directory that WI-0080, merged after the branch\nwas cut, requires to be registered.\n\nWhat exists does not look at this. `STATE overlap` (`.claude/scripts/sdlc-orchestrator-state.mjs`) compares the\n`ownedPaths` of a plan with plans that merged since the planning branch was cut, once, at the planning merge. WI-0171\n(active) records which work items depend on which. WI-0259 (planned) defines how an amended requirement is traced.\nNone reports, when the implementer starts or the reviewer begins, what landed on the primary branch since the plan.\n\n## Required behavior\n\n- `sdlc work-item plan-currency --work-item <ID> [--json]` reads, without changing anything, the committed trees of the\n  primary branch and of the work item's context branch, takes as its baseline the primary-branch commit at which the\n  work item's plan landed (the commit that first added its `work-item.json` there), and lists the commits on the primary\n  branch since the baseline, reporting:\n  - `touched-path`: a commit that changed a path inside an `ownedPaths` of any of the work item's tasks, a path named in\n    a task's `references.required`, or a test file recorded in a `testImplementations` entry or named by the test\n    strategy, with the commit, subject and path;\n  - `overlapping-work-item`: a work item whose `work-item.json` became `complete` on the primary branch since the\n    baseline, and whose tasks' `ownedPaths` overlap this work item's, with its identifier, title and the overlapping\n    paths;\n  - `plan-record-changed`: the work item's own `work-item.json`, request or task records changed on the primary branch\n    since the baseline.\n- It exits 0 without findings and 1 with any, follows the command help standard, has a response schema, and is listed in\n  SKILL.md. The sdlc-implementer definition runs it before the first change and the sdlc-reviewer definition before each\n  review round, and each reads the findings as input: a finding is a place to look, not a defect.\n\n## Scope limits\n\n- A report only; it rebases, blocks and flags nothing and is not wired into a hook (that is the later request, draft key\n  `WI-0168-implementer-wire-reliability-checks`). It judges nothing about whether a landing conflicts with the plan.\n- It is not the pre-planning context step of roadmap `.docs/roadmaps/2026-12-01/` (requests 0601 to 0603, proposals that\n  are not work items): it reads a plan that exists, after it landed, and does not list test-case markers. It does not\n  replace `STATE overlap`, WI-0171's map or WI-0259's process.\n- It reads only committed trees and Git history of the repository it runs in; no other repository, no network.\n- Keep the output of this work item to a medium size, at most 6 requirements and 15 test cases (the planner's\n  `moderate` budget). When planning finds it larger, the planner splits it into additional work items instead of\n  producing a large one.\n",
+    "sha256": "305bbbd7a57cf0bacff0aebb2137b260f4a4e78de4f8dd5f2c5756e78f85ec6c"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "plan-currency-command",
+      "description": "Add src/cli/commands/work-item/plan-currency.command.ts and src/core/work-item-plan-currency.ts for `sdlc work-item plan-currency --work-item <ID> [--json]`: read the committed trees and first-parent history of the primary branch and the plan records of the context branch (or of the primary tip), find the baseline, and report the three finding kinds, with exit status 0 without findings and 1 with any.",
+      "reason": "Request, Required behavior, first and second bullets."
+    },
+    {
+      "name": "schema-help-and-skill",
+      "description": "Add the closed response schema schemas/sdlc-cli-work-item-plan-currency/v1/sdlc-cli-work-item-plan-currency.schema.json, the help metadata, the golden help file and the group listing row, the characterization rows and parser entry in a contribution file of its own, the entries of the pinned command lists, and the SKILL.md command-table row and text.",
+      "reason": "Request, Required behavior, second bullet: \"follows the command help standard, has a response schema, and is listed in SKILL.md\"."
+    },
+    {
+      "name": "agent-definitions",
+      "description": "In .claude/agents/sdlc-implementer.md and sdlc-reviewer.md, tell the implementer to run the command before its first change and the reviewer before each review round, and to read the findings as a place to look and not a defect.",
+      "reason": "Request, Required behavior, second bullet: \"The sdlc-implementer definition runs it before the first change and the sdlc-reviewer definition before each review round\"."
+    },
+    {
+      "name": "tests",
+      "description": "Add tests/work-item-plan-currency.test.ts (temporary repositories with real Git history), tests/agent-definitions/WI-0322.test.ts for the two definitions, and re-pin only the pinned command lists of tests/command-discovery.test.ts and tests/collection-list-removal.test.ts.",
+      "reason": "Every acceptance criterion needs a test that fails if it is violated."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "report-only",
+      "description": "The command rebases, blocks and flags nothing, writes nothing, and judges nothing about whether a landing conflicts with the plan. It is not wired into a Git hook or the agent guard, and it is not the later request of draft key `WI-0168-implementer-wire-reliability-checks`.",
+      "reason": "Request, Scope limits, first bullet.",
+      "forbiddenFileWrites": [
+        "scripts/git_hooks.mjs",
+        ".claude/hooks/sdlc-agent-guard.mjs",
+        ".claude/scripts/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-replacement-of-existing-checks",
+      "description": "It does not replace `STATE overlap`, WI-0171's dependents map or WI-0259's amendment process, is not the pre-planning context step of the roadmap `.docs/roadmaps/2026-12-01/`, and lists no test-case markers. No other agent definition changes.",
+      "reason": "Request, Scope limits, second bullet.",
+      "forbiddenFileWrites": [
+        "src/core/work-item-amendments.ts",
+        "src/core/work-item-dependents.ts",
+        ".docs/roadmaps/",
+        ".claude/agents/sdlc-planner.md",
+        ".claude/agents/sdlc-integrator.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "local-repository-only",
+      "description": "It reads only committed trees and Git history of the repository it runs in: no other repository, no network, and no working tree or index.",
+      "reason": "Request, Scope limits, third bullet.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0322_REQ_001",
+        "name": "baseline-and-read-only",
+        "description": "`sdlc work-item plan-currency --work-item <ID> [--json]` must read only the committed trees and Git history of the repository it runs in and change nothing. Its baseline is the commit of the primary branch (`master`, otherwise `main`) at which the work item's plan landed: the first commit of the primary branch's first-parent history whose tree holds `.docs/work-items/<ID>/work-item.json`. It examines each commit of that first-parent history after the baseline (a landing), compared with its first parent. The plan records it reads (task records, the test strategy) are those at the tip of the work item's context branch when that branch exists, and otherwise those at the tip of the primary branch.",
+        "reason": "Request, Required behavior, first bullet: \"reads, without changing anything, the committed trees of the primary branch and of the work item's context branch, takes as its baseline the primary-branch commit at which the work item's plan landed (the commit that first added its `work-item.json` there), and lists the commits on the primary branch since the baseline\"; Scope limits: \"It reads only committed trees and Git history of the repository it runs in\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0322_REQ_001_AC_001",
+            "description": "With the plan landed at one commit of master, commits before it and commits after it that each change a path the work item's tasks own, and a commit that exists only on the context branch and changes such a path, only the commits after the baseline are reported; the refs, HEAD, index and working tree of the repository are the same after the run as before it."
+          },
+          {
+            "id": "WI-0322_REQ_001_AC_002",
+            "description": "A malformed or repeated `--work-item`, a work item whose `work-item.json` does not exist on the primary branch (a request-only or an unknown work item), and a repository with neither `master` nor `main` each exit 1 with one line on stderr and nothing on stdout, and change nothing."
+          },
+          {
+            "id": "WI-0322_REQ_001_AC_003",
+            "description": "When the context branch exists, an `ownedPaths` entry that only its task records hold (added there by an approved scope request) makes a later primary-branch commit that changed that path a finding; when the context branch does not exist, the task records at the primary-branch tip decide."
+          }
+        ]
+      },
+      {
+        "id": "WI-0322_REQ_002",
+        "name": "touched-path",
+        "description": "For every landing, the command must report a `touched-path` finding, with the commit, its subject and the path, for each path the landing changed that lies inside an `ownedPaths` entry of any of the work item's tasks (equal to the entry, or below it when the entry is a directory), equals a path in a task's `references.required`, or is a test file recorded in the `path` of a `testImplementations` entry or named in the `procedure.target` text of a test case of the test strategy. A path under `.docs/work-items/<ID>/` is never a `touched-path` finding; `plan-record-changed` reports it.",
+        "reason": "Request, Required behavior, first bullet, `touched-path`: \"a commit that changed a path inside an `ownedPaths` of any of the work item's tasks, a path named in a task's `references.required`, or a test file recorded in a `testImplementations` entry or named by the test strategy, with the commit, subject and path\". The exclusion of the work item's own directory keeps one change from being reported as two kinds (see Decisions).",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0322_REQ_002_AC_001",
+            "description": "One landing for each of the four sources (an `ownedPaths` file, a `references.required` path, a `testImplementations` path, a test file named in a test case's `procedure.target`) yields exactly one finding each, naming that landing's commit, subject and path; a landing that changes only a `references.informational` path, or only paths no source lists, yields none."
+          },
+          {
+            "id": "WI-0322_REQ_002_AC_002",
+            "description": "A file below a directory `ownedPaths` entry is reported; a sibling whose name only begins with the directory's name is not; a changed path under `.docs/work-items/<ID>/` is reported by no `touched-path` finding."
+          }
+        ]
+      },
+      {
+        "id": "WI-0322_REQ_003",
+        "name": "overlapping-work-item",
+        "description": "The command must report an `overlapping-work-item` finding, with the work item's identifier, title and the overlapping paths, for every other work item whose `work-item.json` is `complete` at the primary-branch tip and was not `complete` at the baseline commit (or did not exist there), and whose tasks' `ownedPaths` overlap those of this work item. Two paths overlap when they are equal or one is a directory entry that contains the other; the overlapping paths of a work item are, for each overlapping pair, the longer of the two.",
+        "reason": "Request, Required behavior, first bullet, `overlapping-work-item`: \"a work item whose `work-item.json` became `complete` on the primary branch since the baseline, and whose tasks' `ownedPaths` overlap this work item's, with its identifier, title and the overlapping paths\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0322_REQ_003_AC_001",
+            "description": "A work item that became complete after the baseline and owns a path the work item also owns yields one finding with its identifier, title and the overlapping paths (the longer path of a directory and a file below it)."
+          },
+          {
+            "id": "WI-0322_REQ_003_AC_002",
+            "description": "A work item that was already complete at the baseline, one that is not complete at the tip, one that became complete but owns no overlapping path, and the work item itself yield no finding."
+          }
+        ]
+      },
+      {
+        "id": "WI-0322_REQ_004",
+        "name": "plan-record-changed",
+        "description": "For every landing, the command must report a `plan-record-changed` finding, with the commit, its subject and the path, for each changed path that is the work item's own `work-item.json`, its `work-item-request.md`, or a task record under its `steps/` directory. The landing whose subject is `<ID>: chore(work-item): start processing branch` is not reported, because every started work item has one.",
+        "reason": "Request, Required behavior, first bullet, `plan-record-changed`: \"the work item's own `work-item.json`, request or task records changed on the primary branch since the baseline\". The start-commit exception is a decision, see Decisions.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0322_REQ_004_AC_001",
+            "description": "A landing that changes the work item's `work-item.json`, one that changes its `work-item-request.md` and one that changes a task record each yield a finding with that landing's commit, subject and the path; the landing with the start subject yields none, and a landing that changes another work item's records yields none."
+          }
+        ]
+      },
+      {
+        "id": "WI-0322_REQ_005",
+        "name": "report-exit-schema-and-help",
+        "description": "The command must exit 0 when it reports no finding and 1 when it reports any, print the findings on stdout in both modes, and with `--json` emit one `cli-work-item-plan-currency/v1` response described by a closed schema (`schemas/sdlc-cli-work-item-plan-currency/v1/sdlc-cli-work-item-plan-currency.schema.json`) that holds the baseline commit and the findings. It follows the command help standard (help metadata, a golden help file, characterization rows and a parser entry in a contribution file of its own) and is listed in SKILL.md; no other command's behavior changes.",
+        "reason": "Request, Required behavior, second bullet: \"It exits 0 without findings and 1 with any, follows the command help standard, has a response schema, and is listed in SKILL.md\"; Scope limits: \"A report only; it rebases, blocks and flags nothing\". The last clause is the one existing-behavior criterion.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0322_REQ_005_AC_001",
+            "description": "A run without findings exits 0 and a run with findings exits 1; each prints its findings (none, for the first) on stdout with empty stderr; the `--json` response validates against the closed schema, holds the baseline commit and every finding with the fields of its kind, and the schema rejects an extra property, an unknown kind and a finding that lacks a field of its kind."
+          },
+          {
+            "id": "WI-0322_REQ_005_AC_002",
+            "description": "The command has help metadata, tests/fixtures/cli-help/work-item-plan-currency.txt and the row of tests/fixtures/cli-help/work-item.txt, characterization rows with a parser entry in tests/support/cli-command-fixtures/work-item-plan-currency.json, the entries of the pinned command lists, and a SKILL.md command-table row and text that state the baseline, the three finding kinds, the exit statuses and `cli-work-item-plan-currency/v1`."
+          },
+          {
+            "id": "WI-0322_REQ_005_AC_003",
+            "description": "Apart from the new command's files, the new entries of the pinned lists and the `work-item` group listing, no existing command, test assertion or golden help file changes, and typecheck, build, the full test run and the schema gate pass."
+          }
+        ]
+      },
+      {
+        "id": "WI-0322_REQ_006",
+        "name": "agent-definitions",
+        "description": "The sdlc-implementer definition must tell the implementer to run `sdlc work-item plan-currency --work-item <ID>` before its first change, and the sdlc-reviewer definition must tell the reviewer to run it before each review round; each must say that the findings are input, a place to look and not a defect, and that the command reports only.",
+        "reason": "Request, Required behavior, second bullet: \"The sdlc-implementer definition runs it before the first change and the sdlc-reviewer definition before each review round, and each reads the findings as input: a finding is a place to look, not a defect.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0322_REQ_006_AC_001",
+            "description": "`.claude/agents/sdlc-implementer.md` instructs running the command before the first change and `.claude/agents/sdlc-reviewer.md` before each review round, each says a finding is a place to look and not a defect, and the guard roles of both definitions are not changed."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0322/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds a command and a response schema; every existing command keeps its behavior.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
