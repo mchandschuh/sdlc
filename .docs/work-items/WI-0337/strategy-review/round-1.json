@@ -1,0 +1,50 @@
+{
+  "workItemId": "WI-0337",
+  "round": 1,
+  "commit": "0c3c39cebfd2f936180dfc80cba601a3003e4209",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "WI-0337-10000000_TC-REPORT-READ-ONLY-WORK-ITEM, WI-0337-10000000_TC-REPORT-READ-ONLY-TASK, WI-0337-10000000_TC-REPORT-READ-ONLY-FINDINGS",
+      "problem": "The three cases run the CLI in process with SDLC_CONFIG set, but commandContext still reads the user layer <sdlc home>/config.json (homeOf uses SDLC_HOME, otherwise homedir()). The live-data non-goal says tests do not read the user's HOME or configuration, and nothing in the cases or fixtures isolates it. A broken or unusual ~/.sdlc/config.json of the developer could change or fail these runs. The WI-0117 tests have the same exposure.",
+      "fix": "In the implementation step that sets SDLC_CONFIG and TMPDIR for each run, also set SDLC_HOME to a fresh empty temporary directory and restore it afterwards."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "FIX-READ-ONLY-REGISTRY",
+      "problem": "The setup reads 'Copy the schemas directory into a new temporary directory ... a configuration whose schemaRegistryRoot is the copy'. commandContext (src/core/configuration.ts line 197-199) requires schemaRegistryRoot to be a directory that contains a schemas/ subdirectory and exits with 'Schema registry does not contain schemas/' otherwise. Read literally, the registry root would be the schemas directory itself.",
+      "fix": "Reword the setup: copy this checkout's schemas directory to <D>/schemas, make every entry under <D> read-only, and set schemaRegistryRoot to <D>."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0337-20000000 implementation steps, TC-HOOK-READ-ONLY-REGISTRY",
+      "problem": "The hook case copies dist/ of this checkout into its repository and the hook runs that copy, so it exercises the fix only after yarn build. The step that runs the new tests before the source change and again after it does not say to rebuild in between; run after the change but before the build, the hook case fails on the stale dist and looks like a defective fix. The case's limitations mention the build, the step does not.",
+      "fix": "In the step that records the failing run on unchanged source and the passing run after the change, add that yarn build runs after the source change and before the second run of tests/git-hooks/WI-0337.test.ts."
+    }
+  ],
+  "checklist": {
+    "1": "pass",
+    "2": "pass",
+    "3": "pass",
+    "4": ["SR-2"],
+    "5": "pass",
+    "6": ["SR-3"],
+    "7": "pass",
+    "8": ["SR-1"],
+    "9": "pass",
+    "10": "pass",
+    "11": "pass"
+  },
+  "unverified": [
+    "I did not run the reproduction. I confirmed from the code that validateTaskPayload (src/core/work-item-validation.ts lines 272-293) copies the registry with cp into a per-task directory when the lifecycle result is optional, and that the finally block of validateWorkItem removes the temporary directory. I confirmed in the three task schemas (test-strategy, implementation, review) that planned is an initial status with result optional.",
+    "I did not execute the planned tests, so whether the fixture records validate with valid true for the whole work item (dependencies, branch policy, pending test-case references) is left to the implementer, as the case limitation says.",
+    "I did not check whether the tests run as root in the gate environment; the implementation step makes the tests fail rather than pass vacuously in that case."
+  ]
+}
