@@ -66,7 +66,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -128,4 +128,75 @@ task:
     - 'Add the new file tests/agent-definitions/WI-0312.test.ts with one test per executable case of WI-0312-10000000 (TC-ASK-RESOLVE-WITHDRAW, TC-ANSWER-DISPATCHER-ONLY and TC-OTHER-RULES-KEPT), using runGuard, fixtureRepository and cleanupTemporaryDirectories of tests/support/agent-definitions.ts as tests/agent-definitions/WI-0269.test.ts does, and the guard''s exported `ROLES`. Precede each test with exactly one `// SDLC-TEST-CASE: <canonical id>` line naming its WI-0312-10000000_TC-* id, and put that id in the test title. Change no existing test file and no helper of tests/support/agent-definitions.ts.'
     - Run TC-ANSWER-DISPATCHER-ONLY before the guard change and record that it fails (fail-without-change evidence; TC-ASK-RESOLVE-WITHDRAW and TC-OTHER-RULES-KEPT pass before and after, because they pin decisions the change must keep); then run all three after it.
     - Run the gates after the final edit through `STATE gate-run` and record the verification entry of TC-SCOPE-AND-GATES (diff scope, yarn typecheck, yarn build, yarn test, and work-item validate for WI-0312).
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: 'The agent guard recognizes `sdlc question ask`, `answer`, `resolve` and `withdraw` as commands that change repository state (sdlcAction), lets every role run ask, resolve and withdraw, and allows `answer` only to the dispatcher.'
+      changes:
+      - id: WI-0312-20000000_CHANGE-001
+        type: production-code
+        summary: 'In .claude/hooks/sdlc-agent-guard.mjs, sdlcAction returns `question <command>` for a call whose words hold `question` directly followed by ask, answer, resolve or withdraw (after the work-item and ref checks, so a work-item or ref call keeps its own action), through the `sdlc` and `bin/cli.js` launchers; checkBash handles such a call first in its per-call loop: `question answer` for a role other than the dispatcher returns the reason `only the dispatcher runs sdlc question answer, and only to record an answer the user gave; agents ask, resolve and withdraw questions`, and every other question write call continues, so none of the rules that keep a role from changing repository state applies to it. Only that call is exempt: every other call of the same command line is decided as before, with its own reason. `question list` and `question show` stay unrecognized.'
+        objectiveRefs:
+        - WI-0312-20000000_OBJ-001
+        - WI-0312-20000000_OBJ-002
+        - WI-0312-20000000_OBJ-003
+        paths:
+        - .claude/hooks/sdlc-agent-guard.mjs
+      - id: WI-0312-20000000_CHANGE-002
+        type: documentation
+        summary: A paragraph (WI-0312) in the header comment of the guard, after the WI-0268 paragraph, states the rule.
+        objectiveRefs:
+        - WI-0312-20000000_OBJ-003
+        paths:
+        - .claude/hooks/sdlc-agent-guard.mjs
+      - id: WI-0312-20000000_CHANGE-003
+        type: test-code
+        summary: New file tests/agent-definitions/WI-0312.test.ts with three marked tests built on runGuard, fixtureRepository and cleanupTemporaryDirectories; no existing test file or helper changed.
+        objectiveRefs:
+        - WI-0312-20000000_OBJ-001
+        - WI-0312-20000000_OBJ-002
+        - WI-0312-20000000_OBJ-003
+        paths:
+        - tests/agent-definitions/WI-0312.test.ts
+      testImplementations:
+      - testCaseRef: WI-0312-10000000#test-case/WI-0312-10000000_TC-ASK-RESOLVE-WITHDRAW
+        path: tests/agent-definitions/WI-0312.test.ts
+        selector: WI-0312-10000000_TC-ASK-RESOLVE-WITHDRAW lets every guard role run sdlc question ask, resolve and withdraw
+        traceMarker: '// SDLC-TEST-CASE: WI-0312-10000000_TC-ASK-RESOLVE-WITHDRAW'
+      - testCaseRef: WI-0312-10000000#test-case/WI-0312-10000000_TC-ANSWER-DISPATCHER-ONLY
+        path: tests/agent-definitions/WI-0312.test.ts
+        selector: WI-0312-10000000_TC-ANSWER-DISPATCHER-ONLY lets only the dispatcher run sdlc question answer
+        traceMarker: '// SDLC-TEST-CASE: WI-0312-10000000_TC-ANSWER-DISPATCHER-ONLY'
+      - testCaseRef: WI-0312-10000000#test-case/WI-0312-10000000_TC-OTHER-RULES-KEPT
+        path: tests/agent-definitions/WI-0312.test.ts
+        selector: WI-0312-10000000_TC-OTHER-RULES-KEPT keeps the read commands allowed and lets a question command lift no other block
+        traceMarker: '// SDLC-TEST-CASE: WI-0312-10000000_TC-OTHER-RULES-KEPT'
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0312-20000000_OBJ-001
+      - WI-0312-20000000_OBJ-002
+      - WI-0312-20000000_OBJ-003
+      tests:
+      - id: WI-0312-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0312-10000000#test-case/WI-0312-10000000_TC-ASK-RESOLVE-WITHDRAW
+        - WI-0312-10000000#test-case/WI-0312-10000000_TC-ANSWER-DISPATCHER-ONLY
+        - WI-0312-10000000#test-case/WI-0312-10000000_TC-OTHER-RULES-KEPT
+        command: yarn vitest run tests/agent-definitions/WI-0312.test.ts
+        status: passed
+        result: 'All 3 tests pass with the change (also inside the complete suite, EXEC-002). Fail-without-change proof, run with the guard unchanged and the new test file present (log .claude/.scratch/WI-0312/implementer-before-change.txt of the worktree): 1 failed | 2 passed. TC-ANSWER-DISPATCHER-ONLY fails (read-only: sdlc question answer ...: expected 0 to be 2, because the unchanged guard allows `question answer` to every role). TC-ASK-RESOLVE-WITHDRAW and TC-OTHER-RULES-KEPT pass both without and with the change, as the strategy says: the unchanged guard allows the three commands to every role and the read commands, and a combined line already gets the reason of its work-item withdraw call; they pin the decisions the change must keep.'
+      - id: WI-0312-20000000_EXEC-002
+        type: operational
+        testCaseRefs:
+        - WI-0312-10000000#test-case/WI-0312-10000000_TC-SCOPE-AND-GATES
+        command: git diff --name-only master...HEAD; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0312 --json
+        status: passed
+        result: 'Run through STATE gate-run in the worktree after the final source edit (later edits are the task record only): yarn typecheck exit 0; yarn build exit 0; yarn test passed (exit status taken from the log, which ends `Done in 153.72s`; 121 files; 1708 passed, 1 skipped, 0 failed; log .claude/.scratch/WI-0312/implementer-gate-yarn-test.txt); STATE validate and work-item validate for WI-0312 exit 0 (see the final report). The diff of the branch lists only .claude/hooks/sdlc-agent-guard.mjs, tests/agent-definitions/WI-0312.test.ts and paths under .docs/work-items/WI-0312/; no existing test file changed.'
+    limitations:
+    - 'Strategy additions: none; every case of the strategy is used as planned.'
+    - 'The guard recognizes a question write command by the word `question` directly followed by ask, answer, resolve or withdraw in an sdlc call (a work-item or ref command in the same call wins), as it recognizes the work-item commands, by words rather than by a parsed command path; it does not otherwise check that the call is the CLI.'
+    - '`sdlc question answer --help` is blocked for a role other than the dispatcher, as is the command (confirmed with one decide call for the planner; the dispatcher is allowed); the help-call rule lists no question command and was not changed.'
+    - 'The worktree had no node_modules, so a symbolic link to the main checkout''s node_modules (in the worktree root outside .claude/.scratch, ignored by Git, not committed) was used for the gates.'
+    - 'Evidence tier: integration (the guard''s own decide run in process with working directories in a temporary repository); it does not prove how a live agent session or the `sdlc question` commands (WI-0205, WI-0206) behave.'
