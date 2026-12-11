@@ -1,0 +1,123 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0161
+taskUid: WI-0161-30000000
+orderKey: '30000000'
+parentTaskUid: WI-0161-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the dispatcher asking through the human-questions inbox
+objective: Independently review the WI-0161 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+  - .docs/work-items/WI-0161/work-item.json
+  - .docs/work-items/WI-0161/steps/WI-0161-10000000-test-strategy.yaml
+  - .docs/work-items/WI-0161/steps/WI-0161-20000000-implementation.yaml
+  - .claude/agents/sdlc-claude-entry.md
+  - tests/agent-definitions.test.ts
+  - tests/agent-definitions/WI-0272.test.ts
+  - tests/agent-definitions/WI-0275.test.ts
+  - tests/agent-definitions/WI-0309.test.ts
+  - tests/agent-definitions/WI-0161.test.ts
+  informational:
+  - .docs/human-questions-design.md
+  - .docs/work-items/WI-0311/work-item.json
+  - .docs/work-items/WI-0272/work-item.json
+  - .docs/work-items/WI-0309/work-item.json
+dependsOn:
+- WI-0161-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0161/steps/WI-0161-30000000-review.yaml
+  commitSubject: 'WI-0161: review(agents): inspect the dispatcher asking through the inbox'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0161
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the removed AskUserQuestion, the inbox protocol (ask, carryOut, withdraw, report, session answers, resolves),
+      the kept carry-out list and draft handling, the re-pinned and changed existing tests, the new tests, the diff scope,
+      and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0161-20000000
+      result:
+        ref: WI-0161-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+    - id: CRIT-001
+      statement: The definition has no AskUserQuestion tool or instruction to ask with it, never waits for an answer, asks
+        each `ask` entry with `sdlc question ask` with every value as one literal argument, and flags an unmappable agent
+        report.
+      purpose: Verify WI-0161_REQ_001 and WI-0161_REQ_002.
+      required: true
+      evidenceRefs:
+      - WI-0161-20000000#result/implementation
+    - id: CRIT-002
+      statement: Every `carryOut` entry and every carry-out step done on the user's message ends with `sdlc question resolve`
+        after the command succeeded; `withdraw` questions are withdrawn; exit 2 is not waited for; the report lists the open
+        questions; session answers are recorded with `--via dispatcher` and never on the dispatcher's own judgment.
+      purpose: Verify WI-0161_REQ_003 to WI-0161_REQ_005.
+      required: true
+      evidenceRefs:
+      - WI-0161-20000000#result/implementation
+    - id: CRIT-003
+      statement: The carry-out list, the draft handling, the pauses and the dispatch cycle are unchanged; only the owned paths
+        and WI-0161 records change; existing tests change only by the five re-pinned headings and the three removed assertions,
+        with no marker added, moved or removed and no test renamed; each executable test case has exactly one marker and fails
+        against the definition on master; the operational case has a verification entry; and the gates pass.
+      purpose: Verify WI-0161_REQ_006, scope, traceability and gates.
+      required: true
+      evidenceRefs:
+      - WI-0161-20000000#result/implementation
+    evidenceRequirements:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0161-20000000#result/implementation
+      purpose: Inspect the definition change and the tests.
+      required: true
+      minimumTier: inspection
+    nonGoals:
+    - id: NON-001
+      statement: This review does not prove how a live dispatcher session behaves while questions are open, and does not approve
+        deployment, remote publication, or production readiness.
+    context:
+    - id: CTX-001
+      kind: other
+      ref: .docs/work-items/WI-0161/steps/WI-0161-10000000-test-strategy.yaml
+      purpose: Check each test case against its implementation and evidence.
+      required: true
+  result: null
