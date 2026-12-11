@@ -1,0 +1,106 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0305
+taskUid: WI-0305-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0305-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the usage report change for the stability improver
+objective: Independently review the WI-0305 implementation against its requirements, non-goals and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0305/work-item.json
+    - .docs/work-items/WI-0305/steps/WI-0305-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0305/steps/WI-0305-20000000-implementation.yaml
+    - .claude/scripts/sdlc-run-usage.mjs
+  informational:
+    - tests/claude-entry-dispatch/WI-0305.test.ts
+    - tests/claude-entry-dispatch/WI-0294.test.ts
+dependsOn:
+  - WI-0305-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0305/steps/WI-0305-30000000-review.yaml
+  commitSubject: "WI-0305: review(orchestrator): inspect the usage report change"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0305
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the three added names, the usage report's counting of the stability improver, the list test, the unchanged existing usage tests, scope and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0305-20000000
+      result:
+        ref: WI-0305-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: DISPATCHED_AGENTS in .claude/scripts/sdlc-run-usage.mjs counts sdlc-stability-improver, sdlc-request-acceptor and sdlc-rebaser, and no other line of the module changed.
+        purpose: Verify the list change and its scope.
+        required: true
+        evidenceRefs:
+          - WI-0305-20000000#result/implementation
+      - id: CRIT-002
+        statement: The two marked cases prove the stability run and the Agent list test, and the list test would fail with only the stability improver added.
+        purpose: Verify the cases trace to the requirements and check the cheapest wrong implementation.
+        required: true
+        evidenceRefs:
+          - WI-0305-20000000#result/implementation
+      - id: CRIT-003
+        statement: The existing usage tests are unchanged and pass, every changed path is inside the implementation task's ownedPaths and outside every forbiddenFileWrites entry, and the gates pass.
+        purpose: Verify scope and the unchanged behavior.
+        required: true
+        evidenceRefs:
+          - WI-0305-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0305-20000000#result/implementation
+        purpose: Inspect the list change, the new test file and the recorded operational runs.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0305/steps/WI-0305-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
