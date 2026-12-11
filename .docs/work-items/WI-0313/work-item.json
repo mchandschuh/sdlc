@@ -1,0 +1,223 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0313",
+  "status": "planned",
+  "title": "Keep an agent's deliberate load measurements from running beside other work items' gate runs",
+  "type": "feature",
+  "priority": "medium",
+  "authoredBy": "sdlc-steward WI-0166",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "high"
+  },
+  "objective": "Give an agent that loads the host on purpose (test processes started side by side, or test runs started so that they overlap, as WI-0106's measurements under load did) a state-script command of its own, `STATE load-run --work-item <ID> --agent <name> --command <command line>` in .claude/scripts/sdlc-orchestrator-state.mjs. It runs the command as `gate-run` runs a gate, but starts it only when no gate run of another work item is executing, and while it runs no gate run of another work item starts its command: those runs (`gate-run`, and `primary-gates`, `primary-gates-rerun` and `primary-gates-verify`, which take the same `gateConcurrency` turns and name no work item) wait as they wait for a turn today, and a waiting `load-run` is not passed by gate runs that started waiting after it. A `load-run` whose process has ended in any way holds nothing back. The event log records a `load-start` and a `load-end` event with the work item and the agent. The implementer's and the reviewer's definitions say, next to their `STATE gate-run` rule, that such runs go through `STATE load-run`, and a test pins it. The number of processes a measurement starts, vitest's concurrency, the rule for ordinary gate runs, `gateConcurrency` and the records of WI-0104, WI-0106 and WI-0209 stay as they are.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0313-load-run",
+      "created": false,
+      "rationale": "Isolates the load-run command, its effect on the gate turns, the two definition changes and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nObserved in the sdlc repository (~/src/github/sdlc) by the process review of 2026-11-30, second\nreview (`.docs/process-reviews/2026-11-30.md`, issue 2). All times are UTC on 2026-11-30.\n\nWI-0108 limits the gate runs that execute at once (`gateConcurrency`, 2), and the implementer's and the\nreviewer's definitions send \"every run of a gate or of the full test suite\" through `STATE gate-run`. A\nmeasurement under load is neither, so it runs outside the limit.\n\nWI-0106's acceptance criteria (WI-0106_REQ_001_AC_001, WI-0106_REQ_002_AC_001) ask for at least eight runs of\neach of two test files \"made while the host's one-minute load average is at least 40\". Its implementer\n(rework round 2) and its reviewer (review round 2) therefore ran\n`.claude/.scratch/WI-0106/implementer-measure.mjs` and a reviewer's copy of it, which run one test file in\nconcurrent looping workers until enough runs have ended above that load. The script says it is adapted from\nWI-0104's. Five batches ran, two measurements side by side in each, with 16 to 26 workers together:\n\n| Batch | By | Time | One-minute load average sampled |\n| --- | --- | --- | --- |\n| A | implementer | 18:52:47 to 19:08:01 | 5.39 to 103.04 |\n| B | implementer | 19:08:35 to 19:21:20 | 25.90 to 152.19 |\n| C | implementer | 19:25:25 to 19:31:16 | 8.49 to 136.74 |\n| D | reviewer | 19:52:47 to 20:04:34 | 6.11 to 53.13 |\n| E | reviewer | 20:04:39 to 20:11:16 | 23.67 to 426.71 |\n\nThe host has 18 CPUs. The lowest sample of batches A, C and D is the load when the batch started: 5 to 9,\nwhile the dispatcher's other agents were running.\n\nThe event log has 74 finished full-suite gate runs (`yarn test`, with or without a reporter or a preceding\nbuild) between 18:43:15 and 20:36:46:\n\n| Full-suite gate runs | Runs | Failed | Median duration | Shortest |\n| --- | --- | --- | --- | --- |\n| At least half of the run inside a batch | 27 | 6 | 105 s | 62 s |\n| The others | 47 | 6 | 53 s | 35 s |\n\nThe six failed runs inside a batch: the integration of WI-0166 twice (ended 19:06:46 and 19:11:42; it held the\nintegrator lock from 19:02:03 to 19:21:50, and its integrator reported 5-second timeouts in files the branch\ndoes not change), the review of WI-0102 (19:11:54), the integration of WI-0237, an `urgent` work item\n(19:30:26; its integrator reported 8 of 9 failures as timeouts and missing temporary directories under load),\nthe implementer of WI-0173 (19:31:06) and the implementer of WI-0242 (20:08:26). The overlap is shown; that\nthe batches caused each failure is not. The fifteenth process review's own suite run (19:03:23, 203 seconds, 1\nfailure, load average 80) was inside batch A.\n\nAt 19:13:20 the user asked for a request about running agents elsewhere because \"this machine is hitting\nresource issues, such as the yarn test load limit\" (filed as WI-0250), and at 19:39:06 told the dispatcher to\n\"cut dispatch caps by half\".\n\nIt will recur: WI-0209 (planned) asks for recorded full-suite runs \"that other full-suite runs overlap\", and\nevery rework round and re-review of such a work item repeats its measurement. WI-0137 made 18 overlapped\nfull-suite runs on 2026-11-29 (load average up to 106, by WI-0209's request).\n\nNo request or work-item.json asks for this (searched for `load average`, `under load` and `gate-run`; nearest:\nWI-0108, the limit itself; WI-0228, `primary-gates` within the limit; WI-0247, the steward's suite run).\n\n## Required behavior\n\n- An agent that loads the host on purpose (test processes it starts side by side, or test runs it starts so\n  that they overlap) does so through the orchestrator state script, as it runs gates through `STATE gate-run`.\n- Such a measurement starts only when no gate run of another work item is executing, and no gate run of\n  another work item starts while it runs; the gate runs wait as they wait for a turn today.\n- The event log records its start and end with the work item and the agent, so that a failed or slow gate run\n  can be compared with it.\n- The implementer's and the reviewer's definitions say so, next to the `STATE gate-run` rule, and\n  `tests/agent-definitions.test.ts` pins it.\n\n## Scope limits\n\n- No limit on how many test processes one measurement starts, and no change to vitest's own concurrency.\n- The rule for ordinary gate runs and `gateConcurrency` stay as they are.\n- The records and criteria of WI-0104, WI-0106 and WI-0209 are not changed by this work item.\n- How a measurement is given its exclusive time (an option of `gate-run`, a second command, a lock) is the\n  plan's decision.\n",
+    "sha256": "ac0d45b743a4e558206d2416fef553970479b68682db5bf0da45ffc3d3fbca77"
+  },
+  "dependsOn": [
+    "WI-0108",
+    "WI-0228"
+  ],
+  "scope": [
+    {
+      "name": "load-run-command",
+      "description": "A new command `load-run --work-item <ID> --agent <name> --command <command line>` of .claude/scripts/sdlc-orchestrator-state.mjs, documented in the script's usage comment: it runs the command line once through the shell in the directory it was started from, passes its output and exit status through unchanged, adds no output of its own and never retries, as `gate-run` does.",
+      "reason": "Request, Required behavior: \"An agent that loads the host on purpose (test processes it starts side by side, or test runs it starts so that they overlap) does so through the orchestrator state script, as it runs gates through `STATE gate-run`.\" The command is the plan's choice under the Scope limit \"How a measurement is given its exclusive time (an option of `gate-run`, a second command, a lock) is the plan's decision.\""
+    },
+    {
+      "name": "exclusive-time",
+      "description": "The waiting rule shared by every run that takes a `gateConcurrency` turn (`gate-run`, `primary-gates`, `primary-gates-rerun`, `primary-gates-verify` and its bisect probes): a `load-run` starts its command only when no such run of another work item executes, none of them starts its command while the `load-run` command runs, a waiting `load-run` is not passed by runs that started waiting after it, and a `load-run` whose process has ended holds nothing back.",
+      "reason": "Request, Required behavior: \"Such a measurement starts only when no gate run of another work item is executing, and no gate run of another work item starts while it runs; the gate runs wait as they wait for a turn today.\""
+    },
+    {
+      "name": "load-events",
+      "description": "`load-start` and `load-end` events in the orchestrator event log with the run id, the work item, the agent and the command, and on `load-end` the wait, the run time and the exit status.",
+      "reason": "Request, Required behavior: \"The event log records its start and end with the work item and the agent, so that a failed or slow gate run can be compared with it.\""
+    },
+    {
+      "name": "definitions",
+      "description": "The `## Gates and commits` section of .claude/agents/sdlc-implementer.md and step 1 of `## Trace gate` of .claude/agents/sdlc-reviewer.md say, next to their `STATE gate-run` rule, that a run that loads the host on purpose goes through `STATE load-run`.",
+      "reason": "Request, Required behavior: \"The implementer's and the reviewer's definitions say so, next to the `STATE gate-run` rule, and `tests/agent-definitions.test.ts` pins it.\""
+    },
+    {
+      "name": "tests",
+      "description": "New test files tests/claude-entry-dispatch/WI-0313.test.ts (state-script behavior on temporary repositories, with the helpers of tests/support/claude-entry-dispatch.ts and tests/support/primary-gates.ts) and tests/agent-definitions/WI-0313.test.ts (the definition pins, with the helpers of tests/support/agent-definitions.ts).",
+      "reason": "Proves the behavior on temporary repositories and the definition text, following the repository rule that a test about the state script or an agent definition goes in the work item's own file."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-process-limit",
+      "description": "Do not limit how many processes the command of one `load-run` starts, and do not change vitest's own concurrency.",
+      "reason": "Request, Scope limits: \"No limit on how many test processes one measurement starts, and no change to vitest's own concurrency.\"",
+      "forbiddenFileWrites": [
+        "vitest.config.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "gate-run-rule-and-limit",
+      "description": "Do not change the definitions' rule that every gate run and full-suite run goes through `STATE gate-run`, or `gateConcurrency`, its default or its validation; without a `load-run`, gate runs take their turns as today.",
+      "reason": "Request, Scope limits: \"The rule for ordinary gate runs and `gateConcurrency` stay as they are.\"",
+      "forbiddenFileWrites": [
+        "config/defaults.json",
+        "schemas/sdlc-config/",
+        ".sdlc/config.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "earlier-records",
+      "description": "Do not change the records or criteria of WI-0104, WI-0106 and WI-0209.",
+      "reason": "Request, Scope limits: \"The records and criteria of WI-0104, WI-0106 and WI-0209 are not changed by this work item.\"",
+      "forbiddenFileWrites": [
+        ".docs/work-items/WI-0104/",
+        ".docs/work-items/WI-0106/",
+        ".docs/work-items/WI-0209/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "agent-guard",
+      "description": "Do not change the agent guard. It already lets the implementer and the reviewer run a state-script command it does not name, `load-run` included; whether a test-runner command passed to `load-run` is refused is WI-0327's guard rule, not this work item's.",
+      "reason": "The request asks for no guard change; the guard's exported decide() returns no reason for a `load-run` call of either role on master (planning check).",
+      "forbiddenFileWrites": [
+        ".claude/hooks/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "test-isolation-and-publication",
+      "description": "Tests use temporary repositories; they never read or write this repository's .docs data or orchestrator state, the user's HOME or configuration, or the network. Do not push, tag, or publish.",
+      "reason": "Repository test policy and delivery boundary.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0313_REQ_001",
+        "name": "load-run-command",
+        "description": "An agent that loads the host on purpose must be able to do so through the orchestrator state script: the command `load-run --work-item <ID> --agent <name> --command <command line>` of .claude/scripts/sdlc-orchestrator-state.mjs runs the command line as `gate-run` runs a gate (once, through the shell, in the directory it was started from, with its output and exit status passed through unchanged), and puts no limit on the processes the command starts.",
+        "reason": "Request, Required behavior: \"An agent that loads the host on purpose (test processes it starts side by side, or test runs it starts so that they overlap) does so through the orchestrator state script, as it runs gates through `STATE gate-run`.\" The command, rather than an option of `gate-run` or a lock, is the plan's choice under the Scope limit \"How a measurement is given its exclusive time (an option of `gate-run`, a second command, a lock) is the plan's decision.\" (see the planning commit's Decisions). \"No limit on the processes\" is the Scope limit \"No limit on how many test processes one measurement starts, and no change to vitest's own concurrency.\" The refusal of invalid input is the failure the requested command implies.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0313_REQ_001_AC_001",
+            "description": "With no other run in the repository, `load-run --work-item WI-0001 --agent <name> --command <command line>` starts its command exactly once, in the directory it was started from; its stdout and stderr are byte for byte the command's, with nothing added; it exits with the command's exit code, 0 or not, and with 128 plus the signal number when a signal ends the command."
+          },
+          {
+            "id": "WI-0313_REQ_001_AC_002",
+            "description": "`load-run` without `--agent` or without `--command`, or with a `--work-item` value that is not a work-item identifier, exits 1 with one line on stderr, starts no command and logs no event."
+          }
+        ]
+      },
+      {
+        "id": "WI-0313_REQ_002",
+        "name": "exclusive-time",
+        "description": "A `load-run` must start its command only when no gate run of another work item is executing, and no gate run of another work item may start its command while the `load-run` command runs; those gate runs wait, as they wait for a turn today, and then run. A gate run is every run that takes a `gateConcurrency` turn: `gate-run`, and `primary-gates`, `primary-gates-rerun` and `primary-gates-verify` with its bisect probes, which name no work item and so are never of the `load-run`'s work item. A waiting `load-run` is not passed by gate runs that started waiting after it, and a `load-run` whose process has ended in any way, a killed process included, holds no gate run back.",
+        "reason": "Request, Required behavior: \"Such a measurement starts only when no gate run of another work item is executing, and no gate run of another work item starts while it runs; the gate runs wait as they wait for a turn today.\" Waiting \"as they wait for a turn today\" means waiting in the order runs started waiting (takeGateTurn in the state script); without it a `load-run` could wait without end while gate runs keep starting. A run that is killed no longer runs, so it holds nothing back, as WI-0108_REQ_002 requires of a turn.",
+        "amends": [
+          {
+            "ref": "WI-0108_REQ_001",
+            "kind": "amends",
+            "reason": "A `gate-run` of another work item now also waits while a `load-run` runs its command or waits ahead of it, even when fewer than `gateConcurrency` runs execute; without a `load-run` the limit applies as before."
+          },
+          {
+            "ref": "WI-0228_REQ_001",
+            "kind": "amends",
+            "reason": "`primary-gates` (and `primary-gates-rerun` and `primary-gates-verify`, which wait for the same turns) now also wait for their turn while a `load-run` runs its command or waits ahead of them; without a `load-run` they wait only for a turn, as before."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0313_REQ_002_AC_001",
+            "description": "With `gateConcurrency` 2, a `load-run` with `--work-item WI-0001` started from the main checkout while a `gate-run` with `--work-item WI-0002` started from a linked worktree runs its command logs its `load-start` event but does not start its command until that command has ended, and then runs its command to its end."
+          },
+          {
+            "id": "WI-0313_REQ_002_AC_002",
+            "description": "With `gateConcurrency` 2, while a `load-run` with `--work-item WI-0001` runs its command, a `gate-run` with `--work-item WI-0002` started from another checkout logs its `gate-start` event but does not start its command until the `load-run` command has ended, then runs its command and exits with its command's exit code; a `gate-run` with `--work-item WI-0001`, the `load-run`'s own work item, started while the `load-run` command runs starts its command before the `load-run` command has ended."
+          },
+          {
+            "id": "WI-0313_REQ_002_AC_003",
+            "description": "With `gateConcurrency` 2, while a `gate-run` with `--work-item WI-0002` runs its command and a `load-run` with `--work-item WI-0001` waits for it, a `gate-run` with `--work-item WI-0003` started after the `load-run` began waiting does not start its command before the `load-run` command has ended, although fewer than 2 gate-run commands run."
+          },
+          {
+            "id": "WI-0313_REQ_002_AC_004",
+            "description": "While a `load-run` runs its command, `primary-gates` runs none of its gates until the `load-run` command has ended, and then runs every configured gate; a `load-run` started while a gate of `primary-gates` runs does not start its command until that gate has ended."
+          },
+          {
+            "id": "WI-0313_REQ_002_AC_005",
+            "description": "When the `load-run` process whose command runs is killed with SIGKILL together with its command, a `gate-run` of another work item that was waiting for it starts its command and ends with its command's exit code, although the killed run ran no code of its own after the kill."
+          }
+        ]
+      },
+      {
+        "id": "WI-0313_REQ_003",
+        "name": "load-events",
+        "description": "The event log must record the start and the end of every `load-run` with its work item and its agent, so that a failed or slow gate run can be compared with it.",
+        "reason": "Request, Required behavior: \"The event log records its start and end with the work item and the agent, so that a failed or slow gate run can be compared with it.\" The wait and run times on the end event give the time the command started, since the start event is logged before the wait, as `gate-start` is (WI-0108_REQ_004).",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0313_REQ_003_AC_001",
+            "description": "Each `load-run` appends to the repository's orchestrator event log a `load-start` event when it starts, before any wait, with a `runId`, `workItemId`, `agent` and `command`, and a `load-end` event when its command ends, with the same `runId`, `workItemId`, `agent` and `command` and with `waitMs` (from the start of `load-run` to the start of its command), `runMs` (from the start of the command to its end) and `exitCode` (the status `load-run` exits with); it logs no `gate-start` or `gate-end` event. A `load-run` whose process is killed with SIGKILL keeps its `load-start` event."
+          }
+        ]
+      },
+      {
+        "id": "WI-0313_REQ_004",
+        "name": "definitions",
+        "description": "The implementer's and the reviewer's definitions must say, next to their `STATE gate-run` rule, that a run that loads the host on purpose goes through `STATE load-run`, and a test must pin it.",
+        "reason": "Request, Required behavior: \"The implementer's and the reviewer's definitions say so, next to the `STATE gate-run` rule, and `tests/agent-definitions.test.ts` pins it.\" The pin goes in tests/agent-definitions/WI-0313.test.ts, the work item's own file, as the repository's rule for tests about an agent definition requires (see the planning commit's Decisions).",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0313_REQ_004_AC_001",
+            "description": "In .claude/agents/sdlc-implementer.md, the bullet of `## Gates and commits` directly after the bullet that starts \"Every run of a gate or of the full test suite goes through `STATE gate-run`\" says that a run that loads the host on purpose (test processes started side by side, or test runs started so that they overlap) goes through `STATE load-run --work-item <ID> --agent sdlc-implementer --command \"<command>\"`, never straight to the command, and that it waits until no gate run of another work item executes and holds those runs back while it runs. In .claude/agents/sdlc-reviewer.md, step 1 of `## Trace gate` says the same with `--agent sdlc-reviewer`. Both `STATE gate-run` rules stay as they are, and tests/agent-definitions/WI-0313.test.ts pins both texts."
+          }
+        ]
+      },
+      {
+        "id": "WI-0313_REQ_005",
+        "name": "everything-else-unchanged",
+        "description": "Existing behavior is otherwise unchanged: without a `load-run`, `gate-run` and the `primary-gates` commands, `gateConcurrency`, its default, the order in which waiting runs get a turn and the `gate-start` and `gate-end` events stay as they are, the definitions' rule for ordinary gate runs stays, and the quality gates pass.",
+        "reason": "Request, Scope limits: \"The rule for ordinary gate runs and `gateConcurrency` stay as they are.\" and \"The records and criteria of WI-0104, WI-0106 and WI-0209 are not changed by this work item.\" This is the one criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0313_REQ_005_AC_001",
+            "description": "No existing test file changes and every existing test passes; the branch changes only the implementation task's ownedPaths and .docs/work-items/WI-0313/, and no path under a non-goal's forbiddenFileWrites; every command `STATE gates --work-item WI-0313` prints, `STATE validate --work-item WI-0313` and `sdlc hook precommit testCase` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0313/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds a state-script command and two event types, makes the gate runs of other work items wait while it runs, and adds a rule to two agent definitions; without a `load-run` nothing that worked before changes, and no CLI command, schema or Git hook changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}

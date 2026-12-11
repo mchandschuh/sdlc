@@ -1,0 +1,114 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0313
+taskUid: WI-0313-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0313-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review STATE load-run and the exclusive time it gets
+objective: Independently review the WI-0313 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0313/work-item.json
+    - .docs/work-items/WI-0313/steps/WI-0313-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0313/steps/WI-0313-20000000-implementation.yaml
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - .claude/agents/sdlc-implementer.md
+    - .claude/agents/sdlc-reviewer.md
+  informational:
+    - .docs/work-items/WI-0108/work-item.json
+    - .docs/work-items/WI-0228/work-item.json
+dependsOn:
+  - WI-0313-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0313/steps/WI-0313-30000000-review.yaml
+  commitSubject: "WI-0313: review(orchestrator): inspect STATE load-run"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0313
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the load-run command, the waiting rule of the shared gate turns (no deadlock, no starvation, nothing left held by a dead run, unchanged behavior without a load-run), the two definition rules, the eight marked tests, scope, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0313-20000000
+      result:
+        ref: WI-0313-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: "`load-run` runs its command once as gate-run does, passes output and exit status through, refuses invalid input before it starts or logs anything, and logs one load-start event before any wait and one load-end event with waitMs, runMs and exitCode, and no gate event."
+        purpose: Verify WI-0313_REQ_001 and WI-0313_REQ_003.
+        required: true
+        evidenceRefs:
+          - WI-0313-20000000#result/implementation
+      - id: CRIT-002
+        statement: A load-run starts only when no gate run of another work item executes; no such gate run (gate-run, primary-gates, primary-gates-rerun, primary-gates-verify and its probes) starts while it runs; a waiting load-run is not passed by later runs; gate runs of its own work item are not held; a dead load-run holds nothing; and without a load-run the turn order and limit are as before.
+        purpose: Verify WI-0313_REQ_002 and the amendments of WI-0108_REQ_001 and WI-0228_REQ_001.
+        required: true
+        evidenceRefs:
+          - WI-0313-20000000#result/implementation
+      - id: CRIT-003
+        statement: The implementer bullet directly after its gate-run bullet and the reviewer's trace-gate step 1 name `STATE load-run` with their own agent, say never straight to the command, and say it waits for and holds back other work items' gate runs; both gate-run rules are unchanged.
+        purpose: Verify WI-0313_REQ_004.
+        required: true
+        evidenceRefs:
+          - WI-0313-20000000#result/implementation
+      - id: CRIT-004
+        statement: The diff changes only the implementation task's ownedPaths and .docs/work-items/WI-0313/, no forbidden path and no existing test file; each executable WI-0313 case has exactly one marker; the gates pass.
+        purpose: Verify WI-0313_REQ_005, the non-goals, and traceability.
+        required: true
+        evidenceRefs:
+          - WI-0313-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0313-20000000#result/implementation
+        purpose: Inspect the script, definition and test changes.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0313/steps/WI-0313-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null

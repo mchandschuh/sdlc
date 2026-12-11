@@ -1,0 +1,50 @@
+{
+  "workItemId": "WI-0313",
+  "round": 1,
+  "commit": "8b87100b823e62f0746d9d86a58f25fb56b1bfab",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "advisory",
+      "checklistItem": 3,
+      "subject": "WI-0313-10000000_TC-INVALID-INPUT",
+      "problem": "The third refused input is `--work-item steward`. `gate-run` accepts `steward` (pseudo work item), and the request says 'An agent that loads the host on purpose ... does so through the state script, as it runs gates through STATE gate-run'. Refusing `steward` is the plan's own narrowing (Decisions: 'the steward makes no measurements'); WI-0313_REQ_001_AC_002 only asks for refusal of a value that is not a work-item identifier, and the test would force the implementation to refuse a value the request does not ask to refuse.",
+      "fix": "Use a value that is plainly not an identifier (for example `not-an-id`) in the third run of TC-INVALID-INPUT, so the test does not pin the steward decision."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "WI-0313-10000000_TC-HOLDS-OTHER-GATE-RUNS, TC-NOT-PASSED-WHILE-WAITING, TC-WAITS-FOR-GATE-RUN, TC-PRIMARY-GATES",
+      "problem": "Each negative ordering assertion ('does not start while ...') is proven by 'keep it held for a while'. A fixed sleep is the only way to prove a non-start, but a short one passes on a slow host that never reached the wait, and a long one makes the suite slow; the host is loaded by other suites.",
+      "fix": "In the implementation, wait for an observable event before the settle period (the waiting run's `gate-start`/`load-start` event, or its turn file in `gate-turns`), keep the settle period one named constant of the test file, and assert the non-start on the command's own start marker file, as tests/orchestrator-gate-run.test.ts does."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 3,
+      "subject": "WI-0313_REQ_003_AC_001",
+      "problem": "The request asks that the log records the start and end 'with the work item and the agent'. The criterion also fixes `runId`, `command`, `waitMs`, `runMs` and `exitCode`, and TC-PASS-THROUGH-AND-EVENTS asserts them. This follows the gate-start/gate-end shape of WI-0108_REQ_004 and costs no extra case, but it is precision beyond the request.",
+      "fix": "No change required; if the criterion is trimmed, keep `runId`, `workItemId`, `agent` and the load-start-before-wait ordering, which the request and the gate-run comparison need."
+    }
+  ],
+  "checklist": {
+    "1": "pass",
+    "2": "pass",
+    "3": ["SR-1", "SR-3"],
+    "4": "pass",
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": ["SR-2"],
+    "9": "pass",
+    "10": "pass",
+    "11": "pass"
+  },
+  "unverified": [
+    "Whether the bakery in takeGateTurn can be extended with exclusive tickets and a per-work-item exemption without a deadlock between two load-runs of different work items (the plan leaves that case open); this is an implementation question, not provable from the plan.",
+    "The planner's guard probe (.claude/.scratch/WI-0313/planner-guard-probe.mjs) was not re-run; the guard source under .claude/hooks has no mention of gate-run, which is consistent with its claim.",
+    "The unchanged-existing-tests claim: existing pins in tests/agent-definitions.test.ts (WI-0108 TC-AGENT-DEFINITIONS) were read and are compatible with an added bullet and an added sentence, but the full suite was not run."
+  ]
+}
