@@ -1,0 +1,133 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0337
+taskUid: WI-0337-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Let work-item validation write and remove its copy of a read-only schema registry
+objective: Make the copy of the schema registry that validateTaskPayload in src/core/work-item-validation.ts makes owner-writable before it is rewritten, so work-item validate and task validate print their report for a planned or otherwise result-optional task over a read-only registry, and the copy is removed afterwards, with the four marked tests of the WI-0337 test strategy in their own files.
+references:
+  required:
+    - .docs/work-items/WI-0337/work-item.json
+    - .docs/work-items/WI-0337/steps/WI-0337-10000000-test-strategy.yaml
+    - src/core/work-item-validation.ts
+    - tests/work-item-validate-request-only.test.ts
+    - tests/git-hooks/WI-0294.test.ts
+  informational:
+    - scripts/git_hooks.mjs
+    - .docs/work-items/WI-0117/steps/WI-0117-20000000-implementation.yaml
+dependsOn:
+  - WI-0337-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0337/steps/WI-0337-20000000-implementation.yaml
+    - src/core/work-item-validation.ts
+    - tests/work-item-validate-read-only-registry.test.ts
+    - tests/git-hooks/WI-0337.test.ts
+  commitSubject: "WI-0337: fix(work-item): validate over a read-only schema registry"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0337
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: In validateTaskPayload of src/core/work-item-validation.ts, make the copy of the schema registry writable after it is copied and before it is rewritten, and add the four marked tests of the WI-0337 test strategy in two new files.
+    changeTypes:
+      - production-code
+      - test-code
+    changeIntent: bugfix
+    inputs:
+      - id: WI-0337-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0337#work-item.json#requirement/WI-0337_REQ_001
+        purpose: Report printed for result-optional tasks over a read-only registry.
+        required: true
+      - id: WI-0337-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0337#work-item.json#requirement/WI-0337_REQ_002
+        purpose: The copy is removed whatever the modes of its entries.
+        required: true
+      - id: WI-0337-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0337#work-item.json#requirement/WI-0337_REQ_003
+        purpose: The pre-commit hook gives the command's result.
+        required: true
+    objectives:
+      - id: WI-0337-20000000_OBJ-001
+        statement: work-item validate and task validate print a report for planned tasks over a read-only registry, valid or with findings, and the valid planned tasks exit 0.
+        inputRefs:
+          - WI-0337-20000000_INPUT-REQ-001
+        testCaseRefs:
+          - WI-0337-10000000#test-case/WI-0337-10000000_TC-REPORT-READ-ONLY-WORK-ITEM
+          - WI-0337-10000000#test-case/WI-0337-10000000_TC-REPORT-READ-ONLY-TASK
+          - WI-0337-10000000#test-case/WI-0337-10000000_TC-REPORT-READ-ONLY-FINDINGS
+      - id: WI-0337-20000000_OBJ-002
+        statement: Each run leaves no validation directory under its TMPDIR, after a passing run and after a failing run.
+        inputRefs:
+          - WI-0337-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0337-10000000#test-case/WI-0337-10000000_TC-REPORT-READ-ONLY-WORK-ITEM
+          - WI-0337-10000000#test-case/WI-0337-10000000_TC-REPORT-READ-ONLY-FINDINGS
+      - id: WI-0337-20000000_OBJ-003
+        statement: The pre-commit hook accepts and refuses a staged planned record as the work-item validation report decides, over the read-only registry.
+        inputRefs:
+          - WI-0337-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0337-10000000#test-case/WI-0337-10000000_TC-HOOK-READ-ONLY-REGISTRY
+    ownedPaths:
+      - src/core/work-item-validation.ts
+      - tests/work-item-validate-read-only-registry.test.ts
+      - tests/git-hooks/WI-0337.test.ts
+    nonGoals:
+      - Do not change any schema, scripts/git_hooks.mjs, a command module under src/cli/, the report contract, the installed bundles or any binding.
+      - Do not change the findings, the lifecycle relaxation of the result, or the cleanup of validateAgainstSchema and the schema-validate run in src/core/work-item-validation.ts.
+      - Do not change or remove an existing assertion or marker in any existing test file.
+      - Do not read or write the repository's own .docs data, HOME, the installed bundles or Git configuration in tests; use temporary repositories and a temporary copy of the schemas.
+    steps:
+      - "Rebase the context branch onto the current master first; never merge master into it. If another work item lands first on src/core/work-item-validation.ts, rebase over it. No code of another work item moves or is removed by this change, so no scope or amendment request is needed."
+      - "In validateTaskPayload in src/core/work-item-validation.ts, after `cp` copies the schemas into the temporary directory and before the rewritten schema is written, make every directory and file of that copy owner-writable, so the write succeeds and the temporary directory can be removed whatever the modes of the registry it was copied from. Change nothing else in the file."
+      - "Create tests/work-item-validate-read-only-registry.test.ts with the three cases TC-REPORT-READ-ONLY-WORK-ITEM, TC-REPORT-READ-ONLY-TASK and TC-REPORT-READ-ONLY-FINDINGS of the test strategy, run in process on the fixtures of the strategy, with SDLC_CONFIG and TMPDIR set for each run and restored afterwards. Each test carries exactly one `// SDLC-TEST-CASE: WI-0337-10000000_TC-...` line for its case."
+      - "Make each read-only-registry test first check that the copied registry entries are not writable by the process, and fail otherwise, so that a run as a user that can write everything cannot pass vacuously. Restore write permission on every entry in teardown before the directories are removed."
+      - "Create tests/git-hooks/WI-0337.test.ts with the case TC-HOOK-READ-ONLY-REGISTRY: a repository built as the strategy's FIX-HOOK-REPOSITORY describes (hook setup as in tests/git-hooks/WI-0294.test.ts, but no schemas path in the index), the read-only registry in the environment of each commit, and two commits that each add one new work item. It carries exactly one `// SDLC-TEST-CASE: WI-0337-10000000_TC-HOOK-READ-ONLY-REGISTRY` line."
+      - "Before the source change, run the new tests once and record that they fail on the unchanged source, with the failure text, in the verification entries; then make the change and run them again."
+      - "Run yarn typecheck, yarn build, yarn test and node ./bin/cli.js work-item validate --work-item WI-0337 --json after the final edit, and record each outcome in a verification.tests entry."
+  result: null
