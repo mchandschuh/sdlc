@@ -54,7 +54,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -106,4 +106,70 @@ task:
         ref: .docs/work-items/WI-0309/steps/WI-0309-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: |-
+      Round 1 review of tip 9be1f7df (one commit on WI-0309-dispatcher-draft-reports). Decision: accepted, no high finding.
+      .claude/agents/sdlc-claude-entry.md no longer lists the two "Ask about" bullets that told the dispatcher to ask with AskUserQuestion about each draft in `requests` and about an edit draft. A paragraph after the list says a draft is never a question, never to open a blocking question for a new or an edit draft, that a draft awaiting approval never delays recording agent completions or starting `start` entries, that the user's answer is a message about that draft, that the full text (the file at `path`) is shown on request, and keeps the request approve/reject carry-out lines and the "only to carry out the user's answer, never on your own judgement or on an agent's report" sentence. The Report section reports each draft once, in the cycle in which it first appears in `requests`, with key, title, priority, requestedBy, path (and workItem), and later only `counts.requires-approval`. The needs-user, attention, escalation and unmappable-report bullets, the config-invalid once-only sentence and "While a question is open, keep dispatching other items." are untouched. SKILL.md section 3.1 (edit drafts) and 3.8 ("The decision") say the dispatcher reports each draft and runs request approve/reject when the user says so; the remaining "asks the user" sentence of SKILL.md (section 3.9, escalations) is outside scope and unchanged.
+      Gates through STATE gate-run --agent sdlc-reviewer on the tip: yarn typecheck exit 0, yarn build exit 0, yarn test (json reporter) exit 1 with 1667 tests, 1658 passed, 8 failed, 1 skipped; all six WI-0309 cases passed. The 8 failures are in tests/claude-entry-dispatch.test.ts (2, ENOSPC on /tmp), tests/install/WI-0287*.test.ts and WI-0299.test.ts (ENOSPC on /tmp, empty JSON report, 10000 ms hook timeouts) while the machine ran at load average 15 to 22 with /tmp at 50-55 percent of a shared 12G tmpfs. None of those files is changed by the branch. Rerun through gate-run: tests/claude-entry-dispatch.test.ts plus tests/install: 315 tests passed, two suites (WI-0287-bind, WI-0287-commands) again timed out in a beforeAll hook; those two files alone through gate-run: 4 suites, 13 tests, exit 0. I classify the failures as load and tmpfs exhaustion, not a regression; no single full run exited 0, which I could not obtain on this machine. STATE validate exit 0, node ./bin/cli.js work-item validate exit 0, sdlc work-item trace: 7 rows, 0 gaps, 0 unresolved references.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: '#criterion/CRIT-001'
+        status: satisfied
+        summary: |-
+          Met in the definition itself, not only asserted by tests: the old bullets are gone (grep of the definition finds no sentence asking about a draft), the new paragraph states the three rules (never a blocking question, no delay of completions or start entries, the answer is a message), and the Report paragraph gives once-only reporting with the five fields and later only counts.requires-approval. TC-NO-DRAFT-QUESTION, TC-DISPATCH-CONTINUES and TC-REPORT-ONCE pass and, per the recorded fail-without-change run (implementer-fail-proof.txt), fail against the master definition.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: '#criterion/CRIT-002'
+        status: satisfied
+        summary: |-
+          Met. The carry-out lines for request approve and reject and the sentence that the dispatcher runs them only to carry out the user's answer, never on its own judgement or an agent's report, are unchanged; the full-text-on-request sentence is kept; the needs-user, attention, escalation, unmappable-report bullets, config-invalid once-only and "While a question is open, keep dispatching other items." stay (TC-OTHER-QUESTIONS-KEPT, which passes on master too by design, as a regression pin). SKILL.md 3.1 and 3.8 agree with the definition (TC-SKILL-DESCRIPTION fails on master). The amendments of WI-0232_REQ_006 and WI-0243_REQ_002 are declared in WI-0309_REQ_001 `amends`, both complete work items, and what they leave (filer Monitor, count in every report, edit draft in requests with workItem) is kept.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: '#criterion/CRIT-003'
+        status: satisfied
+        summary: |-
+          git diff --name-only master...HEAD lists the definition, SKILL.md, tests/agent-definitions.test.ts, tests/agent-definitions/WI-0309.test.ts and the two WI-0309 task records, all owned or under .docs/work-items/WI-0309/; the forbidden paths (.claude/scripts, .claude/hooks, src, schemas, scripts) are untouched. The diff of tests/agent-definitions.test.ts is three one-line changes of expected strings, no marker or title touched, nothing renamed or removed. Each of the six executable cases has one implementation entry and one marker (trace: 0 gaps); the operational case TC-SCOPE-AND-GATES has a verification entry, which I reproduced through gate-run (typecheck, build, test and validate, with the test-suite caveat above). The new tests read the agent definition files and SKILL.md of the repository, not .docs/work-items data, live orchestrator state, HOME or the network.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+    findings: []
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0309-20000000#result/implementation
+        tier: inspection
+        source: agent
+        claim: 'The reviewer read work-item.json, every task record, the amendments, the full git diff master...HEAD (definition, SKILL.md, re-pinned tests, new test file) and the implementer fail-without-change record (5 of 6 new tests fail against the master definition).'
+      - id: EVID-002
+        kind: test
+        ref: tests/agent-definitions/WI-0309.test.ts
+        tier: integration
+        source: host
+        claim: 'Through STATE gate-run --agent sdlc-reviewer on the tip: yarn typecheck exit 0, yarn build exit 0, yarn test json (reviewer-test.json, reviewer-test.txt) 1667 tests, 1658 passed, 8 failed, 1 skipped; all six WI-0309 cases and the three re-pinned tests pass; the 8 failures are ENOSPC on /tmp or 10000 ms hook timeouts in tests/claude-entry-dispatch.test.ts and tests/install under load; the install suites pass alone (reviewer-rerun2.json, exit 0).'
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0309/work-item.json
+        tier: cli-audit
+        source: host
+        claim: 'sdlc work-item trace --work-item WI-0309: 7 rows, 0 gaps, 0 unresolved references; work-item amendments: every requirement in force; STATE validate and work-item validate exit 0.'
+    limitations:
+      - work-item merge-check is not registered in this build, so there is no merge-check result.
+      - A full yarn test run did not exit 0 on this machine because of ENOSPC on the shared /tmp tmpfs and hook timeouts under load; the failing suites are unrelated to the branch and pass alone, but a full green run was not observed. The integrator reruns the gates on the rebased branch.
+      - The tests read the dispatcher's instructions; no live dispatcher session was run, so the behavior of a live dispatcher while drafts await approval is not proven.
+      - The repository has no guidelines file, so there are no escalation areas to judge.
+    nonClaims:
+      - This review is not an approval to deploy or publish; integration into master is the integrator's step.
+    executionReceipt:
+      executionId: WI-0309-30000000_EXEC-REVIEW-R1
+      status: succeeded
