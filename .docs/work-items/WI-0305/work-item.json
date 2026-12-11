@@ -1,0 +1,133 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0305",
+  "status": "planned",
+  "title": "STATE usage: report the runs of sdlc-stability-improver",
+  "type": "bugfix",
+  "priority": "low",
+  "authoredBy": "sdlc-reviewer WI-0110",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "routine",
+    "testing": "routine"
+  },
+  "objective": "Make `STATE usage` count the finished runs of `sdlc-stability-improver`, and add a test that fails when an agent the dispatcher can start is missing from the agents the usage report counts. The two agents of the entry's `Agent(...)` list that the report also leaves out, `sdlc-request-acceptor` and `sdlc-rebaser`, are added to `DISPATCHED_AGENTS` with it. Nothing else about the usage report changes.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0305-usage-stability-improver",
+      "created": false,
+      "rationale": "Isolates the list change and its test in the usage report from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nObserved in the sdlc repository while reviewing WI-0110 (claude agent to track stability issues, branch\nWI-0110-stability-improver-agent at fa43d10e, review round 4, lesser finding WI-0110-30000000_FIND-008).\n\nWI-0110 adds a dispatched agent, `sdlc-stability-improver`. The dispatcher starts it like the steward:\n`classifyRepository` in .claude/scripts/sdlc-dispatch-preview.mjs pushes a `start` entry with agent\n`sdlc-stability-improver`, and .claude/agents/sdlc-claude-entry.md lists it in its `Agent(...)` tools.\n\n`DISPATCHED_AGENTS` in .claude/scripts/sdlc-run-usage.mjs (master, line 19) lists the agents whose\ntranscripts `STATE usage` counts: planner, strategy reviewer, implementer, reviewer, scope-request reviewer,\nintegrator and steward. `runRecords` returns undefined for a subagent transcript whose `agentType` is not\nin that list (line 128), so once WI-0110 is merged no `sdlc-stability-improver` run appears in the usage\nreport. WI-0110's implementation result records this as a limitation: the file was outside its ownedPaths.\nNo test pins `DISPATCHED_AGENTS` against the agents the dispatcher can start, so the gap went unnoticed.\n\nThis request depends on WI-0110 being merged to master, because the agent does not exist there before.\n\n## Required behavior\n\n- `STATE usage` reports the runs of `sdlc-stability-improver` like those of the other dispatched agents.\n- A test fails when an agent that the dispatcher can start (the `Agent(...)` list of\n  sdlc-claude-entry.md, or the agents of the dispatch classification) is missing from the agents the\n  usage report counts, so the next dispatched agent cannot be left out the same way.\n\n## Scope limits\n\n- Do not change what the usage report computes for the agents it already counts.\n- Do not change the stability improver, its cadence, or its guard role.\n",
+    "sha256": "672a22208c7c74276412dd91d90e8f72b11602ec1a9ba771f8891aa5841b6ad2"
+  },
+  "dependsOn": [
+    "WI-0110"
+  ],
+  "scope": [
+    {
+      "name": "usage-counted-agents",
+      "description": "In .claude/scripts/sdlc-run-usage.mjs, `DISPATCHED_AGENTS` adds `sdlc-stability-improver`, `sdlc-request-acceptor` and `sdlc-rebaser`, the three names of the `Agent(...)` list of .claude/agents/sdlc-claude-entry.md that it does not count. No other line of the module changes.",
+      "reason": "Request, \"Required behavior\" bullet 1, names `sdlc-stability-improver`. Bullet 2 requires the test below, which fails on the current list for `sdlc-request-acceptor` and `sdlc-rebaser` too, so both are added."
+    },
+    {
+      "name": "agent-coverage-test",
+      "description": "A new file tests/claude-entry-dispatch/WI-0305.test.ts holds the test cases of the strategy: the usage command run on a temporary repository, and the check that every agent of the entry's `Agent(...)` list is counted.",
+      "reason": "Request, \"Required behavior\" bullet 2; the test goes in the work item's own file of the dispatch test directory."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "counting-unchanged",
+      "description": "Do not change what the usage report computes for the agents it already counts, its record fields, its output shape or its options.",
+      "reason": "Request, \"Scope limits\", first bullet.",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/",
+        ".claude/scripts/sdlc-orchestrator-state.mjs",
+        ".claude/scripts/sdlc-dispatch-preview.mjs",
+        "SKILL.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "stability-improver-unchanged",
+      "description": "Do not change the stability improver, its cadence, its guard role or its definition, or the classification that starts it.",
+      "reason": "Request, \"Scope limits\", second bullet.",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/hooks/",
+        "src/core/work-item-dispatch-agents.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "existing-tests-unchanged",
+      "description": "Do not edit an existing test file; the counting of the agents already counted stays pinned by the tests that exist.",
+      "reason": "WI-0305_REQ_003 is proven by those tests passing without change.",
+      "forbiddenFileWrites": [
+        "tests/claude-entry-dispatch.test.ts",
+        "tests/claude-entry-dispatch/WI-0294.test.ts",
+        "tests/support/"
+      ],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0305_REQ_001",
+        "name": "usage-counts-stability-improver",
+        "description": "`STATE usage` reports each finished run of `sdlc-stability-improver` in the repository as one run record, counted in `byAgent` and `byStage` like the runs of the other dispatched agents, and without a work item, as a steward run is.",
+        "reason": "Request, \"Required behavior\" bullet 1: \"`STATE usage` reports the runs of `sdlc-stability-improver` like those of the other dispatched agents.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0305_REQ_001_AC_001",
+            "description": "For one finished transcript of `sdlc-stability-improver` in a temporary transcripts directory, whose prompt header is the one the dispatcher builds for the agent (`Repository`, `Primary branch`, `Stage: stability-improver` and `Completed since the last review`, with no `Work item` line), `usage --transcripts <dir>` exits 0 and its `runs` holds one record with `agent` `sdlc-stability-improver`, `stage` `stability-improver`, `workItemId` null and `finished` true; `byAgent` has `sdlc-stability-improver` with `runs` 1, `byStage` has `stability-improver` with `runs` 1, and `byWorkItem` has no entry for it. A finished transcript of an agent the dispatcher does not start, in the same directory, produces no record."
+          }
+        ]
+      },
+      {
+        "id": "WI-0305_REQ_002",
+        "name": "startable-agents-counted",
+        "description": "A test fails when an agent that the dispatcher can start is missing from the agents the usage report counts.",
+        "reason": "Request, \"Required behavior\" bullet 2. The `Agent(...)` list of .claude/agents/sdlc-claude-entry.md is the list of agents the dispatcher can start that the request names as its source.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0305_REQ_002_AC_001",
+            "description": "The test reads the `Agent(...)` list of `.claude/agents/sdlc-claude-entry.md` when it runs and passes only when every name in that list is in `DISPATCHED_AGENTS` of `.claude/scripts/sdlc-run-usage.mjs`. With the change every name of the list is counted; with only `sdlc-stability-improver` added, `sdlc-request-acceptor` and `sdlc-rebaser` stay missing and the test fails."
+          }
+        ]
+      },
+      {
+        "id": "WI-0305_REQ_003",
+        "name": "counted-agents-unchanged",
+        "description": "The change leaves the usage of the agents already counted as it is.",
+        "reason": "Request, \"Scope limits\", first bullet: \"Do not change what the usage report computes for the agents it already counts.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0305_REQ_003_AC_001",
+            "description": "The existing usage cases of tests/claude-entry-dispatch.test.ts and the test of tests/claude-entry-dispatch/WI-0294.test.ts pass without any change to those files."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0305/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "A run of an agent that the usage report left out is now counted. The report's command, options, output shape and schema are unchanged, so no consumer-visible contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
