@@ -1,0 +1,129 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0316
+taskUid: WI-0316-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Match glob entries of forbiddenFileWrites and forbiddenFileReads in the scope-request checks
+objective: Make scopeRequestCheck match each forbiddenFileReads and forbiddenFileWrites entry that contains a glob character against a requested path as a glob, as a whole path or through one of its directory prefixes, refusing a forbidden-read match with the literal problem text and listing a forbidden-write match in forbidden with the entry as written, keep literal entries and the wildcard refusal as they are, and add the marked tests WI-0316-10000000#test-case/WI-0316-10000000_TC-GLOB-READS and WI-0316-10000000#test-case/WI-0316-10000000_TC-GLOB-WRITES.
+references:
+  required:
+    - .docs/work-items/WI-0316/work-item.json
+    - .docs/work-items/WI-0316/steps/WI-0316-10000000-test-strategy.yaml
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - tests/support/claude-entry-dispatch.ts
+  informational:
+    - .docs/work-items/WI-0212/work-item.json
+    - .docs/work-items/WI-0212/steps/WI-0212-20000000-implementation.yaml
+    - tests/claude-entry-dispatch.test.ts
+dependsOn:
+  - WI-0316-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0316/steps/WI-0316-20000000-implementation.yaml
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+    - tests/claude-entry-dispatch/WI-0316.test.ts
+  commitSubject: "WI-0316: fix(orchestrator): match glob forbidden entries in scope requests"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0316
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: The glob matching in scopeRequestCheck of .claude/scripts/sdlc-dispatch-preview.mjs for the forbidden entries of scope requests, and the two marked integration tests of tests/claude-entry-dispatch/WI-0316.test.ts.
+    changeTypes:
+      - production-code
+      - test-code
+    changeIntent: bugfix
+    inputs:
+      - id: WI-0316-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0316#work-item.json#requirement/WI-0316_REQ_001
+        purpose: A forbiddenFileReads glob refuses the paths it matches with the literal problem text.
+        required: true
+      - id: WI-0316-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0316#work-item.json#requirement/WI-0316_REQ_002
+        purpose: A forbiddenFileWrites glob records the paths it matches in forbidden.
+        required: true
+      - id: WI-0316-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0316#work-item.json#requirement/WI-0316_REQ_003
+        purpose: Literal entries and the wildcard refusal of requested paths keep their behavior.
+        required: true
+    objectives:
+      - id: WI-0316-20000000_OBJ-001
+        statement: scopeRequestCheck refuses a requested path that a forbiddenFileReads glob matches, as a whole or through a directory prefix, with the literal problem text, and accepts the paths the glob does not match.
+        inputRefs:
+          - WI-0316-20000000_INPUT-REQ-001
+        testCaseRefs:
+          - WI-0316-10000000#test-case/WI-0316-10000000_TC-GLOB-READS
+      - id: WI-0316-20000000_OBJ-002
+        statement: scopeRequestCheck lists a requested path that a forbiddenFileWrites glob matches in forbidden with the entry as written, and scope-check reports the same list.
+        inputRefs:
+          - WI-0316-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0316-10000000#test-case/WI-0316-10000000_TC-GLOB-WRITES
+      - id: WI-0316-20000000_OBJ-003
+        statement: Entries without a glob character keep the literal overlap rule, requested paths with a wildcard are still refused, and the overlap lists of planning and scope requests keep their literal matching.
+        inputRefs:
+          - WI-0316-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0316-10000000#test-case/WI-0316-10000000_TC-GLOB-READS
+          - WI-0316-10000000#test-case/WI-0316-10000000_TC-GLOB-WRITES
+    ownedPaths:
+      - .docs/work-items/WI-0316/steps/WI-0316-20000000-implementation.yaml
+      - .claude/scripts/sdlc-dispatch-preview.mjs
+      - tests/claude-entry-dispatch/WI-0316.test.ts
+    nonGoals:
+      - Do not change the state script, the agent guard, the Git hooks, the CLI, the schemas or the agent definitions.
+      - Do not change tests/claude-entry-dispatch.test.ts or tests/support/claude-entry-dispatch.ts; the new file keeps its own fixture helper.
+      - Do not change the overlap of ownedPaths in planningOverlap or the overlaps of a scope request, which keep the literal pathsOverlap rule.
+    steps:
+      - Write the two marked tests of tests/claude-entry-dispatch/WI-0316.test.ts first, on the fixture of TC-GLOB-READS and TC-GLOB-WRITES, and run them against the unchanged script; record which fail.
+      - In scopeRequestCheck, match each forbiddenFileReads and forbiddenFileWrites entry that contains `*`, `?` or `[` against the requested path as a glob, where `*` and `?` match within one path segment, as a whole path or through one of its directory prefixes; entries without such a character keep pathsOverlap. Use one matching for both loops.
+      - A forbiddenFileReads match pushes the problem text of a literal match, with the entry as written; a forbiddenFileWrites match is pushed into the forbidden list as { path, entry, nonGoal } with the entry as written. Keep the requested-path checks as they are, so a wildcard in a requested path is still refused as not repository-relative.
+      - "If WI-0321 has landed first, rebase onto the primary branch (never merge the primary branch into the context branch) and keep both changes: put the glob rule into the one shared matching function that WI-0321 exports from this file, for forbidden entries only, so that the ownedPaths coverage of WI-0321 keeps its literal rule. This changes the result of scopeRequestCheck for glob entries, which WI-0316_REQ_001 and WI-0316_REQ_002 amend. If the code this task changes has moved, request the paths where it now lives with `STATE scope-request`, and the wording of each criterion and test case that names the old place with `STATE amend-request`; do not flag the work item for it."
+      - "Mark each marked test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it, with the canonical id at the start of its title; no other test gets a marker."
+      - Run typecheck, build, the tests and the work-item validation after the final edit, and record the results in the result.
+  result: null

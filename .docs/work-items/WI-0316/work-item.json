@@ -1,0 +1,160 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0316",
+  "status": "planned",
+  "title": "Match glob entries of forbiddenFileWrites and forbiddenFileReads in scope-request checks",
+  "type": "feature",
+  "priority": "low",
+  "authoredBy": "sdlc-reviewer WI-0212",
+  "fromRepository": "sdlc",
+  "objective": "Make the scope-request checks apply the glob entries of the non-goals' forbiddenFileReads and forbiddenFileWrites: a requested path that a forbidden-read glob matches, as a whole or through a directory prefix, is refused with the problem text of a literal entry, and a requested path that a forbidden-write glob matches is recorded in the `forbidden` list with the entry as written. Literal entries and the refusal of wildcards in requested paths keep their behavior.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0316-match-glob-forbidden-entries",
+      "created": false,
+      "rationale": "Isolates the glob matching of the scope-request checks and its test file from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n# Observed need\n\nObserved in the sdlc repository while reviewing WI-0212 (branch WI-0212-forbidden-scope-requests, tip\nb321f422). WI-0212 makes `STATE scope-request` refuse a requested path that overlaps a non-goal's\n`forbiddenFileReads` entry, and record a path under a `forbiddenFileWrites` entry in a `forbidden` list\nfor the scope-request reviewer. Its requirement WI-0212_REQ_001 gives `.env` as the example of a file a\nscope request can never justify.\n\n`scopeRequestCheck` in `.claude/scripts/sdlc-dispatch-preview.mjs` compares each requested path with each\nentry through `pathsOverlap` (line 846), which is a literal comparison: equal, or one is a directory prefix\nof the other. Almost every work item of this repository, WI-0212 included, has a test-isolation non-goal\nwhose `forbiddenFileWrites` and `forbiddenFileReads` are `[\".env\", \".env.*\"]`. `.env.*` is a glob, so a\nrequest for `.env.local` or `.env.production` overlaps no entry: it is neither refused as a forbiddenFileReads\npath nor listed in `forbidden`, and the scope-request reviewer is not told that a non-goal covers it. Only\nthe reviewer's general \"In scope\" judgement stands between such a request and a grant. The literal\ncomparison predates WI-0212 (the old forbiddenFileWrites refusal missed the same paths), so it was not a\nfinding against WI-0212; WI-0212 made the read refusal new, which makes the gap matter.\n\n# Required behavior\n\n- A requested path matches a `forbiddenFileWrites` or `forbiddenFileReads` entry that contains glob\n  characters (`*`, `?`, `[...]`) when the glob matches the path, or matches a directory prefix of it; an\n  entry without glob characters keeps today's literal overlap rule.\n- A path matching a forbiddenFileReads glob is refused with the same problem text as a literal entry; a\n  path matching a forbiddenFileWrites glob is recorded in `forbidden` with the entry as written.\n- A test in tests/claude-entry-dispatch.test.ts proves both, with a fixture whose non-goal lists `.env.*`,\n  and a negative case that `.envrc` or `src/env.ts` does not match.\n\n# Scope limits\n\n- Only the scope-request checks of the orchestrator scripts. The agent guard, the hooks, the CLI and the\n  schemas are unchanged, and the schema meaning of the entries is not redefined.\n- Requested paths keep rejecting wildcards.\n",
+    "sha256": "7cdc2a0cd893097022438295e8547858eb7dce80d20e109d4e8af506f5f18d28"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "glob-forbidden-entries-in-scope-requests",
+      "reason": "The request asks for glob entries of forbidden paths to be matched in the scope-request checks, which the observed need names.",
+      "description": "The scope-request checks of .claude/scripts/sdlc-dispatch-preview.mjs (scopeRequestCheck, which the state script's scope-request and scope-check run) match a requested path against the glob entries of the non-goals' forbiddenFileReads and forbiddenFileWrites: an entry that contains a glob character is matched as a glob, and a literal entry keeps the literal overlap rule."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "other-guards-hooks-cli-schemas",
+      "description": "The agent guard, the Git hooks, the CLI, the schemas and the agent definitions are unchanged, and the scope-request checks are the only orchestrator code this work item changes.",
+      "reason": "The request limits its change to the scope-request checks of the orchestrator scripts.",
+      "forbiddenFileWrites": [
+        "src/",
+        "bin/",
+        "schemas/",
+        "scripts/",
+        ".claude/hooks/",
+        ".claude/agents/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "shared-claude-entry-tests",
+      "description": "The shared test file tests/claude-entry-dispatch.test.ts and its support helpers are not changed: this work item's tests live in its own file.",
+      "reason": "Several open work items own that file and its helpers, so this work item adds its own file as the planning rules require.",
+      "forbiddenFileWrites": [
+        "tests/claude-entry-dispatch.test.ts",
+        "tests/support/claude-entry-dispatch.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "test-isolation",
+      "description": "Tests use temporary repositories and fakes; they never read the repository's own .docs data, the user's HOME or configuration, or the network.",
+      "reason": "The repository's test-isolation rule of the planning rules.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0316_REQ_001",
+        "name": "forbidden-read-globs-refused",
+        "description": "STATE scope-request refuses a requested path that a non-goal's forbiddenFileReads entry containing a glob character matches, as a whole or through a directory prefix, with the problem text a literal entry gives, and records nothing; a path that the glob does not match is not refused by that entry.",
+        "reason": "Request: \"A requested path matches a `forbiddenFileWrites` or `forbiddenFileReads` entry that contains glob characters (`*`, `?`, `[...]`) when the glob matches the path, or matches a directory prefix of it\", and \"A path matching a forbiddenFileReads glob is refused with the same problem text as a literal entry.\" The observed need is that `.env.local` and `.env.production` overlap the `.env.*` entry of the repository's non-goals in no check.",
+        "amends": [
+          {
+            "ref": "WI-0212_REQ_001",
+            "kind": "amends",
+            "reason": "A forbiddenFileReads or forbiddenFileWrites entry that contains a glob character now also matches the paths its glob matches, so the scope-request checks refuse or record paths that WI-0212_REQ_001 and its criteria, which read the overlap as literal, did not; literal entries keep their rule."
+          },
+          {
+            "ref": "WI-0321_REQ_003",
+            "kind": "amends",
+            "reason": "The scope-request checks of STATE scope-check match glob entries of forbidden paths as a glob, so the matching that the paths-check shares with it changes for those entries; the other scope-check behavior is unchanged."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0316_REQ_001_AC_001",
+            "description": "For an active work item whose context branch has a non-goal that forbids reading `.env` and `.env.*`, `scope-request` for `.env.local` and for `.env.production/key.txt` each exits 3, prints the problem `<path> overlaps .env.*, a forbiddenFileReads path of non-goal \"<non-goal name>\"; a path a non-goal forbids reading is never requested` for that path, records no request and leaves the work item's stage unchanged."
+          },
+          {
+            "id": "WI-0316_REQ_001_AC_002",
+            "description": "`scope-request` for `.envrc` and `src/env.ts` under the same non-goal exits 0 and records the request."
+          }
+        ]
+      },
+      {
+        "id": "WI-0316_REQ_002",
+        "name": "forbidden-write-globs-recorded",
+        "description": "STATE scope-request records a requested path that a non-goal's forbiddenFileWrites entry containing a glob character matches, as a whole or through a directory prefix, in the request's `forbidden` list with the entry as written, and STATE scope-check reports the same list; a path the glob does not match gets no `forbidden` entry.",
+        "reason": "Request: \"a path matching a forbiddenFileWrites glob is recorded in `forbidden` with the entry as written.\" Without it the scope-request reviewer is not told that a non-goal covers a path such as `.env.local`.",
+        "amends": [
+          {
+            "ref": "WI-0212_REQ_001",
+            "kind": "amends",
+            "reason": "A forbiddenFileReads or forbiddenFileWrites entry that contains a glob character now also matches the paths its glob matches, so the scope-request checks refuse or record paths that WI-0212_REQ_001 and its criteria, which read the overlap as literal, did not; literal entries keep their rule."
+          },
+          {
+            "ref": "WI-0321_REQ_003",
+            "kind": "amends",
+            "reason": "The scope-request checks of STATE scope-check match glob entries of forbidden paths as a glob, so the matching that the paths-check shares with it changes for those entries; the other scope-check behavior is unchanged."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0316_REQ_002_AC_001",
+            "description": "For an active work item whose context branch has a non-goal that forbids writing `.env` and `.env.*`, `scope-request` for `.env.local`, `.env.production/key.txt`, `.env` and `tests/other.test.ts` exits 0; the printed and the recorded request carry `forbidden` with one `{ path, entry, nonGoal }` for each path that matches, in request order: entry `.env.*` for `.env.local` and `.env.production/key.txt`, entry `.env` for `.env`, and none for `tests/other.test.ts`; the work item's stage is `scope-request-review`; `scope-check` exits 0 and prints the same `forbidden` list."
+          },
+          {
+            "id": "WI-0316_REQ_002_AC_002",
+            "description": "`scope-request` for `.envrc` and `src/env.ts` under the same non-goal exits 0, and neither its printed output, the recorded request nor the `scope-check` output has a `forbidden` property."
+          }
+        ]
+      },
+      {
+        "id": "WI-0316_REQ_003",
+        "name": "literal-entries-and-wildcards-unchanged",
+        "description": "A literal entry, one without a glob character, keeps the literal overlap rule of the scope-request checks, and a requested path that contains a wildcard is still refused as not repository-relative.",
+        "reason": "Request: \"an entry without glob characters keeps today's literal overlap rule\", and its scope limit \"Requested paths keep rejecting wildcards.\" This is the one criterion that states existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0316_REQ_003_AC_001",
+            "description": "Under the non-goals of WI-0316_REQ_001_AC_001 and WI-0316_REQ_002_AC_001, the literal entry `.env` is refused with the literal problem text when it is a forbiddenFileReads entry, and recorded in `forbidden` with entry `.env` when it is a forbiddenFileWrites entry, as before; and `scope-request` for the requested path `.env.*` exits 3 with the problem that the path is not repository-relative and records nothing."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0316/steps/",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "routine",
+    "testing": "routine"
+  },
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Makes the scope-request checks refuse or record the paths that glob entries of the non-goals match; no CLI command, schema or hook changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}

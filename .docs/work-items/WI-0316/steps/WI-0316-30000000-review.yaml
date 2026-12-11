@@ -1,0 +1,109 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0316
+taskUid: WI-0316-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0316-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the glob matching of the scope-request checks
+objective: Independently review the WI-0316 implementation against its requirements, non-goals and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0316/work-item.json
+    - .docs/work-items/WI-0316/steps/WI-0316-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0316/steps/WI-0316-20000000-implementation.yaml
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+  informational:
+    - .docs/work-items/WI-0212/work-item.json
+    - .docs/work-items/WI-0321/work-item.json
+dependsOn:
+  - WI-0316-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0316/steps/WI-0316-30000000-review.yaml
+  commitSubject: "WI-0316: review(orchestrator): review glob entries in scope-request checks"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0316
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the glob matching in scopeRequestCheck, the two marked tests, the literal and wildcard behavior kept beside it, and the diff's scope.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0316-20000000
+      result:
+        ref: WI-0316-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: A requested path that a forbiddenFileReads glob matches, as a whole or through a directory prefix, is refused with the literal problem text and nothing is recorded; a path the glob does not match is not refused by that entry.
+        purpose: Verify the read refusal in scopeRequestCheck.
+        required: true
+        evidenceRefs:
+          - WI-0316-20000000#result/implementation
+          - EVID-001
+      - id: CRIT-002
+        statement: A requested path that a forbiddenFileWrites glob matches is listed in forbidden with the entry as written, scope-check reports the same list, and an unmatched path gets no forbidden entry or property.
+        purpose: Verify the write record in scopeRequestCheck and the scope-check output.
+        required: true
+        evidenceRefs:
+          - WI-0316-20000000#result/implementation
+          - EVID-001
+      - id: CRIT-003
+        statement: Literal entries keep the literal overlap rule, requested paths with a wildcard are still refused, the planning and scope overlap lists keep their literal matching, and the diff changes only the owned paths.
+        purpose: Verify that the change is limited to the scope-request glob matching.
+        required: true
+        evidenceRefs:
+          - WI-0316-20000000#result/implementation
+          - EVID-001
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0316-20000000#result/implementation
+        purpose: Inspect the matching, the two marked tests and their markers, and the recorded fail-before-change run.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0316/steps/WI-0316-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
