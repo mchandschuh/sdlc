@@ -1,0 +1,108 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0325
+taskUid: WI-0325-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0325-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review STATE gate-wait
+objective: Independently review the WI-0325 implementation before merge, against its requirements, non-goals and test strategy.
+references:
+  required:
+    - .docs/work-items/WI-0325/work-item.json
+    - .docs/work-items/WI-0325/steps/WI-0325-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0325/steps/WI-0325-20000000-implementation.yaml
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - .claude/agents/sdlc-implementer.md
+    - .claude/agents/sdlc-reviewer.md
+    - .claude/agents/sdlc-integrator.md
+  informational:
+    - tests/orchestrator-gate-run.test.ts
+dependsOn:
+  - WI-0325-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  ownedPaths:
+    - .docs/work-items/WI-0325/steps/WI-0325-30000000-review.yaml
+  commitSubject: "WI-0325: review(orchestrator): inspect STATE gate-wait"
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - .claude/scripts/sdlc-orchestrator-state.mjs
+        - validate
+        - --work-item
+        - WI-0325
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the `gate-wait` command, its read-only behavior, the three definition sentences, the tests, scope and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0325-20000000
+      result:
+        ref: WI-0325-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: |-
+          WI-0325_REQ_001 to WI-0325_REQ_005 hold:
+          - `gate-wait` decides from the `gate-start` and `gate-end` events and the turn files only, waits for the agent's runs of the work item and no other, prints the entries the criteria name, returns at the bound with exit status 4 and each run's state, reports a run without a process as ended without a result without waiting for it, refuses invalid options with exit 1;
+          - it takes no turn, removes no turn file and logs no event, and `gate-run`, `takeGateTurn`, `otherTurns` and `holdsTurn` are unchanged.
+        purpose: Verify the command.
+        required: true
+        evidenceRefs:
+          - WI-0325-20000000#result/implementation
+      - id: CRIT-002
+        statement: |-
+          WI-0325_REQ_006 holds, and scope and isolation hold:
+          - each of the three definitions has the one sentence and no other change, and no other definition, guard, hook or setting changes;
+          - every re-pin is named with its rule and carries no new marker, and the diff stays in ownedPaths and outside every forbiddenFileWrites;
+          - tests use temporary repositories, a temporary HOME and sdlc home only, start no real gate-run and stop every process they start;
+          - the gates pass.
+        purpose: Verify the definitions, scope and isolation.
+        required: true
+        evidenceRefs:
+          - WI-0325-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0325-20000000#result/implementation
+        purpose: Inspect the command, the definition sentences, the tests and the recorded fail-before runs.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0325/steps/WI-0325-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null

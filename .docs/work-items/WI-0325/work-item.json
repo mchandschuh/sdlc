@@ -1,0 +1,209 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0325",
+  "status": "planned",
+  "title": "Add STATE gate-wait: wait for the result of gate runs already started, without watching process names",
+  "type": "feature",
+  "priority": "medium",
+  "authoredBy": "sdlc-stability-improver WI-0177",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "moderate",
+    "testing": "moderate"
+  },
+  "objective": "Give an agent whose `STATE gate-run` call was moved to the background a command that tells it when its gate runs have ended, so that it no longer invents wait loops on process names. A new read-only command of the orchestrator state script, `gate-wait --work-item <ID> --agent <agent>`, waits, from the gate events and the turn files alone, until no gate run of that agent for that work item is waiting or running, and prints the command, exit code, wait and run time of each run that ended meanwhile (or of the latest ended run). It returns after `--timeout` seconds (default 90, below the foreground limit of a tool call) with each run still in progress and its state `waiting` or `running`, and exit status 4, so the agent calls it again; a run whose process is gone without a `gate-end` event is reported as ended without a result and is not waited for. The implementer, reviewer and integrator definitions name it.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0325-state-gate-wait",
+      "created": false,
+      "rationale": "Isolates the new state-script command, the three definition sentences and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nObserved in the sdlc repository (~/src/github/sdlc) by the stability review of WI-0174, WI-0176,\nWI-0177, WI-0198 and WI-0228, all merged on 2026-12-02. Sources: the `gate-start` and `gate-end` events of the\norchestrator event log, and the transcripts of the agents that the dispatcher sessions of 2026-12-01T18:00:50Z\nand 2026-12-01T20:00:07Z started for these five work items. All times are UTC.\n\nAn agent runs its gates with `STATE gate-run`, which waits for a turn and then runs the command. The call often\nlasts longer than a tool call may stay in the foreground: the agent's session moves a Bash call to the\nbackground after 180 seconds (after 120 seconds when the agent gave no time limit), whatever time limit up to\n600 seconds the agent asked for. The agent then has no command that tells it when its gate run has ended. Its\nsession refuses a plain `sleep`, and the sdlc agents do not have the Monitor tool the refusal recommends. So\neach agent invents a loop, and several loops wait on the wrong condition.\n\nCounts for the five work items (55 agent runs, 2026-11-29 to 2026-12-02):\n\n| What | Count |\n| --- | --- |\n| Bash calls that ran `gate-run`, or a wait for it, and were moved to the background | 17, in 13 agent runs |\n| of those, calls that had asked for a 600 second limit and were moved after 180 seconds | 10 |\n| `Monitor` calls made to wait, refused because the tool is not available | 3 |\n| `sleep <n>; <read the log>` calls made to wait, refused by the Bash tool | 4 |\n| Integrator runs whose wait loop outlasted the gate by more than two minutes | 3 of 8 |\n\nThe three integrator runs, each holding the integrator lock of `master` on 2026-12-02:\n\n| Integrator | Its `yarn test` gate ended | Its next step | Lost | The loop waited for |\n| --- | --- | --- | --- | --- |\n| WI-0177, first run | 16:38:48 | 16:41:34 | 166 s | no process matching `vitest\\|yarn test` on the machine: the test runs of other work items matched |\n| WI-0177, second run | 16:48:03 | 16:50:26 | 143 s | no process matching `gate-run --work-item WI-0177`: the loop's own command line matched |\n| WI-0198, second run | 17:08:19 | 17:11:23 | 184 s | no process matching `vitest\\|jest\\|node --test`: the test runs of other work items matched |\n\nEach of these loops ended only because the session moved it to the background after 180 seconds as well. In\ntotal the integrator lock of `master` was held for 493 seconds with nothing running, while seven integrations\nwaited for it (the dispatcher's report of 16:43:54).\n\nThe first of the three also cost a whole integration attempt. The gates of WI-0177 had passed at 16:38:48. At\n16:40:17, while the integrator was still in its loop, a steward edit left a modified tracked file in the main\ncheckout. The integrator read its result at 16:41:34, found the checkout modified at 16:41:43, restored the old\ntip and released the lock. The attempt of 16:35:02 to 16:42:05 was repeated from 16:43:52 to 16:51:07, with\nthe rebase and all three gates run again.\n\nThe loops that worked read the agent's own log file for a line the test runner prints at its end (the\nintegrators of WI-0228 and WI-0176). That depends on the gate's output format and does not see a run that died.\n\nThe data a correct wait needs is already recorded: `gate-run` logs `gate-start` with a run id when it is\ncalled and `gate-end` with the same run id, the wait, the run time and the exit code when the command ends, and\nit keeps a turn file named after its process id and run id while it waits or runs.\n\nChecked for a duplicate: none. Nearest: the draft `WI-0190-sdlc-stability-improver-gate-sequence-one-turn`\n(one turn for a sequence of gates; it shortens the wait and leaves the tool's time limit as it is), WI-0177\n(complete; signals to a gate run), WI-0228 (complete; `primary-gates` within the limit), WI-0247 (planned; the\nsteward's suite run), and the draft `WI-0262-sdlc-stability-improver-test-runs-outside-gate-run`.\n\n## Required behavior\n\n- A new command of the orchestrator state script, `STATE gate-wait --work-item <ID> --agent <agent>`, waits\n  until no gate run that this agent started for this work item is still waiting for a turn or running, then\n  prints one entry for each of the agent's runs that ended since it started waiting (and the latest ended run\n  when none was in progress): the command, the exit code, the wait and the run time. It exits 0.\n- It decides from the orchestrator's own records (the gate events and the turn files), never from process\n  names or from the output of the gate.\n- It returns within a bounded time that is shorter than the time a tool call may stay in the foreground (an\n  option sets it; the plan chooses the default): when a run is still in progress then, it prints each such run\n  with its state (`waiting` or `running`) and exits with a status of its own, so the agent calls it again.\n- A run whose `gate-run` process is gone without a `gate-end` event is reported as ended without a result, and\n  does not make the command wait.\n- It is read-only: it takes no turn, changes no state and logs no gate event.\n- The implementer, reviewer and integrator definitions name `STATE gate-wait` as the way to wait for a gate\n  run whose call was moved to the background, and the agent-definition tests pin it.\n- Tests cover: no run in progress, a run that ends while the command waits, the bounded return with a run still\n  in progress, a run of another agent or work item (ignored), and a run whose process died.\n\n## Scope limits\n\n- No change to `gate-run`, to how turns are given, to `gateConcurrency`, or to which commands are gates.\n- The time limits of an agent session's tool calls and the tools an agent has are not changed.\n- No change to the integrator's preconditions or to the steward's edits; the modified main checkout named above\n  is the subject of proposal P33 in `.docs/process-reviews/2026-12-02.md` and of the draft\n  `WI-0237-steward-config-edit-stops-integration`.\n- `primary-gates` and the gate sequence of the draft named above are not part of this work item.\n",
+    "sha256": "871f9ef974813999a949e46d4dc29a79559b3d8de1b109c145bcff37ecbe52d6"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "gate-wait-command",
+      "description": "In .claude/scripts/sdlc-orchestrator-state.mjs, the new command `gate-wait --work-item <ID> --agent <agent> [--timeout <seconds>]` with its usage header entry. It reads the `gate-start` and `gate-end` events of the event log and the turn files of the `gate-turns` directory, and `gateConcurrency` of the configuration, and writes nothing.",
+      "reason": "Request, \"Required behavior\" bullets 1 to 5."
+    },
+    {
+      "name": "agent-definitions",
+      "description": "In .claude/agents/sdlc-implementer.md, sdlc-reviewer.md and sdlc-integrator.md, one sentence in each that names `STATE gate-wait` as the way to wait for a gate run whose call was moved to the background.",
+      "reason": "Request, \"Required behavior\" bullet 6."
+    },
+    {
+      "name": "tests",
+      "description": "Marked tests in the new files tests/claude-entry-dispatch/WI-0325.test.ts (the command, on temporary repositories with records the test writes) and tests/agent-definitions/WI-0325.test.ts (the three definitions).",
+      "reason": "Request, \"Required behavior\" bullet 7; repository test policy: every work item adds its own test file."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "gate-run-unchanged",
+      "description": "Do not change `gate-run`, how turns are given, `gateConcurrency`, or which commands are gates, `primary-gates`, or the gate sequence of the draft `WI-0190-sdlc-stability-improver-gate-sequence-one-turn`. The state script is changed only by adding `gate-wait` and its usage header entry.",
+      "reason": "Request, \"Scope limits\": \"No change to `gate-run`, to how turns are given, to `gateConcurrency`, or to which commands are gates.\" and \"`primary-gates` and the gate sequence of the draft named above are not part of this work item.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "tool-limits-unchanged",
+      "description": "Do not change the time limits of an agent session's tool calls or the tools an agent has: no change to the agent guard, to Claude Code settings or to the agents' tool lists.",
+      "reason": "Request, \"Scope limits\": \"The time limits of an agent session's tool calls and the tools an agent has are not changed.\"",
+      "forbiddenFileWrites": [
+        ".claude/hooks/",
+        ".claude/settings.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "integration-and-steward-unchanged",
+      "description": "Do not change the integrator's preconditions or the steward's edits, and do not edit the steward and rebaser definitions: only the implementer, reviewer and integrator definitions name `gate-wait`, and the integrator definition gains the one sentence and no other change.",
+      "reason": "Request, \"Scope limits\": \"No change to the integrator's preconditions or to the steward's edits\"; \"Required behavior\" bullet 6 names three definitions.",
+      "forbiddenFileWrites": [
+        ".claude/agents/sdlc-steward.md",
+        ".claude/agents/sdlc-rebaser.md",
+        ".docs/process-reviews/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data",
+      "description": "Tests do not read, copy or write the repository's own .docs data or orchestrator state, the user's HOME or configuration, the sdlc home, or the network, and use no real gate run of the repository. They use temporary repositories with records they write themselves, and stop every process they start.",
+      "reason": "Repository test policy.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0325_REQ_001",
+        "name": "gate-wait-reports-ended-runs",
+        "description": "A new state-script command, `gate-wait --work-item <ID> --agent <agent>`, waits until no gate run that this agent started for this work item is still waiting for a turn or running, then prints one entry for each of the agent's runs that ended since it started waiting, or the latest ended run when none was in progress, and exits 0. Only runs of that agent for that work item count.",
+        "reason": "Request, \"Required behavior\" bullet 1: \"waits until no gate run that this agent started for this work item is still waiting for a turn or running, then prints one entry for each of the agent's runs that ended since it started waiting (and the latest ended run when none was in progress): the command, the exit code, the wait and the run time. It exits 0.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0325_REQ_001_AC_001",
+            "description": "With no run of the agent for the work item waiting or running, `gate-wait` exits 0 at once. It prints one JSON object with `workItemId`, `agent`, `timeoutSeconds` (the bound in force, see REQ_003) and a `runs` array that holds the agent's latest ended run for that work item, with `command`, `exitCode`, `waitMs` and `runMs` taken from its `gate-end` event and `state` `ended`; with no run of the agent for the work item at all, `runs` is empty."
+          },
+          {
+            "id": "WI-0325_REQ_001_AC_002",
+            "description": "With a run of the agent for the work item waiting or running when the command starts, `gate-wait` does not return while any such run is still waiting or running. After the last one ends it exits 0, and `runs` holds one entry, with the fields of AC_001, for each run of the agent for that work item that ended since the command started, in the order the runs started, and no older ended run."
+          },
+          {
+            "id": "WI-0325_REQ_001_AC_003",
+            "description": "A run that is waiting or running for another agent, or for another work item, neither delays `gate-wait` nor appears in its output."
+          },
+          {
+            "id": "WI-0325_REQ_001_AC_004",
+            "description": "A missing or malformed `--work-item`, a missing `--agent` and a `--timeout` that is not an integer of at least 1 each exit 1 with one line on standard error, print nothing on standard output and log no event."
+          }
+        ]
+      },
+      {
+        "id": "WI-0325_REQ_002",
+        "name": "decides-from-records",
+        "description": "`gate-wait` decides from the orchestrator's own records, the `gate-start` and `gate-end` events and the turn files of `gate-run`, and never from the names of processes or from the output of a gate.",
+        "reason": "Request, \"Required behavior\" bullet 2: \"It decides from the orchestrator's own records (the gate events and the turn files), never from process names or from the output of the gate.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0325_REQ_002_AC_001",
+            "description": "A run that the records show as ended is not waited for while a process whose command line holds its command, `--work-item <ID>`, `gate-run` and `vitest` is alive. A run that the records show as waiting or running is waited for when no process on the machine has such a command line."
+          }
+        ]
+      },
+      {
+        "id": "WI-0325_REQ_003",
+        "name": "bounded-return",
+        "description": "`gate-wait` returns within a bounded time that is shorter than the time a tool call may stay in the foreground. The option `--timeout <seconds>` sets the bound, its default is 90 seconds, and the output states the bound in force as `timeoutSeconds`. When a run is still waiting or running at the bound, the command prints each such run with its state and exits with status 4, which no other outcome of the command uses, so that the agent calls it again.",
+        "reason": "Request, \"Required behavior\" bullet 3: \"It returns within a bounded time that is shorter than the time a tool call may stay in the foreground (an option sets it; the plan chooses the default): when a run is still in progress then, it prints each such run with its state (`waiting` or `running`) and exits with a status of its own, so the agent calls it again.\" The request names 180 seconds, or 120 seconds when the agent gave no time limit, as the foreground time; 90 seconds is clearly below both.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0325_REQ_003_AC_001",
+            "description": "With `--timeout 2` and a run of the agent for the work item that stays in progress, `gate-wait` prints `timeoutSeconds` 2, exits 4 and does not return before 2 seconds have passed. `runs` holds one entry for each run in progress, with `state` `running` for a run that holds one of the `gateConcurrency` turns and `waiting` for a run that does not, and `exitCode`, `waitMs` and `runMs` null."
+          },
+          {
+            "id": "WI-0325_REQ_003_AC_002",
+            "description": "Without `--timeout`, the output has `timeoutSeconds` 90."
+          }
+        ]
+      },
+      {
+        "id": "WI-0325_REQ_004",
+        "name": "run-without-process",
+        "description": "A run whose `gate-run` process is gone without a `gate-end` event is reported with `state` `ended-without-result` and null `exitCode`, `waitMs` and `runMs`, and does not make `gate-wait` wait. A run counts as gone when the turn file that names it belongs to a process that is not alive, or when it has no turn file and its `gate-start` event is no longer recent; a run that has a `gate-start` event and no turn file yet is still waiting.",
+        "reason": "Request, \"Required behavior\" bullet 4: \"A run whose `gate-run` process is gone without a `gate-end` event is reported as ended without a result, and does not make the command wait.\" The `gate-start` event is logged before the turn file exists and carries no process id, so the turn file is the only record of the process.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0325_REQ_004_AC_001",
+            "description": "With a run of the agent for the work item that has a `gate-start` event, no `gate-end` event, and a turn file naming a process that is not alive, `gate-wait` exits 0 at once and its `runs` entry for that run has `state` `ended-without-result`."
+          },
+          {
+            "id": "WI-0325_REQ_004_AC_002",
+            "description": "With a run that has a `gate-start` event logged long ago, no `gate-end` event and no turn file, `gate-wait` exits 0 at once and reports it as in AC_001. With such a run whose `gate-start` event was just logged, the run is reported as `waiting` and the command waits for it."
+          }
+        ]
+      },
+      {
+        "id": "WI-0325_REQ_005",
+        "name": "read-only",
+        "description": "`gate-wait` is read-only: it takes no turn, changes no state and logs no gate event. `gate-run`, how turns are given, `gateConcurrency` and the choice of which commands are gates are unchanged.",
+        "reason": "Request, \"Required behavior\" bullet 5: \"It is read-only: it takes no turn, changes no state and logs no gate event.\" and \"Scope limits\": \"No change to `gate-run`, to how turns are given, to `gateConcurrency`, or to which commands are gates.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0325_REQ_005_AC_001",
+            "description": "After any run of `gate-wait`, the event log is byte for byte what it was before, and the files in the `gate-turns` directory are the same files with the same content, a turn file of a process that is not alive included."
+          },
+          {
+            "id": "WI-0325_REQ_005_AC_002",
+            "description": "The tests of the existing `gate-run` behavior, tests/orchestrator-gate-run.test.ts, are not changed and pass with the gates."
+          }
+        ]
+      },
+      {
+        "id": "WI-0325_REQ_006",
+        "name": "agent-definitions",
+        "description": "The implementer, reviewer and integrator definitions name `STATE gate-wait` as the way to wait for a gate run whose call was moved to the background, and tests pin it.",
+        "reason": "Request, \"Required behavior\" bullet 6: \"The implementer, reviewer and integrator definitions name `STATE gate-wait` as the way to wait for a gate run whose call was moved to the background, and the agent-definition tests pin it.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0325_REQ_006_AC_001",
+            "description": "Each of .claude/agents/sdlc-implementer.md, .claude/agents/sdlc-reviewer.md and .claude/agents/sdlc-integrator.md contains a sentence that names `STATE gate-wait --work-item <ID> --agent <that agent's name>` as the way to wait for a `STATE gate-run` call that was moved to the background, and says to call it again when it exits with status 4. A test of tests/agent-definitions/WI-0325.test.ts fails when any of the three sentences is removed."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0325/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds a command to the orchestrator state script and a sentence to three agent definitions. No CLI command, schema or hook changes, and gate-run behaves as before.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
