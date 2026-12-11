@@ -1,0 +1,127 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0317
+taskUid: WI-0317-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Remove an ambient SDLC_CONFIG before every test file and prove it
+objective: Add a vitest setup file that removes SDLC_CONFIG from the process environment, register it in vitest.config.ts, and add the marked tests of the WI-0317 strategy in tests/git-hooks/WI-0317.test.ts, without changing any other test, the isolation of HOME or Git, or any product code.
+references:
+  required:
+    - .docs/work-items/WI-0317/work-item.json
+    - .docs/work-items/WI-0317/steps/WI-0317-10000000-test-strategy.yaml
+    - tests/support/sdlc-home-isolation.ts
+    - vitest.config.ts
+  informational:
+    - tests/support/git-config-isolation.ts
+    - tests/git-hooks/WI-0294.test.ts
+    - tests/support/work-item-fixture-repository.ts
+dependsOn:
+  - WI-0317-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0317/steps/WI-0317-20000000-implementation.yaml
+    - tests/support/sdlc-config-isolation.ts
+    - vitest.config.ts
+    - tests/git-hooks/WI-0317.test.ts
+  commitSubject: "WI-0317: test(tests): remove an ambient SDLC_CONFIG before every test file"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0317
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: A setup file that removes SDLC_CONFIG, its registration in vitest.config.ts, and the four marked or operational cases of the WI-0317 strategy.
+    changeTypes:
+      - test-code
+      - configuration
+    changeIntent: bugfix
+    inputs:
+      - id: WI-0317-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0317#work-item.json#requirement/WI-0317_REQ_001
+        purpose: No test reads the SDLC_CONFIG of the process that started vitest.
+        required: true
+      - id: WI-0317-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0317#work-item.json#requirement/WI-0317_REQ_002
+        purpose: Tests that set their own SDLC_CONFIG keep working.
+        required: true
+      - id: WI-0317-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0317#work-item.json#requirement/WI-0317_REQ_003
+        purpose: The suite passes with SDLC_CONFIG naming a missing directory, and a real-CLI hook test proves it.
+        required: true
+    objectives:
+      - id: WI-0317-20000000_OBJ-001
+        statement: Every test file starts without an ambient SDLC_CONFIG, and a value a test sets itself still reaches its children.
+        inputRefs:
+          - WI-0317-20000000_INPUT-REQ-001
+          - WI-0317-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0317-10000000#test-case/WI-0317-10000000_TC-SETUP-REMOVES-AMBIENT
+          - WI-0317-10000000#test-case/WI-0317-10000000_TC-SETUP-REGISTERED
+      - id: WI-0317-20000000_OBJ-002
+        statement: The real-CLI hook commit and the full suite pass with SDLC_CONFIG naming a missing directory.
+        inputRefs:
+          - WI-0317-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0317-10000000#test-case/WI-0317-10000000_TC-HOOK-COMMIT-PASSES
+          - WI-0317-10000000#test-case/WI-0317-10000000_TC-SUITE-PASSES-SDLC-CONFIG
+    ownedPaths:
+      - tests/support/sdlc-config-isolation.ts
+      - vitest.config.ts
+      - tests/git-hooks/WI-0317.test.ts
+    nonGoals:
+      - Do not change src/, schemas/, bin/ or scripts/.
+      - Do not change tests/support/git-config-isolation.ts, tests/support/sdlc-home-isolation.ts, tests/git-config-isolation.test.ts or tests/git-hooks.test.ts.
+      - Do not skip, remove, retry, mark todo or conditionally run any test, and do not add or change a time limit.
+      - Do not read this repository's .docs/work-items data, the user's HOME or configuration, or the network in tests.
+    steps:
+      - "Rebase the context branch onto master first if master has moved (never merge master into it). Ordering: WI-0330 (active) also changes vitest.config.ts. Keep the edit to vitest.config.ts to the one setupFiles entry and the comment beside it. If WI-0330 has landed first and moved the setupFiles list to another file, request that file's paths with STATE scope-request, and request with STATE amend-request the wording of WI-0317_REQ_001_AC_001 and of WI-0317-10000000_TC-SETUP-REGISTERED that names vitest.config.ts, before editing."
+      - "Create tests/support/sdlc-config-isolation.ts as a vitest setup file: a header comment that states what it removes and why (as tests/support/sdlc-home-isolation.ts does for SDLC_HOME), and the statement that removes SDLC_CONFIG from process.env. It imports nothing."
+      - "Add tests/support/sdlc-config-isolation.ts to the setupFiles of vitest.config.ts, after tests/support/sdlc-home-isolation.ts, and extend the comment above setupFiles by one sentence about SDLC_CONFIG."
+      - "Create tests/git-hooks/WI-0317.test.ts with the three executable cases of the strategy, each with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it and the id in its title: WI-0317-10000000_TC-SETUP-REMOVES-AMBIENT, WI-0317-10000000_TC-SETUP-REGISTERED and WI-0317-10000000_TC-HOOK-COMMIT-PASSES. The hook case uses the temporary repository and stored complete work-item fixture that tests/git-hooks/WI-0294.test.ts uses. Each case that changes SDLC_CONFIG or another variable restores it before it ends. The file reads no file under the repository's .docs/work-items."
+      - "Record fail-before evidence: run WI-0317-10000000_TC-SETUP-REMOVES-AMBIENT and WI-0317-10000000_TC-HOOK-COMMIT-PASSES with the setup file's body emptied (or without the vitest.config.ts entry for the hook case) and record that they fail, then restore the file before the commit. Record the failure line of the hook case."
+      - "Run WI-0317-10000000_TC-SUITE-PASSES-SDLC-CONFIG after the final edit: `yarn test` with SDLC_CONFIG set in its environment to a directory that does not exist, recording the exit status, the JSON reporter's counts and that the three named tests passed. Record it in verification.tests of the result."
+      - "Run `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0317 --json` after the final edit and record their exit statuses. Confirm with `git diff --name-only master...HEAD` that only the four owned paths and WI-0317 records changed."
+  result: null
