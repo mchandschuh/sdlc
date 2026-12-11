@@ -1,0 +1,192 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0311
+taskUid: WI-0311-20000000
+orderKey: '20000000'
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Route answered questions and add the ask, withdraw, carryOut and questions lists to the dispatch classification
+objective: Make the dispatch classification route answered inbox questions by their action (the Questions line, the holds and their reasons, the carryOut list), list the needs-user conditions as ask entries and the stale questions as withdraw entries, list the inbox entries for the watcher signature, describe the new members in the response schema, and add the WI-0311 tests.
+references:
+  required:
+  - .docs/work-items/WI-0311/work-item.json
+  - .docs/work-items/WI-0311/steps/WI-0311-10000000-test-strategy.yaml
+  - .docs/human-questions-design.md
+  - src/core/work-item-dispatch-agents.ts
+  - schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json
+  - .claude/scripts/sdlc-dispatch-watch.mjs
+  - tests/support/claude-entry-dispatch.ts
+  - tests/claude-entry-dispatch/WI-0324.test.ts
+  informational:
+  - tests/claude-entry-dispatch.test.ts
+  - .claude/scripts/sdlc-dispatch-preview.mjs
+  - schemas/human-question/v1/human-question.schema.json
+  - .claude/agents/sdlc-claude-entry.md
+  - .docs/work-items/WI-0173/work-item.json
+  - .docs/work-items/WI-0252/work-item.json
+dependsOn:
+- WI-0311-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0311/steps/WI-0311-20000000-implementation.yaml
+  - src/core/work-item-dispatch-agents.ts
+  - schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json
+  - .claude/scripts/sdlc-dispatch-watch.mjs
+  - tests/claude-entry-dispatch/WI-0311.test.ts
+  - tests/claude-entry-dispatch.test.ts
+  commitSubject: 'WI-0311: feat(orchestrator): route answered questions and add ask lists'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: typecheck
+    executable: yarn
+    arguments:
+    - typecheck
+    expectedExitCode: 0
+  - id: build
+    executable: yarn
+    arguments:
+    - build
+    expectedExitCode: 0
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0311
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: Add the routing of answered questions, the carryOut, ask, withdraw and questions members to the classification of src/core/work-item-dispatch-agents.ts and its response schema, include the inbox entries in the watcher signature, add ten marked tests in tests/claude-entry-dispatch/WI-0311.test.ts, and change the existing tests whose pinned values the new line and members change.
+    changeTypes:
+    - production-code
+    - schema
+    - test-code
+    changeIntent: feature
+    inputs:
+    - id: WI-0311-20000000_INPUT-REQ-001
+      kind: requirement
+      ref: WI-0311#work-item.json#requirement/WI-0311_REQ_001
+      purpose: 'An `answered` question whose answer''s action is `continue` must hold no work item, and the prompt of every start entry of a work item must end with one line `Questions: <ids>` listing, in id order separated by `, `, every `answered` question with the action `continue` whose `origin.workItemId` is that work item or whose `blocks` names it; a start entry of a work item without such a question has no such line.'
+      required: true
+    - id: WI-0311-20000000_INPUT-REQ-002
+      kind: requirement
+      ref: WI-0311#work-item.json#requirement/WI-0311_REQ_002
+      purpose: 'An `answered` question whose action the dispatcher carries out (`clear-flag`, `restart-planning`, `release-claim`, `unlock`, with values its `carryOut` entry can carry) must hold the work items in its `blocks` with the reason `answer to HQ-#### is being carried out`, and one whose action is the user''s (`user`, `merge-as-is`, `close`, or a dispatcher action whose values its `carryOut` entry cannot carry) with the reason `answered HQ-####; the step is yours: <answer>`, `<answer>` being the answer''s `text` when it is not empty, otherwise the chosen option''s `label`, until the question is resolved or withdrawn; it holds the stages an open blocking question holds (WI-0252), and a work item that is already `blocked` keeps its `dependsOn` and gets the question''s reason after its own and `; `, and an answer whose action is `steward` holds nothing.'
+      required: true
+    - id: WI-0311-20000000_INPUT-REQ-003
+      kind: requirement
+      ref: WI-0311#work-item.json#requirement/WI-0311_REQ_003
+      purpose: The report must have a `carryOut` list with one entry `{ questionId, workItemId, action, command }` for every `answered` question whose action is `clear-flag`, `restart-planning`, `release-claim` or `unlock`, in id order, where `workItemId` is the question's `origin.workItemId` (null without one), `action` is the answer's action, and `command` is the state-script command that carries it out, as the work item's carry-out-list scope gives it; an entry is written only when `origin.workItemId` is a work-item id where the command needs one and the `lock` of an `unlock` is `integrator`, `main-checkout`, `steward` or `branch`, and an answer that does not meet this is routed as one whose action is `user`; no other question has an entry.
+      required: true
+    - id: WI-0311-20000000_INPUT-REQ-004
+      kind: requirement
+      ref: WI-0311#work-item.json#requirement/WI-0311_REQ_004
+      purpose: The report must have an `ask` list with one entry for every needs-user condition (every work item the classification would list `needs-user` without the inbox, and every attention entry whose stage is `needs-user`), with the key, origin, blocks, title, text and options the work item's ask-and-withdraw-lists scope gives; an entry is left out while a question with its key is `open` or `answered`.
+      required: true
+    - id: WI-0311-20000000_INPUT-REQ-005
+      kind: requirement
+      ref: WI-0311#work-item.json#requirement/WI-0311_REQ_005
+      purpose: The report must have a `withdraw` list with one entry `{ questionId, key, reason }` for every `open` question whose key starts with `needs-user:` and is the key of no needs-user condition the classification reports, in id order, and no entry for any other question.
+      required: true
+    - id: WI-0311-20000000_INPUT-REQ-006
+      kind: requirement
+      ref: WI-0311#work-item.json#requirement/WI-0311_REQ_006
+      purpose: The report must list the id and state of every inbox entry, and the dispatch watcher's signature must include them, so that a new inbox entry or a changed state changes the signature.
+      required: true
+    - id: WI-0311-20000000_INPUT-REQ-007
+      kind: requirement
+      ref: WI-0311#work-item.json#requirement/WI-0311_REQ_007
+      purpose: 'The response schema of `sdlc work-item dispatch agents` must describe `ask`, `carryOut`, `withdraw` and `questions` as required members whose entries are closed objects, and existing behavior must otherwise stay the same: the hold of open blocking questions, the human output and help, every other stage, and the existing tests apart from those whose pinned report or prompt the `Questions:` line or the new members change.'
+      required: true
+    objectives:
+    - id: WI-0311-20000000_OBJ-001
+      statement: 'An `answered` question whose answer''s action is `continue` must hold no work item, and the prompt of every start entry of a work item must end with one line `Questions: <ids>` listing, in id order separated by `, `, every `answered` question with the action `continue` whose `origin.workItemId` is that work item or whose `blocks` names it; a start entry of a work item without such a question has no such line.'
+      inputRefs:
+      - WI-0311-20000000_INPUT-REQ-001
+      testCaseRefs:
+      - WI-0311-10000000#test-case/WI-0311-10000000_TC-CONTINUE-QUESTIONS-LINE
+    - id: WI-0311-20000000_OBJ-002
+      statement: 'An `answered` question whose action the dispatcher carries out (`clear-flag`, `restart-planning`, `release-claim`, `unlock`, with values its `carryOut` entry can carry) must hold the work items in its `blocks` with the reason `answer to HQ-#### is being carried out`, and one whose action is the user''s (`user`, `merge-as-is`, `close`, or a dispatcher action whose values its `carryOut` entry cannot carry) with the reason `answered HQ-####; the step is yours: <answer>`, `<answer>` being the answer''s `text` when it is not empty, otherwise the chosen option''s `label`, until the question is resolved or withdrawn; it holds the stages an open blocking question holds (WI-0252), and a work item that is already `blocked` keeps its `dependsOn` and gets the question''s reason after its own and `; `, and an answer whose action is `steward` holds nothing.'
+      inputRefs:
+      - WI-0311-20000000_INPUT-REQ-002
+      testCaseRefs:
+      - WI-0311-10000000#test-case/WI-0311-10000000_TC-CARRIED-OUT-HOLD
+      - WI-0311-10000000#test-case/WI-0311-10000000_TC-USER-STEP-HOLD
+    - id: WI-0311-20000000_OBJ-003
+      statement: The report must have a `carryOut` list with one entry `{ questionId, workItemId, action, command }` for every `answered` question whose action is `clear-flag`, `restart-planning`, `release-claim` or `unlock`, in id order, where `workItemId` is the question's `origin.workItemId` (null without one), `action` is the answer's action, and `command` is the state-script command that carries it out, as the work item's carry-out-list scope gives it; an entry is written only when `origin.workItemId` is a work-item id where the command needs one and the `lock` of an `unlock` is `integrator`, `main-checkout`, `steward` or `branch`, and an answer that does not meet this is routed as one whose action is `user`; no other question has an entry.
+      inputRefs:
+      - WI-0311-20000000_INPUT-REQ-003
+      testCaseRefs:
+      - WI-0311-10000000#test-case/WI-0311-10000000_TC-CARRY-OUT-LIST
+    - id: WI-0311-20000000_OBJ-004
+      statement: The report must have an `ask` list with one entry for every needs-user condition (every work item the classification would list `needs-user` without the inbox, and every attention entry whose stage is `needs-user`), with the key, origin, blocks, title, text and options the work item's ask-and-withdraw-lists scope gives; an entry is left out while a question with its key is `open` or `answered`.
+      inputRefs:
+      - WI-0311-20000000_INPUT-REQ-004
+      testCaseRefs:
+      - WI-0311-10000000#test-case/WI-0311-10000000_TC-ASK-ENTRIES
+      - WI-0311-10000000#test-case/WI-0311-10000000_TC-ASK-OTHER-CONDITIONS
+      - WI-0311-10000000#test-case/WI-0311-10000000_TC-ASK-LEFT-OUT
+    - id: WI-0311-20000000_OBJ-005
+      statement: The report must have a `withdraw` list with one entry `{ questionId, key, reason }` for every `open` question whose key starts with `needs-user:` and is the key of no needs-user condition the classification reports, in id order, and no entry for any other question.
+      inputRefs:
+      - WI-0311-20000000_INPUT-REQ-005
+      testCaseRefs:
+      - WI-0311-10000000#test-case/WI-0311-10000000_TC-WITHDRAW-LIST
+    - id: WI-0311-20000000_OBJ-006
+      statement: The report must list the id and state of every inbox entry, and the dispatch watcher's signature must include them, so that a new inbox entry or a changed state changes the signature.
+      inputRefs:
+      - WI-0311-20000000_INPUT-REQ-006
+      testCaseRefs:
+      - WI-0311-10000000#test-case/WI-0311-10000000_TC-WATCH-SIGNATURE
+    - id: WI-0311-20000000_OBJ-007
+      statement: 'The response schema of `sdlc work-item dispatch agents` must describe `ask`, `carryOut`, `withdraw` and `questions` as required members whose entries are closed objects, and existing behavior must otherwise stay the same: the hold of open blocking questions, the human output and help, every other stage, and the existing tests apart from those whose pinned report or prompt the `Questions:` line or the new members change.'
+      inputRefs:
+      - WI-0311-20000000_INPUT-REQ-007
+      testCaseRefs:
+      - WI-0311-10000000#test-case/WI-0311-10000000_TC-RESPONSE-SCHEMA
+      - WI-0311-10000000#test-case/WI-0311-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+    - src/core/work-item-dispatch-agents.ts
+    - schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json
+    - .claude/scripts/sdlc-dispatch-watch.mjs
+    - tests/claude-entry-dispatch/WI-0311.test.ts
+    - tests/claude-entry-dispatch.test.ts
+    nonGoals:
+    - Do not change the sdlc question commands or their schemas, the agent guard, the dispatcher or any agent definition, or how an open blocking question holds its work items.
+    - Do not add the close stage, a carryOut entry for merge-as-is, or the steward's Questions line (items 8, 9 and 10).
+    - Do not change `sdlc work-item dispatch`, the human output or help of `sdlc work-item dispatch agents`, SKILL.md, or any stage other than the holds of answered questions.
+    - Do not read this repository's .docs data or orchestrator state, the user's HOME or configuration, or the network in tests.
+    steps:
+    - 'Ordering: WI-0175 (active; its context branch, through approved scope requests, changes src/core/work-item-dispatch-agents.ts and the response schema) adds a `flagged-agent` needs-user attention entry for a flagged steward or stability improver. WI-0160, WI-0175, WI-0202, WI-0229, WI-0230, WI-0258, WI-0327 and WI-0328 (not complete) also own or change tests/claude-entry-dispatch.test.ts, and WI-0327 and WI-0328 also own tests/support/claude-entry-dispatch.ts, whose helpers this task uses. None of them moves or removes holdForOpenQuestions, buildPrompt, the attention entries or actionableSignature. If one has landed on master first, rebase the context branch onto master (never merge master into it), keep both changes, and run every gate again; if code this task changes now lives elsewhere, request those paths with `STATE scope-request`, and the wording of each criterion or test case that names the old place with `STATE amend-request`. A needs-user condition that a work item landed since planning adds gets the ask entry the ask-and-withdraw-lists scope gives such a condition (for WI-0175''s `flagged-agent`: key `needs-user:<agent>:flag`, null `origin.workItemId`, `user` only); request with `STATE amend-request` the wording of WI-0311_REQ_004_AC_003 and WI-0311-10000000_TC-ASK-OTHER-CONDITIONS that adds it, and test it in TC-ASK-OTHER-CONDITIONS.'
+    - Add the ten executable tests first in tests/claude-entry-dispatch/WI-0311.test.ts, with the shared helpers of tests/support/claude-entry-dispatch.ts (fixture, commitAll, git, write, workItem, task, state, preview) and tests/support/primary-gates.ts, and helpers of their own in that file for inbox entries and repository setups, as tests/claude-entry-dispatch/WI-0324.test.ts does. Every inbox entry a test commits validates against human-question/v1. Run them against the unchanged code and record which fail.
+    - 'In src/core/work-item-dispatch-agents.ts, read every inbox entry once per classification from the primary branch''s committed tree (as openBlockingQuestions does, an entry that is not a JSON object being ignored) and add, after the other holds: the hold of answered questions with the reasons of WI-0311_REQ_002 in the stages the open-question hold covers, keeping the open-question hold''s behavior; the `Questions:` line of WI-0311_REQ_001 as the last line of buildPrompt''s output for a start entry of a work item; and the `carryOut`, `ask`, `withdraw` and `questions` members of the report, as the work item''s scopes give them. Build a `carryOut` command only from values WI-0311_REQ_003 allows, and route any other dispatcher answer as a user step. Compute the needs-user conditions for `ask` and `withdraw` before the inbox holds change any stage, so a work item held by its own question keeps its condition. Keep formatAgentsReport and the command''s help unchanged. Update the doc comments of the functions changed.'
+    - In schemas/sdlc-cli-work-item-dispatch-agents/v1/sdlc-cli-work-item-dispatch-agents.schema.json, add `ask`, `carryOut`, `withdraw` and `questions` to `properties` and `required`, each an array of closed objects with descriptions and examples, as earlier members (`requests`, `pauses`) are described.
+    - In .claude/scripts/sdlc-dispatch-watch.mjs, include `questionId` and `state` of every `questions` entry in `actionableSignature` (none when the report has no `questions`), and update its doc comment; the `dispatch-changed` line is unchanged.
+    - 'Change the existing tests whose pinned values the change alters, and only there: in tests/claude-entry-dispatch.test.ts, WI-0173-10000000_TC-ANSWERED-RELEASES (A''s start entry is the one without the question with `Questions: HQ-0001` as the last prompt line), WI-0252-10000000_TC-OTHER-QUESTIONS-HOLD-NOTHING (the start entry of S, the origin of the answered `continue` question HQ-0001, gains `Questions: HQ-0001`), and the WI0091_EXPECTED literal ''context-branches/base'' of WI-0091-10000000_TC-REPORT-CONTEXT-BRANCHES (the four new members). Each keeps its markers and title and gets no WI-0311 marker; name each in the implementation result with the WI-0311 requirement that changes it (WI-0311_REQ_001 for the first two, WI-0311_REQ_007 for the literal). An existing test outside the ownedPaths that the change alters is requested with `STATE scope-request`.'
+    - 'Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it, for WI-0311-10000000_TC-CONTINUE-QUESTIONS-LINE, TC-CARRIED-OUT-HOLD, TC-USER-STEP-HOLD, TC-CARRY-OUT-LIST, TC-ASK-ENTRIES, TC-ASK-OTHER-CONDITIONS, TC-ASK-LEFT-OUT, TC-WITHDRAW-LIST, TC-WATCH-SIGNATURE and TC-RESPONSE-SCHEMA, with the id in the test title.'
+    - Record fail-before evidence for the tests that fail on the unchanged code and that all ten pass after the change.
+    - Run the gates after the final edit and record a verification.tests entry for WI-0311-10000000_TC-SCOPE-AND-GATES.
+  result: null
