@@ -675,8 +675,9 @@ An agent never runs `work-item new edit` (the agent guard refuses it to every ro
   none of. The body below the header, when it holds more than whitespace, is the new request body. At least
   one of the title and the body is given; a draft with neither, with a `priority` or with an invalid
   `workItem` does not parse.
-- The classification lists the draft in `requests` with `workItem` set, and the dispatcher asks the user
-  whether to apply it as an edit of that work item's request. `request approve <key>` moves it to
+- The classification lists the draft in `requests` with `workItem` set, and the dispatcher reports it once,
+  in its cycle report, as an edit of that work item's request; it runs `request approve <key>` or `request
+  reject <key> --reason <text>` when the user says so for that draft in a message. `request approve <key>` moves it to
   `accepted/`; the request filer then runs `work-item new edit --work-item <target>` with `--title` and
   `--request` as the draft gives them, in the main checkout under the main-checkout lock, and commits it as
   `<target>: request(edit): <resulting title>` with a `Request-Draft: <key>` line.
@@ -1166,8 +1167,11 @@ filer files the approved ones. The code is in `.claude/scripts/`:
   that lacks any of the five keys does not parse. The body has the sections
   "Observed need" (the repository and work item where the problem was seen,
   with the evidence), "Required behavior" and "Scope limits".
-- **The decision.** The dispatcher, and no other agent, runs the state script
-  on the user's answer. `request approve <key>` moves
+- **The decision.** The dispatcher reports each draft once, in its cycle report, when it first
+  appears in `requests` (`key`, `title`, `priority`, `requestedBy` and `path`), and later reports give only the
+  number of drafts awaiting approval; it never opens a blocking question for a draft, so a draft awaiting
+  approval delays no other dispatching. The dispatcher, and no other agent, runs the state script's
+  `request approve` or `request reject` command when the user says so for that draft in a message. `request approve <key>` moves
   `requires-approval/<key>.md` to `accepted/`. `request reject <key> --reason
   <text>` moves it to `rejected/` and writes the reason to
   `rejected/<key>.reason`. Each is one rename and logs a `request-approved` or
@@ -3028,6 +3032,22 @@ layer file):
   classified `score` and `sdlc-work-item-scorer` scores it before the planner runs (section 5);
   with `"off"` it is planned as before. It is a team policy key, like `acceptance`, and there is
   no `launch.mjs` option for it.
+- `staleLock` (WI-0324) is `"needs-user"` by default and accepts `"needs-user"` and
+  `"release-integrator-when-clean"` in any layer that may set it (the committed file included); any other
+  value is a rejected value that names the file and the key. With `"needs-user"` the dispatcher asks the user
+  about every stale lock, as before. With `"release-integrator-when-clean"` the state-script command
+  `release-stale-integrator-locks`, which the dispatcher runs first in every dispatch cycle (so at session start
+  too), releases without a question each integrator lock not held by the merge train whose holder is gone
+  (it was taken in an entry session that has ended, or the running session has no live integrator claim for
+  its merge target) when the main checkout has the lock's merge target checked out, has no merge, rebase or
+  cherry-pick in progress and has no tracked file with an uncommitted change (untracked files are not checked).
+  Each release is one `stale-lock-released` event (`lock`, `target`, `heldBy` as `{ owner, workItemId, entryPid }`
+  and `condition`, `entry-session-ended` or `no-integrator-claim`) that the dispatcher names in one line of its
+  cycle report. When a check fails the lock stays, and its `stale-lock` entry stays `needs-user` with a reason
+  that names each failed check and what it found. A release starts and repairs nothing: no claim, flag, item
+  state, ref or worktree changes, a context worktree stopped in a rebase included. The main-checkout, steward
+  and branch locks and an integrator lock held by the merge train are never released this way, and `unlock`,
+  `release-ended` and what the dispatcher does when the user tells it to unlock a stale lock are unchanged.
 - The effective configuration is recorded in
   `<git-common-dir>/sdlc-orchestrator/config.json`. `session.json` next to it
   records only the launch options, as `{ "schema": ".../orchestrator-session/v1",
