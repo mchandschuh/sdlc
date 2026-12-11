@@ -8740,13 +8740,36 @@ async function landFixture(options: LandOptions = {}): Promise<LandFixture> {
 async function landRun(fixture: LandFixture, args: readonly string[]): Promise<StateResult> {
   const environment: NodeJS.ProcessEnv = { ...gitEnvironment, HOME: fixture.home };
   delete environment.SDLC_CONFIG;
+  let run: StateResult;
   try {
     const { stdout, stderr } = await execFileAsync('node', [join(scripts, 'sdlc-orchestrator-state.mjs'), ...args, '--repository', fixture.root], { encoding: 'utf8', env: environment, maxBuffer: 16 * 1024 * 1024 });
-    return { status: 0, stdout, stderr };
+    run = { status: 0, stdout, stderr };
   } catch (error) {
     const failed = error as { code?: number; stdout?: string; stderr?: string };
-    return { status: typeof failed.code === 'number' ? failed.code : 1, stdout: failed.stdout ?? '', stderr: failed.stderr ?? '' };
+    run = { status: typeof failed.code === 'number' ? failed.code : 1, stdout: failed.stdout ?? '', stderr: failed.stderr ?? '' };
   }
+  return landSettled(fixture, run);
+}
+
+/** The `primary-gates-verify` events of the fixture's event log with `phase`, in order. */
+async function landVerificationEvents(root: string, phase: 'start' | 'end'): Promise<Array<Record<string, unknown>>> {
+  const log = join(root, '.git', 'sdlc-orchestrator', 'events.jsonl');
+  if (!existsSync(log)) return [];
+  return (await readFile(log, 'utf8')).split('\n').filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>)
+    .filter((event) => event.type === 'primary-gates-verify' && event.phase === phase);
+}
+
+/**
+ * Returns `run` once every verification of the primary branch that the command started (a detached process) has ended, so
+ * that none outlives the fixture the test removes afterwards.
+ */
+async function landSettled(fixture: LandFixture, run: StateResult): Promise<StateResult> {
+  const deadline = Date.now() + 120_000;
+  while ((await landVerificationEvents(fixture.root, 'end')).length < (await landVerificationEvents(fixture.root, 'start')).length) {
+    if (Date.now() > deadline) throw new Error('timed out waiting for the verification of the primary branch to end');
+    await new Promise((resolveSleep) => setTimeout(resolveSleep, 25));
+  }
+  return run;
 }
 
 function landArguments(fixture: LandFixture, extra: readonly string[] = [], round = 1, commit = fixture.commit): string[] {
@@ -9118,4 +9141,45 @@ describe('WI-0202 land-plan', () => {
     expect(events.find((event) => event.type === 'unlock' && event.lock === 'integrator')).toMatchObject({ target: 'master', owner: 'sdlc-integrator', workItemId: LAND_ITEM, released: true });
     expect(existsSync(join(fixture.root, '.git', 'sdlc-integrator.lock')), 'the target lock is free afterwards').toBe(false);
   }, LAND_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0202-10000000_TC-STARTS-VERIFICATION
+  it('WI-0202-10000000_TC-STARTS-VERIFICATION starts the verification of the primary branch for the merge commit of a landed plan, once, and for no refused, failed or conflicting run', async () => {
+    // A landed plan: one start event for the merge commit, whose verification ends.
+    const landed = await landFixture();
+    const run = await landRun(landed, landArguments(landed, ['--trailer', LAND_TRAILER]));
+    expect(run.status, run.stdout + run.stderr).toBe(0);
+    const merge = landReport(run).mergeCommit;
+    expect(merge).toBe(await git(landed.root, ['rev-parse', 'master']));
+    const starts = await landVerificationEvents(landed.root, 'start');
+    expect(starts, 'one verification started').toHaveLength(1);
+    expect(starts[0]).toMatchObject({ branch: 'master', commit: merge });
+    const ends = await landVerificationEvents(landed.root, 'end');
+    expect(ends, 'and ended').toHaveLength(1);
+    expect(ends[0]).toMatchObject({ branch: 'master', commit: merge, outcome: 'passed' });
+
+    // A landing whose dependents step adds a commit: the verification is of the merge commit, started once, right after the merge.
+    const recorded = await landFixture({ dependents: 'changes' });
+    const recordedRun = await landRun(recorded, landArguments(recorded, ['--trailer', LAND_TRAILER]));
+    expect(recordedRun.status, recordedRun.stdout + recordedRun.stderr).toBe(0);
+    const recordedReport = landReport(recordedRun);
+    expect(recordedReport.dependents).toMatchObject({ outcome: 'succeeded', changed: true });
+    const recordedStarts = await landVerificationEvents(recorded.root, 'start');
+    expect(recordedStarts).toHaveLength(1);
+    expect(recordedStarts[0]).toMatchObject({ branch: 'master', commit: recordedReport.mergeCommit });
+    expect(await landVerificationEvents(recorded.root, 'end')).toHaveLength(1);
+
+    // No merge commit, no verification: a held lock (exit 2), a failed check (exit 3) and a conflicting merge (exit 3).
+    const held = await landFixture();
+    expect((await state(held.root, ['lock', '--name', 'integrator', '--target', 'master', '--owner', 'another-agent', '--work-item', 'WI-0099'])).status).toBe(0);
+    expect((await landRun(held, landArguments(held, ['--trailer', LAND_TRAILER]))).status).toBe(2);
+    const outside = await landFixture({ outside: true });
+    expect((await landRun(outside, landArguments(outside, ['--trailer', LAND_TRAILER]))).status).toBe(3);
+    const conflicting = await landFixture({ conflict: true });
+    const conflict = await landRun(conflicting, landArguments(conflicting, ['--trailer', LAND_TRAILER]));
+    expect(conflict.status, conflict.stdout + conflict.stderr).toBe(3);
+    expect(landReport(conflict).failure).toMatchObject({ phase: 'merge' });
+    for (const fixture of [held, outside, conflicting]) {
+      expect(await landVerificationEvents(fixture.root, 'start'), 'no verification started without a merge commit').toEqual([]);
+    }
+  }, LAND_TIMEOUT * 2);
 });
