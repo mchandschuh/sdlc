@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.handschuh.dev/sdlc/migration-record/v1",
+  "title": "SDLC Migration Record v1",
+  "description": "Closed document `<sdlc home>/migrations/<id>.json`, which `sdlc migrate` writes before it removes the legacy links of the machine (`~/.claude/agents` and an `sdlc` entry of PATH that are symbolic links into an sdlc source checkout) and the version-suffixed agent copies that earlier launches from a bundle left in a `~/.claude/agents` directory, and `sdlc migrate --rollback` reads to recreate the links. It holds the path of each link and the text the link held, the path of each removed agent copy (which a rollback never restores), and when the record was rolled back. It lists at least one link or one removed file.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "id",
+    "createdAt",
+    "rolledBackAt"
+  ],
+  "properties": {
+    "schema": {
+      "const": "https://schemas.handschuh.dev/sdlc/migration-record/v1",
+      "description": "The migration-record schema identifier.",
+      "examples": [
+        "https://schemas.handschuh.dev/sdlc/migration-record/v1"
+      ]
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}\\.[0-9]{3}Z(?:-[0-9]+)?$",
+      "description": "The name of the record file without `.json`: the UTC time of the run with milliseconds, `:` written as `-`, followed by `-<n>` when that name was taken. The ids sort in the order of the runs, which is how `--rollback` finds the newest record.",
+      "examples": [
+        "2026-12-03T20-10-21.123Z"
+      ]
+    },
+    "createdAt": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$",
+      "description": "The UTC time of the run that wrote the record, in ISO 8601 with milliseconds.",
+      "examples": [
+        "2026-12-03T20:10:21.123Z"
+      ]
+    },
+    "links": {
+      "type": "array",
+      "minItems": 1,
+      "description": "The symbolic links the run removed, in the order it removed them. Absent when the run removed none.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "target"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The absolute path of the link.",
+            "examples": [
+              "/home/user/.claude/agents"
+            ]
+          },
+          "target": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The text the link held (what `readlink` printed), as written: a relative target stays relative.",
+            "examples": [
+              "/home/user/src/sdlc/.claude/agents"
+            ]
+          }
+        }
+      },
+      "examples": [
+        [
+          {
+            "path": "/home/example/.claude/agents",
+            "target": "/home/example/src/sdlc/.claude/agents"
+          }
+        ]
+      ]
+    },
+    "removedFiles": {
+      "type": "array",
+      "minItems": 1,
+      "description": "The version-suffixed agent copies (regular files `<agent><suffix>.md` in `~/.claude/agents`) the run removed, in the order it removed them. Absent when the run removed none. `--rollback` never recreates them.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The absolute path of the removed file.",
+            "examples": [
+              "/home/user/.claude/agents/sdlc-planner-0-12-3-0123456789ab.md"
+            ]
+          }
+        }
+      },
+      "examples": [
+        [
+          {
+            "path": "/home/example/.claude/agents/sdlc-planner-0-12-3-0123456789ab.md"
+          }
+        ]
+      ]
+    },
+    "rolledBackAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$",
+      "description": "The UTC time of the rollback that restored the links, or null while the record has not been rolled back.",
+      "examples": [
+        null,
+        "2026-12-03T21:00:00.000Z"
+      ]
+    }
+  },
+  "anyOf": [
+    {
+      "required": [
+        "links"
+      ]
+    },
+    {
+      "required": [
+        "removedFiles"
+      ]
+    }
+  ],
+  "examples": [
+    {
+      "schema": "https://schemas.handschuh.dev/sdlc/migration-record/v1",
+      "id": "2026-12-03T20-10-21.123Z",
+      "createdAt": "2026-12-03T20:10:21.123Z",
+      "links": [
+        {
+          "path": "/home/user/.claude/agents",
+          "target": "/home/user/src/sdlc/.claude/agents"
+        }
+      ],
+      "rolledBackAt": null
+    }
+  ]
+}

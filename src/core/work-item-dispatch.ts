@@ -6,13 +6,15 @@ import YAML from 'yaml';
 import { ForeignWorkItemReader, type ForeignWorkItem, type RepositoryRegistry } from './foreign-work-items.js';
 import { repositoryIdentifier } from './global-reference.js';
 import { classifyDependency } from './work-item-dependencies.js';
+import { parseRepositoryGuidelines } from './repository-guidelines.js';
+import { parseRequestDocument, WITHDRAWN_STATUS } from './work-item-request.js';
 
 const execFileAsync = promisify(execFile);
 
 export const WORK_ITEM_DISPATCH_SCHEMA = 'https://schemas.handschuh.dev/sdlc/cli-work-item-dispatch/v1' as const;
 
-/** The stages a work item can be in, in the order the request lists them. */
-export const DISPATCH_STAGES = ['plan', 'implement', 'review', 'rework', 'integrate', 'needs-user', 'blocked', 'in-progress', 'other'] as const;
+/** The stages a work item can be in, `accept` (WI-0267) first and then in the order the request lists them. */
+export const DISPATCH_STAGES = ['accept', 'plan', 'implement', 'review', 'rework', 'integrate', 'needs-user', 'blocked', 'in-progress', 'other'] as const;
 export type DispatchStage = typeof DISPATCH_STAGES[number];
 
 /** A work item whose third review round still requests changes needs the user. */
@@ -46,6 +48,8 @@ export interface WorkItemDispatchReport {
 }
 
 const WORK_ITEMS = '.docs/work-items';
+/** The guidelines file the acceptance stage checks, committed on the primary branch (WI-0154). */
+const GUIDELINES_PATH = '.docs/repository-guidelines.md';
 const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
 const CONCURRENCY = 8;
 
@@ -148,6 +152,58 @@ async function commitsTouching(root: string, primary: string, branch: string, pa
   return new Set(lines(await git(root, ['log', '--format=%H', `${primary}..${branch}`, '--', ...paths])));
 }
 
+/** A stable text of a parsed value, with object keys sorted, so two parses of equal records compare equal. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  const object = objectValue(value);
+  if (object) return `{${Object.keys(object).sort().map((key) => `${JSON.stringify(key)}:${canonical(object[key])}`).join(',')}}`;
+  return JSON.stringify(value) ?? 'undefined';
+}
+
+/** A task record's `task.intent` and the rest of the parsed record, each as a stable text; undefined when the record has no `task` mapping. */
+function splitIntent(envelope: unknown): { readonly intent: string; readonly rest: string } | undefined {
+  const object = objectValue(envelope);
+  const task = objectValue(object?.task);
+  if (!object || !task) return undefined;
+  const { intent, ...rest } = task;
+  return { intent: canonical(intent), rest: canonical({ ...object, task: rest }) };
+}
+
+/**
+ * Whether a commit changes a task record only in its `task.intent`: the parent has the record, both versions parse, the
+ * parsed record without `task.intent` is equal and `task.intent` differs. A commit that adds or deletes the record, changes
+ * anything else in it, or leaves it parsed-equal (a comment-only change) does not.
+ */
+function changesOnlyIntent(before: string | undefined, after: string | undefined): boolean {
+  if (before === undefined || after === undefined) return false;
+  try {
+    const previous = splitIntent(YAML.parse(before) as unknown);
+    const current = splitIntent(YAML.parse(after) as unknown);
+    return previous !== undefined && current !== undefined && previous.rest === current.rest && previous.intent !== current.intent;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The review commits of each review task record: the commits of `primary..branch` that touch the record, without those
+ * whose only change to it is to `task.intent`. Such a commit, which an implementer makes to correct a review record's
+ * intent after a reviewer's finding asked for it through a scope request, is an implementation commit, not a review.
+ */
+async function reviewCommitsByRecord(root: string, primary: string, branch: string, reviews: readonly TaskRecord[]): Promise<Map<string, Set<string>>> {
+  const byRecord = new Map<string, Set<string>>();
+  for (const review of reviews) {
+    const counted = new Set<string>();
+    for (const sha of await commitsTouching(root, primary, branch, [review.path])) {
+      const before = await git(root, ['show', `${sha}^:${review.path}`]);
+      const after = await git(root, ['show', `${sha}:${review.path}`]);
+      if (!changesOnlyIntent(before, after)) counted.add(sha);
+    }
+    byRecord.set(review.path, counted);
+  }
+  return byRecord;
+}
+
 /** `changes-requested`, `changes_requested` and `Changes Requested` are the same decision. */
 function normalizeDecision(decision: unknown): string | undefined {
   return typeof decision === 'string' ? decision.trim().toLowerCase().replace(/[\s-]+/gu, '_') : undefined;
@@ -155,7 +211,8 @@ function normalizeDecision(decision: unknown): string | undefined {
 
 /**
  * Review history of a context branch. A round is a run of review commits: a second commit in the same
- * round does not start a new round. Only an implementation commit in between does.
+ * round does not start a new round. Only an implementation commit in between does. A review commit is a
+ * commit that changes a review record in more than its `task.intent` (`reviewCommitsByRecord`).
  */
 function reviewHistory(order: ReadonlyMap<string, number>, implementationCommits: ReadonlySet<string>, reviewCommits: ReadonlySet<string>): { rounds: number; reviewedAfterImplementation: boolean } {
   let rounds = 0;
@@ -163,7 +220,7 @@ function reviewHistory(order: ReadonlyMap<string, number>, implementationCommits
   let last: 'review' | 'implementation' | undefined;
   for (const sha of order.keys()) {
     if (reviewCommits.has(sha)) {
-      // A commit that touches both records is the reviewer completing the tasks: a review commit.
+      // A commit that changes a review record beyond its intent is a review, also when it touches the implementation record.
       if (implementedSinceReview) rounds += 1;
       implementedSinceReview = false;
       last = 'review';
@@ -186,15 +243,15 @@ async function classifyBranch(root: string, primary: string, workItemId: string,
   const reviews = tasks.get('review') ?? [];
   const order = await commitOrder(root, primary, branch);
   const implementationCommits = await commitsTouching(root, primary, branch, implementations.map((task) => task.path));
-  const reviewCommits = await commitsTouching(root, primary, branch, reviews.map((task) => task.path));
+  const reviewRecordCommits = await reviewCommitsByRecord(root, primary, branch, reviews);
+  const reviewCommits = new Set([...reviewRecordCommits.values()].flatMap((counted) => [...counted]));
   const { rounds, reviewedAfterImplementation } = reviewHistory(order, implementationCommits, reviewCommits);
 
-  // The decision of the review record that was committed last.
+  // The decision of the review record whose last review commit is the latest.
   let review: TaskRecord | undefined;
   let reviewPosition = -1;
   for (const task of reviews) {
-    const touching = await commitsTouching(root, primary, branch, [task.path]);
-    const position = Math.max(-1, ...[...touching].map((sha) => order.get(sha) ?? -1));
+    const position = Math.max(-1, ...[...(reviewRecordCommits.get(task.path) ?? [])].map((sha) => order.get(sha) ?? -1));
     if (position >= reviewPosition) {
       reviewPosition = position;
       review = task;
@@ -325,12 +382,107 @@ async function incompleteDependencies(root: string, primary: string, record: unk
   return incomplete;
 }
 
+/**
+ * The work items a committed request declares in its front-matter `dependsOn` (WI-0156) that have no committed
+ * work-item.json at `ref`, in declaration order. A request that breaks the request document rule declares nothing.
+ * `text` is each one as the blocking reason names it: its identifier, followed by ` (rejected)` when its own
+ * request at `ref` records the decision `rejected` (WI-0265).
+ */
+async function unplannedRequestDependencies(root: string, ref: string, requestPath: string): Promise<Array<{ readonly id: string; readonly text: string }>> {
+  const source = await git(root, ['show', `${ref}:${requestPath}`]);
+  const declared = source === undefined ? [] : parseRequestDocument(source)?.dependsOn ?? [];
+  const unplanned: Array<{ readonly id: string; readonly text: string }> = [];
+  for (const dependency of declared) {
+    if (await readJson(root, ref, `${WORK_ITEMS}/${dependency}/work-item.json`) !== undefined) continue;
+    const request = await git(root, ['show', `${ref}:${WORK_ITEMS}/${dependency}/work-item-request.md`]);
+    const rejected = request !== undefined && parseRequestDocument(request)?.acceptance?.decision === 'rejected';
+    unplanned.push({ id: dependency, text: rejected ? `${dependency} (rejected)` : dependency });
+  }
+  return unplanned;
+}
+
+/** The acceptance setting of this classification and the guidelines check, which runs at most once and only when a request needs it. */
+interface AcceptanceContext {
+  readonly setting: 'on' | 'off';
+  /** `valid`, `missing` (no committed file on the primary branch) or `invalid` (a committed file that does not validate). */
+  readonly guidelines: () => Promise<'valid' | 'missing' | 'invalid'>;
+}
+
+function acceptanceContext(root: string, primary: string, setting: 'on' | 'off'): AcceptanceContext {
+  let checked: Promise<'valid' | 'missing' | 'invalid'> | undefined;
+  return {
+    setting,
+    guidelines: () => {
+      checked ??= git(root, ['show', `${branchRef(primary)}:${GUIDELINES_PATH}`]).then((source) => {
+        if (source === undefined) return 'missing';
+        return parseRepositoryGuidelines(source).findings.length === 0 ? 'valid' : 'invalid';
+      });
+      return checked;
+    },
+  };
+}
+
+/**
+ * Whether the `<ID>-planning` branch has a commit beyond the primary branch that changes a path under the work
+ * item's directory: planning has begun, so the request counts as accepted whatever its record says (WI-0267).
+ */
+async function planningHasBegun(root: string, primary: string, workItemId: string): Promise<boolean> {
+  const branch = branchRef(`${workItemId}-planning`);
+  if (!await refExists(root, branch)) return false;
+  return lines(await git(root, ['log', '--format=%H', `${branchRef(primary)}..${branch}`, '--', `${WORK_ITEMS}/${workItemId}/`])).length > 0;
+}
+
+/**
+ * The acceptance setting recorded in the effective orchestrator configuration of the repository at `root`, which
+ * launch.mjs writes to `<git common directory>/sdlc-orchestrator/config.json` (WI-0267): `on` only when that file is a
+ * JSON object whose `acceptance` is `"on"`. A missing or unreadable file, a file that is not a JSON object, and every
+ * other value are `off`; nothing here fails.
+ */
+export async function recordedAcceptance(root: string): Promise<'on' | 'off'> {
+  const common = (await git(root, ['rev-parse', '--git-common-dir']))?.trim();
+  if (!common) return 'off';
+  try {
+    const recorded = objectValue(JSON.parse(await readFile(join(resolve(root, common), 'sdlc-orchestrator', 'config.json'), 'utf8')) as unknown);
+    return recorded?.acceptance === 'on' ? 'on' : 'off';
+  } catch {
+    return 'off';
+  }
+}
+
 /** Classify one work-item directory of the primary branch, given its record there; undefined when it is complete or holds no record. */
-async function classifyWorkItem(root: string, fallbackPrimary: string, workItemId: string, record: unknown, context: DependencyContext | undefined): Promise<DispatchItem | undefined> {
+async function classifyWorkItem(root: string, fallbackPrimary: string, workItemId: string, record: unknown, context: DependencyContext | undefined, acceptance: AcceptanceContext): Promise<DispatchItem | undefined> {
   const base = `${WORK_ITEMS}/${workItemId}`;
   const fallbackRef = branchRef(fallbackPrimary);
   if (record === undefined) {
     if ((await listNames(root, fallbackRef, base)).includes('work-item-request.md')) {
+      // A request whose front matter says `status: withdrawn` will not be done: no planner is started for it, and it
+      // waits for nothing.
+      const request = await git(root, ['show', `${fallbackRef}:${base}/work-item-request.md`]);
+      if (request !== undefined && parseRequestDocument(request)?.status === WITHDRAWN_STATUS) {
+        return dispatchItem({ workItemId, stage: 'other', reason: 'work item is withdrawn (request only)' });
+      }
+      const parsed = request === undefined ? undefined : parseRequestDocument(request);
+      // A rejected request is never planned (stage.md, "Rejected"), whatever the setting says.
+      if (parsed?.acceptance?.decision === 'rejected') {
+        return dispatchItem({ workItemId, stage: 'other', reason: 'work item is rejected (request only)' });
+      }
+      // With the setting on, a request without a decision is checked before any dependency wait; a planning branch with
+      // planning commits counts as accepted. An accepted request, and every request with the setting off, goes on as before.
+      if (acceptance.setting === 'on' && parsed?.acceptance === undefined && !await planningHasBegun(root, fallbackPrimary, workItemId)) {
+        const guidelines = await acceptance.guidelines();
+        if (guidelines === 'missing') {
+          return dispatchItem({ workItemId, stage: 'blocked', reason: `${GUIDELINES_PATH} is missing on the primary branch (${fallbackPrimary}), so the request cannot be checked` });
+        }
+        if (guidelines === 'invalid') {
+          return dispatchItem({ workItemId, stage: 'blocked', reason: `${GUIDELINES_PATH} on the primary branch (${fallbackPrimary}) does not validate, so the request cannot be checked` });
+        }
+        return dispatchItem({ workItemId, stage: 'accept', reason: 'request awaits an acceptance decision (request only)' });
+      }
+      // A request waits until every work item it declares has a work-item.json on the primary branch, whatever its status.
+      const unplanned = await unplannedRequestDependencies(root, fallbackRef, `${base}/work-item-request.md`);
+      if (unplanned.length > 0) {
+        return dispatchItem({ workItemId, stage: 'blocked', dependsOn: unplanned.map(({ id }) => id), reason: `request waits on dependencies without a work-item.json: ${unplanned.map(({ text }) => text).join(', ')}` });
+      }
       return dispatchItem({ workItemId, stage: 'plan', reason: 'work item is written (request only)' });
     }
     return undefined;
@@ -405,26 +557,38 @@ export interface ClassifyWorkItemsOptions {
    * items dependsOn entries name. Without it nothing is registered, so every such repository is unavailable.
    */
   readonly repositories?: RepositoryRegistry;
+  /**
+   * The acceptance setting of the orchestrator configuration (WI-0267), `off` when not given. With `on`, a request
+   * without a decision is `accept`, or `blocked` while the committed guidelines of the primary branch are missing or
+   * invalid, unless its planning branch has planning commits.
+   */
+  readonly acceptance?: 'on' | 'off';
 }
 
 /**
  * Classify every work item of the repository at `root` into the stage that needs an agent next.
  *
  * Work-item facts come only from committed Git objects at `refs/heads/<primary>` and at each work item's
- * context branch, never from a working tree or the index. The stage rules are those of `classifyRepository`
- * and `classifyBranch` of .claude/scripts/sdlc-dispatch-preview.mjs with empty orchestrator state, except
- * that every request-only item is `plan`, a complete branch is `integrate` without a re-review check, the
- * review limit is fixed at three rounds, and an in-progress item stays `in-progress`. A dependency on another
- * repository's work item is read from the primary branch of the checkout the registry names for that repository,
- * never fetched; the records of one repository are read with a fixed number of git processes. Nothing is written.
+ * context branch, never from a working tree or the index. The stage rules are those of `classify` and
+ * `classifyBranch` of src/core/work-item-dispatch-agents.ts (the classification `sdlc work-item dispatch agents`
+ * reports, and the interim script's before it became an adapter) with empty orchestrator state, except
+ * that every request-only item is `plan` (or `other` when its request is withdrawn or records the decision `rejected`, or, as in
+ * that module, `blocked` while a work item its request declares in its front-matter `dependsOn` has no work-item.json on the
+ * primary branch; with the acceptance setting `on`, a request without a decision is `accept`, or `blocked` while the committed
+ * guidelines of the primary branch are missing or invalid, unless its planning branch has planning commits),
+ * a complete branch is `integrate` without a re-review check, the review limit is fixed at three rounds, and an
+ * in-progress item stays `in-progress`. A dependency on another repository's work item is read from the primary branch
+ * of the checkout the registry names for that repository, never fetched; the records of one repository are read with
+ * a fixed number of git processes. Nothing is written.
  */
 export async function classifyWorkItems(root: string, options: ClassifyWorkItemsOptions = {}): Promise<WorkItemDispatchReport> {
   const primaryBranch = await refExists(root, branchRef('master')) ? 'master' : 'main';
   const workItemIds = (await listNames(root, branchRef(primaryBranch), WORK_ITEMS)).filter((name) => WORK_ITEM_ID.test(name)).sort();
   const records = await mapWithLimit(workItemIds, CONCURRENCY, (workItemId) => readJson(root, branchRef(primaryBranch), `${WORK_ITEMS}/${workItemId}/work-item.json`));
   const context = await dependencyContext(root, records, options.repositories);
+  const acceptance = acceptanceContext(root, primaryBranch, options.acceptance ?? 'off');
   const classified = await mapWithLimit(workItemIds.map((workItemId, index) => [workItemId, records[index]] as const), CONCURRENCY,
-    ([workItemId, record]) => classifyWorkItem(root, primaryBranch, workItemId, record, context));
+    ([workItemId, record]) => classifyWorkItem(root, primaryBranch, workItemId, record, context, acceptance));
   const common = (await git(root, ['rev-parse', '--git-common-dir']))?.trim();
   const commonDirectory = common ? resolve(root, common) : undefined;
   return {

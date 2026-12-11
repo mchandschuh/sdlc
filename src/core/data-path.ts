@@ -1,11 +1,14 @@
 /**
  * Exact, own-property data path selection for `sdlc work-item data` and `sdlc task data`.
  *
- * A data path is an absolute JSON Pointer (RFC 6901) restricted to object properties: it starts
- * with `/`, every segment is a literal property name, `~1` decodes to `/` and `~0` to `~`. The
- * reader never evaluates a path: wildcard, recursive-descent, predicate, expression, and
- * prototype-sensitive segments are rejected before traversal, traversal follows only own
- * properties of plain objects, and arrays and scalars end traversal with a boundary finding.
+ * A data path is an absolute JSON Pointer (RFC 6901): it starts with `/`, `~1` decodes to `/` and
+ * `~0` to `~`. A segment names an own property of a plain object, or, at an array, selects the
+ * element at that zero-based position when it is an array index (`0`, or a digit 1 to 9 followed
+ * by digits). The reader never evaluates a path: wildcard, recursive-descent, predicate,
+ * expression, and prototype-sensitive segments are rejected before traversal. An index past the
+ * end of an array is a missing path, any other segment at an array is a boundary finding (an
+ * array is never mapped over, and `-` selects nothing), and strings, numbers, booleans and null
+ * end traversal with a boundary finding.
  */
 
 export type DataPathFindingKind = 'invalid-path' | 'missing-path' | 'boundary';
@@ -26,6 +29,8 @@ export type DataSelection =
   | { readonly found: true; readonly value: unknown }
   | { readonly found: false; readonly finding: DataPathFinding };
 
+/** An RFC 6901 array index: `0`, or a digit 1 to 9 followed by digits, with no sign or leading zero. */
+const ARRAY_INDEX = /^(?:0|[1-9][0-9]*)$/u;
 /** Segments that name wildcards, recursive descent, or relative steps rather than properties. */
 const RESERVED_SEGMENTS = new Set(['*', '**', '.', '..']);
 /** Segments that address the prototype chain rather than record data. */
@@ -93,14 +98,38 @@ export function selectDataSegments(document: unknown, parsed: { readonly path: s
   for (let index = 0; index < parsed.segments.length; index += 1) {
     const segment = parsed.segments[index]!;
     const reached = location(parsed.segments.slice(0, index));
+    if (Array.isArray(current)) {
+      if (!ARRAY_INDEX.test(segment)) {
+        return {
+          found: false,
+          finding: {
+            kind: 'boundary',
+            path: parsed.path,
+            message: `Data path "${parsed.path}" cannot continue at ${reached}, which is an array; array elements are selected by a zero-based index such as /0, not by "${segment}".`,
+          },
+        };
+      }
+      const position = Number(segment);
+      if (!Number.isSafeInteger(position) || position >= current.length) {
+        return {
+          found: false,
+          finding: {
+            kind: 'missing-path',
+            path: parsed.path,
+            message: `Data path not found: "${parsed.path}" (no element ${segment} in the array at ${reached}, which has ${current.length} ${current.length === 1 ? 'element' : 'elements'}).`,
+          },
+        };
+      }
+      current = current[position];
+      continue;
+    }
     if (!isPlainObject(current)) {
-      const detail = Array.isArray(current) ? '; array traversal is not supported' : '';
       return {
         found: false,
         finding: {
           kind: 'boundary',
           path: parsed.path,
-          message: `Data path "${parsed.path}" cannot continue at ${reached}, which is ${describeValue(current)}${detail}.`,
+          message: `Data path "${parsed.path}" cannot continue at ${reached}, which is ${describeValue(current)}.`,
         },
       };
     }

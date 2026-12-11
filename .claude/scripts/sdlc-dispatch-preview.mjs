@@ -1,69 +1,70 @@
 #!/usr/bin/env node
-// Interim dispatch classifier for sdlc-claude-entry.
+// Adapter over `sdlc work-item dispatch agents` for the orchestrator scripts.
 //
 // Usage: node <sdlc>/.claude/scripts/sdlc-dispatch-preview.mjs [--repository <path>] [--primary <branch>]
 //
-// Classifies every work item of one repository into the stage that needs an agent next, then applies the
-// configured caps, the claims and the locks to produce `start`: the exact agents the dispatcher starts
-// now, each with its complete prompt. The dispatcher decides nothing.
+// The dispatch classification (WI-0119) lives in src/core/work-item-dispatch-agents.ts and is run by the CLI
+// command `sdlc work-item dispatch agents [--json]`, which sdlc-claude-entry runs. This module classifies nothing:
+// it holds no stage, round, prompt, cap or start-order rule. `classifyRepository(root, options)` keeps its
+// synchronous signature and its options (`config`, `primary`) and returns the report of that code, loaded from the
+// build (dist/) of the same sdlc checkout; `reviewLimitState` and the command-line tail below do the same. Run
+// `yarn build` in the checkout after changing src/core/work-item-dispatch-agents.ts.
+//
+// The one thing the classification of this script did that the command does not is a write: each call first applies
+// a change of the orchestrator configuration file to the running session (`reloadConfig` of
+// sdlc-orchestrator-lib.mjs), which stores a valid change and logs it as a `config-changed` event, and an invalid
+// file leaves the last valid configuration in force. The command is read-only, so that write stays here, before the
+// call is delegated; the report, including its `config-invalid` attention entry, is the command's. A configuration
+// passed in by the caller is used as given and is never stored.
+//
+// Why this module and tests/claude-entry-dispatch.test.ts stay instead of being retired:
+// - sdlc-dispatch-watch.mjs, sdlc-status.mjs and sdlc-orchestrator-state.mjs import `classifyRepository`,
+//   `planningOverlap`, `scopeRequestCheck`, `reviewLimitState` and `fallbackPrimaryBranch` synchronously from this
+//   path, and launch.mjs reaches them through those scripts. Other work items own them, so their import stays valid.
+// - `planningOverlap` and `scopeRequestCheck` back state-script subcommands (`planning-overlap`, `scope-request`)
+//   that are not classification; they read committed Git objects with the helpers below and stay as they were.
+// - tests/claude-entry-dispatch.test.ts proves the dispatcher's rules (WI-0073, WI-0086, WI-0091, WI-0097, WI-0099,
+//   WI-0110, WI-0111 and the other work items whose markers it carries) through `classifyRepository`. Moving those
+//   tests to the command would modify their markers, which the pre-commit testCase rule and the WI-0121 re-pin rule
+//   do not allow; through this adapter they now prove the command's code.
 //
 // Work-item facts come only from committed Git objects (the primary branch, each planning branch and each
-// context branch), never from a working tree, so another agent's uncommitted edits never change the
-// result. Facts Git cannot carry (claims, locks, flags, upgrade and send-back requests) come from the
-// orchestrator state in the Git common directory; see sdlc-orchestrator-lib.mjs.
-// Strategy-review rounds and verdicts are committed on the planning branch and read from there.
+// context branch), never from a working tree, so another agent's uncommitted edits never change the result.
 //
 // Committed records, task lists and branch existence are read with a few `git cat-file --batch` processes
-// per classification (CommittedObjects), and each history query runs once per classification. Nothing read
-// from Git is kept after the exported call returns, so every call sees the repository as it is then.
-//
-// It is replaced by `sdlc work-item dispatch --json` once that command is registered.
+// per call (CommittedObjects), and each history query runs once per call. Nothing read from Git is kept after the
+// exported call returns, so every call sees the repository as it is then.
 
 import { execFileSync } from 'node:child_process';
-import { statSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
 import YAML from 'yaml';
-import {
-  entryOwner, git, isStale, listClaims, loadConfig, lockOwner, MAIN_CHECKOUT_LOCK_MAX_AGE_MS, readItemState,
-  readJsonFile, readPrimaryGates, repositoryRoot, SDLC_ROOT, stewardCovered, withCommonDirectoryMemo,
-} from './sdlc-orchestrator-lib.mjs';
+import { git, reloadConfig, repositoryRoot, withCommonDirectoryMemo } from './sdlc-orchestrator-lib.mjs';
 
-export const DISPATCH_PREVIEW_SCHEMA = 'sdlc-claude-entry/dispatch-preview/v2';
-export const ACTIONABLE_STAGES = ['plan-integrate', 'integrate', 'review', 'strategy-review', 'scope-request-review', 'rework', 'resume', 'implement', 'plan-revise', 'plan', 'steward', 'needs-user'];
 const WORK_ITEMS = '.docs/work-items';
-export const STRATEGY_REVIEWS = 'strategy-review';
 const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
-// The global work-item reference form a work-item/v4 dependsOn entry may take, as src/core/work-item-dependencies.ts
-// defines it: the path names a work item and the selector names the work-item.json definition of the same work item.
-const GLOBAL_WORK_ITEM = /^sdlc:\/\/repo\/((?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+)\/([A-Z]{1,10}-[0-9]+)#work-item\.json%23work-item\/([A-Z]{1,10}-[0-9]+)$/u;
+const TASK_FILE = /\.(?:ya?ml|json)$/u;
 
-// Start order: work-item priority first (urgent, high, medium, low, nit; `medium` when none is stated, as
-// WI-0072 defines it), then the stage order below, which finishes what is closest to done first so
-// worktrees and caps are freed early, then the work-item id.
-const START_ORDER = ['plan-integrate', 'integrate', 'review', 'strategy-review', 'scope-request-review', 'rework', 'resume', 'implement', 'plan-revise', 'plan'];
-// The work-item priorities of src/core/work-item-request.ts (REQUEST_PRIORITIES), highest first.
-const PRIORITIES = ['urgent', 'high', 'medium', 'low', 'nit'];
-const DEFAULT_PRIORITY = 'medium';
-const ROLE_OF_STAGE = {
-  plan: 'planner', 'plan-revise': 'planner', 'strategy-review': 'strategyReviewer',
-  implement: 'implementer', rework: 'implementer', resume: 'implementer',
-  review: 'reviewer', 'scope-request-review': 'scopeRequestReviewer', integrate: 'integrator', 'plan-integrate': 'integrator',
-  steward: 'steward',
-};
-const AGENT_OF_ROLE = {
-  planner: 'sdlc-planner', strategyReviewer: 'sdlc-strategy-reviewer', implementer: 'sdlc-implementer',
-  reviewer: 'sdlc-reviewer', scopeRequestReviewer: 'sdlc-scope-request-reviewer', integrator: 'sdlc-integrator',
-  steward: 'sdlc-steward',
-};
+/**
+ * The compiled core of `sdlc work-item dispatch agents`, from dist/ of the checkout this script belongs to
+ * (`require` of an ES module is synchronous). Loaded on first use, so importing this module needs no build.
+ */
+function dispatchAgents() {
+  try {
+    return createRequire(import.meta.url)('../../dist/core/work-item-dispatch-agents.js');
+  } catch (error) {
+    throw new Error(`The dispatch classification is not built: run \`yarn build\` in the sdlc checkout (${error instanceof Error ? error.message : String(error)})`);
+  }
+}
 
-export function planningBranch(workItemId) {
+function planningBranch(workItemId) {
   return `${workItemId}-planning`;
 }
 
 function lines(output) {
   return output === undefined ? [] : output.split('\n').filter(Boolean);
 }
+
 
 // Object names `git cat-file --batch` reads exactly as `git show`, `git ls-tree` and `git rev-parse` resolve
 // them: one line each, and not an option. Any other name is read with the single command.
@@ -185,8 +186,6 @@ function prefetchSafely(objects, names) {
   }
 }
 
-const TASK_FILE = /\.(?:ya?ml|json)$/u;
-
 /** The object names of the task files of `workItemId` at `ref`, as `tasksAt` reads them. */
 function taskFileNames(objects, ref, workItemId) {
   const directory = `${WORK_ITEMS}/${workItemId}/steps`;
@@ -197,44 +196,6 @@ function taskFileNames(objects, ref, workItemId) {
 function prefetchTasks(objects, pairs) {
   prefetchSafely(objects, () => pairs.map(([ref, workItemId]) => `${ref}:${WORK_ITEMS}/${workItemId}/steps`));
   prefetchSafely(objects, () => pairs.flatMap(([ref, workItemId]) => taskFileNames(objects, ref, workItemId)));
-}
-
-/**
- * Reads what `classifyRepository` reads from committed objects for `workItemIds` with three batches: the
- * records on the primary branch, then the dependencies, context and planning branches they name, then the
- * task files of those branches and the newest strategy-review findings.
- */
-function prefetchRecords(objects, options, fallbackPrimary, workItemIds) {
-  prefetchSafely(objects, () => workItemIds.flatMap((id) => [`${fallbackPrimary}:${WORK_ITEMS}/${id}/work-item.json`, `${fallbackPrimary}:${WORK_ITEMS}/${id}`]));
-  const branches = [];
-  const planning = [];
-  prefetchSafely(objects, () => workItemIds.flatMap((id) => {
-    const base = `${WORK_ITEMS}/${id}`;
-    const record = readJson(objects, fallbackPrimary, `${base}/work-item.json`);
-    if (record === undefined) {
-      const ref = `refs/heads/${planningBranch(id)}`;
-      planning.push([ref, `${base}/${STRATEGY_REVIEWS}`]);
-      return [`${ref}^{commit}`, `${ref}:${base}/${STRATEGY_REVIEWS}`];
-    }
-    if (record === null || record.status === 'complete') return [];
-    const primary = options.primary ?? record.context?.mergeTarget?.branch ?? fallbackPrimary;
-    // Only bare IDs name a path here; a global reference to this repository is read once it is classified.
-    const dependencies = (Array.isArray(record.dependsOn) ? record.dependsOn : [])
-      .filter((dependency) => typeof dependency === 'string' && WORK_ITEM_ID.test(dependency))
-      .map((dependency) => `${primary}:${WORK_ITEMS}/${dependency}/work-item.json`);
-    const name = record.context?.branch?.name;
-    if (typeof name !== 'string') return dependencies;
-    const ref = `refs/heads/${name}`;
-    branches.push([ref, id]);
-    return [...dependencies, `${ref}^{commit}`, `${ref}:${base}/work-item.json`, `${ref}:${base}/steps`];
-  }));
-  prefetchSafely(objects, () => [
-    ...branches.flatMap(([ref, id]) => taskFileNames(objects, ref, id)),
-    ...planning.flatMap(([ref, directory]) => {
-      const round = Math.max(0, ...objects.listNames(ref, directory).map((name) => Number(/^round-([0-9]+)\.json$/u.exec(name)?.[1] ?? 0)));
-      return round > 0 ? [`${ref}:${directory}/round-${round}.json`] : [];
-    }),
-  ]);
 }
 
 function refExists(objects, ref) {
@@ -259,196 +220,6 @@ function readJson(objects, ref, path) {
   }
 }
 
-/**
- * One dependsOn entry classified as src/core/work-item-dependencies.ts classifies it: `current` for a bare ID or a
- * global work-item reference whose percent-decoded repository ID is `currentRepositoryId`, `foreign` for one naming
- * another repository, and `invalid` for any other value, including a repository segment that does not decode.
- */
-function classifyDependency(entry, currentRepositoryId) {
-  if (typeof entry !== 'string') return { kind: 'invalid' };
-  if (WORK_ITEM_ID.test(entry)) return { kind: 'current', workItemId: entry };
-  const match = GLOBAL_WORK_ITEM.exec(entry);
-  if (!match || match[2] !== match[3]) return { kind: 'invalid' };
-  let repositoryId;
-  try {
-    repositoryId = decodeURIComponent(match[1]);
-  } catch {
-    return { kind: 'invalid' };
-  }
-  return { kind: repositoryId === currentRepositoryId ? 'current' : 'foreign', repositoryId, workItemId: match[2] };
-}
-
-/**
- * The repository ID of the repository at `root`, as `repositoryIdentifier` of src/core/global-reference.ts computes
- * it: the normalized origin URL, otherwise `local/<basename of root>`. One local git process.
- */
-function repositoryIdentifier(root) {
-  const origin = git(root, ['config', '--get', 'remote.origin.url'])?.trim();
-  if (origin) {
-    const normalized = origin
-      .replace(/^[a-z]+:\/\//u, '')
-      .replace(/^git@/u, '')
-      .replace(/^[^:]+:/u, (prefix) => prefix.slice(0, -1) + '/')
-      .replace(/\.git$/u, '')
-      .replace(/^\/+|\/+$/gu, '');
-    if (normalized) return normalized;
-  }
-  return `local/${basename(root)}`;
-}
-
-/**
- * The `repositories` registry of the sdlc configuration, read at call time from the files the CLI's configuration
- * resolution reads, later files taking precedence: the package's .config/config.json, $HOME/.sdlc/config.json, and
- * config.json in the directory SDLC_CONFIG names. A file that is missing or not valid JSON adds nothing, and so does
- * an entry whose path is not an absolute path string. Entries keep the order the merged configuration gives them.
- */
-function sdlcRepositories() {
-  const files = [join(SDLC_ROOT, '.config', 'config.json'), join(homedir(), '.sdlc', 'config.json')];
-  if (process.env.SDLC_CONFIG) files.push(join(process.env.SDLC_CONFIG, 'config.json'));
-  const registry = {};
-  for (const file of files) {
-    const repositories = readJsonFile(file)?.repositories;
-    if (typeof repositories !== 'object' || repositories === null || Array.isArray(repositories)) continue;
-    for (const [name, path] of Object.entries(repositories)) {
-      if (typeof path === 'string' && path.startsWith('/')) registry[name] = path;
-    }
-  }
-  return Object.entries(registry);
-}
-
-function isDirectory(path) {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Reads the work items `wanted` names (repository ID to work-item IDs) from the registered checkouts of other
- * repositories, as the CLI's ForeignWorkItemReader finds them: the first registered checkout, in registry order, that
- * is an existing directory and whose repository ID matches; its primary branch is master when it exists, otherwise
- * main. Each repository costs one git process per registered checkout whose ID is computed and one `git cat-file
- * --batch` for the branch choice and every record, whatever the number of work items; nothing is fetched. Returns the
- * cause each work item blocks with, by the JSON key of [repository ID, work-item ID]; undefined when it is complete.
- */
-function foreignCauses(wanted) {
-  const causes = new Map();
-  if (wanted.size === 0) return causes;
-  const registry = sdlcRepositories();
-  const identifiers = new Map();
-  const identifierOf = (root) => {
-    if (!identifiers.has(root)) identifiers.set(root, repositoryIdentifier(root));
-    return identifiers.get(root);
-  };
-  for (const [repositoryId, workItemIds] of wanted) {
-    const key = (workItemId) => JSON.stringify([repositoryId, workItemId]);
-    const checkout = registry.find(([, root]) => isDirectory(root) && identifierOf(root) === repositoryId)?.[1];
-    if (checkout === undefined) {
-      for (const workItemId of workItemIds) causes.set(key(workItemId), 'repository unavailable');
-      continue;
-    }
-    const objects = new CommittedObjects(checkout);
-    const files = (ref) => [...workItemIds].flatMap((workItemId) => [`${ref}:${WORK_ITEMS}/${workItemId}/work-item.json`, `${ref}:${WORK_ITEMS}/${workItemId}/work-item-request.md`]);
-    prefetchSafely(objects, () => ['refs/heads/master^{commit}', 'refs/heads/main^{commit}', ...files('refs/heads/master'), ...files('refs/heads/main')]);
-    const branch = ['master', 'main'].find((name) => refExists(objects, `refs/heads/${name}`));
-    for (const workItemId of workItemIds) {
-      if (branch === undefined) {
-        causes.set(key(workItemId), 'repository unavailable');
-        continue;
-      }
-      const ref = `refs/heads/${branch}`;
-      const record = readJson(objects, ref, `${WORK_ITEMS}/${workItemId}/work-item.json`);
-      if (record === undefined) {
-        causes.set(key(workItemId), objects.exists(`${ref}:${WORK_ITEMS}/${workItemId}/work-item-request.md`) ? 'incomplete' : 'missing');
-      } else if (record === null) {
-        causes.set(key(workItemId), 'missing');
-      } else if (record.status !== 'complete') {
-        causes.set(key(workItemId), 'incomplete');
-      }
-    }
-  }
-  return causes;
-}
-
-/** The dependsOn entries of a record whose dependencies are evaluated: planned or active, with an array. */
-function evaluatedEntries(record) {
-  return (record?.status === 'planned' || record?.status === 'active') && Array.isArray(record.dependsOn) ? record.dependsOn : [];
-}
-
-/**
- * What the dependsOn entries of the classified records need beyond the primary branch, or undefined when every entry
- * is a bare ID: then the registry is not read and no repository ID is computed.
- */
-function dependencyContext(root, records) {
-  const entries = records.flatMap(evaluatedEntries);
-  if (entries.every((entry) => typeof entry === 'string' && WORK_ITEM_ID.test(entry))) return undefined;
-  const currentRepositoryId = repositoryIdentifier(root);
-  const wanted = new Map();
-  for (const entry of entries) {
-    const dependency = classifyDependency(entry, currentRepositoryId);
-    if (dependency.kind !== 'foreign') continue;
-    if (!wanted.has(dependency.repositoryId)) wanted.set(dependency.repositoryId, new Set());
-    wanted.get(dependency.repositoryId).add(dependency.workItemId);
-  }
-  return { currentRepositoryId, foreign: foreignCauses(wanted) };
-}
-
-/**
- * The dependsOn entries of `record` that are not complete, as declared, each with the reason text it adds. A bare ID
- * is read from `primary` as before and adds only itself; every other entry is classified first, never used as a path,
- * and adds `<entry> (<cause>)`: a global reference to the current repository is read from `primary` as its bare ID,
- * one to another repository from the dependency context, and anything else is invalid.
- */
-function incompleteDependencies(objects, primary, record, context) {
-  const incomplete = [];
-  for (const entry of evaluatedEntries(record)) {
-    if (typeof entry === 'string' && WORK_ITEM_ID.test(entry)) {
-      if (readJson(objects, primary, `${WORK_ITEMS}/${entry}/work-item.json`)?.status !== 'complete') incomplete.push({ entry, text: entry });
-      continue;
-    }
-    const declared = typeof entry === 'string' ? entry : JSON.stringify(entry) ?? String(entry);
-    const dependency = context === undefined ? { kind: 'invalid' } : classifyDependency(entry, context.currentRepositoryId);
-    let cause;
-    if (dependency.kind === 'invalid') {
-      cause = 'invalid';
-    } else if (dependency.kind === 'foreign') {
-      const key = JSON.stringify([dependency.repositoryId, dependency.workItemId]);
-      cause = context.foreign.has(key) ? context.foreign.get(key) : undefined;
-    } else {
-      const directory = `${WORK_ITEMS}/${dependency.workItemId}`;
-      const dependencyRecord = readJson(objects, primary, `${directory}/work-item.json`);
-      if (dependencyRecord === undefined) cause = listNames(objects, primary, directory).includes('work-item-request.md') ? 'incomplete' : 'missing';
-      else if (dependencyRecord === null) cause = 'missing';
-      else if (dependencyRecord.status !== 'complete') cause = 'incomplete';
-    }
-    if (cause !== undefined) incomplete.push({ entry: declared, text: `${declared} (${cause})` });
-  }
-  return incomplete;
-}
-
-/** The rank of a priority, 0 for `urgent` through 4 for `nit`; anything else ranks as `medium`. */
-function priorityRank(priority) {
-  return PRIORITIES.indexOf(PRIORITIES.includes(priority) ? priority : DEFAULT_PRIORITY);
-}
-
-/**
- * The front-matter `priority` of a work-item-request.md (WI-0072): a first line `---`, a YAML mapping, and a
- * closing `---` line. A `# Title` document, an unclosed block, or invalid YAML has none.
- */
-function requestPriority(text) {
-  if (typeof text !== 'string') return undefined;
-  const lines = text.split(/\r?\n/u);
-  if (lines[0] !== '---') return undefined;
-  const end = lines.indexOf('---', 1);
-  if (end < 0) return undefined;
-  try {
-    return YAML.parse(lines.slice(1, end).join('\n'))?.priority;
-  } catch {
-    return undefined;
-  }
-}
-
 /** Every task envelope of one work item at `ref`, grouped by taskType, in file-name order. */
 function tasksAt(objects, ref, workItemId) {
   const directory = `${WORK_ITEMS}/${workItemId}/steps`;
@@ -470,179 +241,6 @@ function tasksAt(objects, ref, workItemId) {
     tasks.get(type).push({ path: `${directory}/${name}`, envelope });
   }
   return tasks;
-}
-
-/** Position of every commit on `branch` that is not on `primary`, oldest first. */
-function commitOrder(objects, primary, branch) {
-  const order = new Map();
-  lines(branchCommits(objects, primary, branch)).forEach((sha, index) => order.set(sha, index));
-  return order;
-}
-
-/** `git rev-list --reverse <primary>..<branch>`: one line per commit, undefined when git fails. */
-function branchCommits(objects, primary, branch) {
-  return objects.run(['rev-list', '--reverse', `${primary}..${branch}`]);
-}
-
-function commitsTouching(objects, primary, branch, paths) {
-  if (paths.length === 0) return new Set();
-  return new Set(lines(objects.run(['log', '--format=%H', `${primary}..${branch}`, '--', ...paths])));
-}
-
-/** `changes-requested`, `changes_requested` and `Changes Requested` are the same decision. */
-function normalizeDecision(decision) {
-  return typeof decision === 'string' ? decision.trim().toLowerCase().replace(/[\s-]+/gu, '_') : undefined;
-}
-
-/**
- * Review history of a context branch. A round is a run of review commits: a second commit in the same
- * round, or a re-review after merging the primary branch, does not start a new round. Only an
- * implementation commit in between does.
- */
-function reviewHistory(order, implementationCommits, reviewCommits) {
-  let rounds = 0;
-  let implementedSinceReview = true;
-  let last;
-  let lastReview;
-  for (const sha of order.keys()) {
-    if (reviewCommits.has(sha)) {
-      // A commit that touches both records is the reviewer completing the tasks: a review commit.
-      if (implementedSinceReview) rounds += 1;
-      implementedSinceReview = false;
-      last = 'review';
-      lastReview = sha;
-    } else if (implementationCommits.has(sha)) {
-      implementedSinceReview = true;
-      last = 'implementation';
-    }
-  }
-  return { rounds, reviewedAfterImplementation: last === 'review', lastReview };
-}
-
-/**
- * Files a re-review must cover. Branches are brought up to date by rebasing, which leaves no merge commit,
- * so the integrator records the shared files and the rebased tip in the item state; the request stands
- * until a review commit exists on top of that tip. Merges of the primary branch into the branch (the older
- * practice) are still detected from the history.
- */
-function reReviewFiles(objects, primary, branch, lastReview, request, reviewCommits) {
-  if (request?.tip && Array.isArray(request.files) && request.files.length > 0) {
-    const onBranch = objects.run(['merge-base', '--is-ancestor', request.tip, branch]) !== undefined;
-    const reviewedSince = onBranch && lines(objects.run(['rev-list', `${request.tip}..${branch}`])).some((sha) => reviewCommits.has(sha));
-    if (!reviewedSince) return [...request.files].sort();
-  }
-  return lastReview ? mergedOverlap(objects, primary, branch, lastReview) : [];
-}
-
-/** Files this work item changed on its branch that a later merge of the primary branch also changed. */
-function mergedOverlap(objects, primary, branch, lastReview) {
-  const merges = lines(objects.run(['rev-list', '--merges', `${lastReview}..${branch}`]));
-  if (merges.length === 0) return [];
-  const own = new Set(lines(objects.run(['log', '--no-merges', '--format=', '--name-only', `${primary}..${branch}`])));
-  const shared = new Set();
-  for (const merge of merges) {
-    for (const file of lines(objects.run(['diff', '--name-only', `${merge}^1`, merge]))) if (own.has(file)) shared.add(file);
-  }
-  return [...shared].sort();
-}
-
-function classifyBranch(objects, primary, workItemId, record, branch, state, config) {
-  const workItem = readJson(objects, branch, `${WORK_ITEMS}/${workItemId}/work-item.json`) ?? record;
-  const tasks = tasksAt(objects, branch, workItemId);
-  const implementations = [...(tasks.get('implementation') ?? []), ...(tasks.get('rework') ?? [])];
-  const reviews = tasks.get('review') ?? [];
-  const order = commitOrder(objects, primary, branch);
-  const implementationCommits = commitsTouching(objects, primary, branch, implementations.map((task) => task.path));
-  const reviewCommits = commitsTouching(objects, primary, branch, reviews.map((task) => task.path));
-  const { rounds, reviewedAfterImplementation, lastReview } = reviewHistory(order, implementationCommits, reviewCommits);
-
-  // The decision of the review record that was committed last.
-  let review;
-  let reviewPosition = -1;
-  for (const task of reviews) {
-    const position = Math.max(-1, ...[...commitsTouching(objects, primary, branch, [task.path])].map((sha) => order.get(sha) ?? -1));
-    if (position >= reviewPosition) {
-      reviewPosition = position;
-      review = task;
-    }
-  }
-  const decision = normalizeDecision(review?.envelope?.task?.result?.decision);
-
-  if (state.handoff) {
-    return { stage: 'rework', round: Math.max(rounds, 1), record: state.handoff.briefPath, reason: `handed to an implementer: ${state.handoff.reason ?? 'no reason recorded'}` };
-  }
-  if (reviewedAfterImplementation && decision === 'changes_requested') {
-    if (rounds >= config.reviewRounds) return { stage: 'needs-user', round: rounds, reason: `review round ${rounds} still requests changes` };
-    return { stage: 'rework', round: rounds + 1, record: review.path, reason: `review round ${rounds} requested changes` };
-  }
-  if (workItem?.status === 'complete') {
-    const shared = reReviewFiles(objects, primary, branch, lastReview, state.reReview, reviewCommits);
-    if (shared.length > 0) {
-      return { stage: 'review', round: rounds, reReview: true, sharedFiles: shared, reason: 'the primary branch changed files this work item also changed after its last review' };
-    }
-    return { stage: 'integrate', reason: 'work item is complete on its context branch' };
-  }
-  const statuses = implementations.map((task) => task.envelope?.task?.status);
-  const implemented = statuses.length > 0 && statuses.every((status) => status === 'implemented');
-  if (implemented && !reviewedAfterImplementation) {
-    return { stage: 'review', round: rounds + 1, reason: 'implementation is implemented and not yet reviewed' };
-  }
-  return { stage: 'in-progress', reason: `implementation task is ${statuses.length === 0 ? 'missing' : statuses.join(', ')}` };
-}
-
-/** A written work item (request only on the primary branch): where is its planning? */
-function classifyPlanning(objects, primary, workItemId, state, config) {
-  const branch = planningBranch(workItemId);
-  const ref = `refs/heads/${branch}`;
-  const planning = state.planning ?? {};
-  const upgradeModel = config.planner.upgradeModel !== config.planner.model ? config.planner.upgradeModel : undefined;
-  const upgraded = (extra) => (upgradeModel && (planning.upgraded === true || extra) ? { model: upgradeModel, upgraded: true } : {});
-  const tier = planning.tier ? { tier: planning.tier } : {};
-
-  if (planning.status === 'upgrade-requested') {
-    return { stage: 'plan', branch, ...upgraded(true), reason: `planner requested an upgrade: ${planning.reason ?? 'no reason recorded'}` };
-  }
-  const exists = refExists(objects, ref);
-  const ahead = exists && objects.run(['rev-list', '--count', `${primary}..${ref}`])?.trim() !== '0';
-  if (!ahead) return { stage: 'plan', ...(exists ? { branch } : {}), ...upgraded(false), reason: 'work item is written (request only)' };
-
-  // Strategy-review findings are committed on the planning branch by the strategy reviewer, one file per
-  // round. A round is current when it names the newest commit that changed the planning records.
-  const base = `${WORK_ITEMS}/${workItemId}`;
-  const reviewDirectory = `${base}/${STRATEGY_REVIEWS}`;
-  const rounds = listNames(objects, ref, reviewDirectory)
-    .map((name) => /^round-([0-9]+)\.json$/u.exec(name)?.[1])
-    .filter(Boolean)
-    .map(Number)
-    .sort((left, right) => left - right);
-  const round = rounds.at(-1) ?? 0;
-  if (planning.status === 'revise-requested') {
-    if (round >= config.strategyRounds) return { stage: 'needs-user', branch, round, reason: `planning was sent back after round ${round}: ${planning.reason ?? 'no reason recorded'}` };
-    return { stage: 'plan-revise', branch, round: round + 1, ...upgraded(false), ...tier, reason: `planning was sent back: ${planning.reason ?? 'no reason recorded'}` };
-  }
-  const contentTip = objects.run(['log', '-1', '--format=%H', `${primary}..${ref}`, '--', base, `:(exclude)${reviewDirectory}`])?.trim();
-  if (!contentTip) return { stage: 'plan', branch, ...upgraded(false), reason: 'planning branch exists without committed planning records; resume it' };
-  const findingsPath = `${reviewDirectory}/round-${round}.json`;
-  const findings = round > 0 ? readJson(objects, ref, findingsPath) : undefined;
-  if (!findings || findings.commit !== contentTip) {
-    if (round >= config.strategyRounds) return { stage: 'needs-user', branch, round, reason: `planning changed after strategy round ${round}, the last round allowed` };
-    return { stage: 'strategy-review', branch, round: round + 1, commit: contentTip, ...tier, reason: `strategy round ${round + 1} awaits review` };
-  }
-  if (findings.verdict === 'accept') return { stage: 'plan-integrate', branch, round, commit: contentTip, reason: `strategy accepted in round ${round}` };
-  // The planner may decline a round's required findings as out of proportion to the request; the
-  // unchanged plan then goes to the integrator with the planner's reason.
-  if (planning.status === 'findings-declined') {
-    if (planning.round === round) {
-      return { stage: 'plan-integrate', branch, round, commit: contentTip, declined: planning.reason ?? 'no reason recorded', reason: `planner declined the required findings of strategy round ${round}` };
-    }
-    // A decline naming another round is a mistake; relaunching the planner would repeat it.
-    return { stage: 'needs-user', branch, round, reason: `planner declined round ${planning.round}, but the current strategy round is ${round}` };
-  }
-  if (round >= config.strategyRounds) return { stage: 'needs-user', branch, round, reason: `strategy review round ${round} still returns revise` };
-  return {
-    stage: 'plan-revise', branch, round: round + 1, record: findingsPath, ...tier,
-    ...upgraded(round >= config.planner.upgradeAfterFailedRounds), reason: `strategy review round ${round} returned revise`,
-  };
 }
 
 function collectOwnedPaths(value, found) {
@@ -713,7 +311,9 @@ function normalizePath(path) {
  * of `workItemId`? Read from committed Git objects only. Every problem is reported; the request is
  * all-or-nothing, so any problem refuses it. `overlaps` (paths another planned or active work item also
  * owns) are not problems: planning already lets items share files such as pinned command lists, so the
- * scope-request reviewer weighs them.
+ * scope-request reviewer weighs them. Neither is `forbidden`, one `{ path, entry, nonGoal }` for each
+ * requested path that overlaps a forbiddenFileWrites entry of a non-goal: the scope-request reviewer judges
+ * it against that non-goal. A requested path that overlaps a forbiddenFileReads entry is a problem.
  */
 export function scopeRequestCheck(root, primary, workItemId, taskUid, paths) {
   const objects = new CommittedObjects(root);
@@ -735,8 +335,12 @@ export function scopeRequestCheck(root, primary, workItemId, taskUid, paths) {
   if (!task) problems.push(`${taskUid} is not an implementation or rework task of ${workItemId} on ${branch}`);
   const owned = new Set();
   if (task) collectOwnedPaths(task.envelope, owned);
-  const forbidden = (Array.isArray(own.nonGoals) ? own.nonGoals : [])
-    .flatMap((goal) => (Array.isArray(goal?.forbiddenFileWrites) ? goal.forbiddenFileWrites.map((path) => ({ goal: goal.name, path: normalizePath(String(path)) })) : []));
+  const nonGoals = Array.isArray(own.nonGoals) ? own.nonGoals : [];
+  const entries = (key) => nonGoals
+    .flatMap((goal) => (Array.isArray(goal?.[key]) ? goal[key].map((path) => ({ goal: goal.name, path: normalizePath(String(path)) })) : []));
+  const forbiddenWrites = entries('forbiddenFileWrites');
+  const forbiddenReads = entries('forbiddenFileReads');
+  const forbidden = [];
 
   const requested = [];
   for (const raw of paths) {
@@ -748,8 +352,11 @@ export function scopeRequestCheck(root, primary, workItemId, taskUid, paths) {
     if (requested.includes(path)) continue;
     requested.push(path);
     if ([...owned].some((entry) => entry === path || path.startsWith(`${entry}/`))) problems.push(`${path} is already inside the ownedPaths of ${taskUid}`);
-    for (const entry of forbidden) {
-      if (pathsOverlap(path, entry.path)) problems.push(`${path} overlaps ${entry.path}, a forbiddenFileWrites path of non-goal "${entry.goal}"; forbidden paths can never be requested`);
+    for (const entry of forbiddenReads) {
+      if (pathsOverlap(path, entry.path)) problems.push(`${path} overlaps ${entry.path}, a forbiddenFileReads path of non-goal "${entry.goal}"; a path a non-goal forbids reading is never requested`);
+    }
+    for (const entry of forbiddenWrites) {
+      if (pathsOverlap(path, entry.path)) forbidden.push({ path, entry: entry.path, nonGoal: entry.goal });
     }
   }
 
@@ -781,55 +388,123 @@ export function scopeRequestCheck(root, primary, workItemId, taskUid, paths) {
     const shared = requested.filter((mine) => [...theirs].some((path) => pathsOverlap(mine, path)));
     if (shared.length > 0) overlaps.push({ workItemId: other, status: otherRecord.status, paths: shared });
   }
-  return { branch, taskPath: task?.path, paths: requested, problems, overlaps };
+  return { branch, taskPath: task?.path, paths: requested, problems, overlaps, forbidden };
 }
 
-function buildPrompt(root, primary, item) {
-  const prompt = [`Repository: ${root}`, `Primary branch: ${primary}`, `Work item: ${item.workItemId}`, `Stage: ${item.stage}`];
-  if (item.round !== undefined) prompt.push(`Round: ${item.round}`);
-  if (item.reReview) prompt.push(`Re-review: the primary branch also changed ${item.sharedFiles.join(', ')}`);
-  if (item.stage.startsWith('plan') || item.stage === 'strategy-review') prompt.push(`Planning branch: ${planningBranch(item.workItemId)}`);
-  if (item.commit) prompt.push(`Commit: ${item.commit}`);
-  if (item.record) prompt.push(`Record: ${item.record}`);
-  if (item.upgraded) prompt.push('Scope: upgraded');
-  if (item.tier) prompt.push(`Tier: ${item.tier}`);
-  if (item.declined) prompt.push(`Declined findings: ${item.declined}`);
-  if (item.stage === 'plan-revise' && item.record) prompt.push(`Findings round: ${item.round - 1}`);
-  if (item.scopeRequest) {
-    prompt.push(`Branch: ${item.branch}`, `Task: ${item.scopeRequest.task}`, `Requested by: ${item.scopeRequest.by}`);
-    prompt.push(`Requested paths:\n${item.scopeRequest.paths.map((path) => `- ${path}`).join('\n')}`, `Reason: ${item.scopeRequest.reason}`);
+const TEST_STRATEGY_TYPE = 'test-strategy';
+
+/**
+ * The deterministic checks of an amendment request (WI-0214, WI-0259): may each `{ target, text }` of `amendments`
+ * replace the description of a requirement or an acceptance criterion of the work item's work-item.json, or the
+ * properties of a test case of its test-strategy record, on its context branch; and does each `conflictsWith` id
+ * name a requirement or acceptance criterion of another work item whose work-item.json is on the primary branch?
+ * Read from committed Git objects only. Every problem is reported; the request is all-or-nothing, so any problem
+ * refuses it. A requirement's or criterion's wording is a non-empty text, and a test case's wording is a JSON object
+ * of the properties it replaces that does not name `id`: renaming a test case would remove it. Returns each
+ * amendment with its `kind` (`requirement`, `acceptance-criterion` or `test-case`) and the repository `path` of the
+ * record that holds the target, and the `conflictsWith` ids in the order given.
+ */
+export function amendmentRequestCheck(root, primary, workItemId, amendments, conflictsWith = []) {
+  const objects = new CommittedObjects(root);
+  const problems = [];
+  const base = `${WORK_ITEMS}/${workItemId}`;
+  prefetchSafely(objects, () => [`${primary}:${base}/work-item.json`]);
+  const record = readJson(objects, primary, `${base}/work-item.json`);
+  if (!record) return { problems: [`${workItemId} has no valid work-item.json on ${primary}`], amendments: [], conflictsWith: [] };
+  if (record.status !== 'planned' && record.status !== 'active') problems.push(`${workItemId} is ${record.status}; only planned or active work items can request amendments`);
+  const branch = record.context?.branch?.name;
+  const ref = typeof branch === 'string' ? `refs/heads/${branch}` : undefined;
+  if (ref) prefetchSafely(objects, () => [`${ref}^{commit}`, `${ref}:${base}/work-item.json`, `${ref}:${base}/steps`]);
+  if (!ref || !refExists(objects, ref)) {
+    return { problems: [...problems, `the context branch ${branch ?? '(none declared)'} of ${workItemId} does not exist`], amendments: [], conflictsWith: [] };
   }
-  if ((item.stage === 'plan-revise' || item.stage === 'rework') && !item.record) prompt.push(`Reason: ${item.reason}`);
-  return prompt.join('\n');
+  const own = readJson(objects, ref, `${base}/work-item.json`) ?? record;
+  const requirementIds = new Set((Array.isArray(own.requirements?.items) ? own.requirements.items : [])
+    .map((requirement) => requirement?.id)
+    .filter((id) => typeof id === 'string'));
+  const criteria = new Set((Array.isArray(own.requirements?.items) ? own.requirements.items : [])
+    .flatMap((requirement) => (Array.isArray(requirement?.acceptanceCriteria) ? requirement.acceptanceCriteria : []))
+    .map((criterion) => criterion?.id)
+    .filter((id) => typeof id === 'string'));
+  const cases = new Map();
+  for (const entry of tasksAt(objects, ref, workItemId).get(TEST_STRATEGY_TYPE) ?? []) {
+    const testCases = entry.envelope?.task?.result?.testCases;
+    for (const testCase of Array.isArray(testCases) ? testCases : []) {
+      if (typeof testCase?.id === 'string' && !cases.has(testCase.id)) cases.set(testCase.id, entry.path);
+    }
+  }
+
+  const checked = [];
+  const seen = new Set();
+  for (const { target, text } of amendments) {
+    if (seen.has(target)) {
+      problems.push(`${target} is named more than once; give one wording for each target`);
+      continue;
+    }
+    seen.add(target);
+    if (criteria.has(target) || requirementIds.has(target)) {
+      const kind = requirementIds.has(target) ? 'requirement' : 'acceptance-criterion';
+      if (text.trim().length === 0) problems.push(`the wording for ${target} is empty; ${kind === 'requirement' ? 'a requirement' : 'an acceptance criterion'} needs a description`);
+      checked.push({ target, kind, path: `${base}/work-item.json`, text });
+    } else if (cases.has(target)) {
+      let wording;
+      try {
+        wording = JSON.parse(text);
+      } catch {
+        wording = undefined;
+      }
+      if (wording === null || typeof wording !== 'object' || Array.isArray(wording)) {
+        problems.push(`the wording for test case ${target} must be a JSON object of the properties it replaces`);
+      } else if (Object.keys(wording).length === 0) {
+        problems.push(`the wording for test case ${target} names no property to replace`);
+      } else if ('id' in wording) {
+        problems.push(`the wording for test case ${target} names its id; renaming a test case would remove it`);
+      }
+      checked.push({ target, kind: 'test-case', path: cases.get(target), text });
+    } else {
+      problems.push(`${target} names no requirement or acceptance criterion of ${base}/work-item.json and no test case of a test-strategy record of ${workItemId} on ${branch}`);
+    }
+  }
+  return { branch, problems, amendments: checked, conflictsWith: checkConflicts(objects, primary, workItemId, conflictsWith, problems) };
+}
+
+const REQUIREMENT_OR_CRITERION_ID = /^([A-Z]{1,10}-[0-9]+)_REQ_[0-9]{3,}(?:_AC_[0-9]{3,})?$/u;
+
+/**
+ * The `--conflicts-with` ids of an amendment request, in the order given, with a problem pushed for each one that is
+ * not a requirement or acceptance-criterion identifier, is named twice, belongs to the work item itself, or names no
+ * requirement or acceptance criterion of a work-item.json of another work item on `primary` (committed objects only).
+ */
+function checkConflicts(objects, primary, workItemId, conflictsWith, problems) {
+  const seen = new Set();
+  const others = [...new Set(conflictsWith.map((id) => REQUIREMENT_OR_CRITERION_ID.exec(id)?.[1]).filter((id) => id !== undefined && id !== workItemId))];
+  prefetchSafely(objects, () => others.map((other) => `${primary}:${WORK_ITEMS}/${other}/work-item.json`));
+  for (const id of conflictsWith) {
+    const owner = REQUIREMENT_OR_CRITERION_ID.exec(id)?.[1];
+    if (owner === undefined) {
+      problems.push(`--conflicts-with ${id} is not a requirement or acceptance-criterion identifier`);
+    } else if (seen.has(id)) {
+      problems.push(`--conflicts-with ${id} is named more than once`);
+    } else if (owner === workItemId) {
+      problems.push(`--conflicts-with ${id} belongs to ${workItemId} itself; name a requirement or acceptance criterion of another work item`);
+    } else {
+      const record = readJson(objects, primary, `${WORK_ITEMS}/${owner}/work-item.json`);
+      const items = Array.isArray(record?.requirements?.items) ? record.requirements.items : [];
+      const known = items.some((requirement) => requirement?.id === id
+        || (Array.isArray(requirement?.acceptanceCriteria) && requirement.acceptanceCriteria.some((criterion) => criterion?.id === id)));
+      if (!known) problems.push(`--conflicts-with ${id} names no requirement or acceptance criterion of ${WORK_ITEMS}/${owner}/work-item.json on ${primary}`);
+    }
+    seen.add(id);
+  }
+  return [...conflictsWith];
 }
 
 /**
- * Landing a branch that changes a file a re-review is covering would outdate that re-review before it is
- * committed. So while an item is `review` with a re-review (claimed by a reviewer or not), every
- * `integrate` item whose branch changes a file that the waiting item's branch also changes is listed
- * `blocked` instead, naming the item it waits for. A waiting item that is merged, sent to rework, flagged
- * for the user or re-reviewed is no longer `review` with a re-review, so it holds nothing on the next
- * classification. `plan-integrate` is never held: planning branches change only their own work-item
- * directory.
+ * The stages `pause` and `resume` of sdlc-orchestrator-state.mjs accept besides `all` (WI-0231): the stages a start
+ * entry of the classification can have, from the compiled core, which holds the start order.
  */
-function holdIntegrationsDuringReReview(root, fallbackPrimary, items) {
-  const waiting = items.filter((item) => item.stage === 'review' && item.reReview === true && typeof item.branch === 'string');
-  if (waiting.length === 0) return;
-  const changed = new Map();
-  const changedFiles = (item) => {
-    const primary = item.primaryBranch ?? fallbackPrimary;
-    const key = `${primary}...refs/heads/${item.branch}`;
-    if (!changed.has(key)) changed.set(key, new Set(lines(git(root, ['diff', '--name-only', key]))));
-    return changed.get(key);
-  };
-  for (const item of items) {
-    if (item.stage !== 'integrate' || typeof item.branch !== 'string') continue;
-    const own = changedFiles(item);
-    const waitsFor = waiting.filter((other) => [...changedFiles(other)].some((file) => own.has(file))).map((other) => other.workItemId);
-    if (waitsFor.length === 0) continue;
-    item.stage = 'blocked';
-    item.reason = `waits for the re-review of ${waitsFor.join(', ')}: landing it now would outdate that re-review, because both branches change the same files`;
-  }
+export function pausableStages() {
+  return [...dispatchAgents().PAUSABLE_STAGES];
 }
 
 /** The primary branch `classifyRepository(root)` reports when no primary branch is given: master if it exists, else main. */
@@ -837,230 +512,53 @@ export function fallbackPrimaryBranch(root) {
   return refExists(new CommittedObjects(root), 'refs/heads/master') ? 'master' : 'main';
 }
 
+/** `reviewLimitState` of the command's code: what `merge-as-is` of sdlc-orchestrator-state.mjs needs to know about `workItemId`. */
+export function reviewLimitState(root, workItemId, options = {}) {
+  return dispatchAgents().reviewLimitState(root, workItemId, options);
+}
+
 /**
- * A failing gate on the primary branch fails every integration, so it is reported once instead of being
- * found by each integrator. While the result recorded by `sdlc-orchestrator-state.mjs primary-gates` for
- * the current tip of a primary branch failed, one `primary-gates-failed` attention entry asks the user, and
- * every `integrate` item of that primary branch is listed `blocked` with the same reason. Only the
- * recorded result is read; no gate is run. A passing result, a result for an earlier commit, or no result
- * holds nothing. No other stage changes.
+ * Classify every work item of `root` and decide what to start: the report of `sdlc work-item dispatch agents`, for
+ * `options.primary` and `options.config` when given. Applies a change of the configuration file to the session first
+ * (see the header), unless the caller passes the configuration.
  */
-function holdIntegrationsWhilePrimaryFails(root, fallbackPrimary, items, attention) {
-  const failing = new Map();
-  const branches = new Set([fallbackPrimary]);
-  for (const item of items) if (item.stage === 'integrate') branches.add(item.primaryBranch ?? fallbackPrimary);
-  for (const branch of branches) {
-    const result = readPrimaryGates(root, branch);
-    if (!result || result.passed) continue;
-    const tip = git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`])?.trim();
-    if (!tip || result.commit !== tip) continue;
-    const gates = result.gates.filter((gate) => gate?.passed !== true).map((gate) => String(gate?.command));
-    const reason = `the gates fail on the tip ${tip} of the primary branch ${branch}: ${gates.join(', ')}; every integration waits until that branch passes them`;
-    failing.set(branch, reason);
-    attention.push({ kind: 'primary-gates-failed', stage: 'needs-user', branch, commit: tip, gates, reason });
-  }
-  if (failing.size === 0) return;
-  for (const item of items) {
-    const reason = item.stage === 'integrate' ? failing.get(item.primaryBranch ?? fallbackPrimary) : undefined;
-    if (reason === undefined) continue;
-    item.stage = 'blocked';
-    item.reason = reason;
-  }
-}
-
-/** Classify every work item of `root` and decide what to start. */
 export function classifyRepository(root, options = {}) {
-  return withCommonDirectoryMemo(() => classify(root, options));
+  return withCommonDirectoryMemo(() => {
+    if (!options.config) reloadConfig(root);
+    return dispatchAgents().classifyRepositoryAgents(root, { primary: options.primary, config: options.config });
+  });
 }
 
-function classify(root, options) {
-  const config = options.config ?? loadConfig(root);
-  const objects = new CommittedObjects(root);
-  prefetchSafely(objects, () => (options.primary === undefined ? ['refs/heads/master^{commit}', `master:${WORK_ITEMS}`, `main:${WORK_ITEMS}`] : [`${options.primary}:${WORK_ITEMS}`]));
-  const fallbackPrimary = options.primary ?? (refExists(objects, 'refs/heads/master') ? 'master' : 'main');
-  const workItemIds = listNames(objects, fallbackPrimary, WORK_ITEMS).filter((name) => WORK_ITEM_ID.test(name)).sort();
-  prefetchRecords(objects, options, fallbackPrimary, workItemIds);
-  const entry = entryOwner(root);
-  const claims = listClaims(root).map((claim) => ({ ...claim, stale: isStale(claim, entry) }));
-  const claimOf = new Map(claims.map((claim) => [claim.workItemId, claim]));
-  const attention = [];
-  const items = [];
-  const completed = [];
-  const priorityRanks = new Map();
-  const records = workItemIds.map((workItemId) => readJson(objects, fallbackPrimary, `${WORK_ITEMS}/${workItemId}/work-item.json`));
-  const context = dependencyContext(root, records);
-  // Global references to this repository, once classified, are read with one batch like the bare IDs.
-  if (context !== undefined) {
-    prefetchSafely(objects, () => records.flatMap((record) => {
-      const primary = options.primary ?? record?.context?.mergeTarget?.branch ?? fallbackPrimary;
-      return evaluatedEntries(record).flatMap((entry) => {
-        if (typeof entry === 'string' && WORK_ITEM_ID.test(entry)) return [];
-        const dependency = classifyDependency(entry, context.currentRepositoryId);
-        return dependency.kind === 'current' ? [`${primary}:${WORK_ITEMS}/${dependency.workItemId}/work-item.json`, `${primary}:${WORK_ITEMS}/${dependency.workItemId}`] : [];
-      });
-    }));
-  }
+/**
+ * `items` (the `integrate` items of a classification of `root`, with their `effectivePriority`, `unblocksWeight`,
+ * `unblocksCount` and `branch`) in the order the start list ranks `integrate` candidates, as a new array. The merge
+ * train (sdlc-merge-train.mjs, WI-0274) orders its items with it; the comparison is the command's code, not a rule of
+ * this script.
+ */
+export function rankIntegrationCandidates(root, items) {
+  return dispatchAgents().rankIntegrationCandidates(root, items);
+}
 
-  for (const workItemId of workItemIds) {
-    const base = `${WORK_ITEMS}/${workItemId}`;
-    const record = readJson(objects, fallbackPrimary, `${base}/work-item.json`);
-    const state = readItemState(root, workItemId);
-    const claim = claimOf.get(workItemId);
-    // Priority from the primary branch: the work-item.json `priority`, or a request-only item's front matter.
-    priorityRanks.set(workItemId, priorityRank(record?.priority));
-    let push = (item) => {
-      const result = { workItemId, ...item };
-      if (state.needsUser) {
-        Object.assign(result, { stage: 'needs-user', reason: `flagged by ${state.needsUser.by ?? 'an agent'}: ${state.needsUser.reason ?? 'no reason recorded'}` });
-      } else if (claim?.stale) {
-        Object.assign(result, { stage: 'needs-user', reason: `stale claim: ${claim.agent} (${claim.stage}) was started ${claim.at} by an entry session that is gone` });
-      } else if (claim) {
-        result.claimedBy = claim.agent;
-      }
-      items.push(result);
-    };
+/**
+ * Why the integrator's stage-`integrate` preconditions do not hold for `workItemId`, as one sentence each; empty when
+ * they hold. The merge train takes an item only when this list is empty. The rules are the command's code.
+ */
+export function integrationPreconditionProblems(root, workItemId, options = {}) {
+  return dispatchAgents().integrationPreconditionProblems(root, workItemId, options);
+}
 
-    if (record === undefined) {
-      if (listNames(objects, fallbackPrimary, base).includes('work-item-request.md')) {
-        priorityRanks.set(workItemId, priorityRank(requestPriority(show(objects, fallbackPrimary, `${base}/work-item-request.md`))));
-        push(classifyPlanning(objects, fallbackPrimary, workItemId, state, config));
-      }
-      continue;
-    }
-    if (record === null) {
-      push({ stage: 'needs-user', reason: 'work-item.json is not valid JSON on the primary branch' });
-      continue;
-    }
-    const title = typeof record.title === 'string' ? record.title : undefined;
-    const primary = options.primary ?? record.context?.mergeTarget?.branch ?? fallbackPrimary;
-    const pushItem = push;
-    push = (item) => pushItem(primary === fallbackPrimary ? item : { ...item, primaryBranch: primary });
-    if (record.status === 'complete') {
-      completed.push(workItemId);
-      continue;
-    }
-    if (record.status !== 'planned' && record.status !== 'active') {
-      push({ title, stage: 'other', reason: `status ${record.status} is outside the dispatch lifecycle` });
-      continue;
-    }
-    const dependsOn = Array.isArray(record.dependsOn) ? record.dependsOn : [];
-    const blocking = incompleteDependencies(objects, primary, record, context);
-    const incomplete = blocking.map((dependency) => dependency.entry);
-    const reasons = blocking.map((dependency) => dependency.text).join(', ');
-    const branch = record.context?.branch?.name;
-    const branchRef = typeof branch === 'string' ? `refs/heads/${branch}` : undefined;
-    // An open scope request waits on its reviewer whatever else the branch shows: the implementer stopped for it.
-    if (state.scopeRequest?.status === 'requested') {
-      if (branchRef && refExists(objects, branchRef)) {
-        const request = state.scopeRequest;
-        push({ title, branch, stage: 'scope-request-review', scopeRequest: request, reason: `${request.by ?? 'an agent'} asks to add ${request.paths?.length ?? 0} path(s) to ${request.task}: ${request.reason ?? 'no reason recorded'}` });
-      } else {
-        push({ title, stage: 'needs-user', reason: `a scope request is open but the context branch ${branch ?? '(none declared)'} does not exist` });
-      }
-      continue;
-    }
-    // `git rev-list --count` would print 0 exactly when this list is empty; a failure counts as ahead.
-    const commits = branchRef && refExists(objects, branchRef) ? branchCommits(objects, primary, branchRef) : '';
-    if (commits === undefined || lines(commits).length > 0) {
-      const classified = classifyBranch(objects, primary, workItemId, record, branchRef, state, config);
-      if (classified.stage === 'rework' && incomplete.length > 0) {
-        push({ title, branch, stage: 'blocked', reason: `rework waits on dependencies: ${reasons}`, dependsOn: incomplete });
-      } else if (classified.stage === 'in-progress' && !claim) {
-        push({ title, branch, stage: 'resume', reason: `${classified.reason}, and no agent holds the work item` });
-      } else {
-        push({ title, branch, ...classified });
-      }
-      continue;
-    }
-    if (record.status !== 'planned') {
-      push({ title, stage: 'in-progress', reason: `status is ${record.status} with no branch commits` });
-      continue;
-    }
-    if (incomplete.length > 0) {
-      push({ title, stage: 'blocked', reason: `dependencies not complete: ${reasons}`, dependsOn: incomplete });
-      continue;
-    }
-    push({ title, stage: 'implement', reason: dependsOn.length === 0 ? 'planned; no dependencies' : 'planned; dependencies complete' });
-  }
-
-  holdIntegrationsDuringReReview(root, fallbackPrimary, items);
-  holdIntegrationsWhilePrimaryFails(root, fallbackPrimary, items, attention);
-
-  // Locks. A lock whose entry session is gone, or that outlived its purpose, needs the user.
-  const locks = { integrator: lockOwner(root, 'integrator'), mainCheckout: lockOwner(root, 'main-checkout'), steward: lockOwner(root, 'steward') };
-  const integratorRunning = claims.some((claim) => !claim.stale && ROLE_OF_STAGE[claim.stage] === 'integrator');
-  const staleLock = (name, owner, reason) => attention.push({ kind: 'stale-lock', stage: 'needs-user', lock: name, owner, reason });
-  if (locks.integrator && (isStale(locks.integrator, entry) || (entry !== null && !integratorRunning))) {
-    staleLock('integrator', locks.integrator, 'the integrator lock is held but no integrator is running in this session');
-  }
-  if (locks.mainCheckout) {
-    const age = Date.now() - Date.parse(locks.mainCheckout.at ?? '');
-    if (isStale(locks.mainCheckout, entry) || !(age < MAIN_CHECKOUT_LOCK_MAX_AGE_MS)) {
-      staleLock('main-checkout', locks.mainCheckout, 'the main-checkout lock should be held for seconds, and its holder is gone or it is over 15 minutes old');
-    }
-  }
-  if (locks.steward && locks.steward.repository === root && isStale(locks.steward, entry)) {
-    staleLock('steward', locks.steward, 'the steward lock was taken by an entry session of this repository that is gone');
-  }
-  for (const claim of claims) {
-    if (claim.stale && !items.some((item) => item.workItemId === claim.workItemId)) {
-      attention.push({ kind: 'stale-claim', stage: 'needs-user', workItemId: claim.workItemId, owner: claim, reason: `stale claim on ${claim.workItemId} by ${claim.agent}` });
-    }
-  }
-
-  // Steward: due after `stewardEvery` work items completed on the primary branch since the last review.
-  // The covered list is this repository's own steward state (stewardStateFile in sdlc-orchestrator-lib.mjs).
-  const covered = stewardCovered(root);
-  const uncovered = Array.isArray(covered) ? completed.filter((id) => !covered.includes(id)) : [];
-  const steward = { every: config.stewardEvery, baseline: Array.isArray(covered), completed: completed.length, completedSinceReview: uncovered, due: uncovered.length >= config.stewardEvery };
-  if (!steward.baseline) attention.push({ kind: 'steward-baseline-missing', stage: 'info', reason: 'no steward baseline for this repository; scripts/launch.mjs creates one' });
-
-  // Start list: caps, claims and locks applied.
-  const running = {};
-  for (const claim of claims) {
-    const role = ROLE_OF_STAGE[claim.stage];
-    if (role) running[role] = (running[role] ?? 0) + 1;
-  }
-  const start = [];
-  const candidates = items
-    .filter((item) => START_ORDER.includes(item.stage) && !claimOf.has(item.workItemId))
-    .sort((left, right) => priorityRanks.get(left.workItemId) - priorityRanks.get(right.workItemId)
-      || START_ORDER.indexOf(left.stage) - START_ORDER.indexOf(right.stage)
-      || left.workItemId.localeCompare(right.workItemId, 'en', { numeric: true }));
-  for (const item of candidates) {
-    const role = ROLE_OF_STAGE[item.stage];
-    if ((running[role] ?? 0) >= config.caps[role]) continue;
-    if (role === 'integrator' && locks.integrator) continue;
-    running[role] = (running[role] ?? 0) + 1;
-    start.push({
-      workItemId: item.workItemId, stage: item.stage, agent: AGENT_OF_ROLE[role], ...(item.round !== undefined ? { round: item.round } : {}),
-      ...(item.model ? { model: item.model } : {}), prompt: buildPrompt(root, item.primaryBranch ?? fallbackPrimary, item),
-    });
-  }
-  if (steward.due && !locks.steward && !claimOf.has('steward')) {
-    start.push({
-      workItemId: 'steward', stage: 'steward', agent: AGENT_OF_ROLE.steward,
-      prompt: [`Repository: ${root}`, `Primary branch: ${fallbackPrimary}`, 'Stage: steward', `Completed since the last review: ${uncovered.join(', ')}`].join('\n'),
-    });
-  }
-
-  const counts = {};
-  for (const item of items) counts[item.stage] = (counts[item.stage] ?? 0) + 1;
-  return {
-    schema: DISPATCH_PREVIEW_SCHEMA,
-    repository: root,
-    primaryBranch: fallbackPrimary,
-    entry,
-    caps: config.caps,
-    locks,
-    claims,
-    steward,
-    counts,
-    attention,
-    items,
-    start,
-    completed,
-  };
+/**
+ * What the branch refresher (sdlc-branch-refresher.mjs, WI-0275) takes from one classification: `report`, the report
+ * `classifyRepository` returns; `order`, the work items of stage `integrate` that no claim holds, in the order the start
+ * list ranks its `integrate` candidates, whatever the caps and locks that limit the start list; and `precedence`, the
+ * work items among them whose accepted re-review (WI-0201) gives them precedence over other integrations. The rules
+ * are the code of src/core/work-item-dispatch-agents.ts; this adapter only delegates, as `classifyRepository` does.
+ */
+export function classifyForRefresh(root, options = {}) {
+  return withCommonDirectoryMemo(() => {
+    if (!options.config) reloadConfig(root);
+    return dispatchAgents().classifyRepositoryForRefresh(root, { primary: options.primary, config: options.config });
+  });
 }
 
 function option(argv, name) {

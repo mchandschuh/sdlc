@@ -13,6 +13,10 @@ import { storedWorkItemFixtures } from './support/work-item-fixture-repository.j
 const execFileAsync = promisify(execFile);
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const temporaryDirectories: string[] = [];
+// WI-0209: time limit of the mutating commands, sized from the slowest duration of its listed test in full-suite runs that other
+// full-suite runs overlap (at least 10 times that duration), the approach WI-0104 and WI-0106 use. The tests start many
+// git and node processes, and a shared CPU stretches them several times over their unloaded duration.
+const MUTATING_TEST_TIME_LIMIT_MS = 120_000;
 /** A planned work-item v3 record that `work-item start` can start; below WI-0099 so `work-item new` still allocates WI-0100. */
 const STARTABLE_WORK_ITEM = 'WI-0098';
 
@@ -234,7 +238,7 @@ const MUTATING_EXTRA_POSITIONAL: ReadonlyArray<readonly string[]> = [
   ['ref', 'migrate-work-item-up', '--work-item', 'WI-0099', 'extra'],
 ];
 
-describe('mutating commands', () => {
+describe('mutating commands', { timeout: MUTATING_TEST_TIME_LIMIT_MS }, () => {
   // SDLC-TEST-CASE: WI-0058-10000000_TC-NEW-REPORTED-REPRO
   it('WI-0058-10000000_TC-NEW-REPORTED-REPRO rejects work-item new --title x --bogus without committing', async () => {
     const root = await mutationRepository();
@@ -279,7 +283,7 @@ describe('mutating commands', () => {
   it('WI-0058-10000000_TC-MUTATING-POSITIVE-CONTROL mutates with the same invocations minus the invalid token', async () => {
     const created = await mutationRepository();
     const masterBefore = (await git(created, ['rev-parse', 'master'])).trim();
-    expect((await run(['work-item', 'new', '--title', 't'], created)).code).toBe(0);
+    expect((await run(['work-item', 'new', '--title', 't', '--authored-by', 'cli-parse-failure-tests', '--from-repository', 'fixture-repository'], created)).code).toBe(0);
     expect((await git(created, ['rev-parse', 'master'])).trim()).not.toBe(masterBefore);
     expect((await git(created, ['log', '-1', '--format=%s', 'master'])).trim()).toBe('WI-0100: request: t');
 
@@ -314,7 +318,7 @@ describe('mutating commands', () => {
   it('WI-0058-10000000_TC-NEW-MISSING-AND-EMPTY-TITLE rejects a missing or empty title without mutation', async () => {
     const root = await mutationRepository();
     const before = await snapshot(root);
-    const usage = 'Usage: sdlc work-item new [--title <title>] [--request <request | file path>] [--priority <priority>]\n       [--file <file-path>] [--repository-root <path>] [--json]';
+    const usage = 'Usage: sdlc work-item new (--title <title> --authored-by <author> --from-repository <repository> | --file <file-path>)\n       [--request <request | file path>] [--priority <priority>] [--depends-on <work-item-id>]...\n       [--message-line <text>]... [--override <pointer>=<json>]... [--repository-root <path>] [--json]';
 
     expect(await run(['work-item', 'new'], root)).toEqual({ code: 1, stdout: [], stderr: ['Missing required argument: title'] });
     expect(await run(['work-item', 'new', '--title'], root)).toEqual({ code: 1, stdout: [], stderr: [usage] });
@@ -443,7 +447,7 @@ describe('exit codes, unknown subcommands, help, and version', () => {
     for (const args of [['work-item', 'new', '--help'], ['work-item', 'new', '--title', 'x', '--help']]) {
       const result = await run(args, root);
       expect(result.code).toBe(0);
-      expect(result.stdout.join('\n')).toContain('Usage: sdlc work-item new [--title <title>]');
+      expect(result.stdout.join('\n')).toContain('Usage: sdlc work-item new (--title <title> --authored-by <author> --from-repository <repository>');
     }
     const listHelp = await run(['work-item', 'list', '--help', '--bogus'], root);
     expect(listHelp.code).toBe(0);

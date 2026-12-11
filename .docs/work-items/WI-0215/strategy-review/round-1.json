@@ -1,0 +1,50 @@
+{
+  "workItemId": "WI-0215",
+  "round": 1,
+  "commit": "fd1b33e46f64c33791760c10b7e096023b145885",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0215-10000000_TC-BUILD-ANYWHERE, WI-0215-10000000_TC-INSTALL-ANYWHERE (WI-0215_REQ_004_AC_001, WI-0215_REQ_001_AC_001)",
+      "problem": "Both cases prove that the package is absent by resolving the bare name `nodejs-common` from the copy or checkout (TC-BUILD-ANYWHERE: 'Check that the package name does not resolve from the copy' / 'resolving the package name from the copy fails'; TC-INSTALL-ANYWHERE: 'try to resolve the package name `nodejs-common` from the checkout' / 'resolving the package from the checkout fails'). That check cannot fail: the package's package.json has no `main` and no `exports` and the package root holds no index.js, so its bare name never resolves even where the package is installed. In the main checkout, where node_modules/nodejs-common is installed, `require.resolve('nodejs-common')` throws MODULE_NOT_FOUND and `import.meta.resolve('nodejs-common')` throws ERR_MODULE_NOT_FOUND, while `import.meta.resolve('nodejs-common/package.json')` and `import.meta.resolve('nodejs-common/dist/src/config/index.js')` resolve (.claude/.scratch/WI-0215/strategy-reviewer-resolve-probe.txt). So TC-BUILD-ANYWHERE passes with a copy whose node_modules still holds the package (for example a link to the whole node_modules of a gate checkout, which keeps node_modules/nodejs-common after the merge). That is the 'without a sibling nodejs-common' build of request bullet 4 that WI-0215_REQ_004_AC_001 says the copy must not resolve. TC-INSTALL-ANYWHERE likewise passes when an ancestor node_modules provides the package, which can happen when the checkout sits under the scratch directory of a worktree whose node_modules still holds it.",
+      "fix": "In both cases, replace the bare-name probe with one that resolves whenever the package is installed anywhere on the lookup path. Resolve `nodejs-common/package.json` (or the merge base's import `nodejs-common/dist/src/config/index.js`) from the copy or checkout, for example `createRequire(<copy>/package.json).resolve(...)` or `import.meta.resolve` in a child process started there. The pass criterion is that this resolution fails. In the test source, build the name from parts as the plan already requires. Change the `steps`, `expectedOutcome` and `passCriteria` wording of the two cases to name that specifier. No other change is needed."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "WI-0215-10000000_TC-BUILD-ANYWHERE",
+      "problem": "The case runs the copy's `yarn build` with a temporary HOME. On this machine /usr/bin/yarn is the global classic yarn 1.22.22, but where yarn is a corepack shim, the `packageManager: yarn@1.22.22` field and an empty temporary HOME make corepack fetch yarn from the network, which the case forbids. No existing test runs the real yarn.",
+      "fix": "In the implementation step for TC-BUILD-ANYWHERE, say that the build is started without a network-dependent package-manager launcher. Either run the yarn that is running the suite (`process.env.npm_execpath`, when set, through `process.execPath`), or run the build script's command (`tsc` from the copy's node_modules) as WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA does, and record which one."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0215-10000000_TC-BUILD-ANYWHERE",
+      "problem": "Step 3 loads the copy's built dist/core/configuration.js. Imported in-process under vitest, the module and its imports go through vite-node's resolver and module cache instead of Node's resolution from the copy. That may hide whether the copy's node_modules alone satisfies its imports, which is the point of the case.",
+      "fix": "Say in the implementation step that the copy's configuration module is loaded in a child `node` process started in the copy, with the temporary HOME and SDLC_CONFIG, which prints the resolution as JSON for the test to compare."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1"],
+    "2": "pass",
+    "3": "pass",
+    "4": ["SR-1"],
+    "5": "pass",
+    "6": ["SR-3"],
+    "7": "pass",
+    "8": ["SR-2"],
+    "9": "pass",
+    "10": "pass"
+  },
+  "unverified": [
+    "The configuration results and refusal messages listed in TC-CONFIG-LAYERS and TC-CONFIG-REFUSALS were not re-run. They were checked only against the message strings in node_modules/nodejs-common/src/config/resolve.ts and the sdlc-level checks of src/core/configuration.ts, which match.",
+    "The claim that an offline `yarn install --frozen-lockfile` passes only with a matching node_modules/.yarn-integrity, which the plan gives as its reason for making the install half operational, was not reproduced.",
+    "Whether `node bin/cli.js --version` loads src/core/configuration.ts on the merge base was not checked. TC-BUILD-ANYWHERE fails on the merge base either way, at the --version run or at the module load.",
+    "The ownedPaths overlap scan covered the non-complete work items on master by a text search for the planned paths. It found only `references` entries (WI-0159, WI-0181), no ownedPaths."
+  ]
+}

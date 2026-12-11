@@ -85,8 +85,7 @@ function cycleFindings(report: WorkItemValidationReport): string[] {
 
 function validatorExecutable(): string {
   if (process.env.SDLC_SCHEMA_VALIDATE) return process.env.SDLC_SCHEMA_VALIDATE;
-  const local = '/home/user/.cline/skills/sdlc/node_modules/.bin/schema-validate';
-  return existsSync(local) ? local : 'schema-validate';
+  return join(process.cwd(), 'bin', 'schema-validate.js');
 }
 
 describe('work-item dependsOn validation', { timeout: 60_000 }, () => {
@@ -397,6 +396,13 @@ describe('work-item v4 schema', { timeout: 60_000 }, () => {
       if (name === 'schema' || name === 'baseline') continue;
       // WI-0142 changes v4 `dependsOn` only: v4 also accepts global work-item references; v3 keeps bare IDs.
       if (name === 'dependsOn') continue;
+      // WI-0259 adds `amends` to v4 requirements only; the rest of the requirements definition is v3's.
+      if (name === 'requirements') {
+        const withoutAmends = structuredClone(v4.properties[name]);
+        delete withoutAmends.properties.items.items.properties.amends;
+        expect(withoutAmends, name).toEqual(definition);
+        continue;
+      }
       expect(v4.properties[name], name).toEqual(definition);
     }
     for (const name of v3.required) expect(v4.required, name).toContain(name);
@@ -439,6 +445,52 @@ describe('work-item v4 schema', { timeout: 60_000 }, () => {
     expect(planning).toContain('work-item/v4 has no `baseline` field');
     expect(planning).toMatch(/v2 and v3 records keep theirs/u);
     expect(skill).not.toContain('WI-0085 removes');
+  });
+
+  // SDLC-TEST-CASE: WI-0143-10000000_TC-WORK-ITEM-STATUS-SCHEMA
+  it('WI-0143-10000000_TC-WORK-ITEM-STATUS-SCHEMA accepts withdrawn as a work-item status in v3 and v4 with the same status definition', async () => {
+    type Schema = { properties: { status: { enum: string[]; oneOf: Array<{ const: string }>; examples: string[] } } };
+    const v3 = JSON.parse(await readFile(join(packageRoot, 'schemas', 'work-item', 'v3', 'work-item.schema.json'), 'utf8')) as Schema;
+    const v4 = JSON.parse(await readFile(join(packageRoot, 'schemas', 'work-item', 'v4', 'work-item.schema.json'), 'utf8')) as Schema;
+    expect(v4.properties.status).toEqual(v3.properties.status);
+    expect(v3.properties.status.enum).toContain('withdrawn');
+    expect(v3.properties.status.oneOf.map((entry) => entry.const)).toContain('withdrawn');
+    expect(v3.properties.status.examples).toContain('withdrawn');
+
+    const template = JSON.parse(await readFile(join(storedWorkItemFixtures, 'WI-0055', 'work-item.json'), 'utf8')) as Record<string, unknown>;
+    const previous = ['planned', 'accepted', 'active', 'blocked', 'implemented', 'implemented-unproven', 'complete', 'deferred'];
+    for (const status of [...previous, 'withdrawn']) {
+      const v3Record = { ...structuredClone(template), schema: WORK_ITEM_V3, status };
+      expect(await validateAgainstSchema('work-item/v3/work-item.schema.json', v3Record, packageRoot), `v3 ${status}`).toEqual([]);
+      const v4Record: Record<string, unknown> = { ...structuredClone(template), schema: WORK_ITEM_V4, status };
+      delete v4Record.baseline;
+      expect(await validateAgainstSchema('work-item/v4/work-item.schema.json', v4Record, packageRoot), `v4 ${status}`).toEqual([]);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0135-10000000_TC-STATUS-SCHEMA
+  it('WI-0135-10000000_TC-STATUS-SCHEMA accepts abandoned in the work-item v3 and v4 schemas with one shared status definition', async () => {
+    type StatusDefinition = { enum: string[]; examples: string[]; oneOf: Array<{ const: string; description?: string }> };
+    const readSchema = async (version: string) => JSON.parse(await readFile(join(packageRoot, 'schemas', 'work-item', version, 'work-item.schema.json'), 'utf8')) as {
+      properties: { status: StatusDefinition };
+    };
+    const v3Status = (await readSchema('v3')).properties.status;
+    const v4Status = (await readSchema('v4')).properties.status;
+    expect(v4Status).toEqual(v3Status);
+    expect(v3Status.enum).toContain('abandoned');
+    expect(v3Status.examples).toContain('abandoned');
+    const entry = v3Status.oneOf.find((candidate) => candidate.const === 'abandoned');
+    expect(entry?.description?.trim().length ?? 0).toBeGreaterThan(0);
+
+    const v3Record = JSON.parse(await readFile(join(storedWorkItemFixtures, 'WI-0055', 'work-item.json'), 'utf8')) as Record<string, unknown>;
+    const v4Record = structuredClone(v3Record);
+    v4Record.schema = WORK_ITEM_V4;
+    delete v4Record.baseline;
+    for (const [schemaPath, record] of [['work-item/v3/work-item.schema.json', v3Record], ['work-item/v4/work-item.schema.json', v4Record]] as const) {
+      await expect(validateAgainstSchema(schemaPath, { ...record, status: 'active' }, packageRoot), schemaPath).resolves.toEqual([]);
+      await expect(validateAgainstSchema(schemaPath, { ...record, status: 'abandoned' }, packageRoot), schemaPath).resolves.toEqual([]);
+      expect((await validateAgainstSchema(schemaPath, { ...record, status: 'abandon' }, packageRoot)).length, schemaPath).toBeGreaterThan(0);
+    }
   });
 });
 
@@ -943,6 +995,104 @@ describe('work-item dependsOn entries of other repositories', { timeout: 60_000 
   });
 });
 
+/**
+ * A temporary repository on master that no earlier call has passed to repositoryIdentifier, with `origin` as its
+ * `remote.origin.url` when given. The origin URLs are never contacted.
+ */
+async function identifierRepository(origin: string | undefined): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), 'sdlc-work-item-dependencies-identifier-'));
+  temporaryDirectories.push(root);
+  await git(root, ['init', '--quiet', '--initial-branch=master']);
+  if (origin !== undefined) await git(root, ['config', 'remote.origin.url', origin]);
+  return root;
+}
+
+/** Run `action` with the given variables set in process.env, and restore each one afterwards (unset when it was unset). */
+async function withEnvironment<T>(variables: Readonly<Record<string, string>>, action: () => Promise<T>): Promise<T> {
+  const saved = Object.fromEntries(Object.keys(variables).map((name) => [name, process.env[name]] as const));
+  try {
+    Object.assign(process.env, variables);
+    return await action();
+  } finally {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+}
+
+describe('repositoryIdentifier under inherited Git repository variables', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0185-10000000_TC-IDENTIFIER-OWN-REPOSITORY
+  it('WI-0185-10000000_TC-IDENTIFIER-OWN-REPOSITORY returns each repository\'s own identifier while another repository\'s Git variables are set', async () => {
+    const a = await identifierRepository('https://example.invalid/wi-0185/inherited.git');
+    const b = await identifierRepository('git@example.invalid:wi-0185/own.git');
+    const c = await identifierRepository(undefined);
+    const gitDirectory = join(a, '.git');
+    const [bIdentifier, cIdentifier] = await withEnvironment({
+      GIT_DIR: gitDirectory,
+      GIT_COMMON_DIR: gitDirectory,
+      GIT_WORK_TREE: a,
+      GIT_INDEX_FILE: join(gitDirectory, 'index'),
+      GIT_OBJECT_DIRECTORY: join(gitDirectory, 'objects'),
+    }, async () => [await repositoryIdentifier(b), await repositoryIdentifier(c)]);
+    expect(bIdentifier).toBe('example.invalid/wi-0185/own');
+    expect(cIdentifier).toBe(`local/${basename(c)}`);
+    expect([bIdentifier, cIdentifier]).not.toContain('example.invalid/wi-0185/inherited');
+  });
+
+  // SDLC-TEST-CASE: WI-0185-10000000_TC-VALIDATE-UNDER-GIT-DIR
+  it('WI-0185-10000000_TC-VALIDATE-UNDER-GIT-DIR catches a dependency on a work item a registered repository lacks when GIT_DIR is set, and resolves one it has', async () => {
+    // A, the validated repository, and B, the registered checkout, have distinct origins; B's ID is written out, so
+    // no repositoryIdentifier call on B's root precedes the validation. A's origin is a local bare clone holding
+    // master, so the branch policy's check of the merge target on the remote stays local.
+    const a = await createDependencyRepository();
+    const aOrigin = `${a}-origin.git`;
+    temporaryDirectories.push(aOrigin);
+    await execFileAsync('git', ['clone', '--quiet', '--bare', a, aOrigin], { encoding: 'utf8' });
+    await git(a, ['remote', 'add', 'origin', aOrigin]);
+    await setSchemaAndBaseline(a, 'WI-0001', WORK_ITEM_V4, undefined);
+    const b = await createDependencyRepository();
+    await git(b, ['config', 'remote.origin.url', 'https://example.invalid/wi-0185/registered.git']);
+    const bId = 'example.invalid/wi-0185/registered';
+    const hookEnvironment = { GIT_DIR: join(a, '.git') };
+
+    // Run 1: WI-0099 is not on B's primary branch.
+    const missing = globalWorkItemReference(bId, 'WI-0099');
+    await commitDependsOn(a, 'WI-0001', [missing]);
+    let run = await withEnvironment(hookEnvironment, () => validateThroughCli(a, registryOf(b)));
+    let label = run.report.findings.join('\n');
+    expect(run.code, label).toBe(1);
+    expect(run.report.valid, label).toBe(false);
+    let references = dependencyReferences(run.report);
+    expect(references, label).toEqual([
+      expect.objectContaining({ path: '$.dependsOn[0]', value: missing, category: 'target', resolved: false }),
+    ]);
+    expect(references[0]!.reason, label).toContain(bId);
+    expect(references.filter((reference) => reference.category === 'pending'), label).toEqual([]);
+
+    // Run 2: WI-0002 is committed on B's primary branch.
+    const present = globalWorkItemReference(bId, 'WI-0002');
+    await commitDependsOn(a, 'WI-0001', [present]);
+    run = await withEnvironment(hookEnvironment, () => validateThroughCli(a, registryOf(b)));
+    label = run.report.findings.join('\n');
+    expect(run.code, label).toBe(0);
+    expect(run.report.valid, label).toBe(true);
+    references = dependencyReferences(run.report);
+    expect(references, label).toEqual([
+      expect.objectContaining({ path: '$.dependsOn[0]', value: present, category: 'target', resolved: true }),
+    ]);
+  });
+
+  // SDLC-TEST-CASE: WI-0185-10000000_TC-SKILL-LIMITATION-REMOVED
+  it('WI-0185-10000000_TC-SKILL-LIMITATION-REMOVED the SKILL.md dependency section no longer states the linked-worktree GIT_DIR limitation', async () => {
+    const skill = await readFile(join(packageRoot, 'SKILL.md'), 'utf8');
+    const section = flat(skill.slice(skill.indexOf('### Dependencies, references, and ordering'), skill.indexOf('## 6. Task processing')));
+    expect(section).toContain('### Dependencies, references, and ordering');
+    expect(section).not.toContain('Git exports `GIT_DIR`');
+    expect(section).not.toContain('`repositoryIdentifier` inherits');
+  });
+});
+
 const COMPLEXITY_RATINGS = ['planning', 'implementation', 'testing'] as const;
 const COMPLEXITY_VALUES = ['routine', 'moderate', 'high'] as const;
 
@@ -1062,6 +1212,463 @@ describe('work-item complexity validation', { timeout: 60_000 }, () => {
       expect(report.valid, label).toBe(false);
       expect(schemaFindings.some((finding) => location.test(finding)), label).toBe(true);
       expect(schemaFindings.some((finding) => ROOT_ADDITIONAL_PROPERTY.test(finding)), label).toBe(false);
+    }
+  });
+});
+
+/** Set or remove `authoredBy` and `fromRepository` on a fixture work-item record. */
+async function setOrigin(root: string, workItemId: string, origin: Readonly<Record<'authoredBy' | 'fromRepository', unknown>>): Promise<void> {
+  const path = join(root, '.docs', 'work-items', workItemId, 'work-item.json');
+  const record = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>;
+  for (const [key, value] of Object.entries(origin)) {
+    if (value === undefined) delete record[key];
+    else record[key] = value;
+  }
+  await writeFile(path, `${JSON.stringify(record, null, 2)}\n`);
+}
+
+describe('work-item v4 request origin', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0150-10000000_TC-WORK-ITEM-ORIGIN
+  it('WI-0150-10000000_TC-WORK-ITEM-ORIGIN accepts the optional origin properties on v4 records and rejects invalid values at their path', async () => {
+    const root = await createDependencyRepository();
+    await setSchemaAndBaseline(root, 'WI-0001', WORK_ITEM_V4, undefined);
+    for (const origin of [
+      { authoredBy: 'sdlc-steward', fromRepository: 'other-repository' },
+      { authoredBy: undefined, fromRepository: undefined },
+    ]) {
+      await setOrigin(root, 'WI-0001', origin);
+      const report = await validate(root);
+      const label = JSON.stringify(origin);
+      expect(report.findings, label).toEqual([]);
+      expect(report.valid, label).toBe(true);
+      expect(workItemObject(report).schemaFindings ?? [], label).toEqual([]);
+    }
+    for (const key of ['authoredBy', 'fromRepository'] as const) {
+      for (const value of ['', 7]) {
+        await setOrigin(root, 'WI-0001', { authoredBy: 'sdlc-steward', fromRepository: 'other-repository', [key]: value });
+        const report = await validate(root);
+        const schemaFindings = workItemObject(report).schemaFindings ?? [];
+        const label = `${key}=${JSON.stringify(value)}\n${schemaFindings.join('\n')}`;
+        expect(report.valid, label).toBe(false);
+        expect(schemaFindings.some((finding) => new RegExp(`/${key}\\b`, 'u').test(finding)), label).toBe(true);
+        expect(schemaFindings.some((finding) => /additional/iu.test(finding)), label).toBe(false);
+      }
+    }
+  });
+});
+
+/** Give a fixture work item one requirement `<id>_REQ_001` with the acceptance criterion `<id>_REQ_001_AC_001`, optionally extended. */
+async function setRequirement(root: string, workItemId: string, extend: Record<string, unknown> = {}, criterionExtend: Record<string, unknown> = {}, schema?: string): Promise<void> {
+  const path = join(root, '.docs', 'work-items', workItemId, 'work-item.json');
+  const record = JSON.parse(await readFile(path, 'utf8')) as Record<string, any>;
+  record.requirements = {
+    items: [{
+      id: `${workItemId}_REQ_001`,
+      name: 'fixture-requirement',
+      description: 'The fixture requirement.',
+      reason: 'The fixture needs one.',
+      acceptanceCriteria: [{ id: `${workItemId}_REQ_001_AC_001`, description: 'The fixture criterion.', ...criterionExtend }],
+      ...extend,
+    }],
+  };
+  if (schema !== undefined) {
+    record.schema = schema;
+    delete record.baseline;
+  }
+  await writeFile(path, `${JSON.stringify(record, null, 2)}\n`);
+}
+
+const HISTORY_ENTRY = { previousDescription: 'The earlier wording.', reason: 'A later work item landed.', conflictRefs: ['WI-0001_REQ_001'] };
+const AMENDS_ENTRIES = [
+  { ref: 'WI-0001_REQ_001', kind: 'supersedes', reason: 'The requirement is replaced.' },
+  { ref: 'WI-0001_REQ_001_AC_001', kind: 'amends', reason: 'The criterion changes.' },
+];
+
+describe('work-item amendment links and history validation (WI-0259)', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0259-10000000_TC-RECORDS-ACCEPTED
+  it('WI-0259-10000000_TC-RECORDS-ACCEPTED accepts amends links on a v4 requirement and amendmentHistory entries on v3 and v4 requirements and criteria', async () => {
+    const root = await createDependencyRepository();
+    await setRequirement(root, 'WI-0001', {}, {}, WORK_ITEM_V4);
+    await setRequirement(root, 'WI-0002', { amends: AMENDS_ENTRIES }, {}, WORK_ITEM_V4);
+    const amends = await validate(root, 'WI-0002');
+    expect(amends.findings, amends.findings.join('\n')).toEqual([]);
+    expect(amends.valid, 'v4 amends').toBe(true);
+    for (const schema of [WORK_ITEM_V3, WORK_ITEM_V4]) {
+      await setRequirement(root, 'WI-0002', { amendmentHistory: [HISTORY_ENTRY] }, { amendmentHistory: [HISTORY_ENTRY] }, schema);
+      const report = await validate(root, 'WI-0002');
+      expect(report.findings, `${schema}\n${report.findings.join('\n')}`).toEqual([]);
+      expect(report.valid, schema).toBe(true);
+      expect(workItemObject(report).schemaFindings ?? [], schema).toEqual([]);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0259-10000000_TC-RECORDS-REFUSED
+  it('WI-0259-10000000_TC-RECORDS-REFUSED refuses links that name no requirement or criterion of another work item, and incomplete link and history entries', async () => {
+    const root = await createDependencyRepository();
+    await setRequirement(root, 'WI-0001', {}, {}, WORK_ITEM_V4);
+    const valid = { amends: AMENDS_ENTRIES, amendmentHistory: [HISTORY_ENTRY] };
+    const variants: ReadonlyArray<readonly [string, Record<string, unknown>, Record<string, unknown>, RegExp]> = [
+      ['an amends ref naming no requirement', { ...valid, amends: [{ ...AMENDS_ENTRIES[0], ref: 'WI-0099_REQ_001' }] }, {}, /\$\.requirements\.items\[0\]\.amends\[0\]\.ref\b.*WI-0099_REQ_001/u],
+      ['an amends ref naming no acceptance criterion of an existing work item', { ...valid, amends: [{ ...AMENDS_ENTRIES[1], ref: 'WI-0001_REQ_001_AC_009' }] }, {}, /\$\.requirements\.items\[0\]\.amends\[0\]\.ref\b.*WI-0001_REQ_001_AC_009/u],
+      ['an amends ref naming the work item\'s own requirement', { ...valid, amends: [{ ...AMENDS_ENTRIES[0], ref: 'WI-0002_REQ_001' }] }, {}, /\$\.requirements\.items\[0\]\.amends\[0\]\.ref\b.*WI-0002_REQ_001/u],
+      ['a conflictRefs entry naming no requirement', { ...valid, amendmentHistory: [{ ...HISTORY_ENTRY, conflictRefs: ['WI-0001_REQ_009'] }] }, {}, /\$\.requirements\.items\[0\]\.amendmentHistory\[0\]\.conflictRefs\[0\].*WI-0001_REQ_009/u],
+      ['a conflictRefs entry naming the work item\'s own criterion', valid, { amendmentHistory: [{ ...HISTORY_ENTRY, conflictRefs: ['WI-0002_REQ_001_AC_001'] }] }, /\$\.requirements\.items\[0\]\.acceptanceCriteria\[0\]\.amendmentHistory\[0\]\.conflictRefs\[0\].*WI-0002_REQ_001_AC_001/u],
+      ['an amends kind other than amends and supersedes', { ...valid, amends: [{ ...AMENDS_ENTRIES[0], kind: 'replaces' }] }, {}, /^\s*\/requirements\/items\/0\/amends\/0\/kind \[enum\]/mu],
+      ['an amends entry without reason', { ...valid, amends: [{ ref: 'WI-0001_REQ_001', kind: 'amends' }] }, {}, /^\s*\/requirements\/items\/0\/amends\/0 \[required\].*reason/mu],
+      ['an amendmentHistory entry without previousDescription', { ...valid, amendmentHistory: [{ reason: 'why' }] }, {}, /^\s*\/requirements\/items\/0\/amendmentHistory\/0 \[required\].*previousDescription/mu],
+      ['an amendmentHistory entry without reason', valid, { amendmentHistory: [{ previousDescription: 'before' }] }, /^\s*\/requirements\/items\/0\/acceptanceCriteria\/0\/amendmentHistory\/0 \[required\].*reason/mu],
+    ];
+    for (const [name, requirement, criterion, location] of variants) {
+      await setRequirement(root, 'WI-0002', requirement, criterion, WORK_ITEM_V4);
+      const report = await validate(root, 'WI-0002');
+      const label = `${name}\n${workItemObject(report).findings.join('\n')}`;
+      expect(report.valid, label).toBe(false);
+      expect(workItemObject(report).findings.some((finding) => location.test(finding)), label).toBe(true);
+    }
+    // Control: the unchanged valid record is accepted, so each refusal above comes from its one change.
+    await setRequirement(root, 'WI-0002', valid, {}, WORK_ITEM_V4);
+    expect((await validate(root, 'WI-0002')).findings).toEqual([]);
+  });
+});
+
+const DEPENDENTS_PATH = '.docs/work-item-dependents.json';
+const DEPENDENTS_SCHEMA = 'https://schemas.handschuh.dev/sdlc/work-item-dependents/v1';
+const DEPENDENTS_SCHEMA_PATH = 'work-item-dependents/v1/work-item-dependents.schema.json';
+
+interface CommandRun {
+  readonly code: number;
+  readonly stdout: readonly string[];
+  readonly stderr: readonly string[];
+}
+
+/**
+ * Run `work-item update-dependents --repository-root <root>` through main() in `root`, with a temporary HOME and
+ * XDG_CONFIG_HOME and SDLC_CONFIG unset, capturing one entry per console.log and console.error call.
+ */
+async function updateDependents(root: string): Promise<CommandRun> {
+  const home = await mkdtemp(join(tmpdir(), 'sdlc-work-item-dependents-home-'));
+  temporaryDirectories.push(home);
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  const saved = { HOME: process.env.HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME, SDLC_CONFIG: process.env.SDLC_CONFIG };
+  const log = vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => { stdout.push(values.join(' ')); });
+  const error = vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => { stderr.push(values.join(' ')); });
+  const originalCwd = process.cwd();
+  try {
+    process.env.HOME = home;
+    process.env.XDG_CONFIG_HOME = home;
+    delete process.env.SDLC_CONFIG;
+    process.chdir(root);
+    const code = await main(['work-item', 'update-dependents', '--repository-root', root]);
+    return { code, stdout, stderr };
+  } finally {
+    process.chdir(originalCwd);
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    log.mockRestore();
+    error.mockRestore();
+  }
+}
+
+/** The bytes of a repository file, or null when it does not exist. */
+async function fileBytes(root: string, path: string): Promise<string | null> {
+  try {
+    return await readFile(join(root, path), 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+async function gitOutput(root: string, args: readonly string[]): Promise<string> {
+  return (await execFileAsync('git', ['-C', root, ...args], { encoding: 'utf8' })).stdout;
+}
+
+/** The map of the TC-MAP-WRITTEN input: WI-0001 -> WI-0002, WI-0003 -> WI-0002 and WI-0005, WI-0005 declares none. */
+async function declareMapWrittenDependencies(root: string): Promise<void> {
+  await setDependsOn(root, 'WI-0001', ['WI-0002']);
+  await setDependsOn(root, 'WI-0003', ['WI-0002', 'WI-0005']);
+  await setDependsOn(root, 'WI-0005', []);
+}
+
+describe('work-item update-dependents', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0171-10000000_TC-MAP-WRITTEN
+  it('WI-0171-10000000_TC-MAP-WRITTEN writes the inverse of the declared dependencies as a valid map and changes nothing else', async () => {
+    const root = await createDependencyRepository();
+    await declareMapWrittenDependencies(root);
+    await commitAll(root, 'declare dependencies');
+    const head = (await gitOutput(root, ['rev-parse', 'HEAD'])).trim();
+    const records = Object.fromEntries(await Promise.all(QUALIFIED.map(async (id) => [id, await fileBytes(root, `.docs/work-items/${id}/work-item.json`)] as const)));
+
+    const run = await updateDependents(root);
+    expect(run.code, run.stderr.join('\n')).toBe(0);
+    expect(run.stdout).toHaveLength(1);
+    expect(run.stdout[0]).toContain(DEPENDENTS_PATH);
+    expect(run.stderr).toEqual([]);
+
+    const map = JSON.parse((await fileBytes(root, DEPENDENTS_PATH))!) as { schema: string; dependents: Record<string, string[]> };
+    expect(map).toEqual({ schema: DEPENDENTS_SCHEMA, dependents: { 'WI-0002': ['WI-0001', 'WI-0003'], 'WI-0005': ['WI-0003'] } });
+    expect(Object.keys(map)).toEqual(['schema', 'dependents']);
+    expect(Object.keys(map.dependents)).toEqual(['WI-0002', 'WI-0005']);
+
+    expect(await validateAgainstSchema(DEPENDENTS_SCHEMA_PATH, map, packageRoot)).toEqual([]);
+    const altered: ReadonlyArray<readonly [string, unknown]> = [
+      ['added root property', { ...map, extra: true }],
+      ['dependents value that is not an array', { ...map, dependents: { ...map.dependents, 'WI-0002': 'WI-0001' } }],
+      ['dependents value with a non-ID', { ...map, dependents: { ...map.dependents, 'WI-0002': ['not-an-id'] } }],
+    ];
+    for (const [name, document] of altered) {
+      expect((await validateAgainstSchema(DEPENDENTS_SCHEMA_PATH, document, packageRoot)).length, name).toBeGreaterThan(0);
+    }
+
+    expect(await gitOutput(root, ['status', '--porcelain', '--untracked-files=all'])).toBe(`?? ${DEPENDENTS_PATH}\n`);
+    expect((await gitOutput(root, ['rev-parse', 'HEAD'])).trim()).toBe(head);
+    for (const id of QUALIFIED) expect(await fileBytes(root, `.docs/work-items/${id}/work-item.json`), id).toBe(records[id]);
+  });
+
+  // SDLC-TEST-CASE: WI-0171-10000000_TC-CURRENT-AND-FOREIGN-ENTRIES
+  it('WI-0171-10000000_TC-CURRENT-AND-FOREIGN-ENTRIES records a global reference to this repository as its bare ID and not one to another repository', async () => {
+    const { root, current } = await v4Repository();
+    await setDependsOn(root, 'WI-0001', [globalWorkItemReference(current, 'WI-0002'), globalWorkItemReference(OTHER_REPOSITORY, 'WI-0009')]);
+
+    const run = await updateDependents(root);
+    expect(run.code, run.stderr.join('\n')).toBe(0);
+    const text = (await fileBytes(root, DEPENDENTS_PATH))!;
+    const map = JSON.parse(text) as { dependents: Record<string, string[]> };
+    expect(map.dependents).toEqual({ 'WI-0002': ['WI-0001'] });
+    expect(text).not.toContain('sdlc://');
+    expect(text).not.toContain('WI-0009');
+  });
+
+  // SDLC-TEST-CASE: WI-0171-10000000_TC-REBUILD
+  it('WI-0171-10000000_TC-REBUILD drops a removed dependency, writes an empty map for no dependencies, and keeps an unchanged map byte-identical', async () => {
+    const root = await createDependencyRepository();
+    await declareMapWrittenDependencies(root);
+    expect((await updateDependents(root)).code).toBe(0);
+
+    await setDependsOn(root, 'WI-0001', []);
+    const first = await updateDependents(root);
+    expect(first.code, first.stderr.join('\n')).toBe(0);
+    expect((JSON.parse((await fileBytes(root, DEPENDENTS_PATH))!) as { dependents: unknown }).dependents)
+      .toEqual({ 'WI-0002': ['WI-0003'], 'WI-0005': ['WI-0003'] });
+
+    for (const id of QUALIFIED) await setDependsOn(root, id, undefined);
+    const second = await updateDependents(root);
+    expect(second.code, second.stderr.join('\n')).toBe(0);
+    const emptied = (await fileBytes(root, DEPENDENTS_PATH))!;
+    expect((JSON.parse(emptied) as { dependents: unknown }).dependents).toEqual({});
+
+    const third = await updateDependents(root);
+    expect(third.code, third.stderr.join('\n')).toBe(0);
+    expect(await fileBytes(root, DEPENDENTS_PATH)).toBe(emptied);
+    expect(first.stdout).toHaveLength(1);
+    expect(second.stdout).toHaveLength(1);
+    expect(third.stdout).toHaveLength(1);
+    // Runs 1 and 2 both changed the map and report it alike; run 3 changed nothing and says so differently.
+    expect(second.stdout[0]).toBe(first.stdout[0]);
+    expect(third.stdout[0]).toContain(DEPENDENTS_PATH);
+    expect(third.stdout[0]).not.toBe(second.stdout[0]);
+  });
+
+  // SDLC-TEST-CASE: WI-0171-10000000_TC-UNREADABLE-RECORD
+  it('WI-0171-10000000_TC-UNREADABLE-RECORD stops on an unreadable work-item.json with one line and leaves the map as it was', async () => {
+    const broken = '.docs/work-items/WI-0003/work-item.json';
+    const expectOneLineNaming = (run: CommandRun): void => {
+      expect(run.code).toBe(1);
+      const lines = run.stderr.filter((line) => line.length > 0);
+      expect(lines, run.stderr.join('\n')).toHaveLength(1);
+      expect(lines[0]).not.toContain('\n');
+      expect(lines[0]).toContain(broken);
+    };
+
+    const existing = await createDependencyRepository();
+    await declareMapWrittenDependencies(existing);
+    expect((await updateDependents(existing)).code).toBe(0);
+    const before = await fileBytes(existing, DEPENDENTS_PATH);
+    expect(before).not.toBeNull();
+    await writeFile(join(existing, broken), '{ "workItemId": "WI-0003",\n  not json\n');
+    expectOneLineNaming(await updateDependents(existing));
+    expect(await fileBytes(existing, DEPENDENTS_PATH)).toBe(before);
+
+    const absent = await createDependencyRepository();
+    await declareMapWrittenDependencies(absent);
+    await writeFile(join(absent, broken), '{ "workItemId": "WI-0003",\n  not json\n');
+    expectOneLineNaming(await updateDependents(absent));
+    expect(existsSync(join(absent, DEPENDENTS_PATH))).toBe(false);
+  });
+});
+
+/** The request of the WI-0174 cases: overrides of a merge target, a version impact, a type and a dependency. */
+const OVERRIDE_REQUEST = [
+  '---',
+  'title: Fixture WI-0001',
+  'priority: medium',
+  'workItemOverrides:',
+  '  context:',
+  '    mergeTarget:',
+  '      branch: master',
+  '  versionSuggestion:',
+  '    impact: minor',
+  '  type: feature',
+  '  dependsOn:',
+  '    - WI-0002',
+  '---',
+  '',
+  'Fixture request.',
+  '',
+].join('\n');
+
+async function writeWorkItemRequest(root: string, workItemId: string, content: string): Promise<void> {
+  await writeFile(join(root, '.docs', 'work-items', workItemId, 'work-item-request.md'), content);
+}
+
+/** Change fields of a fixture work-item record; `undefined` removes a field. */
+async function updateRecord(root: string, workItemId: string, update: (record: Record<string, any>) => void): Promise<void> {
+  const path = join(root, '.docs', 'work-items', workItemId, 'work-item.json');
+  const record = JSON.parse(await readFile(path, 'utf8')) as Record<string, any>;
+  update(record);
+  await writeFile(path, `${JSON.stringify(record, null, 2)}\n`);
+}
+
+function overrideFindings(report: WorkItemValidationReport): string[] {
+  return workItemObject(report).findings.filter((finding) => finding.startsWith('Override policy:'));
+}
+
+describe('work-item overrides validation (WI-0174)', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0174-10000000_TC-VALIDATE-OVERRIDES-HELD
+  it('WI-0174-10000000_TC-VALIDATE-OVERRIDES-HELD accepts a record that contains every override', async () => {
+    const root = await createDependencyRepository();
+    await setDependsOn(root, 'WI-0001', ['WI-0002']);
+    const withoutOverridesBefore = await validate(root, 'WI-0002');
+    const legacyBefore = await validate(root, 'WI-0003');
+    await writeWorkItemRequest(root, 'WI-0001', OVERRIDE_REQUEST);
+    await writeWorkItemRequest(root, 'WI-0002', '---\ntitle: Fixture WI-0002\npriority: low\n---\n\nNo overrides.\n');
+    await writeWorkItemRequest(root, 'WI-0003', '# Fixture WI-0003\n\nA legacy request.\n');
+
+    const report = await validate(root);
+    // The record holds every overridden value beside members the overrides do not set.
+    const record = JSON.parse(await readFile(join(root, '.docs', 'work-items', 'WI-0001', 'work-item.json'), 'utf8')) as Record<string, any>;
+    expect(Object.keys(record.versionSuggestion).length).toBeGreaterThan(1);
+    expect(Object.keys(record.context).length).toBeGreaterThan(1);
+    expect(overrideFindings(report)).toEqual([]);
+    expect(workItemObject(report).valid, report.findings.join('\n')).toBe(true);
+    expect(report.findings).toEqual([]);
+    expect(report.valid).toBe(true);
+
+    const withoutOverrides = await validate(root, 'WI-0002');
+    expect(withoutOverrides.valid).toBe(true);
+    expect(withoutOverrides).toEqual(withoutOverridesBefore);
+    const legacy = await validate(root, 'WI-0003');
+    expect(legacy.valid).toBe(true);
+    expect(legacy).toEqual(legacyBefore);
+  });
+
+  // SDLC-TEST-CASE: WI-0174-10000000_TC-VALIDATE-OVERRIDES-VIOLATED
+  it('WI-0174-10000000_TC-VALIDATE-OVERRIDES-VIOLATED reports each overridden value work-item.json lacks', async () => {
+    const root = await createDependencyRepository();
+    await writeWorkItemRequest(root, 'WI-0001', OVERRIDE_REQUEST);
+    await updateRecord(root, 'WI-0001', (record) => {
+      record.versionSuggestion.impact = 'revision';
+      delete record.type;
+      record.dependsOn = ['WI-0002', 'WI-0003'];
+    });
+
+    const report = await validate(root);
+    const object = workItemObject(report);
+    const findings = overrideFindings(report);
+    const label = object.findings.join('\n');
+    expect(report.valid, label).toBe(false);
+    expect(object.valid, label).toBe(false);
+    expect(findings, label).toHaveLength(3);
+    for (const pointer of ['/versionSuggestion/impact', '/type', '/dependsOn']) {
+      expect(findings.filter((finding) => finding.startsWith(`Override policy: ${pointer} `)), pointer).toHaveLength(1);
+    }
+    expect(findings.some((finding) => finding.includes('/context/mergeTarget/branch')), label).toBe(false);
+    expect(object.findings.filter((finding) => !finding.startsWith('Override policy:')), label).toEqual([]);
+
+    const home = await mkdtemp(join(tmpdir(), 'sdlc-work-item-overrides-home-'));
+    temporaryDirectories.push(home);
+    const output: string[] = [];
+    const log = vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    const previous = { cwd: process.cwd(), home: process.env.HOME, config: process.env.SDLC_CONFIG };
+    let code: number;
+    try {
+      process.chdir(root);
+      process.env.HOME = home;
+      delete process.env.SDLC_CONFIG;
+      code = await main(['work-item', 'validate', '--work-item', 'WI-0001', '--json']);
+    } finally {
+      process.chdir(previous.cwd);
+      process.env.HOME = previous.home;
+      if (previous.config === undefined) delete process.env.SDLC_CONFIG;
+      else process.env.SDLC_CONFIG = previous.config;
+      log.mockRestore();
+    }
+    expect(code).toBe(1);
+    const cliReport = JSON.parse(output.join('\n')) as WorkItemValidationReport;
+    expect(overrideFindings(cliReport)).toEqual(findings);
+    expect(await validateAgainstSchema('sdlc-work-item-validation/v2/sdlc-work-item-validation.schema.json', cliReport, packageRoot)).toEqual([]);
+  });
+});
+
+/** Whether `objectId` is in the object store of `root`, asked with lazy fetching disabled so the question fetches nothing. */
+async function hasObjectWithoutFetching(root: string, objectId: string): Promise<boolean> {
+  try {
+    await execFileAsync('git', ['-C', root, 'cat-file', '-e', objectId], { encoding: 'utf8', env: { ...process.env, GIT_NO_LAZY_FETCH: '1' } });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function gitStdout(root: string, args: readonly string[]): Promise<string> {
+  return (await execFileAsync('git', ['-C', root, ...args], { encoding: 'utf8' })).stdout.trim();
+}
+
+describe('work-item dependsOn entries of a registered partial clone (WI-0186)', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0186-10000000_TC-PARTIAL-CLONE-NOT-FETCHED
+  it('WI-0186-10000000_TC-PARTIAL-CLONE-NOT-FETCHED reports a dependency on a work item a registered partial clone lacks locally as unresolved and does not fetch the object', async () => {
+    const needed = [
+      ['blob:none', 'master:.docs/work-items/WI-0002/work-item.json'],
+      ['tree:0', 'master^{tree}'],
+    ] as const;
+    for (const [filter, objectName] of needed) {
+      const { root } = await v4Repository();
+      const promisor = await foreignRepository();
+      await git(promisor.root, ['config', 'uploadpack.allowFilter', 'true']);
+      await git(promisor.root, ['config', 'uploadpack.allowAnySHA1InWant', 'true']);
+      const objectId = await gitStdout(promisor.root, ['rev-parse', objectName]);
+      const cloneParent = await mkdtemp(join(tmpdir(), 'sdlc-work-item-dependencies-partial-'));
+      temporaryDirectories.push(cloneParent);
+      const partial = join(cloneParent, 'partial-clone');
+      await execFileAsync('git', ['clone', '--quiet', '--no-checkout', `--filter=${filter}`, `file://${promisor.root}`, partial], { encoding: 'utf8' });
+      const partialId = await repositoryIdentifier(partial);
+      const entry = globalWorkItemReference(partialId, 'WI-0002');
+      await setDependsOn(root, 'WI-0001', [entry]);
+
+      // A full clone could not pass: the object a read needs is absent before validation.
+      expect(await hasObjectWithoutFetching(partial, objectId), `${filter}: object present before validation`).toBe(false);
+
+      const savedNoLazyFetch = process.env.GIT_NO_LAZY_FETCH;
+      delete process.env.GIT_NO_LAZY_FETCH;
+      let report: WorkItemValidationReport;
+      try {
+        report = await validateWithRegistry(root, registryOf(partial));
+      } finally {
+        if (savedNoLazyFetch === undefined) delete process.env.GIT_NO_LAZY_FETCH;
+        else process.env.GIT_NO_LAZY_FETCH = savedNoLazyFetch;
+      }
+
+      const label = `${filter}\n${report.findings.join('\n')}`;
+      expect(report.valid, label).toBe(false);
+      const references = dependencyReferences(report);
+      expect(references, label).toHaveLength(1);
+      expect(references[0], label).toEqual(expect.objectContaining({ path: '$.dependsOn[0]', value: entry, category: 'target', resolved: false }));
+      expect(references[0]!.reason, label).toContain(partialId);
+      expect(references[0]!.reason, label).toContain('WI-0002');
+      expect(await hasObjectWithoutFetching(partial, objectId), `${filter}: object fetched by validation`).toBe(false);
     }
   });
 });

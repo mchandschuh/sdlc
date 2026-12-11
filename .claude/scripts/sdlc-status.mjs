@@ -29,6 +29,12 @@ function elapsed(since, now = Date.now()) {
   return `${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, '0')}m`;
 }
 
+/** What a needs-user attention entry is listed as: its work item, the primary tip a gate failed on, or its lock. */
+function attentionLabel(entry) {
+  if (entry.kind === 'primary-gates-failed') return `primary ${entry.branch} ${String(entry.commit).slice(0, 12)}`;
+  return entry.workItemId ?? `${entry.lock} lock`;
+}
+
 /** Numeric-aware ascending order, with the steward (which has no work item) last. */
 function byWorkItem(left, right) {
   if ((left.workItemId === 'steward') !== (right.workItemId === 'steward')) return left.workItemId === 'steward' ? 1 : -1;
@@ -53,7 +59,7 @@ export function status(root) {
     .sort(byWorkItem);
   const needsUser = [
     ...report.items.filter((item) => item.stage === 'needs-user').map((item) => ({ workItemId: item.workItemId, reason: item.reason })),
-    ...report.attention.filter((entry) => entry.stage === 'needs-user').map((entry) => ({ workItemId: entry.workItemId ?? `${entry.lock} lock`, reason: entry.reason })),
+    ...report.attention.filter((entry) => entry.stage === 'needs-user').map((entry) => ({ workItemId: attentionLabel(entry), reason: entry.reason })),
   ].sort(byWorkItem);
   const claimed = new Set(report.claims.map((claim) => claim.workItemId));
   const waiting = {};
@@ -61,7 +67,7 @@ export function status(root) {
     if (WAITING_STAGES.includes(item.stage) && !claimed.has(item.workItemId)) waiting[item.stage] = (waiting[item.stage] ?? 0) + 1;
   }
   const blocked = report.items.filter((item) => item.stage === 'blocked').length;
-  return { repository: root, entry: report.entry, caps: report.caps, running, needsUser, waiting, blocked };
+  return { repository: root, entry: report.entry, caps: report.caps, capacity: report.capacity ?? {}, running, needsUser, waiting, blocked };
 }
 
 function clip(text, width) {
@@ -80,6 +86,11 @@ function summary(result) {
   if (waiting.length > 0) parts.push(`waiting: ${waiting.join(', ')}`);
   if (result.blocked > 0) parts.push(`${result.blocked} blocked`);
   if (result.needsUser.length > 0) parts.push(`${result.needsUser.length} need you`);
+  // Reserve use (WI-0237): each role running more agents than its caps, as `<role> <running>/<caps>+<urgentCaps>`.
+  const reserve = Object.entries(result.capacity ?? {})
+    .filter(([, role]) => role.running > role.caps)
+    .map(([name, role]) => `${name} ${role.running}/${role.caps}+${role.urgentCaps}`);
+  if (reserve.length > 0) parts.push(`reserve: ${reserve.join(', ')}`);
   return parts.join(' | ');
 }
 

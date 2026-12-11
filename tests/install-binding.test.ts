@@ -4,7 +4,6 @@ import { existsSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, describe, expect, it } from 'vitest';
-import { ALL_GIT_HOOKS } from '../scripts/git_hooks.mjs';
 
 // WI-0169: scripts/install.mjs binds a repository other than the sdlc repository to the installing
 // checkout's version by committing `.sdlc/version.json` and six entry scripts, byte copies of
@@ -129,6 +128,8 @@ async function createLayout(options: { readonly version?: string | null; readonl
   await mkdir(join(sdlc, 'dist'));
   await mkdir(join(sdlc, '.claude/scripts'), { recursive: true });
   for (const name of ENTRY_NAMES) await writeFile(targetPath(sdlc, name), STUB_SCRIPT);
+  // WI-0140: an sdlc checkout commits the .claude/.scratch/ ignore rule, so the installer leaves its .gitignore alone.
+  await writeFile(join(sdlc, '.gitignore'), '.claude/.scratch/\n');
   return { parent, sdlc, home: join(parent, 'home'), log: join(parent, 'stub.log'), installer: join(sdlc, 'scripts/install.mjs') };
 }
 
@@ -146,15 +147,17 @@ async function createConsumer(layout: Layout, name: string, options: { readonly 
   }
   await writeFile(join(root, 'README.md'), 'consumer baseline\n');
   await writeFile(join(root, 'notes.txt'), 'baseline notes\n');
+  // WI-0140: a baseline .gitignore with the .claude/.scratch/ rule, so the installer makes no .gitignore commit.
+  await writeFile(join(root, '.gitignore'), '.claude/.scratch/\n');
   if (options.commit !== false) {
-    await git(root, ['add', '--', 'README.md', 'notes.txt']);
+    await git(root, ['add', '--', 'README.md', 'notes.txt', '.gitignore']);
     await git(root, ['commit', '--quiet', '-m', 'consumer baseline']);
   }
   return root;
 }
 
 async function install(layout: Layout, cwd: string, args: readonly string[] = [], installer = layout.installer): Promise<Report> {
-  const result = await run(process.execPath, [installer, ...args], cwd, { HOME: layout.home });
+  const result = await run(process.execPath, [installer, '--link-source', ...args], cwd, { HOME: layout.home });
   expect(result.stderr).toBe('');
   expect(result.code).toBe(0);
   return JSON.parse(result.stdout) as Report;
@@ -358,7 +361,7 @@ describe('WI-0169 install.mjs binds a repository to an sdlc version', { timeout:
     expect(hooked.binding.status).toBe('refused');
     expect(hooked.binding.reason).toContain('feature');
     const hooksDirectory = join(feature, await git(feature, ['rev-parse', '--git-path', 'hooks']));
-    expect(hooked.hooks).toEqual(ALL_GIT_HOOKS.map((name) => join(hooksDirectory, name)));
+    expect([...hooked.hooks].sort()).toEqual(['pre-commit', 'pre-push', 'post-merge', 'post-checkout'].map((name) => join(hooksDirectory, name)).sort());
     expect(await readFile(join(hooksDirectory, 'pre-commit'), 'utf8')).toContain('# >>> sdlc managed hook >>>');
     expect(await snapshot(feature)).toEqual(featureBefore);
 

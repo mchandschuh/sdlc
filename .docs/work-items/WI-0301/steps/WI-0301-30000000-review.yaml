@@ -1,0 +1,196 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0301
+taskUid: WI-0301-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0301-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the target forms of sdlc use and the shim refusal of a conflicting SDLC_BUNDLE and its override flag
+objective: Independently review the WI-0301 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0301/work-item.json
+    - .docs/work-items/WI-0301/steps/WI-0301-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0301/steps/WI-0301-20000000-implementation.yaml
+    - README.md
+    - SKILL.md
+  informational:
+    - scripts/sdlc-shim.mjs
+    - src/cli/commands/use.command.ts
+dependsOn:
+  - WI-0301-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0301/steps/WI-0301-30000000-review.yaml
+  commitSubject: "WI-0301: review(cli): inspect sdlc use targets and the shim override"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0301
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: complete
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the target forms and refusals of sdlc use, the shim refusal and flag, the re-pins, the documentation, the changed paths and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0301-20000000
+      result:
+        ref: WI-0301-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: "`use` takes a bundle id (a valid id wins over a directory name) or a directory path resolved through the nearest binding at or above it, writes only current.json as today, prints the one line with id, version and for a path the root and the binding file, and refuses each failing target with exit 1, one line and no change."
+        purpose: Verify use.
+        required: true
+        evidenceRefs:
+          - WI-0301-20000000#result/implementation
+      - id: CRIT-002
+        statement: The shim refuses a SDLC_BUNDLE that differs from the binding that applies (nearest binding or --repository) with one line naming both ids and the flag and runs nothing; with the flag, in either order with --repository, it runs the SDLC_BUNDLE bundle with one warning line and does not forward the flag; every other selection is unchanged and the shim writes nothing.
+        purpose: Verify the shim.
+        required: true
+        evidenceRefs:
+          - WI-0301-20000000#result/implementation
+      - id: CRIT-003
+        statement: The re-pins are only the captured literals of use.json, the golden help of use and the removed SDLC_BUNDLE row of TC-PRECEDENCE, with no marker added, moved or renamed; the new tests cannot pass vacuously; README.md and SKILL.md describe the implemented behavior; every changed path is owned and no forbidden path changed; the gates pass.
+        purpose: Verify re-pins, tests, documentation, scope and gates.
+        required: true
+        evidenceRefs:
+          - WI-0301-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0301-20000000#result/implementation
+        purpose: Inspect the command, the shim, the tests, the re-pins and the recorded runs.
+        required: true
+        minimumTier: inspection
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0301/steps/WI-0301-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve a release, deployment, remote publication, or production readiness.
+  result:
+    status: complete
+    decision: accepted
+    summary: |-
+      Round 1 review of tip 54d75251 (one commit on WI-0301-use-path-and-binding-override). Decision: accepted, with no high finding.
+      use.command.ts resolves the one target as a bundle id first (isBundleId, so an id wins over a directory of that name) or an existing directory, walks up from it with readBinding to the nearest .sdlc/binding.json (a malformed nearest binding is an error, the legacy pin is ignored), verifies the pinned bundle with verifyBundleDirectory as before, writes current.json with the unchanged temporary-file-and-rename code and prints one line with the id, the version and, for a directory, the binding file and the repository root; every refusal is one DiscoveryError line. sdlc-shim.mjs parses the leading arguments --repository <name> and --force-binding-override in either order (flag removed, --repository kept), and with SDLC_BUNDLE set reads the applicable binding through the existing functions: equal id or no binding keeps source env, a different id is a one-line refusal naming both ids and the flag before any bundle is verified or run, and with the flag the SDLC_BUNDLE bundle runs with one warning line. The diff is confined to owned paths; no forbidden path changed; the only re-pins are the two captured literals of use.json, the golden help of use and the removed SDLC_BUNDLE row and expected id of WI-0282 TC-PRECEDENCE (marker, title and other rows unchanged).
+      Gates through STATE gate-run --agent sdlc-reviewer on the tip: yarn typecheck exit 0, yarn build exit 0. yarn test (json reporter) exited 1 with 1658 tests, 1657 passed, 0 failed, 1 skipped and one file-level failure, "Hook timed out in 10000ms" in tests/install/WI-0287.test.ts, the load-induced install-suite hook timeout that the request WI-0330 describes (host under load from other worktrees' gate runs). That file ran alone with tests/sdlc-shim.test.ts and tests/install/WI-0287-commands.test.ts through gate-run (3 files, 23 tests, all passed), so the failure is the known flake and not this change; all seven WI-0301 cases passed in the full run. STATE validate exit 0 and node ./bin/cli.js work-item validate --work-item WI-0301 --json exit 0. sdlc work-item trace: 19 rows, 0 gaps, 0 unresolved references. sdlc work-item amendments: every requirement in force; the four amends (WI-0287_REQ_007, WI-0282_REQ_002 twice, WI-0282_REQ_005, all complete work items) carry kind and reason.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: '#criterion/CRIT-001'
+        status: satisfied
+        summary: |-
+          Met in the code (resolveTarget, bindingAtOrAbove, the handler) and by TC-USE-PATH (five runs: working directory, another repository, a subdirectory without a binding from another repository, a nearer inner binding, a directory two levels down: B, P, B, P, B), TC-USE-ID-WINS (a directory named like the id of P holding a binding naming B: current.json names P), TC-USE-OUTPUT (one stdout line, empty stderr, the id, the version apart from the id, the binding path and the root apart from the binding path, sdlc-current/v1 validated, a before-and-after snapshot of the home, the user home and the repositories that differs only by current.json) and TC-USE-REFUSALS (nine failing targets, with current.json naming a bundle and absent, each exit 1, empty stdout, exactly one stderr line, the not-installed and tampered ids named, the snapshot unchanged). The writing code is the unchanged mkdir, temporary file and rename. By reasoning TC-USE-PATH and TC-USE-OUTPUT fail on the old command (recorded fail-before run), TC-USE-ID-WINS and TC-USE-REFUSALS guard properties the old command also had, which the implementer states honestly.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: '#criterion/CRIT-002'
+        status: satisfied
+        summary: |-
+          Met in resolveBundle, parseLeading and main, and by TC-OVERRIDE-REFUSED (root, a subdirectory and --repository from outside, each exit 1, one stderr line with both ids and the flag, empty stdout, the stub marker file absent, a snapshot of the home, user home and repositories unchanged), TC-OVERRIDE-UNCHANGED (SDLC_BUNDLE equal to the binding, SDLC_BUNDLE in no binding, a bound repository without SDLC_BUNDLE, the flag without SDLC_BUNDLE, the flag with an equal SDLC_BUNDLE: exit 0, empty stderr, the expected bundle, the arguments exactly work-item list so the flag is not forwarded) and TC-OVERRIDE-FORCED (the flag first, --repository then the flag, the flag then --repository: exit 0, one warning line with both ids, the stub is E, the forwarded arguments exclude only the flag; version --json after the flag reports E with source env and the one warning). The shim still writes nothing and reads only the binding and registry files it read before. The refusal comes from resolveBundle before verifyBundle, so no bundle is run.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs:
+          - '#finding/WI-0301-30000000_FIND-001'
+      - criterionRef: '#criterion/CRIT-003'
+        status: satisfied
+        summary: |-
+          The re-pins are exactly the two captured literals of use.json (success line gained "(version 0.1.0)", the ../outside text), the regenerated golden use.txt and the removed first row and E fixture of WI-0282 TC-PRECEDENCE; no marker was added, moved or renamed in an existing test. The new tests are 7 marked tests in two new files with isolated temporary homes and fixture bundles, and they assert on exact stdout, stderr line counts, markers and snapshots, so none can pass vacuously (the three shim cases failed on the old shim in the recorded run). README.md and SKILL.md describe what the code does (target forms, id over directory, the one line, the refusal naming both ids and the flag, the flag in either order, the warning, no forwarding, no environment variable, the recovery-table row). Every changed path is inside the implementation ownedPaths or under .docs/work-items/WI-0301/; none of schemas/sdlc-current, schemas/sdlc-binding, schemas/sdlc-bundle, scripts/build-bundle.mjs, bind.command.ts or repository-bind.ts changed. typecheck, build and work-item validation pass; yarn test passed except the load-induced hook timeout described above, which passes when its file is run alone.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - '#finding/WI-0301-30000000_FIND-002'
+    findings:
+      - id: WI-0301-30000000_FIND-001
+        severity: advisory
+        status: open
+        message: |-
+          With SDLC_BUNDLE set, the shim now reads the binding that applies in order to compare ids, so a malformed nearest binding, or a --repository name that is not registered or has no binding, is a refusal even with --force-binding-override; the old shim ignored the binding and ran SDLC_BUNDLE (reproduced in .claude/.scratch/WI-0301/reviewer-edge: the old shim reached the bundle, the new one prints "binding file ... is not valid JSON" with and without the flag). The implementer records the second case as a limitation, not the first. WI-0301 requirement 4 speaks of a binding that applies and requirement 6 keeps "SDLC_BUNDLE where no binding applies" unchanged, and the refusal message says to fix or remove the file, so this is a defensible reading and recoverable (git checkout of the file, or running outside the repository). Not pursued: low value, no request sentence is violated, and the forced path being as strict as the unforced one is consistent.
+        criterionRefs:
+          - '#criterion/CRIT-002'
+        affectedRefs: []
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0301-30000000_FIND-002
+        severity: advisory
+        status: open
+        message: |-
+          The full yarn test run failed once on "Hook timed out in 10000ms" in tests/install/WI-0287.test.ts under host load; the file, with tests/sdlc-shim.test.ts and the WI-0287 commands file, passes alone (23 tests). This is the flake that the request WI-0330 already describes; nothing in this change touches that file or its hooks. Not pursued here; WI-0330 owns it.
+        criterionRefs:
+          - '#criterion/CRIT-003'
+        affectedRefs: []
+        evidenceRefs:
+          - EVID-002
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0301-20000000#result/implementation
+        tier: inspection
+        source: agent
+        claim: 'The reviewer read work-item.json, every task record, the amendments of WI-0301, the full git diff master...HEAD (use.command.ts, sdlc-shim.mjs, the two new test files, the re-pins, README.md, SKILL.md, the golden help) and the implementer fail-before record, and reproduced the malformed-binding behavior of FIND-001 against copies of the new and the old shim.'
+      - id: EVID-002
+        kind: test
+        ref: tests/install/WI-0301.test.ts
+        tier: integration
+        source: host
+        claim: 'Through STATE gate-run --agent sdlc-reviewer on the tip: yarn typecheck exit 0 (.claude/.scratch/WI-0301/reviewer-typecheck.txt), yarn build exit 0 (reviewer-build.txt), yarn test json (reviewer-test.json, reviewer-test-out.txt): 1658 tests, 1657 passed, 0 failed, 1 skipped, one file failed on a 10000 ms hook timeout in tests/install/WI-0287.test.ts; the seven WI-0301 cases passed; yarn vitest run of tests/install/WI-0287.test.ts, tests/sdlc-shim.test.ts and tests/install/WI-0287-commands.test.ts: 3 files, 23 tests passed. STATE validate and work-item validate exit 0.'
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0301/work-item.json
+        tier: cli-audit
+        source: host
+        claim: 'sdlc work-item trace --work-item WI-0301: 19 rows, 0 gaps, 0 unresolved references; sdlc work-item amendments --work-item WI-0301: every requirement in force, four amends of complete work items with kind and reason.'
+    limitations:
+      - work-item merge-check is not registered in this build, so there is no merge-check result.
+      - The first full yarn test run did not exit 0 because of the load-induced hook timeout in tests/install/WI-0287.test.ts; I did not obtain a clean single full-suite pass, and relied on the isolated rerun of that file and on the seven WI-0301 cases passing in the full run.
+      - I did not re-run the implementer's fail-without-change run; I relied on the recorded output and on reading each assertion against the code.
+      - No escalation areas were checked beyond reading that master has no .docs/repository-guidelines.md, so nothing escalates.
+      - The shim and use were exercised only against fixture bundles in temporary homes; no real installed bundle, registry or ~/.sdlc was used.
+    nonClaims:
+      - This review is not an approval to deploy or publish; integration into master is the integrator's step.
+    executionReceipt:
+      executionId: WI-0301-30000000_EXEC-REVIEW-R1
+      status: succeeded

@@ -1,0 +1,85 @@
+{
+  "workItemId": "WI-0275",
+  "round": 1,
+  "commit": "40b6150bf48e9c8edfa95b16c3052ee12d8f5b90",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 3,
+      "subject": "WI-0275_REQ_006_AC_002, WI-0275-10000000_TC-REBASER-DEFINITION",
+      "problem": "WI-0275_REQ_006_AC_002 and the TC-REBASER-DEFINITION pass criteria add a rule the request does not state: the rebaser flags the work item (`STATE flag`) when the two work items' requirements genuinely conflict. The request says the rebaser's only job is to resolve the conflict and run the gates, after which the existing rules apply, and it says a failing gate goes back to an implementer. Nothing in it asks for a flag by the rebaser. The rule also runs against what is in force on master: the integrator definition's Gate step 2 hands a requirements conflict to an implementer with `STATE handoff`, and SKILL.md section 6 ('Amending requirements', Precedence) says such a conflict is 'not a reason to flag the user'.",
+      "fix": "Delete the parenthetical '(and flags the work item when the two work items' requirements genuinely conflict)' from WI-0275_REQ_006_AC_002 in work-item.json. Delete the 'STATE flag when the requirements genuinely conflict' clause from the TC-REBASER-DEFINITION pass criteria, and the matching phrase from implementation step 5 and from WI-0275_REQ_004_AC_003 if it appears there. The failing-gate handoff already covers request bullet 4."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 11,
+      "subject": "implementation ownedPaths and step 6; FIX-DISPATCH-REPO, FIX-GUARD-REPO",
+      "problem": "TC-BRANCH-LOCK is placed in tests/claude-entry-dispatch.test.ts, and TC-REBASER-GUARD, TC-REBASER-DEFINITION, TC-DEFINITION-WIRING and TC-SKILL-GUIDE in tests/agent-definitions.test.ts. Both files are shared: two work items insert at the same line and conflict on a rebase. master already has tests/claude-entry-dispatch/WI-0277.test.ts and tests/agent-definitions/WI-0203.test.ts, with helpers in tests/support/. `queueRepository` and `addIntegration`, which FIX-DISPATCH-REPO names, are local to the shared test file on master and cannot be imported. `fixtureRepository` is in tests/support/agent-definitions.ts on master.",
+      "fix": "Put TC-BRANCH-LOCK in tests/claude-entry-dispatch/WI-0275.test.ts and the four definition and guard cases in tests/agent-definitions/WI-0275.test.ts, and list those two files in ownedPaths. Use the helpers of tests/support/claude-entry-dispatch.ts and tests/support/agent-definitions.ts. Keep a helper only this work item uses (`addIntegration`-style fixture code) in the new file. The pinned-list entries and the WI0091_EXPECTED caps re-pin stay in the shared files, as step 7 already says."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "WI-0275-10000000_TC-BRANCH-LOCK",
+      "problem": "The case takes the lock with `STATE lock ... --owner sdlc-branch-refresher` 'recording a live process of the test', and later needs a refresher lock 'with a recorded process that has ended'. REQ_002_AC_001 gives `lock` no process option, and implementation step 2 says only that the owner record 'also holds its process id'. The plan does not say how a test sets that process, so the stale cases cannot be written as specified, and the implementer has to invent the interface.",
+      "fix": "State in step 2 and in the case how the process reaches the owner record. Either `STATE lock` records a named field (for example `pid`, given by a new `--pid` option, or taken from the refresher itself), or the test writes the owner record's process field directly in the Git common directory (a live process is the test's own pid, an ended one a spawned and awaited child's). Name the field in the case."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0275_REQ_002_AC_001, WI-0275-10000000_TC-REFRESH-CONFLICT, WI-0275-10000000_TC-REFRESH-GATE-FAILS",
+      "problem": "REQ_002_AC_001 requires the refresher to release the branch lock 'on every path', but only TC-REFRESH-CLEAN checks the lock is free afterwards. A leaked lock after a conflict would show in the `rebase` stage assertion. A leaked lock after a failing gate would not: the classification is `rework`, which the lock does not affect. The REQ_001_AC_003 wording 'with the gate commands in force' is also untested for the refresher itself: only `STATE refreshed` is tested against a changed gate list.",
+      "fix": "Add to the TC-REFRESH-CONFLICT and TC-REFRESH-GATE-FAILS pass criteria that a `STATE lock --name branch --work-item A --owner test` after the pass exits 0 and that no `stale-lock` entry names A. In TC-REFRESH-CURRENT add a step that changes the configured gate list after pass 2 and expects the refresher to test A again."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0275_REQ_001_AC_001",
+      "problem": "The criterion ends 'Without `--once` the script runs passes at an interval', and the strategy non-goal excludes testing it. A script that ran one pass and exited would pass every case, though the request asks for a background process that keeps branches refreshed. The request does not name an interval.",
+      "fix": "Either delete that sentence from the criterion (the Monitor wiring of REQ_001_AC_004 already says the dispatcher runs it continuously), or add one bounded check: run the script without `--once` and with a short `--interval`, wait for a record to appear with a generous timeout, terminate the process, and assert no process is left."
+    },
+    {
+      "id": "SR-6",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "Decisions ordering notes; implementation step 1",
+      "problem": "The planning branch was cut at 33ec66b9 and master is about 110 commits ahead. WI-0262 (integrator lock per merge target, `--target`), WI-0276 (Merge subsection) and WI-0259 (amendments) are listed in the Decisions and in step 1 as work that may land first, but they are complete on master. The integrator definition, the state script usage header and SKILL.md the plan was written against are older than what the implementer will branch from. The quoted anchors still exist on master (dispatcher Start and Dispatch cycle, integrator Gate steps and Merge, implementer Rework, SKILL.md section 7).",
+      "fix": "When the planner next revises, merge master into WI-0275-planning (never rebase), reread the integrator `Exclusive lock` wording, the state script lock usage and SKILL.md section 7, and drop the 'if landed first' branches of step 1 for the work items that have landed."
+    }
+  ],
+  "checklist": {
+    "1": [
+      "SR-4",
+      "SR-5"
+    ],
+    "2": "pass",
+    "3": [
+      "SR-1"
+    ],
+    "4": [
+      "SR-6"
+    ],
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": [
+      "SR-3"
+    ],
+    "9": "pass",
+    "10": "pass",
+    "11": [
+      "SR-2"
+    ]
+  },
+  "unverified": [
+    "Whether every quoted string in the TC-DEFINITION-WIRING pass criteria still reads the same on master: the headings and steps they quote exist there, the exact wording was not compared.",
+    "Whether the gate-start ordering assertion in TC-REFRESH-ORDER-AND-SKIPS is stable under the default gateConcurrency of 2 (it holds only if the refresher handles work items one at a time).",
+    "The case contents were not executed: no test code exists yet."
+  ]
+}

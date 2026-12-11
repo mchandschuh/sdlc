@@ -16,6 +16,10 @@ const SCHEMA_V1 = 'sdlc-cli-hook-precommit-test-case/v1/sdlc-cli-hook-precommit-
 const SCHEMA_V2 = 'sdlc-cli-hook-precommit-test-case/v2/sdlc-cli-hook-precommit-test-case.schema.json';
 const SCHEMA_V3 = 'sdlc-cli-hook-precommit-test-case/v3/sdlc-cli-hook-precommit-test-case.schema.json';
 const temporaryDirectories: string[] = [];
+// WI-0209: time limit of the selective command module loading tests, sized from the slowest duration of its listed test in full-suite runs that other
+// full-suite runs overlap (at least 10 times that duration), the approach WI-0104 and WI-0106 use. The tests start many
+// git and node processes, and a shared CPU stretches them several times over their unloaded duration.
+const SELECTIVE_LOADING_TEST_TIME_LIMIT_MS = 120_000;
 const originalCwd = process.cwd();
 
 /** Fixture marker text is assembled from parts so this file contains only its own real trace markers. */
@@ -449,7 +453,7 @@ describe('sdlc hook precommit testCase correlation', () => {
   });
 });
 
-describe('WI-0089 selective command module loading', () => {
+describe('WI-0089 selective command module loading', { timeout: SELECTIVE_LOADING_TEST_TIME_LIMIT_MS }, () => {
   const packageRoot = fileURLToPath(new URL('..', import.meta.url));
   const cliPath = join(packageRoot, 'bin', 'cli.js');
   const builtCommandRoot = join(packageRoot, 'dist', 'cli', 'commands');

@@ -1,0 +1,200 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0252
+taskUid: WI-0252-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Hold needs-user, in-progress and blocked work items on an open blocking question
+objective: Make the open-question hold that WI-0173 added to `classifyRepository` of .claude/scripts/sdlc-dispatch-preview.mjs (`holdForOpenQuestions`) apply also to work items that would otherwise be `needs-user`, `in-progress` or `blocked`, with the reasons the WI-0252 requirements give, keep every other rule of WI-0173, and add the tests of the WI-0252 strategy.
+references:
+  required:
+    - .docs/work-items/WI-0252/work-item.json
+    - .docs/work-items/WI-0252/steps/WI-0252-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0173/work-item.json
+    - .docs/human-questions-design.md
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+    - tests/claude-entry-dispatch.test.ts
+  informational:
+    - .docs/work-items/WI-0173/steps/WI-0173-20000000-implementation.yaml
+    - .claude/scripts/sdlc-dispatch-watch.mjs
+    - .docs/work-items/WI-0119/work-item.json
+dependsOn:
+  - WI-0252-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0252/steps/WI-0252-20000000-implementation.yaml
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+    - tests/claude-entry-dispatch.test.ts
+    - src/core/work-item-dispatch-agents.ts
+  commitSubject: "WI-0252: feat(orchestrator): hold on a blocking question ahead of needs-user"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - .claude/scripts/sdlc-orchestrator-state.mjs
+        - validate
+        - --work-item
+        - WI-0252
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: complete
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: Widen the stages `holdForOpenQuestions` holds to `needs-user`, `in-progress` and `blocked`, with the question's reason (after the existing reason for an already `blocked` item), keep claims and `dependsOn` as they are, and add the marked tests.
+    changeTypes:
+      - production-code
+      - test-code
+    changeIntent: feature
+    inputs:
+      - id: WI-0252-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0252#work-item.json#requirement/WI-0252_REQ_001
+        purpose: A work item an open blocking question names is listed `blocked` with the question's reason also when it would otherwise be `needs-user`.
+        required: true
+      - id: WI-0252-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0252#work-item.json#requirement/WI-0252_REQ_002
+        purpose: A held `in-progress` item is listed `blocked` and keeps its claim; a held `blocked` item keeps its block and names the question after its reason.
+        required: true
+      - id: WI-0252-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0252#work-item.json#requirement/WI-0252_REQ_003
+        purpose: Every other rule of WI-0173 and every other behavior stays as it is, and the gates pass.
+        required: true
+    objectives:
+      - id: WI-0252-20000000_OBJ-001
+        statement: An open blocking question holds a work item that would otherwise be `needs-user`, with exactly the question's reason.
+        inputRefs:
+          - WI-0252-20000000_INPUT-REQ-001
+        testCaseRefs:
+          - WI-0252-10000000#test-case/WI-0252-10000000_TC-NEEDS-USER-HELD
+      - id: WI-0252-20000000_OBJ-002
+        statement: An open blocking question holds a claimed `in-progress` work item without changing its claim, and adds itself to the reason of an already `blocked` work item.
+        inputRefs:
+          - WI-0252-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0252-10000000#test-case/WI-0252-10000000_TC-CLAIMED-AND-BLOCKED-HELD
+      - id: WI-0252-20000000_OBJ-003
+        statement: Answered, resolved, withdrawn and non-blocking questions hold nothing, unnamed and `other` work items keep their classification, only the owned paths change, the existing tests keep their assertions, and the gates pass.
+        inputRefs:
+          - WI-0252-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0252-10000000#test-case/WI-0252-10000000_TC-OTHER-QUESTIONS-HOLD-NOTHING
+          - WI-0252-10000000#test-case/WI-0252-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+      - .claude/scripts/sdlc-dispatch-preview.mjs
+      - tests/claude-entry-dispatch.test.ts
+      - src/core/work-item-dispatch-agents.ts
+    nonGoals:
+      - Do not change the inbox entry format, any schema, any `sdlc` command (src/), or the dispatcher definition .claude/agents/sdlc-claude-entry.md.
+      - Do not add the `ask`, `withdraw` or `carryOut` lists or route answered questions (proposed items 5 to 7 of .docs/human-questions-design.md).
+      - Do not release, rewrite or add a claim, lock or orchestrator state record, and do not hold work items in stage `other`.
+      - Do not read this repository's .docs data or orchestrator state, the user's HOME or configuration, or the network in tests.
+    steps:
+      - "Precondition: WI-0173 is complete on master, so .claude/scripts/sdlc-dispatch-preview.mjs has `holdForOpenQuestions` and `openBlockingQuestions` and tests/claude-entry-dispatch.test.ts has the WI-0173 describe block with its inbox helpers. If not, stop and report it. Rebase the context branch onto master first if master has moved; never merge master into it."
+      - "Ordering: other non-complete work items own these paths. The dispatch script: WI-0110, WI-0119, WI-0143, WI-0160, WI-0175, WI-0178, WI-0214, WI-0230, WI-0231 and WI-0243. The dispatch tests: those and WI-0106, WI-0127, WI-0145, WI-0202 and WI-0209. WI-0119 (planned) moves the classification into `sdlc work-item dispatch` and must carry this rule; WI-0178 (active) and WI-0231 (planned) add other holds to the same classification. Keep the edit inside `holdForOpenQuestions` and its doc comment, and add the tests inside the WI-0173 describe block."
+      - "In `holdForOpenQuestions`, hold an item that an open blocking question names when its stage is in the start order (as WI-0173 does), `needs-user`, `in-progress` or `blocked`; leave items of every other stage (`other`) as they are. For a held item in the start order, `needs-user` or `in-progress`, set stage `blocked` and the reason WI-0173 writes (`waiting for the answer to HQ-####: <title>`, one per holding question joined by `; `), replacing the previous reason. For an item that is already `blocked`, keep its stage and `dependsOn`, and set its reason to its previous reason, then `; `, then that question text. Change no other field: `claimedBy`, `round`, `branch` and `dependsOn` stay, and no claim or state record is read for writing or changed. Update the doc comment of the function to say which stages are held and why (rule 1 of \"Dispatching\" in .docs/human-questions-design.md)."
+      - "Add one test per executable case (3): WI-0252-10000000_TC-NEEDS-USER-HELD, WI-0252-10000000_TC-CLAIMED-AND-BLOCKED-HELD and WI-0252-10000000_TC-OTHER-QUESTIONS-HOLD-NOTHING, in the WI-0173 describe block of tests/claude-entry-dispatch.test.ts, built on its inbox helpers (extending the entry helper to write the `resolved` and `withdrawn` states and an empty `blocks`) and on the state-script runner for flags and claims; each with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it and the id at the start of its title."
+      - Record fail-before evidence for WI-0252-10000000_TC-NEEDS-USER-HELD and WI-0252-10000000_TC-CLAIMED-AND-BLOCKED-HELD against the WI-0173 code, and that every executable WI-0252 case passes after the change.
+      - "No existing test is expected to change: the WI-0173 tests hold only start-order stages. Run the whole suite before changing any existing assertion, and name every such change in the result with the WI-0252 rule that requires it. Run the gates after the final edit and record a verification.tests entry for WI-0252-10000000_TC-SCOPE-AND-GATES."
+  result:
+    status: implemented
+    implementation:
+      summary: "`holdForOpenQuestions` of src/core/work-item-dispatch-agents.ts (the home of the classification since WI-0119; .claude/scripts/sdlc-dispatch-preview.mjs is now an adapter) holds an item an open blocking question names when its stage is in START_ORDER or in the new constant HELD_STAGES (`needs-user`, `in-progress`, `blocked`); items in any other stage (`other`) are skipped. An item already `blocked` gets the reason `<previous reason>; <waiting for the answer to HQ-####: <title>, joined by '; '>` and keeps its stage and `dependsOn`; any other held item gets the waiting reason alone and stage `blocked`. `claimedBy`, `dependsOn` and every other field stay and no claim or state record is read for writing or changed. The doc comment names the held stages and rule 1 of Dispatching. The three marked tests were written earlier and are committed. The scope request for src/core/work-item-dispatch-agents.ts (non-goal no-inbox-schema-command-or-dispatcher-change, entry `src/`) was approved in commit 17a771bd."
+      changes:
+        - id: WI-0252-20000000_CHANGE-001
+          type: test-code
+          summary: "tests/claude-entry-dispatch.test.ts, WI-0173 describe block: the `question` helper takes a state ('open', 'answered', 'resolved', 'withdrawn'; `true` and `false` keep meaning answered and open, so the three WI-0173 tests are unchanged) and writes a `resolution` for resolved and a `withdrawal` for withdrawn entries, and `blocks` may be empty; added local constants, helpers itemOf, waitingFor and heldStagesRepository, and three tests, each with exactly one SDLC-TEST-CASE marker directly above it and its id at the start of its title. No existing test, assertion or marker is changed."
+          objectiveRefs:
+            - WI-0252-20000000_OBJ-001
+            - WI-0252-20000000_OBJ-002
+            - WI-0252-20000000_OBJ-003
+          paths:
+            - tests/claude-entry-dispatch.test.ts
+        - id: WI-0252-20000000_CHANGE-002
+          type: production-code
+          summary: "src/core/work-item-dispatch-agents.ts: new constant HELD_STAGES; `holdForOpenQuestions` holds `needs-user`, `in-progress` and `blocked` items as well as start-order ones, appends the question reason after an already `blocked` item's reason, and its doc comment is updated."
+          objectiveRefs:
+            - WI-0252-20000000_OBJ-001
+            - WI-0252-20000000_OBJ-002
+          paths:
+            - src/core/work-item-dispatch-agents.ts
+        - id: WI-0252-20000000_CHANGE-003
+          type: documentation
+          summary: "This task record: status implemented and the result. work-item.json was already `active` and is unchanged. No strategy test case was added."
+          objectiveRefs:
+            - WI-0252-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0252/steps/WI-0252-20000000-implementation.yaml
+      testImplementations:
+        - testCaseRef: WI-0252-10000000#test-case/WI-0252-10000000_TC-NEEDS-USER-HELD
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0252-10000000_TC-NEEDS-USER-HELD holds a flagged work item and an unflagged needs-user work item on an open blocking question, with only the question in their reasons
+          traceMarker: "SDLC-TEST-CASE: WI-0252-10000000_TC-NEEDS-USER-HELD"
+        - testCaseRef: WI-0252-10000000#test-case/WI-0252-10000000_TC-CLAIMED-AND-BLOCKED-HELD
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0252-10000000_TC-CLAIMED-AND-BLOCKED-HELD holds a claimed in-progress work item on an open blocking question without touching its claim, and adds the question to the reason of a blocked one
+          traceMarker: "SDLC-TEST-CASE: WI-0252-10000000_TC-CLAIMED-AND-BLOCKED-HELD"
+        - testCaseRef: WI-0252-10000000#test-case/WI-0252-10000000_TC-OTHER-QUESTIONS-HOLD-NOTHING
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0252-10000000_TC-OTHER-QUESTIONS-HOLD-NOTHING lets answered, resolved, withdrawn and non-blocking questions hold no needs-user, in-progress or blocked work item, and never holds an other work item
+          traceMarker: "SDLC-TEST-CASE: WI-0252-10000000_TC-OTHER-QUESTIONS-HOLD-NOTHING"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0252-20000000_OBJ-001
+        - WI-0252-20000000_OBJ-002
+        - WI-0252-20000000_OBJ-003
+      tests:
+        - id: WI-0252-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0252-10000000#test-case/WI-0252-10000000_TC-NEEDS-USER-HELD
+            - WI-0252-10000000#test-case/WI-0252-10000000_TC-CLAIMED-AND-BLOCKED-HELD
+            - WI-0252-10000000#test-case/WI-0252-10000000_TC-OTHER-QUESTIONS-HOLD-NOTHING
+          target: tests/claude-entry-dispatch.test.ts in the WI-0252 worktree
+          command: npx vitest run tests/claude-entry-dispatch.test.ts -t 'WI-0173|WI-0252'
+          status: passed
+          result: "With the change: 6 passed, 205 skipped. Fail-without-change proof, on the code without the src change (src unchanged, rebuilt; .claude/.scratch/WI-0252/implementer-fail-before.txt): 2 failed, 4 passed. TC-NEEDS-USER-HELD fails because F and N stay `needs-user`; TC-CLAIMED-AND-BLOCKED-HELD fails because P stays `in-progress` and D's reason lacks the question. TC-OTHER-QUESTIONS-HOLD-NOTHING passes with and without the change by design: it is a negative case that guards the WI-0173 rules the change must keep (questions that are not open and blocking, unnamed items and `other` items hold nothing); a hold that ignored the state or an empty `blocks`, or held `other` items, would fail it. The three WI-0173 tests pass both ways."
+        - id: WI-0252-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0252-10000000#test-case/WI-0252-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0252 context branch worktree after the final edit
+          command: "STATE gate-run for yarn typecheck; yarn build; yarn test; node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0252"
+          status: passed
+          result: "yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (58 files, 1279 passed, 1 skipped); STATE validate exit 0 (outputs .claude/.scratch/WI-0252/implementer-final-*.txt). Changed paths outside .docs/work-items/WI-0252/ are the task's ownedPaths: tests/claude-entry-dispatch.test.ts and src/core/work-item-dispatch-agents.ts."
+    limitations:
+      - "Implementer capacity is counted from claims (the start list of src/core/work-item-dispatch-agents.ts), not from item stages, so listing a claimed item `blocked` does not free a slot for another agent; claims are not read for writing."
+      - "The branch is behind master (not rebased; the integrator brings it up to date at merge time)."
+      - Local checks do not establish remote publication, deployment, or production readiness.

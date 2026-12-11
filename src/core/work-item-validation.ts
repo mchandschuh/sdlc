@@ -16,6 +16,9 @@ import { validateBranchContext } from './branch-validation.js';
 import { buildDependencyGraph } from './dependency-graph.js';
 import type { RepositoryRegistry } from './foreign-work-items.js';
 import { validateWorkItemDependencies } from './work-item-dependencies.js';
+import { amendsRefPaths, validateAmendmentLinks } from './work-item-amendments.js';
+import { isPlainObject, missingOverrides } from './work-item-overrides.js';
+import { parseRequestDocument } from './work-item-request.js';
 
 export const WORK_ITEM_VALIDATION_SCHEMA = 'https://schemas.handschuh.dev/sdlc/work-item-validation/v2';
 
@@ -96,11 +99,17 @@ const execFileAsync = promisify(execFile);
 const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
+/** The launcher of the schema validator that ships in this package (src/vendor/schema-validate), found from the package root. */
+const bundledValidator = join(packageRoot, 'bin', 'schema-validate.js');
+
+/** The validator executable: `SDLC_SCHEMA_VALIDATE` when set, otherwise the package's own launcher; PATH is never searched. */
 function validatorExecutable(): string {
-  const configured = process.env.SDLC_SCHEMA_VALIDATE;
-  if (configured) return configured;
-  const local = '/home/user/.cline/skills/sdlc/node_modules/.bin/schema-validate';
-  return existsSync(local) ? local : 'schema-validate';
+  return process.env.SDLC_SCHEMA_VALIDATE || bundledValidator;
+}
+
+/** The process that runs `executable`: the package's own launcher runs under the Node.js that runs this code. */
+function validatorCommand(executable: string): { readonly file: string; readonly args: readonly string[] } {
+  return executable === bundledValidator ? { file: process.execPath, args: [bundledValidator] } : { file: executable, args: [] };
 }
 
 function taskSchemaPath(schemaUri: string): string {
@@ -303,7 +312,7 @@ interface SchemaValidatePackage {
   };
 }
 
-/** Loaded schema-validate packages by the real path of the validator executable; undefined when it cannot be used in process. */
+/** Loaded schema-validate packages (the vendored one for the package's own launcher) by the real path of the validator executable; undefined when it cannot be used in process. */
 const schemaValidatePackages = new Map<string, Promise<SchemaValidatePackage | undefined>>();
 
 /** The file execFile would run for `executable`: a path is taken relative to cwd, a bare name is looked up on PATH. */
@@ -334,6 +343,15 @@ function packageExport(entry: unknown): string | undefined {
  * executable (a wrapper, a stub, a different tool) yields undefined, and the validator then runs as a process.
  */
 async function loadSchemaValidatePackage(executableRealPath: string): Promise<SchemaValidatePackage | undefined> {
+  if (executableRealPath === bundledValidator || (existsSync(bundledValidator) && realpathSync(bundledValidator) === executableRealPath)) {
+    const index = await import('../vendor/schema-validate/index.js');
+    const registry = await import('../vendor/schema-validate/core/schema/registry.js');
+    return {
+      SchemaRegistryConfiguration: registry.SchemaRegistryConfiguration,
+      CachedRegistrySchemaResolver: index.CachedRegistrySchemaResolver,
+      SchemaInstanceValidator: index.SchemaInstanceValidator,
+    } as unknown as SchemaValidatePackage;
+  }
   let directory = dirname(executableRealPath);
   while (!existsSync(join(directory, 'package.json'))) {
     if (dirname(directory) === directory) return undefined;
@@ -401,7 +419,9 @@ function captureValidatorConsoleOutput(): void {
 async function validateDocumentInProcess(schemaRoot: string, schemaFile: string, documentPath: string, cwd: string, environment: NodeJS.ProcessEnv): Promise<string[] | undefined> {
   try {
     if (![schemaRoot, schemaFile, documentPath, cwd].every(isAbsolute) || extname(documentPath).toLowerCase() !== '.json') return undefined;
-    const executable = executableFile(validatorExecutable(), cwd, environment);
+    // The package's own validator is the vendored code of this build, which needs no executable file to be loaded.
+    const configured = validatorExecutable();
+    const executable = configured === bundledValidator ? bundledValidator : executableFile(configured, cwd, environment);
     if (!executable) return undefined;
     let loading = schemaValidatePackages.get(executable);
     if (!loading) {
@@ -437,7 +457,8 @@ async function validateDocument(schemaRoot: string, schemaPath: string, document
   const inProcess = await validateDocumentInProcess(schemaRoot, join(schemaRoot, schemaPath), documentPath, cwd, environment);
   if (inProcess) return inProcess;
   try {
-    await execFileAsync(validatorExecutable(), ['--root', schemaRoot, '--schema', join(schemaRoot, schemaPath), '--document', documentPath], {
+    const command = validatorCommand(validatorExecutable());
+    await execFileAsync(command.file, [...command.args, '--root', schemaRoot, '--schema', join(schemaRoot, schemaPath), '--document', documentPath], {
       cwd,
       env: environment,
       encoding: 'utf8',
@@ -506,14 +527,20 @@ const WORK_ITEM_EXCLUDED_REFERENCE_PATHS: ReadonlySet<string> = new Set(['$.requ
 
 /**
  * The work-item.json paths the generic reference discovery skips: the request prose, and each root `dependsOn`
- * entry, whose references the dependency validation reports, so each entry is listed once.
+ * entry, whose references the dependency validation reports, and each `amends[].ref`, which the amendment link
+ * validation reports, so each entry is listed once.
  */
 function workItemExcludedReferencePaths(workItemObject: unknown): ReadonlySet<string> {
   const dependsOn = workItemObject && typeof workItemObject === 'object' && !Array.isArray(workItemObject)
     ? (workItemObject as Record<string, unknown>).dependsOn
     : undefined;
-  if (!Array.isArray(dependsOn)) return WORK_ITEM_EXCLUDED_REFERENCE_PATHS;
-  return new Set([...WORK_ITEM_EXCLUDED_REFERENCE_PATHS, ...dependsOn.map((_entry, index) => `$.dependsOn[${index}]`)]);
+  // The `ref` of every `amends` entry is checked by validateAmendmentLinks, so each is reported once.
+  const amends = amendsRefPaths(workItemObject);
+  return new Set([
+    ...WORK_ITEM_EXCLUDED_REFERENCE_PATHS,
+    ...(Array.isArray(dependsOn) ? dependsOn.map((_entry, index) => `$.dependsOn[${index}]`) : []),
+    ...amends,
+  ]);
 }
 
 /**
@@ -689,6 +716,36 @@ function missingWorkItemRecordError(repositoryRoot: string, workItemId: string):
   return new DiscoveryError(`Work item record not found: ${directory}/work-item.json`);
 }
 
+/** The `Override policy:` findings of one work item and the remediation of each. */
+interface OverrideValidation {
+  readonly findings: readonly string[];
+  readonly remediation: readonly string[];
+}
+
+/**
+ * The `Override policy:` findings (WI-0174): one for every value the `workItemOverrides` of the work item's
+ * work-item-request.md sets that its work-item.json does not contain. The request is read from the same tree as
+ * work-item.json; a missing request, a legacy heading request, one without the member, and one that breaks the
+ * request document rule add nothing.
+ */
+async function overrideValidation(repositoryRoot: string, workItemId: string, workItemObject: unknown): Promise<OverrideValidation> {
+  const requestPath = `.docs/work-items/${workItemId}/work-item-request.md`;
+  let source: string;
+  try {
+    source = await readFile(resolve(repositoryRoot, requestPath), 'utf8');
+  } catch {
+    return { findings: [], remediation: [] };
+  }
+  const overrides = parseRequestDocument(source)?.workItemOverrides;
+  if (overrides === undefined) return { findings: [], remediation: [] };
+  const missing = missingOverrides(workItemObject, overrides);
+  const describe = (value: unknown): string => (isPlainObject(value) && Object.keys(value).length === 0 ? 'an object' : JSON.stringify(value));
+  return {
+    findings: missing.map((entry) => `Override policy: ${entry.pointer} must be ${describe(entry.expected)} as the workItemOverrides of ${requestPath} sets; work-item.json has ${entry.actual === undefined ? 'no value' : JSON.stringify(entry.actual.value)}.`),
+    remediation: missing.map((entry) => `Write the value that the workItemOverrides of ${requestPath} sets at ${entry.pointer} into .docs/work-items/${workItemId}/work-item.json, then rerun validation.`),
+  };
+}
+
 /** Optional inputs of {@link validateWorkItem} that callers take from their command context. */
 export interface WorkItemValidationOptions {
   /**
@@ -709,7 +766,7 @@ export async function validateWorkItem(
   if (!WORK_ITEM_ID.test(workItemId)) throw new DiscoveryError(`Invalid work-item ID: ${workItemId}`);
   const workItemPath = resolve(repositoryRoot, `.docs/work-items/${workItemId}/work-item.json`);
   if (!existsSync(workItemPath)) throw missingWorkItemRecordError(repositoryRoot, workItemId);
-  const temporaryDirectory = await mkdtemp(join('/tmp', 'sdlc-work-item-validation-'));
+  const temporaryDirectory = await mkdtemp(join(tmpdir(), 'sdlc-work-item-validation-'));
   try {
     const workItemObject = JSON.parse(await readFile(workItemPath, 'utf8'));
     const workItemDocument = await writeJson(temporaryDirectory, 'work-item.json', workItemObject);
@@ -720,6 +777,12 @@ export async function validateWorkItem(
     const dependencyValidation = selectedTaskUid
       ? { references: [], findings: [], remediation: [] }
       : await validateWorkItemDependencies(repositoryRoot, schemaRoot, workItemId, workItemObject, options.repositories);
+    const amendmentValidation = selectedTaskUid
+      ? { findings: [], remediation: [] }
+      : await validateAmendmentLinks(repositoryRoot, workItemId, workItemObject);
+    const overridePolicy = selectedTaskUid
+      ? { findings: [], remediation: [] }
+      : await overrideValidation(repositoryRoot, workItemId, workItemObject);
     const workItemReferenceFindings = [
       ...await discoverReferenceFindings(repositoryRoot, schemaRoot, workItemObject, '$', undefined, workItemExcludedReferencePaths(workItemObject)),
       ...dependencyValidation.references,
@@ -740,8 +803,8 @@ export async function validateWorkItem(
       path: `.docs/work-items/${workItemId}/work-item.json`,
       ...workItemIdentity,
       objectType: 'work-item',
-      valid: workItemFindings.length === 0 && !workItemReferenceFindings.some(isReferenceFailure) && (!branchPolicyApplies || branchFindings.length === 0) && versionFindings.length === 0 && dependencyValidation.findings.length === 0,
-      findings: [...workItemFindings.map((finding) => `${finding}\nRemediation: ${remediationForSchema(`schemas/${workItemSchemaPath}`, workItemRepositoryPath)}`), ...workItemReferenceFindings.filter(isReferenceFailure).map((finding) => `${finding.path}: ${finding.reason}\nRemediation: ${finding.remediation}`), ...(branchPolicyApplies ? branchFindings : []), ...versionFindings, ...dependencyValidation.findings],
+      valid: workItemFindings.length === 0 && !workItemReferenceFindings.some(isReferenceFailure) && (!branchPolicyApplies || branchFindings.length === 0) && versionFindings.length === 0 && dependencyValidation.findings.length === 0 && amendmentValidation.findings.length === 0 && overridePolicy.findings.length === 0,
+      findings: [...workItemFindings.map((finding) => `${finding}\nRemediation: ${remediationForSchema(`schemas/${workItemSchemaPath}`, workItemRepositoryPath)}`), ...workItemReferenceFindings.filter(isReferenceFailure).map((finding) => `${finding.path}: ${finding.reason}\nRemediation: ${finding.remediation}`), ...(branchPolicyApplies ? branchFindings : []), ...versionFindings, ...dependencyValidation.findings, ...amendmentValidation.findings, ...overridePolicy.findings],
       schemaFindings: [...workItemFindings, ...versionFindings],
       referenceFindings: workItemReferenceFindings,
       remediation: [
@@ -750,6 +813,8 @@ export async function validateWorkItem(
         ...(branchPolicyApplies ? branchFindings.map(() => `Switch to the declared merge target or context branch, or run sdlc work-item start --work-item ${workItemId} from the merge target.`) : []),
         ...versionFindings.map(() => `Add versionSuggestion with impact, rationale, and disclaimer to ${workItemRepositoryPath}, then rerun validation.`),
         ...dependencyValidation.remediation,
+        ...amendmentValidation.remediation,
+        ...overridePolicy.remediation,
       ],
     });
     const taskReport = await discoverTasks(repositoryRoot, workItemId);

@@ -31,7 +31,7 @@ const NEXT_RESPONSE_SCHEMA_V3 = 'sdlc-cli-work-item-next/v3/sdlc-cli-work-item-n
 /** One fixture work item: a work-item.json record, a request-only directory, or raw work-item.json text. */
 type ItemSpec =
   | { readonly status: string; readonly dependsOn?: unknown; readonly workItemId?: string; readonly priority?: string }
-  | { readonly request: true; readonly priority?: string }
+  | { readonly request: true; readonly priority?: string; readonly dependsOn?: readonly string[]; readonly body?: string }
   | { readonly raw: string };
 
 const temporaryDirectories: string[] = [];
@@ -54,9 +54,12 @@ function itemFiles(workItemId: string, spec: ItemSpec): Record<string, string> {
   const directory = `.docs/work-items/${workItemId}`;
   if ('request' in spec) {
     // WI-0073: a request with a priority is a front-matter document (WI-0072); without one it is a `# Title` document.
+    // WI-0156: a front matter may also declare dependsOn, and a request may give its own body.
+    const body = spec.body ?? 'Fixture request body.\n';
+    const dependsOn = spec.dependsOn === undefined ? '' : `dependsOn:\n${spec.dependsOn.map((id) => `  - ${id}\n`).join('')}`;
     const request = spec.priority === undefined
-      ? `# Request ${workItemId}\n\nFixture request body.\n`
-      : `---\ntitle: Request ${workItemId}\npriority: ${spec.priority}\n---\n\nFixture request body.\n`;
+      ? `# Request ${workItemId}\n\n${body}`
+      : `---\ntitle: Request ${workItemId}\npriority: ${spec.priority}\n${dependsOn}---\n\n${body}`;
     return { [`${directory}/work-item-request.md`]: request };
   }
   if ('raw' in spec) return { [`${directory}/work-item.json`]: spec.raw };
@@ -95,6 +98,8 @@ async function setItem(root: string, workItemId: string, spec: ItemSpec): Promis
 interface RunResult {
   readonly code: number;
   readonly stdout: string[];
+  // WI-0176: what the command wrote to stderr, one entry per console.error call.
+  readonly stderr: string[];
 }
 
 /**
@@ -103,6 +108,7 @@ interface RunResult {
  */
 async function runNext(root: string, args: readonly string[] = [], registry?: Readonly<Record<string, string>>): Promise<RunResult> {
   const stdout: string[] = [];
+  const stderr: string[] = [];
   const home = await temporaryDirectory('sdlc-work-item-next-home-');
   if (registry !== undefined) {
     await mkdir(join(home, '.sdlc'), { recursive: true });
@@ -110,7 +116,7 @@ async function runNext(root: string, args: readonly string[] = [], registry?: Re
   }
   const saved = { HOME: process.env.HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME, SDLC_CONFIG: process.env.SDLC_CONFIG };
   const log = vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => { stdout.push(values.join(' ')); });
-  const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const error = vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => { stderr.push(values.join(' ')); });
   const originalCwd = process.cwd();
   try {
     process.env.HOME = home;
@@ -118,7 +124,7 @@ async function runNext(root: string, args: readonly string[] = [], registry?: Re
     delete process.env.SDLC_CONFIG;
     process.chdir(root);
     const code = await main(['work-item', 'next', ...args]);
-    return { code, stdout };
+    return { code, stdout, stderr };
   } finally {
     process.chdir(originalCwd);
     for (const [key, value] of Object.entries(saved)) {
@@ -884,5 +890,242 @@ describe('work-item next with dependencies on other repositories (WI-0152)', { t
     }
     expect(section).toMatch(/`work-item next` does not select a work item whose `dependsOn` holds an entry it cannot evaluate[^.]*`findings`/u);
     expect(section).not.toContain('cli-work-item-next/v2` JSON response');
+  });
+});
+
+describe('work-item next waits for the work items a request declares (WI-0156)', { timeout: 120_000 }, () => {
+  // SDLC-TEST-CASE: WI-0156-10000000_TC-NEXT-UNPLANNED-DEPENDENCY
+  it('WI-0156-10000000_TC-NEXT-UNPLANNED-DEPENDENCY skips a request while a declared dependency has no work-item.json, and only for the declaration', async () => {
+    const root = await createNextRepository({
+      'WI-0001': { status: 'planned' },
+      'WI-0002': { request: true, priority: 'medium' },
+      'WI-0003': { status: 'planned' },
+      'WI-0004': { request: true, priority: 'high', dependsOn: ['WI-0002', 'WI-0003', 'WI-0009'] },
+      'WI-0005': { request: true, priority: 'high', body: 'Depends on WI-0002, which is request-only.\n' },
+    });
+    const waiting = {
+      ...requestSummary('WI-0004'),
+      blockedBy: [{ workItemId: 'WI-0002', dependency: 'WI-0002', status: 'written', reason: 'incomplete' }, blocker('WI-0009', null)],
+    };
+
+    const first = await nextJson(root);
+    expect(first.code).toBe(0);
+    expect(first.response).toEqual({ schema: NEXT_SCHEMA_V3, selection: 'selected', workItem: requestSummary('WI-0005'), skipped: [waiting], findings: [] });
+    expect(first.response.skipped.flatMap((item) => item.blockedBy.map((entry) => entry.workItemId))).not.toContain('WI-0003');
+    expect(await validateAgainstSchema(NEXT_RESPONSE_SCHEMA_V3, first.response, packageRoot)).toEqual([]);
+
+    const human = await nextLines(root);
+    expect(human.code).toBe(0);
+    expect(human.lines).toContain('Skipped WI-0004  written: waiting on WI-0002 (written), WI-0009 (missing)');
+
+    await setItem(root, 'WI-0005', { status: 'complete' });
+    const second = await nextJson(root);
+    expect(second.code).toBe(0);
+    expect(second.response).toEqual({ schema: NEXT_SCHEMA_V3, selection: 'selected', workItem: summary('WI-0001', 'planned'), skipped: [waiting], findings: [] });
+  });
+
+  // SDLC-TEST-CASE: WI-0156-10000000_TC-NEXT-PLANNED-DEPENDENCY
+  it('WI-0156-10000000_TC-NEXT-PLANNED-DEPENDENCY selects a request once its declared dependencies are planned but not complete', async () => {
+    const root = await createNextRepository({
+      'WI-0001': { request: true, priority: 'medium' },
+      'WI-0002': { status: 'planned' },
+      'WI-0003': { request: true, priority: 'high', dependsOn: ['WI-0001', 'WI-0009'] },
+    });
+    const before = await nextJson(root);
+    expect(before.response.workItem).toEqual(requestSummary('WI-0001'));
+    expect(before.response.skipped.map((item) => item.workItemId)).toEqual(['WI-0003']);
+
+    await mkdir(join(root, '.docs', 'work-items', 'WI-0009'), { recursive: true });
+    await setItem(root, 'WI-0001', { status: 'planned' });
+    await setItem(root, 'WI-0009', { status: 'planned' });
+    const after = await nextJson(root);
+    expect(after.code).toBe(0);
+    expect(after.response).toEqual({ schema: NEXT_SCHEMA_V3, selection: 'selected', workItem: requestSummary('WI-0003'), skipped: [], findings: [] });
+  });
+});
+
+describe('work-item next passes over withdrawn work items (WI-0143)', { timeout: 120_000 }, () => {
+  // SDLC-TEST-CASE: WI-0143-10000000_TC-NEXT-PASSES-OVER-WITHDRAWN
+  it('WI-0143-10000000_TC-NEXT-PASSES-OVER-WITHDRAWN passes over withdrawn items and keeps their dependants blocked', async () => {
+    const root = await createNextRepository({
+      'WI-0002': { status: 'withdrawn', priority: 'urgent' },
+      'WI-0003': { status: 'planned', priority: 'medium' },
+      'WI-0004': { status: 'planned', priority: 'high', dependsOn: ['WI-0002'] },
+    });
+    await mkdir(join(root, '.docs', 'work-items', 'WI-0001'), { recursive: true });
+    await writeFile(join(root, '.docs', 'work-items', 'WI-0001', 'work-item-request.md'), '---\ntitle: Request WI-0001\npriority: urgent\nstatus: withdrawn\n---\n\nFixture request body.\n');
+    await git(root, ['add', '--', '.']);
+    await git(root, ['commit', '--quiet', '-m', 'withdrawn request']);
+
+    const { code, response } = await nextJson(root);
+    expect(code).toBe(0);
+    expect(response).toEqual({
+      schema: NEXT_SCHEMA_V3,
+      selection: 'selected',
+      workItem: summary('WI-0003', 'planned'),
+      skipped: [{ ...summary('WI-0004', 'planned'), blockedBy: [blocker('WI-0002', 'withdrawn')] }],
+      findings: [],
+    });
+  });
+});
+
+describe('work-item next passes over abandoned work items (WI-0135)', { timeout: 120_000 }, () => {
+  // SDLC-TEST-CASE: WI-0135-10000000_TC-NEXT-PASSES-OVER
+  it('WI-0135-10000000_TC-NEXT-PASSES-OVER passes over abandoned work items and keeps their dependants blocked', async () => {
+    const root = await createNextRepository({
+      'WI-0001': { status: 'abandoned', priority: 'high' },
+      'WI-0002': { status: 'planned', dependsOn: ['WI-0001'] },
+      'WI-0003': { status: 'planned', priority: 'medium' },
+    });
+    const { code, response } = await nextJson(root);
+    expect(code).toBe(0);
+    expect(response.selection).toBe('selected');
+    expect(response.workItem).toEqual(summary('WI-0003', 'planned'));
+    expect(response.skipped.some((entry) => entry.workItemId === 'WI-0001')).toBe(false);
+    expect(response.skipped).toEqual([{ ...summary('WI-0002', 'planned'), blockedBy: [blocker('WI-0001', 'abandoned')] }]);
+    expect(response.findings).toEqual([]);
+  });
+});
+
+describe('work-item next passes over rejected requests (WI-0265)', { timeout: 120_000 }, () => {
+  /** A front-matter request with a priority, the given decision, and optionally a `dependsOn`. */
+  function decidedRequest(workItemId: string, priority: string, decision: 'accepted' | 'rejected', dependsOn: readonly string[] = []): string {
+    const depends = dependsOn.length === 0 ? '' : `dependsOn:\n${dependsOn.map((id) => `  - ${id}\n`).join('')}`;
+    return `---\ntitle: Request ${workItemId}\npriority: ${priority}\n${depends}acceptance:\n  decision: ${decision}\n  reason: The request is ${decision}.\n  guidelinesVersion: 2\n  decidedBy: sdlc-request-acceptor\n  decidedAt: 2026-12-01T18:00:00Z\n---\n\nFixture request body.\n`;
+  }
+
+  // SDLC-TEST-CASE: WI-0265-10000000_TC-NEXT-PASSES-OVER-REJECTED
+  it('WI-0265-10000000_TC-NEXT-PASSES-OVER-REJECTED passes over a rejected request and keeps its dependant blocked', async () => {
+    const root = await createNextRepository({});
+    const requests: Readonly<Record<string, string>> = {
+      'WI-0001': decidedRequest('WI-0001', 'urgent', 'rejected'),
+      'WI-0002': decidedRequest('WI-0002', 'high', 'accepted', ['WI-0001']),
+      'WI-0003': decidedRequest('WI-0003', 'medium', 'accepted'),
+    };
+    for (const [workItemId, content] of Object.entries(requests)) {
+      await mkdir(join(root, '.docs', 'work-items', workItemId), { recursive: true });
+      await writeFile(join(root, '.docs', 'work-items', workItemId, 'work-item-request.md'), content);
+    }
+    await git(root, ['add', '--', '.']);
+    await git(root, ['commit', '--quiet', '-m', 'decided requests']);
+
+    const { code, response } = await nextJson(root);
+    const request = (workItemId: string, status: string): Summary => ({ ...requestSummary(workItemId), status });
+    expect(code).toBe(0);
+    expect(response).toEqual({
+      schema: NEXT_SCHEMA_V3,
+      selection: 'selected',
+      workItem: request('WI-0003', 'accepted'),
+      skipped: [{ ...request('WI-0002', 'accepted'), blockedBy: [blocker('WI-0001', 'rejected')] }],
+      findings: [],
+    });
+    expect(JSON.stringify(response.skipped.map((entry) => entry.workItemId))).not.toContain('WI-0001');
+  });
+});
+
+describe('work-item next prints its findings in human output (WI-0176)', { timeout: 120_000 }, () => {
+  const BROKEN = '{ not json\n';
+
+  /** FIX-FINDINGS-REPOS: the four repositories whose report has findings, built with createNextRepository. */
+  const findingsRepositories: ReadonlyArray<readonly [string, () => Record<string, ItemSpec>]> = [
+    ['lone invalid record', () => ({ 'WI-0001': { raw: BROKEN } })],
+    ['selectable item and unreadable record', discoveryFindingItems],
+    ['lone unevaluable dependsOn entry', () => ({ 'WI-0001': { status: 'planned', dependsOn: ['not-a-work-item'] } })],
+    ['two unreadable records', () => ({ 'WI-0001': { raw: BROKEN }, 'WI-0002': { raw: BROKEN } })],
+  ];
+
+  // SDLC-TEST-CASE: WI-0176-10000000_TC-FINDINGS-ON-STDERR
+  it('WI-0176-10000000_TC-FINDINGS-ON-STDERR prints every finding on stderr, one line each, in report order, with exit 1', async () => {
+    for (const [name, items] of findingsRepositories) {
+      const root = await createNextRepository(items());
+      const { response } = await nextJson(root);
+      expect(response.findings.length, name).toBeGreaterThan(0);
+      const human = await runNext(root);
+      expect(human.code, name).toBe(1);
+      expect(human.stderr, name).toHaveLength(response.findings.length);
+      human.stderr.forEach((line, index) => {
+        expect(line, name).not.toContain('\n');
+        expect(line, name).toContain(response.findings[index]);
+      });
+      for (const finding of response.findings) expect(human.stdout.join('\n'), name).not.toContain(finding);
+    }
+    const two = await nextJson(await createNextRepository(findingsRepositories[3]![1]()));
+    expect(two.response.findings).toHaveLength(2);
+  });
+
+  // SDLC-TEST-CASE: WI-0176-10000000_TC-STDOUT-AND-EXIT-UNCHANGED
+  it('WI-0176-10000000_TC-STDOUT-AND-EXIT-UNCHANGED keeps the skipped, selection, and waiting lines and the exit codes', async () => {
+    const clean = await runNext(await createNextRepository(selectAfterDependencyItems()));
+    expect(clean.code).toBe(0);
+    expect(clean.stderr).toEqual([]);
+    const withFinding = await runNext(await createNextRepository({ ...selectAfterDependencyItems(), 'WI-0006': { raw: BROKEN } }));
+    expect(withFinding.code).toBe(1);
+    expect(withFinding.stderr).toHaveLength(1);
+    expect(withFinding.stdout).toEqual(clean.stdout);
+    expect(clean.stdout.at(-1)).toMatch(/^Next work item: WI-0002 /);
+
+    const blocked = await runNext(await createNextRepository({ ...selfAndCycleItems(false), 'WI-0006': { raw: BROKEN } }));
+    expect(blocked.code).toBe(1);
+    expect(blocked.stderr).toHaveLength(1);
+    expect(blocked.stdout.filter((line) => line.startsWith('Skipped '))).toHaveLength(3);
+    expect(blocked.stdout.at(-1)).toBe('No work item is ready: every remaining work item is waiting on dependencies.');
+
+    const waiting = await runNext(await createNextRepository(selfAndCycleItems(false)));
+    expect(waiting.code).toBe(0);
+    expect(waiting.stderr).toEqual([]);
+    expect(waiting.stdout.at(-1)).toBe('No work item is ready: every remaining work item is waiting on dependencies.');
+    const complete = await runNext(await createNextRepository({ 'WI-0001': { status: 'complete' } }));
+    expect([complete.code, complete.stderr]).toEqual([0, []]);
+  });
+
+  // SDLC-TEST-CASE: WI-0176-10000000_TC-NO-SELECTION-LINE
+  it('WI-0176-10000000_TC-NO-SELECTION-LINE says no work item could be selected because of the findings', async () => {
+    for (const index of [0, 2]) {
+      const [name, items] = findingsRepositories[index]!;
+      const human = await runNext(await createNextRepository(items()));
+      expect(human.stdout, name).toHaveLength(1);
+      const [line] = human.stdout;
+      expect(line, name).not.toBe('No incomplete work item found.');
+      expect(line, name).not.toMatch(/^Next work item:/);
+      expect(line, name).toContain('selected');
+      expect(line, name).toContain('finding');
+    }
+    for (const items of [{ 'WI-0001': { status: 'complete' } }, {}] as Array<Record<string, ItemSpec>>) {
+      const human = await runNext(await createNextRepository(items));
+      expect(human.code).toBe(0);
+      expect(human.stdout).toEqual(['No incomplete work item found.']);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0176-10000000_TC-HELP-STDERR
+  it('WI-0176-10000000_TC-HELP-STDERR states in the help that findings are printed on stderr in human output', async () => {
+    const root = await createNextRepository({});
+    const help = await runNext(root, ['--help']);
+    expect(help.code).toBe(0);
+    const text = `${help.stdout.join('\n')}\n`;
+    const sentences = text.replace(/\s+/g, ' ').split(/(?<=\.) /);
+    expect(sentences.some((sentence) => /finding/i.test(sentence) && /stderr/i.test(sentence) && /human output|without `?--json/i.test(sentence))).toBe(true);
+    expect(text).toBe(await readFile(join(packageRoot, 'tests', 'fixtures', 'cli-help', 'work-item-next.txt'), 'utf8'));
+  });
+
+  // SDLC-TEST-CASE: WI-0176-10000000_TC-JSON-UNCHANGED
+  it('WI-0176-10000000_TC-JSON-UNCHANGED keeps the --json response with findings and prints nothing on stderr', async () => {
+    for (const [name, items] of findingsRepositories) {
+      const root = await createNextRepository(items());
+      const run = await runNext(root, ['--json']);
+      expect(run.code, name).toBe(1);
+      expect(run.stderr, name).toEqual([]);
+      expect(run.stdout, name).toHaveLength(1);
+      const response = JSON.parse(run.stdout[0]!) as NextResponse;
+      expect(response, name).toEqual(JSON.parse(JSON.stringify(await nextWorkItem(root))));
+      expect(response.findings.length, name).toBeGreaterThan(0);
+      expect(await validateAgainstSchema(NEXT_RESPONSE_SCHEMA_V3, response, packageRoot), name).toEqual([]);
+      const v2Shape = {
+        ...response,
+        schema: NEXT_SCHEMA_V2,
+        skipped: response.skipped.map((item) => ({ ...item, blockedBy: item.blockedBy.map(({ workItemId, status }) => ({ workItemId, status })) })),
+      };
+      expect(await validateAgainstSchema(NEXT_RESPONSE_SCHEMA, v2Shape, packageRoot), name).toEqual([]);
+    }
   });
 });

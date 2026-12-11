@@ -4,7 +4,7 @@ taskUid: WI-0203-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0203-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the file-per-work-item layout for definition and guard tests
 objective: Independently review the WI-0203 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -53,7 +53,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -105,4 +105,96 @@ task:
         ref: .docs/work-items/WI-0203/steps/WI-0203-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 34bcc7d5 (WI-0203-definition-test-files; merge base db618cc7; master has since moved to e71a68d7, not a re-review, no rebase or conflict). The decision is accepted: no high finding. The branch adds tests/support/agent-definitions.ts (exported copies of the definition-reading and guard-running helpers of tests/agent-definitions.test.ts, no pinned list), tests/agent-definitions/WI-0203.test.ts (six marked tests) and one rule sentence each in the planner Proportion bullet, the strategy reviewer Proportion section and the SKILL.md section 3.3 paragraph; tests/agent-definitions.test.ts is not in the diff (git diff master...HEAD and git diff db618cc7 HEAD for it print nothing). Gates through STATE gate-run at 34bcc7d5: yarn typecheck 0, yarn build 0, vitest run with the JSON reporter 0 (reviewer-test-results.json: 1062 tests, 1061 passed, 0 failed, 1 skipped; tests/agent-definitions/WI-0203.test.ts 6 of 6 passed beside 115 in tests/agent-definitions.test.ts), STATE validate 0, work-item validate --json 0; STATE gates prints yarn typecheck, yarn build and yarn test only. work-item trace for WI-0203 reports 24 rows, 0 gaps, 0 unresolved references; each of the six executable cases has one testImplementations entry at tests/agent-definitions/WI-0203.test.ts with its selector and exactly one marker, and the three operational cases (EXISTING-TESTS-KEPT, LANDS-WITHOUT-CONFLICT, SCOPE-AND-GATES) have a passed verification.tests entry. I reproduced the operational cases: the trace of the 33 work items with a marker in tests/agent-definitions.test.ts exits 0 in the context worktree and from the main checkout on master for all 33 and differs, for 13 of them, only in the line numbers of markers in tests/claude-entry-dispatch.test.ts, which master gained from WI-0214 after the branch point and this branch does not touch (gaps, statuses and marker counts equal); the paired git merge-tree runs of the branch and of master against the 10 local branches that change tests/agent-definitions.test.ts list no conflicted path of the branch run, SKILL.md apart, that the master run lacks (reviewer-merge-tree.txt), and git merge-tree of master with the branch is clean; the guidance diffs add 14 lines and remove no word (git diff --word-diff=porcelain finds no removed word). Every changed path is inside the implementation task ownedPaths and outside the forbiddenFileWrites entries. work-item merge-check is not registered in this build."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "TC-REBASE-WITHOUT-CONFLICT builds a temporary repository whose first commit holds the checkout's tests/agent-definitions.test.ts, adds on two branches a definition test and a guard test as a file per work item and rebases with exit 0 and no conflicted path, and in the control adds the same tests at the end of the two describe blocks and requires a nonzero rebase with the shared file conflicted; it fails if either half breaks. TC-SHARED-HELPERS loads every definition file through loadAgents (compared with the directory listing), runs the guard through runGuard for git push (status 2 with a reason) and git status (status 0), and checks that neither new file imports tests/agent-definitions.test.ts nor holds the pinned lists. I compared the support module with the originals in tests/agent-definitions.test.ts (loadAgents, flat, markdownSection, runGuard, git, fixtureRepository, definitionSection, sectionBullets, bodySections, agentBody): they are copies, with the temporary-directory cleanup exported instead of registered at import."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "tests/agent-definitions.test.ts is unchanged; git diff --name-status master...HEAD -- tests lists only the two added files; the trace comparison and the paired merge-tree runs I reproduced agree with the recorded EXEC-002 and EXEC-003 (the line-number differences in my trace comparison come from WI-0214 on master and are outside the files of this branch; the implementer's own comparison on the rebased branch showed 0 of 33 differing). Branches such as WI-0102, WI-0133, WI-0160, WI-0174 and WI-0202 already conflict with master in tests/agent-definitions.test.ts or elsewhere, and the branch adds no path to those lists."
+        evidenceRefs:
+          - EVID-004
+          - EVID-005
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "The three sentences say the same thing (own file tests/agent-definitions/<work-item id>.test.ts, not tests/agent-definitions.test.ts and why, helper module, own-file helpers) and were added as new lines at the end of the planner bullet, the strategy reviewer Proportion section and the 3.3 paragraph that holds the closest-completed-work-item sentence. Every other sentence naming tests/agent-definitions.test.ts in the four documents is a pinned-list sentence (planner step 5, implementer re-pin rule, SKILL.md scope-request example) or the new exclusion. The four guidance tests fail without the production diff (implementer-fail-without-change-2.txt: 4 failed, 2 passed, the two that pass depend only on the layout and the helper module, which the rebase and helper tests do exercise), and the clause checker is shown to report exactly the removed clause. No agent rule, guard, hook, schema, script or source file changes; the gates pass."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-006
+        findingRefs:
+          - "#finding/WI-0203-30000000_FIND-001"
+    findings:
+      - id: WI-0203-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The support module holds copies of the helpers of tests/agent-definitions.test.ts, so a change to a copied helper must be made in both places. The work item accepts this (it must leave that file byte for byte as it is to avoid conflicts with the open branches that change it, and the implementation result records it as a limitation). The steward definition also names tests/agent-definitions.test.ts as a checker of every definition, a statement and not a direction for a new test, outside the four documents of REQ_004_AC_004. A later work item may make the existing file import the support module once few branches change it; filing that now would conflict with the same branches."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - tests/support/agent-definitions.ts
+          - tests/agent-definitions.test.ts
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0203-20000000#result/implementation
+        claim: "git diff master...HEAD read in full: tests/support/agent-definitions.ts, tests/agent-definitions/WI-0203.test.ts, the three rule sentences, the strategy status and the implementation record; seven paths, all inside the task ownedPaths, none under a forbiddenFileWrites entry, tests/agent-definitions.test.ts absent."
+        tier: static
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: .claude/.scratch/WI-0203/reviewer-test-results.json
+        claim: "Through STATE gate-run at 34bcc7d5: yarn typecheck exit 0 (reviewer-typecheck.txt), yarn build exit 0 (reviewer-build.txt), the full suite exit 0 (1062 tests, 1061 passed, 0 failed, 1 skipped; the six WI-0203 tests passed), STATE validate exit 0 (reviewer-validate.txt), work-item validate --json exit 0 (reviewer-wivalidate.txt)."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: node ./bin/cli.js work-item trace --work-item WI-0203 --json
+        claim: "24 rows, 0 gaps, 0 unresolved references; each executable case has one entry at tests/agent-definitions/WI-0203.test.ts and one marker; each operational case has a passed execution."
+        tier: cli-audit
+        source: agent
+      - id: EVID-004
+        kind: command
+        ref: .claude/.scratch/WI-0203/reviewer-trace-ctx-WI-0110.json
+        claim: "work-item trace --json of the 33 work items with a marker in tests/agent-definitions.test.ts, run with the CLI built in the context worktree from the context worktree (reviewer-trace-ctx-*.json) and from the main checkout on master (reviewer-trace-m-*.json): all exit 0, and 13 differ only in the line numbers of markers in tests/claude-entry-dispatch.test.ts, which master changed (WI-0214) after the branch point."
+        tier: cli-audit
+        source: agent
+      - id: EVID-005
+        kind: command
+        ref: .claude/.scratch/WI-0203/reviewer-merge-tree.txt
+        claim: "For each of the 10 local branches that change tests/agent-definitions.test.ts relative to its merge base with master, the conflicted paths of git merge-tree --write-tree --name-only with the context branch and with master: no path, SKILL.md apart, appears only in the context-branch run; git merge-tree of master with the context branch exits 0."
+        tier: cli-audit
+        source: agent
+      - id: EVID-006
+        kind: test
+        ref: .claude/.scratch/WI-0203/implementer-fail-without-change-2.txt
+        claim: "Recorded fail-without-change run with the production diff reversed: TC-PLANNER-RULE, TC-STRATEGY-REVIEWER-RULE, TC-SKILL-RULE and TC-NO-SHARED-INSERTION-POINT fail; I judged by reading the tests that the rebase test fails if either layout half changes behavior and the helper test fails if a definition is not loaded, the push is not blocked or an import appears."
+        tier: unit
+        source: agent
+    limitations:
+      - "I did not run mutations of the six tests in a copy; the fail-without-change evidence for the four guidance tests is the implementer's capture, and the two layout tests were judged by reading."
+      - "My trace comparison used the main checkout at master e71a68d7, which is ahead of the branch point, so it shows line-number differences caused by WI-0214; the comparison at the branch point is the implementer's recorded EXEC-002."
+      - "The merge-tree runs cover the local branches as they were when I ran them; a branch created or changed later is not covered, and the rule sentences can still conflict with a later change of the same SKILL.md or definition lines, which REQ_003 leaves outside."
+      - "The rule tests prove the guidance text, not that a planner or strategy-review run follows it."
+      - work-item merge-check is not registered in this build, so no merge-check result exists.
+    nonClaims:
+      - This review does not approve deployment, remote publication, or production readiness.
+    executionReceipt:
+      executionId: WI-0203-30000000_EXEC-REVIEW-R1
+      status: succeeded

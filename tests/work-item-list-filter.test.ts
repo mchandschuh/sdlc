@@ -5,7 +5,8 @@
  * no test reads the repository's own .docs/work-items data.
  */
 import { execFile } from 'node:child_process';
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -162,8 +163,8 @@ describe('work-item list filtering, sorting, and limiting', { timeout: 120_000 }
     expect(plain.code).toBe(0);
     expect(plain.stdout).toEqual([
       'Work items:',
-      `  WI-0003  ${'written'.padEnd(12)} Fixture request WI-0003`,
-      `  WI-0011  ${'written'.padEnd(12)} Fixture request WI-0011`,
+      `  WI-0003  ${'written'.padEnd(12)} ${'medium'.padEnd(6)} Fixture request WI-0003`,
+      `  WI-0011  ${'written'.padEnd(12)} ${'medium'.padEnd(6)} Fixture request WI-0011`,
     ]);
     expect(plain.stderr).toEqual([]);
   });
@@ -324,24 +325,24 @@ describe('work-item list filtering, sorting, and limiting', { timeout: 120_000 }
         path: '.docs/work-items/WI-0003/work-item-request.md',
       });
 
+      // WI-0255: a directory without work-item-request.md, work-item.json or a task record is not an sdlc work item.
       const missingRecord = join(regression, '.docs', 'work-items', 'WI-0012');
       await mkdir(missingRecord, { recursive: true });
       await writeFile(join(missingRecord, 'notes.txt'), 'neither record\n');
-      const expectedFinding = `Work item record not found: ${join(missingRecord, 'work-item.json')}`;
 
       const withFinding = await checkedRun(['--json']);
-      expect(withFinding.code).toBe(1);
+      expect(withFinding.code).toBe(0);
       expect(report(withFinding)).toEqual({ schema: WORK_ITEM_LIST_SCHEMA, ...await discoverWorkItems(regression) });
-      expect(report(withFinding).findings).toEqual([expectedFinding]);
+      expect(report(withFinding).findings).toEqual([]);
 
       const filtered = await checkedRun(['--status', 'planned', '--json']);
-      expect(filtered.code).toBe(1);
+      expect(filtered.code).toBe(0);
       expect(report(filtered).items.map((item) => item.workItemId)).toEqual(['WI-0002', 'WI-0010']);
-      expect(report(filtered).findings).toEqual([expectedFinding]);
+      expect(report(filtered).findings).toEqual([]);
 
       const plain = await checkedRun([]);
-      expect(plain.code).toBe(1);
-      expect(plain.stderr).toEqual([`Finding: ${expectedFinding}`]);
+      expect(plain.code).toBe(0);
+      expect(plain.stderr).toEqual([]);
     } finally {
       await removeFixtureRepository(regression);
     }
@@ -351,11 +352,12 @@ describe('work-item list filtering, sorting, and limiting', { timeout: 120_000 }
 /**
  * WI-0078: plain `work-item list` lines drop the record path and fit titles to the terminal width.
  *
- * FIX-WIDTH-REPO is separate from FIX-LIST-REPO so the WI-0042 id lists stay unchanged. Every
- * line prefix `  <id>  <status padded to 12> ` is 24 characters, and all titles are ASCII.
+ * FIX-WIDTH-REPO is separate from FIX-LIST-REPO so the WI-0042 id lists stay unchanged. No item
+ * states a priority, so every line prefix `  <id>  <status padded to 12> medium ` is 31 characters,
+ * and all titles are ASCII.
  */
 const WIDTH = 60;
-const WIDTH_PREFIX_LENGTH = 24;
+const WIDTH_PREFIX_LENGTH = 31;
 const LONG_TITLE = `Long title ${'x'.repeat(100)}`;
 
 interface WidthItem {
@@ -379,9 +381,9 @@ function widthItem(workItemId: string): WidthItem {
   return item;
 }
 
-/** The unshortened plain line of a fixture item: `  <id>  <status padded to 12> <title>`. */
+/** The unshortened plain line of a fixture item: `  <id>  <status padded to 12> medium <title>`. */
 function fullLine(item: WidthItem): string {
-  return `  ${item.workItemId}  ${item.status.padEnd(12)} ${item.title}`;
+  return `  ${item.workItemId}  ${item.status.padEnd(12)} ${'medium'.padEnd(6)} ${item.title}`;
 }
 
 function widthFixtureFiles(): Record<string, string> {
@@ -436,7 +438,7 @@ describe('WI-0078 work-item list lines without record paths, fitted to the termi
         const result = await runWithTerminal(root, state, ['--work-item', workItemId]);
         expect(result.code, label).toBe(0);
         expect(result.stderr, label).toEqual([]);
-        expect(result.stdout, label).toEqual(['Work items:', `  ${workItemId}  ${item.status.padEnd(12)} ${item.title}`]);
+        expect(result.stdout, label).toEqual(['Work items:', `  ${workItemId}  ${item.status.padEnd(12)} ${'medium'.padEnd(6)} ${item.title}`]);
         const line = result.stdout[1]!;
         const afterTitle = line.slice(line.indexOf(item.title) + item.title.length);
         for (const forbidden of ['work-item.json', 'work-item-request.md', '.docs/work-items']) expect(line, label).not.toContain(forbidden);
@@ -454,7 +456,7 @@ describe('WI-0078 work-item list lines without record paths, fitted to the termi
     for (const workItemId of ['WI-0001', 'WI-0002', 'WI-0003']) {
       expect(result.stdout, workItemId).toContain(fullLine(widthItem(workItemId)));
     }
-    expect(result.stdout).toContain('  WI-0003  active       ' + 'T'.repeat(36));
+    expect(result.stdout).toContain('  WI-0003  active       medium ' + 'T'.repeat(29));
     expect(result.stdout.find((line) => line.startsWith('  WI-0003  '))!.length).toBe(WIDTH);
     for (const line of result.stdout.slice(1)) expect(line.length, line).toBeLessThanOrEqual(WIDTH);
   });
@@ -472,7 +474,7 @@ describe('WI-0078 work-item list lines without record paths, fitted to the termi
       const item = widthItem(workItemId);
       const expected = fullLine(item).slice(0, WIDTH);
       expect(expected.length).toBe(WIDTH);
-      expect(expected.startsWith(`  ${workItemId}  ${item.status.padEnd(12)} `)).toBe(true);
+      expect(expected.startsWith(`  ${workItemId}  ${item.status.padEnd(12)} ${'medium'.padEnd(6)} `)).toBe(true);
       expect(result.stdout.filter((line) => line.startsWith(`  ${workItemId}  `)), workItemId).toEqual([expected]);
     }
   });
@@ -550,8 +552,8 @@ describe('WI-0158 work-item list --priority filter', { timeout: 120_000 }, () =>
     expect(plain.code).toBe(0);
     expect(plain.stdout).toEqual([
       'Work items:',
-      `  WI-0001  ${'planned'.padEnd(12)} Fixture WI-0001`,
-      `  WI-0005  ${'written'.padEnd(12)} Fixture request WI-0005`,
+      `  WI-0001  ${'planned'.padEnd(12)} ${'urgent'.padEnd(6)} Fixture WI-0001`,
+      `  WI-0005  ${'written'.padEnd(12)} ${'urgent'.padEnd(6)} Fixture request WI-0005`,
     ]);
     expect(plain.stderr).toEqual([]);
   });
@@ -611,6 +613,498 @@ describe('WI-0158 work-item list --priority filter', { timeout: 120_000 }, () =>
       await expect(validateAgainstSchema(LIST_RESPONSE_SCHEMA, document, repositoryRoot), args.join(' ')).resolves.toEqual([]);
       expect(document.items.length, args.join(' ')).toBeGreaterThan(0);
       for (const item of document.items) expect(Object.keys(item).sort(), item.workItemId).toEqual(['path', 'status', 'title', 'workItemId']);
+    }
+  });
+});
+
+/**
+ * WI-0166: plain `work-item list` lines show the priority between the status and the title.
+ *
+ * Reuses FIX-PRIORITY-REPO (PRIORITY_FIXTURE_FILES) unchanged: WI-0004 (work-item.json) and WI-0007
+ * (`# Title` request) state no priority and show `medium`.
+ */
+const PRIORITY_COLUMN_ITEMS: ReadonlyArray<{ readonly workItemId: string; readonly status: string; readonly priority: string; readonly title: string }> = [
+  { workItemId: 'WI-0001', status: 'planned', priority: 'urgent', title: 'Fixture WI-0001' },
+  { workItemId: 'WI-0002', status: 'active', priority: 'medium', title: 'Fixture WI-0002' },
+  { workItemId: 'WI-0003', status: 'planned', priority: 'low', title: 'Fixture WI-0003' },
+  { workItemId: 'WI-0004', status: 'planned', priority: 'medium', title: 'Fixture WI-0004' },
+  { workItemId: 'WI-0005', status: 'written', priority: 'urgent', title: 'Fixture request WI-0005' },
+  { workItemId: 'WI-0006', status: 'written', priority: 'nit', title: 'Fixture request WI-0006' },
+  { workItemId: 'WI-0007', status: 'written', priority: 'medium', title: 'Fixture request WI-0007' },
+];
+
+/** The full plain line `  <id>  <status padded to 12> <priority padded to 6> <title>`. */
+function priorityColumnLine(item: (typeof PRIORITY_COLUMN_ITEMS)[number]): string {
+  return `  ${item.workItemId}  ${item.status.padEnd(12)} ${item.priority.padEnd(6)} ${item.title}`;
+}
+
+describe('WI-0166 work-item list priority column', { timeout: 120_000 }, () => {
+  let root: string;
+
+  beforeAll(async () => {
+    root = await createWorkItemFixtureRepository({ prefix: 'sdlc-work-item-list-priority-column-', files: PRIORITY_FIXTURE_FILES });
+    await execFileAsync('git', ['-C', root, 'commit', '--quiet', '-m', 'fixture']);
+  }, 120_000);
+
+  afterAll(async () => {
+    await removeFixtureRepository(root);
+  }, 120_000);
+
+  // SDLC-TEST-CASE: WI-0166-10000000_TC-PRIORITY-COLUMN
+  it('WI-0166-10000000_TC-PRIORITY-COLUMN prints each item priority between its status and its title, medium when none is stated', async () => {
+    const result = await runWithTerminal(root, { terminal: false }, []);
+    expect(result.code).toBe(0);
+    expect(result.stderr).toEqual([]);
+    expect(result.stdout).toEqual(['Work items:', ...PRIORITY_COLUMN_ITEMS.map(priorityColumnLine)]);
+    expect(result.stdout[4]).toBe('  WI-0004  planned      medium Fixture WI-0004');
+    expect(result.stdout[7]).toBe('  WI-0007  written      medium Fixture request WI-0007');
+  });
+
+  // SDLC-TEST-CASE: WI-0166-10000000_TC-PRIORITY-COLUMN-WIDTH
+  it('WI-0166-10000000_TC-PRIORITY-COLUMN-WIDTH fits lines with the priority column to the terminal width', async () => {
+    const fitting = PRIORITY_COLUMN_ITEMS[0]!;
+    const width = priorityColumnLine(fitting).length;
+    const longer = PRIORITY_COLUMN_ITEMS.filter((item) => priorityColumnLine(item).length > width);
+    expect(longer.map((item) => item.workItemId)).toEqual(['WI-0005', 'WI-0006', 'WI-0007']);
+
+    const result = await runWithTerminal(root, { terminal: true, columns: width }, []);
+    expect(result.code).toBe(0);
+    expect(result.stderr).toEqual([]);
+    expect(result.stdout).toHaveLength(1 + PRIORITY_COLUMN_ITEMS.length);
+    expect(result.stdout).toContain(priorityColumnLine(fitting));
+    expect(result.stdout).toContain(`  WI-0001  ${'planned'.padEnd(12)} urgent Fixture WI-0001`);
+    for (const item of longer) {
+      const expected = priorityColumnLine(item).slice(0, width);
+      expect(expected.startsWith(`  ${item.workItemId}  ${item.status.padEnd(12)} ${item.priority.padEnd(6)} `), item.workItemId).toBe(true);
+      expect(result.stdout.filter((line) => line.startsWith(`  ${item.workItemId}  `)), item.workItemId).toEqual([expected]);
+    }
+    for (const line of result.stdout.slice(1)) expect(line.length, line).toBeLessThanOrEqual(width);
+  });
+
+  // SDLC-TEST-CASE: WI-0166-10000000_TC-PRIORITY-COLUMN-HELP
+  it('WI-0166-10000000_TC-PRIORITY-COLUMN-HELP describes the ID, status, priority, and title columns in the work-item list help', async () => {
+    const result = await run(root, ['--help']);
+    expect(result.code).toBe(0);
+    const help = result.stdout.join('\n').replace(/\s+/gu, ' ');
+    expect(help).toContain('ID, status, priority, and title');
+    expect(help).not.toContain('ID, status, and title');
+  });
+
+  // SDLC-TEST-CASE: WI-0166-10000000_TC-PRIORITY-JSON-UNCHANGED
+  it('WI-0166-10000000_TC-PRIORITY-JSON-UNCHANGED keeps the cli-work-item-list/v1 response and its four item keys', async () => {
+    const result = await run(root, ['--json']);
+    expect(result.code).toBe(0);
+    expect(result.stderr).toEqual([]);
+    const document = report(result);
+    expect(document.schema).toBe(WORK_ITEM_LIST_SCHEMA);
+    await expect(validateAgainstSchema(LIST_RESPONSE_SCHEMA, document, repositoryRoot)).resolves.toEqual([]);
+    expect(document.items.map((item) => item.workItemId)).toEqual(PRIORITY_COLUMN_ITEMS.map((item) => item.workItemId));
+    for (const item of document.items) expect(Object.keys(item).sort(), item.workItemId).toEqual(['path', 'status', 'title', 'workItemId']);
+  });
+});
+
+/**
+ * WI-0167: `sdlc work-item list --search` does not search field names.
+ *
+ * FIX-SEARCH-REPO is separate from the other fixtures so their id lists stay unchanged. WI-0001 to
+ * WI-0003 hold `priority` only as a field name (a request front-matter key, work-item.json property
+ * names, YAML task-record keys, nested ones included); WI-0004 mentions it in its request body.
+ * WI-0011 to WI-0015 hold SEARCH_VALUE_TOKEN once each: in a front-matter title value, a JSON value,
+ * a YAML value, and, in a field-name position, in a `.json` and a `.yaml` file that do not parse.
+ * WI-0021 declares WI-0042 only in its request front-matter `dependsOn`. WI-0031 and WI-0032 hold
+ * SEARCH_COMMENT_TOKEN only in a `#` comment: of a YAML task record, and of request front matter.
+ * WI-0041 (WI-0246) holds `priority` only as a mapping key inside an item of a YAML sequence, and
+ * SEARCH_SEQUENCE_VALUE_TOKEN only as a value of that same sequence item.
+ */
+const SEARCH_VALUE_TOKEN = 'kept-value-token';
+const SEARCH_COMMENT_TOKEN = 'kept-comment-token';
+const SEARCH_SEQUENCE_VALUE_TOKEN = 'kept-sequence-item-value-token';
+
+function searchRequest(title: string, body: string): string {
+  return `---\ntitle: ${title}\npriority: high\n---\n\n${body}\n`;
+}
+
+const SEARCH_FIXTURE_FILES: Readonly<Record<string, string>> = {
+  '.docs/work-items/WI-0001/work-item-request.md': searchRequest('Fixture request WI-0001', 'Request body.'),
+  '.docs/work-items/WI-0002/work-item.json': record('WI-0002', 'planned', { priority: 'low', details: { priority: 'nit' } }),
+  '.docs/work-items/WI-0003/work-item.json': record('WI-0003', 'planned'),
+  '.docs/work-items/WI-0003/steps/WI-0003-10000000.yaml': 'taskUid: WI-0003-10000000\npriority: low\ntask:\n  intent:\n    priority: nit\n',
+  '.docs/work-items/WI-0004/work-item-request.md': searchRequest('Fixture request WI-0004', 'Raise the priority of the search.'),
+  '.docs/work-items/WI-0011/work-item-request.md': searchRequest(`Fixture request ${SEARCH_VALUE_TOKEN}`, 'Request body.'),
+  '.docs/work-items/WI-0012/work-item.json': record('WI-0012', 'planned', { details: { notes: ['other', SEARCH_VALUE_TOKEN] } }),
+  '.docs/work-items/WI-0013/work-item.json': record('WI-0013', 'planned'),
+  '.docs/work-items/WI-0013/steps/WI-0013-10000000.yaml': `taskUid: WI-0013-10000000\ntask:\n  intent:\n    - note: ${SEARCH_VALUE_TOKEN}\n`,
+  '.docs/work-items/WI-0014/work-item.json': record('WI-0014', 'planned'),
+  '.docs/work-items/WI-0014/notes/broken.json': `{ "${SEARCH_VALUE_TOKEN}": \n`,
+  '.docs/work-items/WI-0015/work-item.json': record('WI-0015', 'planned'),
+  '.docs/work-items/WI-0015/notes/broken.yaml': `${SEARCH_VALUE_TOKEN}: [unclosed\n`,
+  '.docs/work-items/WI-0021/work-item-request.md': '---\ntitle: Fixture request WI-0021\npriority: high\ndependsOn:\n  - WI-0042\n---\n\nRequest body.\n',
+  '.docs/work-items/WI-0031/work-item.json': record('WI-0031', 'planned'),
+  '.docs/work-items/WI-0031/steps/WI-0031-10000000.yaml': `# ${SEARCH_COMMENT_TOKEN} in a task-record comment\ntaskUid: WI-0031-10000000\ntask:\n  intent: {} # trailing comment\n`,
+  '.docs/work-items/WI-0032/work-item-request.md': `---\n# ${SEARCH_COMMENT_TOKEN} in a front-matter comment\ntitle: Fixture request WI-0032\npriority: high\n---\n\nRequest body.\n`,
+  '.docs/work-items/WI-0041/work-item.json': record('WI-0041', 'planned'),
+  '.docs/work-items/WI-0041/steps/WI-0041-10000000.yaml': `taskUid: WI-0041-10000000\ntask:\n  intent:\n    inputs:\n      - id: WI-0041-10000000_INPUT-001\n        priority: low\n        purpose: ${SEARCH_SEQUENCE_VALUE_TOKEN}\n`,
+};
+
+/** The `--search` description of the help, its wrapped lines joined with single spaces. */
+function searchHelpDescription(help: string): string {
+  const lines = help.split('\n');
+  const start = lines.findIndex((line) => line.trimStart().startsWith('--search '));
+  expect(start, '--search help line').toBeGreaterThanOrEqual(0);
+  const block = [lines[start]!];
+  for (const line of lines.slice(start + 1)) {
+    if (!/^\s{20,}\S/u.test(line)) break;
+    block.push(line);
+  }
+  return block.join(' ').replace(/^\s*--search <text>/u, '').replace(/\s+/gu, ' ').trim();
+}
+
+describe('WI-0167 work-item list --search without field names', { timeout: 120_000 }, () => {
+  let root: string;
+
+  beforeAll(async () => {
+    root = await createWorkItemFixtureRepository({ prefix: 'sdlc-work-item-list-search-', files: SEARCH_FIXTURE_FILES });
+    await execFileAsync('git', ['-C', root, 'commit', '--quiet', '-m', 'fixture']);
+  }, 120_000);
+
+  afterAll(async () => {
+    await removeFixtureRepository(root);
+  }, 120_000);
+
+  // SDLC-TEST-CASE: WI-0167-10000000_TC-SEARCH-SKIPS-FIELD-NAMES
+  it('WI-0167-10000000_TC-SEARCH-SKIPS-FIELD-NAMES does not list items whose only occurrence of the searched text is a field name', async () => {
+    expect(await ids(root, ['--search', 'priority'])).toEqual(['WI-0004']);
+
+    const plain = await run(root, ['--search', 'priority']);
+    expect(plain.code).toBe(0);
+    expect(plain.stdout).toEqual(['Work items:', `  WI-0004  ${'written'.padEnd(12)} ${'high'.padEnd(6)} Fixture request WI-0004`]);
+    expect(plain.stderr).toEqual([]);
+  });
+
+  // SDLC-TEST-CASE: WI-0167-10000000_TC-SEARCH-KEEPS-VALUES
+  it('WI-0167-10000000_TC-SEARCH-KEEPS-VALUES keeps matching front-matter values, JSON and YAML values, and the text of files that do not parse', async () => {
+    expect(await ids(root, ['--search', SEARCH_VALUE_TOKEN])).toEqual(['WI-0011', 'WI-0012', 'WI-0013', 'WI-0014', 'WI-0015']);
+  });
+
+  // SDLC-TEST-CASE: WI-0167-10000000_TC-SEARCH-HELP
+  it('WI-0167-10000000_TC-SEARCH-HELP states in the --search help that field names are not searched', async () => {
+    const result = await run(root, ['--help']);
+    expect(result.code).toBe(0);
+    expect(searchHelpDescription(result.stdout.join('\n'))).toContain('field names');
+  });
+
+  // SDLC-TEST-CASE: WI-0167-10000000_TC-SEARCH-FRONT-MATTER-DEPENDS-ON
+  it('WI-0167-10000000_TC-SEARCH-FRONT-MATTER-DEPENDS-ON matches a request front-matter dependsOn entry but not its key', async () => {
+    expect(await ids(root, ['--search', 'WI-0042'])).toEqual(['WI-0021']);
+    expect(await ids(root, ['--search', 'dependsOn'])).toEqual([]);
+  });
+
+  // SDLC-TEST-CASE: WI-0167-10000000_TC-SEARCH-KEEPS-COMMENTS
+  it('WI-0167-10000000_TC-SEARCH-KEEPS-COMMENTS keeps matching comments of YAML task records and of request front matter', async () => {
+    expect(await ids(root, ['--search', SEARCH_COMMENT_TOKEN])).toEqual(['WI-0031', 'WI-0032']);
+  });
+
+  // SDLC-TEST-CASE: WI-0246-10000000_TC-SEARCH-SKIPS-SEQUENCE-ITEM-KEYS
+  it('WI-0246-10000000_TC-SEARCH-SKIPS-SEQUENCE-ITEM-KEYS does not list an item whose only occurrence of the searched text is a mapping key inside a YAML sequence item', async () => {
+    expect(await ids(root, ['--search', 'priority'])).toEqual(['WI-0004']);
+    // Positive control: WI-0041 and its sequence item are discovered and searched, so the assertion above is not vacuous.
+    expect(await ids(root, ['--search', SEARCH_SEQUENCE_VALUE_TOKEN])).toEqual(['WI-0041']);
+  });
+});
+
+/**
+ * FIX-READER-REPO for WI-0143: a withdrawn request (WI-0001), a withdrawn work-item.json (WI-0002), a request
+ * without `status` (WI-0003), and a planned work-item.json (WI-0004).
+ */
+const WITHDRAWN_FIXTURE_FILES: Readonly<Record<string, string>> = {
+  '.docs/work-items/WI-0001/work-item-request.md': '---\ntitle: Withdrawn request WI-0001\npriority: high\nstatus: withdrawn\n---\n\nRequest body.\n',
+  '.docs/work-items/WI-0002/work-item.json': record('WI-0002', 'withdrawn'),
+  '.docs/work-items/WI-0003/work-item-request.md': priorityRequest('Written request WI-0003', 'medium', 'Request body.'),
+  '.docs/work-items/WI-0004/work-item.json': record('WI-0004', 'planned'),
+};
+
+describe('WI-0143 work-item list withdrawn status', { timeout: 120_000 }, () => {
+  let root: string;
+
+  beforeAll(async () => {
+    root = await createWorkItemFixtureRepository({ prefix: 'sdlc-work-item-list-withdrawn-', files: WITHDRAWN_FIXTURE_FILES });
+    await execFileAsync('git', ['-C', root, 'commit', '--quiet', '-m', 'fixture']);
+  }, 120_000);
+
+  afterAll(async () => {
+    await removeFixtureRepository(root);
+  }, 120_000);
+
+  // SDLC-TEST-CASE: WI-0143-10000000_TC-LIST-WITHDRAWN
+  it('WI-0143-10000000_TC-LIST-WITHDRAWN shows withdrawn for both kinds of directory and filters them with --status withdrawn', async () => {
+    const all = await run(root, ['--json']);
+    expect(all.code).toBe(0);
+    expect(report(all).findings).toEqual([]);
+    expect(report(all).items.map((item) => [item.workItemId, item.status])).toEqual([
+      ['WI-0001', 'withdrawn'],
+      ['WI-0002', 'withdrawn'],
+      ['WI-0003', 'written'],
+      ['WI-0004', 'planned'],
+    ]);
+
+    expect(await ids(root, ['--status', 'withdrawn'])).toEqual(['WI-0001', 'WI-0002']);
+
+    const plain = await run(root, ['--status', 'withdrawn']);
+    expect(plain.code).toBe(0);
+    expect(plain.stderr).toEqual([]);
+    expect(plain.stdout).toEqual([
+      'Work items:',
+      `  WI-0001  ${'withdrawn'.padEnd(12)} ${'high'.padEnd(6)} Withdrawn request WI-0001`,
+      `  WI-0002  ${'withdrawn'.padEnd(12)} ${'medium'.padEnd(6)} Fixture WI-0002`,
+    ]);
+  });
+});
+
+describe('WI-0135 work-item list --status abandoned', { timeout: 120_000 }, () => {
+  // SDLC-TEST-CASE: WI-0135-10000000_TC-LIST-STATUS
+  it('WI-0135-10000000_TC-LIST-STATUS lists abandoned work items with --status abandoned', async () => {
+    const root = await createListFixture();
+    try {
+      await mkdir(join(root, '.docs', 'work-items', 'WI-0020'), { recursive: true });
+      await writeFile(join(root, '.docs', 'work-items', 'WI-0020', 'work-item.json'), record('WI-0020', 'abandoned'));
+      await execFileAsync('git', ['-C', root, 'add', '--', '.docs/work-items/WI-0020/work-item.json']);
+      await execFileAsync('git', ['-C', root, 'commit', '--quiet', '-m', 'abandoned fixture']);
+
+      const listed = await run(root, ['--status', 'abandoned', '--json']);
+      expect(listed.code, listed.stderr.join('\n')).toBe(0);
+      expect(report(listed)).toEqual({
+        schema: WORK_ITEM_LIST_SCHEMA,
+        items: [{ workItemId: 'WI-0020', status: 'abandoned', title: 'Fixture WI-0020', path: '.docs/work-items/WI-0020/work-item.json' }],
+        findings: [],
+      });
+
+      const rejected = await expectRejected(root, ['--status', 'abandon'], '--status', 'abandon');
+      expect(rejected.stderr.join('\n')).toMatch(/Accepted values: [^\n]*\babandoned\b/u);
+    } finally {
+      await removeFixtureRepository(root);
+    }
+  });
+});
+
+/** The `acceptance` mapping of a front-matter request for WI-0265, with the given decision. */
+function decisionRequest(title: string, decision: 'accepted' | 'rejected', extra = ''): string {
+  return `---\ntitle: ${title}\npriority: medium\n${extra}acceptance:\n  decision: ${decision}\n  reason: The request is ${decision}.\n  guidelinesVersion: null\n  decidedBy: sdlc-request-acceptor\n  decidedAt: 2026-12-01T18:00:00Z\n---\n\nRequest body.\n`;
+}
+
+/**
+ * FIX-LIST-REPO for WI-0265: an accepted request (WI-0001), a rejected request (WI-0002), a request without
+ * `acceptance` (WI-0003), a withdrawn request with a rejected mapping (WI-0004), an accepted work-item.json
+ * (WI-0005), and a planned work-item.json (WI-0006).
+ */
+const DECISION_FIXTURE_FILES: Readonly<Record<string, string>> = {
+  '.docs/work-items/WI-0001/work-item-request.md': decisionRequest('Accepted request WI-0001', 'accepted'),
+  '.docs/work-items/WI-0002/work-item-request.md': decisionRequest('Rejected request WI-0002', 'rejected'),
+  '.docs/work-items/WI-0003/work-item-request.md': priorityRequest('Written request WI-0003', 'medium', 'Request body.'),
+  '.docs/work-items/WI-0004/work-item-request.md': decisionRequest('Withdrawn request WI-0004', 'rejected', 'status: withdrawn\n'),
+  '.docs/work-items/WI-0005/work-item.json': record('WI-0005', 'accepted'),
+  '.docs/work-items/WI-0006/work-item.json': record('WI-0006', 'planned'),
+};
+
+describe('WI-0265 work-item list request decisions', { timeout: 120_000 }, () => {
+  let root: string;
+
+  beforeAll(async () => {
+    root = await createWorkItemFixtureRepository({ prefix: 'sdlc-work-item-list-decisions-', files: DECISION_FIXTURE_FILES });
+    await execFileAsync('git', ['-C', root, 'commit', '--quiet', '-m', 'fixture']);
+  }, 120_000);
+
+  afterAll(async () => {
+    await removeFixtureRepository(root);
+  }, 120_000);
+
+  // SDLC-TEST-CASE: WI-0265-10000000_TC-LIST-DECISIONS
+  it('WI-0265-10000000_TC-LIST-DECISIONS shows accepted and rejected for request-only work items and filters them with --status', async () => {
+    const all = await run(root, ['--json']);
+    expect(all.code).toBe(0);
+    expect(report(all).findings).toEqual([]);
+    expect(report(all).items.map((item) => [item.workItemId, item.status])).toEqual([
+      ['WI-0001', 'accepted'],
+      ['WI-0002', 'rejected'],
+      ['WI-0003', 'written'],
+      ['WI-0004', 'withdrawn'],
+      ['WI-0005', 'accepted'],
+      ['WI-0006', 'planned'],
+    ]);
+
+    expect(await ids(root, ['--status', 'rejected'])).toEqual(['WI-0002']);
+    expect(await ids(root, ['--status', 'accepted'])).toEqual(['WI-0001', 'WI-0005']);
+
+    const plain = await run(root, ['--status', 'rejected']);
+    expect(plain.code).toBe(0);
+    expect(plain.stderr).toEqual([]);
+    expect(plain.stdout).toEqual([
+      'Work items:',
+      `  WI-0002  ${'rejected'.padEnd(12)} ${'medium'.padEnd(6)} Rejected request WI-0002`,
+    ]);
+  });
+});
+
+/**
+ * WI-0225: the help and response-schema descriptions name `withdrawn` beside `written` for request-only entries.
+ * FIX-LIST-HELP: the help of `work-item list`, run in the existing fixture repository.
+ * FIX-RESPONSE-SCHEMAS: the list v1 and next v3 response schema files, read from the package root.
+ */
+const NEXT_RESPONSE_SCHEMA = 'sdlc-cli-work-item-next/v3/sdlc-cli-work-item-next.schema.json';
+
+/** Collapse whitespace, so a help or description is read regardless of where it wraps lines. */
+function flatten(text: string): string {
+  return text.replace(/\s+/gu, ' ').trim();
+}
+
+describe('WI-0225 work-item list help and response schemas name the withdrawn status', { timeout: 120_000 }, () => {
+  let root: string;
+
+  beforeAll(async () => {
+    root = await createWorkItemFixtureRepository({ prefix: 'sdlc-work-item-list-withdrawn-help-', files: WITHDRAWN_FIXTURE_FILES });
+    await execFileAsync('git', ['-C', root, 'commit', '--quiet', '-m', 'fixture']);
+  }, 120_000);
+
+  afterAll(async () => {
+    await removeFixtureRepository(root);
+  }, 120_000);
+
+  // SDLC-TEST-CASE: WI-0225-10000000_TC-LIST-HELP-WITHDRAWN
+  it('WI-0225-10000000_TC-LIST-HELP-WITHDRAWN names written and withdrawn for request-only entries in the work-item list help', async () => {
+    const result = await run(root, ['--help']);
+    expect(result.code).toBe(0);
+    const help = flatten(result.stdout.join('\n'));
+    expect(help).toContain('a request-only entry has the status written, or withdrawn when its front matter has status: withdrawn');
+    expect(help).not.toContain('a request-only entry has the status written.');
+  });
+
+  // SDLC-TEST-CASE: WI-0225-10000000_TC-SCHEMA-STATUS-WITHDRAWN
+  it('WI-0225-10000000_TC-SCHEMA-STATUS-WITHDRAWN names written and withdrawn in the status descriptions of the list v1 and next v3 response schemas', async () => {
+    for (const schemaPath of [LIST_RESPONSE_SCHEMA, NEXT_RESPONSE_SCHEMA]) {
+      const schema = JSON.parse(await readFile(join(repositoryRoot, 'schemas', schemaPath), 'utf8')) as {
+        $defs: { WorkItem: { properties: { status: { description: string } } } };
+      };
+      const description = flatten(schema.$defs.WorkItem.properties.status.description);
+      expect(description, schemaPath).toContain('The work-item lifecycle status');
+      expect(description, schemaPath).toContain('a request-only entry has the status written, or withdrawn when its front matter has status: withdrawn');
+    }
+  });
+});
+
+/**
+ * WI-0255: directories under .docs/work-items/ that hold no sdlc record. FIX-READ-REPOSITORY: a committed
+ * request-only WI-0002, a committed WI-0001 holding README.md and steps/01.md, an untracked WI-0003 holding only
+ * notes.txt, and an untracked archive/ holding only README.md. The commands run through main() inside it with an
+ * empty HOME and no SDLC_CONFIG.
+ */
+async function createReadRepository(): Promise<string> {
+  const root = await createWorkItemFixtureRepository({
+    prefix: 'sdlc-work-item-foreign-directories-',
+    files: {
+      '.docs/work-items/WI-0002/work-item-request.md': '# Fixture request WI-0002\n\nRequest body.\n',
+      '.docs/work-items/WI-0001/README.md': 'earlier format\n',
+      '.docs/work-items/WI-0001/steps/01.md': 'step\n',
+    },
+  });
+  await execFileAsync('git', ['-C', root, 'commit', '--quiet', '-m', 'fixture']);
+  await mkdir(join(root, '.docs/work-items/WI-0003'), { recursive: true });
+  await writeFile(join(root, '.docs/work-items/WI-0003/notes.txt'), 'notes\n');
+  await mkdir(join(root, '.docs/work-items/archive'), { recursive: true });
+  await writeFile(join(root, '.docs/work-items/archive/README.md'), 'archive\n');
+  return root;
+}
+
+async function runCommand(root: string, command: readonly string[], args: readonly string[]): Promise<RunResult> {
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  const home = await mkdtemp(join(tmpdir(), 'sdlc-work-item-foreign-home-'));
+  const saved = { HOME: process.env.HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME, SDLC_CONFIG: process.env.SDLC_CONFIG };
+  const log = vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => { stdout.push(values.join(' ')); });
+  const error = vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => { stderr.push(values.join(' ')); });
+  const originalCwd = process.cwd();
+  try {
+    process.env.HOME = home;
+    process.env.XDG_CONFIG_HOME = home;
+    delete process.env.SDLC_CONFIG;
+    process.chdir(root);
+    const code = await main([...command, ...args]);
+    return { code, stdout, stderr };
+  } finally {
+    process.chdir(originalCwd);
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    log.mockRestore();
+    error.mockRestore();
+    await rm(home, { recursive: true, force: true });
+  }
+}
+
+interface NextReport {
+  readonly workItem: { readonly workItemId: string } | null;
+  readonly skipped: ReadonlyArray<{ readonly workItemId: string }>;
+  readonly findings: string[];
+}
+
+describe('WI-0255 work-item list, next and summary and directories without an sdlc record', { timeout: 120_000 }, () => {
+  // SDLC-TEST-CASE: WI-0255-10000000_TC-READ-COMMANDS-FOREIGN-SILENT
+  it('WI-0255-10000000_TC-READ-COMMANDS-FOREIGN-SILENT reports no finding for directories without an sdlc record in list, next and summary', async () => {
+    const root = await createReadRepository();
+    try {
+      const listed = await runCommand(root, ['work-item', 'list'], ['--json']);
+      expect(listed.code, listed.stderr.join('\n')).toBe(0);
+      const listReport = JSON.parse(listed.stdout.join('\n')) as ListReport;
+      expect(listReport.items.map((item) => item.workItemId)).toEqual(['WI-0002']);
+      expect(listReport.findings).toEqual([]);
+
+      const plain = await runCommand(root, ['work-item', 'list'], []);
+      expect(plain.code).toBe(0);
+      expect(plain.stderr).toEqual([]);
+
+      const next = await runCommand(root, ['work-item', 'next'], ['--json']);
+      expect(next.code, next.stderr.join('\n')).toBe(0);
+      const nextReport = JSON.parse(next.stdout.join('\n')) as NextReport;
+      expect(nextReport.workItem?.workItemId).toBe('WI-0002');
+      expect(nextReport.findings).toEqual([]);
+      expect(nextReport.skipped).toEqual([]);
+
+      const summary = await runCommand(root, ['work-item', 'summary'], ['--work-item', 'WI-0002']);
+      expect(summary.code, summary.stderr.join('\n')).toBe(0);
+      expect(summary.stdout.join('\n')).toContain('WI-0002: Fixture request WI-0002');
+
+      const unknown = await runCommand(root, ['work-item', 'summary'], ['--work-item', 'WI-0001']);
+      expect(unknown.code).toBe(1);
+      expect(unknown.stdout).toEqual([]);
+      expect(unknown.stderr).toEqual(['Work item not found: WI-0001']);
+    } finally {
+      await removeFixtureRepository(root);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0255-10000000_TC-READ-COMMANDS-LOST-RECORDS
+  it('WI-0255-10000000_TC-READ-COMMANDS-LOST-RECORDS still reports a lost work-item.json beside directories without an sdlc record in list and next', async () => {
+    const root = await createReadRepository();
+    try {
+      await mkdir(join(root, '.docs/work-items/WI-0004'), { recursive: true });
+      await writeFile(join(root, '.docs/work-items/WI-0004/work-item.json'), record('WI-0004', 'planned'));
+      await execFileAsync('git', ['-C', root, 'add', '--', '.docs/work-items/WI-0004']);
+      await execFileAsync('git', ['-C', root, 'commit', '--quiet', '-m', 'WI-0004']);
+      await rm(join(root, '.docs/work-items/WI-0004/work-item.json'));
+      await mkdir(join(root, '.docs/work-items/WI-0005/steps'), { recursive: true });
+      await writeFile(join(root, '.docs/work-items/WI-0005/steps/WI-0005-10000000-task.yaml'), 'taskUid: WI-0005-10000000\n');
+      const expectedFindings = ['WI-0004', 'WI-0005'].map((id) => `Work item record not found: ${root}/.docs/work-items/${id}/work-item.json`);
+
+      const listed = await runCommand(root, ['work-item', 'list'], ['--json']);
+      expect(listed.code).toBe(1);
+      const listReport = JSON.parse(listed.stdout.join('\n')) as ListReport;
+      expect(listReport.findings).toEqual(expectedFindings);
+      expect(listReport.items.map((item) => item.workItemId)).toEqual(['WI-0002']);
+
+      const next = await runCommand(root, ['work-item', 'next'], ['--json']);
+      expect(next.code).toBe(1);
+      expect((JSON.parse(next.stdout.join('\n')) as NextReport).findings).toEqual(expectedFindings);
+    } finally {
+      await removeFixtureRepository(root);
     }
   });
 });

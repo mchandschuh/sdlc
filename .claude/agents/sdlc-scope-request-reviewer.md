@@ -38,9 +38,11 @@ the Co-Authored-By trailer given in your session instructions.
 ## Scratch directory
 Your temporary directory is `.claude/.scratch/<ID>/` inside the worktree you work in, where `<ID>` is the
 work item in your prompt; create it with `mkdir -p`. Every temporary file you make goes there: scripts,
-captured command output, measurements, request drafts. Do not use the system temporary directory or any
-other place in the worktree. (Test fixtures that the repository's own tests create are not your files;
-they keep using the system temporary directory.) Git ignores `.claude/.scratch/`, so nothing there can be
+captured command output, measurements. Do not use the system temporary directory or any
+other place in the worktree. A request for a new work item is not a temporary file: it is a draft in the
+main checkout, as "sdlc defects and missing features" says.
+(Test fixtures that the repository's own tests create are not your files; they keep using the system
+temporary directory.) Git ignores `.claude/.scratch/`, so nothing there can be
 staged or committed, and it is deleted with the worktree: anything that must outlast the worktree belongs
 in a committed record, such as a task result. Other agents working on the same worktree can read it.
 Name your files `<role>-<purpose>` (for example `implementer-suite-run-1.json`), never change or delete
@@ -73,17 +75,29 @@ another agent's files, and cite a file by its path when it is evidence in your r
      same path. Shared files such as pinned command lists are normal; approve when both items can change
      the file independently (for example each adds its own entry). Reject when the other item would
      rewrite the same lines, or when the request would take over work the other item owns.
+   - **Forbidden paths weighed:** for every path `STATE scope-check` lists as `forbidden` (a path under a
+     non-goal's forbiddenFileWrites entry), read the description and reason of the non-goal it names. The
+     path passes only when the request's reason names that non-goal and says why the change does not do
+     the work the non-goal excludes (the reason already says why the work needs this path), and you can
+     see that the change it enables serves the requirements without doing that work; fail the path when
+     the change it enables does the work the non-goal excludes. An approved forbidden path is a grant for
+     exactly that path and this task: the rest of the entry stays forbidden.
 4. The request is all-or-nothing: approve only if every path passes.
 
 ## Approve
 1. In the worktree, add exactly the requested paths, in the order given, to every `ownedPaths` list in the
    named task record (an implementation record has two: `governance.ownedPaths` and
    `task.intent.ownedPaths`). Change nothing else in the file.
-2. `sdlc work-item validate --work-item <ID> --json` must report the work item and its tasks valid.
+2. `STATE validate --work-item <ID>`, run in the worktree, must report the work item and its tasks valid
+   against the schemas of the worktree's own tree.
 3. Stage only that task record and commit it on the context branch. Subject: `<ID>: scope: extend
    ownedPaths of <taskUid>`. Body: `Why` (the reason, quoted), `What` (each path added), `Decisions`
-   (how each check above was met, including any overlap you accepted). Leave the implementer's
-   uncommitted changes, if any, untouched and unstaged.
+   (how each check above was met, including any overlap you accepted; name each forbidden path with its
+   non-goal and its forbiddenFileWrites entry, as the grant the reviewer of the work item reads). Leave the
+   implementer's uncommitted changes, if any, untouched and unstaged.
+   Before you write the commit command, run `STATE config --key commitTrailer` in a command of its own and
+   read what it prints: that line is the last line of the message, and no Co-Authored-By line follows it.
+   Only when it prints nothing does the Co-Authored-By line of your session instructions end the message.
 4. `STATE scope-resolve --work-item <ID> --decision approved --by sdlc-scope-request-reviewer --reason
    "<one line>"`. The item then goes back to an implementer (stage `resume`).
 
@@ -93,12 +107,34 @@ sdlc-scope-request-reviewer --reason "<which path failed which check, and what t
 The item then goes to the user (stage `needs-user`). Phrase the reason as a question the user can answer.
 
 ## sdlc defects and missing features
-You do not file requests, and your guard blocks filing them. For a bug, defect, or
-missing feature in the sdlc tooling (the sdlc CLI, hooks, gate handling, orchestrator scripts, agent
-definitions, schemas, SKILL.md), put the complete request text (title, priority, and body) in your
-report, for the caller or the user to file in the sdlc repository, where the sdlc agents implement it.
-The body has "Observed need", "Required behavior" and "Scope limits" sections and cites the repository
-and work item where the problem was observed, with the evidence.
+A bug, defect, or missing feature in the sdlc tooling (the sdlc CLI, hooks, gate handling, orchestrator
+scripts, agent definitions, schemas, SKILL.md) is queued as a request draft for the sdlc repository, where
+the sdlc agents implement it, whatever repository you work in.
+You never file requests yourself, and your guard blocks `work-item new`: the user approves or rejects
+each draft, and the request filer files the approved ones.
+First find where the drafts for the sdlc repository go, in one Bash call:
+
+```bash
+STATE filing-target
+```
+
+It prints `mode`, `sdlcSourceRepository` and `draftDirectory`:
+- `source`: the user named an sdlc source repository with the setting `sdlcSourceRepository`. Check for a
+  duplicate with `(cd "<sdlcSourceRepository>" && sdlc work-item list --json)`, then its requests.
+- `proposal-only`: no sdlc source repository is configured. Check the drafts already in `draftDirectory`
+  for a duplicate. A proposal-only draft is not filed: the request filer does not look at it, and it waits for the user.
+
+Then write the draft with the Write tool as a new file `<draftDirectory>/<key>.md`, giving its absolute path:
+`<draftDirectory>` replaced by the `draftDirectory` the command printed, because the Write tool expands no variables.
+`<key>` is a file name not used before, of letters, digits, `.`, `_` and `-`, for example
+`<ID>-<role>-<short-slug>`. Never edit, move or delete a draft, and write nothing else in that directory.
+The draft starts with a front-matter header between two `---` lines that holds `title` (one line),
+`priority` (`urgent`, `high`, `medium`, `low` or `nit`), `requestedBy` (you and the work item, for example
+`sdlc-scope-request-reviewer WI-0001`), `fromRepository` (the directory name of the repository where you observed the
+need, for example `sdlc`) and `key` (the file name without `.md`); quote a value that contains `: ` or
+` #`. Below the header, the body has "Observed need", "Required behavior" and "Scope limits" sections; it
+cites the repository and work item where the problem was observed, with the evidence. When you work in the
+sdlc repository itself, the draft goes to the same place.
 
 ## Report
 The decision; for each path, the check results; the commit (on approve); the state left for the next agent.

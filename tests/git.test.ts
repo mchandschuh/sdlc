@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process';
-import { access, mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { access, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import type { SimpleGit } from 'simple-git';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -243,16 +244,24 @@ describe('standalone Git library', () => {
     expect(fake.raw).not.toHaveBeenCalled();
   });
 
-  it('cleans the temporary index when isolated client setup fails', async () => {
+  // SDLC-TEST-CASE: WI-0105-10000000_TC-OWN-INDEX-DIRECTORY-REMOVED
+  it('WI-0105-10000000_TC-OWN-INDEX-DIRECTORY-REMOVED cleans the temporary index when isolated client setup fails', async () => {
     const fake = fakeGit(['', 'parent-setup']);
-    const before = new Set((await readdir(tmpdir())).filter((entry) => entry.startsWith('git-index-')));
-    const git = new Git('/repository', fake.client, () => {
+    let indexDirectory: string | undefined;
+    let existedDuringCall = false;
+    fake.isolatedEnv.mockImplementationOnce((environment: Readonly<Record<string, string>>) => {
+      indexDirectory = dirname(environment.GIT_INDEX_FILE);
+      temporaryDirectories.push(indexDirectory);
+      existedDuringCall = existsSync(indexDirectory);
       throw new Error('isolated client failed');
     });
+    const git = new Git('/repository', fake.client, () => fake.isolated);
 
     await expect(git.commitToBranch({ branch: 'feature/setup', files: ['a'], message: 'message' })).rejects.toThrow('isolated client failed');
-    const after = (await readdir(tmpdir())).filter((entry) => entry.startsWith('git-index-') && !before.has(entry));
-    expect(after).toEqual([]);
+    expect(indexDirectory).toBeDefined();
+    expect(existedDuringCall).toBe(true);
+    await expect(access(indexDirectory as string)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(fake.isolatedRaw).not.toHaveBeenCalled();
   });
 
   it('propagates branch update failures after constructing a commit', async () => {

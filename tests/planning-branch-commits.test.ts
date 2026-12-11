@@ -48,7 +48,7 @@ async function planningRepository(): Promise<string> {
   await git(root, ['init', '--quiet', '--initial-branch=master']);
   await git(root, ['config', 'user.email', 'sdlc-tests@example.invalid']);
   await git(root, ['config', 'user.name', 'sdlc tests']);
-  await execFileAsync(process.execPath, [join(root, 'scripts/install.mjs'), '--hooks'], { cwd: root, env: { ...gitEnvironment, HOME: join(root, 'home') } });
+  await execFileAsync(process.execPath, [join(root, 'scripts/install.mjs'), '--link-source', '--hooks'], { cwd: root, env: { ...gitEnvironment, HOME: join(root, 'home') } });
   for (const id of ['WI-0002', 'WI-0003']) {
     await put(root, `.docs/work-items/${id}/work-item.json`, WORK_ITEM(id, `${id}-feature`));
     await put(root, `.docs/work-items/${id}/steps/${id}-20000000-implementation.yaml`, 'taskType: implementation\n');
@@ -91,7 +91,7 @@ describe('commits on <ID>-planning branches', () => {
       const result = await tryCommit(root);
       expect(result.ok, path).toBe(false);
       expect(result.output, path).toContain('may only change files under .docs/work-items/WI-0002/');
-      expect(result.output, path).toContain(`  ${path}`);
+      expect(result.output, path).toContain(`but ${path} is staged. Commit blocked. Remediation: unstage it with git restore --staged -- ${path}`);
     }
   }, 15000);
 
@@ -100,7 +100,7 @@ describe('commits on <ID>-planning branches', () => {
     await git(root, ['mv', 'README.md', '.docs/work-items/WI-0002/README.md']);
     const result = await tryCommit(root);
     expect(result.ok).toBe(false);
-    expect(result.output).toContain('  README.md');
+    expect(result.output).toContain('but README.md is staged. Commit blocked. Remediation: unstage it with git restore --staged -- README.md');
   });
 
   it('still keeps task-record revisions off other branches', async () => {

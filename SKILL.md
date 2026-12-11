@@ -103,12 +103,19 @@ To run a command on another registered repository from anywhere, put
 `--repository <name>` immediately after `sdlc`, before the command:
 
 ```bash
-sdlc --repository sdlc work-item new --title "<title>" --request ./bug.md --priority high --json
+sdlc --repository sdlc work-item new --title "<title>" --authored-by "<author>" \
+  --from-repository "<repository>" --request ./bug.md --priority high --json
 ```
 
-- `<name>` is a key of the `repositories` map in `~/.sdlc/config.json`, which
-  `scripts/install.mjs` maintains (section 7); it is the directory name of the
-  registered repository's root. The option takes a name, never a path.
+- `<name>` is a repository id of the registry `~/.sdlc/registry.json`, which
+  `scripts/install.mjs` maintains (section 7), or the directory name of a root
+  registered there. The option takes a name, never a path. A name that matches
+  more than one registered root (two clones, or two repositories with one
+  directory name) is ambiguous: the command is not run, and the one stderr line
+  names every candidate as `<id> <root>`; name the repository by its id (a
+  repository with several clones is then still ambiguous) or run the command in
+  its directory. While the registry file does not exist, `<name>` is a name of the
+  `repositories` map of the sdlc configuration (`~/.sdlc/config.json`), as before.
 - The command runs as if sdlc had been started in the registered root: every
   repository lookup that would start from the working directory starts there.
   The working directory itself does not change, so path-valued arguments such
@@ -135,16 +142,40 @@ The current command registry exposes these families:
 
 | Command | Purpose |
 | --- | --- |
-| `work-item list` | List complete work-item records and request-only intake entries. |
+| `work-item list` | List complete work-item records and request-only intake entries. A request-only entry is `written`, `withdrawn` when its front matter says so, otherwise `accepted` or `rejected` when its request records an `acceptance` decision (section 3.1); `--status` accepts each of them. A directory under `.docs/work-items/` that holds no `work-item-request.md`, no `work-item.json` and no task record (a `.yaml`, `.yml` or `.json` file directly under `steps/`) in the working tree, the index or HEAD is not an sdlc work item, so it is neither listed nor reported as a finding, as `work-item next` also passes it over; one that holds one of them anywhere and has no `work-item.json` in the working tree is still reported. `--stale-decisions` keeps only the rejected requests decided under an older version of the repository guidelines than the primary branch's (section 3.7). |
 | `work-item new` | Create and commit a titled request artifact on `master`. |
-| `work-item new edit` | Rewrite the title, the body, or both of a request-only work item's request on `master`, in either request document format. |
+| `work-item new edit` | Rewrite the title, the body, or the front-matter `dependsOn` (`--add-dependency`, `--remove-dependency`) of a request-only work item's request on `master`, any combination in one commit. |
+| `work-item withdraw` | Withdraw a request-only work item, or a `planned` one whose context branch does not exist, that will not be done: one commit on `master` sets its status to `withdrawn` (section 3.5). |
+| `work-item accept` | Record the decision `accepted` in the `acceptance` mapping of a request-only work item's request: `--work-item <ID> --reason <text> [--clause <id> ...] [--by <name>] [--json]`; one commit on `master` that changes only `work-item-request.md`, with the subject `<ID>: request(accept): <title>` (section 3.7). |
+| `work-item reject` | Record the decision `rejected` with the same options and commit rules; the subject is `<ID>: request(reject): <title>` (section 3.7). |
+| `work-item reconsider` | Remove the `acceptance` mapping of a request-only work item's request: `--work-item <ID> [--reason <text>] [--json]`; one commit on `master` that changes only `work-item-request.md`, with the subject `<ID>: request(reconsider): <title>`, so the request is `written` again (section 3.7). |
+| `work-item update-dependents` | Rebuild the reverse dependency map `.docs/work-item-dependents.json` from the `dependsOn` of every `work-item.json` and write it without committing (section 5). |
 | `work-item update-priority` | Set the priority of one work item in its `work-item-request.md` and `work-item.json` on `master` and on its existing context branch together, bringing the checkouts of both branches in line (section 3.4). |
-| `work-item next` | Select, among the non-complete work items whose `dependsOn` work items are all `complete`, the one with the highest priority (`urgent`, `high`, `medium`, `low`, `nit`; `medium` when none is stated), discovery order breaking ties; skip an item while any work item in its `dependsOn` is not `complete`, whatever its priority, and report the blocking dependencies in that order. A dependency on another repository's work item must be `complete` on that repository's primary branch, read through the `repositories` registry. |
-| `work-item summary` | Print `<id>: <title>` and the request, read-only, wrapped to 120 characters per line; taken from `work-item.json` when it exists, otherwise from `work-item-request.md`. `--json` emits the unwrapped request. |
+| `work-item next` | Select, among the non-complete work items whose `dependsOn` work items are all `complete`, the one with the highest priority (`urgent`, `high`, `medium`, `low`, `nit`; `medium` when none is stated), discovery order breaking ties; skip an item while any work item in its `dependsOn` is not `complete`, whatever its priority, and report the blocking dependencies in that order. A dependency on another repository's work item must be `complete` on that repository's primary branch, read through the `repositories` registry. A request-only work item waits while a work item its request's front-matter `dependsOn` declares has no `work-item.json`. `abandoned`, `withdrawn` and `rejected` work items are passed over as `complete` ones are and are not reported as skipped; a rejected request never satisfies `dependsOn`. |
+| `work-item dispatch` | Read-only: classify every open work item into the stage that needs an agent next (`accept`, `plan`, `implement`, `review`, `rework`, `integrate`, `needs-user`, `blocked`, `in-progress` or `other`), from committed work-item and task records on the primary branch and on each work item's context branch, never from a working tree or the index, and write nothing. It prints one line per open work item: its ID, its stage, its review round when it has one, and the reason; without an open work item it prints `No open work items.`. `--json` emits the `sdlc-cli-work-item-dispatch/v1` response, which also reports the planner and integrator locks. |
+| `work-item summary` | Print, read-only and wrapped to 120 characters per line, `<id>: <title>`, `Status: <status>` (`written` for a request-only work item, followed by the lines of its `acceptance` decision when it records one: `Decision:`, `Reason:`, `Clauses:` when present, `Guidelines version:`, `Decided by:`, `Decided at:`), `Objective: <objective>` from `work-item.json`, a table of the task records under its `stepsPath` with each task's type, `task.status`, and title in `task list` order (or `Tasks: none`), and the request; taken from `work-item.json` when it exists, otherwise from `work-item-request.md`. A record without `status`, `objective`, or `stepsPath`, or an unreadable task record, fails the command. `--json` emits the same information as `cli-work-item-summary/v2`, with the unwrapped request and, for a request that records a decision, its optional `acceptance` mapping. |
+| `work-item amendments` | Read-only: for each requirement and acceptance criterion of one work item (`--work-item <ID> [--json]`), print its `amendmentHistory`, the requirements of other work items whose `amends` names it (with that work item's status, the kind and the reason), the requirements and criteria whose `amendmentHistory` names it in `conflictRefs`, and whether it is in force or which requirement of a complete work item the code and tests follow instead, then the `amends` links the work item's own requirements declare. Every agent that reads requirements runs it (section 6, "Amending requirements"). A missing or request-only work item exits 1. `--json` emits `cli-work-item-amendments/v1`. |
 | `work-item data` | Read-only: print the value at an exact `--path` of one work item's `work-item.json`. |
 | `work-item validate` | Validate one complete work item, its references, tasks, payloads, and dependency graph. |
 | `work-item start` | Commit `status: active` and `context.branch.created: true` to the merge target, create the context branch at that commit, and add a dedicated worktree for it; the current checkout stays put. |
+| `work-item abandon` | Abandon a work item whose `work-item.json` on the merge target has a status other than `complete`, `withdrawn` or `abandoned` (a `planned` one included): commit `status: abandoned` to the merge target, then remove the worktree that has its context branch checked out and delete the branch, when they exist, naming the branch tip in the commit (section 4). |
+| `guidelines validate` | Validate `.docs/repository-guidelines.md` in the committed tree of the primary branch, or the file given with `--file`, against the repository guidelines format (section 3.6): exit 0 when it validates, exit 1 with each finding as `Finding: <finding>` on stderr when it does not; `--json` emits `cli-guidelines-validate/v1`. Read-only. |
+| `guidelines show` | Read-only: print, from the committed tree of the primary branch, the current vision and roadmap with the scope, bounds and constraints clauses (default), the future vision and roadmap (`--future`), everything the file holds (`--all`), or the change log and the commits that changed the file (`--history`); a missing or invalid file is one line on stderr and exit 1; `--json` emits `cli-guidelines-show/v1`; works with `sdlc --repository <name>` (section 3.6). |
+| `config show` | Read-only: `[--origin] [--json]`: print the effective sdlc configuration of the repository the command runs in, resolved from the six layers of section 7 (the shipped defaults, `<sdlc home>/config.json`, the per-user repository file, the committed `.sdlc/config.json`, `SDLC_CONFIG`), one `<JSON Pointer> = <value>` line per value, with `--origin` the layer that supplied it; `--json` emits `cli-config-show/v1` with the layers read and, with `--origin`, the origins. A layer that cannot be resolved, or a machine-scope key in the committed file, is one line on stderr naming the file and the key, exit 1, nothing on stdout. |
+| `bundle install` | `--bundle <directory> [--json]`: install a bundle built by `scripts/build-bundle.mjs` into `~/.sdlc/<semVer>-<hash12>` (or `$SDLC_HOME/<semVer>-<hash12>` when `SDLC_HOME` is set and not empty): verify the source against its `bundle.json`, copy it under `.staging`, verify and make it read-only, rename it atomically, and report `created`, or `unchanged` for an installed id (verified, nothing modified); a source or installed directory that disagrees with its manifest is one line on stderr and exit 1, changing nothing; `--json` emits `cli-bundle-install/v1` (section 7). With `--archive <file> --expect-hash <sha256>` it installs an archive written by `bundle pack` instead (the sha256 of the archive file must equal `--expect-hash`; an absolute, `..`, symbolic-link or other special member, a wrong or missing hash or an archive that does not verify installs nothing); `--archive <file> --print-id` prints the bundle id and installs nothing, the cache key of a CI job. |
+| `bundle list` | Read-only: list the installed bundles of `<home>` in ascending order of id with their size in bytes and the registered repositories whose committed `.sdlc/version.json` pin names the bundle's version, `unreferenced` when none does; `--json` emits `cli-bundle-list/v1` (section 7). |
+| `bundle prune` | `[--yes] [--keep <n>] [--json]`: dry run unless `--yes`; list, and with `--yes` remove, the installed bundles of `<home>` that nothing needs: never the bundle `current.json` names or one that the `.sdlc/binding.json` committed at the HEAD of the main checkout or a linked worktree, or at the tip of the primary branch, of a registered repository names; keep the newest `n` (default 2) of the others; the references are read again right before each removal; references that cannot be determined are one line on stderr, exit 1, and nothing removed; `--json` emits `cli-bundle-prune/v1` (section 7). |
+| `bundle pack` | `--id <id> [--out <file>] [--json]`: verify the installed bundle and write it as a gzip-compressed tar archive of directories and regular files (no symbolic links), reporting the archive path and its sha256; `--json` emits `cli-bundle-pack/v1` (section 7). |
+| `uninstall` | `[--purge] [--json]`: remove each `sdlc` PATH entry that is a symbolic link into `<home>`, the managed hook blocks that call the shim from the hooks of every registered repository, and the registry; `--purge` also removes the installed bundles; never a user file, a committed binding or a regular file at a PATH location; `--json` emits `cli-uninstall/v1` (section 7). |
+| `bind` | `<id> [--allow-downgrade]`: bind the repository to the installed bundle `<id>` in one commit on `main` or `master` that adds `.sdlc/binding.json` (`source` from `<home>/sources/<id>.json`) and the repository's init script `scripts/init.mjs` (an executable byte copy of `scripts/init-template.mjs`, which a bind to another bundle refreshes in the same commit) and removes the legacy `.sdlc/version.json` and the six entry scripts; a repository already bound to the bundle gets no commit when its init script has those bytes and is executable, and otherwise one commit that adds or updates only the script; refuses (exit 1, nothing changed) an id that is not installed or has no source record, another branch, a detached HEAD, uncommitted changes to those paths, a `scripts/init.mjs` at HEAD without the template's marker line (never replaced), and a lower version than the bound one without `--allow-downgrade`. |
+| `unbind` | Commit the removal of `.sdlc/binding.json` and nothing else, on `main` or `master`; no commit without a binding; changes no shim, PATH or terminal. |
+| `use` | `<id>` or `<path>`: write `<home>/current.json` (`sdlc-current/v1`) naming an installed bundle, the one the shim runs when neither `SDLC_BUNDLE` nor a binding chooses one. The one target is a bundle id or a directory path, which names the bundle id of the nearest `.sdlc/binding.json` at or above it (`.` is the working directory); a valid bundle id is an id even when a directory has that name. It prints one line that names the bundle id and its version and, for a path, the repository root and the binding file it read, and writes no other file; a target that is neither, a directory in no binding, a malformed binding, a bundle that is not installed or not intact, and a missing or repeated target are one line on standard error and exit 1, `current.json` unchanged. |
+| `doctor` | `[--verify]`: read-only, no network, one line each for binding, init (the repository tracks `scripts/init.mjs`), source (the binding lists an archive or a source URL), bundle, hooks, agents (the bound bundle's `.claude/agents` holds definitions and the repository's own `.claude/agents` holds none whose front-matter `name` is a bundle definition's, which Claude Code would use in place of the bundle's; a `~/.claude/agents` link does not fail it, and while `~/.claude/agents` holds leftover version-suffixed agent copies the ok line names their number and `sdlc migrate`), registry, PATH and node, `ok` or the problem and its fix; exit 1 when a check fails; `--verify` also checks the bytes of every listed bundle file. |
+| `migrate` | `[--dry-run \| --rollback]`: remove the legacy machine layout after recording it: `~/.claude/agents` when it is a symbolic link into an sdlc source checkout (a directory with `.claude/scripts/sdlc-orchestrator-lib.mjs` and no bundle.json) and each `sdlc` entry of a PATH directory that is such a link, and, when `~/.claude/agents` is a directory, the regular files named `<agent><suffix>.md` (`<agent>` is `sdlc-` and lowercase letters and hyphens, `<suffix>` is `-<semVer>-<12 hex>`) that launches from a bundle left there before WI-0300, never another regular file (a development copy with the suffix `-dev-<hex>` included), a directory or a link elsewhere (a link into `<home>` included); the record `<home>/migrations/<UTC timestamp>.json` (`sdlc-migration-record/v1`, each link's path and target text and each removed copy's path in `removedFiles`; at least one of the two) is written first, and the output is one line per removal and the line `eval "$(node "${SDLC_HOME:-$HOME/.sdlc}/bin/init.mjs")"`; `--dry-run` prints and writes nothing; `--rollback` recreates the links of the newest record that lists a link and is not rolled back, never a removed copy (a path that already is the recorded link counts as restored, an occupied path refuses with exit 1 and changes nothing), and sets `rolledBackAt`; it runs only from an installed bundle (`${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc migrate`), the removal and `--dry-run` also need `bin/init.mjs` in the home, and it changes no PATH, shell startup file, repository or Git hook (section 7). |
+| `bootstrap` | `[--path <file>]`: write the repository's own setup script, a byte copy of `scripts/bootstrap-template.mjs` of the sdlc installation that runs the command, executable, at `scripts/install.mjs` or at the repository-relative `--path`; no commit; a file at the path with other bytes is never replaced, and a working directory outside a Git repository and an absolute or escaping `--path` are refused with exit 1 and one line, writing nothing (section 7). |
 | `work-item trace` | Read-only matrix of one work item's acceptance criteria against its test cases, testImplementations entries, `SDLC-TEST-CASE` markers in the committed tree (HEAD), and recorded executions; prints each gap with remediation and exits 1 when any gap or unresolved reference remains. |
+| `question list` | Read-only: list the valid entries of the human-questions inbox, `open` ones by default (`--state open\|answered\|resolved\|withdrawn\|all`, `--work-item <ID>`), ordered by priority, asked-at time, and question id; an invalid entry is a finding and exits 1 (section 2, "The human-questions inbox"). |
+| `question show` | Read-only: print one inbox entry whole, with its options, who carries each out, the answer, the resolution, and the withdrawal; `--json` emits `cli-question-show/v1`. |
 | `task list` | Discover task envelopes under the selected work item's `stepsPath`. |
 | `task linearize` | Validate and topologically order explicit `dependsOn` relationships. |
 | `task next` | Select the first non-complete task whose explicit dependencies are complete. |
@@ -155,6 +186,7 @@ The current command registry exposes these families:
 | `ref migrate-task-local-up` | Mutating migration under one path or work-item scope; inspect the report before committing. |
 | `ref migrate-work-item-up` | Mutating migration for one complete work-item directory. |
 | `repository info` | Find the nearest Git repository from a supplied path. |
+| `repository list` | Read-only: list every root registered in `~/.sdlc/registry.json` with its repository id and its directory name as display slug, one line each ordered by directory name, then id, then the registry's order of the roots, or `No repositories registered.`; while the registry file does not exist, the `repositories` map of the sdlc configuration is listed instead and `--json` (`cli-repository-list/v1`) reports `legacy: true`. An invalid registry file is one stderr line and exit 1 (section 7). |
 | `stat` | Inspect one repository-tracked file and its object metadata. |
 
 The former `work-item <collection> list` and `task <collection> list` commands
@@ -206,15 +238,22 @@ review their JSON reports, inspect the diff, and commit only the intended paths.
 
 `work-item data` and `task data` read one value from one record and change
 nothing. The `--path` of both commands is an absolute JSON Pointer (RFC 6901)
-that selects object properties only:
+that selects object properties and array elements:
 
-- The path starts with `/`, and each segment is a literal property name. Within
-  a segment, `~1` decodes to `/` and `~0` decodes to `~`; a `~` followed by any
+- The path starts with `/`, and each segment is a literal property name or an
+  array index (next bullet). Within a segment, `~1` decodes to `/` and `~0` decodes to `~`; a `~` followed by any
   other character is rejected. `/` alone and empty segments are rejected, so the
   whole document cannot be selected.
-- Array indexing is not supported. A path may end at an array and select the
-  whole array, but an array, like a string, number, boolean, or `null`, cannot be
-  traversed: `/requirements/items/0` is reported as a boundary finding.
+- At an object, a segment is a literal property name, digits included. At an
+  array, a segment that is an array index (`0`, or a digit 1 to 9 followed by
+  digits) selects the element at that zero-based position, and the following
+  segments continue from it: `--path /requirements/items/0/acceptanceCriteria`
+  selects the acceptance criteria of the first requirement. An index past the end
+  of the array is a not-found finding, and any other segment at an array, such as
+  `/requirements/items/acceptanceCriteria`, `length`, `-`, `01`, or `-1`, is a
+  boundary finding that says elements are selected by index; a property is never
+  mapped over the elements. A path may end at an array and select the whole
+  array. A string, number, boolean, or `null` cannot be traversed.
 - JSONPath syntax is not supported. A path that does not start with `/` (such as
   `$.title`), a segment that is `*`, `**`, `.`, or `..`, and a segment containing
   any of `[ ] ? ( ) $ @ *` are rejected, as are the segments `__proto__`,
@@ -234,6 +273,87 @@ the problem. An invalid path, a missing property, an array or scalar boundary,
 or a missing record exits 1; without `--json` its findings are printed to
 stderr.
 
+### The human-questions inbox
+
+`sdlc question list` and `sdlc question show` read the human-questions inbox
+that `.docs/human-questions-design.md` defines. They write nothing; the commands
+that write entries (`ask`, `answer`, `resolve`, `withdraw`) are a separate work
+item.
+
+- **Where entries live.** One file per question, `.docs/human-questions/HQ-####.json`
+  (`HQ-` and at least four digits), with no subdirectory and no index file. Both
+  commands read the entries from the committed tree of the primary branch
+  (`master`, otherwise `main`), never from a working tree or the index, so the
+  main checkout and every linked worktree read the same inbox; an uncommitted
+  file, or an entry committed only on another branch, is not listed or shown. A
+  repository with neither branch makes both commands exit 1 with one line.
+- **The entry.** A closed JSON object that validates against
+  `https://schemas.handschuh.dev/sdlc/human-question/v1`
+  (`schemas/human-question/v1/human-question.schema.json`): `schema`, `questionId`
+  (equal to the file name without `.json`), `state`, `title` (one line), `text`
+  (Markdown), `options` (each `id` of one capital letter, `label`, optional
+  `description`, and `action`), `allowOther` with `otherAction` (required when
+  `allowOther` is `true`), optional `recommendation` (`optionId`, `reason`) and
+  `key`, `origin` (`agent`, `stage`, `round`, `workItemId`, `priority`, `askedAt`,
+  all required, `null` where a value does not apply), `blocks` (work-item ids),
+  `answer`, `resolution`, and `withdrawal`. An action is `{ kind, ... }` with a
+  kind of `continue`, `clear-flag`, `restart-planning`, `release-claim`, `unlock`
+  (`lock`), `merge-as-is` (`openFindings`), `close` (`reason`, optional
+  `duplicateOf`), `steward` (`proposal`), or `user`.
+- **The four states.** `open` (`answer`, `resolution`, and `withdrawal` are
+  `null`), `answered` (an `answer`; `resolution` and `withdrawal` are `null`),
+  `resolved` (an `answer` and a `resolution`; `withdrawal` is `null`), and
+  `withdrawn` (a `withdrawal`; `resolution` is `null`, and the `answer` is `null`
+  or the answer given before). The schema rejects an entry whose fields disagree
+  with its state.
+- **Invalid entries.** An entry file that is not valid JSON, does not validate
+  against human-question/v1, or whose `questionId` is not its file name is a
+  finding that names its path (`Invalid human question: <path>: <reason>`) and is
+  not used as a question.
+
+```bash
+sdlc question list [--state open|answered|resolved|withdrawn|all] [--work-item <ID>] [--json]
+sdlc question show --question <HQ-####> [--json]
+```
+
+`question list` lists the valid entries whose `state` is the `--state` value
+(`open` by default; `all` lists every state) and, with `--work-item`, only those
+whose `origin.workItemId` is that id or whose `blocks` contains it. The order is
+`origin.priority` (`urgent` first), then `origin.askedAt`, then question id.
+Human output is one line per question, its fields aligned in columns across the
+lines and separated by two spaces: the id, the priority, the work item (`-` when
+there is none), the agent and stage with `r<round>` when the round is not null,
+the asked-at time, the state, and `blocks <ids separated by ", ">` or `blocks
+nothing`; a second line holds the title, indented to the column of the priority.
+A count line ends the output: `<n> <state> questions. Show one with: sdlc question
+show --question <id>` (`question` when `n` is 1, and no state word for `all`).
+With no match it prints `No <state> questions.` (`No questions.` for `all`) and
+exits 0. `--json` prints `cli-question-list/v1`
+(`https://schemas.handschuh.dev/sdlc/cli-question-list/v1`):
+`{ schema, state, workItemId, questions: [ { questionId, state, title, origin,
+blocks, answeredAt } ], findings }`, with `workItemId` `null` without
+`--work-item` and `answeredAt` the answer's time or `null`. The command exits 0
+without findings; with a finding it still lists the valid entries, prints each
+finding as a `Finding: ` line on stderr (in `findings` with `--json`), and exits
+1. A `--state` value outside the list, a malformed `--work-item`, or a repeated
+option exits 1 with one stderr line.
+
+`question show` prints the whole valid entry: the id, state, and title; the
+origin; what the question blocks; the text; each option as `<id>. <label>` with
+its description and `-> <action kind> (<who carries it out>)`, with the action's
+parameters on the next line; whether free text is allowed and its action; the
+recommendation; and the answer, the resolution, and the withdrawal when present.
+The executors are the next agent started for the work item for `continue`, the
+dispatcher for `clear-flag`, `restart-planning`, `release-claim`, `unlock`, and
+`merge-as-is`, the integrator for `close`, the steward for `steward`, and the
+user for `user`. For an `open` question the last line is `Answer with: sdlc
+question answer --question <id> --option <id>`, with the question's id in the
+first place. `--json` prints `cli-question-show/v1`
+(`https://schemas.handschuh.dev/sdlc/cli-question-show/v1`):
+`{ schema, question }` with the entry under `question`. An unknown or malformed id,
+and an entry that is not valid, exit 1 with one stderr line naming the id or the
+entry's path.
+
 ### Command help standard
 
 Every command declares its help once, as help metadata (`CommandHelp` in
@@ -247,7 +367,9 @@ and every `Usage: sdlc ...` block that a command prints on an error path, in one
 fixed layout of at most 120 columns. yargs only parses and dispatches.
 
 A new command also needs a golden help file under `tests/fixtures/cli-help/` and
-characterization rows in `tests/support/cli-command-fixture.ts`. Without them the
+characterization rows, captured literals and parser entry in a contribution file of its own under
+`tests/support/cli-command-fixtures/`, not in `tests/support/cli-command-fixture.ts`, which a command edits
+only for a new fixture-repository kind its rows need. Without them the
 coverage guard in `tests/cli-help.test.ts` fails, and
 `tests/cli-command-behavior.test.ts` checks the rows. A work item that changes a
 command's output, options, or help updates the characterization literals and
@@ -263,8 +385,12 @@ work item and does not create tasks:
 ```bash
 node ./bin/cli.js work-item new \
   --title "<title>" \
+  --authored-by "<author>" \
+  --from-repository "<repository>" \
   [--request "<inline request text | path to request file>"] \
   [--priority urgent|high|medium|low|nit] \
+  [--depends-on <work-item-id> ...] \
+  [--override '<json-pointer>=<json>' ...] \
   --json
 
 node ./bin/cli.js work-item new --file <path to work-item-request.md> --json
@@ -277,16 +403,55 @@ using `WI-####: request: <title>`. It uses an isolated Git index and refuses
 unsafe target-worktree conditions. Request intake is separate from
 qualification and task materialization.
 
+An agent never runs `sdlc work-item new`: the agent guard blocks it for every
+agent, and the user approves each request before the request filer files it.
+Wherever a work item, plan or document tells an agent to file a work item with
+`sdlc work-item new`, including the form with `--request`, the agent does not
+run the command. It writes a request draft into `requires-approval/` of the
+main checkout's `.claude/.scratch/sdlc-work-item-new/` instead, and waits until
+the user approves the draft and the request filer files it. A later step that
+needs the new work item, for example a command that names it, waits until the
+draft is filed, and names the work item filed from that draft: the work item
+whose request commit on the primary branch carries the line
+`Request-Draft: <key>`, `<key>` being the draft's key.
+
+`--authored-by <author>` and `--from-repository <repository>` record where the
+request came from: who wrote it (an agent that asks for a request names itself
+as the `requestedBy` of its draft, for example `sdlc-steward`) and the repository
+it was filed from (the `fromRepository` of the draft, the directory name of the
+repository where the need was observed; section 3.8: the request filer passes
+both, because no agent runs this command). Both are required unless
+`--file` is given; each value is trimmed, as `--title` is, and must be a
+non-empty single line, and it is not checked against any registry or identifier
+format. A missing, empty, multi-line, or repeated value exits 1 with one line
+naming the option before anything is written. The command writes them into the
+front matter as `authoredBy` and `fromRepository`; the commit subject and the
+report do not change.
+
+`--request` takes the request body alone: the command writes its own front
+matter, a blank line, and the content. Content, given inline or read from a
+file, that begins with a front-matter block (a first line `---`, a YAML
+mapping, and a closing `---` line) is refused with exit 1 and one line that
+says to pass the body without the front matter, and nothing is written or
+committed. A `---` line elsewhere in the content, such as a Markdown horizontal
+rule or a table delimiter row, is accepted unchanged. To file a complete
+request document, use `--file`.
+
 `--file <file-path>` takes a complete request document instead of `--title`,
-`--request`, and `--priority`, and cannot be combined with any of them. The
-file must be an existing regular file that is a front-matter document meeting
-the rule below in full; a legacy `# Title` document, or any other file, is
-refused with exit 1 and a message naming the file before anything is written.
+`--authored-by`, `--from-repository`, `--request`, `--priority`,
+`--depends-on`, and `--override`, and cannot be combined with any of them. The file must be an
+existing regular file that is a front-matter document meeting the rule below in
+full and stating its origin: it must hold `authoredBy` and `fromRepository`,
+because the file is committed unchanged. A legacy `# Title` document, a document
+without either origin key, or any other file, is refused with exit 1 and a
+message naming the file before anything is written.
 A conforming file is committed unchanged, byte for byte, with its front-matter
 `title` in the `WI-####: request: <title>` subject; the report is the same as
 for every other invocation. A repeated or empty `--file`, or a path that is not
-a regular file, is refused like the other options. `--title` is required only
-when `--file` is not given; `work-item new edit` has no `--file`.
+a regular file, is refused like the other options. `--title`, `--authored-by`,
+and `--from-repository` are required only when `--file` is not given;
+`work-item new edit` has none of `--file`, `--authored-by`, and
+`--from-repository`.
 
 A `work-item-request.md` is a front-matter document:
 
@@ -294,32 +459,121 @@ A `work-item-request.md` is a front-matter document:
 ---
 title: "BUG: work-item list: titles with # characters"
 priority: medium
+authoredBy: sdlc-steward
+fromRepository: sdlc
 ---
 
 The request, in Markdown.
 ```
 
-- The first line is `---`; a YAML mapping with exactly the keys `title` and
-  `priority` follows, and a closing `---` line ends it. The Markdown body below
-  the closing line is the request.
+- The first line is `---`; a YAML mapping with the required keys `title` and
+  `priority`, the optional keys `authoredBy`, `fromRepository`, `dependsOn`,
+  `workItemOverrides`, `status` and `acceptance`, and no other key follows, and a closing `---` line ends it. The
+  Markdown body below the closing line is the request.
 - `title` is a non-empty, single-line string. Quote it in YAML when it contains
   `: ` or ` #`; `work-item new` quotes it as needed and keeps it on one line.
 - `priority` is one of `urgent`, `high`, `medium`, `low`, and `nit`, from highest
   to lowest. `work-item new` writes `medium` unless `--priority` names another
   value; any other value, or a repeated `--priority`, exits 1 before anything is
   written.
+- `authoredBy` and `fromRepository` record the request's origin, each a
+  non-empty, single-line string, written one line each after `priority` from
+  `--authored-by` and `--from-repository`. They are optional in the rule, so a
+  request written before they existed, with only `title` and `priority`, stays
+  valid; an empty or non-string value breaks the rule. `work-item new edit`
+  keeps both values.
+- `dependsOn`, when present, is a YAML sequence of distinct bare work-item
+  identifiers (`^[A-Z]{1,10}-[0-9]+$`): the work items the request depends on, in
+  declaration order. A global reference or a work item of another repository is
+  not accepted. `work-item new` writes it last, after `fromRepository`, from the repeatable
+  `--depends-on <work-item-id>` option in the given order, and leaves it out when
+  the option is not given; a value that is not a work-item identifier, or an
+  identifier given twice, exits 1 with one line naming `--depends-on` before
+  anything is written. Every listed identifier must name a work item on master:
+  a `--depends-on` value, or an entry of the `dependsOn` of a `--file` document,
+  that names a work item whose directory on master holds neither
+  `work-item-request.md` nor `work-item.json` exits 1 with one line naming every
+  such identifier, and nothing is written, committed or staged; a request-only,
+  planned or complete work item is accepted. A `dependsOn` that is not such a sequence (a string, an
+  entry that is not a bare identifier, a repeated entry) breaks the rule like any
+  other violation. While a declared work item has no `work-item.json`, `work-item
+  next` does not select the request and dispatch classifies it `blocked` instead
+  of `plan` (section 5); once each has one, whatever its status, the request is
+  planned in its normal priority order. Dependencies are never read from the
+  request's prose.
+- `workItemOverrides`, when present, is a mapping that mirrors `work-item.json`:
+  values the `work-item.json` that planning writes must contain, each where it
+  stands in `work-item.json`, for example
+  `workItemOverrides: { context: { mergeTarget: { branch: master } } }`. A value
+  that is not a mapping (a string, a sequence, null) breaks the rule.
+  `work-item new` writes it, after `dependsOn`, from the repeatable
+  `--override <json-pointer>=<json>` option. The pointer has the syntax of
+  `work-item data --path`, and the value is always JSON, so a string is a quoted
+  JSON string (`--override '/context/mergeTarget/branch="master"'`) and `"1"` and
+  `1` stay distinct. Every override is checked before anything is written, and a
+  refusal is one line naming `--override` and the pointer: a value without `=`,
+  a pointer `work-item data --path` rejects, a value that is not JSON, two
+  pointers that are equal or of which one lies below the other, an override that
+  sets the work-item ID, `status`, `request` or a member below it,
+  `context.branch.created`, `title`, or `priority` (also through an object value
+  at an ancestor such as `/context`), a member the work-item/v4 schema does not
+  define at its place, and a value that schema rejects there. `--depends-on`
+  together with an override of `/dependsOn` is refused with one line naming
+  both. Overrides of a `--file` document are checked the same way, and its
+  front-matter `dependsOn` with an override of `/dependsOn` is refused. What
+  intake cannot check (required members of the whole record, the branch policy,
+  dependency resolution) surfaces when `work-item validate` checks the record
+  the planner writes; an override can carry `/context/mergeTarget/branch`, but
+  the branch policy still accepts only `main` or `master`. The planner writes
+  every override into `work-item.json` (objects merge, arrays and scalars
+  replace), and an override wins over its judgment (section 3.3 for the check).
 - The schema `schemas/work-item-request/v1/work-item-request.schema.json`
   (`https://schemas.handschuh.dev/sdlc/work-item-request/v1`) documents the front
-  matter. The CLI checks the same rule in code: `work-item list` reports a
+  matter without `workItemOverrides`, and
+  `schemas/work-item-request/v2/work-item-request.schema.json`
+  (`https://schemas.handschuh.dev/sdlc/work-item-request/v2`) documents it with
+  every v1 property and the optional `workItemOverrides`. The CLI checks the same rule in code: `work-item list` reports a
   document that breaks it as `Invalid work-item request document: <path>` and
   exits 1, and `work-item summary` fails with that message.
+- `status` is optional, and its only allowed value is `withdrawn`: the work
+  item will not be done, and `work-item withdraw` (section 3.5) sets it. Without
+  the key the work item is `written`; `written` is never a stored value, and any
+  other `status` value breaks the rule.
+- `acceptance` is optional: one mapping that records the decision of the request
+  acceptance stage, written by `work-item accept` and `work-item reject`
+  (section 3.7) and read by the commands here. It holds exactly `decision` (`accepted` or
+  `rejected`), `reason` (a string with a non-whitespace character; it may span
+  lines), `guidelinesVersion` (an integer of at least 1, or `null` when the
+  repository had no guidelines file), `decidedBy` (a non-empty, single-line
+  string), `decidedAt` (an ISO 8601 UTC timestamp,
+  `YYYY-MM-DDTHH:MM:SS[.fraction]Z`), and optionally `clauses` (a non-empty
+  sequence of distinct, non-empty, single-line strings); a mapping that breaks
+  this, or another key in it, breaks the rule for the whole request. A request
+  without the mapping has not been checked and is `written`. `work-item list`
+  shows a request-only work item that has it as `accepted` or `rejected`, or
+  `withdrawn` when the front matter also says `status: withdrawn`, and
+  `--status` accepts both values; `work-item summary` keeps `Status: written` and
+  shows the decision (`Decision:`, `Reason:`, `Clauses:`, `Guidelines version:`,
+  `Decided by:`, `Decided at:`), and its `--json` report has the mapping as
+  `acceptance`; `work-item new edit` keeps its bytes. `work-item next` passes
+  over a rejected request, and a rejected request never satisfies `dependsOn`
+  (section 5).
 - A legacy document whose first line is a level-one heading `# Title`, followed
   by the request, stays valid. It states no priority. Existing requests are not
   migrated.
 
 Planning copies the priority into the optional `priority` of `work-item.json`
-(work-item/v4), `medium` when the request states none, and copies the body below
-the front matter, or below the `# Title` line, into `request.text`.
+(work-item/v4), `medium` when the request states none, copies `authoredBy` and
+`fromRepository` into the optional properties of the same names, omitting each
+one the request does not state, and copies the body below the front matter, or
+below the `# Title` line, into `request.text`. The planner
+owns the accuracy and completeness of `dependsOn` in `work-item.json`: it treats
+the front-matter `dependsOn` as the requester's hint, input to confirm, extend or
+correct, not as authoritative, and the strategy reviewer checks `dependsOn`. When
+a work item the plan needs has no `work-item.json` on the primary branch yet, the
+planner commits nothing and records a planning wait with
+`sdlc-orchestrator-state.mjs wait-planning --work-item <id> --on <id> ... --by sdlc-planner --reason <text>`
+instead of flagging the work item for the user (section 5).
 
 `work-item new edit` rewrites the request of a work item that has not been
 qualified yet:
@@ -329,35 +583,63 @@ node ./bin/cli.js work-item new edit \
   --work-item <id> \
   [--title "<title>"] \
   [--request "<inline request text | path to request file>"] \
+  [--add-dependency <work-item-id>]... \
+  [--remove-dependency <work-item-id>]... \
   --json
 ```
 
 `--work-item` is required and must be a canonical `WI-####` identifier; at least
-one of `--title` and `--request` is required, and both accept the same values as
-in `work-item new`. The command reads the current request from `master` only,
+one of `--title`, `--request`, `--add-dependency`, and `--remove-dependency` is
+required, and `--title` and `--request` accept the same values as in
+`work-item new`; in particular `--request` takes the body alone, and content
+that begins with a front-matter block (a `---` line, a YAML mapping, and a
+closing `---` line) is refused with exit 1 and one line, with nothing written
+or committed, instead of being written below the request's own front matter.
+The command reads the current request from `master` only,
 never from the working tree, and edits only request-only work items: a work item
 without `work-item-request.md` on `master`, or with `work-item.json` on `master`,
 is refused, because qualification has copied the request into `request.text`
 with its digest. It edits both request document formats:
 
 - In a front-matter document, `--title` replaces the `title` value, quoted as
-  `work-item new` quotes it, and keeps the `priority` value, the key order, and
-  every byte from the closing `---` line on. `--request` keeps the front matter
+  `work-item new` quotes it, and keeps every other byte: the `priority` value, a `status:
+  withdrawn` line, an `acceptance` mapping, a hand-formatted `workItemOverrides`, the key order, and every byte from the closing `---` line on. `--request` keeps the front matter
   byte for byte and replaces everything below the closing `---` line with a
   blank line and the new content.
 - In a legacy document, `--title` replaces the first line with `# <title>` and
   keeps every byte after it; `--request` keeps the title line and replaces
   everything below it with a blank line and the new content.
 - Both options together change the title and replace the body in one commit.
-  The edit has no `--priority` option.
+  The edit has no `--priority` option and no `--override` option: it does not
+  add, change or remove overrides.
+- `--add-dependency <work-item-id>` and `--remove-dependency <work-item-id>`
+  are repeatable and edit the front-matter `dependsOn` of a front-matter
+  request; every byte outside the `dependsOn` block is kept (the other keys,
+  their order and comments, and an `acceptance` mapping's quoting and line
+  continuations), as the title edit keeps it.
+  Each value is a bare work-item identifier given once to its option.
+  `--add-dependency` appends each work item that is not declared yet after the
+  declared entries, in the given order, and creates the key after the other
+  keys when the request has none; a declared value stays where it is. It
+  follows the `--depends-on` rule of `work-item new`: the edited work item
+  itself is refused, and every value must name a work item whose directory on
+  `master` holds a `work-item-request.md` or a `work-item.json`, whatever the
+  working tree or another branch holds (one line names every missing
+  identifier). `--remove-dependency` removes each declared value, which need
+  not exist on `master`, keeps the order of the others, and drops the key when
+  none is left; a value that is not declared removes nothing. A work item given
+  to both options is refused, and so is either option on a legacy `# Title`
+  request, which has no front matter: the line names the request path. Both
+  can be combined with each other and with `--title` and `--request` in one
+  commit.
 
 The edit enforces the request document rule above, with the check `work-item
 list` and `work-item summary` use. A request on `master` that breaks the rule
-(for example an unclosed front-matter block, a key other than `title` and
-`priority`, an unknown priority, or an empty title) is refused with one line,
+(for example an unclosed front-matter block, a key the rule of section 3.1 does
+not list, a malformed `acceptance` mapping, a `workItemOverrides` that is not a mapping, an unknown priority, or an empty title) is refused with one line,
 `Invalid work-item request document on master: <path>; ...`. The document the
 edit would write is checked against the same rule, and against the intended
-title, priority, and body, before anything is written; a result that fails,
+title, priority, overrides, and body, before anything is written; a result that fails,
 such as a `--title` containing a Unicode line separator on a legacy `# Title`
 request, is refused with one line saying that nothing was written or
 committed. An empty or multi-line `--title` is refused as in `work-item new`.
@@ -365,7 +647,9 @@ committed. An empty or multi-line `--title` is refused as in `work-item new`.
 A changing edit is one commit to `master` that changes only the request path,
 with the subject `WI-####: request(edit): <resulting title>`; the JSON report
 (`cli-work-item-new-edit/v1`) gives `changed: true`, the edited `fields`, the
-commit, and the subject. An edit whose result is byte-identical to the request
+commit, and the subject; `fields` lists `title`, `request`, and `dependsOn`, in
+that order, for each part the invocation edited, and `dependsOn` whenever
+either dependency option is given. An edit whose result is byte-identical to the request
 on `master` succeeds without a commit and reports `changed: false` with a null
 `commit` and `message`. A non-`master` checkout is left exactly as it was; a
 `master` checkout moves to the new commit, and the edit is refused when the
@@ -380,6 +664,29 @@ restores the request, and reports one line naming the cause; `master`, the
 working tree, and the index are left as they were. If `master` moved again
 before that rollback, `master` is left alone and the line names the edit commit
 to revert and the `git reset -- <request path>` the checkout needs.
+
+An agent never runs `work-item new edit` (the agent guard refuses it to every role, as it refuses
+`work-item new`). It proposes the edit as an edit draft through the approval queue that new requests use:
+
+- It writes the draft as a new file `<main checkout>/.claude/.scratch/sdlc-work-item-new/requires-approval/<key>.md`
+  of the main checkout, with the Write tool, like a new request draft.
+- The header holds `workItem` (the request-only target, a `WI-` identifier with four digits), `requestedBy`
+  and `key`, and `title` when the title changes; it holds no `priority`, which `work-item new edit` takes
+  none of. The body below the header, when it holds more than whitespace, is the new request body. At least
+  one of the title and the body is given; a draft with neither, with a `priority` or with an invalid
+  `workItem` does not parse.
+- The classification lists the draft in `requests` with `workItem` set, and the dispatcher reports it once,
+  in its cycle report, as an edit of that work item's request; it runs `request approve <key>` or `request
+  reject <key> --reason <text>` when the user says so for that draft in a message. `request approve <key>` moves it to
+  `accepted/`; the request filer then runs `work-item new edit --work-item <target>` with `--title` and
+  `--request` as the draft gives them, in the main checkout under the main-checkout lock, and commits it as
+  `<target>: request(edit): <resulting title>` with a `Request-Draft: <key>` line.
+- The filer moves an edit draft to `failed/`, with the reason, when its target is not request-only on
+  `master`: it has no `work-item-request.md`, it has a `work-item.json`, or the branch `<target>-planning`
+  exists. It does so before approval, in each pass over `requires-approval/`, and again before it applies an
+  approved draft. The planner owns the request of a qualified work item.
+- A reviewer whose finding concerns a request that a work item filed prescribes an edit draft, not a direct
+  `work-item new edit`.
 
 ### 3.2 Qualify `work-item.json`
 
@@ -442,6 +749,23 @@ exits 1 with a single stderr line and no report, in plain and `--json` modes
 - a directory with other files but no `work-item.json`: `Work item record not
   found: <work-item.json path>`.
 
+The pre-commit hook is the one exception to "a directory with other files": it treats a
+directory that holds only its request and its score record `work-item-score.json` (the
+scorer's commit on the planning branch, WI-0294) as request-only and does not run
+`work-item validate` for it (section 7); the command itself still reports it as a directory
+with other files.
+
+When the work item's `work-item-request.md`, read from the same tree as its
+`work-item.json`, has a front-matter `workItemOverrides`, `work-item validate`
+reports one `Override policy:` finding on the work-item object for every value
+the overrides set that `work-item.json` does not contain, naming the pointer, the
+overridden value, and the value `work-item.json` has; each finding makes the work
+item invalid. Following objects member by member, `work-item.json` contains an
+override when every array and scalar the override sets is equal at the same
+place, so other members beside an overridden one are allowed. A request without
+the member, a legacy `# Title` request, and a request that breaks the request
+document rule add no finding, and `--task` validation does not check overrides.
+
 It never reports a work item without `work-item.json` as valid.
 
 Commit the qualified work-item record on the declared merge target, or on the
@@ -469,6 +793,22 @@ Base commits are not tracked: work-item/v4 has no `baseline` field, and v2 and
 v3 records keep theirs under their own contracts, which nothing reads. Do not
 write or check `baseline` or similar fields, and ignore values in existing
 records.
+A test about an agent definition or the agent guard goes in the work item's own
+file `tests/agent-definitions/<work-item id>.test.ts`, not into
+`tests/agent-definitions.test.ts`, where two work items insert at the same line
+and conflict on a rebase; shared helpers come from
+`tests/support/agent-definitions.ts`, and a helper only that work item uses
+stays in its own file.
+Each work item adds its own test file, and an existing shared test file changes
+only when the work item changes behavior that file already pins. A test about
+the dispatch preview, the state script or the dispatch classification goes in
+`tests/claude-entry-dispatch/<work-item id>.test.ts`, not in
+`tests/claude-entry-dispatch.test.ts`, with its shared helpers in
+`tests/support/claude-entry-dispatch.ts`. A command's characterization rows,
+captured literals and parser entry go in a contribution file of its own under
+`tests/support/cli-command-fixtures/`, not in
+`tests/support/cli-command-fixture.ts`, which a command edits only for a new
+fixture-repository kind its rows need.
 
 The strategy reviewer marks a finding `required` only for a real defect: a
 criterion from the request that could pass while violated, a plan that is
@@ -545,6 +885,406 @@ changes no ref, file, or index entry, when:
 The agent guard treats the command as a change to repository state, as it
 treats `work-item new` and `work-item start`.
 
+### 3.5 Withdraw a work item
+
+`work-item withdraw` records that a work item will not be done:
+
+```bash
+node ./bin/cli.js work-item withdraw \
+  --work-item <id> \
+  [--reason "<why it will not be done>"] \
+  [--json]
+```
+
+- **What it withdraws.** A request-only work item gets the line
+  `status: withdrawn` directly before the closing `---` of its front matter;
+  its title, priority, and body are kept byte for byte. A legacy `# Title`
+  request is converted to front matter: the heading's title, `priority:
+  medium`, `status: withdrawn`, then every byte after the heading line. A
+  `planned` work item whose context branch does not exist gets
+  `"status": "withdrawn"` in its `work-item.json`, every other byte kept.
+- **One commit on `master`.** The command reads the record from `master` only
+  and commits only that record, as `work-item new edit` commits an edit: with
+  an isolated index, a compare-and-swap on the `master` tip it read, and the
+  same rollback when staging fails in a `master` checkout. Like that edit, it
+  fails when `master` is checked out in another worktree, and a `master`
+  checkout with uncommitted changes to the record is refused. The subject is
+  `<id>: withdraw: <title>`; `--reason` becomes the commit body, and without it
+  the message has no body. The JSON report (`cli-work-item-withdraw/v1`) names
+  the work item, the record `path`, `changed`, the `commit`, and the full
+  commit `message`.
+- **Refusals.** It exits 1 with one line naming the cause, and changes nothing,
+  while the planning branch `<id>-planning` exists, for a started work item
+  (`active`, or its context branch exists), for `complete` and any other
+  status, for a work-item/v2 record (which has no `withdrawn`), and for a work
+  item with no record on `master`.
+- **Already withdrawn.** A work item that is already withdrawn succeeds without
+  a commit and reports `changed: false` with a null `commit` and `message`.
+
+The status `withdrawn` is the same in both kinds of directory: the optional
+front-matter key of section 3.1, and a value of the work-item/v3 and
+work-item/v4 `status`. `work-item list` shows it for both and accepts
+`--status withdrawn`. `work-item next` and dispatch pass over a withdrawn work
+item: dispatch gives a withdrawn request stage `other` instead of `plan`, so no
+planner is started for it, and `withdrawn` never satisfies `dependsOn`.
+Abandoning a started work item is outside this command. The agent guard treats
+`work-item withdraw` as a change to repository state, as it treats `work-item
+new`.
+
+### 3.6 The repository guidelines file
+
+A repository owner records the vision, scope, bounds, constraints and roadmap
+that requests are checked against in one file, `.docs/repository-guidelines.md`.
+sdlc reads the committed file on the primary branch (`master`, otherwise
+`main`): edits in a working tree or on another branch have no effect until they
+reach the primary branch. The design is in
+`.docs/work-item-request-acceptance/guidelines.md`, with a template and an
+example in `guidelines-template.md`; the owner writes the file, and no sdlc
+repository ships one. The form is:
+
+- A front matter, a first line `---`, a YAML mapping, and a closing `---` line,
+  with the three keys `version` (a positive integer), `updated` (a `YYYY-MM-DD`
+  date) and `owner` (a non-empty string), and no other key. The schema
+  `schemas/repository-guidelines/v1/repository-guidelines.schema.json` documents
+  it; the parser in `src/core/repository-guidelines.ts` checks the same rule.
+- The level-two sections `## Vision`, `## Scope`, `## Bounds`, `## Constraints`,
+  `## Roadmap` and `## Change log`, all present and in this order, with the
+  level-three subsections `### Now` and `### Direction` under Vision, and
+  `### Now`, `### Next`, `### Later` and `### Not planned` under Roadmap, each
+  present and in that order. A section may be empty; its heading stays. A
+  level-one title line before `## Vision` and HTML comments anywhere are
+  ignored. The optional level-two section `## Escalation areas` (WI-0272) stands
+  between `## Roadmap` and `## Change log` when the file has it, once, and a file
+  without it validates; section 3.9 says what it is for.
+- Clauses: list items `- <ID>: <text>` whose identifier is `SCOPE-<n>` (under
+  Scope), `BOUND-<n>` (Bounds), `CONSTRAINT-<n>` (Constraints), `ROADMAP-<n>`
+  (one of the four Roadmap subsections) or `ESCALATION-<n>` (under Escalation
+  areas). The text may continue on following lines. A clause outside its own
+  section, a list item in a clause section that does not start with such an
+  identifier, and an identifier used twice anywhere in the file are violations.
+  An `ESCALATION-<n>` clause may give path globs as hints on a continuation line
+  `Paths: <glob>, <glob>, ...`; the line is not part of the clause's description,
+  and the parser returns its globs, in order, with the clause (clause kind
+  `escalation`).
+
+`sdlc guidelines validate [--file <path>] [--json]` checks that form and
+changes nothing. Without `--file` it reads `.docs/repository-guidelines.md`
+from the committed tree of the primary branch with read-only Git commands,
+never from the working tree, the index or the checked-out branch, so every
+checkout of the repository, a linked worktree on another branch included,
+gets the same answer. With `--file` it validates that file instead (the path is
+relative to the working directory) and reads no branch. Exit status 0 means the
+file validates; exit status 1 means it does not, or that it does not exist: the
+missing file is one finding that names its path. Without `--json` a valid file
+prints one line on stdout and each finding is printed on stderr as `Finding:
+<finding>`. With `--json` one `cli-guidelines-validate/v1` report
+(`https://schemas.handschuh.dev/sdlc/cli-guidelines-validate/v1`) is printed on
+stdout with the same exit status: `schema`, `branch` (the primary branch read,
+or null with `--file`), `path` (`.docs/repository-guidelines.md`, or the
+`--file` path as given), `valid` and `findings` (empty when valid). Every
+finding names the key, section, identifier or path concerned. The command does
+not check the rules the owner keeps: that `version` rises by one with every
+change, that retired identifiers are never reused, the form of the change-log
+entries, and the links of roadmap clauses.
+
+The pre-commit hook runs the same check on the staged content (section 7).
+
+`sdlc guidelines show [--future | --all | --history] [--json]` prints the
+guidelines in force, so nobody needs to know the path, and changes nothing. It
+reads `.docs/repository-guidelines.md` from the committed tree of the primary
+branch as `guidelines validate` does, never from the working tree, the index or
+the checked-out branch. It has four forms, which are alternatives (giving more
+than one of `--future`, `--all` and `--history` exits 1 with one line on
+stderr):
+
+- Without an option: the `version`, `updated` and `owner` values, `Vision /
+  Now`, the clauses of Scope, Bounds and Constraints, and `Roadmap / Now`.
+- `--future`: `Vision / Direction` and the clauses of `Roadmap / Next`, `Later`
+  and `Not planned`.
+- `--all`: every part of the file, in file order, with the escalation areas
+  (the part `Escalation areas`, each as `<ID>: <description>` with its globs)
+  and the change log.
+- `--history`: the change log and the commits that changed the file on the
+  primary branch, newest first, each as its commit and its subject.
+
+Human output starts with the file and branch, then prints each part under a
+label that names its heading, a clause as `<ID>: <text>`, and `(none)` for an
+empty part. With `--json` one `cli-guidelines-show/v1` response
+(`https://schemas.handschuh.dev/sdlc/cli-guidelines-show/v1`, closed schema
+`schemas/sdlc-cli-guidelines-show/v1/sdlc-cli-guidelines-show.schema.json`) is
+printed: `schema`, `branch`, `path` and `view` (`current`, `future`, `all` or
+`history`), and the parts of its form: `frontMatter` (`version`, `updated`,
+`owner`), `vision` (`now` and `direction`, as the form holds them), `scope`,
+`bounds` and `constraints` (arrays of `{ id, text }`), `roadmap` (`now`, `next`,
+`later` and `notPlanned`, as the form holds them), for `all` `escalationAreas`
+(an array of `{ id, text, paths }`, `paths` empty for an area without globs, and
+`[]` for a file without the section), `changeLog`, and for
+`history` `commits` (an array of `{ commit, subject }`). A file that does not
+exist on the primary branch, or does not validate (the findings of `guidelines
+validate`), is one line on stderr that names the file, nothing on stdout, and
+exit status 1, with and without `--json`. Another registered repository's
+guidelines are read with `sdlc --repository <name> guidelines show` (section 2).
+
+### 3.7 Record an acceptance decision
+
+`work-item accept` and `work-item reject` record the decision of the request
+acceptance stage (`.docs/work-item-request-acceptance/stage.md`) in the
+`acceptance` mapping of a request-only work item (section 3.1):
+
+```bash
+node ./bin/cli.js work-item accept|reject \
+  --work-item <id> \
+  --reason <text> \
+  [--clause <clause id>]... \
+  [--by <name>] \
+  [--json]
+```
+
+- **One commit on `master`.** The command reads the request from `master` only
+  and commits only `work-item-request.md`, as `work-item new edit` and `work-item
+  withdraw` commit: an isolated index, a compare-and-swap on the `master` tip it
+  read, a refusal when a `master` checkout has uncommitted changes to the
+  request, and the rollback of a commit whose staging in a `master` checkout
+  fails. The subject is `<id>: request(accept): <title>` or `<id>: request(reject):
+  <title>`, and `--reason` is the commit body. The command has no
+  `--repository-root`; `sdlc --repository <name>` selects another repository.
+- **The mapping.** `acceptance` is added as the last front-matter key, directly
+  before the closing `---` line, with `decision` (`accepted` or `rejected`),
+  `reason` (`--reason`, trimmed; it may span lines), `clauses` (only when
+  `--clause` is given, in the given order), `guidelinesVersion`, `decidedBy` and
+  `decidedAt` (the time of the run as `YYYY-MM-DDTHH:MM:SSZ`). Every other byte of
+  the request is kept. A legacy `# Title` request is converted to front matter
+  as `work-item withdraw` converts it (`title`, `priority: medium`, the mapping,
+  then every byte after the heading line).
+- **Clauses and version.** `--clause` is repeatable and names a clause
+  (`SCOPE-n`, `BOUND-n`, `CONSTRAINT-n`, `ROADMAP-n` or `ESCALATION-n`) of
+  `.docs/repository-guidelines.md` on `master` (section 3.6); an unknown or
+  repeated clause is refused. `guidelinesVersion` is the `version` of those
+  guidelines, or `null` when `master` has no guidelines file, in which case
+  `--clause` is refused. Guidelines on `master` that do not validate refuse the
+  decision. The guidelines are read from `master` only, never from the working
+  tree or the checked-out branch.
+- **`--by`** defaults to the Git `user.name` of the repository, and the command
+  is refused when neither is non-empty.
+- **Refusals.** Exit status 1, one line naming the cause, and nothing changed,
+  for a malformed `--work-item`, an empty `--reason`, a work item without a
+  request on `master`, one with `work-item.json` there, a request that breaks
+  the request document rule, a withdrawn request, and one whose planning branch
+  `<id>-planning` exists.
+- **Repeated and replaced decisions.** The same decision recorded again, with
+  the same `decision`, `reason` and `clauses`, commits nothing and reports
+  `changed: false`. A different decision (another `decision`, `reason` or
+  `clauses`) replaces the lines of the recorded `acceptance` mapping in one
+  commit, and the commit history keeps the earlier one.
+- **Report.** `--json` prints `cli-work-item-decision/v1`: `schema`,
+  `workItemId`, `path`, `decision`, `changed`, `commit`, `message` and
+  `acceptance` (the mapping on `master` after the run); without it one line names
+  the decision, the work item, the path and the commit, or says that the decision
+  is already recorded.
+
+The `accept` dispatch stage and the acceptor agent are not part of these
+commands. The agent guard treats both commands as changes to repository state, as
+it treats `work-item new` and `work-item withdraw`.
+
+`work-item reconsider` changes a decision (`.docs/work-item-request-acceptance/stage.md`,
+"Changing a decision"):
+
+```bash
+node ./bin/cli.js work-item reconsider \
+  --work-item <id> \
+  [--reason <text>] \
+  [--json]
+```
+
+- **One commit on `master`.** The command reads the request from `master` only and
+  removes the `acceptance` mapping of its front matter, exactly the lines from its
+  key through its last value line and no other byte (a key after the mapping
+  stays), so the request is `written` again and is checked again when the
+  acceptance stage is on (section 5). It commits only `work-item-request.md`, as
+  `work-item accept` and `reject` do: an isolated index, a compare-and-swap on the
+  `master` tip it read, a refusal when a `master` checkout has uncommitted changes
+  to the request, and the rollback of a commit whose staging in a `master`
+  checkout fails. The subject is `<id>: request(reconsider): <title>`; the
+  trimmed `--reason` becomes the commit body, and without it the message has no
+  body. The command has no `--repository-root`, `--clause` or `--by`, reads no
+  guidelines file, and `sdlc --repository <name>` selects another repository.
+- **Refusals.** Exit status 1, one line naming the cause, and nothing changed,
+  for the targets `work-item accept` and `reject` refuse (a malformed
+  `--work-item`, a work item without a request on `master`, one with
+  `work-item.json` there, a request that breaks the request document rule, a
+  withdrawn request, and one whose planning branch `<id>-planning` exists) and
+  for an empty or repeated `--reason` or a repeated `--work-item`.
+- **No decision.** A request without an `acceptance` mapping, a legacy `# Title`
+  request included, is left byte for byte: the command exits 0, commits nothing
+  and reports `changed: false`.
+- **Report.** `--json` prints `cli-work-item-reconsider/v1`: `schema`,
+  `workItemId`, `path`, `changed`, `commit` (null when nothing was committed) and
+  `message` (the full commit message, null when nothing was committed); without it
+  one line names the work item, the path and the commit, or says that the request
+  records no decision and nothing was committed.
+- **Guard.** The agent guard treats `work-item reconsider` as a change to
+  repository state, as it treats `work-item accept` and `reject`.
+- **Nothing is reconsidered automatically.** No hook, dispatch classification,
+  script or agent runs the command or notices that the guidelines changed; the
+  user, or an agent the user starts, runs it.
+
+`work-item list --stale-decisions` shows which decisions the guidelines have
+outgrown. It keeps only the request-only work items whose request records the
+decision `rejected` and whose `acceptance.guidelinesVersion` is `null`, a decision made without guidelines, or
+lower than the `version` of `.docs/repository-guidelines.md` committed on the
+primary branch (`master`, otherwise `main`), which it reads with read-only Git
+commands and never from the working tree. Without a guidelines file there it
+lists nothing and has no finding; with a file that does not validate it lists
+nothing and reports one finding that names the file, so the exit status is 1. It
+applies with the other filters before sorting and `--limit`, alone or with
+`--status rejected`, reads nothing from the primary branch without the option,
+and leaves the `sdlc-cli-work-item-list/v1` response as it is.
+
+### 3.8 Request drafts and the request filer
+
+Under the agent orchestrator no agent runs `work-item new`. An agent that needs
+a new work item writes a draft; the user approves or rejects it; the request
+filer files the approved ones. The code is in `.claude/scripts/`:
+`sdlc-orchestrator-lib.mjs` (`parseRequestDraft`), the `request` command of
+`sdlc-orchestrator-state.mjs` (`STATE` in section 6), and
+`sdlc-request-filer.mjs`.
+
+- **The queue.** Drafts live in the main checkout of the repository, never in a
+  linked worktree, under `<main checkout>/.claude/.scratch/sdlc-work-item-new/`,
+  in one directory per state: `requires-approval/` (new drafts, the only
+  directory an agent writes to), `accepted/` (approved, waiting to be filed),
+  `rejected/` and `failed/`. A draft is the file `<key>.md`; the key is letters,
+  digits, `.`, `_` and `-`, starting with a letter or digit. Git ignores
+  `.claude/.scratch/`, so a draft is never committed. An agent writes a draft
+  with the Write tool as a new file and never moves a draft between
+  directories.
+- **The draft.** A front matter (a first line `---`, a YAML mapping, a closing
+  `---` line) and a Markdown body. The header holds `title`, `priority`
+  (`urgent`, `high`, `medium`, `low` or `nit`), `requestedBy` (who asks),
+  `fromRepository` (the directory name of the repository where the need was
+  observed) and `key`, which equals the file name without `.md`. `title`,
+  `requestedBy` and `fromRepository` are non-empty single lines, and a draft
+  that lacks any of the five keys does not parse. The body has the sections
+  "Observed need" (the repository and work item where the problem was seen,
+  with the evidence), "Required behavior" and "Scope limits".
+- **The decision.** The dispatcher reports each draft once, in its cycle report, when it first
+  appears in `requests` (`key`, `title`, `priority`, `requestedBy` and `path`), and later reports give only the
+  number of drafts awaiting approval; it never opens a blocking question for a draft, so a draft awaiting
+  approval delays no other dispatching. The dispatcher, and no other agent, runs the state script's
+  `request approve` or `request reject` command when the user says so for that draft in a message. `request approve <key>` moves
+  `requires-approval/<key>.md` to `accepted/`. `request reject <key> --reason
+  <text>` moves it to `rejected/` and writes the reason to
+  `rejected/<key>.reason`. Each is one rename and logs a `request-approved` or
+  `request-rejected` event. A key that is not a plain file name, a draft that
+  is not in `requires-approval/`, a draft already in the target directory, and
+  a `reject` without `--reason` exit 1 before anything is moved.
+- **The filer.** `node <sdlc>/.claude/scripts/sdlc-request-filer.mjs
+  [--repository <path>] [--interval <seconds>] [--once]` is started by the
+  dispatcher, watches only `accepted/` and is the only process that commits
+  requests. A draft there whose header does not parse, and that was last
+  changed at least a minute ago, moves to `failed/<key>.md` with the reason in
+  `failed/<key>.reason`. Each valid draft, in key order, is filed by running
+  the request intake command (section 3.1) in the main checkout with the
+  draft's `title` and `priority`, its `requestedBy` as `--authored-by`, its
+  `fromRepository` as `--from-repository` and its body as the request. The
+  request commit on `master` gets the line `Request-Draft: <key>` in its
+  message, and the draft is deleted. The filer files only while neither the
+  integrator lock nor the main-checkout lock is held, holds the main-checkout
+  lock as `sdlc-request-filer` during the pass, and needs the main checkout on
+  `master` with no change to a tracked file. A filing that fails is undone
+  (`master` goes back to its tip from before) and its draft moves to
+  `failed/`.
+- **The outcome lines.** A pass prints one line per outcome: `filed <key> as
+  <WI> at <sha>`, `failed <key>: <reason>` or `waiting for lock`. As a monitor
+  it prints a line only when it differs from the previous pass. `waiting for
+  lock` leaves the drafts in `accepted/` for a later pass, and so does a
+  `failed` line for a main checkout that is not on `master` or has a tracked
+  change; a draft that moved to `failed/` is not filed again.
+- **The guard.** The agent guard blocks `sdlc work-item new` for every agent,
+  whatever its role, and blocks `request approve` and `request reject` for
+  every agent other than the dispatcher. Every role may write a new draft into
+  `requires-approval/` of a main checkout, and no other new file there. Every
+  role may also write a new `<key>.md` directly in
+  `<sdlc home>/repositories/<name>/drafts/`, the draft directory of the
+  proposal-only mode of section 7, and no other file under the sdlc home.
+
+### 3.9 Escalation areas
+
+A repository owner can declare areas in which any change must be approved by
+the user before it proceeds. The areas live in the optional section `## Escalation
+areas` of `.docs/repository-guidelines.md` (section 3.6), between `## Roadmap` and
+`## Change log`: list items `- ESCALATION-<n>: <description>`, whose description
+is plain language and may continue on following lines, and which may give path
+globs as hints on a continuation line `Paths: <glob>, <glob>, ...`. A repository
+without a guidelines file, or whose file has no escalation area, escalates
+nothing. Escalation only adds stops: every existing gate, hold and check stays
+as it is.
+The merge train cannot judge a match, so while the guidelines of the primary
+branch declare escalation areas, or do not validate, it leaves every `integrate`
+item to the integrator agent, which judges point `merge` and merges.
+
+**How to judge.** The agents read the areas with `sdlc guidelines show --all
+--json` (`escalationAreas`, each `{ id, text, paths }`). A work item touches an
+area when a path it changes (for the request acceptor and the planner, a path
+the request or the plan would change) matches one of the area's globs, or when
+what it changes falls under the area's description read in plain language, also
+when it has that effect only indirectly. An agent that cannot tell whether a work
+item touches an area, or cannot read the areas because the guidelines file does
+not validate, does not pass its point: it escalates (or, without readable areas,
+flags the work item for the user). No command decides a match: a glob that matches
+a changed path counts as touching the area, and the agent judges the rest.
+
+**The four points.** Each point has one agent that judges, before the work
+item passes it:
+
+| Point | Stage | The agent that judges | What it judges |
+| --- | --- | --- | --- |
+| `acceptance` | `accept` | `sdlc-request-acceptor`, for a request its check accepts | the request |
+| `planning` | `plan`, `plan-revise` | `sdlc-planner`, before it commits | the request and the plan (its requirements and ownedPaths) |
+| `review` | `review`, a re-review included | `sdlc-reviewer`, before it reviews | `git diff <primary>...HEAD` |
+| `merge` | `integrate` | `sdlc-integrator`, after the preconditions and before the gate | `git diff <primary>...<branch>` |
+
+**The commands.** The state script (`STATE`, section 6) has two commands:
+
+- `escalate --work-item <ID> --point <acceptance|planning|review|merge> --area
+  <ESCALATION-n> [--area ...] --by <agent> --reason <text>`, run by the agent of
+  the point for every area the work item touches that no approval at that point
+  names. It records the open escalation in the item state and one event, and
+  the agent stops without passing its point (the planner and the reviewer commit
+  nothing, the integrator releases its lock and merges nothing). A missing or
+  invalid option exits 1 and records nothing; an escalation that is already open
+  exits 2.
+- `escalation-decide --work-item <ID> --decision <approved|rejected> --by <who
+  decided> --reason <text>`, run only by the dispatcher (the agent guard blocks
+  every other role), only to carry out the answer the user gave, with the user's
+  name and reason. It closes the open escalation and keeps the decision (the
+  point, the areas, the escalating agent and its reason, the decision, who decided,
+  why, and when) in the `escalationDecisions` of the item state, which `STATE
+  status` prints; without an open escalation it exits 1.
+
+**The hold.** While an escalation is open, the dispatch classification
+(`sdlc work-item dispatch agents`) lists the work item `needs-user` with an
+`escalation` property (`point`, `areas`, `agent`, `reason`, `at`) and starts no
+agent for it, while every other work item is dispatched as before; the dispatcher
+asks the user to approve or reject it. A hold for manual handling still comes
+first. An approval lets the work item resume at its point: it is classified as it
+would be without the escalation, and the agent of the point goes on, recording the
+approval. A rejection keeps the work item `needs-user` (as a flag) until the user
+clears it with `clear --key needs-user`; the rejection stays in the item state.
+
+**Where the match and the approval are recorded.** At point `acceptance` in the
+request's `acceptance` mapping: the request acceptor records the acceptance with
+`sdlc work-item accept` (section 3.7), with `--by` the user who approved,
+`--reason` the user's reason and a `--clause ESCALATION-<n>` for each escalation
+area. At the points `planning`, `review` and `merge` in the optional `escalations`
+list of work-item.json (work-item/v4): one entry for each approval, with `point`,
+`areas`, `matchedBy` and `match` (the agent that found the match and why),
+`decidedBy` and `reason` (who approved and why) and `decidedAt`. The planner
+writes its entries in the planning commit, the reviewer in its review commit, and
+the integrator in one commit on the context branch before gate step 4, which the
+guard allows only while the approval at point `merge` is recorded, and which
+changes nothing else.
+
 ## 4. Branch-safe work-item processing
 
 The branch policy is part of the work-item contract:
@@ -614,6 +1354,55 @@ target, commit or discard changes to the work item's `work-item.json`, resolve
 the branch or path conflict, or repair the work-item record through the
 authoritative process. Do not bypass the check.
 
+`work-item abandon` stops a work item that will not be done, whether it is
+`planned`, started, or in any other status but `complete`, `withdrawn` and
+`abandoned`:
+
+```bash
+node ./bin/cli.js work-item abandon --work-item <id> --json
+```
+
+It takes only `--work-item`, `--repository-root` and `--json`, and never
+switches the checkout it runs in. It:
+
+1. reads the work item from the merge-target tip and requires a status other
+   than `complete`, `withdrawn` and `abandoned` (`planned` and `active` are
+   abandoned alike); a missing or request-only record, and those three
+   statuses, are refused naming the status or the missing record;
+2. requires the current checkout to be on the merge target and the work item's
+   `work-item.json` to have no uncommitted change there, and requires the
+   worktree that has the context branch checked out, when there is one, to have
+   no modified tracked file and no untracked file that Git does not ignore. Ignored files, such as
+   `.claude/.scratch/`, do not block and are removed with the worktree;
+3. validates the record with `status: abandoned`, the only value it changes,
+   and commits only that `work-item.json` to the merge target as
+   `<id>: chore(work-item): abandon work item`, with an isolated index and a
+   compare-and-swap against the tip it read, and a body naming the context
+   branch and its tip commit, so `git branch <branch> <tip>` can recreate it;
+4. removes the worktree with `git worktree remove` (without `--force`) and
+   deletes the context branch, each only when it exists, the branch only if it
+   still points at the tip it read.
+
+Every refusal, and a merge target that moved before the commit, exits 1 naming
+the cause and changes nothing: the merge-target tip, the context branch and its
+worktree, and the files of both checkouts stay as they were. A work item that
+was never started (`planned`), or that is `active` with its branch and worktree
+gone, has neither and is abandoned by the commit alone,
+and the report gives `branchTip` and `worktreePath` as null. If a step after the
+commit fails, the commit stays on the merge target and the error names it and
+what is left in place. The `--json` report
+(`https://schemas.handschuh.dev/sdlc/cli-work-item-abandon/v1`) names the
+branch, its deleted tip as `branchTip`, the abandon commit as `primaryCommit`,
+and the removed `worktreePath`.
+
+`abandoned` is a terminal status of work-item/v3 and work-item/v4. `work-item
+next` passes over an abandoned work item as it does a `complete` one, and
+dispatch classifies it as `other`, so no agent is started for it. It does not
+satisfy `dependsOn`: a work item that depends on an abandoned one stays blocked.
+`work-item list --status abandoned` lists abandoned work items. The command does
+not touch orchestrator claims, flags or locks, and nothing restores an abandoned
+work item.
+
 After start, commit task processing and other work-item-specific implementation
 changes only in the worktree, on `context.branch.name`. Planning changes are
 allowed on the merge target only when the repository's branch policy and the
@@ -621,8 +1410,11 @@ work-item explicitly permit them. Re-run branch and worktree checks after any
 branch operation.
 
 Agents keep their temporary files in the worktree they work in, under
-`.claude/.scratch/<id>/`: scripts, captured output, measurements, request
-drafts. The repository ignores `.claude/.scratch/`: commit it to `.gitignore`, and
+`.claude/.scratch/<id>/`: scripts, captured output, measurements. A request
+for a new work item is not a temporary file: it is a draft in the main
+checkout (section 3.8). The repository ignores `.claude/.scratch/`: commit it to `.gitignore` (the
+installer, `scripts/install.mjs`, adds the rule to the shared `info/exclude` of the repository it runs in, and
+`install.mjs --link-source` commits it to the `.gitignore`, section 7), and
 `scripts/launch.mjs` also adds it to the shared `info/exclude`, which covers
 worktrees whose branch predates the `.gitignore` rule. The files are never staged, and `git worktree remove` deletes them with the
 worktree. Agents sharing a worktree can read each other's scratch files, named
@@ -757,10 +1549,7 @@ declaration:
   and the work-item ID; the reference is counted in `pendingReferenceCount` and
   does not fail validation or the pre-commit hook. Only the `work-item validate`
   command passes the registry; other callers of the validation, such as
-  `work-item start`, pass none, so such entries are `pending` there. In a
-  pre-commit hook of a linked worktree, Git exports `GIT_DIR`, which
-  `repositoryIdentifier` inherits, so a registered checkout may not be
-  recognized there and its entries stay `pending`;
+  `work-item start`, pass none, so such entries are `pending` there;
 - an entry naming the validated work item itself is a `Dependency policy:`
   self-dependency finding;
 - declared dependencies are traversed from the validated work item, reading each
@@ -788,13 +1577,58 @@ whether dependencies are complete, and `work-item start`, merges, and hooks do
 not enforce dependency completion. The CLI does not yet compute an order across
 work items: there is no `work-item linearize` command.
 
+The registered checkouts that `work-item validate`, `work-item next`, `work-item
+dispatch` and the interim classifier read are the roots of `~/.sdlc/registry.json`
+(section 7), in registry order, when that file exists, and only then: each root is
+one candidate checkout, so two clones with one directory name are two candidates.
+While the file does not exist they read the `repositories` map of the sdlc
+configuration as described above. No reader writes either file.
+
 Dependency resolution keeps its own function: `ref resolve` does not resolve
 other repositories, whatever the registry holds. It reports a global reference
 to another repository as belonging to that repository, and every reference
 field other than a work item's `dependsOn` resolves only in the current
 repository.
 
-`work-item next` walks the non-complete work items by priority, highest first
+The repository keeps a reverse dependency map in
+`.docs/work-item-dependents.json`, a document of the schema
+`schemas/work-item-dependents/v1/work-item-dependents.schema.json`
+(`https://schemas.handschuh.dev/sdlc/work-item-dependents/v1`). Its
+`dependents` object lists, under each work item, the work items whose
+`dependsOn` names it, as a bare ID or as a global reference to this repository;
+a `dependsOn` entry that names another repository's work item, or that is not a
+valid entry, is not recorded, and nothing is recorded in another repository.
+Keys and lists are in work-item ID order, each list holds each dependent once,
+and a work item without dependents has no key, so with no declared dependency
+`dependents` is `{}`. With the `dependsOn` of each record and this map, the
+dependency graph can be walked in both directions:
+
+```bash
+node ./bin/cli.js work-item update-dependents
+```
+
+- The command rebuilds the whole map from every
+  `.docs/work-items/<id>/work-item.json` in the checkout it runs in, so an
+  added dependency adds the dependent under its dependency and a removed one
+  disappears from the map, with its key when it was the last dependent.
+- It writes the file only when its content changes, commits nothing, changes no
+  other file, and prints one line that names the map and says whether its
+  content changed.
+- A `work-item.json` that cannot be read or is not valid JSON stops it with exit
+  status 1 and one line naming that file; nothing is written, so the map stays
+  as it was, or absent.
+- Validation does not read or check the map, and the agent guard treats the
+  command as a change to repository state.
+- A planner writes `dependsOn` on the planning branch, so the integrator keeps
+  the map: in stage `plan-integrate`, after merging a planning branch and a
+  valid `work-item validate`, it runs `work-item update-dependents` in the main
+  checkout and, when the map changed, commits only that file on the primary
+  branch with the subject `<ID>: chore(work-item): record dependents`.
+
+`work-item next` passes over `withdrawn` and `rejected` work items (a request
+whose `acceptance` decision is `rejected`, section 3.1) as it passes over
+`complete` ones: it never selects one and does not list it in `skipped`. It walks the
+non-complete work items by priority, highest first
 (`urgent`, `high`, `medium`, `low`, `nit`), and in discovery order within one
 priority. The priority is the `priority` of the work item's `work-item.json`, or
 for a request-only work item the front-matter `priority` of its
@@ -805,14 +1639,62 @@ whose declared dependencies are all `complete`: the ready work item with the
 highest priority, discovery order breaking ties. A dependency is selected at its
 own priority; priority is not inherited. Only the item's own `dependsOn` entries
 are checked, using the same entries validation resolves; a dependency that is
-missing, request-only (`written`), unreadable, the item itself, or part of a
-cycle is not `complete`, so it blocks. The command reports every skipped item
+missing, request-only (`written`, `accepted` or `rejected`), `withdrawn`, unreadable, the item itself, or
+part of a cycle is not `complete`, so it blocks: `withdrawn` and `rejected` never satisfy
+`dependsOn`, and a rejected dependency is reported with status `rejected`. The command reports every skipped item
 with its blocking dependencies and their statuses, in the order of the walk: in
 the `skipped` array of its `cli-work-item-next/v3` JSON response, and as one line
 per skipped item in human output. Blockers are not findings and do not change the
-exit code. When every work item has the same priority, the order is discovery
-order. The orchestrator's dispatch start list orders its candidates the same way
-first: by priority, then by stage, then by work-item id.
+exit code. A request-only work item takes its dependencies from the front-matter
+`dependsOn` of its request (section 3.1) and waits only until each has a
+`work-item.json`: it is skipped while a declared work item has no
+`work-item.json`, with `blockedBy` naming each such work item (status `written`
+for a request-only work item, null when none is discovered), and is ready once
+each has one, whatever its status. When every work item has the same priority,
+the order is discovery order. The orchestrator's dispatch start list orders the
+candidates of every role by effective priority, then by unblocks weight, then by
+unblocks count, then by stage, then by work-item id. A work item's unblocks are the
+open work items that transitively wait on it: through `dependsOn` of
+`work-item.json`, through the front-matter `dependsOn` and the recorded planning
+wait of a request-only work item, and through the re-review holds on
+integrations. Its effective priority is the highest priority among it and its
+unblocks, and its unblocks weight sums their own priorities (`nit` 0, `low` 1,
+`medium` 2, `high` 3, `urgent` 4); both rank higher first, and so does the
+count. One integrator per merge target serves the two integrator stages of
+that target, `plan-integrate` and `integrate`: the merge target of an
+`integrate` candidate is its work item's `context.mergeTarget.branch`, and that
+of a `plan-integrate` candidate is the primary branch. The start list starts at
+most one integrator for each merge target, so integrators of different merge
+targets run together, each under its own integrator lock (`lock --name
+integrator --target <branch>` of the state script; without `--target` the
+primary branch's lock, the `sdlc-integrator.lock` of the Git common directory).
+Within a merge target an `integrate` candidate always starts before a
+`plan-integrate` candidate, whatever their effective priority, unblocks weight,
+unblocks count and waiting time: a `plan-integrate` candidate starts only when
+no `integrate` candidate of the primary branch can, and an `integrate`
+candidate of another merge target does not hold it. Within each of the two stages the existing keys
+decide: effective priority, unblocks weight and unblocks count, then, between
+two work items equal in these, the one that has waited longest starts first,
+the one whose branch the integrator lands (the planning branch or the context
+branch) has the oldest tip author date, and equal author dates keep the lower
+work-item id. The classification reports these values on every item and start entry, and
+`counts.byEffectivePriority` breaks the startable and blocked items down by
+effective priority; none of it is written into a record. The merge train
+(`.claude/scripts/sdlc-merge-train.mjs`, which the dispatcher starts as a Monitor)
+rebases, gates and merges the `integrate` work items that merge without a conflict,
+judged by `git merge-tree --write-tree` between each pair of them and between each of them and the
+primary branch, under the integrator lock, and ejects an item whose rebase, gates or merge fail,
+which stays `integrate`. The train also lands accepted plans (`plan-integrate`) whose step-1
+preconditions hold (an accepting strategy round for the newest planning commit, the work item still
+request-only on the primary branch, a clean planning worktree, and a planning branch that changes only
+`.docs/work-items/<ID>/`), as the integrator's `plan-integrate` stage lands them but with no gate or
+test-suite run, and it lands every plan it takes before it rebases or gates any `integrate` item of
+the same train; a plan that fails a check is left, never ejected, and stays `plan-integrate`.
+While the merge train runs, the dispatch start list gives the integrator
+only the `integrate` work items the train left, and only the `plan-integrate` plans it left, that is,
+only the work items the train left, plans included, at their current branch tips (a plan's is its
+planning-branch tip) and the primary tip the train's record `merge-train.json` names; an
+integrator lock the train holds is reported stale only when the train's process is gone.
 
 `work-item next` reads a dependency on another repository's work item through the
 `repositories` registry of the sdlc configuration, finding the checkout as
@@ -850,11 +1732,112 @@ repository; an entry that is neither is invalid and never complete. They hold
 back `implement` and `rework` alike. The blocked item lists the blocking entries
 as declared in `dependsOn`, and its reason names each bare ID alone and each other
 entry with its cause: `incomplete`, `missing`, `repository unavailable` or
-`invalid`. They never build a file path from an entry they have not parsed, read
+`invalid`. They classify a request-only work item `blocked` instead of `plan`
+while a work item its request's front-matter `dependsOn` declares has no
+`work-item.json` on the primary branch (one committed only on a planning branch
+does not count), listing those work items in `dependsOn`, in declaration order,
+and naming them in the reason; once each has one, whatever its status, the
+request is classified as before. The interim classifier also holds a request-only
+work item for the work items its recorded planning wait names (`wait-planning`
+of the state script, which a later call extends): its `dependsOn` lists the
+front-matter entries in declaration order, then the recorded wait's entries in
+the order recorded, each once, and its reason is `waits for planning of <IDs>`;
+nothing is written when the wait ends. In the reason of either classifier a waited-for
+request whose request records the decision `rejected` is written `<ID> (rejected)`
+and every other one `<ID>`, so `request waits on dependencies without a
+work-item.json: WI-0001 (rejected), WI-0002` names the rejected request; a rejected
+request never satisfies `dependsOn`. They never build a file path from an entry they have not parsed, read
 the registry and compute repository IDs only when some entry is not a bare ID, and
 read each other repository's records with a fixed number of Git processes,
 whatever the number of records. Nothing is fetched: `work-item next` and dispatch
 read only the local checkouts the registry names, with local Git commands.
+
+Both classifiers also classify a request-only work item by its acceptance decision
+and the orchestrator setting `acceptance` (section 7, "Orchestrator
+configuration"; `.docs/work-item-request-acceptance/stage.md`), checked in this
+order, the first rule that applies deciding:
+
+| The request on the primary branch | Stage |
+| --- | --- |
+| `status: withdrawn` | `other` |
+| `acceptance.decision: rejected`, with the setting on or off | `other`, with a reason that names `rejected`; whatever its `dependsOn`, and no planner is started for it |
+| `acceptance.decision: accepted` | as before: `plan`, or `blocked` on its front-matter `dependsOn` (and, in the preview, a recorded planning wait), or the planning stages once a planning branch exists |
+| No decision, setting `off` (the default) | as before |
+| No decision, setting `on`, and its `<ID>-planning` branch has a commit beyond the primary branch that changes a path under `.docs/work-items/<ID>/` | as before: planning has begun, so the request counts as accepted, also when the guidelines are missing |
+| No decision, setting `on`, valid guidelines | `accept`, also while a work item its front-matter `dependsOn` declares has no `work-item.json`: the request is checked before any dependency wait |
+| No decision, setting `on`, no valid guidelines | `blocked`, with a reason that names `.docs/repository-guidelines.md` and says that it is `missing` or that it `does not validate` |
+
+The guidelines are the committed `.docs/repository-guidelines.md` of the primary
+branch, never a working-tree copy, and valid by the rule of `sdlc guidelines
+validate` (section 3.6): `work-item dispatch` applies it in code, and the preview
+runs `sdlc guidelines validate` once per classification when a request needs it.
+`sdlc work-item dispatch` takes the setting from the effective orchestrator
+configuration that `launch.mjs` records in `<git-common-dir>/sdlc-orchestrator/config.json`,
+and treats it as `off` when that file is missing, is not a JSON object, or does
+not hold `"on"`; the preview takes it from the configuration it loads. `accept`
+stands directly before `plan` in the start order, so a request is decided before a
+planner could be started for it, and the dispatcher starts `sdlc-request-acceptor`
+for it: the start list holds one entry for each `accept` item, in start-list order,
+within the cap `caps.requestAcceptor` (default 1; a running claim of stage `accept`
+counts against it, and the role has no urgent cap). The agent reads the request with
+`sdlc work-item summary` and the guidelines with `sdlc guidelines show --all --json`,
+applies the check of `.docs/work-item-request-acceptance/stage.md` in its order
+(a bound clause or a `Not planned` roadmap entry: rejected; a constraint the request
+cannot be done without breaking: rejected; a scope clause: accepted; otherwise
+undecided), and records the decision with `sdlc work-item accept` or `sdlc
+work-item reject`, each with `--by sdlc-request-acceptor` and one `--clause` for each
+clause it cites, between taking and releasing the main-checkout lock. For an
+undecided request it records nothing and flags the work item with one question for
+the owner (`STATE flag --by sdlc-request-acceptor`), so that it waits as
+`needs-user` until the owner decides. For a request it accepts it also judges the
+escalation areas of the guidelines and may stop with `STATE escalate` (section 3.9).
+Its guard role, `request-acceptor`, lets it run
+only those two commands, the `lock`, `unlock`, `flag` and `escalate` commands of the state
+script and reading commands, and lets it write no file; no other agent role may run
+`sdlc work-item accept` or `sdlc work-item reject`, and the owner runs them by hand.
+A rejected request is also refused by the
+sdlc-planner precondition (a request that records `decision: rejected`, and,
+while `STATE config --key acceptance` prints `on`, a request that records no
+decision unless its planning branch already has planning commits, is reported
+instead of planned) and by the pre-commit hook (section 7).
+
+Scoring (WI-0294; the design and the criteria are in `.docs/work-item-scoring.md`). With
+the orchestrator setting `scoring` `"on"` (section 7, "Orchestrator configuration"; `"off"`
+by default), `sdlc work-item dispatch agents` and the preview that adapts it classify a
+request-only work item that they would classify `plan`, and whose planning branch (or the
+primary branch, when the branch does not exist) holds no score record
+`.docs/work-items/<ID>/work-item-score.json`, as stage `score`; the dispatcher starts
+`sdlc-work-item-scorer` for it under the planner caps and claims, with the prompt of a
+planning stage (`Repository`, `Primary branch`, `Work item`, `Stage: score`,
+`Planning branch`), and the entry has no `model`. `score` stands directly after `plan` in
+the start order. The agent works in the planning worktree, rates `complexity`, `risk`
+and `levelOfEffort` and commits only the score record. A request that waits on a
+front-matter `dependsOn` or a recorded planning wait stays `blocked`, and a request whose
+planner asked for the upgrade stays `plan`. A planning branch whose only commits add the
+score record is `plan` again, so the planner runs next, whatever the setting says, and a
+planning branch that already holds planning records is classified as before, so a work
+item planned before scoring existed is never scored. With `scoring` off, or not set, no
+work item is `score`. `sdlc work-item dispatch` is not changed: it has no `score` stage and
+reports such a request as `plan`.
+
+The score record is validated by `schemas/work-item-score/v1/work-item-score.schema.json`
+(`https://schemas.handschuh.dev/sdlc/work-item-score/v1`): a closed object with `schema`,
+`workItemId`, `scoredBy`, `scoredAt` and `scores`, where `scores` is a key-value object of
+named scores that requires `complexity`, `risk` and `levelOfEffort` and admits any further
+key that matches `^[a-z][A-Za-z0-9]*$`, each score a `level` (`routine`, `moderate` or
+`high`) and a non-empty `rationale`. A reader ignores the keys it does not know, and no custom
+key changes a stage or a model. The record is separate from `work-item.json`, which is
+unchanged. The planner keeps it unchanged in its planning commit, so it reaches the primary
+branch with the plan.
+
+Model rule: the start entries of `sdlc-planner` (stages `plan` and `plan-revise`, which read
+the record on the planning branch) and of `sdlc-implementer` (stages `implement`, `rework`
+and `resume`, which read it on the primary branch) carry `model` `haiku` when the record
+validates against work-item-score/v1 and rates both `complexity` and `levelOfEffort`
+`routine`. The upgrade model of an upgraded planner replaces it, and no other entry takes
+a model from the score: the strategy reviewer, the reviewer and every other agent keep the
+model their definition declares. A missing or invalid record, or a rating of `moderate`
+or `high`, gives no model.
 
 References must use a form accepted by the local reference schemas and resolve to
 the intended current target. Prefer explicit task-local paths rooted at
@@ -955,11 +1938,17 @@ STATE scope-request --work-item WI-0044 --task WI-0044-20000000 \
   of these fail, and nothing is recorded:
   - a path is not repository-relative;
   - a path is already inside the task's ownedPaths;
-  - a path overlaps a `forbiddenFileWrites` entry of one of the work item's
-    non-goals. Forbidden paths can never be requested.
+  - a path overlaps a `forbiddenFileReads` entry of one of the work item's
+    non-goals: a file a non-goal forbids reading is never requested.
 
   Paths that another planned or active work item also owns are not refused:
-  they are recorded as `overlaps` for the reviewer to weigh.
+  they are recorded as `overlaps` for the reviewer to weigh. A path that
+  overlaps a `forbiddenFileWrites` entry of a non-goal is not refused either: it
+  is recorded in the request's `forbidden` list, one `{ path, entry, nonGoal }`
+  for each overlapped entry, which `STATE scope-check` reports too. A request
+  that names no such path has no `forbidden` property. The implementer requests
+  such a path only with a reason that names the non-goal and says why the change
+  does not do the work the non-goal excludes.
 - **Review.** An open request puts the work item in stage
   `scope-request-review`, and the dispatcher starts `sdlc-scope-request-reviewer`.
   That agent re-runs the checks (`STATE scope-check`) and then judges each path:
@@ -967,6 +1956,9 @@ STATE scope-request --work-item WI-0044 --task WI-0044-20000000 \
   - is it the smallest change that fixes it?
   - does it stay within the requirements and non-goals?
   - is any overlap with another work item acceptable?
+  - for a path listed as `forbidden`: judged by the non-goal's description and
+    reason, does the change it enables stay clear of the work the non-goal
+    excludes?
 - **Before requesting,** commit what is sound with the task `active`; during
   rework, set it back from `implemented` to `active`, so the approved work item
   returns to an implementer instead of going to review.
@@ -976,6 +1968,15 @@ STATE scope-request --work-item WI-0044 --task WI-0044-20000000 \
   --decision approved`. The work item then returns to an implementer (stage
   `resume`). If any path fails, `scope-resolve --decision rejected --reason …`
   sends the work item to the user (stage `needs-user`) and changes no file.
+  The approval commit's `Decisions` name each forbidden path it grants with
+  its non-goal and its `forbiddenFileWrites` entry.
+- **Granted forbidden paths.** When an approval commit on the branch (`<ID>: scope: extend ownedPaths of <taskUid>`)
+  added a path to the task's ownedPaths and named it as forbidden, only that
+  task may write exactly that path although it overlaps a forbiddenFileWrites
+  entry; the rest of the entry stays forbidden, and an acceptance criterion
+  that only restates the forbiddenFileWrites entries is read with the grant.
+  The grant lives in the task record and the approval commit; work-item.json
+  is not changed.
 - `STATE clear --work-item <ID> --key scope` withdraws an open request.
 
 If a task has executable test cases, use the existing `traceMarker` field when
@@ -992,6 +1993,49 @@ it('WI-0041-10000000_TC-TRACE-001 maps requirements to tests', () => {
 A marker correlates a task case to source. It does not prove that the test ran,
 that production behavior is covered, or that the work item is complete. Missing,
 duplicate, stale, or ambiguous markers remain review findings.
+
+Re-pinning an existing test means changing only the expected values it asserts,
+because a requirement of the changing work item changes the behavior that test
+pins, for example the bytes a command writes, which tests of earlier work items
+assert. A re-pin is not a test modification that needs a marker:
+
+- A re-pin adds no marker and no test case, and renames nothing. The test keeps
+  its markers and title as they are, whether they name another work item or the
+  test has none.
+- The changed behavior is proven by a test case of the changing work item, on a
+  test that carries that case's marker.
+- Any other change to a re-pinned test is a modification: the test needs a
+  marker of a test case of the changing work item, like every other test a work
+  item adds or modifies. A re-pinned test that carries another work item's
+  marker follows the next rule instead and gets no marker of the changing work
+  item.
+- The test strategy plans no test case for a re-pin, and the implementation task
+  owns the re-pinned test files in its ownedPaths; its steps require no marker
+  for a re-pinned test.
+- A re-pin adds, removes, and moves no marker, so it satisfies the pre-commit
+  testCase rules below without any hook change: each test case keeps one marker
+  and each marker names one test case.
+
+A change to an existing test that carries another work item's marker and is more
+than a re-pin (for example adding or removing an assertion) is not a test
+modification that needs a marker of the changing work item either:
+
+- The changing work item adds no marker to that test and renames nothing. The
+  test keeps its marker and title as they are.
+- The changing work item proves its behavior with a separate test that carries
+  the marker of one of its test cases.
+- The changing work item's assertions go into its own test, never into the test
+  that carries the other work item's marker, and that test changes only where a
+  requirement of the changing work item changes the behavior it pins, for
+  example by removing an assertion of behavior the changing work item removes.
+- The test strategy plans a test case of the changing work item for that
+  behavior and none for the change to the existing test, and the implementation
+  task owns the existing test file in its ownedPaths; its steps require no
+  marker on that test.
+- The change adds, removes, and moves no marker of the existing test, and the
+  separate test carries the marker of a new test case, so each test case keeps
+  one marker and each marker names one test case, and the pre-commit testCase
+  rules below hold without any hook change.
 
 A test-strategy task covers each behavior with both positive and negative test
 cases. A positive case proves the behavior succeeds as specified; a negative case
@@ -1036,7 +2080,219 @@ blocks the commit with findings and remediation; it never edits files:
   `pre-merge-commit`, which does not check either); the merged branch's own
   commits were checked.
 
+### Amendment requests: changing the wording of a criterion or a test case
+
+Sometimes an acceptance criterion or a test case of the implementer's own work
+item states something the work cannot meet: a file list that predates a later
+merge, an execution mode that no marked test can honor (a quality-gate case
+marked `executable`), or a criterion that excludes a change an approved scope
+request needs. Only the planner changes work-item.json, and a test case is
+never deleted, renamed or weakened by the implementer, so without a way to ask
+the work item would wait for the user even when the needed amendment is narrow
+and plainly right. Under the sdlc agent orchestrator, ask for the amendment
+through the state script (`STATE` as above):
+
+```bash
+STATE amend-request --work-item WI-0135 \
+  --target WI-0135_REQ_007_AC_001 --text "<the new description of the criterion>" \
+  --target WI-0135-10000000_TC-GATES --text '{"procedure":{"executionMode":"operational","target":"the gates"}}' \
+  --by sdlc-implementer \
+  --reason "<what the work cannot meet, and why the wording fixes it>"
+```
+
+- **The choice.** An amendment is for wording of an acceptance criterion or a
+  test case that cannot be met. A scope request is for paths outside the task's
+  ownedPaths, when only paths are missing. A needs-user flag (`STATE flag`) is for
+  a requirement that cannot be met, or a decision only the user can make.
+- **Ask once, for everything.** Each `--target` names an acceptance criterion of
+  the work item's work-item.json or a test case of its test-strategy record, and
+  has its own `--text`, in the order to apply them. The text of a criterion is
+  its new description. The text of a test case is a JSON object of the properties
+  it replaces, never `id`: each top-level property replaces that property whole,
+  with no merge into nested objects, so the whole `procedure` object is given to
+  change its executionMode.
+- **Deterministic checks run first**, against the context branch. The request is
+  refused with exit 3 if any target names no acceptance criterion or test case of
+  the work item, or any wording cannot replace its target, and nothing is
+  recorded. Unequal `--target` and `--text` counts exit 1. A request while one is
+  open is refused (exit 2). Exit 0 records it.
+- **Review.** An open request puts the work item in stage `amendment-review`,
+  and the dispatcher starts `sdlc-reviewer`, an agent independent of the
+  implementer. It judges each amendment: is it needed, does it keep everything
+  the request sentence it traces to asks, does it add no work the request does
+  not ask for, and does every acceptance criterion stay proven by a required
+  test case.
+- **All or nothing.** If every amendment passes, the reviewer replaces exactly
+  the requested wording on the context branch, validates, commits only
+  work-item.json and the test-strategy record with the reason in `Why`, and runs
+  `STATE amend-resolve --decision approved`; the work item returns to an
+  implementer (stage `resume`). Otherwise it changes no file and runs
+  `amend-resolve --decision rejected --reason <question>`, which sends the work
+  item to the user (stage `needs-user`) with the question.
+- **Limits.** An amendment never removes a requirement or acceptance criterion
+  taken from the request, and never adds work the request does not ask for. It
+  replaces the wording of existing requirements, criteria and test cases only: it
+  adds, removes and renames nothing, changes no coverage, scope or non-goal, and
+  appends one `amendmentHistory` entry to each requirement and criterion it
+  amends (see "Amending requirements" below).
+- **Before requesting,** commit what is sound with the task `active`, as for a
+  scope request.
+
+### Amending requirements: an earlier work item's requirements, complete or in progress
+
+A requirement is stated once, in the work item that planned it, and sometimes a
+later change must alter it. Two cases exist, and the record that carries each is
+different. A work item in progress is amended in place through an amendment
+request with `--conflicts-with`; a complete work item's record is never edited:
+a later work item amends or supersedes its requirements through `amends` in its
+plan.
+
+- **A work item in progress (amended in place).** Its implementer asks with
+  `STATE amend-request` (the previous subsection). A target may be a requirement
+  of the work item as well as an acceptance criterion or a test case, and the
+  repeatable `--conflicts-with <id>` names the requirements and acceptance
+  criteria of other work items on the primary branch that the new wording is made
+  to agree with; a value that names none, or one of the work item's own, refuses
+  the whole request with exit 3. The reviewer that approves it replaces the
+  description and appends one `amendmentHistory` entry to each requirement and
+  acceptance criterion it amends: `previousDescription` (the replaced
+  description), `reason`, and `conflictRefs` when the request names any. The
+  history is optional, in work-item/v3 and v4 records, and keeps how the wording
+  evolved and why.
+- **A complete work item (never edited).** A later work item declares what it
+  changes in `amends` on its own requirements, written by its planner: a
+  work-item/v4 requirement carries optional entries of `ref` (a requirement or
+  acceptance criterion of another work item of this repository, by bare id),
+  `kind` (`amends` or `supersedes`) and `reason`. `sdlc work-item validate`
+  reports every `amends` ref and every `conflictRefs` entry that names no
+  requirement or acceptance criterion of another work item, and every `amends`
+  entry without a valid `kind` or a `reason`.
+- **Reading requirements.** `sdlc work-item amendments --work-item <ID> [--json]`
+  computes, from every work-item.json of the checkout, what the earlier record
+  cannot hold: for each requirement and acceptance criterion its history, the
+  requirements of other work items that amend or supersede it (with that work
+  item's status, the kind and the reason), the requirements whose history names
+  it as conflicting, and whether it is in force; and the `amends` links of the
+  work item's own requirements. Every agent that reads requirements runs it.
+- **In force.** A requirement is in force until a requirement of a complete work
+  item amends or supersedes it; the code and tests then follow that requirement,
+  and the command names it. An acceptance criterion also follows its
+  requirement. A requirement of a work item that is not complete yet is listed,
+  and does not change what is in force.
+- **Precedence.** When two requirements conflict, a requirement that declares the
+  other in `amends` prevails; otherwise the requirement of the work item complete
+  on the primary branch prevails and the other work item amends its own
+  requirement to agree; when neither work item is complete, the one that lands
+  second resolves it. The agreement is an amendment request with
+  `--conflicts-with` naming the prevailing requirement. A conflict is therefore a defined path for the planner, implementer, reviewer and
+  integrator, not a reason to flag the user; a flag remains for a resolution that
+  would change scope or for a requirement that cannot be met.
+- **Limits.** An amendment never removes another work item's task records or
+  marked tests: a test whose behavior it changes is re-pinned or changed under
+  the rules above. No command, hook or agent step writes another work item's
+  record, and links name work items of the current repository by bare id.
+
 ## 7. Git hooks and delivery boundaries
+
+Developer setup. `node ./scripts/install.mjs` builds the bundle of the checkout's `HEAD`, installs it into
+`~/.sdlc/<id>` (`$SDLC_HOME` when set and not empty), writes `~/.sdlc/sources/<id>.json`, the shim `~/.sdlc/bin/sdlc.mjs`
+(also `~/.sdlc/bin/sdlc`) and `~/.sdlc/bin/init.mjs`, writes `current.json` only when it is absent, and registers the
+repository it runs in, installs its hooks and adds `.claude/.scratch/` to `info/exclude`; it makes no commit.
+`install.mjs --bind` makes the one commit on `main` or `master` that adds `.sdlc/binding.json` and the repository's init
+script `scripts/init.mjs` and removes the legacy pin and entry scripts, and refuses a downgrade without `--allow-downgrade`; `--dry-run` writes nothing and `--link-source` is
+the layout before bundles (the pin, the entry scripts and the `~/.claude/agents` link). In a terminal, in a bound
+repository, `eval "$(node "${SDLC_HOME:-$HOME/.sdlc}/bin/init.mjs")"` puts `~/.sdlc/bin` first on that terminal's PATH,
+so `sdlc` runs the bundle that repository is bound to; a session started by a bundle's `launch.mjs` has it on its PATH
+already. The commands `sdlc bind <id>`, `sdlc unbind`, `sdlc use <id|path>` and `sdlc doctor [--verify]` bind, unbind, choose
+the default bundle and check the installation. README.md "Installation" describes them in full. The sections below describe
+the layout `--link-source` restores and the hooks.
+
+Repository init script. Every bind commits `scripts/init.mjs` in the binding commit: an executable byte copy of
+`scripts/init-template.mjs` of the sdlc installation that runs the bind (`install.mjs --bind` runs the bundle it binds), one
+Node.js file that imports `node:` modules only and holds no sdlc code and no path into an sdlc installation. A bind to another
+bundle refreshes it in that commit; a repository already bound to the bundle gets no commit when it has those bytes and is
+executable, and otherwise one commit that adds or updates only the script, leaving `.sdlc/binding.json` and its `repositoryId`
+as they were. The template carries a marker line, and a bind never replaces a `scripts/init.mjs` without it and refuses, with
+one line and nothing changed, when it has uncommitted changes. In a terminal of a clone (POSIX shell),
+`eval "$(node scripts/init.mjs [options])"` installs the pinned bundle when `<home>/<id>` is not installed with the pinned
+hash, as the setup script does (same options `--sdlc`, `--offline`, `--ci`, `--yes`, `--print-id`, `--help`, trust decision,
+sources and exit codes), sets the clone up with `install.mjs --from-bundle` of the bundle, and prints on standard output only
+the shell code that the bound bundle's `scripts/init.mjs` prints (`<home>/bin` the first PATH entry, once); everything else is
+on standard error, and a failure prints nothing to evaluate and one line, so PATH stays as it was. With the bundle installed it
+fetches and builds nothing. `--sdlc <checkout>` accepts any checkout that contains the pinned commit: at the commit it is
+built in place, checked out elsewhere the commit is built from a temporary clone that shares its objects, with no network and
+without writing to the checkout; only a repository without the commit exits 12. `install.mjs --bind` records no archive, so a
+binding from a checkout whose commit no remote-tracking branch of `origin` contains (or without `origin`) makes the bind print
+one warning line on standard error and still commit: a clone without an sdlc checkout that holds the commit cannot install
+the bundle, so push the commit, or evaluate `node scripts/init.mjs --sdlc <checkout>` on a machine that has the checkout.
+`sdlc doctor` reports a missing init script (`init`) and a binding with no archive and no source URL (`source`).
+
+Bootstrap for teammates. `sdlc bootstrap [--path <file>]` writes the repository's own setup script (`scripts/install.mjs`
+by default; one Node.js file that imports `node:` modules only and holds no sdlc code), and the repository commits it. In a
+fresh clone `node scripts/install.mjs` reads `.sdlc/binding.json` (exit 2 when it is missing, not valid JSON, or lacks or
+malforms a value it needs; exit 16 when the running Node does not satisfy `sdlc.node`; `--print-id` prints the bundle id)
+and does nothing to the bundle when `<home>/<id>` is installed with the pinned hash (no network, then the setup below).
+Otherwise it needs a one-time trust decision for the network source (a URL listed in `<home>/trusted-sources.json`, schema
+sdlc-trusted-sources/v1, or `--yes`, or a `y` answer read from standard input; `--ci` never asks; exit 15 when untrusted,
+before anything is fetched), and `--offline` exits 10 without an installed bundle (`--sdlc` works offline). It obtains sdlc
+from, in order, `--sdlc <path>` (a checkout at the pinned commit, never written), the first archive of the binding (its
+sha256 must equal the pin; a gzip tar of one bundle), or a `git clone` of `sdlc.source.url` at the pinned commit with the
+user's own git and ssh credentials; a checkout is built by its `scripts/build-bundle.mjs` into a temporary directory with
+the final path `<home>/<id>`. Exit 11 is an authentication failure, 12 a commit that is not the pinned one, 13 an archive
+sha256, bundle hash or integrity mismatch, 14 a build failure, and 1 any other failure. The content hash is compared with
+the pin before `bundle install` (atomic), so a wrong commit or tampered archive installs nothing; the temporary directory
+is removed on success, failure, SIGINT, SIGTERM and SIGHUP. The allow-list gains a URL only after the bundle is installed.
+It then runs `<home>/<id>/scripts/install.mjs --from-bundle` in the clone: the bundle's shim as `<home>/bin/sdlc.mjs` (and
+`sdlc`, `init.mjs`), `current.json` only when absent, the registry entry, the four hooks and the `info/exclude` line. That
+mode builds nothing, installs no bundle, commits nothing, prints one line and no install report, and refuses `--bind`,
+`--link-source`, `--dry-run`, `--skill` and a run outside an installed `<home>/<id>`. The hooks fail closed without the
+shim it installs.
+
+Installed model. The sdlc home (`$SDLC_HOME` when set and not empty, otherwise `~/.sdlc`) holds the installed bundles
+`<semVer>-<hash12>` (read-only, several at once), `sources/<id>.json`, the shim `bin/sdlc` and `bin/sdlc.mjs`, `bin/init.mjs`,
+`current.json` (the bundle the shim runs when nothing else chooses one) and `migrations/`; the registry stays at
+`~/.sdlc/registry.json` whatever `SDLC_HOME` says. A repository chooses
+its bundle with the committed `.sdlc/binding.json`, whose random `repositoryId` is its identity in the registry. It tracks the
+binding, its init script `scripts/init.mjs`, an optional `.sdlc/config.json` and an optional setup script (`scripts/install.mjs`)
+and no other installation file;
+its Git hooks call the shim, so every clone runs the checks, agents and CLI of its own bound bundle, and nothing at runtime
+refers to the sdlc checkout that built the bundle. README.md "The installed model" describes it.
+
+Migration from the legacy layout. The repository half (the pin `.sdlc/version.json` and the six entry scripts) is migrated by
+`install.mjs --bind` or `sdlc bind <id>` and restored by `install.mjs --link-source`. The machine half is `sdlc migrate
+[--dry-run | --rollback]`: it runs only from an installed bundle through the shim (`${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc
+migrate`), and removing links or `--dry-run` also needs `bin/init.mjs` in the home (otherwise exit 1 with one line naming the
+cause and the fix, nothing changed; `--rollback` needs the installed bundle only), removes
+`~/.claude/agents` when it is a symbolic link into an sdlc source checkout and each `sdlc` entry of a PATH directory that is
+one, and, when `~/.claude/agents` is a directory, the version-suffixed agent copies (`<agent><suffix>.md`, the regular files
+whose `<agent>` is `sdlc-` and lowercase letters and hyphens and whose `<suffix>` is `-<semVer>-<12 hex>`, as launches from a
+bundle left them before WI-0300; never another file, a `-dev-` development copy included), after writing the record
+`<home>/migrations/<UTC timestamp>.json` (schema sdlc-migration-record/v1: the path of each link and the text it held, and the
+path of each removed copy in `removedFiles`; a record lists at least one of them), prints one line per removal and the `eval`
+line of `init.mjs`, and removes nothing else; `doctor`'s `agents` line names the copies while they are there. `--dry-run`
+writes nothing. `--rollback` recreates the links of the newest record that lists a link and whose `rolledBackAt` is null with their recorded text
+(never a removed copy) and sets `rolledBackAt`; a path that already is the recorded link counts as restored, so it combines in either order with
+`install.mjs --link-source`, and with no record left, or a recorded path that holds anything else (a directory at
+`~/.claude/agents`, such as one of agent copies that an earlier launch wrote, included: remove it and run the rollback again) it exits
+1 with one line and changes nothing. It never runs as part of another command, and how the sdlc repository itself is developed
+against an installed sdlc is the development mode of section 7, which it does not touch.
+
+Recovery messages. Each of these is one line (the launch preflight prints one for each problem it finds): the shim's `no bundle is chosen ...` (bind the repository, or `sdlc use <id>`),
+`<source> names bundle <id>, which is not installed in <home>` (for a binding, run the repository's init script, whose path and
+`eval "$(node scripts/init.mjs)"` the line names when the repository holds `scripts/init.mjs`, or `sdlc bundle install`; the same
+line blocks `pre-commit` and `pre-push`), `bundle <id> ... is not intact` (make it writable, remove it, install it
+again), an invalid or damaged `.sdlc/binding.json` (restore it with Git or `sdlc bind <id>`), `--repository: repository ... is
+not registered` (run `scripts/install.mjs` there) and `SDLC_STRICT=1 refuses the bundle ...` (bind the repository or unset it);
+the hooks' `<home>/bin/sdlc.mjs does not exist` (run the setup script or the installer); `init.mjs`'s `no .sdlc/binding.json at
+or above ...`, `... is not installed in <home>` (which names the repository's init script when it holds one) and `... does not
+have the id and hash ...` (change to a bound repository, install the bundle, or rebind); the `install.mjs --bind` warning for a
+commit on no remote-tracking branch of `origin` (push it, or evaluate `node scripts/init.mjs --sdlc <checkout>`); the binding-change notice of `post-merge` and `post-checkout` (never an error; install the new bundle
+when it is missing); `launch.mjs`'s `<file> ... would be used in place of the definition of the same name of the installed bundle ...` from a bundle
+(rename or remove each file) and `~/.claude/agents is not linked to ...` from a checkout (`install.mjs --link-source`); `doctor`'s
+`<check>: <problem>; fix: <fix>` lines; the bootstrap script's exit codes (2, 10 to 16 and 1, above); and `migrate`'s own
+refusals (`migrate runs only from an installed bundle ...`, `<home>/bin/init.mjs does not exist ...`, `there is no migration
+record to roll back ...`, `cannot roll back <record>: <path> ...`). README.md "Recovery messages" lists each with its cause and
+fix.
 
 Install or refresh the repository-managed wrappers with the one supported
 installer:
@@ -1052,28 +2308,80 @@ directory (created if missing; combinable with `--hooks`):
 node ./scripts/install.mjs --skill ~/.claude/skills/sdlc
 ```
 
-The link points at this repository's `SKILL.md`, so it always tracks the current
-guide. Rerunning is idempotent, an existing symlink elsewhere is replaced, and a
+The link points at the `SKILL.md` of the bundle the run installed (with `--link-source`, at this
+checkout's `SKILL.md`, so it tracks the checkout). Rerunning is idempotent, an existing symlink elsewhere is replaced, and a
 regular `SKILL.md` file at the destination is never overwritten.
 
-Every installer run also links `~/.claude/agents` to this repository's
-`.claude/agents/` directory, which holds the sdlc agent definitions (planner,
-strategy reviewer, implementer, reviewer, integrator, advisor, steward), so they
+With `--link-source`, every installer run also links `~/.claude/agents` to this repository's
+`.claude/agents/` directory, which holds the sdlc agent definitions (work-item scorer, planner,
+strategy reviewer, implementer, reviewer, scope-request reviewer, request acceptor,
+integrator, advisor, steward, stability improver), so they
 are available in every repository. Pass `--no-agents` to skip it. An existing
 symlink elsewhere is replaced; an existing real `~/.claude/agents` directory is
 never replaced and is reported as `skipped`.
 
 Every installer run also registers the Git repository it runs in, for
-`sdlc --repository <name>` (section 2): it sets
-`repositories["<basename of the repository root>"]` to the absolute repository
-root in `~/.sdlc/config.json`. A missing file is created with `schema` and
-`repositories`; an existing file keeps every other property and entry, and is
-rewritten only when the entry changes, so a rerun leaves it byte-identical. A file
-that is not valid JSON, or not a JSON object, makes the installer exit 1 with one
-line naming it, and the file is left unchanged. Two repositories with the same
-directory name share one entry: the last one installed wins.
+`sdlc --repository <name>` (section 2) and the dependency resolution (section 5),
+in the registry `~/.sdlc/registry.json` (schema `sdlc-registry/v1`,
+`schemas/sdlc-registry/v1/`), which maps each repository id to its clone roots:
 
-Every installer run also binds the repository it runs in to the version of the
+- The id is the identity of the repository: the `repositoryId` of the
+  `.sdlc/binding.json` committed on its primary branch (`master`, otherwise
+  `main`), read from the committed tree and never from a working tree; otherwise
+  the first 32 hex characters of the sha256 of its normalized origin URL (the
+  normalization `repositoryIdentifier` applies, so `git@<host>:<owner>/<name>.git`
+  and `https://<host>/<owner>/<name>` agree); otherwise of its root path. The
+  directory name is only a display slug. A path outside any repository gets the
+  hash of the path as given. A committed binding that is not valid JSON or has no
+  `repositoryId` of 32 lowercase hex characters stops the run before anything else
+  changes, with one stderr line naming the file and the branch.
+- The registered root is the main checkout: a linked worktree resolves to its
+  repository, so the worktree's path is never registered.
+- The run adds the root to its id and removes it from every other entry, drops an
+  entry left without roots, and writes the file (through a temporary file and a
+  rename) only when its content changes. No run removes another root, so two
+  repositories named `llm` in different directories, or several clones of one
+  origin, all stay registered. The JSON report's `registry` entry gives `path`,
+  `id`, `root` and `status`, `registered` or `present`.
+- Whenever `~/.sdlc/config.json` holds a `repositories` map that earlier installers
+  wrote, a run migrates it, also when the registry file already exists (a `--bind`
+  run has created it for the repository it binds, and a machine left with a
+  registry beside a leftover map is repaired by its next run): each mapped
+  path is registered under its identity (a worktree as its main checkout, a path
+  that does not exist under its path hash) on top of the registry's entries, and
+  `~/.sdlc/config.json` is then rewritten without `repositories`, keeping every
+  other property. The installer never creates `~/.sdlc/config.json`. The report's
+  `registry.migrated` (optional, absent when no map was migrated) names
+  `~/.sdlc/config.json` and each entry of the map with its name, mapped path, and the
+  id and root it is registered under, and `--dry-run` reports the migration it
+  would perform and writes neither file. A registry that is not valid JSON or breaks
+  sdlc-registry/v1, or a `config.json` that is not valid JSON, is not an object, or
+  whose `repositories` map is not one of absolute paths, makes the installer exit 1
+  with one line naming the file, and both files are left unchanged.
+
+`sdlc repository list [--json]` lists the registered roots read-only (section 2),
+and `sdlc --repository <name>` reports an ambiguous name. The readers use the
+registry when the file exists and, only while it does not, the `repositories` map
+of the sdlc configuration, which they never write.
+
+`.sdlc/binding.json` (schema `sdlc-binding/v1`,
+`schemas/sdlc-binding/v1/sdlc-binding.schema.json`) is the file a repository
+commits to be bound to an sdlc bundle: `schema`, the random `repositoryId` (32
+lowercase hex characters, committed once and kept), and `sdlc` with `version`,
+`hash`, `id` (`<semVer>-<first 12 hex characters of the hash>`), `source`
+(`name`, optional `url`, `commit`, `tree`, `tag`), `archives` (`url`, `sha256`),
+`lockfileSha256` and `node`. It holds no machine path, token or sdlc code, and a URL has
+no user part (an ssh URL only the user `git`) and no query string. The library
+`src/core/repository-binding.ts` reads and writes it: a directory with only the
+legacy `.sdlc/version.json` reads as `legacy` with one warning line, one with
+neither as `unbound`, and a binding file that is not valid is an error naming it.
+A bundle id that contains `/` or `..`, or does not match `<semVer>-<12 hex>`, is
+rejected before any path is built from it. `install.mjs --bind` and `sdlc bind <id>`
+write and commit `.sdlc/binding.json`, and refuse in the sdlc repository itself (a
+repository whose committed `package.json` is the sdlc package and that commits
+`schemas/`), and `scripts/sdlc-shim.mjs` reads it to choose a bundle.
+
+With `--link-source`, every installer run also binds the repository it runs in to the version of the
 sdlc checkout holding the installer, and reports the outcome in the `binding`
 entry of its JSON report. The binding is seven committed files:
 
@@ -1113,8 +2421,8 @@ checkout's `package.json` version and the output of `node <sdlc>/bin/cli.js
 line on standard error naming the pinned version, what it found instead (another
 version, a failing CLI, or a missing pin or `~/.claude/agents` link) and the
 `install.mjs` command that rebinds the repository. To rebind a repository to
-another version, run `install.mjs` from a checkout of that version in the
-repository, on `main` or `master`: it commits the new pin.
+another version, run `install.mjs --link-source` from a checkout of that version in the
+repository, on `main` or `master`: it commits the new pin (a bundle binding is rebound with `install.mjs --bind` or `sdlc bind <id>`).
 
 The sdlc scripts themselves are not copied into the repository, only the pin and
 the entry scripts:
@@ -1126,16 +2434,230 @@ the entry scripts:
 - every sdlc change would have to be recommitted in every bound repository, and
   the copies would drift from the source they duplicate; and
 - the committed files hold no absolute or machine-specific path, so the binding
-  works on every machine where `install.mjs` has linked `~/.claude/agents` into a
+  works on every machine where `install.mjs --link-source` has linked `~/.claude/agents` into a
   checkout of the pinned version.
 
 The pin binds to a `package.json` version, which does not change with every
 merge, and `bin/cli.js --version` shows that the built CLI runs and reports that
 version, not which sources it was built from.
 
-Hook behavior is centralized in `scripts/git_hooks.mjs`. The installer derives
-its complete hook list from `ALL_GIT_HOOKS`, preserves unmanaged hook content, and
-is idempotent. Do not edit individual installed hook files to implement policy.
+With `--link-source`, every installer run also makes sure the repository it runs in ignores
+`.claude/.scratch/` (a default run adds the rule to `info/exclude` instead), where the agents keep their temporary files (section 4), and
+reports the outcome in the `gitignore` entry of its JSON report. The step reads
+the `.gitignore` committed at HEAD, not the working tree:
+
+- When that file has no `.claude/.scratch/` line, the checkout is on `main` or
+  `master`, and `.gitignore` has no uncommitted changes (`git status` lists no
+  entry for it: not staged, modified, untracked or ignored), the installer appends the line, creating
+  `.gitignore` when the repository has none, and commits only `.gitignore`,
+  through the repository's own hooks. Every other staged, unstaged and untracked
+  path stays as it was.
+- When the line is already committed at HEAD, the step writes and commits
+  nothing, on any branch. This is the case in the sdlc repository itself.
+- Otherwise the step refuses and leaves HEAD, every branch, the index and the
+  working tree as they were, when the checkout is on another branch or detached,
+  the branch has no commit yet, `.gitignore` has uncommitted changes, or the
+  commit fails (for example because a hook rejects it). The installer still
+  exits 0.
+
+`gitignore.status` is one of `committed`, with `commit`, `present`, or `refused`,
+with a `reason`; the entry also gives the `path` of the `.gitignore`.
+
+`node scripts/build-bundle.mjs --out <directory> [--final-path <absolute path>]` builds the bundle, a relocatable,
+content-addressed copy of everything sdlc needs at runtime, from the tracked files of the checkout's HEAD commit,
+without writing into the checkout (`--final-home <directory>` gives the final path `<directory>/<id>`, as `install.mjs` uses it); only `sdlc bundle install`, the shim and the installed commands read it. The bundle holds `bin`, `dist` (a production
+compile), `scripts`, `schemas`, `SKILL.md`, a `package.json` without `devDependencies`, `.claude/agents`,
+`.claude/hooks`, `.claude/scripts`, `config/defaults.json`, a production `node_modules` from `yarn install
+--frozen-lockfile --production`, and the manifest `bundle.json` (schema `sdlc-bundle/v1`), written last. Its id is
+`<semVer>-<hash12>`: the package version and the first 12 hex characters of a content hash that no directory, clock or
+host enters. In the bundle's copies of the agent definitions, hooks and scripts, the build replaces the
+`{{SDLC_HOME}}` placeholder with the final path (the `--final-path` value, by default the output directory) and the
+derivation of the sdlc root from `~/.claude/agents` with that path's `.claude/agents`; the source files are unchanged.
+README.md describes the build in full.
+
+`sdlc bundle install --bundle <directory> [--json]` installs a built bundle into `~/.sdlc/<semVer>-<hash12>`, or
+`$SDLC_HOME/<semVer>-<hash12>` when the variable `SDLC_HOME` is set and not empty; `SDLC_HOME` replaces `~/.sdlc` for
+the bundle directory and for the user configuration files of the orchestrator configuration above. It verifies the bundle it works on (the
+schema `sdlc-bundle/v1`, the id, the recomputed hash and the bytes of every listed file), copies it into a unique
+directory under `<home>/.staging` with `bundle.json` last, verifies the copy, removes the write bits of its files and
+subdirectories, renames the directory to `<home>/<id>` atomically and then makes its root directory read-only. It reports
+`created`, or `unchanged` for an id that is already installed, which it verifies and does not modify. A crash leaves no
+partial `<id>` directory, and concurrent installs of one id converge on one valid directory, one reporting `created` and
+the others `unchanged`. A source bundle or an installed directory that disagrees with its manifest exits 1 with one line
+on standard error and changes nothing. An installed bundle is read-only and is removed by making it writable first
+(`chmod -R u+w`); `bundle install` does not rewrite the paths a bundle was built with. `sdlc bundle list [--json]` lists
+the installed bundles with their size and the registered repositories (`repositories` of the sdlc configuration) whose
+committed `.sdlc/version.json` on the primary branch pins the bundle's version, the binding that exists today. Neither
+command binds a repository or writes a shim. README.md describes both in full.
+
+`sdlc bundle prune [--yes] [--keep <n>] [--json]` is a dry run without `--yes` (one line `<action> <id> <reason>` per installed
+bundle, nothing written). It never removes the bundle `<home>/current.json` names (`current`) or a bundle that the `sdlc.id` of the
+`.sdlc/binding.json` committed at the HEAD of the main checkout, at the HEAD of any linked worktree, or at the tip of the primary
+branch of a repository registered in `~/.sdlc/registry.json` names (`referenced`), keeps the newest `n` (default 2) of the other
+bundles by the modification time of the bundle directory (`newest-unreferenced`) and removes the rest (`unreferenced`). With `--yes`
+the references of each bundle are read again right before its removal, which is one rename into `<home>/.staging` and a deletion; when
+the references cannot be determined (`--keep`, the registry, `current.json` or a committed binding is not valid) it exits 1 with one
+line on standard error and removes nothing. `sdlc uninstall [--purge] [--json]` removes each `sdlc` entry of a PATH directory that
+is a symbolic link whose target lies inside `<home>`, the managed hook blocks that call the shim `<home>/bin/sdlc.mjs` from the hooks of
+every registered repository (a hook file left with only its `#!/bin/sh` line is removed) and the registry, and with `--purge` every
+installed bundle; it never touches a user file, a committed binding, a regular file at a PATH location, a hook line outside a shim block
+or a managed block that does not call the shim. `sdlc bundle pack --id <id> [--out <file>] [--json]` verifies the installed bundle and
+writes a gzip-compressed tar archive of directories and regular files, never archiving or following a symbolic link, and reports its
+path and sha256. `sdlc bundle install --archive <file> --expect-hash <sha256>` installs such an archive only when the sha256 of the
+archive file equals `--expect-hash` (the `archives[].sha256` of a binding) and every member is a directory or a regular file with a
+relative name without `..`; a wrong, malformed, repeated or missing hash, an absolute, `..`, symbolic-link or other special member, or
+an archive that does not verify against its `bundle.json` installs nothing and creates nothing in the home. `--archive <file>
+--print-id` checks the archive the same way, prints the bundle id and installs nothing: the id is the cache key of a CI job that
+caches `<home>/<id>` (README.md shows the use). A tampered `node_modules` file is caught only by the archive hash. The three reports
+are the closed schemas `sdlc-cli-bundle-prune/v1`, `sdlc-cli-bundle-pack/v1` and `sdlc-cli-uninstall/v1`.
+
+`scripts/sdlc-shim.mjs` is the version-independent shim that `sdlc` on PATH is meant to run, installed as
+`<home>/bin/sdlc.mjs` and `<home>/bin/sdlc` by `install.mjs`: one Node.js script that imports only `node:` modules, holds no sdlc
+logic, never resolves into a checkout and writes nothing. The sdlc home is `SDLC_HOME` when that is set and not empty,
+otherwise `~/.sdlc`. Its leading arguments are `--repository <name>` and `--force-binding-override`, in either order, before
+the command; the flag is removed and every other argument is forwarded. It chooses the bundle `<home>/<id>` by the first of these that applies: `SDLC_BUNDLE` (a bundle id,
+source `env`), unless a binding applies to the run (the binding of the repository `--repository` names, otherwise the nearest
+one) and pins another id, which the shim refuses with exit status 1, one line on standard error that names both ids and
+`--force-binding-override`, and no bundle run, because another bundle can write records that the pinned version rejects;
+`--force-binding-override` then runs the `SDLC_BUNDLE` bundle with one warning line naming both ids, and with no conflicting
+`SDLC_BUNDLE` it has no effect (no environment variable forces the override); a leading argument `--repository <name>`, the `.sdlc/binding.json` of the repository registered under that
+id or directory name in `~/.sdlc/registry.json` (an unmatched, ambiguous or unbound name is refused and the working
+directory's binding is not used); the nearest `.sdlc/binding.json` walking up from the working directory (source `pin`);
+and `<home>/current.json` (schema `sdlc-current/v1`, source `current`), which prints one warning line on standard error
+and with `SDLC_STRICT=1` is an error. Before it runs the bundle it verifies it: `bundle.json` has the chosen id, with a
+binding its `hash` equals the binding's `sdlc.hash`, the hash follows from the manifest by the build's formula, and every
+listed file has the bytes of its `installedSha256`. It then runs the bundle's `bin/cli.js` with the arguments, working
+directory, standard streams, exit status and signals forwarded. A missing, invalid or modified bundle, an invalid binding
+file, `current.json` or registry, or an id that is not `<semVer>-<12 hex>` is one line on standard error, exit status 1,
+nothing run and no fallback; the line for a missing bundle names the binding file, `SDLC_BUNDLE` or `current.json`, the
+id and the fix (for a binding, the repository's init script when it holds `scripts/init.mjs`, and `bundle install` always). `sdlc version [--json]` is answered by the shim, not
+by a command of the CLI: it reports the bundle's id, version and source (`pin`, `env` or `current`), and `--json` emits
+`sdlc-cli-version/v1` (`schemas/sdlc-cli-version/v1`). README.md describes the shim in full.
+
+A launch from an installed bundle (`node <home>/<id>/scripts/launch.mjs`, WI-0284, WI-0300) starts the orchestrator with that
+bundle's agents. The scripts of a bundle are known to be a bundle's by its `bundle.json` in the sdlc root; a launch from a
+source checkout has none and is unchanged: it still requires `~/.claude/agents` to link to the checkout's agent
+definitions, passes no `--add-dir` or other agent-loading argument and exports no `SDLC_HOME`, except for the launch of the checkout's own
+repository (the development mode, below). A launch from a bundle starts
+`claude --add-dir <home>/<id> --agent sdlc-claude-entry`: `--add-dir` names, once, the bundle's root, the directory that holds
+`.claude/agents` (not the agents directory itself), and the entry agent has its plain name; the launch never passes `--agents`
+and rewrites no definition, so every agent runs under its plain name with the bundle's own guard hook. It writes nothing to
+`~/.claude/agents` and neither reads nor checks whether that path is a link (a machine whose `~/.claude/agents` links into the
+sdlc checkout launches a bound repository like any other), and nothing into the repository: no copy, no link, no `.gitignore`
+or `info/exclude` entry for agents. Claude Code resolves a definition by its front-matter `name`, and a definition of the
+repository's own `.claude/agents` wins against one that `--add-dir` adds, so the launch, the dry run included, refuses (exit 1,
+one line naming each file and the fix: rename or remove it) while a `.md` file directly in the repository's `.claude/agents` has
+the `name` of a bundle definition. The probe with the real Claude Code 2.1.335 found that `--add-dir <dir>` loads the agent
+definitions of `<dir>/.claude/agents`, the skills of `<dir>/.claude/skills` and the commands of `<dir>/.claude/commands`, and
+does not load `<dir>/CLAUDE.md`, `<dir>/.claude/CLAUDE.md`, a root `SKILL.md`, `<dir>/.claude/settings.json`,
+`<dir>/.claude/settings.local.json` or `<dir>/.mcp.json`, and that it grants read access to the files below `<dir>`; an
+installed bundle's root holds `.claude/agents`, `.claude/hooks` and `.claude/scripts` and no skills or commands, so the bundle
+root is named as it is and the session loads from it the agent definitions and nothing else. Claude Code runs the guard
+hook of an agent only when the folder the definition came from is trusted, and an `--add-dir` folder is not trusted by default,
+so the launch, the dry run included, checks that `~/.claude.json` has a `projects` entry with `hasTrustDialogAccepted: true` for
+`<home>/<id>` or a parent, and otherwise exits 1 naming the directory and both fixes: `--trust`, which sets that one entry itself
+(keeping the rest of the file, creating it when absent, replacing it atomically; `--dry-run` writes nothing and prints the entry),
+or running `claude` once in that directory and accepting the trust prompt; an unparseable `~/.claude.json` is never overwritten
+and is refused with or without `--trust`. `launch.mjs --help` describes every option. Two repositories launched at once
+from two bundles each use their own: each session's `--add-dir` names its own bundle. Launches before WI-0300 left
+version-suffixed copies in `~/.claude/agents`; `sdlc doctor` reports them and `sdlc migrate` removes them. It also puts
+`<home>/bin` first on the session's PATH, once; a launch from a checkout leaves PATH alone, except the development launch below. It passes `SDLC_HOME` to the claude
+session: the variable when set and not empty, otherwise `<HOME>/.sdlc`. The paths of the guard hook and the script commands in
+the bundle's definitions are the absolute paths the bundle build bakes in, so they work with the checkout renamed away.
+README.md describes it in full.
+
+The development mode (WI-0295). The sdlc repository runs from its own main checkout, never from a bundle, and is never
+bound: `install.mjs --bind` refuses it, and no `.sdlc/binding.json` is committed there; every other repository on the
+machine runs from its bound bundle. The development mode is what `scripts/launch.mjs` of a source checkout does for the
+repository that shares the checkout's Git common directory:
+- **No link.** While `~/.claude/agents` is not a symbolic link, a launch that is not a dry run writes into it, as regular
+  files and creating the directory, one copy of each of the checkout's agent definitions under the suffix
+  `-dev-<8 hex characters of the sha256 of the checkout's path>` (the suffix goes on the `name:` value, the entry agent's `Agent(...)` list and the guard hook's `--agent` value, and
+  no copy an earlier bundle launch wrote looks like it: its suffix starts with `-` and a digit), with the root derivation
+  `$(cd "$HOME/.claude/agents" && pwd -P)` replaced by the checkout's own `.claude/agents` directory, so the guard and the
+  script commands of a copy run the checkout's files as they are at each run; it starts the suffixed entry agent. A launch
+  from a bundle writes nothing there, so the development copies never block a bundle launch of another repository. While
+  `~/.claude/agents` is a link to the checkout's own `.claude/agents` the launch runs as before; a link to any other directory
+  is the missing-link error and writes nothing. A dry run writes nothing, and no launch writes into the checkout's working
+  tree. A launch of any other repository from a source checkout still requires the link, writes no copy and leaves PATH as it
+  was.
+- **The session's `sdlc`.** The same launch, with or without the link, starts claude with a PATH whose first entry, held
+  once, is `sdlc-orchestrator/bin` of the repository's Git common directory, where `sdlc` runs the checkout's `bin/cli.js`
+  with its arguments; `git status` of the checkout never reports it.
+- **The stale-build line.** The launch (and `--dry-run`) prints one warning line, naming the primary branch and
+  `yarn build`, when a file tracked under `src/`, or `tsconfig.json`, was modified after the newest file under `dist/`;
+  never for another repository.
+- **The delay of each component.** The orchestrator scripts, the agent guard and the Git hooks' handler run the merged master
+  at the merge, because the main checkout holds them and each run reads them there. The CLI, and what the scripts take from
+  `dist/` (the repository identity, the hooks' CLI), run it after the post-merge `yarn build` that the merge train and the
+  integrator run in the main checkout when `sdlcSourceRepository` names it, and after the developer's own `yarn build`
+  otherwise. The agent definitions and the Monitors the dispatcher started run it at the next launch.
+- **The steps after a merge.** A developer runs `yarn build` in the main checkout unless the post-merge build has run (the
+  stale-build line says when it has not); when the agent definitions, the dispatcher or one of its scripts changed, ends the
+  session and runs `node scripts/launch.mjs` again (`--take-over` replaces a stale entry lock); and, to move another
+  repository to a bundle of the new master, runs `node <checkout>/scripts/install.mjs --bind` in it, on `main` or
+  `master` (`sdlc bind <id>` binds an installed bundle), after which teammates run the repository's setup script. Release
+  tags and names are left to WI-0159.
+- **What an agent inside the sdlc repository may rebuild.** An agent may run `yarn build` in its own worktree, for its
+  gates; the integrator and the merge train run it in the main checkout after a merge. An agent never builds, installs,
+  binds or selects a bundle, never runs `install.mjs`, never changes `~/.sdlc` or `~/.claude`, and never relaunches the
+  orchestrator. No guard enforces this: it is a rule of the process.
+- **The per-user repository file.** A writing run of `scripts/install.mjs` (neither `--dry-run` nor `--link-source`, and not
+  refused) creates `<sdlc home>/repositories/<slug>-<id8>/config.json` (the `user-repository` layer of "Orchestrator
+  configuration") when it does not exist and the repository has a legacy `.claude/sdlc-orchestrator.json`: the file in its
+  main checkout, otherwise the version its primary branch last committed before a commit deleted it. The file is an
+  `sdlc-config/v2` layer with the keys of the legacy file that `sdlc-config/v2` defines and that the committed
+  `.sdlc/config.json` does not set; one line on standard error names it and says where its values came from. An existing
+  file is never overwritten, and without a legacy file nothing is written.
+
+Hook behavior is centralized in `scripts/git_hooks.mjs`. The installer preserves
+unmanaged hook content and is idempotent, and it installs into the hooks
+directory Git uses for the repository (`git rev-parse --git-path hooks`,
+`core.hooksPath` included). Do not edit individual installed hook files to
+implement policy. What it installs depends on the repository:
+
+- **In the sdlc repository itself** (the repository whose Git common directory
+  is that of the checkout holding the installer, linked worktrees included) it
+  derives its complete hook list from `ALL_GIT_HOOKS`: pre-commit, post-merge and
+  pre-push call `node <checkout>/scripts/git_hooks.mjs dispatch <name>`, and the
+  other hooks hold a block that does nothing. This installation is unchanged.
+- **In every other repository** it installs exactly four hooks, `pre-commit`,
+  `pre-push`, `post-merge` and `post-checkout` (`SHIM_GIT_HOOKS`), and the
+  managed blocks hold no path into an sdlc checkout or a bundle. Each block runs
+  `"${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs" hook <name> "$@"`, the shim, with the
+  arguments Git passes and its standard input, only when `.sdlc/binding.json`
+  exists in the work tree. The shim runs the `sdlc hook <name>` command of the
+  bundle the binding pins, so a bound repository runs the checks of that bundle
+  and teammates bound to different versions run their own validators. In a
+  repository without `.sdlc/binding.json` all four hooks pass silently: they
+  exit 0, print nothing and run no Node process, and hook content outside the
+  managed block still runs. With a binding, pre-commit and pre-push fail closed:
+  the shim's non-zero status blocks the commit or push, with the shim's line
+  that names the binding file, the bundle id and `bundle install` when the bundle
+  is not installed, and with one line that names the shim when
+  `${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs` itself is missing; post-merge and
+  post-checkout never fail, so the merge or checkout is never turned into an
+  error.
+- **The `hook` commands.** `sdlc hook pre-commit`, `sdlc hook pre-push`,
+  `sdlc hook post-merge` and `sdlc hook post-checkout` run the handler of that
+  hook in the `scripts/git_hooks.mjs` of the installation they belong to (a
+  bundle, or a checkout), resolved from the CLI's own location, with the
+  arguments Git passes and, for pre-push, the ref lines on standard input; they
+  relay the handler's output and exit with its status.
+- **Reinstall.** A rerun in a repository other than the sdlc repository replaces
+  the blocks of earlier installers: the dispatching blocks with an absolute
+  dispatcher path, the no-op blocks of the other hooks and the legacy blocks are
+  removed, the four hooks get the shim block, a hook file left with nothing but
+  its `#!/bin/sh` line is removed, every other line is kept, and the hooks stay
+  byte-identical on a further run.
+- **`core.hooksPath`.** When the hooks directory holds a file the repository
+  tracks (a committed hooks directory), the installer writes nothing there,
+  prints one warning line on standard error that names the directory and says
+  that its hooks must call `${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs hook <name>`,
+  reports no hooks, and completes its other steps with exit status 0.
+- **Preflight.** The `launch.mjs` preflight accepts a block that calls the shim
+  as installed and current; a missing block is still an error and a block that
+  calls the dispatcher of another checkout is still a warning.
 
 The important active handlers are:
 
@@ -1149,28 +2671,104 @@ The important active handlers are:
     naming the path, whether the file was removed from the worktree or only from
     the index (`git rm --cached`).
   - A work item is request-only when the index lists exactly its
-    `work-item-request.md` under its directory. Its staged request must start with
+    `work-item-request.md` under its directory, or exactly that request and its
+    `work-item-score.json`, the score record that `sdlc-work-item-scorer` commits on
+    the planning branch (WI-0294); any other file beside them, and a score record
+    beside a `work-item.json`, leave the work item to validation as before. Its staged request must start with
     a level-one heading (`# Title`) or with a closed front-matter block (a `---`
     first line and a later `---` line) that has a `title:` line (section 3.1);
     otherwise the commit is blocked with one line naming the request path. The
     hook checks only for the title: priority values and the rest of the
     front-matter rule are checked by `work-item list` and `work-item summary`,
     not by the hook. A well-formed
-    request-only work item is not validated and skips the branch check; the hook
-    prints one notice line naming it. An unstaged or untracked `work-item.json`
-    draft does not change the classification.
-  - A directory with any other indexed file (for example `steps/`) and no
-    `work-item.json` is not request-only: it is validated, and `work-item
+    request-only work item is not validated and skips the branch check, without
+    a notice. An unstaged or untracked `work-item.json` draft does not change
+    the classification.
+  - A commit that adds `.docs/work-items/<id>/work-item.json` (a staged
+    addition, or the destination of a rename or copy) is refused, before any
+    validation, while that work item's request in the index, or committed on the
+    primary branch (`master`, otherwise `main`), records `acceptance` with
+    `decision: rejected`: a rejected request is never planned, and the primary
+    branch's copy stops a planning branch cut before the rejection. The finding
+    names the work item and its request path, says that the request is rejected,
+    and carries its remediation. A request that is accepted or has no decision
+    does not trigger it, and the hook reads the decision with a reduced
+    front-matter check, as it reads the title.
+  - A directory whose index and HEAD hold no `work-item-request.md`, no
+    `work-item.json` and no task record (a `.yaml`, `.yml` or `.json` file
+    directly under `steps/`) is not an sdlc work item, for example a consumer
+    repository's work item of an earlier format that another tool still works on:
+    the hook does not run `work-item validate` for it, does not refuse the commit
+    because of it and prints nothing about it, not even a notice. A directory
+    that holds or held an sdlc record keeps every check below, and a work item
+    staged beside such a directory is still validated alone. `work-item validate
+    --work-item <id>` for the directory keeps its `Work item record not found`
+    error, and `work-item list` and `work-item next` pass it over without a
+    finding (section 5).
+  - A directory that holds an sdlc record, has any other indexed file (for example
+    `steps/`) and no `work-item.json` is not request-only: it is validated, and `work-item
     validate` blocks it (section 3.3). A modified or deleted task record in such a
     directory blocks the commit with one line naming the missing `work-item.json`.
 
+  The staged work items are validated with the CLI beside the hook dispatcher,
+  which every worktree shares with the main checkout; the schemas it validates
+  with depend on the repository:
+  - In the sdlc repository, an index that holds a `package.json` with the
+    `name` of the installed sdlc package and holds files under `schemas/`, they
+    are validated with the schemas in the index: the schemas of the tree being
+    committed, read from the index Git hands the hook, never from the working
+    tree. When those differ from the main checkout's `schemas/` (the directory
+    beside the dispatcher), the hook copies them into a temporary registry,
+    selects it for the `work-item validate` runs through an `SDLC_CONFIG`
+    configuration layer that sets `schemaRegistryRoot`, and prints the
+    tree-schemas notice (see "Hook output" below), after the findings when the
+    commit is refused. When they are the same, it prints nothing about schemas.
+    If the index's schemas cannot be read or copied, the commit is blocked with
+    one finding; validation is never skipped. A record that does not conform
+    to the tree's schemas is refused with the same findings as before.
+  - In every other repository (a consumer), also one with a `schemas/`
+    directory of its own, they are validated with the installed CLI's schemas;
+    the hook sets no `SDLC_CONFIG` for it.
+  - A branch cut before a schema change reached the primary branch is
+    validated with its own older schemas until it is brought up to date
+    (section 7, rebasing a context branch).
+  - A branch can make an invalid record pass the hook by loosening a schema,
+    even in the same commit: the hook then checks only that the tree's records
+    and schemas agree. What keeps such a change off the primary branch is the
+    review of the schema change before the branch is merged: the reviewer
+    checks that every changed path is inside the task's `ownedPaths` and
+    outside every `forbiddenFileWrites` entry, apart from a path a scope
+    request granted (section 6), and that the change satisfies the work
+    item's requirements and stays within its scope. No hook or merge-time check
+    inspects a schema change.
+
   When a task record or a line containing `SDLC-TEST-CASE:` is staged, it also
   runs `sdlc hook precommit testCase` (the test-case trace rules in section 6)
-  and blocks the commit on findings. Read the emitted report and switch/repair the
-  branch or the markers; do not use `--no-verify`.
-- **post-merge** prints a reminder to verify completed work items, calculate the
-  release impact, create the annotated release tag only on `main`/`master`, and
-  push the primary branch and tag when a remote exists.
+  and blocks the commit on findings. A failed check prints its `finding ...`
+  lines, each with its remediation, not its per-marker listing. Follow the
+  remediations and switch/repair the branch or the markers; do not use
+  `--no-verify`.
+
+  When a commit adds or modifies `.docs/repository-guidelines.md` (a staged
+  addition, modification, rename, copy or type change; a deletion is not
+  checked), it also validates the staged content, never the working-tree copy,
+  by running `sdlc guidelines validate --file --json` from the CLI beside the
+  dispatcher on a temporary copy of the staged blob (section 3.6), and blocks
+  the commit when the file does not validate. Each finding of the report is
+  printed as `.docs/repository-guidelines.md: <finding>` with its remediation
+  (fix the file and stage it, check it with `guidelines validate --file`, and
+  commit again), followed by the closing line `Repository guidelines
+  validation failed. Commit blocked.`. A passing check prints nothing and adds
+  no notice.
+- **post-merge** prints the post-merge reminder notice: verify completed work
+  items, calculate the release impact, create the annotated release tag only on
+  `main`/`master`, and push the primary branch and tag when a remote exists. It
+  also prints the binding-change notice when `.sdlc/binding.json` differs between
+  the commit before the merge (`ORIG_HEAD`) and the commit after it.
+- **post-checkout** prints the binding-change notice when `.sdlc/binding.json`
+  differs between the previous and the new commit that Git passes to it, and
+  nothing otherwise; it never fails. The notice is one line that names
+  `.sdlc/binding.json` and the bundle ids before and after.
 - **pre-push** forbids SemVer release tags from non-primary branches. On the
   primary branch it checks completed work-item impact, package version, annotated
   tag type, tag target, and tag ref updates. It does not rewrite `package.json` or
@@ -1184,17 +2782,48 @@ The important active handlers are:
     are never the baseline. A release still needs the annotated tag of the
     required version at the primary branch tip, included in the push.
   - In a repository without `package.json`, the release version check and the
-    release-tag requirement are skipped with one line saying so; a push that
-    deletes a SemVer tag is still refused. A `package.json` at the tip that
-    cannot be read or parsed refuses the push with one line naming it, never a
-    stack trace.
+    release-tag requirement are skipped with the missing `package.json` notice;
+    a push that deletes a SemVer tag is still refused, and the notice then
+    follows the finding. A `package.json` at the tip that cannot be read or
+    parsed refuses the push with one finding line naming it, never a stack
+    trace.
   - A clone opts out with `git config --local sdlc.releasePolicy false`. The
     setting lives in that clone's local Git configuration (`.git/config`), is
     not committed, and must be set in each clone; only the local value is read,
     and only `false` opts out. Every push from `main` or `master` then skips
     every primary-branch release check, including the refusal to delete a
-    SemVer tag, and prints one line naming the setting. Other branches are
+    SemVer tag, and prints the release-policy notice. Other branches are
     unchanged: SemVer release tags are still refused there.
+
+**Hook output.** Every handler of `scripts/git_hooks.mjs` follows one output
+contract, and writes all of its output to stderr:
+
+- A hook that succeeds prints nothing except the notices listed below.
+  Progress lines, banners, the request-only notice, and the output of a passing
+  `work-item validate` or `hook precommit testCase` run are not printed.
+- A hook that fails prints its findings first, one per problem, each followed by
+  `Remediation:` and the likely action that makes the hook pass: the command to
+  run or the change to make. A finding taken from the CLI is printed verbatim:
+  the findings of a failed `work-item validate --json` report (not the JSON
+  report itself) and the `finding ...` lines of a failed trace check. When such
+  a finding carries no `Remediation:` of its own, the hook adds one. After the
+  findings come only the closing line of each failed check (`Work-item
+  validation failed for <id>. Commit blocked.`, `Repository guidelines
+  validation failed. Commit blocked.`, `Test-case trace check failed. ...`) and
+  the notices of the list that apply.
+
+The notices a successful hook may print are listed once in code, in the exported
+`HOOK_NOTICES` of `scripts/git_hooks.mjs`, and once here. A notice is added or
+removed in both lists together, as a deliberate decision:
+
+| Notice | Hook | When it is printed |
+| --- | --- | --- |
+| Post-merge reminder (`Post-merge reminder for <branch>: ...`) | post-merge | After every merge. |
+| Tree-schemas notice (`Validating staged work items with the schemas of the tree being committed ...`, WI-0187) | pre-commit | When staged work items are validated with the schemas in the index because they differ from the main checkout's; after the findings when the commit is refused. |
+| Release-policy notice (`sdlc.releasePolicy is false in the local Git configuration of this clone; ...`, WI-0146) | pre-push | On a push from `main` or `master` in a clone with `sdlc.releasePolicy` set to `false`. |
+| Missing `package.json` notice (`package.json does not exist in this repository; ...`, WI-0146) | pre-push | On a push from `main` or `master` that needs the release version check in a repository without `package.json`; after the finding when the push is refused. |
+| Binding-change notice, merge (`.sdlc/binding.json changed: this repository was bound to ...`, WI-0285) | post-merge | After a merge that changed `.sdlc/binding.json` between the commit before the merge and the commit after it. |
+| Binding-change notice, checkout (`.sdlc/binding.json changed: this repository was bound to ...`, WI-0285) | post-checkout | After a checkout that changed `.sdlc/binding.json` between the previous and the new commit. |
 
 Local hooks are client-side controls, not server-side security. A hook result is
 repository-local evidence and does not prove that a hosted remote accepted,
@@ -1232,11 +2861,14 @@ git show --stat --summary HEAD
 git status --short --branch
 ```
 
-Merge only after the implementation, review, and validation gates pass. Switch
-to the declared primary branch before merging. Every landing on the primary
-branch, of a context branch or a planning branch, is `git merge --no-ff
-<branch>`. Never fast-forward the primary branch: a merge commit records each
-landing.
+Merge only after the implementation, review, and validation gates pass. The
+one exception: a work item whose last allowed review round requested changes
+may be merged on the user's recorded `merge-as-is` decision instead of an
+accepting review, and every other gate still applies; the merge commit names
+that decision, its reason, and every finding still open. Switch to the declared
+primary branch before merging. Every landing on the primary branch, of a
+context branch or a planning branch, is `git merge --no-ff <branch>`. Never
+fast-forward the primary branch: a merge commit records each landing.
 
 Bring a **context branch** that is behind the primary branch up to date by
 rebasing it onto the primary branch in its own worktree (`git rebase
@@ -1249,21 +2881,182 @@ rebasing it onto the primary branch in its own worktree (`git rebase
   `git reset --hard <old tip>`.
 - Git hooks do not run while a rebase replays commits, so run every gate after
   a rebase.
-- When the primary branch changed files that an already reviewed work item also
-  changes, the review has to be repeated after the rebase.
+- A rebase that finished without stopping on a conflict, with every gate passing
+  on the rebased tip, is merged without a re-review, also when the primary branch
+  changed files that the work item changes; the merge commit names those files.
+  A rebase that stopped on a conflict requires a re-review of the rebased branch,
+  however the conflict was resolved: the integrator records it with
+  `STATE rereview`, naming the files both changed and every file whose conflict
+  was resolved, and does not merge.
+
+**The branch refresher and the rebaser.** The dispatcher starts
+`.claude/scripts/sdlc-branch-refresher.mjs` of the sdlc checkout, for the repository it dispatches, as a
+Monitor. It keeps `integrate` branches rebased and tested: the context branch of every work item in stage
+`integrate` is rebased on the primary branch and tested, in the order the start list ranks the `integrate`
+candidates, so the integrator, which holds the one slot of its merge target, finds the work done. For each work item no claim holds whose branch
+tip is not yet covered by a record of the current primary tip and gate commands, it takes the work item's branch
+lock (`STATE lock --name branch --work-item <ID>`), rebases the branch in its worktree when it is behind, runs
+every configured gate through `STATE gate-run` (under the `gateConcurrency` limit), and records the outcome as
+`refresh` in the item state (`STATE status` shows it). It moves a branch only after a clean rebase with passing
+gates, which needs no re-review, as above. A rebase that stops on a conflict leaves the branch as it was and
+puts the work item in the dispatch stage `rebase`, for the sdlc-rebaser agent (guard role `rebaser`,
+`caps.rebaser`): it resolves only the conflict, runs the gates and records `STATE rereview`, and then the work
+item goes to the reviewer for a re-review and, once accepted, to the integrator. A failing gate leaves the branch
+as it was and hands the work item to an implementer with `STATE handoff`. A work item whose accepted re-review
+gives it precedence over other integrations (WI-0201) is left alone, and so is every `integrate` work item of a
+merge target while the merge train holds that target's integrator lock (owner `sdlc-merge-train`, its process
+alive), because the train rebases, gates and merges those branches itself and takes no claim or branch lock: the
+refresher then records nothing and prints no line. The integrator checks `STATE refreshed
+--work-item <ID>` (read-only; exit 0 when the record covers the current branch tip and the gate commands in
+force) and, finding one, verifies and merges without rebasing or running a configured gate.
 
 **Planning branches are never rebased.** A strategy-review round names the
 planning commit it accepted, and rewriting it would orphan that record. To bring a planning branch up to date, merge the primary branch
 into it (`git merge <primary>`); the planner then replaces its planning commit.
 
-Only implementers (rebasing their context branch), planners (merging the
-primary branch into their planning branch), and the integrator change branch
+Only implementers (rebasing their context branch), the branch refresher and the
+rebaser (rebasing a context branch), planners (merging the primary branch into
+their planning branch), the integrator, and the merge train
+(`sdlc-merge-train.mjs`, which also lands accepted plans (`plan-integrate`) and rebases and
+merges the `integrate` work items that need no conflict resolution under the integrator lock) change branch
 history. Reviewers, including the strategy and scope-request reviewers, never
 merge, rebase, or cherry-pick: they review and commit only their own records.
 
 Release tags belong only on the primary branch, and remote push is conditional
 on the configured remotes and passing primary-branch release checks. Do not tag
 or publish from a context branch.
+
+### Orchestrator configuration
+
+`scripts/launch.mjs` (`.sdlc/scripts/launch.mjs` in a bound repository) starts
+the sdlc agent orchestrator for one repository, and the CLI reads its own keys
+(`schemaRegistryRoot`, `repositories`) the same way. One function resolves the
+configuration from six layers, lowest first, each merged over the one before
+(schema `sdlc-config/v2`; the identifier `sdlc-config/v1` is accepted in a
+layer file):
+
+1. `defaults`: `<sdlc>/config/defaults.json`, the neutral and complete values
+   shipped with sdlc (no gate, no trailer);
+2. `user`: `<sdlc home>/config.json`;
+3. `user-repository`: `<sdlc home>/repositories/<slug>-<id8>/config.json`, per
+   user and never committed, where `<slug>` is the directory name of the
+   repository's main checkout and `<id8>` the first 8 characters of its
+   repository id (the identity of section 7's binding and registry);
+4. `repository`: `.sdlc/config.json` as committed on the repository's primary
+   branch (`master`, otherwise `main`);
+5. `environment`: the `config.json` of the directory `SDLC_CONFIG` names;
+6. `flags`: the command-line options of `launch.mjs`.
+
+`<sdlc home>` is `SDLC_HOME` when it is set and not empty, otherwise
+`~/.sdlc`.
+
+- Objects merge member by member, so a layer that sets `caps.implementer`
+  keeps the other caps of the layers below. Arrays and single values replace
+  the lower layers' values: the committed file's `gates` replace the user
+  files' `gates`, and `--gate` replaces them all.
+- The committed `.sdlc/config.json` holds the team policy keys only: `gates`,
+  `reviewRounds`, `strategyRounds`, `stewardEvery`, `stabilityImproverEvery`,
+  `staleLock`, `acceptance` and `scoring`. A machine-scope key there (`caps`, `urgentCaps`,
+  `planner`, `advisor`, `gateConcurrency`, `commitTrailer`, `schemaRegistryRoot`,
+  `repositoryRoot`, `repositories`, `sdlcSourceRepository`) is rejected with a message naming the file
+  and the key; the same key is accepted in the per-user files. It is read from
+  the primary branch's commit, never from a working tree or another branch, so
+  a linked worktree resolves as the main checkout does, and it wins over the
+  per-user repository file. Of the CLI commands only `sdlc config show` reads
+  it, so a broken team file never fails `work-item validate` in a Git hook.
+- Every layer is checked with the same rules. A file that is not valid JSON, an
+  unknown key, or a rejected value makes `launch.mjs` exit 1, also with
+  `--print-config` and `--dry-run`, with a message naming the file (or the
+  options) that introduced the problem and the key.
+- `sdlcSourceRepository` is the absolute path of the sdlc source repository, or
+  `null` (the default). It is a machine-scope key: set it in
+  `<sdlc home>/config.json` or the per-user repository file, never in the
+  committed file. Only the dev-only roles use it, so it is checked where it is
+  used (`sdlc config show`, `filing-target`, the agent guard's steward rule)
+  and a relative or empty value is refused there with a message naming the
+  file and the key; the commands the Git hooks run do not check it. The sdlc
+  repository is the repository that shares the Git common directory of the one
+  the setting names, whichever checkout the scripts run from; without the
+  setting no repository is, and the steward keeps the state of every
+  repository in its Git common directory.
+- **Dev-only roles and filing.** The roles that queue sdlc requests (the
+  dispatcher, planner, strategy reviewer, implementer, reviewer, scope-request
+  reviewer, integrator, steward and stability improver) run
+  `STATE filing-target [--repository <path>]`, which prints, read-only,
+  `{ schema, mode, sdlcSourceRepository, draftDirectory }`
+  (`orchestrator-filing-target/v1`). In mode `source` the setting names a Git
+  repository, and `draftDirectory` is `<main checkout>/.claude/.scratch/
+  sdlc-work-item-new/requires-approval` of it, which the request filer reads
+  (section 3.8). In mode `proposal-only` there is no setting, and
+  `draftDirectory` is `<sdlc home>/repositories/<slug>-<id8>/drafts`, the
+  directory next to the per-user repository file: such a draft is not filed,
+  the request filer does not look at it, and it waits for the user. The
+  command exits 1 with one line on standard error for a setting that names no
+  Git repository, and creates nothing. Every guard role may write a new
+  `<key>.md` directly in a `drafts/` directory of the sdlc home, and no other
+  file there. In proposal-only mode the steward edits no agent definition,
+  hook or script and commits nothing: its changes are drafts and its process
+  review is in its report.
+- The steward lock is `<sdlc home>/steward/sdlc-steward.lock/` and the sdlc
+  repository's steward state (with `reviewedAt`) is
+  `<sdlc home>/steward/state.json`, so a steward in any repository and the one
+  in the sdlc repository exclude one another without an sdlc checkout. A
+  consumer repository's steward state stays in its Git common directory, and the
+  integrator and main-checkout locks stay in the Git common directory of each
+  clone.
+- `.claude/sdlc-orchestrator.json`, the sdlc file and the repository file of
+  earlier builds, is no longer read. `launch.mjs` refuses a repository whose
+  main checkout still holds it while the resolved `gates` are empty (an empty
+  list would let every gate run pass), naming the file to move its values to:
+  the policy to `.sdlc/config.json`, the rest to the per-user repository file.
+  With gates set in the layers above, the old file may stay.
+- `sdlc config show [--origin] [--json]` prints, read-only, the effective
+  configuration of the repository the command runs in, one `<JSON Pointer> =
+  <value>` line per value, with the layer that supplied it after `--origin`;
+  `--json` prints the `cli-config-show/v1` document with the layers read (each
+  with its location and whether it is present) and, with `--origin`, the
+  origin of each value. `launch.mjs --print-config` prints the same document,
+  with `origins` always, and `flags` as the origin of the options given.
+- `acceptance` is `"off"` by default and `"on"` in any layer that may set it;
+  any other value (`true`, `"yes"`, `"ON"`) is a rejected value that names the
+  file and the key. With `"on"`, a request without an acceptance decision is
+  classified `accept` (or `blocked` while the repository guidelines are missing
+  or invalid) instead of `plan`; with `"off"` it is planned as before. A
+  rejected request is never planned whatever the setting says (section 5).
+  There is no `launch.mjs` option for it; the dispatcher starts `sdlc-request-acceptor`
+  for each `accept` item (section 5).
+- `scoring` (WI-0294) is `"off"` by default and `"on"` in any layer that may set it
+  (the sdlc repository's committed `.sdlc/config.json` sets it); any other value
+  (`true`, `"yes"`, `"ON"`) is a rejected value that names the file and the key. With `"on"`,
+  a request that would be planned and whose planning branch holds no score record is
+  classified `score` and `sdlc-work-item-scorer` scores it before the planner runs (section 5);
+  with `"off"` it is planned as before. It is a team policy key, like `acceptance`, and there is
+  no `launch.mjs` option for it.
+- `staleLock` (WI-0324) is `"needs-user"` by default and accepts `"needs-user"` and
+  `"release-integrator-when-clean"` in any layer that may set it (the committed file included); any other
+  value is a rejected value that names the file and the key. With `"needs-user"` the dispatcher asks the user
+  about every stale lock, as before. With `"release-integrator-when-clean"` the state-script command
+  `release-stale-integrator-locks`, which the dispatcher runs first in every dispatch cycle (so at session start
+  too), releases without a question each integrator lock not held by the merge train whose holder is gone
+  (it was taken in an entry session that has ended, or the running session has no live integrator claim for
+  its merge target) when the main checkout has the lock's merge target checked out, has no merge, rebase or
+  cherry-pick in progress and has no tracked file with an uncommitted change (untracked files are not checked).
+  Each release is one `stale-lock-released` event (`lock`, `target`, `heldBy` as `{ owner, workItemId, entryPid }`
+  and `condition`, `entry-session-ended` or `no-integrator-claim`) that the dispatcher names in one line of its
+  cycle report. When a check fails the lock stays, and its `stale-lock` entry stays `needs-user` with a reason
+  that names each failed check and what it found. A release starts and repairs nothing: no claim, flag, item
+  state, ref or worktree changes, a context worktree stopped in a rebase included. The main-checkout, steward
+  and branch locks and an integrator lock held by the merge train are never released this way, and `unlock`,
+  `release-ended` and what the dispatcher does when the user tells it to unlock a stale lock are unchanged.
+- The effective configuration is recorded in
+  `<git-common-dir>/sdlc-orchestrator/config.json`. `session.json` next to it
+  records only the launch options, as `{ "schema": ".../orchestrator-session/v1",
+  "overrides": {...} }`, with no path of a layer. An edit to a layer file
+  applies at the next dispatch classification of a running session, under the
+  options; an edit that makes a layer invalid keeps the last valid
+  configuration and is reported as a `config-invalid` attention entry naming
+  the file. A session recorded by an earlier build (without that schema) keeps
+  its stored configuration unchanged.
 
 ## 8. Validation and review
 

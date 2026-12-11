@@ -1,0 +1,105 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0217
+taskUid: WI-0217-30000000
+orderKey: '30000000'
+parentTaskUid: WI-0217-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review sdlc release create
+objective: Independently review the WI-0217 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+  - .docs/work-items/WI-0217/work-item.json
+  - .docs/work-items/WI-0217/steps/WI-0217-10000000-test-strategy.yaml
+  - .docs/work-items/WI-0217/steps/WI-0217-20000000-implementation.yaml
+  - .claude/hooks/sdlc-agent-guard.mjs
+  - SKILL.md
+  - tests/support/cli-command-fixture.ts
+  - tests/command-discovery.test.ts
+  - tests/collection-list-removal.test.ts
+  - tests/agent-definitions.test.ts
+  informational:
+  - src/core/work-item-update-priority.ts
+  - src/cli/command-runner.ts
+dependsOn:
+- WI-0217-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0217/steps/WI-0217-30000000-review.yaml
+  commitSubject: 'WI-0217: review(release): inspect sdlc release create'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0217
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the release check first, the release commit, the gates in the temporary checkout, the compare-and-swap, the checkout brought in line, the annotated tag, the rollback on every failure, the guard rule, the documentation, the help files and rows, the tests, scope, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0217-20000000
+      result:
+        ref: WI-0217-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+    - id: CRIT-001
+      statement: The command runs the release check first and stops on a refusal or failing gate; builds the release commit on `T` without moving `master`, changing only the package.json version, with the subject and the work-item list; runs R5 and R6 in order in a temporary checkout of the release commit outside the development checkout and removes it in every outcome; moves `master` only with a compare-and-swap against `T` after every gate passed, brings the checkout in line and creates the annotated tag without overwriting an existing tag; leaves `master`, the tags, the checkout and the index as they were on any failure with one line naming the gate or step; and never pushes or contacts a remote.
+      purpose: Verify the requested behavior.
+      required: true
+      evidenceRefs:
+      - WI-0217-20000000#result/implementation
+    - id: CRIT-002
+      statement: The agent guard refuses `sdlc release create` among the rules for every agent and leaves every other decision unchanged; SKILL.md and .docs/release-methodology.md describe the command in agreement with the implementation; the command follows the help standard and its response schema is closed and matches the report; no forbidden path changed and no tag was created in this repository; existing test assertions are unchanged apart from the release create entries; every executable test case has exactly one marker; the new tests fail without the command as recorded and use only temporary repositories and stub gate commands; TC-DOCUMENTATION, TC-HELP-STANDARD and TC-SCOPE-AND-GATES have their evidence; and the gates pass.
+      purpose: Verify the guard, documentation, scope, traceability, and gates.
+      required: true
+      evidenceRefs:
+      - WI-0217-20000000#result/implementation
+    evidenceRequirements:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0217-20000000#result/implementation
+      purpose: Inspect the command, the schema, the guard rule, the documentation, the help files, the fixture rows and the tests.
+      required: true
+      minimumTier: inspection
+    nonGoals:
+    - id: NON-001
+      statement: This review does not approve a release, run `sdlc release create` in this repository, or approve a push, deployment, remote publication, or production readiness.
+    context:
+    - id: CTX-001
+      kind: other
+      ref: .docs/work-items/WI-0217/steps/WI-0217-10000000-test-strategy.yaml
+      purpose: Check each test case against its implementation and evidence.
+      required: true
+  result: null

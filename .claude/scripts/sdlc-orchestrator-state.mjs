@@ -5,15 +5,76 @@
 //
 // Usage: node <sdlc>/.claude/scripts/sdlc-orchestrator-state.mjs <command> [--repository <path>] [options]
 //
-//   config [--key <name>]                 Print the effective configuration (or one top-level key; a string
-//                                         value is printed as it is, without JSON quotes).
-//   gates                                 Print the gate commands, one per line, in order.
+//   config [--work-item <ID>] [--key <name>]   Print the effective configuration (or one top-level key; a
+//                                         string value is printed as it is, without JSON quotes). With
+//                                         --work-item, the configuration recorded in that work item's claim,
+//                                         so a running agent keeps the values it was started with; without a
+//                                         claim that recorded one, the current configuration. A change of the
+//                                         configuration file applies at the next dispatch classification.
+//   gates [--work-item <ID>]              Print the gate commands, one per line, in order; --work-item as
+//                                         for config.
+//   gate-run --work-item <ID|steward> --agent <name> --command <command line>
+//            Run one gate (or any other full-suite run) through the shell, in the current directory, once
+//            fewer than `gateConcurrency` gate runs execute across all worktrees of the repository; until
+//            then it waits for a turn. The command's output and exit code pass through unchanged (128 plus
+//            the signal number when a signal ended it); gate-run adds no output of its own, never retries,
+//            and logs a `gate-start` event before it waits and a `gate-end` event when the command ends.
+//            A turn is held only while its gate-run process is alive, so a killed run frees it.
+//            SIGINT, SIGTERM and SIGHUP that gate-run receives while the command runs are delivered to every
+//            process of the command (the shell and all its descendants, found with `ps` when the signal
+//            arrives), not only to the shell: dash does not exec the last command of `sh -c`, so the gate
+//            is a grandchild of gate-run. The command stays in gate-run's process group.
 //   status                                Print the entry session, claims, locks and per-item state.
 //
-//   claim   --work-item <ID|steward> --stage <stage> --agent <name> [--round <n>]
-//   release --work-item <ID|steward>
-//   lock    --name <integrator|main-checkout|steward> --owner <agent> [--work-item <ID>]
-//   unlock  --name <integrator|main-checkout|steward>
+//   claim   --work-item <ID|steward|stability-improver> --stage <stage> --agent <name> [--round <n>]
+//           The claim records the effective configuration in force, for config and gates --work-item. It is refused
+//           (exit 2, `lock: branch` and the holder as heldBy, no claim left) while the work item's branch lock is held:
+//           it writes its claim, then checks the lock and removes the claim it wrote when the lock is held, while the
+//           branch refresher takes the lock, then checks the claims, so the two cannot both proceed.
+//   release --work-item <ID|steward|stability-improver>
+//   release-ended                         Release every claim whose entry session has ended (isStale in
+//                                         sdlc-orchestrator-lib.mjs), without asking: its agents cannot still be
+//                                         running. Logs one release-ended event per claim (work item, stage,
+//                                         agent, ended session) and prints { released: [claims] }. Claims of
+//                                         the running session, locks and item state are left as they are.
+//   release-stale-integrator-locks        With the orchestrator setting `staleLock` `release-integrator-when-clean` (WI-0324),
+//                                         release without asking every integrator lock whose holder is gone, by the two
+//                                         conditions the classification reports it stale by (it was taken in an entry
+//                                         session that has ended, or the running entry session has no live integrator claim
+//                                         for the lock's merge target), when the main checkout has the merge target
+//                                         checked out, has no merge, rebase or cherry-pick in progress and has no tracked
+//                                         file with an uncommitted change (mainCheckoutFindings in sdlc-orchestrator-lib.mjs).
+//                                         An integrator lock held by the merge train, and the main-checkout, steward and
+//                                         branch locks, are never released. Logs one stale-lock-released event per lock
+//                                         (lock, target, heldBy { owner, workItemId, entryPid }, condition `entry-session-ended`
+//                                         or `no-integrator-claim`) and prints { released: [entries] }; with `needs-user`,
+//                                         the default, it releases nothing and prints { released: [] }. It starts and repairs
+//                                         nothing and writes no claim, item state, flag or ref. Run by the dispatcher first
+//                                         in every dispatch cycle.
+//   lock    --name <integrator|main-checkout|steward|branch> --owner <agent> [--work-item <ID>] [--target <branch>]
+//           [--pid <pid>]
+//   unlock  --name <integrator|main-checkout|steward|branch> --owner <agent> [--work-item <ID>] [--target <branch>]
+//           [--override <reason>]
+//           The branch lock (WI-0275) is one lock per work item's context branch, held by the branch refresher while it
+//           rebases and tests the branch: --work-item is required for it (exit 1 without it, nothing taken), and so is
+//           it for unlock. --pid <pid> (an integer of at least 1) records `pid` in the lock's owner record, so the
+//           classification can tell a holder that is gone: a branch lock whose pid process is dead, or that was taken
+//           in an entry session that has ended, is a stale-lock attention entry. The classification lists a
+//           work item whose branch lock is held `in-progress`, naming the holder; `status` does not list branch locks.
+//           The integrator and main-checkout locks are directories of the repository's Git common directory. The
+//           steward lock is one lock across every repository, whatever sdlc root the scripts run from: the directory
+//           `<sdlc home>/steward/sdlc-steward.lock/` (<sdlc home> is SDLC_HOME when set and not empty, otherwise
+//           ~/.sdlc).
+//           The integrator lock is one lock per merge target: --target <branch> (integrator only) names the merge
+//           target, and without it the lock is the primary branch's (master when it exists, otherwise main), the
+//           `sdlc-integrator.lock` directory of the Git common directory. lock exits 2 with acquired: false and
+//           the holder's owner record when that target's lock is held.
+//           `status` reports locks.integrator as an object from each merge target whose lock is held to its owner.
+//           unlock releases a lock you hold, that target's lock only: --owner and --work-item as given to `lock`
+//           (the work item is compared when the lock records one). A lock held by someone else is left in place:
+//           prints released false and the holder as heldBy, exits 2, and logs unlock-refused. A free lock prints
+//           released false. --override <reason> releases the lock whoever holds it and logs the former holder
+//           and the reason; it is the user's release of a stale lock, which only the dispatcher runs.
 //
 //   planning --work-item <ID> --status <drafting|upgrade-requested|revise-requested|findings-declined>
 //            [--tier <routine|moderate|high>] [--reason <text>] [--round <n>]
@@ -25,25 +86,126 @@
 //                                                      planning branch was cut (advisory). Exit 3 when any.
 //   handoff  --work-item <ID> --reason <text>          Hand a branch to a fresh implementer; the brief is
 //                                                      read from standard input.
+//   refreshed --work-item <ID> [--primary <branch>]
+//            Read-only (WI-0275): whether the `refresh` record of the branch refresher (sdlc-branch-refresher.mjs) covers
+//            the work item's context branch as it is now. Exit 0 exactly when the record's outcome is `refreshed` with
+//            every gate passed, its `tip` is the current tip of the context branch named by the work-item.json on the
+//            primary branch, and its gate commands are, in order, the commands `gates --work-item <ID>` prints;
+//            otherwise, also without a record or a branch, exit 3. Prints { workItemId, branch, tip, primaryBranch,
+//            primaryTip, refresh, covers, onPrimary }: `refresh` is the record (null when none) and `onPrimary` says
+//            whether the primary tip is an ancestor of the branch tip. Writes nothing, not even an event.
 //   flag     --work-item <ID> --by <agent> --reason <text>   Send the item to needs-user.
+//   hold     --work-item <ID> [--reason <text>]
+//            Mark a work item the user handles by hand (WI-0178): the dispatch classification lists it
+//            `blocked` ("held for manual handling", followed by ": <reason>" when one was given), whatever
+//            stage it would otherwise be in, so no agent is started for it. A later hold replaces the reason.
+//            It does not stop an agent that is already running. `clear --key hold` removes the mark.
+//   wait-planning --work-item <ID> --on <ID> [--on <ID> ...] --by <agent> --reason <text>
+//            Record that the request-only work item <ID> waits for the plans of the --on work items (WI-0233):
+//            the classification holds it `blocked` ("waits for planning of <IDs>") while one of them has no
+//            work-item.json on the primary branch, and returns it to `plan` once each has one, with nothing
+//            written. A later call adds its work items to those already recorded, each once, in the order
+//            recorded, and replaces `by` and `reason`. Every option is checked before anything is written: a
+//            missing option, a value that is not a work-item identifier, or an --on naming <ID> itself exits 1.
+//   pause    --stage <stage|all> [--reason <text>]
+//   resume   --stage <stage|all>
+//            Pause or resume dispatching of one stage, or of all stages, on the user's instruction (WI-0231); only
+//            the dispatcher runs them. <stage> is any stage a start entry of the classification can have: a start-order
+//            stage of the classification's start order (`pausableStages()` of sdlc-dispatch-preview.mjs, which adds `steward` and `stability-improver`), or
+//            `all`. pause records { stage, reason, at } (reason null when none is given; a pause of a name already
+//            paused replaces its record) in sdlc-orchestrator/pauses.json of the Git common directory, so it outlasts
+//            the dispatcher session, a relaunch and a compaction, and applies to this repository only; resume removes
+//            the record of that name (and no other, `all` included; a name that is not paused is not an error). Each
+//            logs a `pause` or `resume` event and prints the record written or removed (resume: { resumed, stage,
+//            pause } with `pause` null when none was recorded). While a stage is paused the classification lists no
+//            start entry for it, before the caps apply, and reports every pause in `pauses`; no item's stage, claim,
+//            lock or state changes and no running agent is touched. A missing or unknown --stage exits 1 before
+//            anything is written or logged.
 //   rereview --work-item <ID> --tip <sha> --by <agent> --file <path> [--file <path> ...]
-//            The integrator rebased a reviewed branch onto a primary branch that changed these files too.
-//            Sends the item back to review until a review commit exists on top of <sha>.
-//   clear    --work-item <ID> --key <planning|handoff|scope|rereview|needs-user|all>
+//            Records a rebase of a reviewed branch onto the primary branch that stopped on a conflict,
+//            however it was resolved: the files are those both the primary branch and the work item changed
+//            and every file whose conflict was resolved. A rebase that finished without stopping on a
+//            conflict is merged without one. Sends the item back to review until a review commit exists on
+//            top of <sha>.
+//   clear    --work-item <ID> --key <planning|handoff|scope|rereview|needs-user|hold|all>
+//            --key rereview keeps the tip of the request it removes as clearedReReview, never an open request:
+//            the dispatch classification reads it to hold integrations until the re-reviewed item lands.
+//            Once the work item is merged (its work-item.json committed on the primary branch is complete)
+//            it keeps no tip and removes one kept earlier, so the state file goes when nothing else is recorded.
 //
 //   scope-request --work-item <ID> --task <taskUid> --path <p> [--path <p> ...] --reason <text> --by <agent>
 //                 [--primary <branch>]
 //            Ask to add paths to the ownedPaths of an implementation or rework task. Give every path the
 //            work needs in one request. The deterministic checks run first (paths are repository-relative
-//            files or directories, not already owned, not under a non-goal's forbiddenFileWrites); any
+//            files or directories, not already owned, not under a non-goal's forbiddenFileReads); any
 //            failure refuses the whole request with exit 3. Paths that other planned or active work items
-//            also own are recorded as overlaps for the reviewer. An open request is refused with exit 2.
-//            An accepted request sends the item to scope-request-review.
+//            also own are recorded as overlaps for the reviewer. A path under a non-goal's
+//            forbiddenFileWrites is not refused: it is recorded in `forbidden`, one { path, entry, nonGoal }
+//            for each overlapped entry, for the scope-request reviewer to judge against that non-goal. The
+//            request, a refusal and scope-check carry `forbidden` only when it is not empty. An open
+//            request is refused with exit 2. An accepted request sends the item to scope-request-review.
 //   scope-check   --work-item <ID> [--primary <branch>]               Re-run the deterministic checks of the open request.
 //                                                  Exit 3 when any check fails.
 //   scope-resolve --work-item <ID> --decision <approved|rejected> --by <agent> [--reason <text>]
 //            Close the open request. approved returns the item to its implementer (stage resume);
 //            rejected (reason required) sends it to needs-user.
+//
+//   amend-request --work-item <ID> --target <id> --text <wording> [--target <id> --text <wording> ...] --reason <text>
+//                 [--conflicts-with <id> ...] --by <agent> [--primary <branch>]
+//            Ask to amend the wording of a requirement or an acceptance criterion of the work item's work-item.json,
+//            or of a test case of its test-strategy record, when the work cannot meet what it states and the paths a
+//            scope request could add are not the problem. Give every amendment the work needs in one request, each
+//            --target with its own --text, in the order to apply them. The --text of a requirement or a criterion
+//            is its new description; the --text of a test case is a JSON object of the properties it replaces, each
+//            top-level property replacing that property whole (without `id`: renaming a test case would remove it).
+//            --conflicts-with, repeatable, names a requirement or acceptance criterion of another work item whose
+//            work-item.json is on the primary branch, which the new wording is made to agree with: the reviewer
+//            judges the request by the precedence rule and keeps the conflicting ids in the amendmentHistory
+//            entries it appends; the open request records them in order (an empty list without the option) and
+//            the amendment-review prompt names them in a `Conflicts with:` line. The deterministic checks run
+//            first, against the context branch and the primary branch: each target must name a requirement, a
+//            criterion or a test case of the work item, each wording must be able to replace it, each
+//            --conflicts-with must name a requirement or criterion of another work item on the primary branch, and
+//            any failure refuses the whole request with exit 3 and records nothing. Unequal --target and --text
+//            counts exit 1. An open amendment request is refused with exit 2. An accepted request sends the item to
+//            amendment-review, where sdlc-reviewer applies exactly the requested wording on the context branch or
+//            asks the user. An amendment never removes a requirement or acceptance criterion taken from the request
+//            and never adds work the request does not ask for.
+//   amend-resolve --work-item <ID> --decision <approved|rejected> --by <agent> [--reason <text>]
+//            Close the open amendment request. approved returns the item to its implementer (stage resume);
+//            rejected (reason required: the question for the user) sends it to needs-user.
+//
+//   merge-as-is --work-item <ID> --review <path> --finding <id> [--finding <id> ...] --reason <text>
+//               [--primary <branch>]
+//            Record the user's decision to merge as it is a work item whose latest review record on its
+//            context branch requests changes in the last round `reviewRounds` allows. Run only to carry out
+//            an answer the user gave; the agent guard lets only the dispatcher run it. --review is the path of
+//            that latest review record, --finding names findings of it that are `open` (every open `blocker`
+//            and `required` one must be named), --reason is the user's reason. Records { workItemId,
+//            decidedBy: "user", review, round, reviewBlob, reviewCommit, acceptedFindings, openFindings,
+//            reason, at } as `mergeAsIs` in the item state and logs one event; the classification then lists
+//            the item `integrate` while the record's committed content is the one decided on. Refuses
+//            anything else with exit 1 and records nothing. Changes no file in a worktree, no index, no ref.
+//
+//   escalate --work-item <ID> --point <acceptance|planning|review|merge> --area <ESCALATION-n> [--area <ESCALATION-n> ...]
+//            --by <agent> --reason <text>
+//            Record that the work item touches the escalation areas of the repository guidelines (WI-0272) at one
+//            of the four points an agent judges it: request acceptance (`acceptance`), planning (`planning`), review
+//            (`review`) or before merge (`merge`). The agent runs it instead of passing its point and then stops.
+//            Records { point, areas, by, reason, at } as the open `escalation` of the item state and logs one
+//            `escalate` event; the dispatch classification then lists the work item `needs-user` with an `escalation`
+//            property and starts no agent for it, while every other work item is dispatched as before. A missing or
+//            invalid option (a point other than the four, no --area, an --area that is not ESCALATION-<n>, no --by or
+//            --reason) exits 1 and records nothing; an escalation that is already open exits 2 and leaves it as it is.
+//   escalation-decide --work-item <ID> --decision <approved|rejected> --by <who decided> --reason <text>
+//            Record the user's decision on the open escalation of the work item. Run only to carry out an answer the
+//            user gave; the agent guard lets only the dispatcher run it, with --by the name of the user. Removes the
+//            open escalation, appends { workItemId, point, areas, escalatedBy, escalationReason, escalatedAt,
+//            decision, decidedBy, reason, at } to `escalationDecisions` of the item state (kept for the agents and the
+//            guard) and logs one `escalation-decide` event. An approval changes no stage: the work item is classified
+//            as it would be without the escalation. A rejection also flags the item (`needsUser`), so that it stays
+//            `needs-user` until `clear --key needs-user`. Without an open escalation, or with a missing or invalid
+//            option, it exits 1 and records nothing.
 //
 //   primary-gates      [--primary <branch>]
 //            Run every command `gates` prints, in order, on the tip of the primary branch (default: the
@@ -52,16 +214,94 @@
 //            exitCode, summary }], at } for that branch, with the end of a failing gate's output as its
 //            summary. The checkout uses the node_modules of the repository it was run from (else of the main
 //            checkout) when it has a package.json. While the recorded result names the current tip, no gate
-//            runs and the recorded result is printed. Exit 0 when every gate passed, 3 when any failed, 1 when
-//            the gates cannot be run (no such branch, or the checkout cannot be created or prepared), in which
-//            case nothing is recorded. It never changes a ref, the main checkout, or a work item, and never
-//            fixes, reverts or skips anything.
+//            runs and the recorded result is printed. Its gates run only while it holds one of the
+//            `gateConcurrency` turns that gate-run takes, shared with every worktree of the repository; until
+//            then it waits (a killed run frees its turn), and it refuses a `gateConcurrency` that is not an
+//            integer of at least 1 as gate-run does, with exit 1 and nothing recorded. Exit 0 when every
+//            gate passed, 3 when any failed, 1 when the gates cannot be run (no such branch, or the checkout
+//            cannot be created or prepared), in which case nothing is recorded. It never changes a ref, the
+//            main checkout, or a work item, and never fixes, reverts or skips anything.
+//   primary-gates-rerun [--primary <branch>]
+//            Run the gates as primary-gates does when no result is recorded for the tip, even when the
+//            recorded result names the current tip, and replace that result: the same checkout, record, event,
+//            output and exit status (0, 3, or 1 with the recorded result left as it was), and the same wait
+//            for a gate-run turn. primary-gates itself keeps reusing a result recorded for the current tip.
 //   primary-gates-show [--primary <branch>]
 //            Read-only: print { branch, tip, current, result }: the current tip of the primary branch, the
 //            recorded result for that branch (null when none), and whether it is for that tip. Runs no gate
 //            and writes nothing, not even an event.
+//   primary-gates-admit --work-item <ID> [--primary <branch>]
+//            Record the user's decision that this work item, which fixes the failing gate, may be integrated
+//            while the failing result recorded for the current tip of the branch holds every other
+//            integration: { branch, commit, at } as primaryGatesAdmission in the item's state. The
+//            classification then lists the item `integrate` with its ordinary integrator start entry if it
+//            would be `integrate`, and only while that commit is the branch's tip and its result failed; the
+//            integrator still runs every gate on the rebased branch and merges only when they pass. Exit 1,
+//            writing nothing, when no failing result is recorded for the current tip.
 //
+//   primary-gates-verify [--primary <branch>]
+//            Start a detached process, not an agent, that verifies the tip of the primary branch as it is now and
+//            return at once: print { branch, commit, started, pid } and exit 0 without waiting for any gate, or exit
+//            1 and start nothing, record nothing and run no gate when the branch does not exist. The process runs
+//            every configured gate, in order, on that commit in a temporary detached checkout outside the main
+//            checkout's working tree, prepared and run as `primary-gates` does and only while it holds one of the
+//            `gateConcurrency` turns that gate-run takes, and records the result and the `primary-gates` event as
+//            `primary-gates` does (it does not replace the record of a commit that contains the verified one). It
+//            holds no agent, claim or stage. When a gate fails it sets the master-broken signal of the branch
+//            (`master-broken/<branch>.json` in the orchestrator state): { branch, tip, gates, firstBadMerge,
+//            lastGood, at } with the verified tip, the commands of the failing gates, and the first bad merge: the
+//            earliest merge commit of the branch's first-parent history after `lastGood`, the last commit whose
+//            recorded result passed, up to the tip, at which the gates fail, found by bisecting those merges with
+//            probes that run the same gates in the same order in temporary checkouts, each within a turn, and
+//            record no result; null when no passing result was recorded for an ancestor of the tip. While a signal
+//            is set, a failing verification of a later tip updates its tip and gates, keeps its first bad merge and
+//            runs the gates at that tip only; a failing verification of a tip that a recorded passing result
+//            contains sets nothing. A passing result of any command (this one, primary-gates, primary-gates-rerun)
+//            for the signal's tip or a commit that contains it removes the signal. The process logs a
+//            `primary-gates-verify` event with phase `end` when it is done. It files no work item, writes no
+//            request draft, and never changes a ref, the main checkout, or a work item.
+//   primary-gates-check [--work-item <ID>] [--primary <branch>]
+//            Read-only: print { branch, tip, signal, workItem, admitted }: the master-broken signal of the
+//            branch (null when none is set) and, with --work-item, whether that work item was admitted with
+//            primary-gates-admit for the branch and the signal's tip. Exit 3 when the signal is set and the work
+//            item, when given, is not admitted for its tip, 0 otherwise, 1 when the branch does not exist. Writes
+//            nothing, not even an event; the integrator and the implementer run it before they rebase onto or
+//            merge into the primary branch.
+//
+//   validate --work-item <ID>
+//            Run `<sdlc>/bin/cli.js work-item validate --work-item <ID> --json`, with <sdlc> the checkout these
+//            scripts run from, in the repository root, and exit with its status; its standard output and
+//            standard error are passed through unchanged. In the sdlc repository (the repository sharing the Git
+//            common directory of the repository the setting `sdlcSourceRepository` names, such as a context
+//            worktree of it; without the setting no repository is) the run validates against the
+//            schemas/ of the repository root's own tree, not the checkout's: it gets an SDLC_CONFIG layer, a
+//            temporary directory removed afterwards, whose config.json is the caller's SDLC_CONFIG layer (when
+//            one is set) with schemaRegistryRoot set to the repository root. In any other repository the CLI
+//            runs with the caller's environment and the installed CLI's schemas. Nothing is skipped or relaxed.
 //   event --type <name> [--work-item <ID>] [--agent <name>] [--detail <text>]   Append to the event log.
+//   request approve <key>
+//   request reject <key> --reason <text>
+//            Carry out the user's decision on a request draft (WI-0232): move
+//            <main checkout>/.claude/.scratch/sdlc-work-item-new/requires-approval/<key>.md to accepted/ (where
+//            sdlc-request-filer.mjs files it) or to rejected/, writing the reason to rejected/<key>.reason, with
+//            one rename, and log a `request-approved` or `request-rejected` event. The key is the draft's file name
+//            without .md (letters, digits, ".", "_" and "-", starting with a letter or digit). The directory moved
+//            into is created when missing. A key that is not a plain file name, a missing draft, a draft already
+//            in the target directory, or a reject without --reason exits 1 before anything is moved or written.
+//            The dispatcher runs these only on the user's answer; the agent guard blocks them for every other agent.
+//   filing-target [--repository <path>]
+//            Print where this repository's sdlc request drafts go, as { schema, mode, sdlcSourceRepository,
+//            draftDirectory } (schema sdlc-orchestrator-filing-target/v1), and write nothing: no file, no
+//            directory, no event. With the user setting `sdlcSourceRepository` (an absolute path in a user layer of
+//            the configuration, null by default; the one resolution function reads it at each call, so no session is
+//            needed) mode is `source`, `sdlcSourceRepository` the real path of the main checkout of the repository
+//            the setting names, and `draftDirectory` the `requires-approval/` directory of that checkout's request
+//            queue, where agents queue sdlc drafts. Without it mode is `proposal-only`, `sdlcSourceRepository` null
+//            and `draftDirectory` `<sdlc home>/repositories/<slug>-<id8>/drafts` of the repository the command runs
+//            for (the directory of its per-user configuration file): the request filer does not file those drafts,
+//            they wait for the user. A setting that is relative, empty, names a directory that does not exist or one
+//            outside every Git repository exits 1 with one line on standard error naming `sdlcSourceRepository`
+//            and nothing on standard output.
 //   usage [--transcripts <dir>]           Print one usage record per agent run the dispatcher started in this
 //            repository (work item, task, stage, round, agent, model, start and end, duration, finished,
 //            model turns, output and input tokens), built from the Claude Code subagent transcripts under
@@ -70,45 +310,66 @@
 //            path with every character other than an ASCII letter or digit replaced by "-">. Read-only.
 //   steward-baseline                      Record this repository's completed work items as already reviewed,
 //                                         only if it has no steward state yet (used by scripts/launch.mjs).
-//            For the sdlc repository, a missing state is carried over from the most recent version of
-//            .docs/process-reviews/state.json committed in the history of the sdlc checkout's HEAD, where
-//            that state was kept before; only when that history has none is it built from the completed
-//            work items.
+//            For the sdlc repository (the repository sharing the Git common directory of the repository the
+//            setting `sdlcSourceRepository` names), a missing state is carried over from the most recent version
+//            of .docs/process-reviews/state.json committed in the history of that repository's HEAD, where that
+//            state was kept before; only when that history has none is it built from the completed work items.
 //   steward-reviewed --work-item <ID> [--work-item <ID> ...]
 //            Add the work items a process review covered to this repository's steward state, keeping the
-//            entries already there (used by the steward), and set `reviewedAt` in ~/.sdlc/steward/state.json
+//            entries already there (used by the steward), and set `reviewedAt` in <sdlc home>/steward/state.json
 //            to the time of the run when that file exists, whichever repository the review covered; it is
 //            never created here for another repository. Every identifier is checked before anything is
 //            written; the state must exist (steward-baseline creates it).
-//            The steward state of the sdlc repository (the repository sharing the Git common directory of
-//            the checkout these scripts run from) is ~/.sdlc/steward/state.json in the home directory of
-//            this process, { reviewedAt, covered }; any other repository's is
+//            The steward state of the sdlc repository (the repository sharing the Git common directory of the
+//            repository `sdlcSourceRepository` names; without the setting there is none) is
+//            <sdlc home>/steward/state.json, { reviewedAt, covered }; any other repository's is
 //            <git-common-dir>/sdlc-orchestrator/steward.json, { covered }. Both are outside every working
 //            tree, and neither holds a repository path.
+//   stability-baseline                    Record this repository's completed work items as covered by the
+//                                         stability improver, only if it has no coverage record yet (used by
+//                                         scripts/launch.mjs). Prints created: false and writes nothing otherwise.
+//   stability-reviewed --covered <ID>[,<ID>...]   Add the work items the stability improver reviewed to its
+//                                         coverage record and set reviewedAt. Every entry must be a work-item
+//                                         identifier and the record must exist; otherwise nothing is written.
 //
-// Exit codes: 0 done; 1 usage or state error; 2 lock, claim or scope request is held by someone else;
-// 3 overlap found, scope request refused, or a primary-branch gate failed.
+// Note: this script also moves request drafts (`request`), which live in the main checkout's working tree,
+// under the Git-ignored .claude/.scratch/; it still never touches the index, a ref, or a tracked file.
+//
+// Exit codes: 0 done; 1 usage or state error; 2 lock, claim, scope request or amendment request is held by someone else;
+// 3 overlap found, scope or amendment request refused, a primary-branch gate failed, or a refresh record does not cover its branch.
 
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import {
-  closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync,
+  closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, unlinkSync,
+  writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { classifyRepository, fallbackPrimaryBranch, planningOverlap, scopeRequestCheck } from './sdlc-dispatch-preview.mjs';
+import { constants as osConstants, tmpdir } from 'node:os';
+import { isAbsolute, join, resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { isDeepStrictEqual } from 'node:util';
+import { amendmentRequestCheck, classifyRepository, fallbackPrimaryBranch, pausableStages, planningOverlap, reviewLimitState, scopeRequestCheck } from './sdlc-dispatch-preview.mjs';
 import { defaultTranscriptsDirectory, isDirectory, mainWorkingTree, planningTiers, runRecords, usageReport } from './sdlc-run-usage.mjs';
 import {
-  acquireLock, claimPath, COMMITTED_STEWARD_STATE_PATH, entryOwner, git, itemStatePath, listClaims, loadConfig, LOCK_NAMES, lockOwner,
-  logEvent, isSdlcRepository, primaryGatesPath, readItemState, readJsonFile, readPrimaryGates, releaseLock, repositoryRoot, SDLC_ROOT,
-  sdlcStewardStateFile, stateDirectory, stewardStateFile, updateItemState, withCommonDirectoryMemo, writeJsonFile,
+  acquireLock, claimPath, COMMITTED_STEWARD_STATE_PATH, entryOwner, git, isAlive, isStale, itemStatePath, listClaims, loadConfig, LOCK_NAMES,
+  lockOwner, logEvent, integratorLocks, isSdlcRepository, mainCheckout, mainCheckoutFindings, MERGE_TRAIN_OWNER, masterBrokenPath, primaryGatesPassedPath, primaryGatesPath, readItemState, readJsonFile, readMasterBroken, readPrimaryGates,
+  readPrimaryGatesPassed, readRefresh, readStabilityCoverage, refreshCoversTip, releaseLock, sessionConfiguration,
+  filingTarget, readPauses, repositoryRoot, REQUEST_DRAFT_KEY, requestDraftDirectory, SDLC_ROOT, sdlcStewardStateFile, sourceRepository, stabilityCoveragePath, stateDirectory,
+  stewardStateFile,
+  updateItemState, withCommonDirectoryMemo, writeJsonFile, writePauses, writeStabilityCoverage,
 } from './sdlc-orchestrator-lib.mjs';
 
 const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
+const FILING_TARGET_SCHEMA = 'https://schemas.handschuh.dev/sdlc/orchestrator-filing-target/v1';
 const PLANNING_STATUSES = ['drafting', 'upgrade-requested', 'revise-requested', 'findings-declined'];
 const SCOPE_DECISIONS = ['approved', 'rejected'];
+const ESCALATION_POINTS = ['acceptance', 'planning', 'review', 'merge'];
+const ESCALATION_AREA = /^ESCALATION-[0-9]+$/u;
 const REPEATABLE = new Set(['path', 'file']);
 // Options that only some commands accept more than once; every other command keeps a single value.
-const REPEATABLE_FOR = { 'steward-reviewed': new Set([...REPEATABLE, 'work-item']) };
+const REPEATABLE_FOR = { 'amend-request': new Set([...REPEATABLE, 'target', 'text', 'conflicts-with']), 'steward-reviewed': new Set([...REPEATABLE, 'work-item']), 'wait-planning': new Set([...REPEATABLE, 'on']), 'merge-as-is': new Set([...REPEATABLE, 'finding']), escalate: new Set([...REPEATABLE, 'area']) };
+// Pseudo work items: agents that do not work on one work item, claimed under these names.
+const PSEUDO_WORK_ITEMS = ['steward', 'stability-improver'];
 
 class UsageError extends Error {}
 
@@ -133,10 +394,24 @@ function required(options, name) {
   return value;
 }
 
-function workItem(options, allowSteward = false) {
+function workItem(options, allowPseudo = false) {
   const id = required(options, 'work-item');
-  if (!(WORK_ITEM_ID.test(id) || (allowSteward && id === 'steward'))) throw new UsageError(`"${id}" is not a work-item identifier`);
+  if (!(WORK_ITEM_ID.test(id) || (allowPseudo && PSEUDO_WORK_ITEMS.includes(id)))) throw new UsageError(`"${id}" is not a work-item identifier`);
   return id;
+}
+
+/** The stage `pause` or `resume` names: a stage a start entry can have, or `all`; anything else is refused before any write. */
+function pausableStage(options) {
+  const stage = required(options, 'stage');
+  if (stage !== 'all' && !pausableStages().includes(stage)) throw new UsageError(`--stage "${stage}" is not a stage a start entry can have; expected all or one of ${pausableStages().join(', ')}`);
+  return stage;
+}
+
+/** The recorded pauses, refusing a pause file that cannot be read in full instead of overwriting it. */
+function recordedPauses(root) {
+  const { pauses, invalid } = readPauses(root);
+  if (invalid !== undefined) throw new Error(`${invalid} is not a valid pause file; correct or remove it first`);
+  return pauses;
 }
 
 function integer(options, name) {
@@ -161,15 +436,16 @@ function coveredList(file, state) {
 
 /**
  * The most recent version of the sdlc repository's former steward state file committed in the history of
- * the sdlc checkout's HEAD, or undefined when that history has none with a `covered` list. The walk lists
+ * the HEAD of `directory`, the directory `sdlcSourceRepository` names, or undefined when that history has none with
+ * a `covered` list. The walk lists
  * every commit that touched the path, newest first, including those on the side of a merge that deleted
  * it, and takes the first in which the file exists: the deleting commit and the merge that landed it hold
  * no file, so the version before the deletion is found.
  */
-function committedStewardState() {
-  const commits = git(SDLC_ROOT, ['log', '--full-history', '--format=%H', 'HEAD', '--', COMMITTED_STEWARD_STATE_PATH])?.split('\n').filter(Boolean) ?? [];
+function committedStewardState(directory) {
+  const commits = git(directory, ['log', '--full-history', '--format=%H', 'HEAD', '--', COMMITTED_STEWARD_STATE_PATH])?.split('\n').filter(Boolean) ?? [];
   for (const commit of commits) {
-    const text = git(SDLC_ROOT, ['show', `${commit}:${COMMITTED_STEWARD_STATE_PATH}`]);
+    const text = git(directory, ['show', `${commit}:${COMMITTED_STEWARD_STATE_PATH}`]);
     if (text === undefined) continue;
     let state;
     try {
@@ -197,6 +473,23 @@ function primaryBranch(root, options) {
   return fallbackPrimaryBranch(root);
 }
 
+/** The merge target `--target` names for the integrator lock; undefined without it, which means the primary branch's lock. */
+function lockTarget(options, name) {
+  if (options.target === undefined) return undefined;
+  if (name !== 'integrator') throw new UsageError(`--target applies only to --name integrator, not to ${name}`);
+  if (typeof options.target !== 'string' || options.target.length === 0) throw new UsageError('--target needs a branch name');
+  return options.target;
+}
+
+/**
+ * The work item of a lock command: `{ workItemId }` when `--work-item` is given, `{}` without it. The branch lock is one
+ * lock per work item (WI-0275), so for it the option is required and must be a work-item identifier.
+ */
+function lockWorkItem(options, name) {
+  if (name === 'branch') return { workItemId: workItem(options) };
+  return options['work-item'] ? { workItemId: options['work-item'] } : {};
+}
+
 // The summary of a failing gate: the end of its output, where test runners and compilers report failures.
 const SUMMARY_LINES = 60;
 const SUMMARY_CHARACTERS = 8000;
@@ -206,14 +499,22 @@ function summarize(output) {
   return tail.length > SUMMARY_CHARACTERS ? tail.slice(-SUMMARY_CHARACTERS) : tail;
 }
 
-function primaryTip(root, branch) {
-  return git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`])?.trim() || undefined;
+/**
+ * Whether the work-item.json of `workItemId` committed on `branch` has status `complete`, read from the branch as the
+ * dispatch classification reads it, never from the working tree or HEAD. False when it cannot be read.
+ */
+function mergedOnPrimary(root, workItemId, branch) {
+  const text = git(root, ['show', `refs/heads/${branch}:.docs/work-items/${workItemId}/work-item.json`]);
+  if (text === undefined) return false;
+  try {
+    return JSON.parse(text)?.status === 'complete';
+  } catch {
+    return false;
+  }
 }
 
-/** The working tree of the main checkout (the first worktree Git lists). */
-function mainCheckout(root) {
-  const line = git(root, ['worktree', 'list', '--porcelain'])?.split('\n').find((entry) => entry.startsWith('worktree '));
-  return line?.slice('worktree '.length);
+function primaryTip(root, branch) {
+  return git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`])?.trim() || undefined;
 }
 
 function exists(path) {
@@ -222,6 +523,47 @@ function exists(path) {
     return true;
   } catch {
     return false;
+  }
+}
+
+const GATE_TURN_POLL_MS = 100;
+const GATE_TURN_FILE = /^([1-9][0-9]*)-[0-9a-f-]+$/u;
+const FORWARDED_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+
+/**
+ * The ids of the processes below `root` (its children, their children, and so on), from one `ps` listing.
+ * Empty when `ps` cannot list them. Taken while `root` is alive: once it has ended, its children belong to init.
+ */
+function descendantsOf(root) {
+  if (!Number.isInteger(root)) return [];
+  const listing = spawnSync('ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf8' });
+  if (listing.status !== 0 || typeof listing.stdout !== 'string') return [];
+  const childrenOf = new Map();
+  for (const line of listing.stdout.split('\n')) {
+    const [pid, parent] = line.trim().split(/\s+/u).map(Number);
+    if (!Number.isInteger(pid) || !Number.isInteger(parent)) continue;
+    childrenOf.set(parent, [...(childrenOf.get(parent) ?? []), pid]);
+  }
+  const found = [];
+  const queue = [root];
+  while (queue.length > 0) {
+    for (const pid of childrenOf.get(queue.shift()) ?? []) {
+      if (found.includes(pid)) continue;
+      found.push(pid);
+      queue.push(pid);
+    }
+  }
+  return found;
+}
+
+/** Alive and not a zombie: a killed process that its parent has not reaped yet holds no turn. */
+function holdsTurn(pid) {
+  if (!isAlive(pid)) return false;
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    return stat.charAt(stat.lastIndexOf(')') + 2) !== 'Z';
+  } catch {
+    return true;
   }
 }
 
@@ -291,17 +633,453 @@ function removeCheckout(root, temporary, checkout, added, created) {
   if (!removed) git(root, ['worktree', 'prune']);
 }
 
+// The schema of an sdlc CLI configuration layer (src/core/configuration.ts).
+const SDLC_CONFIG_SCHEMA = 'https://schemas.handschuh.dev/sdlc/config/v1';
+
+/**
+ * The configuration of the caller's SDLC_CONFIG layer, to carry into the layer `validate` gives the CLI, which
+ * reads one SDLC_CONFIG layer only: {} when SDLC_CONFIG is not set or its directory holds no config.json.
+ * undefined when the CLI itself refuses the caller's layer (SDLC_CONFIG is not an absolute path to a real
+ * directory, or its config.json is not a regular file holding a JSON object): the run then keeps the
+ * caller's environment, so the CLI reports that layer as it does without this command.
+ */
+function callerConfigLayer() {
+  const directory = process.env.SDLC_CONFIG;
+  if (directory === undefined) return {};
+  if (!isAbsolute(directory)) return undefined;
+  try {
+    if (!lstatSync(directory).isDirectory()) return undefined;
+  } catch {
+    return undefined;
+  }
+  const file = join(directory, 'config.json');
+  try {
+    if (!lstatSync(file).isFile()) return undefined;
+  } catch (error) {
+    return error?.code === 'ENOENT' ? {} : undefined;
+  }
+  const value = readJsonFile(file);
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? value : undefined;
+}
+
+/** Run node with `args` in `cwd`, passing its standard output and standard error through; returns its exit status. */
+function runPassingThrough(args, cwd, environment) {
+  const run = spawnSync(process.execPath, args, { cwd, env: environment, stdio: ['ignore', 'inherit', 'inherit'] });
+  if (run.error) throw new Error(`cannot run ${args[0]}: ${run.error.message}`);
+  if (run.status === null) {
+    console.error(`sdlc-orchestrator-state: ${args[0]} was terminated by ${run.signal}`);
+    return 1;
+  }
+  return run.status;
+}
+
+/**
+ * The turn files of the other live gate-run processes, each with its ticket number, or null while that
+ * process is still choosing one. A file whose process is dead is removed: its name is unique to that dead
+ * run, so no live run can lose its file this way.
+ */
+function otherTurns(directory, own) {
+  const turns = [];
+  for (const name of readdirSync(directory)) {
+    const match = GATE_TURN_FILE.exec(name);
+    if (name === own || !match) continue;
+    if (!holdsTurn(Number(match[1]))) {
+      rmSync(join(directory, name), { force: true });
+      continue;
+    }
+    let content;
+    try {
+      content = readFileSync(join(directory, name), 'utf8');
+    } catch {
+      continue; // removed in the meantime: that run has ended
+    }
+    turns.push({ name, number: /^[1-9][0-9]*$/u.test(content) ? Number(content) : null });
+  }
+  return turns;
+}
+
+/**
+ * Waits until this run holds one of `limit` turns shared by every worktree of the repository (Lamport's
+ * bakery, for `limit` holders). The file is created empty (choosing), then given a ticket one above every
+ * ticket it can see; a run starts once no other run is choosing and fewer than `limit` live runs hold a
+ * lower ticket (ties broken by name). The file keeps its name while it changes from choosing to a ticket,
+ * so a concurrent directory listing never misses it. Nothing is ever freed by a cleanup the run itself has
+ * to perform: a run whose process has died holds nothing.
+ */
+async function takeGateTurn(directory, own, limit) {
+  mkdirSync(directory, { recursive: true });
+  const path = join(directory, own);
+  closeSync(openSync(path, 'wx'));
+  const number = 1 + Math.max(0, ...otherTurns(directory, own).map((turn) => turn.number ?? 0));
+  writeFileSync(path, String(number));
+  for (;;) {
+    const others = otherTurns(directory, own);
+    if (!others.some((turn) => turn.number === null)) {
+      const ahead = others.filter((turn) => turn.number < number || (turn.number === number && turn.name < own)).length;
+      if (ahead < limit) return path;
+    }
+    await sleep(GATE_TURN_POLL_MS);
+  }
+}
+
+/** The exit status a shell reports: the exit code, or 128 plus the number of the signal that ended it. */
+function exitStatus(code, signal) {
+  if (code !== null) return code;
+  const number = osConstants.signals[signal];
+  return Number.isInteger(number) ? 128 + number : 1;
+}
+
+const REQUEST_ACTIONS = { approve: 'accepted', reject: 'rejected' };
+
+/**
+ * `request approve <key>` and `request reject <key> --reason <text>`: the action and the key are positional,
+ * which the option parser does not accept, so they are taken off before it runs.
+ */
+function requestArguments(rest) {
+  const [action, key, ...more] = rest;
+  if (!(action in REQUEST_ACTIONS)) throw new UsageError(`request needs an action: request approve <key> or request reject <key> --reason <text>`);
+  if (key === undefined || key.startsWith('--')) throw new UsageError(`request ${action} needs the key of a draft`);
+  return { action, key, options: parse(more) };
+}
+
+/** A claim without the configuration it pins: that stays in the claim file (and `status`) for `config --work-item`. */
+function withoutConfig(claim) {
+  if (typeof claim !== 'object' || claim === null || Array.isArray(claim)) return claim;
+  const { config: _pinned, ...rest } = claim;
+  return rest;
+}
+
+/**
+ * primary-gates and primary-gates-rerun: run every configured gate on the tip of the primary branch in a
+ * temporary detached checkout, record the result for that branch, log it and print it. With `reuse`, a
+ * result already recorded for the current tip is printed instead and no gate runs and no turn is taken. The
+ * gates run while the process holds one of the `gateConcurrency` gate-run turns, which it waits for otherwise.
+ * The record is written only after every gate has run, so a run that cannot create or prepare the checkout
+ * leaves it as it was.
+ */
+async function runPrimaryGates(root, options, reuse) {
+  const branch = primaryBranch(root, options);
+  const commit = primaryTip(root, branch);
+  if (!commit) throw new Error(`the primary branch ${branch} does not exist; no gate was run and nothing was recorded`);
+  const recorded = readPrimaryGates(root, branch);
+  if (reuse && recorded?.commit === commit) {
+    print(recorded);
+    return recorded.passed ? 0 : 3;
+  }
+  const config = loadConfig(root);
+  const gates = config.gates;
+  const limit = gateLimit(config);
+  // One turn covers every gate of the run; the checkout is created and removed within it.
+  return withGateTurn(root, limit, () => runGatesInCheckout(root, branch, commit, gates));
+}
+
+/** `gateConcurrency` of `config`, refused when it is not an integer of at least 1, as gate-run refuses it. */
+function gateLimit(config) {
+  const limit = config.gateConcurrency;
+  if (!Number.isInteger(limit) || limit < 1) throw new UsageError(`gateConcurrency must be an integer of at least 1, not ${JSON.stringify(limit)}`);
+  return limit;
+}
+
+/**
+ * Runs `work` while this process holds one of `limit` turns shared with gate-run, the file named with its own
+ * pid so that a run that ends in any way, a killed process included, holds nothing (see holdsTurn).
+ */
+async function withGateTurn(root, limit, work) {
+  const turnDirectory = join(stateDirectory(root), 'gate-turns');
+  const turn = `${process.pid}-${randomUUID()}`;
+  try {
+    await takeGateTurn(turnDirectory, turn, limit);
+    return await work();
+  } finally {
+    rmSync(join(turnDirectory, turn), { force: true });
+  }
+}
+
+/**
+ * Check out `commit` in a temporary detached checkout, run `gates` there in order and remove the checkout again.
+ * Returns the result of each gate. Throws when the checkout cannot be created or prepared. Records nothing.
+ */
+function checkGatesAt(root, branch, commit, gates) {
+  const temporary = mkdtempSync(join(tmpdir(), 'sdlc-primary-gates-'));
+  const checkout = join(temporary, 'checkout');
+  let added = false;
+  let created = [];
+  try {
+    try {
+      execFileSync('git', ['-C', root, 'worktree', 'add', '--detach', '--quiet', checkout, commit], {
+        encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: gateEnvironment(),
+      });
+      added = true;
+    } catch (error) {
+      throw new Error(`cannot create a checkout of ${branch} at ${commit}: ${String(error?.stderr ?? error?.message ?? error).trim()}`);
+    }
+    created = prepareCheckout(root, checkout);
+    return runGates(gates, checkout, temporary);
+  } finally {
+    removeCheckout(root, temporary, checkout, added, created);
+  }
+}
+
+/** The part of runPrimaryGates that runs while it holds a turn: check out `commit`, run `gates`, record and report. */
+function runGatesInCheckout(root, branch, commit, gates) {
+  const result = recordPrimaryResult(root, branch, commit, checkGatesAt(root, branch, commit, gates), false);
+  print(result);
+  return result.passed ? 0 : 3;
+}
+
+/** True when `ancestor` is `commit` or one of its ancestors. */
+function isAncestor(root, ancestor, commit) {
+  return git(root, ['merge-base', '--is-ancestor', ancestor, commit]) !== undefined;
+}
+
+/** Runs `work` while holding the short mutex of the primary-gates files of `branch`; a dead owner holds nothing. */
+function withBranchLock(root, branch, work) {
+  const directory = join(stateDirectory(root), 'primary-gates-locks');
+  mkdirSync(directory, { recursive: true });
+  const lock = join(directory, `${encodeURIComponent(branch)}.lock`);
+  const deadline = Date.now() + 60_000;
+  for (;;) {
+    try {
+      mkdirSync(lock);
+      writeFileSync(join(lock, 'pid'), String(process.pid));
+      break;
+    } catch (error) {
+      if (error?.code !== 'EEXIST') throw error;
+      let owner = Number.NaN;
+      try {
+        owner = Number(readFileSync(join(lock, 'pid'), 'utf8'));
+      } catch {
+        // its owner is between creating the directory and naming itself
+      }
+      let abandoned = Number.isInteger(owner) && !holdsTurn(owner);
+      if (!abandoned && !Number.isInteger(owner)) {
+        try {
+          abandoned = Date.now() - lstatSync(lock).mtimeMs > 10_000;
+        } catch {
+          abandoned = false;
+        }
+      }
+      if (abandoned) {
+        rmSync(lock, { recursive: true, force: true });
+        continue;
+      }
+      if (Date.now() > deadline) throw new Error(`the primary-gates mutex ${lock} stayed held by process ${owner}`);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+    }
+  }
+  try {
+    return work();
+  } finally {
+    rmSync(lock, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Record the result of running `results` at `commit`, as primary-gates does: the record of the branch, and the
+ * `primary-gates` event. A verification does not replace the record of a commit that contains its own (a later
+ * tip's result, which an earlier tip that ends late must not overwrite). A passing result updates the last
+ * passing commit of the branch and removes the master-broken signal when its tip is `commit` or an ancestor.
+ */
+function recordPrimaryResult(root, branch, commit, results, verification) {
+  const result = { branch, commit, passed: results.every((gate) => gate.passed), gates: results, at: new Date().toISOString() };
+  return withBranchLock(root, branch, () => {
+    const recorded = readPrimaryGates(root, branch);
+    const stale = verification && recorded !== undefined && recorded.commit !== commit && isAncestor(root, commit, recorded.commit);
+    if (!stale) writeJsonFile(primaryGatesPath(root, branch), result);
+    logEvent(root, { type: 'primary-gates', branch, commit, passed: result.passed, failing: results.filter((gate) => !gate.passed).map((gate) => gate.command), ...(stale ? { stale: true } : {}) });
+    if (result.passed) notePrimaryPass(root, branch, commit);
+    return result;
+  });
+}
+
+/** A passing result at `commit`, under the branch mutex: remember it as the last good commit and clear the signal it covers. */
+function notePrimaryPass(root, branch, commit) {
+  const passed = readPrimaryGatesPassed(root, branch);
+  if (passed === undefined || passed.commit === commit || !isAncestor(root, commit, passed.commit)) {
+    writeJsonFile(primaryGatesPassedPath(root, branch), { branch, commit, at: new Date().toISOString() });
+  }
+  const signal = readMasterBroken(root, branch);
+  if (signal !== undefined && isAncestor(root, signal.tip, commit)) {
+    rmSync(masterBrokenPath(root, branch), { force: true });
+    logEvent(root, { type: 'master-broken-cleared', branch, tip: signal.tip, passedAt: commit });
+  }
+}
+
+/**
+ * The commits of `branch` whose recorded result passed and that are ancestors of `commit` (not `commit` itself):
+ * the last passing commit and the recorded result when it passed. The latest of them, the one that contains the
+ * others, or undefined when there is none.
+ */
+function lastGoodCommit(root, branch, commit) {
+  const recorded = readPrimaryGates(root, branch);
+  const candidates = [readPrimaryGatesPassed(root, branch)?.commit, recorded?.passed ? recorded.commit : undefined]
+    .filter((candidate) => typeof candidate === 'string' && candidate !== commit && isAncestor(root, candidate, commit));
+  return candidates.reduce((best, candidate) => (best === undefined || isAncestor(root, best, candidate) ? candidate : best), undefined);
+}
+
+/** True when a passing result is recorded for a commit that contains `commit` and is not `commit` itself. */
+function passedLater(root, branch, commit) {
+  const recorded = readPrimaryGates(root, branch);
+  return [readPrimaryGatesPassed(root, branch)?.commit, recorded?.passed ? recorded.commit : undefined]
+    .some((candidate) => typeof candidate === 'string' && candidate !== commit && isAncestor(root, commit, candidate));
+}
+
+/**
+ * The first bad merge between `lastGood` (passing) and `commit` (failing): the earliest merge commit of the
+ * first-parent history in `lastGood..commit` at which the gates fail, by binary search, so that a range of n
+ * merges takes at most ceil(log2(n)) probes; a merge `commit` itself is known bad and is not probed. Null
+ * when no merge of the range is bad (a failing tip that is no merge on top of passing merges) or a probe cannot run.
+ * A probe runs every gate in a temporary checkout within a turn and records nothing.
+ */
+async function bisectFirstBadMerge(root, branch, commit, lastGood, gates, limit) {
+  const merges = (git(root, ['rev-list', '--first-parent', '--merges', '--reverse', `${lastGood}..${commit}`]) ?? '').split('\n').filter(Boolean);
+  let low = 0;
+  let high = merges.at(-1) === commit ? merges.length - 1 : merges.length;
+  let probes = 0;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    probes += 1;
+    const results = await withGateTurn(root, limit, () => checkGatesAt(root, branch, merges[middle], gates));
+    if (results.every((gate) => gate.passed)) low = middle + 1;
+    else high = middle;
+  }
+  return { firstBadMerge: low < merges.length ? merges[low] : null, probes };
+}
+
+/**
+ * The detached process of `primary-gates-verify` (internal command `primary-gates-verify-run --primary <branch>
+ * --commit <commit>`): verify `commit`, record the result, and set, update or clear the master-broken signal.
+ * Logs a `primary-gates-verify` event with phase `end` and its outcome whatever happens.
+ */
+async function runVerification(root, options) {
+  const branch = required(options, 'primary');
+  const commit = required(options, 'commit');
+  const end = { type: 'primary-gates-verify', phase: 'end', branch, commit };
+  try {
+    const config = loadConfig(root);
+    const gates = config.gates;
+    const limit = gateLimit(config);
+    const results = await withGateTurn(root, limit, () => checkGatesAt(root, branch, commit, gates));
+    const failing = results.filter((gate) => !gate.passed).map((gate) => gate.command);
+    if (failing.length === 0) {
+      recordPrimaryResult(root, branch, commit, results, true);
+      logEvent(root, { ...end, outcome: 'passed' });
+      return;
+    }
+    // Under the mutex: a failure that a passing result of a later commit covers sets nothing; otherwise the signal
+    // is set at once (the hold must not wait for the bisect), and the bisect is the part that takes long.
+    const decision = withBranchLock(root, branch, () => {
+      if (passedLater(root, branch, commit)) return { superseded: true };
+      const signal = readMasterBroken(root, branch);
+      const at = new Date().toISOString();
+      if (signal !== undefined) {
+        if (signal.tip !== commit && isAncestor(root, commit, signal.tip)) return { signal };
+        const updated = { ...signal, tip: commit, gates: failing, at };
+        writeJsonFile(masterBrokenPath(root, branch), updated);
+        return { signal: updated };
+      }
+      const lastGood = lastGoodCommit(root, branch, commit) ?? null;
+      const set = { branch, tip: commit, gates: failing, firstBadMerge: null, lastGood, at };
+      writeJsonFile(masterBrokenPath(root, branch), set);
+      logEvent(root, { type: 'master-broken-set', branch, tip: commit, gates: failing, lastGood });
+      return { signal: set, bisect: lastGood !== null };
+    });
+    if (decision.superseded) {
+      logEvent(root, { ...end, outcome: 'superseded' });
+      return;
+    }
+    let probes = 0;
+    if (decision.bisect) {
+      let found = { firstBadMerge: null, probes: 0 };
+      try {
+        found = await bisectFirstBadMerge(root, branch, commit, decision.signal.lastGood, gates, limit);
+      } catch (error) {
+        logEvent(root, { type: 'primary-gates-verify', phase: 'bisect-failed', branch, commit, error: error instanceof Error ? error.message : String(error) });
+      }
+      probes = found.probes;
+      withBranchLock(root, branch, () => {
+        const current = readMasterBroken(root, branch);
+        if (current === undefined || current.firstBadMerge !== null || current.lastGood !== decision.signal.lastGood) return;
+        writeJsonFile(masterBrokenPath(root, branch), { ...current, firstBadMerge: found.firstBadMerge });
+        logEvent(root, { type: 'master-broken-located', branch, tip: current.tip, firstBadMerge: found.firstBadMerge, probes });
+      });
+    }
+    recordPrimaryResult(root, branch, commit, results, true);
+    logEvent(root, { ...end, outcome: 'failed', probes });
+  } catch (error) {
+    logEvent(root, { ...end, outcome: 'error', error: error instanceof Error ? error.message : String(error) });
+  }
+}
+
 const commands = {
   config(root, options) {
-    const config = loadConfig(root);
+    const config = loadConfig(root, options['work-item'] === undefined ? undefined : workItem(options, true));
     const value = options.key === undefined ? config : config[options.key] ?? null;
     // A string is printed as it is: an empty value must read as empty in a shell, not as `""`.
     if (options.key !== undefined && typeof value === 'string') console.log(value);
     else print(value);
   },
 
-  gates(root) {
-    for (const gate of loadConfig(root).gates) console.log(gate);
+  gates(root, options) {
+    for (const gate of loadConfig(root, options['work-item'] === undefined ? undefined : workItem(options, true)).gates) console.log(gate);
+  },
+
+  // Writes nothing to stdout, and to stderr only its own errors, all of them before any command starts.
+  async 'gate-run'(root, options) {
+    // The steward has no work item, so its name is accepted as `claim` accepts it; every other value must be a work-item identifier.
+    const workItemId = options['work-item'] === 'steward' ? 'steward' : workItem(options);
+    const agent = required(options, 'agent');
+    const command = required(options, 'command');
+    const limit = loadConfig(root).gateConcurrency;
+    if (!Number.isInteger(limit) || limit < 1) throw new UsageError(`gateConcurrency must be an integer of at least 1, not ${JSON.stringify(limit)}`);
+    const directory = join(stateDirectory(root), 'gate-turns');
+    const runId = randomUUID();
+    const own = `${process.pid}-${runId}`;
+    const run = { runId, workItemId, agent, command };
+    const startedAt = Date.now();
+    logEvent(root, { type: 'gate-start', ...run });
+
+    // A signal to gate-run goes to every process of its command while it runs, and to no process outside the
+    // command; before that, the run ends without starting it.
+    let child;
+    const onSignal = (signal) => {
+      if (child) {
+        const below = descendantsOf(child.pid);
+        // The shell first, so that it starts no further command; then everything it started.
+        child.kill(signal);
+        for (const pid of below) {
+          try {
+            process.kill(pid, signal);
+          } catch {
+            // already gone
+          }
+        }
+        return;
+      }
+      rmSync(join(directory, own), { force: true });
+      process.exit(exitStatus(null, signal));
+    };
+    for (const signal of FORWARDED_SIGNALS) process.on(signal, onSignal);
+    try {
+      const turnPath = await takeGateTurn(directory, own, limit);
+      const commandStart = Date.now();
+      const ended = await new Promise((resolveRun) => {
+        child = spawn(command, { shell: true, stdio: 'inherit', cwd: process.cwd() });
+        child.on('error', (error) => resolveRun({ error }));
+        child.on('exit', (code, signal) => resolveRun({ code, signal }));
+      });
+      const commandEnd = Date.now();
+      rmSync(turnPath, { force: true });
+      if (ended.error) {
+        console.error(`sdlc-orchestrator-state: could not start the command: ${ended.error.message}`);
+      }
+      const exitCode = ended.error ? 127 : exitStatus(ended.code, ended.signal);
+      logEvent(root, { type: 'gate-end', ...run, waitMs: commandStart - startedAt, runMs: commandEnd - commandStart, exitCode });
+      return exitCode;
+    } finally {
+      for (const signal of FORWARDED_SIGNALS) process.off(signal, onSignal);
+      rmSync(join(directory, own), { force: true });
+    }
   },
 
   status(root) {
@@ -314,7 +1092,8 @@ const commands = {
       repository: root,
       entry: entryOwner(root),
       claims: listClaims(root),
-      locks: Object.fromEntries(LOCK_NAMES.map((name) => [name, lockOwner(root, name)])),
+      // The branch locks (one per work item) are not listed here: the classification names the holder of each in its reason.
+      locks: Object.fromEntries(LOCK_NAMES.filter((name) => name !== 'branch').map((name) => [name, name === 'integrator' ? integratorLocks(root) : lockOwner(root, name)])),
       items,
     });
   },
@@ -325,17 +1104,36 @@ const commands = {
     const record = {
       workItemId: id, stage: required(options, 'stage'), agent: required(options, 'agent'),
       ...(options.round !== undefined ? { round: integer(options, 'round') } : {}),
-      entryPid: entryOwner(root)?.pid ?? null, at: new Date().toISOString(),
+      entryPid: entryOwner(root)?.pid ?? null, at: new Date().toISOString(), config: loadConfig(root),
     };
     mkdirSync(resolve(path, '..'), { recursive: true });
     const existing = readJsonFile(path);
     if (existing) {
-      print({ claimed: false, heldBy: existing });
+      print({ claimed: false, heldBy: withoutConfig(existing) });
       return 2;
     }
+    // The branch refresher (WI-0275) holds a work item's branch lock while it changes the branch. Both sides write
+    // first and check second, so they cannot both proceed: here the claim is written and then the lock is checked,
+    // there the lock is taken and then the claims are checked.
+    const refused = () => {
+      const heldBy = WORK_ITEM_ID.test(id) ? lockOwner(root, 'branch', undefined, id) : null;
+      return heldBy === null ? undefined : heldBy;
+    };
+    const refuse = (heldBy) => {
+      logEvent(root, { type: 'claim-refused', workItemId: id, stage: record.stage, agent: record.agent, lock: 'branch', heldBy });
+      print({ claimed: false, lock: 'branch', heldBy });
+      return 2;
+    };
+    const early = refused();
+    if (early !== undefined) return refuse(early);
     writeJsonFile(path, record);
-    logEvent(root, { type: 'claim', ...record });
-    print({ claimed: true, claim: record });
+    const late = refused();
+    if (late !== undefined) {
+      rmSync(path, { force: true });
+      return refuse(late);
+    }
+    logEvent(root, { type: 'claim', ...withoutConfig(record) });
+    print({ claimed: true, claim: withoutConfig(record) });
     return 0;
   },
 
@@ -345,22 +1143,88 @@ const commands = {
     const existing = readJsonFile(path);
     rmSync(path, { force: true });
     logEvent(root, { type: 'release', workItemId: id, agent: existing?.agent, stage: existing?.stage });
-    print({ released: existing !== undefined, claim: existing ?? null });
+    print({ released: existing !== undefined, claim: existing ? withoutConfig(existing) : null });
+  },
+
+  // Run by the dispatcher when its session starts. Only claims are released: a lock of an ended session
+  // keeps its stale handling, and a needs-user flag stays, so the classification decides what follows.
+  'release-ended'(root, options) {
+    const unexpected = Object.keys(options);
+    if (unexpected.length > 0) throw new UsageError(`release-ended takes no options besides --repository; got --${unexpected[0]}`);
+    const entry = entryOwner(root);
+    const directory = join(stateDirectory(root), 'claims');
+    const released = [];
+    // The claim files listClaims reads, in its order; each file is removed by its own name, never by a
+    // path built from the record it holds.
+    for (const name of existsSync(directory) ? readdirSync(directory).filter((file) => file.endsWith('.json')).sort() : []) {
+      const claim = readJsonFile(join(directory, name));
+      if (typeof claim !== 'object' || claim === null || Array.isArray(claim) || !isStale(claim, entry)) continue;
+      rmSync(join(directory, name), { force: true });
+      logEvent(root, { type: 'release-ended', workItemId: claim.workItemId, stage: claim.stage, agent: claim.agent, endedSession: claim.entryPid });
+      released.push(claim);
+    }
+    print({ released });
+  },
+
+  // Run by the dispatcher at the start of every dispatch cycle (WI-0324). With `staleLock` `release-integrator-when-clean`
+  // it releases each integrator lock that the classification reports stale for a gone holder (not the merge train's lock) when
+  // the main checkout passes its checks, the same ones the classification names in the reason of a lock it keeps. It starts and
+  // repairs nothing: the only things it writes are the lock directory it removes and the event it logs.
+  'release-stale-integrator-locks'(root, options) {
+    const unexpected = Object.keys(options);
+    if (unexpected.length > 0) throw new UsageError(`release-stale-integrator-locks takes no options besides --repository; got --${unexpected[0]}`);
+    const released = [];
+    if (sessionConfiguration(root).config.staleLock !== 'release-integrator-when-clean') {
+      print({ released });
+      return;
+    }
+    const entry = entryOwner(root);
+    for (const attention of classifyRepository(root).attention) {
+      if (attention.kind !== 'stale-lock' || attention.lock !== 'integrator' || typeof attention.target !== 'string') continue;
+      const { target, owner } = attention;
+      // The merge train's lock is judged by its process, whatever its entry session says.
+      if (typeof owner !== 'object' || owner === null || owner.owner === MERGE_TRAIN_OWNER) continue;
+      if (mainCheckoutFindings(root, target).failed.length > 0) continue;
+      // The lock must still be the one that was classified: another holder may have taken it since.
+      if (!isDeepStrictEqual(lockOwner(root, 'integrator', target), owner)) continue;
+      const condition = isStale(owner, entry) ? 'entry-session-ended' : 'no-integrator-claim';
+      const result = releaseLock(root, 'integrator', { owner: owner.owner, workItemId: owner.workItemId }, { override: true, target });
+      if (!result.released) continue;
+      const heldBy = { owner: owner.owner ?? null, workItemId: owner.workItemId ?? null, entryPid: owner.entryPid ?? null };
+      const release = { lock: 'integrator', target, heldBy, condition };
+      logEvent(root, { type: 'stale-lock-released', ...release });
+      released.push(release);
+    }
+    print({ released });
   },
 
   lock(root, options) {
     const name = required(options, 'name');
-    const result = acquireLock(root, name, { owner: required(options, 'owner'), ...(options['work-item'] ? { workItemId: options['work-item'] } : {}) });
-    logEvent(root, { type: result.acquired ? 'lock' : 'lock-refused', lock: name, owner: options.owner, heldBy: result.acquired ? undefined : result.owner });
+    const target = lockTarget(options, name);
+    const owner = { owner: required(options, 'owner'), ...lockWorkItem(options, name) };
+    if (options.pid !== undefined) owner.pid = integer(options, 'pid');
+    const result = acquireLock(root, name, owner, target);
+    logEvent(root, { type: result.acquired ? 'lock' : 'lock-refused', lock: name, ...(target !== undefined ? { target } : {}), ...(name === 'branch' ? { workItemId: owner.workItemId } : {}), owner: options.owner, heldBy: result.acquired ? undefined : result.owner });
     print(result);
     return result.acquired ? 0 : 2;
   },
 
   unlock(root, options) {
     const name = required(options, 'name');
-    const released = releaseLock(root, name);
-    logEvent(root, { type: 'unlock', lock: name });
-    print({ released });
+    const target = lockTarget(options, name);
+    const caller = { owner: required(options, 'owner'), ...lockWorkItem(options, name) };
+    const reason = options.override === undefined ? undefined : required(options, 'override');
+    const { released, heldBy } = releaseLock(root, name, caller, { override: reason !== undefined, target });
+    const targeted = target !== undefined ? { target } : {};
+    if (!released && heldBy !== null) {
+      logEvent(root, { type: 'unlock-refused', lock: name, ...targeted, ...caller, heldBy });
+      print({ released, heldBy });
+      return 2;
+    }
+    const overridden = reason !== undefined && heldBy !== null;
+    logEvent(root, { type: 'unlock', lock: name, ...targeted, ...caller, released, ...(overridden ? { heldBy } : {}), ...(reason !== undefined ? { reason } : {}) });
+    print(overridden ? { released, heldBy } : { released });
+    return 0;
   },
 
   planning(root, options) {
@@ -409,6 +1273,28 @@ const commands = {
     print(state.handoff);
   },
 
+  // Read-only: no logEvent and no write, and no classification, which may store a changed configuration.
+  refreshed(root, options) {
+    const id = workItem(options);
+    const fallback = primaryBranch(root, options);
+    let record;
+    try {
+      record = JSON.parse(git(root, ['show', `${fallback}:.docs/work-items/${id}/work-item.json`]) ?? '');
+    } catch {
+      record = undefined;
+    }
+    const branch = typeof record?.context?.branch?.name === 'string' ? record.context.branch.name : undefined;
+    const primary = options.primary ?? record?.context?.mergeTarget?.branch ?? fallback;
+    const tip = branch === undefined ? undefined : primaryTip(root, branch);
+    const primaryCommit = primaryTip(root, primary);
+    const refresh = readRefresh(root, id) ?? null;
+    const gates = loadConfig(root, id).gates;
+    const covers = tip !== undefined && refreshCoversTip(refresh, tip, gates);
+    const onPrimary = tip !== undefined && primaryCommit !== undefined ? git(root, ['merge-base', '--is-ancestor', primaryCommit, tip]) !== undefined : false;
+    print({ workItemId: id, branch: branch ?? null, tip: tip ?? null, primaryBranch: primary, primaryTip: primaryCommit ?? null, refresh, covers, onPrimary });
+    return covers ? 0 : 3;
+  },
+
   flag(root, options) {
     const id = workItem(options);
     const needsUser = { by: required(options, 'by'), reason: required(options, 'reason'), at: new Date().toISOString() };
@@ -417,14 +1303,68 @@ const commands = {
     print(needsUser);
   },
 
+  hold(root, options) {
+    const id = workItem(options);
+    const reason = options.reason;
+    const hold = { ...(typeof reason === 'string' && reason.length > 0 ? { reason } : {}), at: new Date().toISOString() };
+    updateItemState(root, id, (current) => ({ ...current, hold }));
+    logEvent(root, { type: 'hold', workItemId: id, ...hold });
+    print(hold);
+  },
+
+  pause(root, options) {
+    const stage = pausableStage(options);
+    const current = recordedPauses(root);
+    const pause = { stage, reason: options.reason === undefined || options.reason.length === 0 ? null : options.reason, at: new Date().toISOString() };
+    const index = current.findIndex((entry) => entry.stage === stage);
+    writePauses(root, index < 0 ? [...current, pause] : current.map((entry, position) => (position === index ? pause : entry)));
+    logEvent(root, { type: 'pause', ...pause });
+    print(pause);
+  },
+
+  resume(root, options) {
+    const stage = pausableStage(options);
+    const current = recordedPauses(root);
+    const pause = current.find((entry) => entry.stage === stage) ?? null;
+    if (pause !== null) writePauses(root, current.filter((entry) => entry !== pause));
+    logEvent(root, { type: 'resume', stage });
+    print({ resumed: pause !== null, stage, pause });
+  },
+
+  'wait-planning'(root, options) {
+    const id = workItem(options);
+    const on = options.on ?? [];
+    if (on.length === 0) throw new UsageError('missing --on; name every work item whose plan this work item waits for, each with its own --on');
+    for (const value of on) {
+      if (!WORK_ITEM_ID.test(value)) throw new UsageError(`--on "${value}" is not a work-item identifier`);
+      if (value === id) throw new UsageError(`--on ${value} names the waiting work item itself`);
+    }
+    const by = required(options, 'by');
+    const reason = required(options, 'reason');
+    const state = updateItemState(root, id, (current) => {
+      const recorded = Array.isArray(current.planningWait?.on) ? current.planningWait.on : [];
+      const waitsOn = [...new Set([...recorded, ...on])];
+      return { ...current, planningWait: { on: waitsOn, by, reason, at: new Date().toISOString() } };
+    });
+    logEvent(root, { type: 'wait-planning', workItemId: id, ...state.planningWait });
+    print(state.planningWait);
+  },
+
   clear(root, options) {
     const id = workItem(options);
     const key = required(options, 'key');
-    const keys = { planning: ['planning'], handoff: ['handoff'], scope: ['scopeRequest'], rereview: ['reReview'], 'needs-user': ['needsUser'], all: null };
+    const keys = { planning: ['planning'], handoff: ['handoff'], scope: ['scopeRequest'], rereview: ['reReview'], 'needs-user': ['needsUser'], hold: ['hold'], all: null };
     if (!(key in keys)) throw new UsageError(`--key must be one of ${Object.keys(keys).join(', ')}`);
+    // A merged work item has no integration left to hold, so its kept tip goes (WI-0213); read from the primary branch.
+    const merged = key === 'rereview' && mergedOnPrimary(root, id, fallbackPrimaryBranch(root));
     const state = updateItemState(root, id, (current) => {
       if (keys[key] === null) return {};
       const next = { ...current };
+      if (merged) delete next.clearedReReview;
+      // An accepted re-review keeps holding integrations after the reviewer clears its request (WI-0201).
+      else if (key === 'rereview' && typeof current.reReview?.tip === 'string') {
+        next.clearedReReview = { tip: current.reReview.tip, by: current.reReview.by, clearedAt: new Date().toISOString() };
+      }
       for (const name of keys[key]) delete next[name];
       return next;
     });
@@ -438,7 +1378,7 @@ const commands = {
     const tip = required(options, 'tip');
     if (!/^[0-9a-f]{7,64}$/u.test(tip)) throw new UsageError('--tip must be a commit id');
     const files = options.file ?? [];
-    if (files.length === 0) throw new UsageError('missing --file; name every file both the primary branch and the work item changed');
+    if (files.length === 0) throw new UsageError('missing --file; name the files of the rebase that stopped on a conflict: every file both the primary branch and the work item changed and every file whose conflict was resolved');
     const reReview = { tip, files, by: required(options, 'by'), at: new Date().toISOString() };
     updateItemState(root, id, (current) => ({ ...current, reReview }));
     logEvent(root, { type: 'rereview', workItemId: id, ...reReview });
@@ -459,13 +1399,15 @@ const commands = {
     }
     const primary = primaryBranch(root, options);
     const check = scopeRequestCheck(root, primary, id, task, paths);
+    // `forbidden` is written only when a requested path overlaps a forbiddenFileWrites entry.
+    const forbidden = check.forbidden?.length ? { forbidden: check.forbidden } : {};
     if (check.problems.length > 0) {
-      logEvent(root, { type: 'scope-request-refused', workItemId: id, task, paths, by, problems: check.problems });
-      print({ requested: false, problems: check.problems, overlaps: check.overlaps });
+      logEvent(root, { type: 'scope-request-refused', workItemId: id, task, paths, by, problems: check.problems, ...forbidden });
+      print({ requested: false, problems: check.problems, overlaps: check.overlaps, ...forbidden });
       return 3;
     }
     const scopeRequest = {
-      status: 'requested', task, taskPath: check.taskPath, branch: check.branch, paths: check.paths, overlaps: check.overlaps, reason, by,
+      status: 'requested', task, taskPath: check.taskPath, branch: check.branch, paths: check.paths, overlaps: check.overlaps, ...forbidden, reason, by,
       at: new Date().toISOString(),
     };
     updateItemState(root, id, (current) => ({ ...current, scopeRequest }));
@@ -479,7 +1421,7 @@ const commands = {
     const open = readItemState(root, id).scopeRequest;
     if (open?.status !== 'requested') throw new UsageError(`${id} has no open scope request`);
     const check = scopeRequestCheck(root, primaryBranch(root, options), id, open.task, open.paths);
-    print({ request: open, problems: check.problems, overlaps: check.overlaps });
+    print({ request: open, problems: check.problems, overlaps: check.overlaps, ...(check.forbidden?.length ? { forbidden: check.forbidden } : {}) });
     return check.problems.length > 0 ? 3 : 0;
   },
 
@@ -504,40 +1446,187 @@ const commands = {
     print({ resolved: true, request: open, ...resolution });
   },
 
+  'amend-request'(root, options) {
+    const id = workItem(options);
+    const reason = required(options, 'reason');
+    const by = required(options, 'by');
+    const targets = options.target ?? [];
+    const texts = options.text ?? [];
+    if (targets.length === 0) throw new UsageError('missing --target; give every amendment the work needs, each --target with its own --text');
+    if (targets.length !== texts.length) throw new UsageError(`${targets.length} --target option(s) and ${texts.length} --text option(s); give each --target its own --text`);
+    const open = readItemState(root, id).amendment;
+    if (open?.status === 'requested') {
+      print({ requested: false, reason: 'an amendment request is already open for this work item; wait for its review', open });
+      return 2;
+    }
+    const conflictsWith = options['conflicts-with'] ?? [];
+    const check = amendmentRequestCheck(root, primaryBranch(root, options), id, targets.map((target, index) => ({ target, text: texts[index] })), conflictsWith);
+    if (check.problems.length > 0) {
+      logEvent(root, { type: 'amend-request-refused', workItemId: id, targets, by, problems: check.problems });
+      print({ requested: false, problems: check.problems });
+      return 3;
+    }
+    const amendment = { status: 'requested', branch: check.branch, amendments: check.amendments, conflictsWith: check.conflictsWith, reason, by, at: new Date().toISOString() };
+    updateItemState(root, id, (current) => ({ ...current, amendment }));
+    logEvent(root, { type: 'amend-request', workItemId: id, ...amendment });
+    print({ requested: true, amendment });
+    return 0;
+  },
+
+  'amend-resolve'(root, options) {
+    const id = workItem(options);
+    const decision = required(options, 'decision');
+    if (!SCOPE_DECISIONS.includes(decision)) throw new UsageError(`--decision must be one of ${SCOPE_DECISIONS.join(', ')}`);
+    const by = required(options, 'by');
+    if (decision === 'rejected') required(options, 'reason');
+    const open = readItemState(root, id).amendment;
+    if (open?.status !== 'requested') throw new UsageError(`${id} has no open amendment request`);
+    const targets = open.amendments.map((entry) => entry.target);
+    const resolution = { decision, by, ...(options.reason ? { reason: options.reason } : {}), at: new Date().toISOString() };
+    updateItemState(root, id, (current) => {
+      const next = { ...current };
+      delete next.amendment;
+      if (decision === 'rejected') {
+        next.needsUser = { by, reason: `amendment request for ${targets.join(', ')} rejected: ${options.reason}`, at: resolution.at };
+      }
+      return next;
+    });
+    logEvent(root, { type: 'amend-resolve', workItemId: id, targets, ...resolution });
+    print({ resolved: true, request: open, ...resolution });
+  },
+
+  'merge-as-is'(root, options) {
+    const id = workItem(options);
+    const review = required(options, 'review');
+    const findings = options.finding ?? [];
+    if (findings.length === 0) throw new UsageError('missing --finding; name every open blocker and required finding of the review record, each with its own --finding');
+    const reason = required(options, 'reason').trim();
+    if (reason.length === 0) throw new UsageError('--reason must give the user\'s reason');
+    const facts = reviewLimitState(root, id, options.primary !== undefined ? { primary: options.primary } : {});
+    if (facts.problem) throw new Error(`${facts.problem}; nothing was recorded`);
+    const problems = [];
+    if (review !== facts.review) problems.push(`--review ${review} is not the latest review record of ${id}, ${facts.review}`);
+    const accepted = [...new Set(findings)];
+    const notOpen = accepted.filter((finding) => !facts.openFindings.includes(finding));
+    if (notOpen.length > 0) problems.push(`not an open finding of ${facts.review}: ${notOpen.join(', ')}`);
+    const unnamed = facts.blockingFindings.filter((finding) => !accepted.includes(finding));
+    if (unnamed.length > 0) problems.push(`open blocker or required finding(s) of ${facts.review} not named with --finding: ${unnamed.join(', ')}`);
+    if (problems.length > 0) throw new Error(`${problems.join('; ')}; nothing was recorded`);
+    const decision = {
+      workItemId: id, decidedBy: 'user', review: facts.review, round: facts.round, reviewBlob: facts.reviewBlob, reviewCommit: facts.reviewCommit ?? null,
+      acceptedFindings: accepted, openFindings: facts.openFindings, reason, at: new Date().toISOString(),
+    };
+    updateItemState(root, id, (current) => ({ ...current, mergeAsIs: decision }));
+    logEvent(root, { type: 'merge-as-is', ...decision });
+    print(decision);
+  },
+
+  escalate(root, options) {
+    const id = workItem(options);
+    const point = required(options, 'point');
+    if (!ESCALATION_POINTS.includes(point)) throw new UsageError(`--point must be one of ${ESCALATION_POINTS.join(', ')}`);
+    const areas = [...new Set(options.area ?? [])];
+    if (areas.length === 0) throw new UsageError('missing --area; name every escalation area the work item touches, each with its own --area ESCALATION-<n>');
+    const invalid = areas.filter((area) => !ESCALATION_AREA.test(area));
+    if (invalid.length > 0) throw new UsageError(`--area must be an escalation area identifier ESCALATION-<n>, not ${invalid.map((area) => `"${area}"`).join(', ')}`);
+    const by = required(options, 'by');
+    const reason = required(options, 'reason').trim();
+    if (reason.length === 0) throw new UsageError('--reason must say why the work item touches the areas');
+    const open = readItemState(root, id).escalation;
+    if (open) {
+      print({ escalated: false, reason: 'an escalation is already open for this work item; wait for the user\'s decision', open });
+      return 2;
+    }
+    const escalation = { point, areas, by, reason, at: new Date().toISOString() };
+    updateItemState(root, id, (current) => ({ ...current, escalation }));
+    logEvent(root, { type: 'escalate', workItemId: id, ...escalation });
+    print(escalation);
+  },
+
+  'escalation-decide'(root, options) {
+    const id = workItem(options);
+    const decision = required(options, 'decision');
+    if (!SCOPE_DECISIONS.includes(decision)) throw new UsageError('--decision must be approved or rejected');
+    const decidedBy = required(options, 'by');
+    const reason = required(options, 'reason').trim();
+    if (reason.length === 0) throw new UsageError('--reason must give the user\'s reason');
+    const open = readItemState(root, id).escalation;
+    if (!open) throw new UsageError(`${id} has no open escalation to decide`);
+    const at = new Date().toISOString();
+    const record = {
+      workItemId: id, point: open.point, areas: open.areas, escalatedBy: open.by, escalationReason: open.reason, escalatedAt: open.at,
+      decision, decidedBy, reason, at,
+    };
+    updateItemState(root, id, (current) => {
+      const { escalation: _open, ...rest } = current;
+      const next = { ...rest, escalationDecisions: [...(Array.isArray(current.escalationDecisions) ? current.escalationDecisions : []), record] };
+      // A rejection keeps the work item stopped until the user clears the flag.
+      if (decision === 'rejected') {
+        next.needsUser = { by: decidedBy, reason: `escalation at point ${open.point} (${open.areas.join(', ')}) rejected: ${reason}`, at };
+      }
+      return next;
+    });
+    logEvent(root, { type: 'escalation-decide', ...record });
+    print(record);
+  },
+
   'primary-gates'(root, options) {
+    return runPrimaryGates(root, options, true);
+  },
+
+  'primary-gates-rerun'(root, options) {
+    return runPrimaryGates(root, options, false);
+  },
+
+  // Starts the verification in a detached process of this script and returns at once; see the usage header.
+  'primary-gates-verify'(root, options) {
     const branch = primaryBranch(root, options);
     const commit = primaryTip(root, branch);
-    if (!commit) throw new Error(`the primary branch ${branch} does not exist; no gate was run and nothing was recorded`);
+    if (!commit) throw new Error(`the primary branch ${branch} does not exist; no verification was started and nothing was recorded`);
+    const child = spawn(process.execPath, [import.meta.filename, 'primary-gates-verify-run', '--repository', root, '--primary', branch, '--commit', commit], {
+      cwd: root, env: process.env, detached: true, stdio: 'ignore',
+    });
+    child.on('error', () => {});
+    child.unref();
+    logEvent(root, { type: 'primary-gates-verify', phase: 'start', branch, commit, pid: child.pid ?? null });
+    print({ branch, commit, started: true, pid: child.pid ?? null });
+  },
+
+  // Internal: what the detached process of primary-gates-verify runs.
+  'primary-gates-verify-run'(root, options) {
+    return runVerification(root, options);
+  },
+
+  // Read-only: no logEvent and no write.
+  'primary-gates-check'(root, options) {
+    const branch = primaryBranch(root, options);
+    const tip = primaryTip(root, branch);
+    if (!tip) throw new Error(`the primary branch ${branch} does not exist`);
+    const signal = readMasterBroken(root, branch) ?? null;
+    const id = options['work-item'] === undefined ? null : workItem(options);
+    let admitted = null;
+    if (id !== null) {
+      const admission = readItemState(root, id).primaryGatesAdmission;
+      admitted = signal !== null && admission?.branch === branch && admission?.commit === signal.tip;
+    }
+    print({ branch, tip, signal, workItem: id, admitted });
+    return signal !== null && admitted !== true ? 3 : 0;
+  },
+
+  'primary-gates-admit'(root, options) {
+    const id = workItem(options);
+    const branch = primaryBranch(root, options);
+    const tip = primaryTip(root, branch);
+    if (!tip) throw new Error(`the primary branch ${branch} does not exist; nothing was recorded`);
     const recorded = readPrimaryGates(root, branch);
-    if (recorded?.commit === commit) {
-      print(recorded);
-      return recorded.passed ? 0 : 3;
+    if (recorded?.commit !== tip || recorded.passed !== false) {
+      const found = recorded === undefined ? 'no result is recorded' : recorded.commit !== tip ? `the recorded result is for ${recorded.commit}` : 'the recorded result passed';
+      throw new Error(`no failing gate result is recorded for the tip ${tip} of ${branch} (${found}); nothing holds the integration, so nothing was recorded`);
     }
-    const gates = loadConfig(root).gates;
-    const temporary = mkdtempSync(join(tmpdir(), 'sdlc-primary-gates-'));
-    const checkout = join(temporary, 'checkout');
-    let added = false;
-    let created = [];
-    let results;
-    try {
-      try {
-        execFileSync('git', ['-C', root, 'worktree', 'add', '--detach', '--quiet', checkout, commit], {
-          encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: gateEnvironment(),
-        });
-        added = true;
-      } catch (error) {
-        throw new Error(`cannot create a checkout of ${branch} at ${commit}: ${String(error?.stderr ?? error?.message ?? error).trim()}`);
-      }
-      created = prepareCheckout(root, checkout);
-      results = runGates(gates, checkout, temporary);
-    } finally {
-      removeCheckout(root, temporary, checkout, added, created);
-    }
-    const result = { branch, commit, passed: results.every((gate) => gate.passed), gates: results, at: new Date().toISOString() };
-    writeJsonFile(primaryGatesPath(root, branch), result);
-    logEvent(root, { type: 'primary-gates', branch, commit, passed: result.passed, failing: results.filter((gate) => !gate.passed).map((gate) => gate.command) });
-    print(result);
-    return result.passed ? 0 : 3;
+    const primaryGatesAdmission = { branch, commit: tip, at: new Date().toISOString() };
+    updateItemState(root, id, (current) => ({ ...current, primaryGatesAdmission }));
+    logEvent(root, { type: 'primary-gates-admit', workItemId: id, ...primaryGatesAdmission });
+    print({ workItemId: id, ...primaryGatesAdmission });
   },
 
   'primary-gates-show'(root, options) {
@@ -546,6 +1635,21 @@ const commands = {
     if (!tip) throw new Error(`the primary branch ${branch} does not exist`);
     const result = readPrimaryGates(root, branch) ?? null;
     print({ branch, tip, current: result?.commit === tip, result });
+  },
+
+  // Writes nothing: no logEvent, and the configuration layer is a temporary directory outside the repository.
+  validate(root, options) {
+    const id = workItem(options);
+    const args = [join(SDLC_ROOT, 'bin', 'cli.js'), 'work-item', 'validate', '--work-item', id, '--json'];
+    const carried = isSdlcRepository(root) ? callerConfigLayer() : undefined;
+    if (carried === undefined) return runPassingThrough(args, root, process.env);
+    const layer = mkdtempSync(join(tmpdir(), 'sdlc-validate-config-'));
+    try {
+      writeJsonFile(join(layer, 'config.json'), { schema: SDLC_CONFIG_SCHEMA, ...carried, schemaRegistryRoot: root });
+      return runPassingThrough(args, root, { ...process.env, SDLC_CONFIG: layer });
+    } finally {
+      rmSync(layer, { recursive: true, force: true });
+    }
   },
 
   event(root, options) {
@@ -565,6 +1669,13 @@ const commands = {
     print(usageReport(repository, runRecords(transcripts, repository), tiers));
   },
 
+  // Read-only: no logEvent, no file and no directory; see the usage above.
+  'filing-target'(root) {
+    const target = filingTarget(root);
+    if (target.problem !== undefined) throw new Error(target.problem);
+    print({ schema: FILING_TARGET_SCHEMA, ...target });
+  },
+
   'steward-baseline'(root) {
     const file = stewardStateFile(root);
     const existing = readJsonFile(file);
@@ -573,7 +1684,7 @@ const commands = {
       return;
     }
     const sdlc = isSdlcRepository(root);
-    const carried = sdlc ? committedStewardState() : undefined;
+    const carried = sdlc ? committedStewardState(sourceRepository(root).directory) : undefined;
     const covered = carried?.covered ?? [...classifyRepository(root).completed].sort();
     writeJsonFile(file, carried ?? (sdlc ? { reviewedAt: null, covered } : { covered }));
     const source = carried ? { carriedFrom: COMMITTED_STEWARD_STATE_PATH } : {};
@@ -610,18 +1721,73 @@ const commands = {
     logEvent(root, { type: 'steward-reviewed', workItems: ids, added, reviewedAt: recorded });
     print({ repository: root, file, added, covered: covered.length, reviewedAt: recorded });
   },
+
+  // Moves one draft of the main checkout's requires-approval/; see the usage above.
+  request(root, options) {
+    const { action, key } = options.request;
+    if (!REQUEST_DRAFT_KEY.test(key)) throw new UsageError(`"${key}" is not a draft key: the file name of a draft without .md (letters, digits, ".", "_" and "-", starting with a letter or digit)`);
+    const reason = action === 'reject' ? required(options, 'reason') : undefined;
+    const source = join(requestDraftDirectory(root, 'requires-approval'), `${key}.md`);
+    let isFile = false;
+    try {
+      isFile = lstatSync(source).isFile();
+    } catch {
+      // reported below
+    }
+    if (!isFile) throw new Error(`no draft ${key} awaits approval: ${source} does not exist`);
+    const directory = requestDraftDirectory(root, REQUEST_ACTIONS[action]);
+    const target = join(directory, `${key}.md`);
+    if (exists(target)) throw new Error(`${target} already exists; nothing was moved`);
+    mkdirSync(directory, { recursive: true });
+    renameSync(source, target);
+    if (reason !== undefined) writeFileSync(join(directory, `${key}.reason`), `${reason}\n`);
+    const event = { type: action === 'approve' ? 'request-approved' : 'request-rejected', key, path: target, ...(reason !== undefined ? { reason } : {}) };
+    logEvent(root, event);
+    print({ [action === 'approve' ? 'approved' : 'rejected']: true, key, path: target, ...(reason !== undefined ? { reason } : {}) });
+  },
+
+  'stability-baseline'(root) {
+    const file = stabilityCoveragePath(root);
+    if (existsSync(file)) {
+      print({ created: false, repository: root, covered: readStabilityCoverage(root)?.covered.length ?? null, file });
+      return;
+    }
+    const record = { reviewedAt: null, covered: [...classifyRepository(root).completed].sort() };
+    writeStabilityCoverage(root, record);
+    logEvent(root, { type: 'stability-baseline', covered: record.covered.length });
+    print({ created: true, repository: root, covered: record.covered.length, file });
+  },
+
+  'stability-reviewed'(root, options) {
+    const ids = required(options, 'covered').split(',').map((id) => id.trim());
+    const invalid = ids.filter((id) => !WORK_ITEM_ID.test(id));
+    if (invalid.length > 0) throw new UsageError(`--covered entries that are not work-item identifiers: ${invalid.map((id) => `"${id}"`).join(', ')}`);
+    const current = readStabilityCoverage(root);
+    if (!current) throw new UsageError(`no stability-improver coverage record at ${stabilityCoveragePath(root)}; run stability-baseline first`);
+    const record = { ...current, reviewedAt: new Date().toISOString(), covered: [...new Set([...current.covered, ...ids])].sort() };
+    writeStabilityCoverage(root, record);
+    logEvent(root, { type: 'stability-reviewed', covered: ids });
+    print(record);
+  },
 };
 
 if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
   const [name, ...rest] = process.argv.slice(2);
   try {
     if (!name || !(name in commands)) throw new UsageError(`unknown command "${name ?? ''}"; expected one of ${Object.keys(commands).join(', ')}`);
-    const options = parse(rest, REPEATABLE_FOR[name]);
+    let options;
+    if (name === 'request') {
+      const { action, key, options: parsed } = requestArguments(rest);
+      options = { ...parsed, request: { action, key } };
+    } else {
+      options = parse(rest, REPEATABLE_FOR[name]);
+    }
     const start = options.repository ?? process.cwd();
     const root = repositoryRoot(start);
     if (!root) throw new UsageError(`not inside a Git repository: ${start}`);
     delete options.repository;
-    process.exitCode = withCommonDirectoryMemo(() => commands[name](root, options)) ?? 0;
+    // gate-run, primary-gates and primary-gates-rerun are the asynchronous commands: they wait for a turn.
+    process.exitCode = (await withCommonDirectoryMemo(() => commands[name](root, options))) ?? 0;
   } catch (error) {
     console.error(`sdlc-orchestrator-state: ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;

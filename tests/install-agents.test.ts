@@ -37,7 +37,7 @@ async function createFixture(options: { readonly withAgents: boolean } = { withA
 }
 
 async function install(fixture: Fixture, args: readonly string[] = [], cwd = fixture.root) {
-  const { stdout } = await execFileAsync(process.execPath, [fixture.installer, ...args], { cwd, env: { ...process.env, HOME: fixture.home } });
+  const { stdout } = await execFileAsync(process.execPath, [fixture.installer, '--link-source', ...args], { cwd, env: { ...process.env, HOME: fixture.home } });
   return JSON.parse(stdout) as { agents: { status: string; path?: string; target?: string; reason?: string } };
 }
 

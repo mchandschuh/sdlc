@@ -4,7 +4,7 @@ taskUid: WI-0137-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0137-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the test-concurrency offender report and the filed work items
 objective: Independently review the WI-0137 report and the filed work items against the requirements, non-goals and test strategy before merge.
 references:
@@ -43,7 +43,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -89,4 +89,101 @@ task:
         ref: .docs/work-items/WI-0137/steps/WI-0137-10000000-test-strategy.yaml
         purpose: Check each test case against the report and its evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 58c94c53 (WI-0137-test-concurrency-offenders, merge base c08ba3aa; one implementation commit). The decision is accepted: no high finding. The deliverable, .docs/work-items/WI-0137/test-concurrency-report.md, records 20 full-suite runs at c08ba3aa (18 overlapped by other full-suite runs, solo-1 and solo-3 not overlapped), 21 offenders O1 to O21 that failed only in overlapping runs, four groups with one cause, responsible files and a solution each, and the work item covering each member. The reviewer recomputed every claim that the test cases check from the implementer's raw run reports and /proc monitor log rather than from the report: per-run commit, start, end, exit and test counts; the per-run overlap counts (0, 5, 5, 5, 5, 4, 4, 4, 5, 5, 5, 5, 5, 5, 6, 6, 6, 6, 1, 0) with an independent classifier; that solo-1 and solo-3 saw only other agents' single-file runs; the 21 distinct overlapping-run failures with their failing runs; and no failure in either solo run. Every file:line, test name and code location the report cites matches the tree at c08ba3aa. The three filed requests WI-0209, WI-0210 and WI-0211 were each created by one `WI-####: request: <title>` commit on master that adds only its work-item-request.md, and each names its members, the cause and the solution; WI-0209 has since been planned through the WI-0209-planning merge af14b029, not by this branch. The covering items WI-0104, WI-0105 and WI-0106 are active at the pinned master 4a855b41 and on master now, and their requests name O1 and O2, O18, and O3 and O4. The branch changes only .docs/work-items/WI-0137/. Gates pass at 58c94c53. Two lesser findings, neither pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "TC-RUNS-RECORDED: every one of the 20 rows of the Runs table states its command, commit c08ba3aa, worktree (header), UTC start and end, seconds, the number of other full-suite runs that overlapped it, load, exit and counts, and each run lists its failed tests with first lines or none. The reviewer's recomputation from implementer-run-*.json and *.meta.json matches every row (reviewer-verify-runs.mjs), and the overlap counts recomputed from implementer-monitor.jsonl with an independent classifier (non-nested vitest main processes outside the run's own yarn process tree whose command names no test path) match all 20 rows (reviewer-overlap-check.py). solo-1 and solo-3 of the same commit had no other full-suite run; the only other vitest processes were single-file runs in WI-0131, WI-0135 and WI-0143 worktrees (reviewer-solo-check.py); the Method section states how solo was established. TC-OFFENDERS-GROUPED: the overlapping runs failed exactly 21 distinct tests, all listed as O1 to O21 with file:line, full name, failing runs, first failure line and solo durations, and none failed in solo-1 or solo-3, so the also-fails-alone list is correctly empty. Each offender is in exactly one group (G1 O1 to O17, G2 O18, G3 O19 and O20, G4 O21); each group states one cause and names files that exist, and the cited lines (vitest.config.ts without testTimeout, tests/git-hooks.test.ts:468 30_000, src/git/git.ts:241 mkdtemp in tmpdir, tests/cli.test.ts:63 inDirectory with process.chdir, :156 afterEach rm, the process.cwd reads at :1526, :1537, :1552, :1558, tests/git-config-isolation.test.ts:20 and :82) match the code. The concurrency failures named by non-complete requests at 4a855b41 (WI-0104, WI-0105, WI-0106, WI-0108 TC-JSON-LOSSLESS, WI-0115 TC-HOSTILE-GUARD) are O1 to O4, O14, O18 and O21; a broader keyword scan of every non-complete request found no other named concurrency failure (reviewer-scan.mjs), and the report's statement that WI-0050 FIND-012 was resolved in complete WI-0050 holds. G3's causal chain (O19 and O20 fail only in runs where O9 timed out, with O9's fixture path) is consistent with the per-run data. G4's cause is an inference the report labels as such. Lesser: FIND-002."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0137-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "TC-GROUP-SOLUTIONS: G1 sizes each member's limit from durations under overlap or reduces its work; G2 asserts only on the call's own directory; G3 resolves the repository root from the test file and keeps a timed-out test from moving the working directory; G4 establishes the failing child test and gives the child runs a private TMPDIR, or removes another established dependence. None skips, removes or retries a test or limits concurrent suite runs, and F3 correctly excludes WI-0108's concurrency limit as a solution. TC-FILED-ITEMS: reproduced EXEC-004; ce8588eb (WI-0209), 3a53221e (WI-0210) and 74f1346a (WI-0211) each have the subject `<id>: request: <title>` and the single name-status line `A .docs/work-items/<id>/work-item-request.md`; WI-0209 names O5 to O17, WI-0210 O19 and O20, WI-0211 O21, each with cause and solution, and no identifier serves two groups. TC-COVERED-GROUPS: reproduced EXEC-005; WI-0104, WI-0105 and WI-0106 are active at 4a855b41 and on master; G2 has WI-0105 and no filed item; G1 is partly covered and WI-0209 names exactly the members WI-0104 and WI-0106 do not. Coverage is counted by naming, as WI-0137_REQ_002_AC_003 ties it to a request that names the members; F1 records that WI-0106's branch would also fix some WI-0209 members, and WI-0209 says what then remains. TC-SCOPE: reproduced; `git diff --name-status master...HEAD` lists only the strategy and implementation records and the new report under .docs/work-items/WI-0137/, and work-item validate exits 0 valid. No forbiddenFileWrites path changed, every changed path is inside the implementation ownedPaths or is a lifecycle field of this work item's own records, and no other work item's files changed on this branch. Lesser: FIND-001."
+        evidenceRefs:
+          - EVID-004
+          - EVID-005
+          - EVID-006
+        findingRefs:
+          - "#finding/WI-0137-30000000_FIND-001"
+    findings:
+      - id: WI-0137-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The implementation result (summary, CHANGE-001, EXEC-001) and the implementation commit message say the suite ran 21 times and that 21 runs are recorded; the report's Runs table, the run reports in .claude/.scratch/WI-0137/ and the result's own arithmetic (18 overlapping plus 2 solo) give 20. The likely source is the later gate run gate-1, which is not part of the report. The report, the deliverable that the test cases check, is correct; the miscount is in the narrative of the record, misleads no check, and a correction would add a commit for no reader's benefit."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - .docs/work-items/WI-0137/steps/WI-0137-20000000-implementation.yaml
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0137-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. Non-complete requests WI-0115, WI-0117, WI-0128 and WI-0130 record test failures from /tmp running out of inodes (for example ENOSPC in tests/work-item-dependencies.test.ts, WI-0115). The report does not name them or say why they are not offenders; it only records that /tmp was 3 % used before every round. They are not offenders under the work item's definition: the exhaustion came from directories leaked by test runs over time (WI-0117 cites WI-0080, which is complete, and WI-0117 itself covers the TMPDIR choice), not from overlap with another run, and none names a test that failed because another suite ran at the same time. A sentence in the report would have made the exclusion explicit, but the classification is correct and the causes are already covered."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .docs/work-items/WI-0137/test-concurrency-report.md
+        evidenceRefs:
+          - EVID-003
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0137-20000000#result/implementation
+        claim: "The reviewer read the full `git diff master...HEAD` of 58c94c53 (three paths: the strategy and implementation records and the new report), the whole report, all three task records and the work item; no changed path is under a forbiddenFileWrites entry."
+        tier: inspection
+        source: agent
+      - id: EVID-002
+        kind: command
+        ref: .docs/work-items/WI-0137/test-concurrency-report.md
+        claim: "Recomputation from the implementer's raw data: .claude/.scratch/WI-0137/reviewer-verify-runs.mjs (commit, start, end, exit, counts and failed tests of all 20 run reports; 21 distinct overlapping-run failures; none in solo-1 or solo-3), reviewer-overlap-check.py (overlap counts per run from implementer-monitor.jsonl, matching the Runs table), reviewer-solo-check.py (other vitest main processes during solo-1, solo-2 and solo-3)."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0137/test-concurrency-report.md
+        claim: "Requests and statuses at master 4a855b41: git show of work-item.json and work-item-request.md of WI-0104, WI-0105, WI-0106, WI-0108, WI-0115, WI-0117, WI-0122, WI-0128, WI-0131 and WI-0144; WI-0050 FIND-012 resolved and WI-0050 complete; WI-0080 complete; a keyword scan of every non-complete request (.claude/.scratch/WI-0137/reviewer-scan.mjs). The code locations the report cites were read at c08ba3aa in this worktree."
+        tier: inspection
+        source: agent
+      - id: EVID-004
+        kind: command
+        ref: WI-0137-20000000#result/verification
+        claim: "Reproduced EXEC-004: `git log master --format='%H %s' -- .docs/work-items/<id>/` and `git show --name-status` for WI-0209, WI-0210 and WI-0211, and their requests on master. WI-0209 now also holds planning records on master, merged from WI-0209-planning in af14b029 after its creating commit ce8588eb; WI-0210 and WI-0211 hold only their requests."
+        tier: cli-audit
+        source: host
+      - id: EVID-005
+        kind: command
+        ref: WI-0137-20000000#result/verification
+        claim: "Reproduced EXEC-005 and EXEC-006: WI-0104, WI-0105, WI-0106, WI-0108 and WI-0115 active at 4a855b41 and on master; `git diff --name-status master...HEAD` lists M .docs/work-items/WI-0137/steps/WI-0137-10000000-test-strategy.yaml, M .docs/work-items/WI-0137/steps/WI-0137-20000000-implementation.yaml, A .docs/work-items/WI-0137/test-concurrency-report.md."
+        tier: cli-audit
+        source: host
+      - id: EVID-006
+        kind: test
+        ref: .docs/work-items/WI-0137/steps/WI-0137-20000000-implementation.yaml
+        claim: "Gates at 58c94c53, the three commands `STATE gates` prints: yarn typecheck 0 (.claude/.scratch/WI-0137/reviewer-gate-typecheck.log), yarn build 0 (reviewer-gate-build.log), `yarn test --reporter=json` exit 0 from 2026-11-29T21:02:49Z to 21:03:26Z at load average about 18 to 22: 769 tests, 768 passed, 0 failed, 1 skipped, the pre-existing opt-in skip (reviewer-suite-run-1.json). node ./bin/cli.js work-item validate --work-item WI-0137 --json exit 0, valid, 0 findings, 0 pending (reviewer-validate.json); STATE validate --work-item WI-0137 exit 0 (reviewer-state-validate.json); work-item trace exit 0, valid, 14 rows, 0 gaps, 0 unresolved (reviewer-trace.json); no SDLC-TEST-CASE marker names WI-0137, as the strategy defines no executable case. `sdlc work-item merge-check` is not registered in this build."
+        tier: integration
+        source: host
+    limitations:
+      - "The reviewer did not repeat the 20 full-suite runs; it recomputed every recorded claim from the implementer's raw run reports and monitor log in .claude/.scratch/WI-0137/, which are deleted with the worktree. The monitor log and wrapper metadata are the implementer's; their integrity was checked only for internal consistency (pids, process ancestry and timestamps agree across files)."
+      - "Load-dependent failures are probabilistic: the runs show which tests failed in them, not that no other test can fail under overlap."
+      - "G4's cause is inferred, not observed; whether its solution works is for WI-0211 to prove, as the test strategy's limitation for TC-GROUP-SOLUTIONS allows. Likewise the other solutions were judged to address their stated causes, not run."
+      - "Coverage is judged by whether a request names a member (WI-0137_REQ_002_AC_003). WI-0106's broader required behavior and branch would also fix some WI-0209 members; the report (F1) and WI-0209 record that overlap."
+    nonClaims:
+      - This review does not approve deployment, remote publication, or production readiness; integration into master is the integrator's step.
+      - This review does not prove that any offender is fixed.
+    executionReceipt:
+      executionId: WI-0137-30000000_EXEC-REVIEW-R1
+      status: succeeded

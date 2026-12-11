@@ -1,0 +1,131 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0312
+taskUid: WI-0312-20000000
+orderKey: '20000000'
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Add the agent guard rules of the sdlc question commands
+objective: In the agent guard, treat `sdlc question ask`, `answer`, `resolve` and `withdraw` as commands that change repository state; allow `ask`, `resolve` and `withdraw` to every guard role and `answer` only to the dispatcher; keep every other rule; and add the WI-0312 tests.
+references:
+  required:
+  - .docs/work-items/WI-0312/work-item.json
+  - .docs/work-items/WI-0312/steps/WI-0312-10000000-test-strategy.yaml
+  - .docs/human-questions-design.md
+  - .claude/hooks/sdlc-agent-guard.mjs
+  - tests/support/agent-definitions.ts
+  informational:
+  - tests/agent-definitions/WI-0269.test.ts
+  - tests/agent-definitions/WI-0272.test.ts
+  - .docs/work-items/WI-0269/steps/WI-0269-20000000-implementation.yaml
+  - .docs/work-items/WI-0272/work-item.json
+dependsOn:
+- WI-0312-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0312/steps/WI-0312-20000000-implementation.yaml
+  - .claude/hooks/sdlc-agent-guard.mjs
+  - tests/agent-definitions/WI-0312.test.ts
+  commitSubject: 'WI-0312: feat(agents): guard the sdlc question commands'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: typecheck
+    executable: yarn
+    arguments:
+    - typecheck
+    expectedExitCode: 0
+  - id: build
+    executable: yarn
+    arguments:
+    - build
+    expectedExitCode: 0
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0312
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: Recognize the four inbox write commands in the guard's sdlc call classification, exempt `ask`, `resolve` and `withdraw` from the rules that keep a role from changing repository state, allow `answer` only to the dispatcher, describe the rule in the guard's header comment, and add tests/agent-definitions/WI-0312.test.ts.
+    changeTypes:
+    - production-code
+    - test-code
+    changeIntent: feature
+    inputs:
+    - id: WI-0312-20000000_INPUT-REQ-001
+      kind: requirement
+      ref: WI-0312#work-item.json#requirement/WI-0312_REQ_001
+      purpose: '`ask`, `resolve` and `withdraw` for every guard role.'
+      required: true
+    - id: WI-0312-20000000_INPUT-REQ-002
+      kind: requirement
+      ref: WI-0312#work-item.json#requirement/WI-0312_REQ_002
+      purpose: '`answer` for the dispatcher only.'
+      required: true
+    - id: WI-0312-20000000_INPUT-REQ-003
+      kind: requirement
+      ref: WI-0312#work-item.json#requirement/WI-0312_REQ_003
+      purpose: Every other guard rule unchanged; diff scope and gates.
+      required: true
+    objectives:
+    - id: WI-0312-20000000_OBJ-001
+      statement: Every guard role may run `sdlc question ask`, `resolve` and `withdraw` with the `sdlc` and `bin/cli.js` launchers.
+      inputRefs:
+      - WI-0312-20000000_INPUT-REQ-001
+      testCaseRefs:
+      - WI-0312-10000000#test-case/WI-0312-10000000_TC-ASK-RESOLVE-WITHDRAW
+    - id: WI-0312-20000000_OBJ-002
+      statement: Only the dispatcher may run `sdlc question answer`; every other role is blocked with a reason that names `question answer` and the dispatcher.
+      inputRefs:
+      - WI-0312-20000000_INPUT-REQ-002
+      testCaseRefs:
+      - WI-0312-10000000#test-case/WI-0312-10000000_TC-ANSWER-DISPATCHER-ONLY
+    - id: WI-0312-20000000_OBJ-003
+      statement: Every other guard decision stays as it is, and the diff stays within the guard, its own test file and the work item's records, with the gates passing.
+      inputRefs:
+      - WI-0312-20000000_INPUT-REQ-003
+      testCaseRefs:
+      - WI-0312-10000000#test-case/WI-0312-10000000_TC-OTHER-RULES-KEPT
+      - WI-0312-10000000#test-case/WI-0312-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - tests/agent-definitions/WI-0312.test.ts
+    nonGoals:
+    - Do not add or change any `sdlc question` command, its schema or the inbox reader (WI-0205, WI-0206).
+    - Do not change the dispatch classification, preview or watcher, the orchestrator scripts, or any agent definition (design items 4 to 10).
+    - Do not change any other guard rule, the command splitter, the help-call rule, the rule for calls of another agent than the hook's own, or the guard roles.
+    - Do not read the repository's .docs data or orchestrator state, the user's HOME or configuration, or the network in tests.
+    steps:
+    - 'Ordering: other open work items change .claude/hooks/sdlc-agent-guard.mjs: WI-0102, WI-0240 and WI-0303 (active) and WI-0217, WI-0271 and WI-0327 (planned). WI-0102 reworks the start of checkBash and the command analysis it passes on, and WI-0240 changes isHelpCall, which sdlcAction calls. If any of them has landed on master, rebase the context branch onto master first (never merge master into it) and keep both changes. If one of them has moved sdlcAction or the role checks of checkBash into another file, request that file with `STATE scope-request` and the wording of each criterion and test case that names .claude/hooks/sdlc-agent-guard.mjs with `STATE amend-request`, and continue once they are decided.'
+    - 'In .claude/hooks/sdlc-agent-guard.mjs, recognize an sdlc call whose command path is `question ask`, `question answer`, `question resolve` or `question withdraw` as a command that changes repository state (for example in sdlcAction, beside the `work-item` commands), through the `sdlc` launcher and through `bin/cli.js`, as the guard recognizes the `work-item` commands. `question list` and `question show` stay unrecognized, so they stay allowed to every role.'
+    - 'Let every guard role run `question ask`, `question resolve` and `question withdraw`: no rule that keeps a role from changing repository state (the read-only, dispatcher, strategy-reviewer, scope-request-reviewer, stability-improver, rebaser and request-acceptor rules) blocks them. Block `question answer` (exit 2) for every role but `dispatcher`, with a reason that names `question answer` and the dispatcher, for example `only the dispatcher runs sdlc question answer, and only to record an answer the user gave; agents ask, resolve and withdraw questions`. Check each call of a command line, so an allowed question call never lifts the block another call of the same line gets, and the role keeps the reason it gets for that other call. Change no other decision.'
+    - 'Add a paragraph to the guard''s header comment, beside the WI-0268 and WI-0272 paragraphs, that names WI-0312 and the rule: the inbox write commands change repository state; every role may ask, resolve and withdraw; only the dispatcher answers, to record an answer the user gave.'
+    - 'Add the new file tests/agent-definitions/WI-0312.test.ts with one test per executable case of WI-0312-10000000 (TC-ASK-RESOLVE-WITHDRAW, TC-ANSWER-DISPATCHER-ONLY and TC-OTHER-RULES-KEPT), using runGuard, fixtureRepository and cleanupTemporaryDirectories of tests/support/agent-definitions.ts as tests/agent-definitions/WI-0269.test.ts does, and the guard''s exported `ROLES`. Precede each test with exactly one `// SDLC-TEST-CASE: <canonical id>` line naming its WI-0312-10000000_TC-* id, and put that id in the test title. Change no existing test file and no helper of tests/support/agent-definitions.ts.'
+    - Run TC-ANSWER-DISPATCHER-ONLY before the guard change and record that it fails (fail-without-change evidence; TC-ASK-RESOLVE-WITHDRAW and TC-OTHER-RULES-KEPT pass before and after, because they pin decisions the change must keep); then run all three after it.
+    - Run the gates after the final edit through `STATE gate-run` and record the verification entry of TC-SCOPE-AND-GATES (diff scope, yarn typecheck, yarn build, yarn test, and work-item validate for WI-0312).
+  result: null

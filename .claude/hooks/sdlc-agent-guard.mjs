@@ -8,31 +8,65 @@
 // An agent's frontmatter hooks also fire for tool calls made by the subagents it starts (observed with
 // an agent running as the main thread via `claude --agent`). The hook input names the calling agent in
 // `agent_type`, so role rules apply only when it matches `--agent`; calls from other agents get only the
-// rules that hold for every agent (no push, tag, stash, or hook bypass).
+// rules that hold for every agent (no push, tag, stash, hook bypass, write to the shared repository's
+// Git configuration, or amending, replacing or deleting a commit on its primary branch).
 //
 // Git commands are parsed, not pattern-matched: the command line is split into simple commands, and the
 // rules look at each Git call's subcommand and arguments. A commit message that mentions "push" or a path
 // named "checkout.ts" is therefore not a push or a checkout, and `git merge-base` is not a merge.
+//
+// Request drafts (WI-0232): every role may write a new draft with the Write tool into
+// `.claude/.scratch/sdlc-work-item-new/requires-approval/<key>.md` of a repository's main checkout, and nothing
+// else new. No role runs `sdlc work-item new`: the request filer (sdlc-request-filer.mjs) files the drafts the
+// user approved. Only the dispatcher runs `request approve` and `request reject` of the state script.
+// Local drafts (WI-0286): every role may also write a new draft with the Write tool directly into
+// `<sdlc home>/repositories/<name>/drafts/<key>.md`, where drafts for the sdlc tooling go while the user setting
+// `sdlcSourceRepository` is not set (`filing-target` of the state script); the request filer does not file them.
+// Nothing else under the sdlc home is written by any role.
+//
+// The steward (WI-0286): its writes outside the temporary directory are limited to `.claude/agents`, `.claude/hooks`,
+// `.claude/scripts` and `.docs/process-reviews` of the repository the setting `sdlcSourceRepository` names, read
+// through the one configuration resolution only when the steward writes a file; without the setting it writes
+// request drafts only (proposal-only mode).
+//
+// Pauses (WI-0231): only the dispatcher runs `pause` and `resume` of the state script, and only on the user's
+// instruction; no other role pauses or resumes dispatching.
+//
+// Escalation (WI-0272): only the dispatcher runs `escalation-decide`, the user's decision on an escalated work item;
+// the request acceptor may run `escalate` besides `lock`, `unlock` and `flag`, and the integrator writes its work item's
+// work-item.json (never a task record) while the user's approval at point `merge` is recorded for it.
+//
+// Request decisions (WI-0268): only the `request-acceptor` role runs `sdlc work-item accept` and `sdlc work-item
+// reject` among the agents, and among the commands that change state it runs nothing else than those two and the
+// `lock`, `unlock` and `flag` commands of the state script. It writes no file apart from the request draft every role may
+// queue.
 //
 // The guard is a best-effort backstop, not a sandbox: shell redirection, indirect writes and scripts
 // that call Git themselves are not analysed. The merge rules are temporary and are to be removed once
 // agents merge through a deterministic `sdlc work-item merge` command.
 
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, realpathSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
+import { resolveConfiguration, sdlcHome as configuredSdlcHome } from '../scripts/sdlc-configuration.mjs';
 
 export const SCRATCH = join('.claude', '.scratch');
-export const ROLES = ['read-only', 'dispatcher', 'strategy-reviewer', 'planner', 'implementer', 'reviewer', 'scope-request-reviewer', 'integrator', 'steward'];
+export const ROLES = ['read-only', 'dispatcher', 'strategy-reviewer', 'planner', 'implementer', 'reviewer', 'scope-request-reviewer', 'integrator', 'rebaser', 'steward', 'stability-improver', 'request-acceptor'];
 
 const PRIMARY_BRANCHES = new Set(['master', 'main']);
+// `git commit --amend`, also abbreviated as Git accepts it.
+const AMEND = /^--am(?:e(?:nd?)?)?$/u;
 const SDLC_ROOT = resolve(import.meta.dirname, '..', '..');
 const STEWARD_PATHS = ['.claude/agents', '.claude/hooks', '.claude/scripts', '.docs/process-reviews'];
 const WORK_ITEMS = '.docs/work-items';
 const STRATEGY_REVIEWS = 'strategy-review';
 const STEPS = 'steps';
 const PLANNING_BRANCH = /^([A-Z]{1,10}-[0-9]+)-planning$/u;
+// Where agents queue new work-item requests, in a main checkout (the draft layout of sdlc-orchestrator-lib.mjs).
+const REQUEST_DRAFTS = join('.claude', '.scratch', 'sdlc-work-item-new', 'requires-approval');
+const REQUEST_DRAFT_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.md$/u;
+const STATE_SCRIPT = 'sdlc-orchestrator-state.mjs';
 const CONTEXT_BRANCH = /^([A-Z]{1,10}-[0-9]+)-[a-z0-9][a-z0-9-]*$/u;
 
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash']);
@@ -41,6 +75,30 @@ const GIT_OPTIONS_WITH_VALUE = new Set(['-C', '-c', '--git-dir', '--work-tree', 
 const MUTATING_SUBCOMMANDS = new Set(['add', 'commit', 'merge', 'rebase', 'cherry-pick', 'revert', 'reset', 'restore', 'checkout', 'switch', 'clean', 'rm', 'mv', 'apply', 'am', 'pull', 'update-ref', 'filter-branch', 'gc']);
 const HISTORY_JOINS = new Set(['merge', 'rebase', 'cherry-pick']);
 const TAG_READ_FLAGS = new Set(['-l', '--list', '--points-at', '--contains', '--no-contains', '--merged', '--no-merged', '-v', '--verify', '-n', '--sort', '--format', '--column']);
+// `git config`: options that name another configuration than the repository's, options that take a value,
+// and the subcommands and legacy action options that read or write.
+const CONFIG_ELSEWHERE = new Set(['--global', '--system', '-f', '--file', '--blob']);
+const CONFIG_OPTIONS_WITH_VALUE = new Set(['-f', '--file', '--blob', '-t', '--type', '--default', '--comment', '--value', '--url']);
+const CONFIG_READ_SUBCOMMANDS = new Set(['list', 'get']);
+const CONFIG_WRITE_SUBCOMMANDS = new Set(['set', 'unset', 'rename-section', 'remove-section', 'edit']);
+const CONFIG_READ_ACTIONS = new Set(['--get', '--get-all', '--get-regexp', '--get-urlmatch', '--get-color', '--get-colorbool', '-l', '--list']);
+const CONFIG_WRITE_ACTIONS = new Set(['--add', '--unset', '--unset-all', '--replace-all', '--rename-section', '--remove-section', '-e', '--edit']);
+const REDIRECTION = /^(?:\d+|&)?(?:>|<)/u;
+const REDIRECTION_OPERATOR = /^(?:\d+|&)?(?:>>?|<|>&|<&|>\|)$/u;
+const REMOTE_WRITE_SUBCOMMANDS = new Set(['add', 'remove', 'rm', 'rename', 'set-url', 'set-branches', 'set-head']);
+const SHARED_CONFIG_REASON = 'writing the Git configuration of the shared repository is never allowed: its main checkout and every worktree share one configuration file. Reading it stays allowed; write configuration only in a repository of your own under a scratch or temporary directory';
+
+/**
+ * Whether `args[index]` is a redirection word that simpleCommands keeps in a Git call's arguments
+ * (`2>/dev/null`, `>&2`, or an operator such as `>` and its target): the number of words to skip after it
+ * (1 for an operator, which takes the next word as its target, otherwise 0), or undefined when it is not a
+ * redirection. A word whose leading redirection characters were quoted is an ordinary argument, never a
+ * redirection: `quotedRedirections` holds the indices of those words.
+ */
+function redirectionTargets(args, index, quotedRedirections) {
+  if (quotedRedirections?.has(index) || !REDIRECTION.test(args[index])) return undefined;
+  return REDIRECTION_OPERATOR.test(args[index]) ? 1 : 0;
+}
 
 function git(directory, args) {
   try {
@@ -76,6 +134,34 @@ function existingDirectory(path) {
   return statSync(current).isDirectory() ? current : dirname(current);
 }
 
+/**
+ * The branch a rebase in progress is rebasing, read from `rebase-merge/head-name` (`git rebase`) or
+ * `rebase-apply/head-name` (`git rebase --apply`) in a worktree's own Git directory, or undefined when no
+ * rebase of a branch is in progress there.
+ */
+function rebasedBranch(gitDirectory) {
+  for (const state of ['rebase-merge', 'rebase-apply']) {
+    let headName;
+    try {
+      headName = readFileSync(join(gitDirectory, state, 'head-name'), 'utf8').trim();
+    } catch {
+      continue;
+    }
+    if (headName.startsWith('refs/heads/') && headName.length > 'refs/heads/'.length) return headName.slice('refs/heads/'.length);
+  }
+  return undefined;
+}
+
+/**
+ * The directory name, in the Git common directory, of the integrator lock of the branch `target` is on (one lock per
+ * merge target, as sdlc-orchestrator-lib.mjs keeps it): `sdlc-integrator.lock` for the primary branch (master when
+ * refs/heads/master exists, otherwise main), `sdlc-integrator.lock.<branch>` with the branch URI-encoded otherwise.
+ */
+function integratorLockName(target) {
+  const primary = git(target.root, ['rev-parse', '--verify', '--quiet', 'refs/heads/master']) === undefined ? 'main' : 'master';
+  return target.branch === primary ? 'sdlc-integrator.lock' : `sdlc-integrator.lock.${encodeURIComponent(target.branch)}`;
+}
+
 /** Git facts for the repository that contains `path`, or undefined outside a repository. */
 function repository(path) {
   const directory = existingDirectory(path);
@@ -83,44 +169,199 @@ function repository(path) {
   if (root === undefined) return undefined;
   const gitDirectory = canonical(resolve(directory, git(directory, ['rev-parse', '--git-dir']) ?? '.git'));
   const commonDirectory = canonical(resolve(directory, git(directory, ['rev-parse', '--git-common-dir']) ?? '.git'));
+  const linkedWorktree = gitDirectory !== commonDirectory;
+  // HEAD is detached while a rebase stops on a conflict. In a linked worktree the branch is then the one
+  // being rebased, so every rule decides as on that branch; a detached HEAD without a rebase has no branch.
+  const branch = git(directory, ['symbolic-ref', '--quiet', '--short', 'HEAD'])
+    ?? (linkedWorktree ? rebasedBranch(gitDirectory) : undefined)
+    ?? '';
   return {
     root: canonical(root),
     commonDirectory,
-    linkedWorktree: gitDirectory !== commonDirectory,
-    branch: git(directory, ['symbolic-ref', '--quiet', '--short', 'HEAD']) ?? '',
+    linkedWorktree,
+    branch,
   };
 }
 
-/** Split a shell command line into simple commands, each a list of unquoted words. */
+/**
+ * The index of the character that closes the command substitution opening at `start`, the `(` of a `$(` or a
+ * backquote: the matching `)`, counting parentheses outside quotes, or the next unescaped backquote. The
+ * length of `command` when the substitution is not closed.
+ */
+function substitutionEnd(command, start) {
+  if (command[start] === '`') {
+    for (let index = start + 1; index < command.length; index += 1) {
+      if (command[index] === '\\') index += 1;
+      else if (command[index] === '`') return index;
+    }
+    return command.length;
+  }
+  let depth = 0;
+  for (let index = start; index < command.length; index += 1) {
+    const character = command[index];
+    if (character === '\\') {
+      index += 1;
+    } else if (character === '\'' || character === '"' || character === '`') {
+      for (index += 1; index < command.length && command[index] !== character; index += 1) {
+        if (command[index] === '\\' && character !== '\'') index += 1;
+      }
+    } else if (character === '(') {
+      depth += 1;
+    } else if (character === ')') {
+      depth -= 1;
+      if (depth === 0) return index;
+    }
+  }
+  return command.length;
+}
+
+/**
+ * The index of the `}` that closes the parameter expansion whose `${` begins at `start`, as the shell matches
+ * it: a nested `${...}` (also inside double quotes), a quoted section, and a backslash-escaped character do
+ * not close it. -1 when the command line ends first.
+ */
+function expansionEnd(command, start) {
+  let quote = null;
+  for (let index = start + 2; index < command.length; index += 1) {
+    const character = command[index];
+    if (quote === '\'') {
+      if (character === '\'') quote = null;
+    } else if (character === '\\') {
+      index += 1;
+    } else if (character === '$' && command[index + 1] === '{') {
+      const end = expansionEnd(command, index);
+      if (end === -1) return -1;
+      index = end;
+    } else if (quote === '"') {
+      if (character === '"') quote = null;
+    } else if (character === '\'' || character === '"') {
+      quote = character;
+    } else if (character === '}') {
+      return index;
+    }
+  }
+  return -1;
+}
+
+/**
+ * The index of the `}` that closes the unquoted `${...}` expansion beginning at `start` when the splitter may
+ * keep it in its word, otherwise -1: the expansion is not terminated, or it holds a character that ends a simple
+ * command (`;`, `|`, `&`, a parenthesis, a backquote or a newline) or separates words (whitespace), as a
+ * command substitution, a `${ command; }` block, a process substitution or a default word that holds a command
+ * does. Such an expansion is split as before, so the guard's rules keep seeing the commands inside it.
+ */
+function keptExpansionEnd(command, start) {
+  const end = expansionEnd(command, start);
+  if (end === -1 || /[;|&()`\s]/u.test(command.slice(start, end + 1))) return -1;
+  return end;
+}
+
+/** The index of the first word of a simple command that is not an assignment or a wrapper such as `env`. */
+function commandHead(words) {
+  let first = 0;
+  while (first < words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/u.test(words[first]) || WRAPPERS.has(words[first]))) first += 1;
+  return first;
+}
+
+/** True when a word names the `git` executable. */
+function isGit(word) {
+  return word === 'git' || word.endsWith('/git');
+}
+
+/**
+ * True when the rules would derive a tool call, a `cd`, a shell or `eval` string, or a merge-as-is call from the
+ * words of a simple command that the splitter, before it kept `${...}` expansions, ended at the `}` of one.
+ */
+function hidesCall(words) {
+  const head = words[commandHead(words)];
+  if (head !== undefined && (SHELLS.has(basename(head)) || head === 'eval' || head === 'cd' || basename(head) === 'sdlc')) return true;
+  return words.some((word) => isGit(word) || /(?:^|\/)bin\/cli\.js$/u.test(word) || word.endsWith(STATE_SCRIPT));
+}
+
+/**
+ * Split a shell command line into simple commands, each a list of unquoted words. An unquoted command
+ * substitution, `$(...)` or a backquoted command, stays part of the word it occurs in, as written, so the
+ * simple command continues after it; the substitution's own simple commands follow the simple command that
+ * contains it, so every command inside it, nested substitutions included, is analysed too. An unquoted `${...}`
+ * parameter expansion stays, as its source text, in the word it is part of when the simple command so far is
+ * a Git call (`git -C ${HOME}/x push`), the expansion holds no command boundary and no whitespace, and the
+ * text after its `}`, which ended a simple command before, starts no command a rule derives a call from.
+ * Every other unquoted `{` and `}`, and every other expansion, ends a simple command as it always did, so no
+ * call a rule saw before is hidden.
+ *
+ *
+ * Each list of words also carries `quotedRedirections`, the set of indices of its words that look like a
+ * redirection (`REDIRECTION`) but whose leading redirection characters were quoted by single quotes, double
+ * quotes or a backslash: such a word is an ordinary argument, not a redirection.
+ */
 export function simpleCommands(command) {
+  return scan(command, true, false);
+}
+
+/** `simpleCommands`; `keep` false splits at every `{` and `}`, `firstOnly` ends the scan at the first command end. */
+function scan(command, keep, firstOnly) {
   const result = [];
   let words = [];
   let word = '';
   let started = false;
   let quote = null;
+  let quotedFrom = Infinity;
+  let substituted = [];
+  let stop = false;
   const endWord = () => {
-    if (started) words.push(word);
+    if (started) {
+      const redirection = REDIRECTION.exec(word);
+      if (redirection !== null && quotedFrom < redirection[0].length) (words.quotedRedirections ??= new Set()).add(words.length);
+      words.push(word);
+    }
     word = '';
     started = false;
+    quotedFrom = Infinity;
+  };
+  const addQuoted = (character) => {
+    quotedFrom = Math.min(quotedFrom, word.length);
+    word += character;
   };
   const endCommand = () => {
     endWord();
     if (words.length > 0) result.push(words);
     words = [];
+    result.push(...substituted);
+    substituted = [];
+    if (firstOnly) stop = true;
   };
-  for (let index = 0; index < command.length; index += 1) {
+  const keepsExpansion = (index) => {
+    const end = keep && command[index + 1] === '{' ? keptExpansionEnd(command, index) : -1;
+    if (end === -1) return -1;
+    const first = commandHead(words);
+    if (!words.slice(first).some(isGit)) return -1;
+    const [tail = []] = scan(command.slice(end + 1), false, true);
+    return hidesCall(tail) ? -1 : end;
+  };
+  for (let index = 0; index < command.length && !stop; index += 1) {
     const character = command[index];
+    let end;
     if (quote) {
       if (character === quote) quote = null;
-      else if (character === '\\' && quote === '"' && index + 1 < command.length) word += command[++index];
-      else word += character;
+      else if (character === '\\' && quote === '"' && index + 1 < command.length) addQuoted(command[++index]);
+      else addQuoted(character);
     } else if (character === '\'' || character === '"') {
       quote = character;
       started = true;
     } else if (character === '\\' && index + 1 < command.length) {
-      word += command[++index];
+      addQuoted(command[++index]);
       started = true;
-    } else if (character === '\n' || ';|&()`{}'.includes(character)) {
+    } else if (character === '`' || (character === '$' && command[index + 1] === '(')) {
+      const end = substitutionEnd(command, character === '`' ? index : index + 1);
+      substituted.push(...simpleCommands(command.slice(character === '`' ? index + 1 : index + 2, end)));
+      word += command.slice(index, end + 1);
+      started = true;
+      index = end;
+    } else if (character === '$' && (end = keepsExpansion(index)) !== -1) {
+      word += command.slice(index, end + 1);
+      started = true;
+      index = end;
+    } else if (character === '\n' || ';|&(){}'.includes(character)) {
       endCommand();
     } else if (/\s/u.test(character)) {
       endWord();
@@ -129,7 +370,7 @@ export function simpleCommands(command) {
       started = true;
     }
   }
-  endCommand();
+  if (!stop) endCommand();
   return result;
 }
 
@@ -138,14 +379,121 @@ function resolveDirectory(target, current) {
   return isAbsolute(expanded) ? expanded : resolve(current, expanded);
 }
 
+/** A `cd`, `-C`, `--git-dir` or `GIT_DIR` value the guard cannot evaluate: empty, or with a shell expansion. */
+function unresolvable(value) {
+  return value === '' || /[$`]/u.test(value);
+}
+
 /**
- * Every Git and sdlc call in a command line: { tool: 'git', subcommand, args, directory, config } or
- * { tool: 'sdlc', words }. `directory` follows `cd` and `git -C`. Command substitutions and `sh -c`
- * strings are analysed too.
+ * The command with every backtick that sits inside a closed single-quoted word replaced by a space, so a
+ * scan for backquoted substitutions skips it, as the shell treats it as data. Quotes are read as the
+ * shell reads them: a single quote inside double quotes or after a backslash outside quotes opens
+ * nothing, and a double quote inside single quotes opens nothing. A single quote that is never closed
+ * blanks nothing. The result has the length of the command, so positions carry over.
  */
-export function toolCalls(command, cwd, depth = 0) {
+function blankSingleQuotedBackticks(command) {
+  let result = command;
+  let quote = null;
+  let opened = -1;
+  for (let index = 0; index < command.length; index += 1) {
+    const character = command[index];
+    if (quote === '\'') {
+      if (character === '\'') {
+        result = result.slice(0, opened) + result.slice(opened, index).replaceAll('`', ' ') + result.slice(index);
+        quote = null;
+      }
+    } else if (quote === '"') {
+      if (character === '\\') index += 1;
+      else if (character === '"') quote = null;
+    } else if (character === '\\') {
+      index += 1;
+    } else if (character === '\'' || character === '"') {
+      quote = character;
+      opened = index;
+    }
+  }
+  return result;
+}
+
+/**
+ * The command with the `$` of every `$(` that sits inside a closed single-quoted word (`'...'`, or the
+ * ANSI-C form `$'...'`, where a backslash escapes the next character) replaced by a space, so a scan for
+ * `$(...)` substitutions skips it, as the shell treats it as data. Quotes are read as the shell reads
+ * them: a single quote inside double quotes or after a backslash outside quotes opens nothing, a double
+ * quote inside single quotes opens nothing, `$$` is the process id and so does not start a `$'...'` word,
+ * a comment runs to the end of its line, and a `$(` or a backquote outside single quotes starts a new
+ * quoting context that its matching `)` or backquote ends, so a quote inside a command substitution does
+ * not pair with one outside it. The guard stays conservative: a single quote that is never closed blanks
+ * nothing, and a command with a heredoc or `<<` operator outside quotes is returned unchanged, because its
+ * body is read by the heredoc handling (WI-0102), not here. The result has the length of the command, so
+ * positions carry over.
+ */
+function blankSingleQuotedSubstitutions(command) {
+  const spans = [];
+  // 'command' is the command line itself, 'double' a double-quoted string, 'substitution' the body of a
+  // `$(`, whose `depth` counts the parentheses opened inside it, and 'backquote' the body of a backquoted
+  // command. Quotes inside any of them are read afresh.
+  const contexts = [{ kind: 'command', depth: 0 }];
+  for (let index = 0; index < command.length; index += 1) {
+    const character = command[index];
+    const context = contexts[contexts.length - 1];
+    if (character === '\\') {
+      index += 1;
+    } else if (context.kind === 'double') {
+      if (character === '"') contexts.pop();
+      else if (character === '`') contexts.push({ kind: 'backquote', depth: 0 });
+      else if (character === '$' && command[index + 1] === '(') {
+        contexts.push({ kind: 'substitution', depth: 0 });
+        index += 1;
+      }
+    } else if (character === '\'' || (character === '$' && command[index + 1] === '\'')) {
+      const ansiC = character === '$';
+      const start = index + (ansiC ? 2 : 1);
+      let end = start;
+      while (end < command.length && command[end] !== '\'') end += ansiC && command[end] === '\\' ? 2 : 1;
+      if (end >= command.length) break;
+      spans.push([start, end]);
+      index = end;
+    } else if (character === '$' && command[index + 1] === '$') {
+      index += 1;
+    } else if (character === '"') {
+      contexts.push({ kind: 'double', depth: 0 });
+    } else if (character === '`') {
+      if (context.kind === 'backquote') contexts.pop();
+      else contexts.push({ kind: 'backquote', depth: 0 });
+    } else if (character === '$' && command[index + 1] === '(') {
+      contexts.push({ kind: 'substitution', depth: 0 });
+      index += 1;
+    } else if (character === '<' && command[index + 1] === '<') {
+      return command;
+    } else if (character === '#' && (index === 0 || /[\s;&|()<>]/u.test(command[index - 1]))) {
+      const lineEnd = command.indexOf('\n', index);
+      if (lineEnd === -1) break;
+      index = lineEnd;
+    } else if (context.kind === 'substitution' && character === '(') {
+      context.depth += 1;
+    } else if (context.kind === 'substitution' && character === ')') {
+      if (context.depth === 0) contexts.pop();
+      else context.depth -= 1;
+    }
+  }
+  let result = command;
+  for (const [start, end] of spans.reverse()) result = result.slice(0, start) + result.slice(start, end).replaceAll('$(', ' (') + result.slice(end);
+  return result;
+}
+
+/**
+ * Every Git, sdlc and state-script call in a command line: { tool: 'git', subcommand, args, directory, config,
+ * configDirectory, gitDir }, { tool: 'sdlc', words } or { tool: 'state', words } (a word ending in
+ * sdlc-orchestrator-state.mjs). `directory` follows `cd` and `git -C`. `configDirectory` follows them too,
+ * except that a value the guard cannot evaluate (empty, or with a shell expansion) leaves it unchanged;
+ * `gitDir` is the value of `--git-dir`, or else of a `GIT_DIR=` assignment before `git`. Command
+ * substitutions and `sh -c` strings are analysed too.
+ */
+export function toolCalls(command, cwd, depth = 0, configCwd = cwd) {
   const calls = [];
   let directory = cwd;
+  let configDirectory = configCwd;
   for (const words of simpleCommands(command)) {
     let first = 0;
     while (first < words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/u.test(words[first]) || WRAPPERS.has(words[first]))) first += 1;
@@ -153,52 +501,225 @@ export function toolCalls(command, cwd, depth = 0) {
     if (head === undefined) continue;
     if (head === 'cd' && words[first + 1] !== undefined) {
       directory = resolveDirectory(words[first + 1], directory);
+      if (!unresolvable(words[first + 1])) configDirectory = resolveDirectory(words[first + 1], configDirectory);
       continue;
     }
     if (depth < 3 && SHELLS.has(basename(head))) {
       const flag = words.findIndex((word, index) => index > first && /^-[a-z]*c$/u.test(word));
-      if (flag >= 0 && words[flag + 1] !== undefined) calls.push(...toolCalls(words[flag + 1], directory, depth + 1));
+      if (flag >= 0 && words[flag + 1] !== undefined) calls.push(...toolCalls(words[flag + 1], directory, depth + 1, configDirectory));
       continue;
     }
     if (depth < 3 && head === 'eval') {
-      calls.push(...toolCalls(words.slice(first + 1).join(' '), directory, depth + 1));
+      calls.push(...toolCalls(words.slice(first + 1).join(' '), directory, depth + 1, configDirectory));
       continue;
     }
     const gitIndex = words.findIndex((word, index) => index >= first && (word === 'git' || word.endsWith('/git')));
     if (gitIndex >= 0) {
-      const call = { tool: 'git', subcommand: undefined, args: [], directory, config: [] };
+      const call = { tool: 'git', subcommand: undefined, args: [], directory, config: [], configDirectory, gitDir: undefined };
+      for (const word of words.slice(0, gitIndex)) if (word.startsWith('GIT_DIR=')) call.gitDir = word.slice('GIT_DIR='.length);
+      let gitDirOption;
       for (let index = gitIndex + 1; index < words.length; index += 1) {
         const word = words[index];
         if (GIT_OPTIONS_WITH_VALUE.has(word)) {
           const value = words[++index];
-          if (word === '-C' && value !== undefined) call.directory = resolveDirectory(value, call.directory);
+          if (word === '-C' && value !== undefined) {
+            call.directory = resolveDirectory(value, call.directory);
+            if (!unresolvable(value)) call.configDirectory = resolveDirectory(value, call.configDirectory);
+          }
           if (word === '-c' && value !== undefined) call.config.push(value);
+          if (word === '--git-dir' && value !== undefined) gitDirOption = value;
         } else if (word.startsWith('-')) {
           if (word.startsWith('--config-env=') || word.startsWith('-c')) call.config.push(word);
+          if (word.startsWith('--git-dir=')) gitDirOption = word.slice('--git-dir='.length);
         } else {
           call.subcommand = word;
           call.args = words.slice(index + 1);
+          // `quotedRedirections` (see simpleCommands), as indices into `args`.
+          call.quotedRedirections = new Set([...(words.quotedRedirections ?? [])].filter((position) => position > index).map((position) => position - index - 1));
           break;
         }
       }
+      // `--git-dir` sets GIT_DIR for the call, so it wins over an assignment.
+      if (gitDirOption !== undefined) call.gitDir = gitDirOption;
       calls.push(call);
       continue;
     }
     if (basename(head) === 'sdlc' || words.some((word) => /(?:^|\/)bin\/cli\.js$/u.test(word))) calls.push({ tool: 'sdlc', words: words.slice(first) });
+    else if (words.some((word, index) => index >= first && word.endsWith(STATE_SCRIPT))) calls.push({ tool: 'state', words: words.slice(first) });
   }
   if (depth < 3) {
-    // Substitutions inside double quotes stay inside one word above, so analyse them separately.
-    for (const match of command.matchAll(/\$\(([^()]+)\)|`([^`]+)`/gu)) calls.push(...toolCalls(match[1] ?? match[2], cwd, depth + 1));
+    // Substitutions inside double quotes stay inside one word above, so analyse them separately. A backtick
+    // inside a single-quoted word is data, as the shell treats it, and so is a `$(...)` there (`sh -c` and
+    // `eval` command lines are analysed by the recursion above).
+    for (const match of blankSingleQuotedBackticks(blankSingleQuotedSubstitutions(command)).matchAll(/\$\(([^()]+)\)|`([^`]+)`/gu)) {
+      const offset = match.index + (match[1] === undefined ? 1 : 2);
+      calls.push(...toolCalls(command.slice(offset, offset + (match[1] ?? match[2]).length), cwd, depth + 1, configCwd));
+    }
   }
   return calls;
 }
 
+/**
+ * True when the command line runs the orchestrator state script's `merge-as-is` command: a word naming the
+ * script (the `STATE` form of the definitions, a plain path, or a repository's .sdlc/scripts entry script)
+ * directly followed by `merge-as-is`. `sh -c` strings and `eval` are analysed too. A shell function or
+ * alias that wraps the script is not recognised (the guard is a best-effort backstop).
+ */
+export function runsMergeAsIs(command, depth = 0) {
+  return runsStateCommand(command, 'merge-as-is', depth);
+}
+
+/** True when the command line runs the state script's `escalation-decide` command (WI-0272), found as `runsMergeAsIs` finds its command. */
+export function runsEscalationDecide(command) {
+  return runsStateCommand(command, 'escalation-decide');
+}
+
+function runsStateCommand(command, name, depth = 0) {
+  for (const words of simpleCommands(command)) {
+    if (words.some((word, index) => basename(word) === STATE_SCRIPT && words[index + 1] === name)) return true;
+    if (depth >= 3) continue;
+    let first = 0;
+    while (first < words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/u.test(words[first]) || WRAPPERS.has(words[first]))) first += 1;
+    const head = words[first];
+    if (head === undefined) continue;
+    if (SHELLS.has(basename(head))) {
+      const flag = words.findIndex((word, index) => index > first && /^-[a-z]*c$/u.test(word));
+      if (flag >= 0 && words[flag + 1] !== undefined && runsStateCommand(words[flag + 1], name, depth + 1)) return true;
+    }
+    if (head === 'eval' && runsStateCommand(words.slice(first + 1).join(' '), name, depth + 1)) return true;
+  }
+  return false;
+}
+
+/**
+ * True while the orchestrator item state of `workItemId` records the user's approval at point `merge` (WI-0272): the
+ * latest decision kept for that point is an approval, so a later rejection withdraws an earlier approval.
+ */
+function hasMergeEscalationApproval(commonDirectory, workItemId) {
+  try {
+    const state = JSON.parse(readFileSync(join(commonDirectory, 'sdlc-orchestrator', 'items', `${workItemId}.json`), 'utf8'));
+    const atMerge = (Array.isArray(state?.escalationDecisions) ? state.escalationDecisions : []).filter((decision) => decision?.point === 'merge');
+    return atMerge.length > 0 && atMerge[atMerge.length - 1].decision === 'approved';
+  } catch {
+    return false;
+  }
+}
+
+/** True while the orchestrator item state of `workItemId` holds the user's recorded merge-as-is decision. */
+function hasMergeAsIsDecision(commonDirectory, workItemId) {
+  try {
+    const state = JSON.parse(readFileSync(join(commonDirectory, 'sdlc-orchestrator', 'items', `${workItemId}.json`), 'utf8'));
+    return typeof state?.mergeAsIs === 'object' && state.mergeAsIs !== null && state.mergeAsIs.workItemId === workItemId;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * True for an sdlc call whose words after the launcher are exactly the command path of `work-item new`,
+ * `work-item new edit`, `work-item start` or `ref migrate-<name>` and one `--help` or `-h`: for exactly these
+ * forms the CLI prints that help and runs nothing. The launcher is the word `sdlc` (by basename) or the word
+ * ending in `bin/cli.js`, at the start of the call or directly after `node`. Every other form, a help option
+ * the CLI does not read (after `--`, with a value, `--help=<value>`) and a form the guard cannot tell alike,
+ * is not a help call.
+ */
+function isHelpCall(call) {
+  const words = call.words;
+  const cli = (word) => /(?:^|\/)bin\/cli\.js$/u.test(word ?? '');
+  let launcher;
+  if (basename(words[0]) === 'sdlc' || cli(words[0])) launcher = 0;
+  else if (basename(words[0]) === 'node' && cli(words[1])) launcher = 1;
+  else return false;
+  const rest = words.slice(launcher + 1);
+  const option = rest[rest.length - 1];
+  if (option !== '--help' && option !== '-h') return false;
+  const path = rest.slice(0, -1);
+  const is = (...expected) => path.length === expected.length && expected.every((word, index) => path[index] === word);
+  return is('work-item', 'new') || is('work-item', 'new', 'edit') || is('work-item', 'start') || (path.length === 2 && path[0] === 'ref' && /^migrate-.+/u.test(path[1]));
+}
+
 function sdlcAction(call) {
+  if (isHelpCall(call)) return undefined;
   const index = call.words.indexOf('work-item');
-  if (index >= 0 && (call.words[index + 1] === 'new' || call.words[index + 1] === 'start' || call.words[index + 1] === 'update-priority')) return `work-item ${call.words[index + 1]}`;
+  if (index >= 0 && ['new', 'start', 'update-priority', 'withdraw', 'accept', 'reject', 'reconsider', 'abandon', 'update-dependents'].includes(call.words[index + 1])) return `work-item ${call.words[index + 1]}`;
   const ref = call.words.indexOf('ref');
   if (ref >= 0 && call.words[ref + 1]?.startsWith('migrate-')) return 'ref migrate';
   return undefined;
+}
+
+/** The commands of the state script that the request acceptor runs: the main-checkout lock around a decision, and the flag. */
+const REQUEST_ACCEPTOR_STATE_COMMANDS = new Set(['lock', 'unlock', 'flag', 'escalate']);
+
+/** The command word of a state-script call (`lock`, `claim`, ...); undefined when it has none. */
+function stateCommand(call) {
+  const index = call.words.findIndex((word) => word.endsWith(STATE_SCRIPT));
+  return index >= 0 ? call.words[index + 1] : undefined;
+}
+
+/** Whether a state-script call is one the request acceptor may run: `flag`, or `lock` and `unlock` of the main-checkout lock only. */
+function isRequestAcceptorStateCall(call) {
+  const command = stateCommand(call);
+  if (!REQUEST_ACCEPTOR_STATE_COMMANDS.has(command)) return false;
+  if (command === 'flag' || command === 'escalate') return true;
+  const names = call.words.flatMap((word, index) => (word === '--name' ? [call.words[index + 1]] : word.startsWith('--name=') ? [word.slice('--name='.length)] : []));
+  return names.length === 1 && names[0] === 'main-checkout';
+}
+
+/** `request approve` or `request reject` of the state script: the user's decision on a request draft. */
+function isRequestDecision(call) {
+  const index = call.words.findIndex((word) => word.endsWith(STATE_SCRIPT));
+  return index >= 0 && call.words[index + 1] === 'request' && ['approve', 'reject'].includes(call.words[index + 2]);
+}
+
+/** `pause` or `resume` of the state script (WI-0231): the user's instruction to hold or release dispatching of a stage. */
+function isPauseCommand(call) {
+  const index = call.words.findIndex((word) => word.endsWith(STATE_SCRIPT));
+  return index >= 0 && ['pause', 'resume'].includes(call.words[index + 1]);
+}
+
+/**
+ * A new request draft: a `.md` file directly in `.claude/.scratch/sdlc-work-item-new/requires-approval/` of a
+ * repository's main checkout, never of a linked worktree.
+ */
+function isRequestDraft(path) {
+  if (!REQUEST_DRAFT_FILE.test(basename(path))) return false;
+  const target = repository(path);
+  return target !== undefined && !target.linkedWorktree && canonical(dirname(path)) === canonical(join(target.root, REQUEST_DRAFTS));
+}
+
+/** The sdlc home: SDLC_HOME when it is set and not empty, otherwise `<home directory>/.sdlc`, read at each call. */
+function sdlcHome() {
+  return configuredSdlcHome(process.env, homedir());
+}
+
+/**
+ * A new local request draft: a `.md` file directly in `<sdlc home>/repositories/<name>/drafts/`, `<name>` one directory
+ * of the per-user repository directories (WI-0286).
+ */
+function isLocalRequestDraft(path) {
+  if (!REQUEST_DRAFT_FILE.test(basename(path))) return false;
+  const repositories = canonical(join(sdlcHome(), 'repositories'));
+  const drafts = canonical(dirname(path));
+  if (!drafts.startsWith(repositories + sep)) return false;
+  const [name, directory, ...rest] = drafts.slice(repositories.length + 1).split(sep);
+  return name !== undefined && name.length > 0 && directory === 'drafts' && rest.length === 0;
+}
+
+/**
+ * The root of the sdlc repository the user setting `sdlcSourceRepository` names for the repository of `cwd`, read through
+ * the one resolution function of sdlc-configuration.mjs at the call (the committed file cannot set it): { root } or
+ * { problem } (no setting, an unusable one, or a configuration that does not resolve).
+ */
+function sourceRepositoryRoot(cwd) {
+  const target = repository(cwd);
+  const resolved = resolveConfiguration({
+    sdlcRoot: SDLC_ROOT, ...(target === undefined ? {} : { repository: target.root }), committed: false, sourceRepository: true,
+  });
+  if (!resolved.config) return { problem: resolved.problems.join('; ') };
+  const path = resolved.config.sdlcSourceRepository;
+  if (typeof path !== 'string') return { problem: 'sdlcSourceRepository is not set' };
+  const named = existsSync(path) ? repository(path) : undefined;
+  return named === undefined ? { problem: `sdlcSourceRepository names ${path}, which is not a directory of a Git repository` } : { root: named.root };
 }
 
 function isTagWrite(args) {
@@ -232,6 +753,225 @@ function checkUniversal(calls) {
   return undefined;
 }
 
+/** Whether `git config <args>` writes the configuration of the repository it runs in. */
+function isConfigWrite(args, quotedRedirections) {
+  const subcommand = CONFIG_READ_SUBCOMMANDS.has(args[0]) || CONFIG_WRITE_SUBCOMMANDS.has(args[0]) ? args[0] : undefined;
+  const options = [];
+  const positionals = [];
+  for (let index = subcommand === undefined ? 0 : 1; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === '--') {
+      positionals.push(...args.slice(index + 1));
+      break;
+    }
+    // simpleCommands keeps redirections as words: `2>/dev/null`, `>&2`, or an operator and its target. A word whose
+    // leading `<` or `>` was quoted (`">x"`, `'<'x`, `\>x`) is an ordinary argument, never a redirection.
+    const skipped = redirectionTargets(args, index, quotedRedirections);
+    if (skipped !== undefined) {
+      index += skipped;
+      continue;
+    }
+    if (arg.startsWith('-') && arg !== '-') {
+      const name = arg.split('=')[0];
+      options.push(name);
+      if (CONFIG_OPTIONS_WITH_VALUE.has(name) && !arg.includes('=')) index += 1;
+    } else {
+      positionals.push(arg);
+    }
+  }
+  if (options.some((name) => CONFIG_ELSEWHERE.has(name))) return false;
+  if (subcommand !== undefined) return CONFIG_WRITE_SUBCOMMANDS.has(subcommand);
+  if (options.some((name) => CONFIG_WRITE_ACTIONS.has(name))) return true;
+  if (options.some((name) => CONFIG_READ_ACTIONS.has(name))) return false;
+  // Legacy form: `git config <name>` reads, `git config <name> <value> [<value-pattern>]` writes.
+  return positionals.length >= 2;
+}
+
+/** Whether `git remote <args>` changes a remote, which lives in the repository's configuration. */
+function isRemoteWrite(args) {
+  return REMOTE_WRITE_SUBCOMMANDS.has(args.find((arg) => !arg.startsWith('-')));
+}
+
+/**
+ * The Git common directory of the repository Git would use from `directory`, or with `gitDir` as its
+ * Git directory; undefined when there is none. A `gitDir` the guard cannot evaluate is ignored, so the
+ * repository is resolved from the directory, as for an unresolvable `-C`.
+ */
+function commonDirectory(directory, gitDir) {
+  const options = gitDir !== undefined && !unresolvable(gitDir) ? ['--git-dir', resolveDirectory(gitDir, directory)] : [];
+  const output = git(existingDirectory(directory), [...options, 'rev-parse', '--path-format=absolute', '--git-common-dir']);
+  return output === undefined || output === '' ? undefined : canonical(output);
+}
+
+/**
+ * The repository of the hook's working directory is shared: its main checkout and every linked worktree
+ * have one Git common directory and one configuration file. Block a `git config` or `git remote` write
+ * whose repository has that common directory, from wherever inside it the call runs.
+ */
+function checkSharedConfig(calls, cwd) {
+  let shared;
+  for (const call of calls) {
+    if (call.tool !== 'git') continue;
+    if (!(call.subcommand === 'config' && isConfigWrite(call.args, call.quotedRedirections)) && !(call.subcommand === 'remote' && isRemoteWrite(call.args))) continue;
+    shared ??= commonDirectory(cwd) ?? null;
+    if (shared === null) return undefined;
+    if (commonDirectory(call.configDirectory, call.gitDir) === shared) return SHARED_CONFIG_REASON;
+  }
+  return undefined;
+}
+
+/** Every argument before `--`, without the redirection words simpleCommands keeps (`2>/dev/null`, `> out`). */
+function optionsAndOperands(args, quotedRedirections) {
+  const result = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === '--') break;
+    const skipped = redirectionTargets(args, index, quotedRedirections);
+    if (skipped !== undefined) {
+      index += skipped;
+      continue;
+    }
+    result.push(arg);
+  }
+  return result;
+}
+
+/** Git in the repository a call changes: from its directory, with its `--git-dir` or `GIT_DIR` when the guard can evaluate it. */
+function gitOfCall(call, args) {
+  const options = call.gitDir !== undefined && !unresolvable(call.gitDir) ? ['--git-dir', resolveDirectory(call.gitDir, call.configDirectory)] : [];
+  return git(existingDirectory(call.configDirectory), [...options, ...args]);
+}
+
+/**
+ * Whether moving `branch` of the call's repository to `target` keeps its current tip: the tip is an ancestor
+ * of the target. A branch that does not exist has no tip to lose. A target the guard cannot resolve to a
+ * commit before the command runs does not: a shell expansion, or a word the command splitter cut short at
+ * `{` (`@{1}` and `@{u}` arrive as `@`, which Git would read as HEAD; `X^{/text}` arrives as `X^`).
+ */
+function keepsTip(call, branch, target) {
+  const tip = gitOfCall(call, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]);
+  if (tip === undefined || tip === '') return true;
+  if (unresolvable(target) || target.endsWith('@') || target.endsWith('^')) return false;
+  const commit = gitOfCall(call, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${target}^{commit}`]);
+  if (commit === undefined || commit === '') return false;
+  return gitOfCall(call, ['merge-base', '--is-ancestor', tip, commit]) === '';
+}
+
+/**
+ * What a Git call would do to a branch, parsed from its arguments without running Git: { amend: true } for
+ * `commit --amend`; { ref, dereference, remove, target } for `update-ref`; { branch, remove, target } for
+ * `branch -f` and `branch -D`; { reset: true, target, operand } for `reset` without paths, `operand` being true
+ * for a single operand given without `--`, which Git may read as a path. Undefined for anything else.
+ */
+function branchMove(call) {
+  const args = optionsAndOperands(call.args, call.quotedRedirections);
+  const operands = (valued) => {
+    const result = [];
+    for (let index = 0; index < args.length; index += 1) {
+      if (valued.includes(args[index])) index += 1;
+      else if (!args[index].startsWith('-')) result.push(args[index]);
+    }
+    return result;
+  };
+  if (call.subcommand === 'commit') return args.some((arg) => AMEND.test(arg)) ? { amend: true } : undefined;
+  if (call.subcommand === 'update-ref') {
+    if (args.includes('--stdin')) return undefined;
+    const [ref, target] = operands(['-m']);
+    if (ref === undefined) return undefined;
+    return { ref, dereference: !args.includes('--no-deref'), remove: args.includes('-d'), target };
+  }
+  if (call.subcommand === 'branch') {
+    const flags = args.filter((arg) => arg.startsWith('-'));
+    if (flags.some((flag) => ['-r', '--remotes', '-a', '--all'].includes(flag))) return undefined;
+    const short = flags.filter((flag) => /^-[a-zA-Z]+$/u.test(flag)).join('');
+    const force = short.includes('f') || flags.includes('--force');
+    const remove = short.includes('D') || ((short.includes('d') || flags.includes('--delete')) && force);
+    if (!remove && (!force || /[mMcC]/u.test(short))) return undefined;
+    const [branch, target] = operands(['-u', '--set-upstream-to', '--contains', '--no-contains', '--merged', '--no-merged', '--points-at', '--sort', '--format']);
+    if (remove) {
+      const primary = operands([]).find((name) => PRIMARY_BRANCHES.has(name));
+      return primary === undefined ? undefined : { branch: primary, remove: true };
+    }
+    return PRIMARY_BRANCHES.has(branch) ? { branch, remove: false, target: target ?? 'HEAD' } : undefined;
+  }
+  if (call.subcommand === 'reset') {
+    // Arguments after `--`, more than one operand, and the patch and pathspec-file forms name paths: HEAD stays.
+    const separator = call.args.indexOf('--');
+    if (separator >= 0 && separator < call.args.length - 1) return undefined;
+    if (args.some((arg) => arg === '-p' || arg === '--patch' || arg.startsWith('--pathspec-from-file'))) return undefined;
+    const targets = operands([]);
+    // A single operand given without `--` is a revision or, when it is no commit, a path (readsAsPath).
+    return targets.length > 1 ? undefined : { reset: true, target: targets[0] ?? 'HEAD', operand: targets.length === 1 && separator < 0 };
+  }
+  return undefined;
+}
+
+/**
+ * Whether Git would read the single `git reset` operand `target`, given without `--`, as a path and so leave
+ * the branch where it is: it is not a word with a shell expansion or a word the command splitter cut short
+ * (see keepsTip), it does not resolve to a commit, and it names an existing path relative to the directory
+ * Git runs in for the call (its directory after `cd` and `-C`). Anything else is judged as a revision.
+ */
+function readsAsPath(call, target) {
+  if (unresolvable(target) || target.endsWith('@') || target.endsWith('^')) return false;
+  const commit = gitOfCall(call, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${target}^{commit}`]);
+  if (commit !== undefined && commit !== '') return false;
+  return existsSync(resolve(existingDirectory(call.configDirectory), target));
+}
+
+/** The primary branch checked out in the call's repository, or undefined. */
+function checkedOutPrimary(call) {
+  const branch = gitOfCall(call, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
+  return PRIMARY_BRANCHES.has(branch) ? branch : undefined;
+}
+
+/** The primary branch a parsed move would leave without the commit it points to, or undefined. */
+function replacedPrimaryBranch(call, move) {
+  if (move.amend) return checkedOutPrimary(call);
+  if (move.reset) {
+    const branch = checkedOutPrimary(call);
+    if (branch === undefined || keepsTip(call, branch, move.target)) return undefined;
+    return move.operand && readsAsPath(call, move.target) ? undefined : branch;
+  }
+  let branch = move.branch;
+  if (move.ref !== undefined) {
+    if (move.ref.startsWith('refs/heads/') && PRIMARY_BRANCHES.has(move.ref.slice('refs/heads/'.length))) branch = move.ref.slice('refs/heads/'.length);
+    else if (move.ref === 'HEAD' && move.dereference) branch = checkedOutPrimary(call);
+    if (branch === undefined) return undefined;
+    if (!move.remove && move.target === undefined) return undefined;
+  }
+  return move.remove || !keepsTip(call, branch, move.target) ? branch : undefined;
+}
+
+/**
+ * Commits on a primary branch of the shared repository (the repository of the hook's working directory,
+ * identified by its Git common directory) are never amended or replaced, whatever the role: other branches
+ * are rebased onto them, and the sdlc CLI commits to the branch at any time. Block `git commit --amend` on a
+ * checked-out primary branch; `git update-ref`, `git branch -f` and `git reset` that move a primary branch to
+ * a commit that does not have its current tip among its ancestors; and `git update-ref -d` and
+ * `git branch -D` of a primary branch. A `git reset` with one operand and no `--` that Git reads as a path (it is
+ * no commit and names an existing path in the call's directory, see readsAsPath) leaves the branch where it is
+ * and is allowed. The repository a call changes is resolved as for configuration
+ * writes, so a repository with its own Git common directory, such as one an agent created for itself, is
+ * not checked.
+ */
+function checkPrimaryReplacement(calls, cwd) {
+  let shared;
+  for (const call of calls) {
+    if (call.tool !== 'git') continue;
+    const move = branchMove(call);
+    if (move === undefined) continue;
+    shared ??= commonDirectory(cwd) ?? null;
+    if (shared === null) return undefined;
+    if (commonDirectory(call.configDirectory, call.gitDir) !== shared) continue;
+    const branch = replacedPrimaryBranch(call, move);
+    if (branch !== undefined) {
+      return `a commit on ${branch} is never amended or replaced, and ${branch} is never deleted: other branches are rebased onto its commits and sdlc commits to it at any time. ${branch} only moves forward (the integrator's git merge --no-ff under the integrator lock); amend, reset or update-ref only your own branch`;
+    }
+  }
+  return undefined;
+}
+
 function isReadOnlyViolation(call) {
   if (call.tool === 'sdlc') return sdlcAction(call) !== undefined;
   if (MUTATING_SUBCOMMANDS.has(call.subcommand)) return true;
@@ -243,10 +983,35 @@ function isReadOnlyViolation(call) {
 
 function checkBash(role, command, cwd) {
   const calls = toolCalls(command, cwd);
-  const universal = checkUniversal(calls);
+  const universal = checkUniversal(calls) ?? checkPrimaryReplacement(calls, cwd);
   if (universal) return universal;
+  if (role !== 'dispatcher' && runsMergeAsIs(command)) {
+    return 'only the dispatcher runs merge-as-is, and only to carry out an answer the user gave; no agent records a user decision on its own judgment';
+  }
+  if (role !== 'dispatcher' && runsEscalationDecide(command)) {
+    return 'only the dispatcher runs escalation-decide, and only to carry out the user\'s answer on an escalated work item; no agent records a user decision on its own judgment';
+  }
   for (const call of calls) {
     const subcommand = call.subcommand;
+    if (call.tool === 'sdlc' && sdlcAction(call) === 'work-item new') {
+      return 'no agent files work-item requests: write the request as a draft with the Write tool into the draft directory that `filing-target` of the state script prints (requires-approval/ of the sdlc main checkout, or the local drafts/ directory of the sdlc home); the request filer files the drafts the user approves';
+    }
+    if (call.tool === 'state') {
+      if (role !== 'dispatcher' && isRequestDecision(call)) return 'only the dispatcher approves or rejects request drafts, and only on the user\'s answer';
+      if (role !== 'dispatcher' && isPauseCommand(call)) return 'only the dispatcher pauses or resumes dispatching, and only on the user\'s instruction';
+      if (role === 'request-acceptor' && !isRequestAcceptorStateCall(call)) {
+        return `the request acceptor runs only the ${[...REQUEST_ACCEPTOR_STATE_COMMANDS].join(', ')} commands of the state script, and lock and unlock only for --name main-checkout: it takes the main-checkout lock around a decision, releases it, flags an undecided request, and escalates one that touches an escalation area (escalate)`;
+      }
+      continue;
+    }
+    // Under the orchestrator only the request acceptor records an acceptance decision; the owner runs the two commands by hand.
+    if (call.tool === 'sdlc' && role !== 'request-acceptor' && ['work-item accept', 'work-item reject'].includes(sdlcAction(call) ?? '')) {
+      return 'only the request acceptor records acceptance decisions under the orchestrator (sdlc work-item accept and reject); the owner runs them by hand';
+    }
+    // It changes nothing but the request, through the two decision commands: no Git change, no other sdlc command that changes state.
+    if (role === 'request-acceptor' && isReadOnlyViolation(call) && !(call.tool === 'sdlc' && ['work-item accept', 'work-item reject'].includes(sdlcAction(call) ?? ''))) {
+      return 'the request acceptor changes repository state only with sdlc work-item accept and reject, under the main-checkout lock; it changes no file and runs no other command that changes state';
+    }
     if (role === 'read-only' && isReadOnlyViolation(call)) return 'this agent is read-only and may not change repository state';
     if (role === 'strategy-reviewer' && isReadOnlyViolation(call)) {
       // The one change it makes: committing its findings record on the planning branch.
@@ -256,6 +1021,10 @@ function checkBash(role, command, cwd) {
       }
     }
     if (role === 'dispatcher' && isReadOnlyViolation(call)) return 'the dispatcher starts agents; it never changes repository state itself';
+    // It changes no repository: its remedies are request drafts, which only the Write tool creates.
+    if (role === 'stability-improver' && isReadOnlyViolation(call)) {
+      return 'the stability improver changes no repository; it queues each remedy as a request draft in the draft directory that `filing-target` of the state script prints';
+    }
     if (role === 'scope-request-reviewer' && isReadOnlyViolation(call)) {
       // The one change it makes: committing the widened ownedPaths in the work item's task records, on
       // the work item's context branch. It never starts, merges, resets or switches anything.
@@ -288,29 +1057,51 @@ function checkBash(role, command, cwd) {
     }
     if (role === 'integrator' && (HISTORY_JOINS.has(subcommand) || subcommand === 'commit')) {
       const target = repository(call.directory);
-      if (target && PRIMARY_BRANCHES.has(target.branch) && !existsSync(join(target.commonDirectory, 'sdlc-integrator.lock'))) {
+      if (target && PRIMARY_BRANCHES.has(target.branch) && !existsSync(join(target.commonDirectory, integratorLockName(target)))) {
         return `take the integrator lock before changing ${target.branch}`;
+      }
+    }
+    // The rebaser (WI-0275) resolves the conflicts of a rebase of one context branch and nothing else: it rebases, stages the
+    // files it resolved and restores the old tip, in the work item's linked worktree on its context branch. Every other
+    // change of repository state is blocked, and so is every one of these on the primary branch's checkout.
+    if (role === 'rebaser' && isReadOnlyViolation(call)) {
+      const rebasing = call.tool === 'git' && (subcommand === 'rebase' || subcommand === 'add' || (subcommand === 'reset' && call.args.includes('--hard')));
+      const target = rebasing ? repository(call.directory) : undefined;
+      if (!target || !target.linkedWorktree || PLANNING_BRANCH.test(target.branch) || !CONTEXT_BRANCH.test(target.branch)) {
+        return 'the rebaser changes nothing except rebasing, staging resolved files and restoring the old tip with reset --hard, in the work item\'s worktree, on its context branch';
       }
     }
     if (role === 'steward' && (subcommand === 'switch' || subcommand === 'checkout' || HISTORY_JOINS.has(subcommand))) {
       return 'the steward never switches branches, merges, or rebases';
     }
   }
-  return undefined;
+  // Checked last, so every block of the rules above keeps its own reason.
+  return checkSharedConfig(calls, cwd);
 }
 
-function checkWrite(role, filePath, cwd) {
+function checkWrite(role, tool, filePath, cwd) {
   const path = isAbsolute(filePath) ? filePath : resolve(cwd, filePath);
+  // Every role may queue a new request with the Write tool, in a main checkout or in the local draft directory of the
+  // sdlc home; Edit and NotebookEdit keep the role's rules.
+  if (tool === 'Write' && (isRequestDraft(path) || isLocalRequestDraft(path))) return undefined;
+  // Nothing else under the sdlc home (its configuration, bundles, steward state and lock) is written by an agent.
+  if (isInside(path, sdlcHome())) return `no agent writes under the sdlc home ${sdlcHome()} except a new request draft <key>.md, with the Write tool, directly in repositories/<name>/drafts/`;
   if (role === 'read-only') return 'this agent is read-only and may not write files';
   if (role === 'dispatcher') return 'the dispatcher never writes files';
+  if (role === 'request-acceptor') return 'the request acceptor changes no file; it records a decision with sdlc work-item accept or reject, and queues a request only as a new draft, with the Write tool, in the draft directory that `filing-target` of the state script prints';
+  if (role === 'stability-improver') return 'the stability improver writes only new request drafts, with the Write tool, into the draft directory that `filing-target` of the state script prints (requires-approval/ of a main checkout, or drafts/ of the sdlc home)';
   const target = repository(path);
   // Scratch files are allowed in the temporary directory, but a repository or worktree that
   // happens to live there is still governed by its role's rules.
   if (!target && isTemporary(path)) return undefined;
 
   if (role === 'steward') {
-    if (STEWARD_PATHS.some((owned) => isInside(path, join(SDLC_ROOT, owned)))) return undefined;
-    return `the steward writes only under ${STEWARD_PATHS.join(', ')} in ${SDLC_ROOT}`;
+    const source = sourceRepositoryRoot(cwd);
+    if (source.root === undefined) {
+      return `the steward runs in proposal-only mode: without a usable sdlcSourceRepository setting (${source.problem}) it edits no agent definition, hook or script and writes only new request drafts, with the Write tool, into the draft directory that \`filing-target\` of the state script prints`;
+    }
+    if (STEWARD_PATHS.some((owned) => isInside(path, join(source.root, owned)))) return undefined;
+    return `the steward writes only under ${STEWARD_PATHS.join(', ')} in ${source.root}, the repository sdlcSourceRepository names`;
   }
   if (!target) return 'writes outside a Git repository are limited to the temporary directory';
   if (isInside(path, target.commonDirectory)) return 'never write inside the Git directory; change orchestrator state with sdlc-orchestrator-state.mjs';
@@ -341,7 +1132,18 @@ function checkWrite(role, filePath, cwd) {
     if (!id) return 'the reviewer writes only in a work item\'s worktree, on its context branch';
     return isInside(path, join(target.root, WORK_ITEMS, id)) ? undefined : `the reviewer writes only task records and work-item.json under ${WORK_ITEMS}/${id}/; defects are findings, not fixes`;
   }
+  if (role === 'rebaser') {
+    // Only a file with an unresolved conflict of the rebase in the work item's worktree.
+    if (!id) return 'the rebaser writes only in a work item\'s worktree, on its context branch';
+    const unmerged = (git(target.root, ['diff', '--name-only', '--diff-filter=U']) ?? '').split('\n').filter(Boolean);
+    return unmerged.some((file) => canonical(join(target.root, file)) === canonical(path)) ? undefined : 'the rebaser edits only files with unresolved rebase conflicts';
+  }
   if (role === 'integrator') {
+    // The one record the integrator writes: the work item's work-item.json in its own context worktree, to set its
+    // status to complete while the user's merge-as-is decision is recorded for it, or to add the user's approval at
+    // point `merge` to its `escalations` list (WI-0272) while that approval is recorded for it.
+    if (id && canonical(path) === canonical(join(target.root, WORK_ITEMS, id, 'work-item.json'))
+      && (hasMergeAsIsDecision(target.commonDirectory, id) || hasMergeEscalationApproval(target.commonDirectory, id))) return undefined;
     const unmerged = (git(target.root, ['diff', '--name-only', '--diff-filter=U']) ?? '').split('\n').filter(Boolean);
     return unmerged.some((file) => canonical(join(target.root, file)) === canonical(path)) ? undefined : 'the integrator edits only files with unresolved merge conflicts';
   }
@@ -358,12 +1160,14 @@ export function decide(role, input, agent) {
   const toolInput = input?.tool_input ?? {};
   const caller = typeof input?.agent_type === 'string' ? input.agent_type : undefined;
   if (agent !== undefined && caller !== undefined && caller !== agent) {
-    return input?.tool_name === 'Bash' && typeof toolInput.command === 'string' ? checkUniversal(toolCalls(toolInput.command, cwd)) : undefined;
+    if (input?.tool_name !== 'Bash' || typeof toolInput.command !== 'string') return undefined;
+    const calls = toolCalls(toolInput.command, cwd);
+    return checkUniversal(calls) ?? checkPrimaryReplacement(calls, cwd) ?? checkSharedConfig(calls, cwd);
   }
   if (input?.tool_name === 'Bash') return typeof toolInput.command === 'string' ? checkBash(role, toolInput.command, cwd) : undefined;
   if (input?.tool_name === 'Write' || input?.tool_name === 'Edit' || input?.tool_name === 'NotebookEdit') {
     const filePath = toolInput.file_path ?? toolInput.notebook_path;
-    return typeof filePath === 'string' ? checkWrite(role, filePath, cwd) : 'the tool call names no file path';
+    return typeof filePath === 'string' ? checkWrite(role, input.tool_name, filePath, cwd) : 'the tool call names no file path';
   }
   return undefined;
 }

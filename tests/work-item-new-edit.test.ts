@@ -1,9 +1,10 @@
 import { execFile } from 'node:child_process';
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import YAML from 'yaml';
 import { main } from '../src/cli/main.js';
 import { validateAgainstSchema } from '../src/core/work-item-validation.js';
 import { formatRequestDocument } from '../src/core/work-item-request.js';
@@ -11,9 +12,15 @@ import { Git } from '../src/git/index.js';
 
 const execFileAsync = promisify(execFile);
 const temporaryDirectories: string[] = [];
+// WI-0209: time limit of the work-item new edit tests, sized from the slowest duration of its listed test in full-suite runs that other
+// full-suite runs overlap (at least 10 times that duration), the approach WI-0104 and WI-0106 use. The tests start many
+// git and node processes, and a shared CPU stretches them several times over their unloaded duration.
+const NEW_EDIT_TEST_TIME_LIMIT_MS = 120_000;
 const EDIT_SCHEMA = 'sdlc-cli-work-item-new-edit/v1/sdlc-cli-work-item-new-edit.schema.json';
-const EDIT_USAGE = 'Usage: sdlc work-item new edit --work-item <id> [--title <title>] [--request <request | file path>]\n       [--repository-root <path>] [--json]';
-const NEW_USAGE = 'Usage: sdlc work-item new [--title <title>] [--request <request | file path>]';
+const EDIT_USAGE = 'Usage: sdlc work-item new edit --work-item <id> [--title <title>] [--request <request | file path>]\n       [--add-dependency <work-item-id>]... [--remove-dependency <work-item-id>]... [--repository-root <path>] [--json]';
+const NEW_USAGE = 'Usage: sdlc work-item new (--title <title> --authored-by <author> --from-repository <repository> | --file <file-path>)';
+/** The origin options `work-item new` requires (WI-0150). */
+const ORIGIN = ['--authored-by', 'work-item-new-edit-tests', '--from-repository', 'fixture-repository'] as const;
 const REQUEST_WI_0001 = '.docs/work-items/WI-0001/work-item-request.md';
 const FRONT_MATTER_WI_0010 = '---\ntitle: Old title\npriority: high\n---\n\nBody line\n';
 const FRONT_MATTER_WI_0011 = "---\npriority: urgent # set at intake\ntitle: 'Quoted: old'\n---\n\nKept body\n";
@@ -222,7 +229,7 @@ function expectOneLine(result: RunResult, code = 1): string {
   return result.stderr[0]!;
 }
 
-describe('work-item new edit', () => {
+describe('work-item new edit', { timeout: NEW_EDIT_TEST_TIME_LIMIT_MS }, () => {
   // SDLC-TEST-CASE: WI-0051-10000000_TC-HELP-USAGE
   it('WI-0051-10000000_TC-HELP-USAGE exposes the nested edit usage and keeps the new usage', async () => {
     const repositoryRoot = await createEditFixture();
@@ -251,7 +258,7 @@ describe('work-item new edit', () => {
     expect(missingTitle.stderr.join('\n')).toMatch(/title|Usage/u);
     expect(await masterSha(repositoryRoot)).toBe(before);
 
-    const created = await run(['work-item', 'new', '--title', 'Created', '--repository-root', repositoryRoot, '--json'], repositoryRoot);
+    const created = await run(['work-item', 'new', '--title', 'Created', ...ORIGIN, '--repository-root', repositoryRoot, '--json'], repositoryRoot);
     expect(created.code).toBe(0);
     expect(await masterRequest(repositoryRoot, 'WI-0005')).toMatch(/^---\ntitle: Created\n/u);
   });
@@ -648,6 +655,48 @@ describe('work-item new edit', () => {
     expect(line).toContain(`git reset -- ${REQUEST_WI_0001}`);
   });
 
+  // SDLC-TEST-CASE: WI-0192-10000000_TC-MOVED-MASTER-KEEPS-EDIT
+  it('WI-0192-10000000_TC-MOVED-MASTER-KEEPS-EDIT leaves the edited request in the master checkout when master moved before the rollback', async () => {
+    const repositoryRoot = await createEditFixture();
+    const lock = join(repositoryRoot, '.git', 'index.lock');
+    const requestPath = join(repositoryRoot, REQUEST_WI_0001);
+    const preEditBlob = (await git(repositoryRoot, ['rev-parse', `master:${REQUEST_WI_0001}`])).trim();
+    const commitToBranch = Git.prototype.commitToBranch;
+    let newer = '';
+    vi.spyOn(Git.prototype, 'commitToBranch').mockImplementation(async function (this: Git, options) {
+      try {
+        return await commitToBranch.call(this, options);
+      } catch (error) {
+        // The held lock made the staging fail. Release it before the rollback runs, so the rollback's own index
+        // writes are not blocked and the index assertion below is not masked by the lock.
+        await rm(lock, { force: true });
+        const edited = await masterSha(repositoryRoot);
+        newer = (await git(repositoryRoot, ['commit-tree', `${edited}^{tree}`, '-p', edited, '-m', 'concurrent'])).trim();
+        await git(repositoryRoot, ['update-ref', 'refs/heads/master', newer, edited]);
+        throw error;
+      }
+    });
+
+    await writeFile(lock, '');
+    let result: RunResult;
+    try {
+      result = await edit(repositoryRoot, ['--work-item', 'WI-0001', '--title', 'New title']);
+    } finally {
+      await rm(lock, { force: true });
+    }
+
+    expect(result.code).toBe(1);
+    expect(newer).not.toBe('');
+    expect(await masterSha(repositoryRoot)).toBe(newer);
+    const editCommit = (await git(repositoryRoot, ['rev-parse', `${newer}^`])).trim();
+    const editedBytes = await git(repositoryRoot, ['show', `${editCommit}:${REQUEST_WI_0001}`]);
+    expect(editedBytes).toMatch(/^# New title\n/u);
+    expect(await pathBytes(requestPath)).toBe(editedBytes);
+    const entry = (await git(repositoryRoot, ['ls-files', '-s', '--', REQUEST_WI_0001])).trim().split(/\s+/u);
+    expect(entry[1]).toMatch(/^[0-9a-f]{40,64}$/u);
+    expect(entry[1]).not.toBe(preEditBlob);
+  });
+
   // SDLC-TEST-CASE: WI-0051-10000000_TC-MASTER-MOVED-BEFORE-COMMIT
   it('WI-0051-10000000_TC-MASTER-MOVED-BEFORE-COMMIT fails without committing when master moves after the request was read', async () => {
     const repositoryRoot = await createEditFixture();
@@ -697,11 +746,11 @@ describe('work-item new edit', () => {
     expect(ordered.code).toBe(0);
     expect(await masterRequest(repositoryRoot, 'WI-0011')).toBe('---\npriority: urgent # set at intake\ntitle: New title\n---\n\nKept body\n');
 
-    const created = await run(['work-item', 'new', '--title', 'Made', '--priority', 'high', '--request', 'Made body', '--repository-root', repositoryRoot, '--json'], repositoryRoot);
+    const created = await run(['work-item', 'new', '--title', 'Made', ...ORIGIN, '--priority', 'high', '--request', 'Made body', '--repository-root', repositoryRoot, '--json'], repositoryRoot);
     expect(created.code).toBe(0);
     const createdId = (JSON.parse(created.stdout.join('\n')) as { readonly workItemId: string }).workItemId;
     expect((await edit(repositoryRoot, ['--work-item', createdId, '--title', 'Made again'])).code).toBe(0);
-    expect(await masterRequest(repositoryRoot, createdId)).toBe(formatRequestDocument('Made again', 'high', 'Made body'));
+    expect(await masterRequest(repositoryRoot, createdId)).toBe(formatRequestDocument('Made again', 'high', 'Made body', { authoredBy: 'work-item-new-edit-tests', fromRepository: 'fixture-repository' }));
     const summary = await run(['work-item', 'summary', '--work-item', createdId, '--json'], repositoryRoot);
     expect(summary.code).toBe(0);
     expect(summary.stdout.join('\n')).toContain('Made again');
@@ -752,5 +801,520 @@ describe('work-item new edit', () => {
       expect(await pathBytes(requestPath)).toBe(requestBefore);
       expect(await masterRequest(repositoryRoot)).toBe('# Old title\n\nBody line\n');
     }
+  });
+
+  // SDLC-TEST-CASE: WI-0174-10000000_TC-EDIT-KEEPS-OVERRIDES
+  it('WI-0174-10000000_TC-EDIT-KEEPS-OVERRIDES keeps a hand-formatted workItemOverrides byte for byte', async () => {
+    const repositoryRoot = await createFrontMatterFixture();
+    const flow = '---\ntitle: Flow overrides\npriority: medium\nworkItemOverrides: { type: feature, context: { mergeTarget: { branch: master } } } # set at intake\n---\n\nFlow body\n';
+    const block = '---\ntitle: Block overrides\npriority: high\nworkItemOverrides:\n    versionSuggestion:\n        impact: minor\n    dependsOn:\n        - WI-0001\n---\n\nBlock body\n';
+    const requests: Readonly<Record<string, string>> = { 'WI-0030': flow, 'WI-0031': block, 'WI-0032': flow, 'WI-0033': block };
+    for (const [workItemId, content] of Object.entries(requests)) await writeRequest(repositoryRoot, workItemId, content);
+    await git(repositoryRoot, ['add', '--', '.']);
+    await git(repositoryRoot, ['commit', '--quiet', '-m', 'override fixture']);
+    const overrideLines = (document: string): string[] => {
+      const lines = document.split('\n');
+      const start = lines.findIndex((line) => line.startsWith('workItemOverrides:'));
+      return lines.slice(start, lines.indexOf('---', start));
+    };
+
+    for (const [workItemId, original] of [['WI-0030', flow], ['WI-0031', block]] as const) {
+      const title = `New ${workItemId} title`;
+      const result = await edit(repositoryRoot, ['--work-item', workItemId, '--title', title]);
+      expect(result.code, result.stderr.join('\n')).toBe(0);
+      const edited = await masterRequest(repositoryRoot, workItemId);
+      expect(YAML.parse(edited.slice(4, edited.indexOf('\n---\n', 3) + 1)).title, workItemId).toBe(title);
+      expect(overrideLines(edited), workItemId).toEqual(overrideLines(original));
+      expect(overrideLines(edited).length, workItemId).toBeGreaterThan(0);
+      expect(edited, workItemId).toBe(original.replace(/^title: .*$/mu, `title: ${title}`));
+    }
+
+    for (const [workItemId, original] of [['WI-0032', flow], ['WI-0033', block]] as const) {
+      const result = await edit(repositoryRoot, ['--work-item', workItemId, '--request', 'Replaced body']);
+      expect(result.code, result.stderr.join('\n')).toBe(0);
+      const head = original.slice(0, original.indexOf('\n---\n') + 5);
+      expect(await masterRequest(repositoryRoot, workItemId), workItemId).toBe(`${head}\nReplaced body`);
+    }
+
+    const before = await repositoryState(repositoryRoot);
+    const refused = await edit(repositoryRoot, ['--work-item', 'WI-0030', '--title', 'Other title', '--override', '/type="x"']);
+    expect(expectOneLine(refused)).toBe('Unknown option: --override');
+    expect(await repositoryState(repositoryRoot)).toEqual(before);
+  });
+
+  // SDLC-TEST-CASE: WI-0174-10000000_TC-EDIT-BLOCK-SCALAR-TITLE
+  it('WI-0174-10000000_TC-EDIT-BLOCK-SCALAR-TITLE retitles a request whose title is a block scalar', async () => {
+    const repositoryRoot = await createFrontMatterFixture();
+    const requests: Readonly<Record<string, readonly [original: string, blockTitle: string]>> = {
+      'WI-0040': ['---\ntitle: >-\n  Folded title\npriority: medium\n---\n\nFolded body\n', 'title: >-\n  Folded title\n'],
+      'WI-0041': ['---\ntitle: |-\n  Literal title\npriority: high\nworkItemOverrides:\n    type: feature\n---\n\nLiteral body\n', 'title: |-\n  Literal title\n'],
+      'WI-0042': ['---\npriority: low # set at intake\ntitle: >-\n  Last folded title\n---\n\nLast body\n', 'title: >-\n  Last folded title\n'],
+    };
+    for (const [workItemId, [content]] of Object.entries(requests)) await writeRequest(repositoryRoot, workItemId, content);
+    await git(repositoryRoot, ['add', '--', '.']);
+    await git(repositoryRoot, ['commit', '--quiet', '-m', 'block-scalar title fixture']);
+
+    for (const [workItemId, [original, blockTitle]] of Object.entries(requests)) {
+      const result = await edit(repositoryRoot, ['--work-item', workItemId, '--title', 'New: title #1']);
+      expect(result.code, `${workItemId}: ${result.stderr.join('\n')}`).toBe(0);
+      expect(await masterRequest(repositoryRoot, workItemId), workItemId).toBe(original.replace(blockTitle, 'title: "New: title #1"\n'));
+    }
+  });
+});
+
+/** The parsed front matter of a request document and the text after its closing `---` line. */
+function frontMatterOf(document: string): { readonly frontMatter: Record<string, unknown>; readonly rest: string } {
+  expect(document.startsWith('---\n')).toBe(true);
+  const close = document.indexOf('\n---\n', 3);
+  expect(close).toBeGreaterThan(0);
+  return { frontMatter: YAML.parse(document.slice(4, close + 1)) as Record<string, unknown>, rest: document.slice(close + 5) };
+}
+
+describe('work-item new edit request origin', () => {
+  // SDLC-TEST-CASE: WI-0150-10000000_TC-EDIT-KEEPS-ORIGIN
+  it('WI-0150-10000000_TC-EDIT-KEEPS-ORIGIN edits without the origin options and keeps both values', async () => {
+    const repositoryRoot = await createEditFixture();
+    const authoredBy = 'sdlc-reviewer: # 3';
+    const fromRepository = 'other-repository';
+    const created = await run([
+      'work-item', 'new', '--title', 'Made', '--authored-by', authoredBy, '--from-repository', fromRepository,
+      '--request', 'Made body', '--repository-root', repositoryRoot, '--json',
+    ], repositoryRoot);
+    expect(created.code, created.stderr.join('\n')).toBe(0);
+    const createdId = (JSON.parse(created.stdout.join('\n')) as { readonly workItemId: string }).workItemId;
+
+    const retitled = await edit(repositoryRoot, ['--work-item', createdId, '--title', 'Made again: # retitled', '--json']);
+    expect(retitled.code, retitled.stderr.join('\n')).toBe(0);
+    expect((JSON.parse(retitled.stdout.join('\n')) as EditReport).changed).toBe(true);
+    let document = frontMatterOf(await masterRequest(repositoryRoot, createdId));
+    expect(Object.keys(document.frontMatter)).toEqual(['title', 'priority', 'authoredBy', 'fromRepository']);
+    expect(document.frontMatter).toEqual({ title: 'Made again: # retitled', priority: 'medium', authoredBy, fromRepository });
+    expect(document.rest).toBe('\nMade body');
+
+    const rebodied = await edit(repositoryRoot, ['--work-item', createdId, '--request', 'New body', '--json']);
+    expect(rebodied.code, rebodied.stderr.join('\n')).toBe(0);
+    expect((JSON.parse(rebodied.stdout.join('\n')) as EditReport).changed).toBe(true);
+    document = frontMatterOf(await masterRequest(repositoryRoot, createdId));
+    expect(Object.keys(document.frontMatter)).toEqual(['title', 'priority', 'authoredBy', 'fromRepository']);
+    expect(document.frontMatter).toEqual({ title: 'Made again: # retitled', priority: 'medium', authoredBy, fromRepository });
+    expect(document.rest).toBe('\nNew body');
+  });
+});
+
+describe('work-item new edit of a withdrawn request (WI-0143)', () => {
+  /** The status `work-item list --json` reports for one work item of the fixture. */
+  async function listedStatus(repositoryRoot: string, workItemId: string): Promise<string | undefined> {
+    const result = await run(['work-item', 'list', '--json'], repositoryRoot);
+    const report = JSON.parse(result.stdout.join('\n')) as { items: Array<{ workItemId: string; status: string }> };
+    return report.items.find((item) => item.workItemId === workItemId)?.status;
+  }
+
+  // SDLC-TEST-CASE: WI-0143-10000000_TC-EDIT-KEEPS-STATUS
+  it('WI-0143-10000000_TC-EDIT-KEEPS-STATUS keeps the status line byte for byte when work-item new edit edits a withdrawn request', async () => {
+    const repositoryRoot = await createEditFixture();
+    await writeRequest(repositoryRoot, 'WI-0010', FRONT_MATTER_WI_0010);
+    await git(repositoryRoot, ['add', '--', '.']);
+    await git(repositoryRoot, ['commit', '--quiet', '-m', 'front-matter request']);
+
+    const withdrawn = await run(['work-item', 'withdraw', '--work-item', 'WI-0010', '--repository-root', repositoryRoot], repositoryRoot);
+    expect(withdrawn.code, withdrawn.stderr.join('\n')).toBe(0);
+    const before = await masterRequest(repositoryRoot, 'WI-0010');
+    expect(before).toBe('---\ntitle: Old title\npriority: high\nstatus: withdrawn\n---\n\nBody line\n');
+    expect(await listedStatus(repositoryRoot, 'WI-0010')).toBe('withdrawn');
+
+    expect((await edit(repositoryRoot, ['--work-item', 'WI-0010', '--title', 'New title'])).code).toBe(0);
+    const retitled = await masterRequest(repositoryRoot, 'WI-0010');
+    const beforeLines = before.split('\n');
+    const retitledLines = retitled.split('\n');
+    expect(retitledLines).toHaveLength(beforeLines.length);
+    expect(retitledLines.flatMap((line, index) => line === beforeLines[index] ? [] : [index])).toEqual([1]);
+    expect(retitledLines[1]).toBe('title: New title');
+    expect(await listedStatus(repositoryRoot, 'WI-0010')).toBe('withdrawn');
+
+    expect((await edit(repositoryRoot, ['--work-item', 'WI-0010', '--request', 'Replaced body'])).code).toBe(0);
+    const head = retitled.slice(0, retitled.indexOf('\n---\n') + '\n---\n'.length);
+    const rewritten = await masterRequest(repositoryRoot, 'WI-0010');
+    expect(rewritten.startsWith(head)).toBe(true);
+    expect(rewritten).toBe(`${head}\nReplaced body`);
+    expect(await listedStatus(repositoryRoot, 'WI-0010')).toBe('withdrawn');
+  });
+});
+
+describe('work-item new edit keeps the acceptance mapping (WI-0265)', () => {
+  const ACCEPTANCE_LINES = [
+    'acceptance:',
+    '  decision: rejected',
+    '  reason: "A hosted dashboard is a hosted service, which BOUND-2 excludes. A',
+    '    local read-only report command would be inside SCOPE-1."',
+    '  clauses:',
+    '    - BOUND-2',
+    '    - SCOPE-1',
+    '  guidelinesVersion: 4',
+    '  decidedBy: sdlc-request-acceptor',
+    '  decidedAt: 2026-12-01T18:00:00Z',
+  ];
+  async function listedStatus(repositoryRoot: string, workItemId: string): Promise<string | undefined> {
+    const result = await run(['work-item', 'list', '--json'], repositoryRoot);
+    const report = JSON.parse(result.stdout.join('\n')) as { items: Array<{ workItemId: string; status: string }> };
+    return report.items.find((item) => item.workItemId === workItemId)?.status;
+  }
+  const DECIDED_REQUEST = `---\ntitle: Old title\npriority: medium\nauthoredBy: sdlc-steward\nfromRepository: fixture-repository\n${ACCEPTANCE_LINES.join('\n')}\n---\n\nBody line\n`;
+
+  // SDLC-TEST-CASE: WI-0265-10000000_TC-EDIT-KEEPS-ACCEPTANCE
+  it('WI-0265-10000000_TC-EDIT-KEEPS-ACCEPTANCE keeps every line of the acceptance mapping when work-item new edit edits the title, the body, or both', async () => {
+    const repositoryRoot = await createEditFixture();
+    await writeRequest(repositoryRoot, 'WI-0010', DECIDED_REQUEST);
+    await git(repositoryRoot, ['add', '--', '.']);
+    await git(repositoryRoot, ['commit', '--quiet', '-m', 'decided request']);
+    const commitCount = async (): Promise<number> => Number((await git(repositoryRoot, ['rev-list', '--count', 'master'])).trim());
+    const closingOf = (document: string): number => document.indexOf('\n---\n') + '\n---\n'.length;
+
+    expect(await listedStatus(repositoryRoot, 'WI-0010')).toBe('rejected');
+    const original = await masterRequest(repositoryRoot, 'WI-0010');
+    expect(original).toBe(DECIDED_REQUEST);
+
+    let commits = await commitCount();
+    const retitleResult = await edit(repositoryRoot, ['--work-item', 'WI-0010', '--title', 'New title']);
+    expect(retitleResult.code, retitleResult.stderr.join('\n')).toBe(0);
+    expect(await commitCount()).toBe(commits + 1);
+    const retitled = await masterRequest(repositoryRoot, 'WI-0010');
+    const originalLines = original.split('\n');
+    const retitledLines = retitled.split('\n');
+    expect(retitledLines).toHaveLength(originalLines.length);
+    expect(retitledLines.flatMap((line, index) => line === originalLines[index] ? [] : [index])).toEqual([1]);
+    expect(retitledLines[1]).toBe('title: New title');
+    expect(await listedStatus(repositoryRoot, 'WI-0010')).toBe('rejected');
+
+    commits = await commitCount();
+    const rebodyResult = await edit(repositoryRoot, ['--work-item', 'WI-0010', '--request', 'Replaced body']);
+    expect(rebodyResult.code, rebodyResult.stderr.join('\n')).toBe(0);
+    expect(await commitCount()).toBe(commits + 1);
+    const rebodied = await masterRequest(repositoryRoot, 'WI-0010');
+    expect(rebodied.slice(0, closingOf(rebodied))).toBe(retitled.slice(0, closingOf(retitled)));
+    expect(rebodied).toBe(`${retitled.slice(0, closingOf(retitled))}\nReplaced body`);
+    expect(await listedStatus(repositoryRoot, 'WI-0010')).toBe('rejected');
+
+    commits = await commitCount();
+    const bothResult = await edit(repositoryRoot, ['--work-item', 'WI-0010', '--title', 'Newer title: with colon', '--request', 'Newer body']);
+    expect(bothResult.code, bothResult.stderr.join('\n')).toBe(0);
+    expect(await commitCount()).toBe(commits + 1);
+    const both = (await masterRequest(repositoryRoot, 'WI-0010')).split('\n');
+    const start = both.indexOf('acceptance:');
+    expect(both.slice(start, start + ACCEPTANCE_LINES.length)).toEqual(ACCEPTANCE_LINES);
+    expect((YAML.parse(both.slice(1, both.indexOf('---', 1)).join('\n')) as { title: string }).title).toBe('Newer title: with colon');
+    expect(await listedStatus(repositoryRoot, 'WI-0010')).toBe('rejected');
+  });
+});
+
+describe('work-item new edit of the request dependencies (WI-0261)', () => {
+  const COMMENTED = "---\npriority: urgent # set at intake\ntitle: 'Quoted: old'\nauthoredBy: sdlc-steward\nfromRepository: sdlc\n---\n\nKept body\n";
+  const BLOCK_ONE = '---\ntitle: Block one\npriority: high\ndependsOn:\n  - WI-0001\n---\n\nBlock body\n';
+  const BLOCK_THREE = '---\ntitle: Block three\npriority: high\ndependsOn:\n  - WI-0001\n  - WI-0002\n  - WI-0099\n---\n\nThree body\n';
+  const FLOW_ONE = '---\ntitle: Flow one\npriority: high\ndependsOn: [WI-0001]\n---\n\nFlow body\n';
+  const PLAIN = '---\ntitle: Plain\npriority: low\n---\n\nPlain body\n';
+  const DECISION_LINES = [
+    'acceptance:',
+    '  decision: rejected',
+    '  reason: "A hosted dashboard is a hosted service, which BOUND-2 excludes. A',
+    '    local read-only report command would be inside SCOPE-1."',
+    '  clauses:',
+    '    - BOUND-2',
+    '    - SCOPE-1',
+    '  guidelinesVersion: 4',
+    '  decidedBy: sdlc-request-acceptor',
+    '  decidedAt: 2026-12-01T18:00:00Z',
+  ].join('\n');
+  const DECIDED_HEAD = '---\ntitle: Decided\npriority: medium  # keep me\nauthoredBy: sdlc-steward\nfromRepository: fixture-repository\n';
+  /** A decided request (double-quoted multi-line reason, block clauses, a two-space comment) without a dependsOn. */
+  const DECIDED = `${DECIDED_HEAD}${DECISION_LINES}\n---\n\nDecided body\n`;
+  /** The same request with a block dependsOn between the origin and the acceptance mapping, one entry with a comment. */
+  const DECIDED_BLOCK = `${DECIDED_HEAD}dependsOn:\n  - WI-0001\n  - WI-0002  # why\n  - WI-0099\n${DECISION_LINES}\n---\n\nDecided body\n`;
+  const REQUEST_WI_0030 = '.docs/work-items/WI-0030/work-item-request.md';
+
+  /**
+   * FIX-DEPENDENCY-REPO: FIX-EDIT-REPO (request-only WI-0001 and WI-0004, qualified WI-0002) plus the front-matter
+   * requests WI-0030 (comment, priority before title, quoted title, origin), WI-0031 (block `[WI-0001]`), WI-0032
+   * (block `[WI-0001, WI-0002, WI-0099]`, WI-0099 having no directory on master), WI-0033 (flow `[WI-0001]`), and
+   * WI-0034 (no dependsOn), and the decided requests WI-0035 (no dependsOn) and WI-0036 (block `[WI-0001, WI-0002, WI-0099]`).
+   */
+  async function createDependencyFixture(): Promise<string> {
+    const repositoryRoot = await createEditFixture();
+    for (const [workItemId, content] of Object.entries({ 'WI-0030': COMMENTED, 'WI-0031': BLOCK_ONE, 'WI-0032': BLOCK_THREE, 'WI-0033': FLOW_ONE, 'WI-0034': PLAIN, 'WI-0035': DECIDED, 'WI-0036': DECIDED_BLOCK })) {
+      await writeRequest(repositoryRoot, workItemId, content);
+    }
+    await git(repositoryRoot, ['add', '--', '.']);
+    await git(repositoryRoot, ['commit', '--quiet', '-m', 'dependency fixture']);
+    return repositoryRoot;
+  }
+
+  function reportOf(result: RunResult): EditReport {
+    expect(result.code, result.stderr.join('\n')).toBe(0);
+    return JSON.parse(result.stdout.join('\n')) as EditReport;
+  }
+
+  /** The `dependsOn` of a request document on master; undefined when the key is absent. */
+  async function declared(repositoryRoot: string, workItemId: string): Promise<unknown> {
+    return frontMatterOf(await masterRequest(repositoryRoot, workItemId)).frontMatter.dependsOn;
+  }
+
+  /** The master request with its `dependsOn` block removed. */
+  function withoutDependsOn(document: string): string {
+    return document.replace(/^dependsOn:(?:\n {2}- \S+)+\n|^dependsOn: \[[^\]]*\]\n/mu, '');
+  }
+
+  async function listedStatus(repositoryRoot: string, workItemId: string): Promise<string | undefined> {
+    const result = await run(['work-item', 'list', '--json'], repositoryRoot);
+    const report = JSON.parse(result.stdout.join('\n')) as { items: Array<{ workItemId: string; status: string }> };
+    return report.items.find((item) => item.workItemId === workItemId)?.status;
+  }
+
+  /** Run one refused invocation and expect one stderr line and no change anywhere. */
+  async function expectRefused(repositoryRoot: string, options: readonly string[]): Promise<string> {
+    const before = await repositoryState(repositoryRoot);
+    const line = expectOneLine(await edit(repositoryRoot, options));
+    expect(await repositoryState(repositoryRoot)).toEqual(before);
+    return line;
+  }
+
+  // SDLC-TEST-CASE: WI-0261-10000000_TC-ADD-DEPENDENCY
+  it('WI-0261-10000000_TC-ADD-DEPENDENCY --add-dependency appends work items to the front-matter dependsOn and keeps every other line', async () => {
+    const repositoryRoot = await createDependencyFixture();
+    const parent = await masterSha(repositoryRoot);
+
+    const added = reportOf(await edit(repositoryRoot, ['--work-item', 'WI-0030', '--add-dependency', 'WI-0001', '--add-dependency', 'WI-0002', '--json']));
+    const commit = await masterSha(repositoryRoot);
+    expect(added).toEqual({
+      schema: 'https://schemas.handschuh.dev/sdlc/cli-work-item-new-edit/v1',
+      workItemId: 'WI-0030',
+      requestPath: REQUEST_WI_0030,
+      changed: true,
+      fields: ['dependsOn'],
+      commit,
+      message: 'WI-0030: request(edit): Quoted: old',
+    });
+    await expect(validateAgainstSchema(EDIT_SCHEMA, added)).resolves.toEqual([]);
+    expect((await git(repositoryRoot, ['rev-parse', `${commit}^`])).trim()).toBe(parent);
+    expect(await git(repositoryRoot, ['diff-tree', '--no-commit-id', '--name-only', '-r', commit])).toBe(`${REQUEST_WI_0030}\n`);
+    expect((await git(repositoryRoot, ['show', '--format=%s', '--no-patch', commit])).trim()).toBe(added.message);
+    const document = await masterRequest(repositoryRoot, 'WI-0030');
+    const parsed = frontMatterOf(document);
+    expect(Object.keys(parsed.frontMatter)).toEqual(['priority', 'title', 'authoredBy', 'fromRepository', 'dependsOn']);
+    expect(parsed.frontMatter.dependsOn).toEqual(['WI-0001', 'WI-0002']);
+    expect(withoutDependsOn(document)).toBe(COMMENTED);
+    const listed = await run(['work-item', 'list', '--json'], repositoryRoot);
+    expect(listed.stderr.join('\n')).not.toContain(REQUEST_WI_0030);
+
+    const existing = reportOf(await edit(repositoryRoot, ['--work-item', 'WI-0031', '--add-dependency', 'WI-0002', '--add-dependency', 'WI-0001', '--json']));
+    expect(existing.fields).toEqual(['dependsOn']);
+    expect(await declared(repositoryRoot, 'WI-0031')).toEqual(['WI-0001', 'WI-0002']);
+    expect(withoutDependsOn(await masterRequest(repositoryRoot, 'WI-0031'))).toBe(withoutDependsOn(BLOCK_ONE));
+
+    // A decided request keeps every byte outside the dependsOn block: the two-space comment and the multi-line reason.
+    const decided = reportOf(await edit(repositoryRoot, ['--work-item', 'WI-0035', '--add-dependency', 'WI-0001', '--add-dependency', 'WI-0004', '--json']));
+    expect(decided.fields).toEqual(['dependsOn']);
+    expect(await masterRequest(repositoryRoot, 'WI-0035')).toBe(`${DECIDED_HEAD}${DECISION_LINES}\ndependsOn:\n  - WI-0001\n  - WI-0004\n---\n\nDecided body\n`);
+    expect(await listedStatus(repositoryRoot, 'WI-0035')).toBe('rejected');
+    reportOf(await edit(repositoryRoot, ['--work-item', 'WI-0036', '--add-dependency', 'WI-0002', '--add-dependency', 'WI-0004', '--json']));
+    expect(await masterRequest(repositoryRoot, 'WI-0036')).toBe(DECIDED_BLOCK.replace('  - WI-0099\n', '  - WI-0099\n  - WI-0004\n'));
+    expect(await listedStatus(repositoryRoot, 'WI-0036')).toBe('rejected');
+
+    // A flow sequence is rewritten in place and nothing else changes.
+    reportOf(await edit(repositoryRoot, ['--work-item', 'WI-0033', '--add-dependency', 'WI-0002', '--json']));
+    expect(await masterRequest(repositoryRoot, 'WI-0033')).toBe(FLOW_ONE.replace('[WI-0001]', '[WI-0001, WI-0002]'));
+  });
+
+  // SDLC-TEST-CASE: WI-0261-10000000_TC-ADD-DEPENDENCY-REFUSED
+  it('WI-0261-10000000_TC-ADD-DEPENDENCY-REFUSED --add-dependency refuses malformed, repeated, self, and missing work items without mutation', async () => {
+    const repositoryRoot = await createDependencyFixture();
+    const base = ['--work-item', 'WI-0030'];
+    for (const value of ['wi-0001', 'WI-0001/x', 'WI-1 ']) {
+      expect(await expectRefused(repositoryRoot, [...base, '--add-dependency', value])).toContain('--add-dependency');
+    }
+    expect(await expectRefused(repositoryRoot, [...base, '--add-dependency', 'WI-0001', '--add-dependency', 'WI-0001'])).toContain('--add-dependency');
+    expect(await expectRefused(repositoryRoot, [...base, '--add-dependency', 'WI-0030'])).toContain('--add-dependency');
+    const missing = await expectRefused(repositoryRoot, [...base, '--add-dependency', 'WI-0001', '--add-dependency', 'WI-0098', '--add-dependency', 'WI-0099']);
+    expect(missing).toContain('--add-dependency');
+    expect(missing).toContain('WI-0098');
+    expect(missing).toContain('WI-0099');
+    expect(missing).not.toContain('WI-0001');
+
+    // A request that exists only in the working tree of the master checkout, or only on the checked-out branch, is missing.
+    await writeRequest(repositoryRoot, 'WI-0060', '# Working tree only\n');
+    const untracked = await expectRefused(repositoryRoot, [...base, '--add-dependency', 'WI-0060']);
+    expect(untracked).toContain('--add-dependency');
+    expect(untracked).toContain('WI-0060');
+
+    const branch = await createDependencyFixture();
+    await git(branch, ['switch', '--quiet', '-c', 'work']);
+    await writeRequest(branch, 'WI-0050', '# Branch only\n');
+    await git(branch, ['add', '--', '.']);
+    await git(branch, ['commit', '--quiet', '-m', 'branch variant']);
+    const onBranch = await expectRefused(branch, [...base, '--add-dependency', 'WI-0050', '--add-dependency', 'WI-0097']);
+    expect(onBranch).toContain('--add-dependency');
+    expect(onBranch).toContain('WI-0050');
+    expect(onBranch).toContain('WI-0097');
+  });
+
+  // SDLC-TEST-CASE: WI-0261-10000000_TC-REMOVE-DEPENDENCY
+  it('WI-0261-10000000_TC-REMOVE-DEPENDENCY --remove-dependency removes declared work items and drops the empty key', async () => {
+    const repositoryRoot = await createDependencyFixture();
+
+    const removedOne = reportOf(await edit(repositoryRoot, ['--work-item', 'WI-0032', '--remove-dependency', 'WI-0002', '--json']));
+    expect(removedOne.changed).toBe(true);
+    expect(removedOne.fields).toEqual(['dependsOn']);
+    await expect(validateAgainstSchema(EDIT_SCHEMA, removedOne)).resolves.toEqual([]);
+    expect(await declared(repositoryRoot, 'WI-0032')).toEqual(['WI-0001', 'WI-0099']);
+    expect(withoutDependsOn(await masterRequest(repositoryRoot, 'WI-0032'))).toBe(withoutDependsOn(BLOCK_THREE));
+
+    const removedRest = reportOf(await edit(repositoryRoot, ['--work-item', 'WI-0032', '--remove-dependency', 'WI-0001', '--remove-dependency', 'WI-0099', '--json']));
+    expect(removedRest.changed).toBe(true);
+    expect(removedRest.fields).toEqual(['dependsOn']);
+    expect(await masterRequest(repositoryRoot, 'WI-0032')).toBe('---\ntitle: Block three\npriority: high\n---\n\nThree body\n');
+
+    // A decided request keeps every byte outside the removed lines; the key goes with its lines and the comment on an entry.
+    reportOf(await edit(repositoryRoot, ['--work-item', 'WI-0036', '--remove-dependency', 'WI-0002', '--json']));
+    expect(await masterRequest(repositoryRoot, 'WI-0036')).toBe(DECIDED_BLOCK.replace('  - WI-0002  # why\n', ''));
+    expect(await listedStatus(repositoryRoot, 'WI-0036')).toBe('rejected');
+    reportOf(await edit(repositoryRoot, ['--work-item', 'WI-0036', '--remove-dependency', 'WI-0001', '--remove-dependency', 'WI-0099', '--json']));
+    expect(await masterRequest(repositoryRoot, 'WI-0036')).toBe(DECIDED);
+    expect(await listedStatus(repositoryRoot, 'WI-0036')).toBe('rejected');
+  });
+
+  // SDLC-TEST-CASE: WI-0261-10000000_TC-REMOVE-DEPENDENCY-REFUSED
+  it('WI-0261-10000000_TC-REMOVE-DEPENDENCY-REFUSED --remove-dependency refuses malformed and repeated values without mutation', async () => {
+    const repositoryRoot = await createDependencyFixture();
+    for (const options of [['wi-0001'], ['../WI-0001'], ['WI-0001', 'WI-0001']]) {
+      const line = await expectRefused(repositoryRoot, ['--work-item', 'WI-0032', ...options.flatMap((value) => ['--remove-dependency', value])]);
+      expect(line).toContain('--remove-dependency');
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0261-10000000_TC-COMBINED-EDIT
+  it('WI-0261-10000000_TC-COMBINED-EDIT The dependency options combine with --title and --request in one commit', async () => {
+    const repositoryRoot = await createDependencyFixture();
+    const parent = await masterSha(repositoryRoot);
+
+    const report = reportOf(await edit(repositoryRoot, [
+      '--work-item', 'WI-0031', '--title', 'New title', '--request', 'New body', '--add-dependency', 'WI-0004', '--remove-dependency', 'WI-0001', '--json',
+    ]));
+
+    expect(report.fields).toEqual(['title', 'request', 'dependsOn']);
+    expect(report.changed).toBe(true);
+    await expect(validateAgainstSchema(EDIT_SCHEMA, report)).resolves.toEqual([]);
+    expect(report.message).toBe('WI-0031: request(edit): New title');
+    expect((await git(repositoryRoot, ['rev-list', '--count', `${parent}..master`])).trim()).toBe('1');
+    expect(await masterRequest(repositoryRoot, 'WI-0031')).toBe('---\ntitle: New title\npriority: high\ndependsOn:\n  - WI-0004\n---\n\nNew body');
+
+    const decided = reportOf(await edit(repositoryRoot, [
+      '--work-item', 'WI-0036', '--title', 'Newer: title', '--request', 'Newer body', '--add-dependency', 'WI-0004', '--remove-dependency', 'WI-0001', '--json',
+    ]));
+    expect(decided.fields).toEqual(['title', 'request', 'dependsOn']);
+    expect(await masterRequest(repositoryRoot, 'WI-0036')).toBe(
+      DECIDED_BLOCK.replace('title: Decided', 'title: "Newer: title"').replace('  - WI-0001\n', '').replace('  - WI-0099\n', '  - WI-0099\n  - WI-0004\n').replace('Decided body\n', '\nNewer body').replace('---\n\n\nNewer', '---\n\nNewer'),
+    );
+    expect(await listedStatus(repositoryRoot, 'WI-0036')).toBe('rejected');
+  });
+
+  // SDLC-TEST-CASE: WI-0261-10000000_TC-DEPENDENCY-NO-OP
+  it('WI-0261-10000000_TC-DEPENDENCY-NO-OP A dependency edit that changes nothing commits nothing', async () => {
+    const repositoryRoot = await createDependencyFixture();
+    const runs: ReadonlyArray<readonly [string, readonly string[]]> = [
+      ['WI-0031', ['--add-dependency', 'WI-0001']],
+      ['WI-0031', ['--remove-dependency', 'WI-0004']],
+      ['WI-0031', ['--add-dependency', 'WI-0001', '--remove-dependency', 'WI-0004']],
+      ['WI-0034', ['--remove-dependency', 'WI-0004']],
+      ['WI-0033', ['--add-dependency', 'WI-0001']],
+    ];
+    for (const [workItemId, options] of runs) {
+      const before = await repositoryState(repositoryRoot);
+      const report = reportOf(await edit(repositoryRoot, ['--work-item', workItemId, ...options, '--json']));
+      expect(report.changed).toBe(false);
+      expect(report.fields).toEqual(['dependsOn']);
+      expect(report.commit).toBeNull();
+      expect(report.message).toBeNull();
+      await expect(validateAgainstSchema(EDIT_SCHEMA, report)).resolves.toEqual([]);
+      expect(await repositoryState(repositoryRoot)).toEqual(before);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0261-10000000_TC-DEPENDENCY-EDIT-REFUSED
+  it('WI-0261-10000000_TC-DEPENDENCY-EDIT-REFUSED Conflicting values, no edit option, and a legacy request are refused without mutation', async () => {
+    const repositoryRoot = await createDependencyFixture();
+
+    const both = await expectRefused(repositoryRoot, ['--work-item', 'WI-0031', '--add-dependency', 'WI-0004', '--remove-dependency', 'WI-0004']);
+    expect(both).toContain('--add-dependency');
+    expect(both).toContain('--remove-dependency');
+
+    const none = await expectRefused(repositoryRoot, ['--work-item', 'WI-0031']);
+    for (const option of ['--title', '--request', '--add-dependency', '--remove-dependency']) expect(none).toContain(option);
+
+    for (const options of [['--add-dependency', 'WI-0004'], ['--remove-dependency', 'WI-0004'], ['--title', 'T', '--add-dependency', 'WI-0004']]) {
+      const legacy = await expectRefused(repositoryRoot, ['--work-item', 'WI-0001', ...options]);
+      expect(legacy).toContain(REQUEST_WI_0001);
+      expect(await masterRequest(repositoryRoot)).toBe('# Old title\n\nBody line\n');
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0261-10000000_TC-HELP-DEPENDENCY-OPTIONS
+  it('WI-0261-10000000_TC-HELP-DEPENDENCY-OPTIONS The edit help shows and describes both repeatable options', async () => {
+    const repositoryRoot = await createEditFixture();
+
+    const help = await run(['work-item', 'new', 'edit', '--help'], repositoryRoot);
+    expect(help.code).toBe(0);
+    const text = help.stdout.join('\n');
+    expect(text).toContain('[--add-dependency <work-item-id>]...');
+    expect(text).toContain('[--remove-dependency <work-item-id>]...');
+    expect(text).toMatch(/^\s+--add-dependency <work-item-id>\s+\S/mu);
+    expect(text).toMatch(/^\s+--remove-dependency <work-item-id>\s+\S/mu);
+    expect(text).toContain('dependsOn');
+    expect(text).toContain(EDIT_USAGE);
+  });
+
+  // SDLC-TEST-CASE: WI-0261-10000000_TC-EDIT-KEEPS-DEPENDSON
+  it('WI-0261-10000000_TC-EDIT-KEEPS-DEPENDSON Title and body edits keep a declared dependsOn', async () => {
+    const repositoryRoot = await createDependencyFixture();
+
+    const retitled = reportOf(await edit(repositoryRoot, ['--work-item', 'WI-0032', '--title', 'New title', '--json']));
+    expect(retitled.fields).toEqual(['title']);
+    expect(await masterRequest(repositoryRoot, 'WI-0032')).toBe(BLOCK_THREE.replace('title: Block three', 'title: New title'));
+
+    const rebodied = reportOf(await edit(repositoryRoot, ['--work-item', 'WI-0032', '--request', 'New body', '--json']));
+    expect(rebodied.fields).toEqual(['request']);
+    expect(await masterRequest(repositoryRoot, 'WI-0032')).toBe('---\ntitle: New title\npriority: high\ndependsOn:\n  - WI-0001\n  - WI-0002\n  - WI-0099\n---\n\nNew body');
+  });
+});
+
+const FRONT_MATTER_REFUSAL = '--request content begins with a front-matter block (a --- line, a YAML mapping, and a closing --- line); pass the request body alone, without the front matter.';
+const DASH_LINES_CONTENT = 'First paragraph.\n\n---\n\nSecond paragraph.\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n';
+
+describe('work-item new edit refuses --request content that begins with front matter (WI-0224)', { timeout: NEW_EDIT_TEST_TIME_LIMIT_MS }, () => {
+  // SDLC-TEST-CASE: WI-0224-10000000_TC-EDIT-FRONT-MATTER-REFUSED
+  it('WI-0224-10000000_TC-EDIT-FRONT-MATTER-REFUSED work-item new edit refuses --request content that begins with a front-matter block', async () => {
+    const repositoryRoot = await createFrontMatterFixture();
+    const { file } = await createRequestFiles();
+    const complete = '---\ntitle: Old title\npriority: medium\n---\n\n# Details\n\nBody.\n';
+    const completeFile = join(dirname(file), 'complete.md');
+    const unknownKeyFile = join(dirname(file), 'owner.md');
+    await writeFile(completeFile, complete);
+    await writeFile(unknownKeyFile, '---\nowner: someone\n---\n\nBody.\n');
+
+    for (const options of [['--request', completeFile], [`--request=${complete}`], ['--request', unknownKeyFile]]) {
+      const before = await repositoryState(repositoryRoot);
+      const request = await masterRequest(repositoryRoot, 'WI-0010');
+      const result = await edit(repositoryRoot, ['--work-item', 'WI-0010', ...options]);
+      expect(result.stdout).toEqual([]);
+      expect(expectOneLine(result)).toBe(FRONT_MATTER_REFUSAL);
+      expect(await repositoryState(repositoryRoot)).toEqual(before);
+      expect(await masterRequest(repositoryRoot, 'WI-0010')).toBe(request);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0224-10000000_TC-EDIT-DASH-LINES-ACCEPTED
+  it('WI-0224-10000000_TC-EDIT-DASH-LINES-ACCEPTED work-item new edit accepts --request content with --- lines after its first line unchanged', async () => {
+    const repositoryRoot = await createFrontMatterFixture();
+
+    const result = await edit(repositoryRoot, ['--work-item', 'WI-0010', '--request', DASH_LINES_CONTENT]);
+    expect(result.code).toBe(0);
+    expect(await masterRequest(repositoryRoot, 'WI-0010')).toBe(`---\ntitle: Old title\npriority: high\n---\n\n${DASH_LINES_CONTENT}`);
   });
 });

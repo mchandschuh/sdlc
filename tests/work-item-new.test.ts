@@ -7,13 +7,16 @@ import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import YAML from 'yaml';
 import { main } from '../src/cli/main.js';
-import { validateAgainstSchema } from '../src/core/work-item-validation.js';
+import { validateAgainstSchema, validateWorkItem } from '../src/core/work-item-validation.js';
 import { CommittedButNotStagedError } from '../src/git/git.js';
 import { Git } from '../src/git/index.js';
+import { storedWorkItemFixtures } from './support/work-item-fixture-repository.js';
 
 const execFileAsync = promisify(execFile);
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const temporaryDirectories: string[] = [];
+/** The origin options every `work-item new` invocation without `--file` must pass (WI-0150). */
+const ORIGIN = ['--authored-by', 'work-item-new-tests', '--from-repository', 'fixture-repository'] as const;
 
 async function git(repositoryRoot: string, args: readonly string[]): Promise<string> {
   const result = await execFileAsync('git', ['-C', repositoryRoot, ...args], { encoding: 'utf8' });
@@ -121,7 +124,7 @@ describe('work-item new', () => {
     const title = 'Inline request title';
     const request = 'Inline request content';
     await expect(inRepository(repositoryRoot, () => main([
-      'work-item', 'new', '--title', title, '--request', request, '--repository-root', repositoryRoot, '--json',
+      'work-item', 'new', '--title', title, ...ORIGIN, '--request', request, '--repository-root', repositoryRoot, '--json',
     ]))).resolves.toBe(0);
 
     const report = JSON.parse(output.join('\n')) as { schema: string; workItemId: string; requestPath: string; commit: string; message: string };
@@ -129,7 +132,7 @@ describe('work-item new', () => {
     expect(report.workItemId).toBe('WI-0004');
     expect(report.requestPath).toBe('.docs/work-items/WI-0004/work-item-request.md');
     expect(report.message).toBe('WI-0004: request: Inline request title');
-    expect(await git(repositoryRoot, ['show', `master:${report.requestPath}`])).toBe(`---\ntitle: ${title}\npriority: medium\n---\n\n${request}`);
+    expect(await git(repositoryRoot, ['show', `master:${report.requestPath}`])).toBe(`---\ntitle: ${title}\npriority: medium\nauthoredBy: work-item-new-tests\nfromRepository: fixture-repository\n---\n\n${request}`);
     expect(await git(repositoryRoot, ['show', '--format=%s', '--no-patch', report.commit])).toBe(report.message);
     expect(await git(repositoryRoot, ['diff-tree', '--no-commit-id', '--name-only', '-r', report.commit])).toBe(report.requestPath);
     expect(await git(repositoryRoot, ['ls-tree', '-r', '--name-only', 'master', '--', '.docs/work-items/WI-0004'])).toBe(report.requestPath);
@@ -150,12 +153,12 @@ describe('work-item new', () => {
 
     const title = 'File-backed request';
     await expect(main([
-      'work-item', 'new', '--title', title, '--request', source, '--repository-root', repositoryRoot, '--json',
+      'work-item', 'new', '--title', title, ...ORIGIN, '--request', source, '--repository-root', repositoryRoot, '--json',
     ])).resolves.toBe(0);
 
     const report = JSON.parse(output.join('\n')) as { workItemId: string; requestPath: string; commit: string; message: string };
     expect(report.workItemId).toBe('WI-0002');
-    expect(await gitOutput(repositoryRoot, ['show', `master:${report.requestPath}`])).toBe(`---\ntitle: ${title}\npriority: medium\n---\n\n${content}`);
+    expect(await gitOutput(repositoryRoot, ['show', `master:${report.requestPath}`])).toBe(`---\ntitle: ${title}\npriority: medium\nauthoredBy: work-item-new-tests\nfromRepository: fixture-repository\n---\n\n${content}`);
     expect(report.message).toBe(`WI-0002: request: ${title}`);
     expect(await git(repositoryRoot, ['show', '--format=%s', '--no-patch', report.commit])).toBe(report.message);
     expect(await readFile(source, 'utf8')).toBe(content);
@@ -170,12 +173,12 @@ describe('work-item new', () => {
     vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
 
     await expect(main([
-      'work-item', 'new', '--title', title, '--request', request, '--repository-root', repositoryRoot, '--json',
+      'work-item', 'new', '--title', title, ...ORIGIN, '--request', request, '--repository-root', repositoryRoot, '--json',
     ])).resolves.toBe(0);
 
     const report = JSON.parse(output.join('\n')) as { requestPath: string; message: string };
     expect(report.message).toBe('WI-0002: request: Long inline request');
-    expect(await gitOutput(repositoryRoot, ['show', `master:${report.requestPath}`])).toBe(`---\ntitle: ${title}\npriority: medium\n---\n\n${request}`);
+    expect(await gitOutput(repositoryRoot, ['show', `master:${report.requestPath}`])).toBe(`---\ntitle: ${title}\npriority: medium\nauthoredBy: work-item-new-tests\nfromRepository: fixture-repository\n---\n\n${request}`);
   });
 
   // SDLC-TEST-CASE: WI-0054-10000000_TC-NO-RESIDUE
@@ -189,14 +192,14 @@ describe('work-item new', () => {
     vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
 
     await expect(main([
-      'work-item', 'new', '--title', 'Master request', '--request', 'Created from master', '--repository-root', repositoryRoot, '--json',
+      'work-item', 'new', '--title', 'Master request', ...ORIGIN, '--request', 'Created from master', '--repository-root', repositoryRoot, '--json',
     ])).resolves.toBe(0);
 
     const report = JSON.parse(output.join('\n')) as { workItemId: string; requestPath: string; commit: string; message: string };
     expect(report.workItemId).toBe('WI-0002');
     expect(report.message).toBe('WI-0002: request: Master request');
     expect(await git(repositoryRoot, ['symbolic-ref', '--short', 'HEAD'])).toBe('master');
-    expect(await git(repositoryRoot, ['show', `HEAD:${report.requestPath}`])).toBe('---\ntitle: Master request\npriority: medium\n---\n\nCreated from master');
+    expect(await git(repositoryRoot, ['show', `HEAD:${report.requestPath}`])).toBe('---\ntitle: Master request\npriority: medium\nauthoredBy: work-item-new-tests\nfromRepository: fixture-repository\n---\n\nCreated from master');
     expect(await git(repositoryRoot, ['show', '--format=%s', '--no-patch', report.commit])).toBe(report.message);
     expect(await git(repositoryRoot, ['status', '--short'])).toBe('M README.md\n?? active-change.txt');
     await expect(lstat(join(repositoryRoot, report.requestPath))).resolves.toBeDefined();
@@ -214,10 +217,10 @@ describe('work-item new', () => {
     vi.spyOn(console, 'log').mockImplementation(() => undefined);
 
     await expect(main([
-      'work-item', 'new', '--title', 'No docs branch', '--repository-root', repositoryRoot, '--json',
+      'work-item', 'new', '--title', 'No docs branch', ...ORIGIN, '--repository-root', repositoryRoot, '--json',
     ])).resolves.toBe(0);
 
-    expect(await gitOutput(repositoryRoot, ['show', 'master:.docs/work-items/WI-0002/work-item-request.md'])).toBe('---\ntitle: No docs branch\npriority: medium\n---\n\n');
+    expect(await gitOutput(repositoryRoot, ['show', 'master:.docs/work-items/WI-0002/work-item-request.md'])).toBe('---\ntitle: No docs branch\npriority: medium\nauthoredBy: work-item-new-tests\nfromRepository: fixture-repository\n---\n\n');
     await expect(access(join(repositoryRoot, '.docs'))).rejects.toThrow();
     expect(await gitOutput(repositoryRoot, ['status', '--porcelain', '--ignored'])).toBe(statusBefore);
   });
@@ -235,7 +238,7 @@ describe('work-item new', () => {
     vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => errors.push(values.join(' ')));
 
     await expect(withEnvironment(environment, () => main([
-      'work-item', 'new', '--title', 'Limit', '--repository-root', repositoryRoot,
+      'work-item', 'new', '--title', 'Limit', ...ORIGIN, '--repository-root', repositoryRoot,
     ]))).resolves.toBe(1);
 
     expect(errors).toHaveLength(1);
@@ -259,7 +262,7 @@ describe('work-item new', () => {
     vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => errors.push(values.join(' ')));
 
     await expect(main([
-      'work-item', 'new', '--title', 'Blocked', '--repository-root', repositoryRoot,
+      'work-item', 'new', '--title', 'Blocked', ...ORIGIN, '--repository-root', repositoryRoot,
     ])).resolves.toBe(1);
 
     expect(errors).toEqual(['Unable to commit the WI-0002 request to master: Branch master is checked out in another worktree']);
@@ -275,7 +278,7 @@ describe('work-item new', () => {
     const statusBefore = await gitOutput(repositoryRoot, ['status', '--porcelain']);
     const errors: string[] = [];
     vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => errors.push(values.join(' ')));
-    const args = ['work-item', 'new', '--title', 'Locked index', '--request', 'Staging fails', '--repository-root', repositoryRoot];
+    const args = ['work-item', 'new', '--title', 'Locked index', ...ORIGIN, '--request', 'Staging fails', '--repository-root', repositoryRoot];
 
     await writeFile(lock, '');
     try {
@@ -325,7 +328,7 @@ describe('work-item new', () => {
     await writeFile(lock, '');
     try {
       await expect(main([
-        'work-item', 'new', '--title', title, '--repository-root', repositoryRoot,
+        'work-item', 'new', '--title', title, ...ORIGIN, '--repository-root', repositoryRoot,
       ])).resolves.toBe(1);
     } finally {
       await rm(lock, { force: true });
@@ -354,7 +357,7 @@ describe('work-item new', () => {
     vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => errors.push(values.join(' ')));
 
     await expect(main([
-      'work-item', 'new', '--title', 'Do not overwrite', '--repository-root', repositoryRoot,
+      'work-item', 'new', '--title', 'Do not overwrite', ...ORIGIN, '--repository-root', repositoryRoot,
     ])).resolves.toBe(1);
 
     expect(errors.at(-1)).toContain('Work-item directory already exists: WI-0002');
@@ -369,12 +372,12 @@ describe('work-item new', () => {
     vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
 
     await expect(main([
-      'work-item', 'new', '--title', 'Title only', '--repository-root', repositoryRoot, '--json',
+      'work-item', 'new', '--title', 'Title only', ...ORIGIN, '--repository-root', repositoryRoot, '--json',
     ])).resolves.toBe(0);
 
     const report = JSON.parse(output.join('\n')) as { requestPath: string; message: string };
     expect(report.message).toBe('WI-0002: request: Title only');
-    expect(await gitOutput(repositoryRoot, ['show', `master:${report.requestPath}`])).toBe('---\ntitle: Title only\npriority: medium\n---\n\n');
+    expect(await gitOutput(repositoryRoot, ['show', `master:${report.requestPath}`])).toBe('---\ntitle: Title only\npriority: medium\nauthoredBy: work-item-new-tests\nfromRepository: fixture-repository\n---\n\n');
   });
 
   it('exposes the updated command-specific usage', async () => {
@@ -383,13 +386,13 @@ describe('work-item new', () => {
 
     await expect(main(['work-item', 'new', '--help'])).resolves.toBe(0);
 
-    expect(output.join('\n')).toContain('Usage: sdlc work-item new [--title <title>] [--request <request | file path>]');
+    expect(output.join('\n')).toContain('Usage: sdlc work-item new (--title <title> --authored-by <author> --from-repository <repository> | --file <file-path>)');
   });
 
   it.each([
     ['missing title', ['work-item', 'new']],
     ['empty title', ['work-item', 'new', '--title', '   ']],
-    ['empty request', ['work-item', 'new', '--title', 'Title', '--request', '   ']],
+    ['empty request', ['work-item', 'new', '--title', 'Title', ...ORIGIN, '--request', '   ']],
     ['duplicate title option', ['work-item', 'new', '--title', 'one', '--title', 'two']],
     ['duplicate request option', ['work-item', 'new', '--title', 'Title', '--request', 'one', '--request', 'two']],
   ] as const)('rejects %s before repository mutation', async (_name, args) => {
@@ -424,14 +427,14 @@ describe('work-item new request priority', { timeout: 60_000 }, () => {
     const request = '## Details\n\nFirst line: with # characters.\n---\nNot front matter.\n';
 
     await expect(main([
-      'work-item', 'new', '--title', title, '--request', request, '--repository-root', repositoryRoot, '--json',
+      'work-item', 'new', '--title', title, ...ORIGIN, '--request', request, '--repository-root', repositoryRoot, '--json',
     ])).resolves.toBe(0);
 
     const report = JSON.parse(output.join('\n')) as { workItemId: string; requestPath: string; commit: string; message: string };
     expect(report.workItemId).toBe('WI-0002');
     const committed = await gitOutput(repositoryRoot, ['show', `master:${report.requestPath}`]);
     const { frontMatter, rest } = splitFrontMatter(committed);
-    expect(frontMatter).toEqual({ title, priority: 'medium' });
+    expect(frontMatter).toEqual({ title, priority: 'medium', authoredBy: 'work-item-new-tests', fromRepository: 'fixture-repository' });
     expect(await validateAgainstSchema(REQUEST_SCHEMA_PATH, frontMatter)).toEqual([]);
     expect(rest).toBe(`\n${request}`);
     expect(await git(repositoryRoot, ['show', '--format=%s', '--no-patch', report.commit])).toBe(`WI-0002: request: ${title}`);
@@ -448,12 +451,12 @@ describe('work-item new request priority', { timeout: 60_000 }, () => {
     for (const priority of PRIORITIES) {
       output.length = 0;
       await expect(main([
-        'work-item', 'new', '--title', longTitle, '--priority', priority, '--repository-root', repositoryRoot, '--json',
+        'work-item', 'new', '--title', longTitle, ...ORIGIN, '--priority', priority, '--repository-root', repositoryRoot, '--json',
       ])).resolves.toBe(0);
       const created = JSON.parse(output.join('\n')) as { requestPath: string };
       const document = splitFrontMatter(await gitOutput(repositoryRoot, ['show', `master:${created.requestPath}`]));
-      expect(document.frontMatter, priority).toEqual({ title: longTitle, priority });
-      expect(document.lines, priority).toHaveLength(2);
+      expect(document.frontMatter, priority).toEqual({ title: longTitle, priority, authoredBy: 'work-item-new-tests', fromRepository: 'fixture-repository' });
+      expect(document.lines, priority).toHaveLength(4);
       expect(document.rest, priority).toBe('\n');
       expect(await validateAgainstSchema(REQUEST_SCHEMA_PATH, document.frontMatter), priority).toEqual([]);
     }
@@ -481,7 +484,7 @@ describe('work-item new request priority', { timeout: 60_000 }, () => {
     for (const [options, check] of cases) {
       errors.length = 0;
       await expect(main([
-        'work-item', 'new', '--title', 'T', ...options, '--repository-root', repositoryRoot,
+        'work-item', 'new', '--title', 'T', ...ORIGIN, ...options, '--repository-root', repositoryRoot,
       ]), options.join(' ')).resolves.toBe(1);
       expect(errors, options.join(' ')).toHaveLength(1);
       check(errors[0] ?? '');
@@ -513,6 +516,25 @@ describe('work-item new request priority', { timeout: 60_000 }, () => {
     const workItem = JSON.parse(await readFile(join(packageRoot, 'schemas', 'work-item', 'v3', 'work-item.schema.json'), 'utf8')) as Record<string, any>;
     expect(new Set(workItem.properties.priority?.enum)).toEqual(new Set(schema.properties.priority.enum));
   });
+
+  // SDLC-TEST-CASE: WI-0143-10000000_TC-REQUEST-STATUS-SCHEMA
+  it('WI-0143-10000000_TC-REQUEST-STATUS-SCHEMA accepts an optional status: withdrawn in the request front matter and rejects any other status', async () => {
+    const base = { title: 'Withdrawn request', priority: 'medium' };
+    for (const valid of [{ ...base, status: 'withdrawn' }, base]) {
+      expect(await validateAgainstSchema(REQUEST_SCHEMA_PATH, valid), JSON.stringify(valid)).toEqual([]);
+    }
+    const invalid: readonly Record<string, unknown>[] = [
+      { ...base, status: 'written' },
+      { ...base, status: 'deferred' },
+      { ...base, status: '' },
+      { priority: 'medium', status: 'withdrawn' },
+      { title: 'Withdrawn request', status: 'withdrawn' },
+      { ...base, status: 'withdrawn', owner: 'someone' },
+    ];
+    for (const malformed of invalid) {
+      expect((await validateAgainstSchema(REQUEST_SCHEMA_PATH, malformed)).length, JSON.stringify(malformed)).toBeGreaterThan(0);
+    }
+  });
 });
 
 const RESPONSE_SCHEMA_PATH = 'sdlc-cli-work-item-new/v1/sdlc-cli-work-item-new.schema.json';
@@ -541,7 +563,7 @@ async function fileFixtureState(repositoryRoot: string): Promise<Record<string, 
   };
 }
 
-const CONFORMING_REQUEST = '---\ntitle: Conforming request\npriority: medium\n---\n\nBody.\n';
+const CONFORMING_REQUEST = '---\ntitle: Conforming request\npriority: medium\nauthoredBy: work-item-new-tests\nfromRepository: fixture-repository\n---\n\nBody.\n';
 
 describe('work-item new --file', { timeout: 60_000 }, () => {
   // SDLC-TEST-CASE: WI-0183-10000000_TC-FILE-CREATE
@@ -552,7 +574,7 @@ describe('work-item new --file', { timeout: 60_000 }, () => {
     vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
 
     const title = 'BUG: file-backed request # with: a colon';
-    const document = `---\ntitle: "${title}"\npriority: high\n---\n\n## Details\n\nFirst line.\nSecond line with # characters.\n\n- a list item\n`;
+    const document = `---\ntitle: "${title}"\npriority: high\nauthoredBy: work-item-new-tests\nfromRepository: fixture-repository\n---\n\n## Details\n\nFirst line.\nSecond line with # characters.\n\n- a list item\n`;
     const path = await writeRequestFile(requests, 'request.md', document);
     await expect(main(['work-item', 'new', '--file', path, '--repository-root', repositoryRoot, '--json'])).resolves.toBe(0);
 
@@ -569,7 +591,7 @@ describe('work-item new --file', { timeout: 60_000 }, () => {
     expect(await readFile(path, 'utf8')).toBe(document);
 
     output.length = 0;
-    const empty = '---\ntitle: Empty body request\npriority: low\n---\n';
+    const empty = '---\ntitle: Empty body request\npriority: low\nauthoredBy: work-item-new-tests\nfromRepository: fixture-repository\n---\n';
     const emptyPath = await writeRequestFile(requests, 'empty.md', empty);
     await expect(main(['work-item', 'new', '--file', emptyPath, '--repository-root', repositoryRoot])).resolves.toBe(0);
 
@@ -580,6 +602,22 @@ describe('work-item new --file', { timeout: 60_000 }, () => {
     expect(await git(repositoryRoot, ['show', '--format=%s', '--no-patch', commit])).toBe('WI-0005: request: Empty body request');
     expect(await git(repositoryRoot, ['diff-tree', '--no-commit-id', '--name-only', '-r', commit])).toBe(requestPath);
     expect(await gitOutput(repositoryRoot, ['status', '--porcelain'])).toBe(statusBefore);
+  });
+
+  // SDLC-TEST-CASE: WI-0195-10000000_TC-FILE-TITLE-TRIMMED
+  it('WI-0195-10000000_TC-FILE-TITLE-TRIMMED reports and records the trimmed front-matter title and commits the file unchanged', async () => {
+    const { repositoryRoot, requests } = await createFileFixture();
+    const output: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+
+    const document = '---\ntitle: "  spaced: title  "\npriority: medium\nauthoredBy: work-item-new-tests\nfromRepository: fixture-repository\n---\n\nBody.\n';
+    const path = await writeRequestFile(requests, 'spaced.md', document);
+    await expect(main(['work-item', 'new', '--file', path, '--repository-root', repositoryRoot, '--json'])).resolves.toBe(0);
+
+    const report = JSON.parse(output.join('\n')) as { workItemId: string; requestPath: string; commit: string; message: string };
+    expect(report.message).toBe(`${report.workItemId}: request: spaced: title`);
+    expect(await gitOutput(repositoryRoot, ['show', '--no-patch', '--format=%s', report.commit])).toBe(`${report.message}\n`);
+    expect(await gitOutput(repositoryRoot, ['show', `master:${report.requestPath}`])).toBe(document);
   });
 
   // SDLC-TEST-CASE: WI-0183-10000000_TC-FILE-HELP
@@ -606,11 +644,11 @@ describe('work-item new --file', { timeout: 60_000 }, () => {
     const documents: ReadonlyArray<readonly [string, string]> = [
       ['legacy-heading.md', '# Legacy title\n\nA legacy request body.\n'],
       ['no-front-matter.md', 'A request without front matter.\n\nMore text.\n'],
-      ['unclosed.md', '---\ntitle: Unclosed\npriority: high\n\nA body after an unclosed block.\n'],
-      ['extra-key.md', '---\ntitle: Extra key\npriority: high\nstatus: planned\n---\n\nBody.\n'],
-      ['no-priority.md', '---\ntitle: No priority\n---\n\nBody.\n'],
-      ['unknown-priority.md', '---\ntitle: Unknown priority\npriority: critical\n---\n\nBody.\n'],
-      ['empty-title.md', '---\ntitle: ""\npriority: high\n---\n\nBody.\n'],
+      ['unclosed.md', '---\ntitle: Unclosed\npriority: high\nauthoredBy: work-item-new-tests\nfromRepository: fixture-repository\n\nA body after an unclosed block.\n'],
+      ['extra-key.md', '---\ntitle: Extra key\npriority: high\nauthoredBy: work-item-new-tests\nfromRepository: fixture-repository\nstatus: planned\n---\n\nBody.\n'],
+      ['no-priority.md', '---\ntitle: No priority\nauthoredBy: work-item-new-tests\nfromRepository: fixture-repository\n---\n\nBody.\n'],
+      ['unknown-priority.md', '---\ntitle: Unknown priority\npriority: critical\nauthoredBy: work-item-new-tests\nfromRepository: fixture-repository\n---\n\nBody.\n'],
+      ['empty-title.md', '---\ntitle: ""\npriority: high\nauthoredBy: work-item-new-tests\nfromRepository: fixture-repository\n---\n\nBody.\n'],
     ];
 
     for (const [name, content] of documents) {
@@ -681,5 +719,757 @@ describe('work-item new --file', { timeout: 60_000 }, () => {
       expect(errors, name).toEqual([line]);
       expect(await fileFixtureState(repositoryRoot), name).toEqual(before);
     }
+  });
+});
+
+describe('work-item new --depends-on (WI-0156)', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0156-10000000_TC-NEW-DEPENDS-ON
+  it('WI-0156-10000000_TC-NEW-DEPENDS-ON writes the --depends-on identifiers as the front-matter dependsOn', async () => {
+    // WI-0233: every --depends-on identifier must name a work item on master, so the fixture holds WI-0003 too.
+    const repositoryRoot = await createWorkItemFixture(['WI-0001', 'WI-0003']);
+    const output: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    const title = 'Plan after its dependencies';
+    const request = '## Details\n\nWaits on two work items.\n';
+
+    await expect(main([
+      'work-item', 'new', '--title', title, ...ORIGIN, '--request', request, '--depends-on', 'WI-0001', '--depends-on', 'WI-0003',
+      '--repository-root', repositoryRoot, '--json',
+    ])).resolves.toBe(0);
+    const declaring = JSON.parse(output.join('\n')) as { requestPath: string };
+    const document = splitFrontMatter(await gitOutput(repositoryRoot, ['show', `master:${declaring.requestPath}`]));
+    expect(document.frontMatter).toEqual({ title, priority: 'medium', authoredBy: 'work-item-new-tests', fromRepository: 'fixture-repository', dependsOn: ['WI-0001', 'WI-0003'] });
+    expect(await validateAgainstSchema(REQUEST_SCHEMA_PATH, document.frontMatter)).toEqual([]);
+    expect(document.rest).toBe(`\n${request}`);
+
+    output.length = 0;
+    await expect(main(['work-item', 'new', '--title', 'No dependencies', ...ORIGIN, '--repository-root', repositoryRoot, '--json'])).resolves.toBe(0);
+    const plain = JSON.parse(output.join('\n')) as { requestPath: string };
+    const plainDocument = splitFrontMatter(await gitOutput(repositoryRoot, ['show', `master:${plain.requestPath}`]));
+    expect(plainDocument.frontMatter).toEqual({ title: 'No dependencies', priority: 'medium', authoredBy: 'work-item-new-tests', fromRepository: 'fixture-repository' });
+    expect(plainDocument.lines).toHaveLength(4);
+
+    output.length = 0;
+    await expect(main(['work-item', 'new', '--help'])).resolves.toBe(0);
+    const usage = output.join('\n').split('\n\n')[0] ?? '';
+    expect(usage.startsWith('Usage: sdlc work-item new ')).toBe(true);
+    expect(usage).toContain('--depends-on');
+  });
+
+  // SDLC-TEST-CASE: WI-0156-10000000_TC-NEW-INVALID-DEPENDS-ON
+  it('WI-0156-10000000_TC-NEW-INVALID-DEPENDS-ON rejects an invalid or repeated --depends-on without mutation', async () => {
+    const repositoryRoot = await createWorkItemFixture(['WI-0001']);
+    const master = await git(repositoryRoot, ['rev-parse', 'master']);
+    const statusBefore = await gitOutput(repositoryRoot, ['status', '--porcelain']);
+    const errors: string[] = [];
+    vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => errors.push(values.join(' ')));
+
+    for (const options of [
+      ['--depends-on', 'wi-1'],
+      ['--depends-on', 'WI-0001,WI-0002'],
+      ['--depends-on', ''],
+      ['--depends-on', 'WI-0001', '--depends-on', 'WI-0001'],
+    ]) {
+      const name = options.join(' ');
+      errors.length = 0;
+      await expect(main(['work-item', 'new', '--title', 'T', ...ORIGIN, ...options, '--repository-root', repositoryRoot]), name).resolves.toBe(1);
+      expect(errors, name).toHaveLength(1);
+      expect(errors[0], name).toContain('--depends-on');
+      expect(errors[0], name).not.toContain('\n');
+      expect(await git(repositoryRoot, ['rev-parse', 'master']), name).toBe(master);
+      expect(await gitOutput(repositoryRoot, ['status', '--porcelain']), name).toBe(statusBefore);
+      expect((await readdir(join(repositoryRoot, '.docs', 'work-items'))).sort(), name).toEqual(['WI-0001']);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0156-10000000_TC-REQUEST-SCHEMA-DEPENDS-ON
+  it('WI-0156-10000000_TC-REQUEST-SCHEMA-DEPENDS-ON documents the optional dependsOn in the work-item-request/v1 schema', async () => {
+    const schema = JSON.parse(await readFile(join(packageRoot, 'schemas', REQUEST_SCHEMA_PATH), 'utf8')) as Record<string, any>;
+    expect([...schema.required].sort()).toEqual(['priority', 'title']);
+    expect(schema.required).not.toContain('dependsOn');
+    expect(schema.additionalProperties).toBe(false);
+    expect(schema.properties.dependsOn.type).toBe('array');
+    expect(schema.properties.dependsOn.items.pattern).toBe('^[A-Z]{1,10}-[0-9]+$');
+    expect(schema.properties.dependsOn.uniqueItems).toBe(true);
+
+    const base = { title: 'Request', priority: 'medium' };
+    expect(await validateAgainstSchema(REQUEST_SCHEMA_PATH, { ...base, dependsOn: ['WI-0001', 'WI-0002'] })).toEqual([]);
+    for (const dependsOn of ['WI-0001', ['wi-0001'], ['WI-0001', 'WI-0001']]) {
+      expect((await validateAgainstSchema(REQUEST_SCHEMA_PATH, { ...base, dependsOn })).length, JSON.stringify(dependsOn)).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('work-item new checks the dependsOn identifiers against master (WI-0233)', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0233-10000000_TC-NEW-UNKNOWN-DEPENDS
+  it('WI-0233-10000000_TC-NEW-UNKNOWN-DEPENDS refuses a dependsOn naming no work item on master and writes nothing, and accepts existing ones', async () => {
+    // Master holds a request-only WI-0001, a planned WI-0002 and a complete WI-0003; WI-0098 exists only as an
+    // uncommitted directory of the checkout, and WI-0099 nowhere.
+    const repositoryRoot = await createWorkItemFixture(['WI-0002']);
+    const items = join(repositoryRoot, '.docs', 'work-items');
+    await mkdir(join(items, 'WI-0001'), { recursive: true });
+    await writeFile(join(items, 'WI-0001', 'work-item-request.md'), '---\ntitle: Request only\npriority: medium\n---\n\nA request.\n');
+    await mkdir(join(items, 'WI-0003'), { recursive: true });
+    await writeFile(join(items, 'WI-0003', 'work-item.json'), JSON.stringify({ workItemId: 'WI-0003', status: 'complete', title: 'WI-0003' }));
+    await git(repositoryRoot, ['add', '--', '.docs/work-items/WI-0001', '.docs/work-items/WI-0003']);
+    await git(repositoryRoot, ['commit', '--quiet', '-m', 'request-only and complete work items']);
+    await mkdir(join(items, 'WI-0098'), { recursive: true });
+    await writeFile(join(items, 'WI-0098', 'work-item-request.md'), '---\ntitle: Uncommitted\npriority: medium\n---\n\nNot on master.\n');
+    const outside = await mkdtemp(join(tmpdir(), 'sdlc-work-item-new-depends-'));
+    temporaryDirectories.push(outside);
+    const document = join(outside, 'request.md');
+    await writeFile(document, '---\ntitle: File request\npriority: medium\nauthoredBy: work-item-new-tests\nfromRepository: fixture-repository\ndependsOn:\n  - WI-0002\n  - WI-0099\n---\n\nA request.\n');
+
+    const snapshot = async (): Promise<Record<string, unknown>> => ({
+      ...(await fileFixtureState(repositoryRoot)),
+      index: await gitOutput(repositoryRoot, ['ls-files', '--stage']),
+    });
+    const before = await snapshot();
+    const output: string[] = [];
+    const errors: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => errors.push(values.join(' ')));
+
+    for (const [label, args, named] of [
+      ['--depends-on', ['--title', 't', ...ORIGIN, '--request', 'r', '--depends-on', 'WI-0002', '--depends-on', 'WI-0099', '--depends-on', 'WI-0098'], ['WI-0099', 'WI-0098']],
+      ['--file', ['--file', document], ['WI-0099']],
+    ] as const) {
+      errors.length = 0;
+      await expect(main(['work-item', 'new', ...args, '--repository-root', repositoryRoot]), label).resolves.toBe(1);
+      expect(errors, `${label}: one line`).toHaveLength(1);
+      expect(errors[0], `${label}: one line`).not.toContain('\n');
+      for (const id of named) expect(errors[0], `${label}: names ${id}`).toContain(id);
+      expect(errors[0], `${label}: an existing work item is not named`).not.toContain('WI-0002');
+      expect(await snapshot(), `${label}: nothing written, committed or staged`).toEqual(before);
+    }
+    expect(output, 'nothing reported as created').toEqual([]);
+
+    await expect(main([
+      'work-item', 'new', '--title', 't', ...ORIGIN, '--depends-on', 'WI-0001', '--depends-on', 'WI-0002', '--depends-on', 'WI-0003', '--repository-root', repositoryRoot, '--json',
+    ])).resolves.toBe(0);
+    const created = JSON.parse(output.join('\n')) as { requestPath: string };
+    const committed = splitFrontMatter(await gitOutput(repositoryRoot, ['show', `master:${created.requestPath}`]));
+    expect(committed.frontMatter).toEqual({ title: 't', priority: 'medium', authoredBy: 'work-item-new-tests', fromRepository: 'fixture-repository', dependsOn: ['WI-0001', 'WI-0002', 'WI-0003'] });
+  });
+});
+
+const ORIGIN_KEYS = ['title', 'priority', 'authoredBy', 'fromRepository'];
+
+/** The usage block of `work-item new --help`: the lines up to the first blank line, joined. */
+function usageOf(help: string): string {
+  return help.slice(0, help.indexOf('\n\n')).replace(/\s*\n\s*/gu, ' ');
+}
+
+/** The square-bracket depth at `index` of `text`. */
+function bracketDepth(text: string, index: number): number {
+  let depth = 0;
+  for (const character of text.slice(0, index)) {
+    if (character === '[') depth += 1;
+    if (character === ']') depth -= 1;
+  }
+  return depth;
+}
+
+describe('work-item new request origin', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0150-10000000_TC-NEW-ORIGIN
+  it('WI-0150-10000000_TC-NEW-ORIGIN records both values in the front matter and shows the options as required', async () => {
+    const repositoryRoot = await createWorkItemFixture(['WI-0001']);
+    const output: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    const title = 'Record the request origin';
+    const authoredBy = 'sdlc-reviewer: round 2 # findings';
+    const fromRepository = 'other-repository: fork # mirror';
+    const request = '## Details\n\nFirst line: with # characters.\n---\nNot front matter.\n';
+
+    await expect(main([
+      'work-item', 'new', '--title', title, '--authored-by', `  ${authoredBy}  `, '--from-repository', `\t${fromRepository} `,
+      '--request', request, '--repository-root', repositoryRoot, '--json',
+    ])).resolves.toBe(0);
+
+    const report = JSON.parse(output.join('\n')) as Record<string, unknown> & { workItemId: string; requestPath: string; commit: string; message: string };
+    expect(await validateAgainstSchema(RESPONSE_SCHEMA_PATH, report)).toEqual([]);
+    expect(Object.keys(report).sort()).toEqual(['commit', 'message', 'requestPath', 'schema', 'workItemId']);
+    expect(report.workItemId).toBe('WI-0002');
+    expect(report.message).toBe(`WI-0002: request: ${title}`);
+    expect(await git(repositoryRoot, ['show', '--format=%s', '--no-patch', report.commit])).toBe(report.message);
+    const committed = await gitOutput(repositoryRoot, ['show', `master:${report.requestPath}`]);
+    const { lines, frontMatter, rest } = splitFrontMatter(committed);
+    expect(frontMatter).toEqual({ title, priority: 'medium', authoredBy, fromRepository });
+    expect(Object.keys(frontMatter as object)).toEqual(ORIGIN_KEYS);
+    expect(lines).toHaveLength(4);
+    expect(await validateAgainstSchema(REQUEST_SCHEMA_PATH, frontMatter)).toEqual([]);
+    expect(rest).toBe(`\n${request}`);
+
+    output.length = 0;
+    await expect(inRepository(repositoryRoot, () => main(['work-item', 'list', '--work-item', 'WI-0002', '--json']))).resolves.toBe(0);
+    const listed = JSON.parse(output.join('\n')) as { items: Array<{ workItemId: string; title: string; status: string }>; findings: string[] };
+    expect(listed.findings).toEqual([]);
+    expect(listed.items).toEqual([expect.objectContaining({ workItemId: 'WI-0002', status: 'written', title })]);
+
+    output.length = 0;
+    await expect(main(['work-item', 'new', '--help'])).resolves.toBe(0);
+    const usage = usageOf(output.join('\n'));
+    expect(usage.startsWith('Usage: sdlc work-item new ')).toBe(true);
+    for (const token of ['--authored-by <author>', '--from-repository <repository>']) {
+      const index = usage.indexOf(token);
+      expect(index, token).toBeGreaterThan(0);
+      expect(bracketDepth(usage, index), token).toBe(0);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0150-10000000_TC-NEW-ORIGIN-REJECTED
+  it('WI-0150-10000000_TC-NEW-ORIGIN-REJECTED rejects a missing, empty, multi-line, or repeated origin option without mutation', async () => {
+    const repositoryRoot = await createWorkItemFixture(['WI-0001']);
+    const master = await git(repositoryRoot, ['rev-parse', 'master']);
+    const statusBefore = await gitOutput(repositoryRoot, ['status', '--porcelain']);
+    const output: string[] = [];
+    const errors: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => errors.push(values.join(' ')));
+    const author = ['--authored-by', 'author'] as const;
+    const origin = ['--from-repository', 'origin'] as const;
+    const names = (...expected: string[]) => (line: string) => {
+      for (const name of ['authored-by', 'from-repository']) {
+        if (expected.includes(name)) expect(line).toContain(name);
+        else expect(line).not.toContain(name);
+      }
+    };
+    const cases: ReadonlyArray<readonly [readonly string[], (line: string) => void]> = [
+      [[...origin], names('authored-by')],
+      [[...author], names('from-repository')],
+      [[], names('authored-by', 'from-repository')],
+      ...['', '   ', 'two\nlines', 'two\r\nlines'].flatMap((value) => [
+        [['--authored-by', value, ...origin], names('authored-by')] as const,
+        [[...author, '--from-repository', value], names('from-repository')] as const,
+      ]),
+      [['--authored-by', 'one', '--authored-by', 'two', ...origin], (line: string) => expect(line).toBe('Duplicate --authored-by option.')],
+      [[...author, '--from-repository', 'one', '--from-repository', 'two'], (line: string) => expect(line).toBe('Duplicate --from-repository option.')],
+    ];
+
+    for (const [options, check] of cases) {
+      output.length = 0;
+      errors.length = 0;
+      const name = JSON.stringify(options);
+      await expect(main(['work-item', 'new', '--title', 'T', ...options, '--repository-root', repositoryRoot]), name).resolves.toBe(1);
+      expect(output, name).toEqual([]);
+      expect(errors, name).toHaveLength(1);
+      expect(errors[0], name).not.toMatch(/\r|\n/u);
+      check(errors[0] ?? '');
+      expect(await git(repositoryRoot, ['rev-parse', 'master']), name).toBe(master);
+      expect(await gitOutput(repositoryRoot, ['status', '--porcelain']), name).toBe(statusBefore);
+      expect((await readdir(join(repositoryRoot, '.docs', 'work-items'))).sort(), name).toEqual(['WI-0001']);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0150-10000000_TC-REQUEST-SCHEMA-ORIGIN
+  it('WI-0150-10000000_TC-REQUEST-SCHEMA-ORIGIN defines the two optional keys and agrees with work-item v4', async () => {
+    const schema = JSON.parse(await readFile(join(packageRoot, 'schemas', REQUEST_SCHEMA_PATH), 'utf8')) as Record<string, any>;
+    expect(schema.additionalProperties).toBe(false);
+    expect([...schema.required].sort()).toEqual(['priority', 'title']);
+    for (const key of ['authoredBy', 'fromRepository']) {
+      expect(schema.properties[key]?.type, key).toBe('string');
+      expect(schema.properties[key]?.minLength, key).toBe(1);
+      expect(schema.properties[key]?.pattern, key).toBe(schema.properties.title.pattern);
+    }
+    expect(schema.examples.some((example: Record<string, unknown>) => 'authoredBy' in example && 'fromRepository' in example)).toBe(true);
+    for (const example of schema.examples) expect(await validateAgainstSchema(REQUEST_SCHEMA_PATH, example), JSON.stringify(example)).toEqual([]);
+
+    const twoKeys = { title: 'Two keys', priority: 'high' };
+    const fourKeys = { ...twoKeys, authoredBy: 'sdlc-steward', fromRepository: 'sdlc' };
+    for (const valid of [twoKeys, fourKeys]) expect(await validateAgainstSchema(REQUEST_SCHEMA_PATH, valid), JSON.stringify(valid)).toEqual([]);
+    for (const key of ['authoredBy', 'fromRepository']) {
+      for (const value of ['', '   ', 'two\nlines', 7]) {
+        const invalid = { ...fourKeys, [key]: value };
+        expect((await validateAgainstSchema(REQUEST_SCHEMA_PATH, invalid)).length, JSON.stringify(invalid)).toBeGreaterThan(0);
+      }
+    }
+
+    const workItem = JSON.parse(await readFile(join(packageRoot, 'schemas', 'work-item', 'v4', 'work-item.schema.json'), 'utf8')) as Record<string, any>;
+    for (const key of ['authoredBy', 'fromRepository']) {
+      expect(workItem.required, key).not.toContain(key);
+      expect(workItem.properties[key]?.type, key).toBe(schema.properties[key].type);
+      expect(workItem.properties[key]?.minLength, key).toBe(schema.properties[key].minLength);
+      expect(workItem.properties[key]?.pattern, key).toBe(schema.properties[key].pattern);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0150-10000000_TC-NEW-FILE-ORIGIN
+  it('WI-0150-10000000_TC-NEW-FILE-ORIGIN commits a --file request that states its origin unchanged', async () => {
+    // A master checkout, so `work-item list` reads the committed request from the working tree.
+    const repositoryRoot = await createWorkItemFixture(['WI-0001']);
+    const requests = await mkdtemp(join(tmpdir(), 'sdlc-work-item-new-file-'));
+    temporaryDirectories.push(requests);
+    const output: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    const document = '---\ntitle: File request with origin\npriority: low\nauthoredBy: "sdlc-integrator: # merge"\nfromRepository: "other: repo #2"\n---\n\nBody.\n';
+    const path = await writeRequestFile(requests, 'origin.md', document);
+
+    await expect(main(['work-item', 'new', '--file', path, '--repository-root', repositoryRoot, '--json'])).resolves.toBe(0);
+
+    const report = JSON.parse(output.join('\n')) as { workItemId: string; requestPath: string; commit: string; message: string };
+    expect(report.message).toBe(`${report.workItemId}: request: File request with origin`);
+    expect(await git(repositoryRoot, ['show', '--format=%s', '--no-patch', report.commit])).toBe(report.message);
+    const committed = await gitOutput(repositoryRoot, ['show', `master:${report.requestPath}`]);
+    expect(committed).toBe(document);
+    const { frontMatter } = splitFrontMatter(committed);
+    expect(frontMatter).toEqual({ title: 'File request with origin', priority: 'low', authoredBy: 'sdlc-integrator: # merge', fromRepository: 'other: repo #2' });
+    expect(await validateAgainstSchema(REQUEST_SCHEMA_PATH, frontMatter)).toEqual([]);
+
+    output.length = 0;
+    await expect(inRepository(repositoryRoot, () => main(['work-item', 'list', '--work-item', report.workItemId, '--json']))).resolves.toBe(0);
+    const listed = JSON.parse(output.join('\n')) as { items: Array<{ workItemId: string; status: string }>; findings: string[] };
+    expect(listed.findings).toEqual([]);
+    expect(listed.items).toEqual([expect.objectContaining({ workItemId: report.workItemId, status: 'written' })]);
+  });
+
+  // SDLC-TEST-CASE: WI-0150-10000000_TC-NEW-FILE-ORIGIN-REJECTED
+  it('WI-0150-10000000_TC-NEW-FILE-ORIGIN-REJECTED refuses a --file request without its origin and origin options next to --file', async () => {
+    const { repositoryRoot, requests } = await createFileFixture();
+    const conforming = await writeRequestFile(requests, 'conforming.md', '---\ntitle: T\npriority: high\nauthoredBy: a\nfromRepository: r\n---\n\nBody.\n');
+    const before = await fileFixtureState(repositoryRoot);
+    const output: string[] = [];
+    const errors: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => errors.push(values.join(' ')));
+    const documents: ReadonlyArray<readonly [string, string]> = [
+      ['two-keys.md', '---\ntitle: T\npriority: high\n---\n\nBody.\n'],
+      ['no-author.md', '---\ntitle: T\npriority: high\nfromRepository: r\n---\n\nBody.\n'],
+      ['no-repository.md', '---\ntitle: T\npriority: high\nauthoredBy: a\n---\n\nBody.\n'],
+      ['empty-author.md', '---\ntitle: T\npriority: high\nauthoredBy: ""\nfromRepository: r\n---\n\nBody.\n'],
+    ];
+    const runs: Array<readonly [readonly string[], (line: string) => void]> = [];
+    for (const [name, content] of documents) {
+      const path = await writeRequestFile(requests, name, content);
+      runs.push([['--file', path], (line) => {
+        for (const part of [path, 'authoredBy', 'fromRepository']) expect(line, name).toContain(part);
+      }]);
+    }
+    runs.push(
+      [['--file', conforming, '--authored-by', 'a'], (line) => expect(line).toBe('--file cannot be combined with --authored-by.')],
+      [['--file', conforming, '--from-repository', 'r'], (line) => expect(line).toBe('--file cannot be combined with --from-repository.')],
+      [['--file', conforming, '--authored-by', 'a', '--from-repository', 'r'], (line) => expect(line).toBe('--file cannot be combined with --authored-by, --from-repository.')],
+    );
+
+    for (const [options, check] of runs) {
+      output.length = 0;
+      errors.length = 0;
+      const name = options.join(' ');
+      await expect(main(['work-item', 'new', ...options, '--repository-root', repositoryRoot]), name).resolves.toBe(1);
+      expect(output, name).toEqual([]);
+      expect(errors, name).toHaveLength(1);
+      check(errors[0] ?? '');
+      expect(await fileFixtureState(repositoryRoot), name).toEqual(before);
+    }
+  });
+});
+
+describe('work-item-request schema acceptance mapping (WI-0265)', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0265-10000000_TC-REQUEST-SCHEMA
+  it('WI-0265-10000000_TC-REQUEST-SCHEMA accepts a valid acceptance mapping and rejects a malformed one in every request schema version', async () => {
+    const versions = (await readdir(join(packageRoot, 'schemas', 'work-item-request'))).filter((name) => /^v[0-9]+$/u.test(name)).sort();
+    expect(versions).toContain('v1');
+    const base = { title: 'Decided request', priority: 'medium' };
+    const full = {
+      decision: 'accepted',
+      reason: 'The request is a local read-only report command, inside SCOPE-1.',
+      clauses: ['SCOPE-1', 'ROADMAP-2'],
+      guidelinesVersion: 4,
+      decidedBy: 'sdlc-request-acceptor',
+      decidedAt: '2026-12-01T18:00:00Z',
+    };
+    const { clauses: _clauses, ...withoutClauses } = full;
+    const valid: readonly Record<string, unknown>[] = [
+      { ...base, acceptance: full },
+      { ...base, acceptance: { ...withoutClauses, decision: 'rejected', guidelinesVersion: null } },
+      { ...base, acceptance: { ...full, decidedAt: '2026-12-01T18:00:00.250Z' } },
+      base,
+    ];
+    const without = (key: string): Record<string, unknown> => Object.fromEntries(Object.entries(full).filter(([name]) => name !== key));
+    const invalid: readonly Record<string, unknown>[] = [
+      { ...base, acceptance: { ...full, decision: 'deferred' } },
+      { ...base, acceptance: without('reason') },
+      { ...base, acceptance: { ...full, reason: '' } },
+      { ...base, acceptance: without('guidelinesVersion') },
+      { ...base, acceptance: without('decidedBy') },
+      { ...base, acceptance: without('decidedAt') },
+      { ...base, acceptance: { ...full, owner: 'someone' } },
+      { ...base, acceptance: { ...full, guidelinesVersion: 0 } },
+      { ...base, acceptance: { ...full, guidelinesVersion: '4' } },
+      { ...base, acceptance: { ...full, decidedAt: 'yesterday' } },
+      { ...base, acceptance: { ...full, clauses: [] } },
+      { ...base, acceptance: { ...full, clauses: ['BOUND-2', 'BOUND-2'] } },
+      { ...base, acceptance: 'accepted' },
+    ];
+    const definitions: unknown[] = [];
+    for (const version of versions) {
+      const path = `work-item-request/${version}/work-item-request.schema.json`;
+      for (const document of valid) expect(await validateAgainstSchema(path, document), `${version} ${JSON.stringify(document)}`).toEqual([]);
+      for (const document of invalid) expect((await validateAgainstSchema(path, document)).length, `${version} ${JSON.stringify(document)}`).toBeGreaterThan(0);
+      const schema = JSON.parse(await readFile(join(packageRoot, 'schemas', path), 'utf8')) as { properties: Record<string, unknown> };
+      definitions.push(schema.properties.acceptance);
+    }
+    for (const definition of definitions) expect(definition).toEqual(definitions[0]);
+    expect(definitions[0]).toBeDefined();
+  });
+});
+
+const REQUEST_V2_SCHEMA_PATH = 'work-item-request/v2/work-item-request.schema.json';
+
+/** Collapse runs of whitespace, so assertions on help text do not depend on line wrapping. */
+function flat(text: string): string {
+  return text.replace(/\s+/gu, ' ');
+}
+
+/** FIX-NEW-REPOSITORY: the master tip, the checkout status, and the work-item directories of the checkout. */
+async function overrideFixtureState(repositoryRoot: string): Promise<Record<string, unknown>> {
+  return {
+    master: await git(repositoryRoot, ['rev-parse', 'master']),
+    status: await gitOutput(repositoryRoot, ['status', '--porcelain']),
+    directories: (await readdir(join(repositoryRoot, '.docs', 'work-items'))).sort(),
+  };
+}
+
+/**
+ * Run `work-item new --title <title>` with each option list, and require one refusal line per run that contains
+ * every expected text, with master, the checkout status and the work-item directories unchanged.
+ */
+async function expectOverrideRefusals(
+  repositoryRoot: string,
+  runs: ReadonlyArray<readonly [readonly string[], readonly string[]]>,
+): Promise<void> {
+  const before = await overrideFixtureState(repositoryRoot);
+  const output: string[] = [];
+  const errors: string[] = [];
+  vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+  vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => errors.push(values.join(' ')));
+  for (const [options, expected] of runs) {
+    const name = options.join(' ');
+    output.length = 0;
+    errors.length = 0;
+    await expect(main(['work-item', 'new', '--title', 'Refused override', ...ORIGIN, ...options, '--repository-root', repositoryRoot]), name).resolves.toBe(1);
+    expect(output, name).toEqual([]);
+    expect(errors, name).toHaveLength(1);
+    expect(errors[0], name).not.toContain('\n');
+    for (const text of expected) expect(errors[0], `${name}: names ${text}`).toContain(text);
+    expect(await overrideFixtureState(repositoryRoot), name).toEqual(before);
+  }
+  vi.restoreAllMocks();
+}
+
+/** Run `work-item new` with captured output and return the committed front matter and body of the created request. */
+async function createdRequest(repositoryRoot: string, options: readonly string[]): Promise<{ frontMatter: Record<string, unknown>; rest: string }> {
+  const output: string[] = [];
+  const errors: string[] = [];
+  const log = vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+  const error = vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => errors.push(values.join(' ')));
+  try {
+    await expect(main(['work-item', 'new', ...ORIGIN, ...options, '--repository-root', repositoryRoot, '--json']), errors.join('\n')).resolves.toBe(0);
+  } finally {
+    log.mockRestore();
+    error.mockRestore();
+  }
+  const report = JSON.parse(output.join('\n')) as { requestPath: string };
+  const document = splitFrontMatter(await gitOutput(repositoryRoot, ['show', `master:${report.requestPath}`]));
+  return { frontMatter: document.frontMatter as Record<string, unknown>, rest: document.rest };
+}
+
+describe('work-item new --override (WI-0174)', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0174-10000000_TC-NEW-OVERRIDES
+  it('WI-0174-10000000_TC-NEW-OVERRIDES writes typed overrides into workItemOverrides', async () => {
+    const repositoryRoot = await createWorkItemFixture(['WI-0001']);
+    const options = ['--title', 'Milestone request', '--request', 'The request body.\n'];
+
+    const overridden = await createdRequest(repositoryRoot, [
+      ...options,
+      '--override', '/context/mergeTarget/branch="master"',
+      '--override', '/versionSuggestion={"impact":"minor"}',
+      '--override', '/dependsOn=["WI-0001"]',
+      '--override', '/objective="1"',
+    ]);
+    const overrides = overridden.frontMatter.workItemOverrides as Record<string, unknown>;
+    expect(overrides).toEqual({ context: { mergeTarget: { branch: 'master' } }, versionSuggestion: { impact: 'minor' }, dependsOn: ['WI-0001'], objective: '1' });
+    expect(typeof overrides.objective).toBe('string');
+    expect(await validateAgainstSchema(REQUEST_V2_SCHEMA_PATH, overridden.frontMatter)).toEqual([]);
+
+    const plain = await createdRequest(repositoryRoot, options);
+    expect(Object.hasOwn(plain.frontMatter, 'workItemOverrides')).toBe(false);
+    const { workItemOverrides: _overrides, ...others } = overridden.frontMatter;
+    expect(others).toEqual(plain.frontMatter);
+    expect(plain.frontMatter).toEqual({ title: 'Milestone request', priority: 'medium', authoredBy: 'work-item-new-tests', fromRepository: 'fixture-repository' });
+    expect(overridden.rest).toBe(plain.rest);
+  });
+
+  // SDLC-TEST-CASE: WI-0174-10000000_TC-NEW-OVERRIDE-HELP
+  it('WI-0174-10000000_TC-NEW-OVERRIDE-HELP documents --override and its JSON value in work-item new --help only', async () => {
+    const output: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+
+    await expect(main(['work-item', 'new', '--help'])).resolves.toBe(0);
+    const help = output.join('\n');
+    const usage = flat(help.split('\n\n')[0] ?? '');
+    expect(usage).toContain('[--override <pointer>=<json>]...');
+    const lines = help.split('\n');
+    const start = lines.findIndex((line) => /^\s+--override <pointer>=<json>\s+\S/u.test(line));
+    expect(start, help).toBeGreaterThanOrEqual(0);
+    const end = lines.findIndex((line, index) => index > start && /^\s+-/u.test(line));
+    const option = flat(lines.slice(start, end).join(' '));
+    expect(option).toContain('Repeatable.');
+    expect(option).toMatch(/\bthe value is JSON\b/u);
+    expect(option).toMatch(/\ba string value is written as a quoted JSON string\b/u);
+    expect(flat(help)).toContain(`--override '/context/mergeTarget/branch="master"'`);
+
+    output.length = 0;
+    await expect(main(['work-item', 'new', 'edit', '--help'])).resolves.toBe(0);
+    expect(output.join('\n')).not.toContain('--override');
+  });
+
+  // SDLC-TEST-CASE: WI-0174-10000000_TC-NEW-OVERRIDE-SYNTAX
+  it('WI-0174-10000000_TC-NEW-OVERRIDE-SYNTAX refuses malformed overrides without mutation', async () => {
+    const repositoryRoot = await createWorkItemFixture(['WI-0001']);
+    await expectOverrideRefusals(repositoryRoot, [
+      [['--override', '/type'], ['--override', '/type']],
+      [['--override', 'context/mergeTarget/branch="master"'], ['--override', 'context/mergeTarget/branch']],
+      [['--override', '/context/mergeTarget/branch=master'], ['--override', '/context/mergeTarget/branch']],
+      [['--override', '/type="a"', '--override', '/type="b"'], ['--override', '/type']],
+      [
+        ['--override', '/context={"mergeTarget":{"branch":"master"}}', '--override', '/context/mergeTarget/branch="master"'],
+        ['--override', '/context ', '/context/mergeTarget/branch'],
+      ],
+    ]);
+  });
+
+  // SDLC-TEST-CASE: WI-0174-10000000_TC-REQUEST-SCHEMA-V2
+  it('WI-0174-10000000_TC-REQUEST-SCHEMA-V2 adds workItemOverrides to every v1 property in the work-item-request/v2 schema', async () => {
+    const v1 = JSON.parse(await readFile(join(packageRoot, 'schemas', REQUEST_SCHEMA_PATH), 'utf8')) as Record<string, any>;
+    const v2 = JSON.parse(await readFile(join(packageRoot, 'schemas', REQUEST_V2_SCHEMA_PATH), 'utf8')) as Record<string, any>;
+    expect(v1.$id).toBe('https://schemas.handschuh.dev/sdlc/work-item-request/v1');
+    expect(v2.$id).toBe('https://schemas.handschuh.dev/sdlc/work-item-request/v2');
+    expect(v2.type).toBe('object');
+    expect(v2.additionalProperties).toBe(false);
+    expect(v2.required).toEqual(v1.required);
+    expect(Object.keys(v2.properties).sort()).toEqual([...Object.keys(v1.properties), 'workItemOverrides'].sort());
+    for (const [name, definition] of Object.entries(v1.properties)) expect(v2.properties[name], name).toEqual(definition);
+    expect(v2.properties.workItemOverrides.type).toBe('object');
+    expect(v1.properties.workItemOverrides).toBeUndefined();
+    for (const example of v2.examples ?? []) expect(await validateAgainstSchema(REQUEST_V2_SCHEMA_PATH, example), JSON.stringify(example)).toEqual([]);
+
+    const document = { title: 'Request', priority: 'medium', workItemOverrides: { context: { mergeTarget: { branch: 'master' } } } };
+    expect(await validateAgainstSchema(REQUEST_V2_SCHEMA_PATH, document)).toEqual([]);
+    expect((await validateAgainstSchema(REQUEST_SCHEMA_PATH, document)).length).toBeGreaterThan(0);
+    expect((await validateAgainstSchema(REQUEST_V2_SCHEMA_PATH, { ...document, workItemOverrides: 'x' })).length).toBeGreaterThan(0);
+  });
+
+  // SDLC-TEST-CASE: WI-0174-10000000_TC-NEW-OVERRIDE-REFUSED
+  it('WI-0174-10000000_TC-NEW-OVERRIDE-REFUSED refuses overrides of identity and lifecycle members', async () => {
+    const repositoryRoot = await createWorkItemFixture(['WI-0001']);
+    await expectOverrideRefusals(repositoryRoot, [
+      [['--override', '/workItemId="WI-9999"'], ['/workItemId']],
+      [['--override', '/status="complete"'], ['/status']],
+      [['--override', '/request={"source":"x"}'], ['/request']],
+      [['--override', '/request/text="x"'], ['/request/text']],
+      [['--override', '/request/sha256="x"'], ['/request/sha256']],
+      [['--override', '/context/branch/created=true'], ['/context/branch/created']],
+      [['--override', '/title="x"'], ['/title']],
+      [['--override', '/priority="high"'], ['/priority']],
+      [['--override', '/context={"branch":{"created":false}}'], ['/context/branch/created']],
+    ]);
+  });
+
+  // SDLC-TEST-CASE: WI-0174-10000000_TC-NEW-OVERRIDE-SCHEMA
+  it('WI-0174-10000000_TC-NEW-OVERRIDE-SCHEMA refuses overrides the work-item schema rejects at their place', async () => {
+    const repositoryRoot = await createWorkItemFixture(['WI-0001']);
+    await expectOverrideRefusals(repositoryRoot, [
+      [['--override', '/nonsense=1'], ['/nonsense']],
+      [['--override', '/context/mergeTarget/remote="origin"'], ['/context/mergeTarget/remote']],
+      [['--override', '/versionSuggestion/impact="huge"'], ['/versionSuggestion/impact']],
+      [['--override', '/dependsOn="WI-0001"'], ['/dependsOn']],
+    ]);
+  });
+
+  // SDLC-TEST-CASE: WI-0174-10000000_TC-UNCHECKABLE-OVERRIDE
+  it('WI-0174-10000000_TC-UNCHECKABLE-OVERRIDE writes a schema-valid merge target and leaves the branch policy to validation', async () => {
+    const repositoryRoot = await createWorkItemFixture(['WI-0001']);
+    const output: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    await expect(main([
+      'work-item', 'new', '--title', 'Milestone work', ...ORIGIN, '--override', '/context/mergeTarget/branch="milestone-1"', '--repository-root', repositoryRoot, '--json',
+    ])).resolves.toBe(0);
+    const report = JSON.parse(output.join('\n')) as { workItemId: string; requestPath: string };
+    const { frontMatter } = splitFrontMatter(await gitOutput(repositoryRoot, ['show', `master:${report.requestPath}`]));
+    expect((frontMatter as Record<string, any>).workItemOverrides).toEqual({ context: { mergeTarget: { branch: 'milestone-1' } } });
+
+    // The planner writes the override into a work-item.json that the work-item/v4 schema accepts.
+    const record = JSON.parse(await readFile(join(storedWorkItemFixtures, 'WI-0055', 'work-item.json'), 'utf8')) as Record<string, any>;
+    delete record.baseline;
+    delete record.dependsOn;
+    record.schema = 'https://schemas.handschuh.dev/sdlc/work-item/v4';
+    record.workItemId = report.workItemId;
+    record.status = 'planned';
+    record.title = 'Milestone work';
+    record.repository = { root: repositoryRoot, authority: 'local' };
+    record.context = { mergeTarget: { branch: 'milestone-1' }, branch: { name: `${report.workItemId}-milestone-work`, created: false, rationale: 'Fixture context branch.' } };
+    record.stepsPath = `.docs/work-items/${report.workItemId}/steps/`;
+    const directory = join(repositoryRoot, '.docs', 'work-items', report.workItemId);
+    await mkdir(join(directory, 'steps'), { recursive: true });
+    await writeFile(join(directory, 'work-item.json'), `${JSON.stringify(record, null, 2)}\n`);
+    expect(await validateAgainstSchema('work-item/v4/work-item.schema.json', record, packageRoot)).toEqual([]);
+    expect(await readFile(join(directory, 'work-item-request.md'), 'utf8')).toContain('milestone-1');
+
+    const validation = await validateWorkItem(repositoryRoot, report.workItemId, undefined, packageRoot);
+    const object = validation.objects.find((candidate) => candidate.objectType === 'work-item')!;
+    expect(object.findings).toContain('Branch policy: mergeTarget.branch must be exactly main or master; received milestone-1.');
+    expect(object.findings.filter((finding) => finding.startsWith('Override policy:'))).toEqual([]);
+    expect(validation.valid).toBe(false);
+  });
+
+  // SDLC-TEST-CASE: WI-0174-10000000_TC-DEPENDS-ON-CONFLICT
+  it('WI-0174-10000000_TC-DEPENDS-ON-CONFLICT refuses --depends-on with an override of /dependsOn', async () => {
+    const repositoryRoot = await createWorkItemFixture(['WI-0001']);
+    await expectOverrideRefusals(repositoryRoot, [
+      [['--depends-on', 'WI-0001', '--override', '/dependsOn=["WI-0002"]'], ['--depends-on', '/dependsOn']],
+      [['--depends-on', 'WI-0001', '--override', '/dependsOn=[]'], ['--depends-on', '/dependsOn']],
+    ]);
+
+    const created = await createdRequest(repositoryRoot, ['--title', 'Typed dependency', '--depends-on', 'WI-0001', '--override', '/type="x"']);
+    expect(created.frontMatter).toEqual({ title: 'Typed dependency', priority: 'medium', authoredBy: 'work-item-new-tests', fromRepository: 'fixture-repository', dependsOn: ['WI-0001'], workItemOverrides: { type: 'x' } });
+  });
+
+  // SDLC-TEST-CASE: WI-0174-10000000_TC-FILE-OVERRIDES
+  it('WI-0174-10000000_TC-FILE-OVERRIDES applies the override refusals to a --file request and refuses --file with --override', async () => {
+    const { repositoryRoot, requests } = await createFileFixture();
+    const conforming = await writeRequestFile(requests, 'conforming.md', CONFORMING_REQUEST);
+    const documents: ReadonlyArray<readonly [string, string, readonly string[]]> = [
+      ['lifecycle.md', '---\ntitle: Status override\npriority: medium\nauthoredBy: a\nfromRepository: r\nworkItemOverrides:\n  status: complete\n---\n\nBody.\n', ['/status']],
+      ['created.md', '---\ntitle: Created override\npriority: medium\nauthoredBy: a\nfromRepository: r\nworkItemOverrides:\n  context:\n    branch:\n      created: true\n---\n\nBody.\n', ['/context/branch/created']],
+      ['impact.md', '---\ntitle: Impact override\npriority: medium\nauthoredBy: a\nfromRepository: r\nworkItemOverrides:\n  versionSuggestion:\n    impact: huge\n---\n\nBody.\n', ['/versionSuggestion/impact']],
+      ['undefined.md', '---\ntitle: Undefined override\npriority: medium\nauthoredBy: a\nfromRepository: r\nworkItemOverrides:\n  nonsense: 1\n---\n\nBody.\n', ['/nonsense']],
+      ['depends.md', '---\ntitle: Depends override\npriority: medium\nauthoredBy: a\nfromRepository: r\ndependsOn:\n  - WI-0001\nworkItemOverrides:\n  dependsOn: [WI-0003]\n---\n\nBody.\n', ['dependsOn', '/dependsOn']],
+    ];
+    const before = await fileFixtureState(repositoryRoot);
+    const output: string[] = [];
+    const errors: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => errors.push(values.join(' ')));
+    const runs: Array<readonly [readonly string[], readonly string[]]> = [[['--file', conforming, '--override', '/type="x"'], ['--file', '--override']]];
+    for (const [name, content, expected] of documents) runs.push([['--file', await writeRequestFile(requests, name, content)], [name, ...expected]]);
+
+    for (const [options, expected] of runs) {
+      const name = options.join(' ');
+      output.length = 0;
+      errors.length = 0;
+      await expect(main(['work-item', 'new', ...options, '--repository-root', repositoryRoot]), name).resolves.toBe(1);
+      expect(output, name).toEqual([]);
+      expect(errors, name).toHaveLength(1);
+      expect(errors[0], name).not.toContain('\n');
+      for (const text of expected) expect(errors[0], `${name}: names ${text}`).toContain(text);
+      expect(await fileFixtureState(repositoryRoot), name).toEqual(before);
+    }
+
+    const accepted = '---\ntitle: Accepted override\npriority: low\nauthoredBy: a\nfromRepository: r\nworkItemOverrides:\n  type: feature\n  context:\n    mergeTarget:\n      branch: master\n---\n\nBody.\n';
+    output.length = 0;
+    await expect(main(['work-item', 'new', '--file', await writeRequestFile(requests, 'accepted.md', accepted), '--repository-root', repositoryRoot, '--json'])).resolves.toBe(0);
+    const report = JSON.parse(output.join('\n')) as { requestPath: string };
+    expect(await gitOutput(repositoryRoot, ['show', `master:${report.requestPath}`])).toBe(accepted);
+  });
+});
+
+const FRONT_MATTER_REFUSAL = '--request content begins with a front-matter block (a --- line, a YAML mapping, and a closing --- line); pass the request body alone, without the front matter.';
+
+describe('work-item new refuses --request content that begins with front matter (WI-0224)', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0224-10000000_TC-NEW-FRONT-MATTER-REFUSED
+  it('WI-0224-10000000_TC-NEW-FRONT-MATTER-REFUSED work-item new refuses --request content that begins with a front-matter block', async () => {
+    const { repositoryRoot, requests } = await createFileFixture();
+    const complete = await writeRequestFile(requests, 'complete.md', '---\ntitle: Conforming request\npriority: medium\n---\n\n# Details\n\nBody.\n');
+    const output: string[] = [];
+    const errors: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => errors.push(values.join(' ')));
+
+    for (const request of [['--request', complete], ['--request=---\nowner: someone\n---\n\nBody.\n']]) {
+      const before = await fileFixtureState(repositoryRoot);
+      output.length = 0;
+      errors.length = 0;
+      await expect(main(['work-item', 'new', '--title', 'Refused', ...ORIGIN, ...request, '--repository-root', repositoryRoot]), request.join(' ')).resolves.toBe(1);
+      expect(output).toEqual([]);
+      expect(errors).toEqual([FRONT_MATTER_REFUSAL]);
+      expect(await fileFixtureState(repositoryRoot)).toEqual(before);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0224-10000000_TC-NEW-DASH-LINES-ACCEPTED
+  it('WI-0224-10000000_TC-NEW-DASH-LINES-ACCEPTED work-item new accepts --request content with --- lines after its first line unchanged', async () => {
+    const { repositoryRoot } = await createFileFixture();
+    const content = 'First paragraph.\n\n---\n\nSecond paragraph.\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n';
+    const output: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+
+    await expect(main(['work-item', 'new', '--title', 'Kept', ...ORIGIN, '--request', content, '--repository-root', repositoryRoot, '--json'])).resolves.toBe(0);
+    const report = JSON.parse(output.join('\n')) as { requestPath: string };
+    expect(await gitOutput(repositoryRoot, ['show', `master:${report.requestPath}`])).toBe(`---\ntitle: Kept\npriority: medium\nauthoredBy: work-item-new-tests\nfromRepository: fixture-repository\n---\n\n${content}`);
+  });
+});
+
+describe('work-item new --message-line (WI-0235)', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0235-10000000_TC-MESSAGE-LINES
+  it('WI-0235-10000000_TC-MESSAGE-LINES writes the message lines after the subject and a blank line in the one request commit, with --title and with --file, and leaves the commit without the option as the subject alone', async () => {
+    const { repositoryRoot, requests } = await createFileFixture();
+    const output: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    const message = (commit: string): Promise<string> => gitOutput(repositoryRoot, ['log', '-1', '--format=%B', commit]);
+    const title = 'Request with message lines';
+    const text = 'The request text.';
+
+    const parent = await git(repositoryRoot, ['rev-parse', 'master']);
+    await expect(main([
+      'work-item', 'new', '--title', title, ...ORIGIN, '--request', text, '--message-line', 'Request-Draft: first', '--message-line', 'Second: line', '--repository-root', repositoryRoot, '--json',
+    ])).resolves.toBe(0);
+    const titled = JSON.parse(output.join('\n')) as { requestPath: string; commit: string; message: string };
+    expect(titled.message, 'the report keeps the subject').toBe(`WI-0004: request: ${title}`);
+    expect(await git(repositoryRoot, ['rev-parse', 'master']), 'master is at the reported commit').toBe(titled.commit);
+    expect(await git(repositoryRoot, ['rev-list', '--count', `${parent}..master`]), 'exactly one commit').toBe('1');
+    expect(await git(repositoryRoot, ['rev-parse', `${titled.commit}^`]), 'its parent is the previous tip').toBe(parent);
+    expect((await message(titled.commit)).trimEnd()).toBe(`WI-0004: request: ${title}\n\nRequest-Draft: first\nSecond: line`);
+    expect(await git(repositoryRoot, ['diff-tree', '--no-commit-id', '--name-only', '-r', titled.commit])).toBe(titled.requestPath);
+    const withLines = await gitOutput(repositoryRoot, ['show', `master:${titled.requestPath}`]);
+
+    output.length = 0;
+    await expect(main(['work-item', 'new', '--title', title, ...ORIGIN, '--request', text, '--repository-root', repositoryRoot, '--json'])).resolves.toBe(0);
+    const plain = JSON.parse(output.join('\n')) as { requestPath: string; commit: string; message: string };
+    expect(plain.message).toBe(`WI-0005: request: ${title}`);
+    expect((await message(plain.commit)).trimEnd(), 'without the option the message is the subject').toBe(plain.message);
+    expect(await gitOutput(repositoryRoot, ['show', `master:${plain.requestPath}`]), 'the request document is the same as without the option').toBe(withLines);
+
+    const document = '---\ntitle: File request with a line\npriority: low\nauthoredBy: work-item-new-tests\nfromRepository: fixture-repository\n---\n\nFile body.\n';
+    const path = await writeRequestFile(requests, 'request.md', document);
+    const beforeFile = await git(repositoryRoot, ['rev-parse', 'master']);
+    output.length = 0;
+    await expect(main(['work-item', 'new', '--file', path, '--message-line', 'Only: line', '--repository-root', repositoryRoot, '--json'])).resolves.toBe(0);
+    const filed = JSON.parse(output.join('\n')) as { requestPath: string; commit: string; message: string };
+    expect(filed.message).toBe('WI-0006: request: File request with a line');
+    expect(await git(repositoryRoot, ['rev-list', '--count', `${beforeFile}..master`]), 'exactly one commit').toBe('1');
+    expect((await message(filed.commit)).trimEnd()).toBe('WI-0006: request: File request with a line\n\nOnly: line');
+    expect(await gitOutput(repositoryRoot, ['show', `master:${filed.requestPath}`]), 'the file is committed unchanged').toBe(document);
+  });
+
+  // SDLC-TEST-CASE: WI-0235-10000000_TC-MESSAGE-LINE-REFUSED
+  it('WI-0235-10000000_TC-MESSAGE-LINE-REFUSED does not let --message-line bypass the missing title and work-item new edit rejects it as unknown', async () => {
+    const { repositoryRoot } = await createFileFixture();
+    const output: string[] = [];
+    const errors: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => errors.push(values.join(' ')));
+    await expect(main(['work-item', 'new', '--title', 'Editable request', ...ORIGIN, '--request', 'Body.', '--repository-root', repositoryRoot])).resolves.toBe(0);
+    output.length = 0;
+    const before = await fileFixtureState(repositoryRoot);
+
+    await expect(main(['work-item', 'new', '--message-line', 'Request-Draft: k', '--repository-root', repositoryRoot])).resolves.toBe(1);
+    expect(errors).toEqual(['Missing required argument: title']);
+    expect(await fileFixtureState(repositoryRoot)).toEqual(before);
+
+    errors.length = 0;
+    await expect(main(['work-item', 'new', 'edit', '--work-item', 'WI-0004', '--title', 'Edited', '--message-line', 'Request-Draft: k', '--repository-root', repositoryRoot])).resolves.toBe(1);
+    expect(errors, 'yargs names a hyphenated unknown option with its camel-case alias').toEqual(['Unknown arguments: message-line, messageLine']);
+    expect(output).toEqual([]);
+    expect(await fileFixtureState(repositoryRoot)).toEqual(before);
   });
 });

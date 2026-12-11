@@ -4,7 +4,7 @@ taskUid: WI-0131-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Record the user's merge-as-is decision and carry it to the integrator
 objective: Add the `merge-as-is` command to .claude/scripts/sdlc-orchestrator-state.mjs; make the classification of .claude/scripts/sdlc-dispatch-preview.mjs list a work item at its review-round limit `integrate` with the decision in the integrator prompt while a recorded decision covers its latest review record, and name the command in its `needs-user` reason otherwise; let only the dispatcher run the command and let the integrator write the work item's work-item.json only on a decision in .claude/hooks/sdlc-agent-guard.mjs; state the integrator's and the dispatcher's part in their definitions and the exception in SKILL.md; add the WI-0131 tests.
 references:
@@ -76,7 +76,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -212,4 +212,179 @@ task:
       - "Add one test per executable test case of WI-0131-10000000: the eight cases of tests/claude-entry-dispatch.test.ts in a new describe block built on the file's `fixture()`, `state()` and `classifyRepository` helpers, with the round limit in the fixture's own orchestrator configuration; the four cases of tests/agent-definitions.test.ts next to the guard and definition tests, with its `runGuard` and definition helpers. Put exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above each test, naming its WI-0131-10000000_TC-* id, with that id in the test title."
       - Run TC-DECISION-INTEGRATES, TC-NO-DECISION-NAMES-COMMAND and TC-GUARD-DISPATCHER-ONLY against the unchanged scripts and record that they fail (fail-without-change evidence); then run them after the change.
       - Run the gates after the final edit and record a verification.tests entry for TC-QUALITY-GATES (yarn typecheck, yarn build, yarn test, and work-item validate for WI-0131).
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "A new state-script command, `merge-as-is`, records the user's decision to merge as it is a work item whose latest review record on its context branch requests changes in the last round `reviewRounds` allows. It stores { workItemId, decidedBy: \"user\", review, round, reviewBlob, reviewCommit, acceptedFindings, openFindings, reason, at } as `mergeAsIs` in the work item's orchestrator item state and logs one event; it writes no file in a worktree, no index and no ref. The classification lists such a work item `integrate` while the decision names its latest review record and that record's committed content (its blob id) is the one decided on, with a `User decision:` line in the integrator prompt, or `review` with a re-review while a re-review request for its rebased tip is open; without a covering decision it stays `needs-user` with today's reason, extended to name the filled-in `merge-as-is` command when the record has an open blocker or required finding. The agent guard blocks `merge-as-is` for every role except the dispatcher and lets the integrator write the work item's work-item.json in its context worktree only while a decision is recorded. The integrator definition gains the `A user decision` steps (completion commit, trace gate, `User decision:` merge paragraph), the dispatcher definition the carry-out rule, and SKILL.md section 7 the one exception to the merge rule. Twelve executable WI-0131 tests were added; no existing test changed."
+      changes:
+        - id: WI-0131-20000000_CHANGE-001
+          type: production-code
+          summary: "sdlc-dispatch-preview.mjs: the review-history part of classifyBranch moved unchanged into reviewState(), which the classification and the new export reviewLimitState(root, workItemId, options) share, so the command and the classification read the same latest review record, round and decision. New helpers: openFindings() (ids of `open` findings and of the open `blocker`/`required` ones, from task.result.findings), recordBlob() (`git rev-parse <branch>:<path>`), coveringDecision() (state.mergeAsIs names this work item and the latest record's path, and its reviewBlob equals the record's blob on the branch now, so a rebase that keeps the content keeps it and any change of the record ends it), roundLimitReason() and userDecisionLine(). In the round-limit branch of classifyBranch: with a covering decision the item is `review` with `reReview` and `sharedFiles` while reReviewFiles() reports files (the same function the completed-work-item branch uses), otherwise `integrate` with `userDecision` on the item; buildPrompt adds one `User decision:` line naming the review record, its round, every open finding id, the accepted ids and the reason (whitespace collapsed). Without a covering decision the reason is `review round <n> still requests changes`, followed, only when the record has at least one open blocker or required finding, by `; if the user decides to merge it as it is, carry out that answer with node SCRIPTS/sdlc-orchestrator-state.mjs merge-as-is --work-item <ID> --review <path> --finding <id> ... --reason \"<the user's reason>\"`."
+          objectiveRefs:
+            - WI-0131-20000000_OBJ-002
+            - WI-0131-20000000_OBJ-005
+            - WI-0131-20000000_OBJ-006
+            - WI-0131-20000000_OBJ-007
+          paths:
+            - .claude/scripts/sdlc-dispatch-preview.mjs
+        - id: WI-0131-20000000_CHANGE-002
+          type: production-code
+          summary: "sdlc-orchestrator-state.mjs: `merge-as-is --work-item <ID> --review <path> --finding <id> [--finding <id> ...] --reason <text> [--primary <branch>]` with its usage text; `--finding` is repeatable for this command only. It refuses with exit 1 and records nothing when --review, --finding or a non-blank --reason is missing, when reviewLimitState() reports a problem (no valid record, not planned or active, no context branch commits, latest review not `changes_requested` after the last implementation commit, round below the limit), when --review is not the latest review record's path, when a --finding is not an `open` finding of that record, or when an open blocker or required finding is not named. Otherwise it writes `mergeAsIs` with updateItemState, logs one `merge-as-is` event and prints the decision."
+          objectiveRefs:
+            - WI-0131-20000000_OBJ-001
+            - WI-0131-20000000_OBJ-003
+          paths:
+            - .claude/scripts/sdlc-orchestrator-state.mjs
+        - id: WI-0131-20000000_CHANGE-003
+          type: production-code
+          summary: "sdlc-agent-guard.mjs: exported runsMergeAsIs(command): a simple command in which a word whose basename is `sdlc-orchestrator-state.mjs` (the `STATE` form, a plain path, or a .sdlc/scripts entry script) is directly followed by `merge-as-is`, also inside `sh -c` strings and `eval`. checkBash blocks it, after the universal rules, for every role except `dispatcher`. checkWrite lets the integrator write `<worktree>/.docs/work-items/<ID>/work-item.json`, where <ID> is the work item of the worktree's context branch, only while `<git-common-dir>/sdlc-orchestrator/items/<ID>.json` holds a `mergeAsIs` naming <ID>; every other integrator write keeps the unmerged-files rule, so task records, the review record included, stay blocked."
+          objectiveRefs:
+            - WI-0131-20000000_OBJ-003
+            - WI-0131-20000000_OBJ-006
+          paths:
+            - .claude/hooks/sdlc-agent-guard.mjs
+        - id: WI-0131-20000000_CHANGE-004
+          type: documentation
+          summary: "sdlc-integrator.md: the opening paragraph names the one completion commit beside conflict resolutions; stage `integrate` gains a precondition for a prompt with `User decision:` (STATE status shows mergeAsIs for that record and round, and `git rev-parse <branch>:<review record>` still prints its reviewBlob) and a section `A user decision`: the rebase, conflict and re-review steps and every gate stay as for any work item; between gate steps 3 and 4 one commit on the context branch sets only the `status` of work-item.json to `complete` and changes no task record, the review record included; after gate step 4 `sdlc work-item trace --work-item <ID>` must exit 0, otherwise no merge and a flag; the merge message gets a `User decision:` paragraph after the subject and before the trailer. The Merge paragraph names that paragraph between the subject and the trailer. sdlc-claude-entry.md: \"Carry out the user's answer\" lists `merge-as-is`, run exactly as a `needs-user` reason names it with `--reason`, only to carry out an answer the user gave, never on the dispatcher's own judgment. SKILL.md section 7: the merge rule's first sentence is kept and followed by the one exception."
+          objectiveRefs:
+            - WI-0131-20000000_OBJ-003
+            - WI-0131-20000000_OBJ-004
+            - WI-0131-20000000_OBJ-006
+            - WI-0131-20000000_OBJ-007
+          paths:
+            - .claude/agents/sdlc-integrator.md
+            - .claude/agents/sdlc-claude-entry.md
+            - SKILL.md
+        - id: WI-0131-20000000_CHANGE-005
+          type: test-code
+          summary: "tests/claude-entry-dispatch.test.ts: new describe block 'WI-0131 merge-as-is decision' with the eight cases of that file. FIX-DECISION-REPO is decisionFixture(): fixture() with the WI-0001 draft removed and reviewRounds pinned to 2 in the fixture's own .git/sdlc-orchestrator/config.json (read by the subprocess command and by classifyRepository(root)); WI-0020 (priority high, so it takes the one integrator slot before WI-0007) and WI-0021 end round 2 with changes requested, WI-0020's last record holding an open required, an open advisory and a resolved required finding; WI-0022 ends round 1 with changes requested; WI-0023's latest review accepted; WI-0020's context branch has a linked worktree in its own temporary directory. merge-as-is runs as a subprocess with cwd set to the fixture (the live-work-items guard refuses relative .docs/work-items arguments from the repository's cwd). tests/agent-definitions.test.ts: TC-GUARD-DISPATCHER-ONLY in the guard block, and TC-INTEGRATOR-USER-DECISION, TC-DISPATCHER-MERGE-AS-IS and TC-SKILL-MERGE-RULE in the definitions block. Each test has exactly one SDLC-TEST-CASE marker and its id in the title. Both files only gain lines (55 and 323 insertions, 0 deletions)."
+          objectiveRefs:
+            - WI-0131-20000000_OBJ-001
+            - WI-0131-20000000_OBJ-002
+            - WI-0131-20000000_OBJ-003
+            - WI-0131-20000000_OBJ-004
+            - WI-0131-20000000_OBJ-005
+            - WI-0131-20000000_OBJ-006
+            - WI-0131-20000000_OBJ-007
+          paths:
+            - tests/claude-entry-dispatch.test.ts
+            - tests/agent-definitions.test.ts
+        - id: WI-0131-20000000_CHANGE-006
+          type: documentation
+          summary: Recorded this result, set the implementation task to implemented and the test strategy WI-0131-10000000 to awaiting-review. The work item was already `active` (set by `sdlc work-item start`).
+          objectiveRefs:
+            - WI-0131-20000000_OBJ-008
+          paths:
+            - .docs/work-items/WI-0131/steps/WI-0131-20000000-implementation.yaml
+            - .docs/work-items/WI-0131/steps/WI-0131-10000000-test-strategy.yaml
+      testImplementations:
+        - testCaseRef: WI-0131-10000000#test-case/WI-0131-10000000_TC-RECORD-DECISION
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0131-10000000_TC-RECORD-DECISION merge-as-is records the decision for the latest review record at the round limit and changes no file or ref
+          traceMarker: "SDLC-TEST-CASE: WI-0131-10000000_TC-RECORD-DECISION"
+        - testCaseRef: WI-0131-10000000#test-case/WI-0131-10000000_TC-RECORD-REFUSED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0131-10000000_TC-RECORD-REFUSED merge-as-is refuses a work item off the round limit, a wrong record, a wrong or missing finding, and a missing reason, and records nothing
+          traceMarker: "SDLC-TEST-CASE: WI-0131-10000000_TC-RECORD-REFUSED"
+        - testCaseRef: WI-0131-10000000#test-case/WI-0131-10000000_TC-DECISION-INTEGRATES
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0131-10000000_TC-DECISION-INTEGRATES a recorded decision lists the work item integrate and gives the integrator the decision in its prompt
+          traceMarker: "SDLC-TEST-CASE: WI-0131-10000000_TC-DECISION-INTEGRATES"
+        - testCaseRef: WI-0131-10000000#test-case/WI-0131-10000000_TC-DECISION-AFTER-REBASE
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0131-10000000_TC-DECISION-AFTER-REBASE the decision still covers the review record after the context branch is rebased onto a moved primary branch
+          traceMarker: "SDLC-TEST-CASE: WI-0131-10000000_TC-DECISION-AFTER-REBASE"
+        - testCaseRef: WI-0131-10000000#test-case/WI-0131-10000000_TC-NO-DECISION-NAMES-COMMAND
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0131-10000000_TC-NO-DECISION-NAMES-COMMAND without a decision the work item stays needs-user, and its reason names the merge-as-is command that records one
+          traceMarker: "SDLC-TEST-CASE: WI-0131-10000000_TC-NO-DECISION-NAMES-COMMAND"
+        - testCaseRef: WI-0131-10000000#test-case/WI-0131-10000000_TC-LATER-REVIEW-NOT-COVERED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0131-10000000_TC-LATER-REVIEW-NOT-COVERED a later review record that requests changes, and another work item, are not covered by the decision
+          traceMarker: "SDLC-TEST-CASE: WI-0131-10000000_TC-LATER-REVIEW-NOT-COVERED"
+        - testCaseRef: WI-0131-10000000#test-case/WI-0131-10000000_TC-DECISION-REREVIEW
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0131-10000000_TC-DECISION-REREVIEW an open re-review request still sends a work item with a decision to review
+          traceMarker: "SDLC-TEST-CASE: WI-0131-10000000_TC-DECISION-REREVIEW"
+        - testCaseRef: WI-0131-10000000#test-case/WI-0131-10000000_TC-GUARD-INTEGRATOR-WRITE
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0131-10000000_TC-GUARD-INTEGRATOR-WRITE the guard lets the integrator write the work item's work-item.json only while a decision is recorded, and never its task records
+          traceMarker: "SDLC-TEST-CASE: WI-0131-10000000_TC-GUARD-INTEGRATOR-WRITE"
+        - testCaseRef: WI-0131-10000000#test-case/WI-0131-10000000_TC-GUARD-DISPATCHER-ONLY
+          path: tests/agent-definitions.test.ts
+          selector: WI-0131-10000000_TC-GUARD-DISPATCHER-ONLY blocks merge-as-is for every role except the dispatcher
+          traceMarker: "SDLC-TEST-CASE: WI-0131-10000000_TC-GUARD-DISPATCHER-ONLY"
+        - testCaseRef: WI-0131-10000000#test-case/WI-0131-10000000_TC-INTEGRATOR-USER-DECISION
+          path: tests/agent-definitions.test.ts
+          selector: WI-0131-10000000_TC-INTEGRATOR-USER-DECISION has the integrator complete, gate and merge a work item with a user decision as the request requires
+          traceMarker: "SDLC-TEST-CASE: WI-0131-10000000_TC-INTEGRATOR-USER-DECISION"
+        - testCaseRef: WI-0131-10000000#test-case/WI-0131-10000000_TC-DISPATCHER-MERGE-AS-IS
+          path: tests/agent-definitions.test.ts
+          selector: WI-0131-10000000_TC-DISPATCHER-MERGE-AS-IS has the dispatcher run merge-as-is only to carry out the user's answer
+          traceMarker: "SDLC-TEST-CASE: WI-0131-10000000_TC-DISPATCHER-MERGE-AS-IS"
+        - testCaseRef: WI-0131-10000000#test-case/WI-0131-10000000_TC-SKILL-MERGE-RULE
+          path: tests/agent-definitions.test.ts
+          selector: WI-0131-10000000_TC-SKILL-MERGE-RULE has the SKILL.md merge rule name the user decision as the one replacement for an accepting review
+          traceMarker: "SDLC-TEST-CASE: WI-0131-10000000_TC-SKILL-MERGE-RULE"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0131-20000000_OBJ-001
+        - WI-0131-20000000_OBJ-002
+        - WI-0131-20000000_OBJ-003
+        - WI-0131-20000000_OBJ-004
+        - WI-0131-20000000_OBJ-005
+        - WI-0131-20000000_OBJ-006
+        - WI-0131-20000000_OBJ-007
+        - WI-0131-20000000_OBJ-008
+      tests:
+        - id: WI-0131-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0131-10000000#test-case/WI-0131-10000000_TC-RECORD-DECISION
+            - WI-0131-10000000#test-case/WI-0131-10000000_TC-RECORD-REFUSED
+            - WI-0131-10000000#test-case/WI-0131-10000000_TC-DECISION-INTEGRATES
+            - WI-0131-10000000#test-case/WI-0131-10000000_TC-DECISION-AFTER-REBASE
+            - WI-0131-10000000#test-case/WI-0131-10000000_TC-NO-DECISION-NAMES-COMMAND
+            - WI-0131-10000000#test-case/WI-0131-10000000_TC-LATER-REVIEW-NOT-COVERED
+            - WI-0131-10000000#test-case/WI-0131-10000000_TC-DECISION-REREVIEW
+            - WI-0131-10000000#test-case/WI-0131-10000000_TC-GUARD-INTEGRATOR-WRITE
+            - WI-0131-10000000#test-case/WI-0131-10000000_TC-GUARD-DISPATCHER-ONLY
+            - WI-0131-10000000#test-case/WI-0131-10000000_TC-INTEGRATOR-USER-DECISION
+            - WI-0131-10000000#test-case/WI-0131-10000000_TC-DISPATCHER-MERGE-AS-IS
+            - WI-0131-10000000#test-case/WI-0131-10000000_TC-SKILL-MERGE-RULE
+          command: "Fail-without-change: npx vitest run tests/claude-entry-dispatch.test.ts tests/agent-definitions.test.ts -t WI-0131 with the twelve tests written and every production file and definition still as at the start commit 911e6ea"
+          status: passed
+          result: "11 failed, 1 passed (captured in .claude/.scratch/WI-0131/implementer-fail-without-change-run-2.txt of the worktree, which does not outlast it). TC-RECORD-DECISION, TC-DECISION-INTEGRATES, TC-DECISION-AFTER-REBASE, TC-LATER-REVIEW-NOT-COVERED, TC-DECISION-REREVIEW and TC-GUARD-INTEGRATOR-WRITE failed because `merge-as-is` was an unknown command (exit 1); TC-NO-DECISION-NAMES-COMMAND failed at 'expected \"review round 2 still requests changes\" to contain \"merge-as-is\"' after its fixture preconditions passed (stage needs-user, round 2); TC-GUARD-DISPATCHER-ONLY failed because the guard allowed merge-as-is for the read-only role; TC-INTEGRATOR-USER-DECISION, TC-DISPATCHER-MERGE-AS-IS and TC-SKILL-MERGE-RULE failed because the definitions and SKILL.md did not state their part. TC-RECORD-REFUSED passes either way by design: an unknown command also exits 1 and records nothing; it guards the refusals the new command must keep."
+        - id: WI-0131-20000000_EXEC-003
+          type: integration
+          testCaseRefs:
+            - WI-0131-10000000#test-case/WI-0131-10000000_TC-RECORD-DECISION
+            - WI-0131-10000000#test-case/WI-0131-10000000_TC-RECORD-REFUSED
+            - WI-0131-10000000#test-case/WI-0131-10000000_TC-DECISION-INTEGRATES
+            - WI-0131-10000000#test-case/WI-0131-10000000_TC-DECISION-AFTER-REBASE
+            - WI-0131-10000000#test-case/WI-0131-10000000_TC-NO-DECISION-NAMES-COMMAND
+            - WI-0131-10000000#test-case/WI-0131-10000000_TC-LATER-REVIEW-NOT-COVERED
+            - WI-0131-10000000#test-case/WI-0131-10000000_TC-DECISION-REREVIEW
+            - WI-0131-10000000#test-case/WI-0131-10000000_TC-GUARD-INTEGRATOR-WRITE
+            - WI-0131-10000000#test-case/WI-0131-10000000_TC-GUARD-DISPATCHER-ONLY
+            - WI-0131-10000000#test-case/WI-0131-10000000_TC-INTEGRATOR-USER-DECISION
+            - WI-0131-10000000#test-case/WI-0131-10000000_TC-DISPATCHER-MERGE-AS-IS
+            - WI-0131-10000000#test-case/WI-0131-10000000_TC-SKILL-MERGE-RULE
+          command: yarn test (the full suite run after the final code edit), which runs tests/claude-entry-dispatch.test.ts and tests/agent-definitions.test.ts with the twelve WI-0131 tests
+          status: passed
+          result: "After the change: all twelve WI-0131 tests passed, within tests/claude-entry-dispatch.test.ts (80 passed: the 72 existing tests and the 8 WI-0131 tests) and tests/agent-definitions.test.ts (49 passed: the 45 existing tests and the 4 WI-0131 tests); the full suite exited 0."
+        - id: WI-0131-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0131-10000000#test-case/WI-0131-10000000_TC-QUALITY-GATES
+          command: yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0131 --json; node ./bin/cli.js hook precommit testCase
+          status: passed
+          result: "After the final code edit: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 41 files, 780 passed, 1 skipped (the opt-in WI-0056 live-data case), including all 80 tests of tests/claude-entry-dispatch.test.ts and all 49 of tests/agent-definitions.test.ts. Earlier runs at load averages of 65 to 72 had 5-second timeouts in existing tests: four in tests/cli.test.ts and tests/git-hooks.test.ts (files this work item does not touch) in a full run, and two in the existing scope-request tests of tests/claude-entry-dispatch.test.ts in a run of the two changed files; those scope-request tests passed when rerun alone (1.0 s and 0.9 s), and the full run after the final edit passed every one of them. The diffs of tests/claude-entry-dispatch.test.ts (323 insertions) and tests/agent-definitions.test.ts (55 insertions) have no deletion, so no existing assertion changed. node ./bin/cli.js work-item validate --work-item WI-0131 --json exit 0 (valid, 0 findings, 0 pending references); node ./bin/cli.js hook precommit testCase on the staged commit exit 0 with no findings (it lists the twelve added markers)."
+    limitations:
+      - The `needs-user` reason names the `merge-as-is` command only when the latest review record has at least one open `blocker` or `required` finding. The command, as the plan specifies it, needs at least one `--finding`, so for a record that requests changes without an open blocking finding there is no command that could record a decision, and the reason stays exactly as today. This also keeps the existing WI-0091 pinned classification (`context-branches/round-2-needs-user`, a record without findings) unchanged, which REQ_008 requires.
+      - A re-review after a rebase writes a new review record; if it still requests changes the decision no longer covers it and the user has to decide again, as the planning decisions record.
+      - The guard recognises `merge-as-is` only as a word naming the state script directly followed by `merge-as-is` (the STATE form, a plain path, an entry script, also in `sh -c` and `eval`); a shell function or alias wrapping the script is not recognised. The guard is a best-effort backstop; nothing in the tests proves that the user, rather than an agent, gave the answer the dispatcher carries out.
+      - The integrator's completion commit, trace gate and merge paragraph are proven as definition text and as the prompt the classification gives the integrator, not by a real integrator run or merge commit.
+      - The orchestrator item state keeps `mergeAsIs` after the merge; no `clear` key was added for it (not in scope). The guard's integrator work-item.json allowance therefore stays while the state exists, limited to that work item's context worktree, which the integrator removes after the merge.
+      - Local tests do not establish remote publication or production readiness.

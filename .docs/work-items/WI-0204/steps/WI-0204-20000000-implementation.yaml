@@ -1,0 +1,213 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0204
+taskUid: WI-0204-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Detect commits that land between the landed-records listing and the merge
+objective: Change the Merge subsection of stage `integrate` of the integrator definition so that, right after the merge, the integrator lists the commits the merge brought in from the primary branch and finds those the `Landed records:` paragraph does not name; the merge stands and the report names them when they change only other work items' records and explain every path the tree confirmation lists; in every other case the integrator cleans up and flags the item, as for a failed test run on the primary branch; add the tests of the WI-0204 strategy.
+references:
+  required:
+    - .docs/work-items/WI-0204/work-item.json
+    - .docs/work-items/WI-0204/steps/WI-0204-10000000-test-strategy.yaml
+    - .claude/agents/sdlc-integrator.md
+    - tests/agent-definitions.test.ts
+  informational:
+    - .docs/work-items/WI-0128/work-item.json
+    - .docs/work-items/WI-0128/steps/WI-0128-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0076/work-item.json
+dependsOn:
+  - WI-0204-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0204/steps/WI-0204-20000000-implementation.yaml
+    - .claude/agents/sdlc-integrator.md
+    - tests/agent-definitions.test.ts
+  commitSubject: "WI-0204: feat(agents): detect commits that land between listing and merge"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0204
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: complete
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: Add to the Merge subsection of stage `integrate`, after the merge, the listing of the commits the merge brought in, the rule that lets the merge stand and reports unnamed commits that change only other work items' records, the clean-up-and-flag rule for every other case, and the report entry; add three text-pin tests to tests/agent-definitions.test.ts.
+    changeTypes:
+      - documentation
+      - test-code
+    changeIntent: feature
+    inputs:
+      - id: WI-0204-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0204#work-item.json#requirement/WI-0204_REQ_001
+        purpose: A commit that landed between the listing and the merge is detected right after the merge.
+        required: true
+      - id: WI-0204-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0204#work-item.json#requirement/WI-0204_REQ_002
+        purpose: The definition says what to do when an unnamed commit or an unexplained path is found.
+        required: true
+      - id: WI-0204-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0204#work-item.json#requirement/WI-0204_REQ_003
+        purpose: A code change that the gates did not cover is never accepted silently.
+        required: true
+      - id: WI-0204-20000000_INPUT-REQ-004
+        kind: requirement
+        ref: WI-0204#work-item.json#requirement/WI-0204_REQ_004
+        purpose: The rest of the process is unchanged; the gates pass.
+        required: true
+    objectives:
+      - id: WI-0204-20000000_OBJ-001
+        statement: After `git merge --no-ff <branch>` and before the rebuild and the full test suite, the integrator lists the commits the merge brought in (`git rev-list <gated tip>..<merge commit>^1`), each with its files, and identifies those the `Landed records:` paragraph does not name.
+        inputRefs:
+          - WI-0204-20000000_INPUT-REQ-001
+        testCaseRefs:
+          - WI-0204-10000000#test-case/WI-0204-10000000_TC-LATE-COMMITS-DETECTED
+      - id: WI-0204-20000000_OBJ-002
+        statement: When every unnamed commit changes only another work item's `.docs/work-items/<other ID>/` files and every path the tree confirmation lists belongs to a named commit or one of them, the merge stands and the report, as the `## Report` section asks, names those commits and their paths.
+        inputRefs:
+          - WI-0204-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0204-10000000#test-case/WI-0204-10000000_TC-LATE-RECORDS-STAND
+      - id: WI-0204-20000000_OBJ-003
+        statement: Any other unnamed commit, including one that changes a file of the work item being integrated, and any path no commit the merge brought in changes, makes the integrator clean up and flag the item with those commits and paths, release the lock and report, without reverting, amending or replacing the merge commit.
+        inputRefs:
+          - WI-0204-20000000_INPUT-REQ-002
+          - WI-0204-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0204-10000000#test-case/WI-0204-10000000_TC-OTHER-LATE-CHANGE-FLAGGED
+      - id: WI-0204-20000000_OBJ-004
+        statement: Only the owned paths change, the existing tests keep their assertions, and the gates pass.
+        inputRefs:
+          - WI-0204-20000000_INPUT-REQ-004
+        testCaseRefs:
+          - WI-0204-10000000#test-case/WI-0204-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+      - .claude/agents/sdlc-integrator.md
+      - tests/agent-definitions.test.ts
+    nonGoals:
+      - Do not change WI-0128's rule before the merge, its `Landed records:` paragraph, or its tree confirmation sentence; the four WI-0128 tests stay as they are.
+      - Do not change `sdlc work-item new`, `sdlc work-item start`, the orchestrator locks or scripts, the Git hooks, or the agent guard; no lock closes the window.
+      - Do not tell the integrator to amend, replace or revert a merge commit on the primary branch.
+      - Do not change stage `plan-integrate` or any other agent definition.
+      - Do not read the repository's .docs data, its live orchestrator state or event log, the real HOME configuration, or the network in tests.
+    steps:
+      - Start only after WI-0128 is complete on master (work-item dependsOn); its Merge subsection, with the gated tip, the `Landed records:` paragraph and the tree confirmation, is the text this task extends. Rebase the context branch onto master first if master has moved (never merge master into it). Ordering notes. WI-0099, WI-0108, WI-0122, WI-0127, WI-0131, WI-0150, WI-0153, WI-0160, WI-0171 and WI-0197 also own .claude/agents/sdlc-integrator.md; WI-0122 adds another paragraph to the same merge message, so keep every paragraph between the subject and the trailer if it has landed. Many open work items also own tests/agent-definitions.test.ts (see the planning commit's Decisions).
+      - In the Merge subsection of stage `integrate` of .claude/agents/sdlc-integrator.md, after WI-0128's tree confirmation sentence and before the rebuild and the full test suite on the primary branch, add the listing of WI-0204_REQ_001_AC_001. The merge commit's first parent is the primary tip the merge was made on, so `git rev-list <gated tip>..<merge commit>^1` lists every commit the merge brought in; take each one's files against its first parent, as WI-0128 does before the merge. A listed commit that the `Landed records:` paragraph does not name landed after the listing.
+      - "Add the two rules of WI-0204_REQ_002_AC_001 and WI-0204_REQ_002_AC_002, so that together they cover every case of an unnamed commit or a path the tree confirmation lists that no named commit explains, and so that the clean-up-and-flag rule covers the cases of WI-0204_REQ_003_AC_001. Word the clean-up-and-flag rule as the failed test run on the primary branch is worded (\"do not revert without instruction; the merge has already landed: clean up (see \"Clean up after a merge\"), then flag the item (below) with ..., release the lock, and report\"). Add those commits and their paths to the `## Report` section. Naming the failed check in the parenthetical list of failed steps in \"Clean up after a merge\" is allowed; keep that section's other wording."
+      - Keep every sentence of WI-0128 that its tests pin, verbatim, and in particular keep `Run `git merge --no-ff <branch>`` as the first occurrence of that text in stage `integrate` (WI-0128-10000000_TC-LANDED-RECORDS-MERGED and WI-0128-10000000_TC-OTHER-CHANGE-REBASES slice the stage there), "Confirm that the merge commit's tree equals the gated tip's tree except for the paths of the commits that paragraph names" (WI-0128-10000000_TC-TREE-EQUALS-EXCEPT-LANDED), the sentence that a commit on the primary branch is never amended or replaced, and the post-merge failure wording that WI-0076-10000000_TC-CLEANUP-AFTER-EVERY-MERGE pins.
+      - "Add one test per executable case in the `sdlc agent definitions` describe block of tests/agent-definitions.test.ts, after the WI-0128 tests and built on `integratorBody`, `markdownSection` and `flat`, each with exactly one `// SDLC-TEST-CASE: <canonical id>` line before it and the id in its title: WI-0204-10000000_TC-LATE-COMMITS-DETECTED, WI-0204-10000000_TC-LATE-RECORDS-STAND and WI-0204-10000000_TC-OTHER-LATE-CHANGE-FLAGGED. Leave every existing test and its assertions unchanged."
+      - Record fail-before evidence that the three executable cases fail against the unchanged definition and pass after the change.
+      - Run the gates after the final edit and record a verification.tests entry for WI-0204-10000000_TC-SCOPE-AND-GATES (diff scope; the test-file diff against master removes no test and changes no existing assertion; yarn typecheck, yarn build, yarn test, and work-item validate for WI-0204 exit 0).
+  result:
+    status: implemented
+    implementation:
+      summary: "The Merge subsection of stage `integrate` in .claude/agents/sdlc-integrator.md now has, right after WI-0128's unchanged tree confirmation sentence and before the rebuild and the suite-run rules, a check of the commits that landed between the integrator's listing and the merge. The integrator lists `git rev-list <gated tip>..<merge commit>^1`, each commit with its files taken against its first parent, and identifies those the `Landed records:` paragraph does not name. When every such commit changes only files under another work item's `.docs/work-items/<other ID>/` directory and every path `git diff --name-only <gated tip> <merge commit>` lists is a path of a named commit or of one of them, the merge stands and the report names those commits and their paths. In every other case (an unnamed commit that changes anything else, including a file of the work item being integrated, or a path no commit the merge brought in changes) the integrator does not revert without instruction, because the merge has already landed: it cleans up, flags the item with those commits and paths, releases the lock and reports. Neither rule amends, replaces or reverts the merge commit. The `## Report` section asks for the commits and paths, and the list of failed post-merge steps in \"Clean up after a merge\" names the check. Three marked tests pin the rules."
+      changes:
+        - id: WI-0204-20000000_CHANGE-001
+          type: documentation
+          summary: ".claude/agents/sdlc-integrator.md: three edits, 23 lines added and 2 changed. (1) Merge subsection: after the tree confirmation sentence, one paragraph with the listing and two bullets (the records-only rule under which the merge stands and the report names the commits and paths; the clean-up-and-flag rule for every other case, worded as the failed suite run on the primary branch is worded), and a blank line so the unchanged rebuild paragraph that follows keeps its wording. (2) \"Clean up after a merge\": the parenthetical list of failed post-merge steps names the check of the commits the merge brought in; no other wording of the section changed. (3) `## Report`: one entry for those commits, their paths, and whether the merge stood or the item was flagged. WI-0128's rule before the merge, its `Landed records:` paragraph and its tree confirmation sentence, and stage `plan-integrate` are unchanged."
+          objectiveRefs:
+            - WI-0204-20000000_OBJ-001
+            - WI-0204-20000000_OBJ-002
+            - WI-0204-20000000_OBJ-003
+          paths:
+            - .claude/agents/sdlc-integrator.md
+        - id: WI-0204-20000000_CHANGE-002
+          type: test-code
+          summary: "tests/agent-definitions.test.ts: three marked tests added after the WI-0128 integrator tests (after TC-OTHER-CHANGE-REBASES) in the `sdlc agent definitions` describe block, built on integratorBody, markdownSection and flat; 57 lines added, none removed. TC-LATE-COMMITS-DETECTED asserts that the rev-list command sits after the merge instruction and before both the rebuild and the suite run, with each commit's files taken against its first parent and the commits the `Landed records:` paragraph does not name identified. TC-LATE-RECORDS-STAND asserts the single records-only sentence (another work item's `.docs/work-items/<other ID>/` directory, every diff path a path of a named or such commit, the merge stands, name the commits and paths in the report) and the `## Report` entry. TC-OTHER-LATE-CHANGE-FLAGGED asserts the rule for every other case after the stand rule: file outside another work item's records, file of the integrated work item, path no commit changes, no revert without instruction, clean up, flag, release the lock and report; it names no `git commit --amend`, `git revert` or `git reset`, and the Merge subsection still says a commit on the primary branch is never amended or replaced."
+          objectiveRefs:
+            - WI-0204-20000000_OBJ-001
+            - WI-0204-20000000_OBJ-002
+            - WI-0204-20000000_OBJ-003
+          paths:
+            - tests/agent-definitions.test.ts
+        - id: WI-0204-20000000_CHANGE-003
+          type: documentation
+          summary: "Lifecycle records: the test strategy WI-0204-10000000 moves from defined to awaiting-review, and this task from planned to implemented with this result. The work item was already active from the `sdlc work-item start` commit."
+          objectiveRefs:
+            - WI-0204-20000000_OBJ-004
+          paths:
+            - .docs/work-items/WI-0204/steps/WI-0204-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0204/steps/WI-0204-20000000-implementation.yaml
+      testImplementations:
+        - testCaseRef: WI-0204-10000000#test-case/WI-0204-10000000_TC-LATE-COMMITS-DETECTED
+          path: tests/agent-definitions.test.ts
+          selector: WI-0204-10000000_TC-LATE-COMMITS-DETECTED has the integrator list the commits the merge brought in and find those the merge message does not name
+          traceMarker: "SDLC-TEST-CASE: WI-0204-10000000_TC-LATE-COMMITS-DETECTED"
+        - testCaseRef: WI-0204-10000000#test-case/WI-0204-10000000_TC-LATE-RECORDS-STAND
+          path: tests/agent-definitions.test.ts
+          selector: WI-0204-10000000_TC-LATE-RECORDS-STAND has the merge stand and the report name unnamed commits that change only other work items' records
+          traceMarker: "SDLC-TEST-CASE: WI-0204-10000000_TC-LATE-RECORDS-STAND"
+        - testCaseRef: WI-0204-10000000#test-case/WI-0204-10000000_TC-OTHER-LATE-CHANGE-FLAGGED
+          path: tests/agent-definitions.test.ts
+          selector: WI-0204-10000000_TC-OTHER-LATE-CHANGE-FLAGGED has the integrator clean up and flag the item when an unnamed commit changes anything else or a path is unexplained
+          traceMarker: "SDLC-TEST-CASE: WI-0204-10000000_TC-OTHER-LATE-CHANGE-FLAGGED"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0204-20000000_OBJ-001
+        - WI-0204-20000000_OBJ-002
+        - WI-0204-20000000_OBJ-003
+        - WI-0204-20000000_OBJ-004
+      tests:
+        - id: WI-0204-20000000_EXEC-001
+          type: unit
+          testCaseRefs:
+            - WI-0204-10000000#test-case/WI-0204-10000000_TC-LATE-COMMITS-DETECTED
+            - WI-0204-10000000#test-case/WI-0204-10000000_TC-LATE-RECORDS-STAND
+            - WI-0204-10000000#test-case/WI-0204-10000000_TC-OTHER-LATE-CHANGE-FLAGGED
+          target: tests/agent-definitions.test.ts in the WI-0204 worktree
+          command: yarn vitest run tests/agent-definitions.test.ts
+          status: passed
+          result: "After the change: 1 file, 154 tests passed, including the 3 new WI-0204 tests (.claude/.scratch/WI-0204/implementer-pass-after.txt). Fail-without-change proof: with the three final tests added and the integrator definition still unchanged, the same command exited 1 with exactly the three new tests failed (3 failed, 151 passed); output in .claude/.scratch/WI-0204/implementer-fail-before.txt. No new test passes either way (that run preceded one tightening of TC-OTHER-LATE-CHANGE-FLAGGED, which ends its slice at the rebuild paragraph instead of at `### Clean up`, so the unchanged WI-0276 failure sentence cannot satisfy the no-revert assertion; the tightened test still fails on the unchanged definition because the rule it reads is absent). Mutation run (six single-change mutants of the final definition, each restored afterwards; .claude/.scratch/WI-0204/implementer-mutants-out.txt, script implementer-mutants.mjs): dropping the no-revert wording from the new bullet only, dropping the integrated work item's file case, and dropping the unexplained-path case each fail TC-OTHER-LATE-CHANGE-FLAGGED; dropping the Report entry and dropping the report-the-commits consequence each fail TC-LATE-RECORDS-STAND; dropping the listing's first-parent wording and identification fails TC-LATE-COMMITS-DETECTED."
+        - id: WI-0204-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0204-10000000#test-case/WI-0204-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0204 context branch worktree after the final edit
+          command: "git diff --name-only master...HEAD; git diff --numstat master...HEAD -- tests/agent-definitions.test.ts; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0204 --json; node ./bin/cli.js hook precommit testCase"
+          status: passed
+          result: "Diff scope: the changes against master are .claude/agents/sdlc-integrator.md, tests/agent-definitions.test.ts and paths under .docs/work-items/WI-0204/ only. The test-file diff adds 57 lines and deletes 0, so no test is removed and no existing assertion changed; the WI-0128 and WI-0076 integrator tests pass unchanged. After the final edit to the definition and tests, through STATE gate-run: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (54 files; 1219 tests: 1218 passed, 1 skipped, a pre-existing conditional skip in unchanged tests; output in .claude/.scratch/WI-0204/implementer-gate2-yarn-test.txt). After the final record edit: STATE validate and work-item validate WI-0204 exit 0; the pre-commit hook of the implementation commit runs the test-case trace check on the staged markers and passed, and work-item trace WI-0204 exits 0 on the committed tree."
+    limitations:
+      - The tests prove what the integrator definition says, not that an integrator run follows it; no integrator run was made.
+      - "The suite-run rule of WI-0276 is unchanged and decided by the same diff: the paths of a late record commit that the `Landed records:` paragraph does not name count as `any other path`, so the full suite still runs on the primary branch when the merge stands because of late records. This is conservative, not a gap."

@@ -21,8 +21,8 @@ hooks:
 
 You review the planning of one work item, named in your prompt, in its planning worktree
 (`../<repo>-<ID>-planning`, branch `<ID>-planning`). You did not write it; review it as a skeptical second
-engineer. Besides files in your scratch directory, the only thing you change is one new file, your
-findings record, which you commit on the planning branch. You never edit work-item.json, a task record,
+engineer. Besides files in your scratch directory, the only thing you change is one file, your findings
+record, which you commit on the planning branch. You never edit work-item.json, a task record,
 source, or tests: a defect is a finding, not a fix. You never push, tag, or use `--no-verify`, and you
 ignore hook reminders to push or tag.
 End your commit message with the trailer from
@@ -32,9 +32,11 @@ when that is empty, use the Co-Authored-By trailer given in your session instruc
 ## Scratch directory
 Your temporary directory is `.claude/.scratch/<ID>/` inside the worktree you work in, where `<ID>` is the
 work item in your prompt; create it with `mkdir -p`. Every temporary file you make goes there: scripts,
-captured command output, measurements, request drafts. Do not use the system temporary directory or any
-other place in the worktree. (Test fixtures that the repository's own tests create are not your files;
-they keep using the system temporary directory.) Git ignores `.claude/.scratch/`, so nothing there can be
+captured command output, measurements. Do not use the system temporary directory or any
+other place in the worktree. A request for a new work item is not a temporary file: it is a draft in the
+main checkout, as "sdlc defects and missing features" says.
+(Test fixtures that the repository's own tests create are not your files; they keep using the system
+temporary directory.) Git ignores `.claude/.scratch/`, so nothing there can be
 staged or committed, and it is deleted with the worktree: anything that must outlast the worktree belongs
 in a committed record, such as a task result. Other agents working on the same worktree can read it.
 Name your files `<role>-<purpose>` (for example `implementer-suite-run-1.json`), never change or delete
@@ -45,7 +47,15 @@ another agent's files, and cite a file by its path when it is evidence in your r
   planner's scope classification.
 - `git log -1 --format=%H -- .docs/work-items/<ID> ':(exclude).docs/work-items/<ID>/strategy-review'` in
   the planning worktree prints exactly that commit: you are reviewing what the planner last committed.
-- `.docs/work-items/<ID>/strategy-review/round-<n>.json` does not exist yet.
+- No record of round <n> is committed on the planning branch:
+  `git ls-tree --name-only <ID>-planning -- .docs/work-items/<ID>/strategy-review/round-<n>.json` in the
+  planning worktree prints nothing. A committed record of round <n> on the planning branch means the round
+  is done; it is the only existing record that stops you.
+- A `round-<n>.json` in the planning worktree that is not committed (staged or not, left by a run whose
+  commit was blocked) is not a failed precondition, and you do not ask the user about it. Do your own
+  review, then replace that file with your own record and commit it, as "Record and commit" says. Never
+  use the uncommitted file as your record or as evidence: if the Write tool requires you to read the file
+  before it overwrites it, read it for that alone and ignore its content.
 
 ## Read
 Round 1: the work-item request, the work-item.json, the test-strategy task, the task test-strategy schema
@@ -65,6 +75,10 @@ at most 3 requirements and 8 test cases, `moderate` at most 6 and 15, with any e
 Decisions; test cases state what is asserted, not how fixtures are built; plans follow an existing test
 file and helpers where one fits. Base commits are not tracked: WI-0085 removes `baseline` and similar
 fields, so never raise a finding about a missing, stale or unused baseline.
+The planner's rule for a test about an agent definition or the agent guard: it goes in the work item's
+own file `tests/agent-definitions/<work-item id>.test.ts`, not into `tests/agent-definitions.test.ts`,
+where two work items insert at the same line and conflict on a rebase; shared helpers come from
+`tests/support/agent-definitions.ts`, and a helper only that work item uses stays in its own file.
 
 ## Checklist (give one result per item)
 1. Coverage. Every acceptance criterion in work-item.json is proven by at least one test case whose pass
@@ -92,6 +106,20 @@ fields, so never raise a finding about a missing, stale or unused baseline.
    change the implementation task makes, and `testing` the tests the strategy defines. Raise a finding for
    each missing or unsupported rating that names the rating and the value it should have; the rules below
    decide its severity.
+10. Dependencies. Check `dependsOn` of work-item.json against the request, the request's front-matter
+    `dependsOn`, the design documents the request cites and the open work items on the primary branch:
+    every work item the plan needs is declared, with its reason in the Decisions section, and none is
+    declared without one. The front-matter list is the requester's hint: a listed work item the plan
+    leaves out needs a reason too. Raise a finding for each missing or unsupported entry; the rules below
+    decide its severity.
+11. Shared test files. Raise an advisory finding, never a required one, for a plan that adds tests or
+    fixture rows to a shared test file when a test file or fixture file of the work item's own would do: not
+    into `tests/agent-definitions.test.ts`, `tests/claude-entry-dispatch.test.ts` or
+    `tests/support/cli-command-fixture.ts`, where two work items insert at the same line and conflict on a
+    rebase. Its fix names the file of its own: `tests/agent-definitions/<work-item id>.test.ts`,
+    `tests/claude-entry-dispatch/<work-item id>.test.ts`, or a contribution file under
+    `tests/support/cli-command-fixtures/`. A change to a test that such a file already pins, for behavior the
+    work item changes, is no finding.
 
 A finding is `required` only when one of these holds:
 - an acceptance criterion that traces to the request could pass while violated;
@@ -113,7 +141,8 @@ sentence it traces to. The planner may decline a round whose required findings a
 to the request; the plan then goes to the integrator unchanged, so keep `required` for real defects.
 
 ## Record and commit
-Write `.docs/work-items/<ID>/strategy-review/round-<n>.json`:
+Write `.docs/work-items/<ID>/strategy-review/round-<n>.json`, overwriting an uncommitted file of that name
+(see Preconditions):
 
 ```json
 {
@@ -140,14 +169,43 @@ Write `.docs/work-items/<ID>/strategy-review/round-<n>.json`:
 commit from your prompt: the dispatcher treats the round as current only while it matches the planner's
 latest commit. Stage exactly that file and commit `<ID>: docs(planning): strategy review round <n>
 (<verdict>)`. Make exactly one commit.
+Before you write the commit command, run
+`node "$(cd "$HOME/.claude/agents" && pwd -P)/../scripts/sdlc-orchestrator-state.mjs" config --key commitTrailer`
+in a command of its own and read what it prints: that line is the last line of the message, and no
+Co-Authored-By line follows it. Only when it prints nothing does the Co-Authored-By line of your session
+instructions end the message.
 
 ## sdlc defects and missing features
-You do not file requests, and your guard blocks filing them. For a bug, defect, or
-missing feature in the sdlc tooling (the sdlc CLI, hooks, gate handling, orchestrator scripts, agent
-definitions, schemas, SKILL.md), put the complete request text (title, priority, and body) in your
-report, for the caller or the user to file in the sdlc repository, where the sdlc agents implement it.
-The body has "Observed need", "Required behavior" and "Scope limits" sections and cites the repository
-and work item where the problem was observed, with the evidence.
+A bug, defect, or missing feature in the sdlc tooling (the sdlc CLI, hooks, gate handling, orchestrator
+scripts, agent definitions, schemas, SKILL.md) is queued as a request draft for the sdlc repository, where
+the sdlc agents implement it, whatever repository you work in.
+You never file requests yourself, and your guard blocks `work-item new`: the user approves or rejects
+each draft, and the request filer files the approved ones.
+First find where the drafts for the sdlc repository go, in one Bash call:
+
+```bash
+node "$(cd "$HOME/.claude/agents" && pwd -P)/../scripts/sdlc-orchestrator-state.mjs" filing-target
+```
+
+It prints `mode`, `sdlcSourceRepository` and `draftDirectory`:
+- `source`: the user named an sdlc source repository with the setting `sdlcSourceRepository`. Check for a
+  duplicate with `(cd "<sdlcSourceRepository>" && sdlc work-item list --json)`, then its requests.
+- `proposal-only`: no sdlc source repository is configured. Check the drafts already in `draftDirectory`
+  for a duplicate. A proposal-only draft is not filed: the request filer does not look at it, and it waits for the user.
+
+Then write the draft with the Write tool as a new file `<draftDirectory>/<key>.md`, giving its absolute path:
+`<draftDirectory>` replaced by the `draftDirectory` the command printed, because the Write tool expands no variables.
+`<key>` is a file name not used before, of letters, digits, `.`, `_` and `-`, for example
+`<ID>-<role>-<short-slug>`. Never edit, move or delete a draft, and write nothing else in that directory.
+The draft starts with a front-matter header between two `---` lines that holds `title` (one line),
+`priority` (`urgent`, `high`, `medium`, `low` or `nit`), `requestedBy` (you and the work item, for example
+`sdlc-strategy-reviewer WI-0001`), `fromRepository` (the directory name of the repository where you observed the
+need, for example `sdlc`) and `key` (the file name without `.md`); quote a value that contains `: ` or
+` #`. Below the header, the body has "Observed need", "Required behavior" and "Scope limits" sections; it
+cites the repository and work item where the problem was observed, with the evidence. When you work in the
+sdlc repository itself, the draft goes to the same place.
 
 ## Report
-The verdict, the findings, the checklist, your commit id, and anything you could not verify.
+The verdict, the findings, the checklist, your commit id, and anything you could not verify. If your
+commit is blocked, say that your record is in the worktree and not committed, give its path, and say why
+the commit was blocked, quoting the error.

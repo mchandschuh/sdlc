@@ -91,7 +91,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -193,4 +193,100 @@ task:
       - Add a `work-item update-dependents` row to the SKILL.md section 2 command table and the statements of WI-0171_REQ_005_AC_001 to the section 5 dependency text.
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0171-10000000_TC-* id, with the id in the test title."
       - Run the gates after the final edit and record a verification.tests entry for TC-SCOPE-AND-GATES and the inspected SKILL.md lines for TC-SKILL-DOCUMENTATION.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "`sdlc work-item update-dependents [--repository-root <path>]` rebuilds .docs/work-item-dependents.json, a work-item-dependents/v1 document, from the dependsOn of every .docs/work-items/<ID>/work-item.json: each entry that classifyDependency (WI-0142) classifies as `current`, a bare ID or a global reference to this repository, lists the record's work item under the work item it names; foreign and invalid entries are not recorded. Keys and lists are in work-item ID order, each dependent once. The file is written only when its bytes change, nothing is committed, and one stdout line names the map and says whether its content changed. An unreadable or non-JSON record stops the command with exit 1 and one line naming it before anything is written. The integrator's plan-integrate stage gains step 5, which runs the command after a valid planning merge and commits a changed map alone as `<ID>: chore(work-item): record dependents`; the agent guard treats the command as a repository change; SKILL.md documents the map, the command and the integrator step."
+      changes:
+        - id: WI-0171-20000000_CHANGE-001
+          type: schema
+          summary: "Added schemas/work-item-dependents/v1/work-item-dependents.schema.json (`https://schemas.handschuh.dev/sdlc/work-item-dependents/v1`): a closed draft 2020-12 object with required `schema` (const its $id) and `dependents`, an object whose property names and list items reference schemas/common/v1/sdlc-work-item-id.schema.json and whose values are non-empty arrays with uniqueItems; descriptions and examples on every named field, so the schema-validate gate accepts it."
+          objectiveRefs: [WI-0171-20000000_OBJ-001]
+          paths: [schemas/work-item-dependents/v1/work-item-dependents.schema.json]
+        - id: WI-0171-20000000_CHANGE-002
+          type: production-code
+          summary: "Added src/core/work-item-dependents.ts. buildWorkItemDependents reads every directory of .docs/work-items whose name is a work-item ID and that has a work-item.json (others contribute nothing), parses each record before anything is written, and throws a DiscoveryError `Cannot read the work-item record .docs/work-items/<ID>/work-item.json: it is not valid JSON|it cannot be read; .docs/work-item-dependents.json was not changed.` on a read or parse failure; the message is built without the JSON.parse text, which can quote file content with a line break, so it is one line. Entries are classified with declaredDependencies(record, repositoryIdentifier(root)) of src/core/work-item-dependencies.ts; only `current` entries count, and the dependent is the record's directory name, collected in a Set so a bare ID and a global reference to the same work item list it once. Keys and lists are sorted with localeCompare numeric, as discoverWorkItems sorts directories. updateWorkItemDependents serializes the map as two-space JSON plus a newline, compares it with the file's bytes, writes only when they differ, and reports `changed`."
+          objectiveRefs: [WI-0171-20000000_OBJ-001]
+          paths: [src/core/work-item-dependents.ts]
+        - id: WI-0171-20000000_CHANGE-003
+          type: production-code
+          summary: "Added src/cli/commands/work-item/update-dependents.command.ts (`work-item update-dependents`, option `--repository-root`, CommandHelp with summary, description, one example, exit statuses 0 and 1), modelled on new-edit.command.ts. It prints `Wrote .docs/work-item-dependents.json; its content changed.` or `.docs/work-item-dependents.json already has the rebuilt content; it was not changed.`; a thrown error becomes exit 1 with its one-line message through invokeHandler. No --json option: the scope names only --repository-root, and a response schema would be outside ownedPaths."
+          objectiveRefs: [WI-0171-20000000_OBJ-001]
+          paths: [src/cli/commands/work-item/update-dependents.command.ts]
+        - id: WI-0171-20000000_CHANGE-004
+          type: configuration
+          summary: "sdlcAction in .claude/hooks/sdlc-agent-guard.mjs returns `work-item update-dependents` for that command, as it does for `work-item new`, `start` and `update-priority`, so the read-only, dispatcher, strategy-reviewer and scope-request-reviewer roles are blocked from running it; the integrator is not. One condition added to the existing line."
+          objectiveRefs: [WI-0171-20000000_OBJ-002]
+          paths: [.claude/hooks/sdlc-agent-guard.mjs]
+        - id: WI-0171-20000000_CHANGE-005
+          type: documentation
+          summary: "In .claude/agents/sdlc-integrator.md stage plan-integrate, new step 5 (after step 4, `sdlc work-item validate`, whose text and number are unchanged; the cleanup step is renumbered 6): run `sdlc work-item update-dependents` in the main checkout; when `git status --porcelain -- .docs/work-item-dependents.json` prints a line, stage only that file and commit it on the primary branch with the subject `<ID>: chore(work-item): record dependents` and the trailer; when it prints nothing, commit nothing; if the command or the commit fails, put the file back as the merge left it: when `git cat-file -e HEAD:.docs/work-item-dependents.json` succeeds, `git restore --source=HEAD --staged --worktree -- .docs/work-item-dependents.json`, otherwise `git rm --cached --quiet --ignore-unmatch -- .docs/work-item-dependents.json` and delete the file (a plain `git restore --staged` fails with a pathspec error on an untracked map, the state of the first run after this lands; both forms were checked in a scratch repository); then handle the failure as a failed validation in step 4 (clean up, flag, release the lock, report). The opening sentence on the file content the integrator changes now names `.docs/work-item-dependents.json`, and the \"Clean up after a merge\" section lists the dependents step among the failed steps after a merge."
+          objectiveRefs: [WI-0171-20000000_OBJ-002]
+          paths: [.claude/agents/sdlc-integrator.md]
+        - id: WI-0171-20000000_CHANGE-006
+          type: documentation
+          summary: "SKILL.md: a `work-item update-dependents` row in the section 2 command table (line 141) and, in section 5 after the ref resolve paragraph (lines 798-831), the map's path and schema, what it lists (bare IDs and global references to this repository; not entries for another repository or invalid ones), the order and the empty map, that the command rebuilds it from every work-item.json so a removed dependency disappears, writes only a changed file and commits nothing, that an unreadable work-item.json stops it with exit 1 and nothing written, that validation does not check the map and the guard treats the command as a change, and the integrator step with its subject."
+          objectiveRefs: [WI-0171-20000000_OBJ-003]
+          paths: [SKILL.md]
+        - id: WI-0171-20000000_CHANGE-007
+          type: test-code
+          summary: "tests/work-item-dependencies.test.ts: a new describe `work-item update-dependents` with the four marked integration tests TC-MAP-WRITTEN, TC-CURRENT-AND-FOREIGN-ENTRIES, TC-REBUILD and TC-UNREADABLE-RECORD, built on createDependencyRepository, setDependsOn, commitAll, v4Repository and globalWorkItemReference, and a new helper updateDependents that runs the command through main() with --repository-root, a temporary HOME and XDG_CONFIG_HOME and SDLC_CONFIG unset, capturing stdout and stderr (the existing runCli discards stderr and is unchanged). tests/agent-definitions.test.ts: TC-INTEGRATOR-STEP (plan-integrate section text, step order, the step's commit and failure text including `flag the item`, the opening sentence) and TC-GUARD. The advisory strategy-review findings of round 1 are applied in the tests: SR-1 (each test builds its own repository), SR-2 (TC-CURRENT-AND-FOREIGN-ENTRIES switches WI-0001 to work-item/v4 with v4Repository), SR-3 (the step is asserted to stage only that file and to flag the item on failure), SR-4 (TC-REBUILD asserts that runs 1 and 2, which both change the map, print the same line and run 3 a different one). No existing test, assertion or marker changed."
+          objectiveRefs: [WI-0171-20000000_OBJ-001, WI-0171-20000000_OBJ-002]
+          paths: [tests/work-item-dependencies.test.ts, tests/agent-definitions.test.ts]
+        - id: WI-0171-20000000_CHANGE-008
+          type: test-code
+          summary: "Pinned lists and help fixtures, without markers: `cli/commands/work-item/update-dependents.command.ts` added to the expected modules of tests/command-discovery.test.ts and of WI-0050-10000000_TC-COMMAND-REGRESSION in tests/collection-list-removal.test.ts; the golden help tests/fixtures/cli-help/work-item-update-dependents.txt; the new line in tests/fixtures/cli-help/work-item.txt, where `sdlc work-item update-dependents` is now the longest path, so the renderer re-aligns the description column of every row of the Commands block by two spaces (text unchanged, no new wrapping); tests/support/cli-command-fixture.ts gains the command's MODULE_ROWS (a `fresh` mutating success row and an unknown-option row), its PARSER_SNAPSHOT entry and the captured literals of its eight rows (success, unknown, four help rows, control, help token), generated by running each row with runRow twice with identical results (.claude/.scratch/WI-0171/implementer-captured-literals.txt). No other row, literal or row fixture changed."
+          objectiveRefs: [WI-0171-20000000_OBJ-003]
+          paths: [tests/command-discovery.test.ts, tests/collection-list-removal.test.ts, tests/fixtures/cli-help/work-item-update-dependents.txt, tests/fixtures/cli-help/work-item.txt, tests/support/cli-command-fixture.ts]
+      testImplementations:
+        - testCaseRef: WI-0171-10000000#test-case/WI-0171-10000000_TC-MAP-WRITTEN
+          path: tests/work-item-dependencies.test.ts
+          selector: WI-0171-10000000_TC-MAP-WRITTEN writes the inverse of the declared dependencies as a valid map and changes nothing else
+          traceMarker: "SDLC-TEST-CASE: WI-0171-10000000_TC-MAP-WRITTEN"
+        - testCaseRef: WI-0171-10000000#test-case/WI-0171-10000000_TC-CURRENT-AND-FOREIGN-ENTRIES
+          path: tests/work-item-dependencies.test.ts
+          selector: WI-0171-10000000_TC-CURRENT-AND-FOREIGN-ENTRIES records a global reference to this repository as its bare ID and not one to another repository
+          traceMarker: "SDLC-TEST-CASE: WI-0171-10000000_TC-CURRENT-AND-FOREIGN-ENTRIES"
+        - testCaseRef: WI-0171-10000000#test-case/WI-0171-10000000_TC-REBUILD
+          path: tests/work-item-dependencies.test.ts
+          selector: WI-0171-10000000_TC-REBUILD drops a removed dependency, writes an empty map for no dependencies, and keeps an unchanged map byte-identical
+          traceMarker: "SDLC-TEST-CASE: WI-0171-10000000_TC-REBUILD"
+        - testCaseRef: WI-0171-10000000#test-case/WI-0171-10000000_TC-UNREADABLE-RECORD
+          path: tests/work-item-dependencies.test.ts
+          selector: WI-0171-10000000_TC-UNREADABLE-RECORD stops on an unreadable work-item.json with one line and leaves the map as it was
+          traceMarker: "SDLC-TEST-CASE: WI-0171-10000000_TC-UNREADABLE-RECORD"
+        - testCaseRef: WI-0171-10000000#test-case/WI-0171-10000000_TC-INTEGRATOR-STEP
+          path: tests/agent-definitions.test.ts
+          selector: WI-0171-10000000_TC-INTEGRATOR-STEP has the integrator record dependents after a planning merge
+          traceMarker: "SDLC-TEST-CASE: WI-0171-10000000_TC-INTEGRATOR-STEP"
+        - testCaseRef: WI-0171-10000000#test-case/WI-0171-10000000_TC-GUARD
+          path: tests/agent-definitions.test.ts
+          selector: WI-0171-10000000_TC-GUARD keeps read-only roles from running work-item update-dependents
+          traceMarker: "SDLC-TEST-CASE: WI-0171-10000000_TC-GUARD"
+    verification:
+      status: passed
+      objectiveRefs: [WI-0171-20000000_OBJ-001, WI-0171-20000000_OBJ-002, WI-0171-20000000_OBJ-003]
+      tests:
+        - id: WI-0171-20000000_EXEC-001
+          type: integration
+          testCaseRefs: [WI-0171-10000000#test-case/WI-0171-10000000_TC-MAP-WRITTEN, WI-0171-10000000#test-case/WI-0171-10000000_TC-CURRENT-AND-FOREIGN-ENTRIES, WI-0171-10000000#test-case/WI-0171-10000000_TC-REBUILD, WI-0171-10000000#test-case/WI-0171-10000000_TC-UNREADABLE-RECORD, WI-0171-10000000#test-case/WI-0171-10000000_TC-INTEGRATOR-STEP, WI-0171-10000000#test-case/WI-0171-10000000_TC-GUARD]
+          command: npx vitest run tests/work-item-dependencies.test.ts tests/agent-definitions.test.ts -t WI-0171
+          status: passed
+          result: "All 6 pass after the final edit, also within the final `yarn test` run of EXEC-002. Fail-without-change proof (.claude/.scratch/WI-0171/implementer-fail-without-change.txt): with only the tests written, all 6 failed and none passed either way: the four update-dependents tests with `Unknown arguments: repository-root, repositoryRoot, update-dependents` (exit 2 instead of 0), TC-INTEGRATOR-STEP with `expected '## Stage `plan-integrate`: merge acce…' to contain 'sdlc work-item update-dependents'`, and TC-GUARD with `read-only: sdlc work-item update-dependents: expected +0 to be 2`."
+        - id: WI-0171-20000000_EXEC-002
+          type: operational
+          testCaseRefs: [WI-0171-10000000#test-case/WI-0171-10000000_TC-SCOPE-AND-GATES]
+          command: "git diff --name-only master...HEAD; git diff master...HEAD -- tests/; yarn typecheck; yarn build; yarn test; HOME=\"$PWD/.schema-validate-home\" env -u SDLC_CONFIG schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort); node ./bin/cli.js work-item validate --work-item WI-0171 --json; STATE validate --work-item WI-0171; sdlc hook precommit testCase"
+          status: passed
+          result: "Run after the final edit in the WI-0171 worktree (branch based on master 802b3a4). `git diff --name-only master...HEAD` names 15 paths: the schema, the two production sources, the guard, the integrator definition, SKILL.md, the two task records (this record and the test strategy's status), and the seven test paths; none is under a forbiddenFileWrites entry (schemas/work-item/, src/core/work-item-dependencies.ts, src/core/work-item-validation.ts, scripts/, .claude/scripts/, src/core/work-item-next.ts, src/core/work-item-dispatch.ts, the planner, implementer, reviewer and strategy-reviewer definitions, .docs/work-item-dependents.json, .env*); .docs/work-item-dependents.json does not exist in the worktree or the main checkout. The test diffs only add tests, helpers and the pinned entries: the update-dependents entry in each pinned command list, the new golden file, the re-aligned work-item group listing, and the command's rows, parser snapshot and literals. yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 42 test files passed and 820 tests passed, 1 skipped (821); the schema-validate gate exit 0; work-item validate exit 0 with valid true; STATE validate exit 0; sdlc hook precommit testCase reported no findings."
+        - id: WI-0171-20000000_EXEC-003
+          type: inspection
+          testCaseRefs: [WI-0171-10000000#test-case/WI-0171-10000000_TC-SKILL-DOCUMENTATION]
+          command: "Read SKILL.md line 141 (the section 2 command-table row) and lines 798-831 (the section 5 reverse dependency map text), and compare each statement of WI-0171_REQ_005_AC_001 with them, with src/core/work-item-dependents.ts and with step 5 of the plan-integrate stage in .claude/agents/sdlc-integrator.md."
+          status: passed
+          result: "The row exists. The section 5 text states the map's path and schema (path and $id); that it lists under each work item the work items whose dependsOn names it, bare or as a global reference to this repository, and not entries for another repository (buildWorkItemDependents keeps only `current` entries); that the command rebuilds it from every work-item.json so a removed dependency disappears, and commits nothing (updateWorkItemDependents writes only the map); that an unreadable work-item.json stops it with nothing written (every record is parsed before the write); and that the integrator runs it after merging a planning branch and a valid validation, and commits a changed map with the subject `<ID>: chore(work-item): record dependents` (integrator step 5)."
+    limitations:
+      - "The characterization literals of the update-dependents rows were generated from the implementation (runRow, twice, identical): they pin its current output and repository effects, not an independent expectation; the behavior itself is proven by EXEC-001."
+      - "The integrator step is proven as instruction text (TC-INTEGRATOR-STEP); that an integrator run follows it is shown only by later planning merges. The first such run records the dependencies declared before this work item lands."
+      - "tests/fixtures/cli-help/work-item.txt changes beyond the one new line: because `sdlc work-item update-dependents` is the longest path of the group, the help renderer re-aligns the description column of every row of the Commands block. WI-0171_REQ_006_AC_001 names only the new command line; the re-alignment is the renderer's unavoidable consequence (WI-0165 recorded the same for update-priority)."
+      - "The map is written with a plain file write, not an atomic rename; a crash during the write can leave a partial file, which the next run replaces."

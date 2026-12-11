@@ -51,7 +51,9 @@
         "implemented",
         "implemented-unproven",
         "complete",
-        "deferred"
+        "deferred",
+        "withdrawn",
+        "abandoned"
       ],
       "oneOf": [
         {
@@ -85,6 +87,14 @@
         {
           "const": "deferred",
           "description": "Use when an authorized decision explicitly postpones the work item; record the reason and any resumption condition."
+        },
+        {
+          "const": "withdrawn",
+          "description": "Use when the user has decided that the work item will not be done; `sdlc work-item withdraw` sets it on a planned work item whose context branch does not exist. It is terminal: no agent is started for the work item, and it never satisfies a dependsOn entry."
+        },
+        {
+          "const": "abandoned",
+          "description": "Use when the user stops a started work item that will not be done: `sdlc work-item abandon` records it on the merge target and removes the context worktree and branch, naming the branch tip in its commit. The status is terminal, and an abandoned work item does not satisfy dependsOn."
         }
       ],
       "examples": [
@@ -95,7 +105,9 @@
         "implemented",
         "implemented-unproven",
         "complete",
-        "deferred"
+        "deferred",
+        "withdrawn",
+        "abandoned"
       ],
       "x-field-role": "authoritative"
     },
@@ -567,6 +579,73 @@
                       "examples": [
                         "The pattern documents the precedence order and demonstrates it with a deterministic example."
                       ]
+                    },
+                    "amendmentHistory": {
+                      "type": "array",
+                      "description": "Optional history of the in-place amendments of this acceptance criterion, oldest first, written by the reviewer that applies an approved amendment request (`STATE amend-request`) on the work item's own context branch. Each entry keeps the description the amendment replaced, so the record shows how the wording evolved; the current wording is `description`. A later work item never writes this list into an earlier record: a complete work item's record is not edited, and a later work item declares `amends` on its own requirements instead. A acceptance criterion is in force until a requirement of a complete work item amends or supersedes it; `sdlc work-item amendments` computes that. An absent list means the wording was never amended in place.",
+                      "minItems": 1,
+                      "examples": [
+                        [
+                          {
+                            "previousDescription": "The file list names the files the work item changes.",
+                            "reason": "The file list predates a later merge."
+                          }
+                        ]
+                      ],
+                      "items": {
+                        "type": "object",
+                        "description": "One in-place amendment: the description it replaced, why, and the requirements it was made to agree with.",
+                        "additionalProperties": false,
+                        "required": [
+                          "previousDescription",
+                          "reason"
+                        ],
+                        "properties": {
+                          "previousDescription": {
+                            "type": "string",
+                            "description": "The description this amendment replaced.",
+                            "minLength": 1,
+                            "examples": [
+                              "The file list names the files the work item changes."
+                            ]
+                          },
+                          "reason": {
+                            "type": "string",
+                            "description": "Why the wording was amended: what the work could not meet and why the new wording fixes it.",
+                            "minLength": 1,
+                            "examples": [
+                              "The file list predates a later merge."
+                            ]
+                          },
+                          "conflictRefs": {
+                            "type": "array",
+                            "description": "Requirement or acceptance-criterion identifiers of other work items of this repository that the new wording was made to agree with. `sdlc work-item validate` reports an entry that names none of them or one of this work item's own.",
+                            "minItems": 1,
+                            "uniqueItems": true,
+                            "examples": [
+                              [
+                                "WI-0187_REQ_001"
+                              ]
+                            ],
+                            "items": {
+                              "type": "string",
+                              "pattern": "^[A-Z]{1,10}-[0-9]+_REQ_[0-9]{3,}(?:_AC_[0-9]{3,})?$",
+                              "examples": [
+                                "WI-0187_REQ_001"
+                              ]
+                            }
+                          }
+                        },
+                        "examples": [
+                          {
+                            "previousDescription": "The file list names the files the work item changes.",
+                            "reason": "The file list predates a later merge.",
+                            "conflictRefs": [
+                              "WI-0001_REQ_001"
+                            ]
+                          }
+                        ]
+                      }
                     }
                   },
                   "examples": [
@@ -584,6 +663,135 @@
                     }
                   ]
                 ]
+              },
+              "amendmentHistory": {
+                "type": "array",
+                "description": "Optional history of the in-place amendments of this requirement, oldest first, written by the reviewer that applies an approved amendment request (`STATE amend-request`) on the work item's own context branch. Each entry keeps the description the amendment replaced, so the record shows how the wording evolved; the current wording is `description`. A later work item never writes this list into an earlier record: a complete work item's record is not edited, and a later work item declares `amends` on its own requirements instead. A requirement is in force until a requirement of a complete work item amends or supersedes it; `sdlc work-item amendments` computes that. An absent list means the wording was never amended in place.",
+                "minItems": 1,
+                "examples": [
+                  [
+                    {
+                      "previousDescription": "The file list names the files the work item changes.",
+                      "reason": "The file list predates a later merge."
+                    }
+                  ]
+                ],
+                "items": {
+                  "type": "object",
+                  "description": "One in-place amendment: the description it replaced, why, and the requirements it was made to agree with.",
+                  "additionalProperties": false,
+                  "required": [
+                    "previousDescription",
+                    "reason"
+                  ],
+                  "properties": {
+                    "previousDescription": {
+                      "type": "string",
+                      "description": "The description this amendment replaced.",
+                      "minLength": 1,
+                      "examples": [
+                        "The file list names the files the work item changes."
+                      ]
+                    },
+                    "reason": {
+                      "type": "string",
+                      "description": "Why the wording was amended: what the work could not meet and why the new wording fixes it.",
+                      "minLength": 1,
+                      "examples": [
+                        "The file list predates a later merge."
+                      ]
+                    },
+                    "conflictRefs": {
+                      "type": "array",
+                      "description": "Requirement or acceptance-criterion identifiers of other work items of this repository that the new wording was made to agree with. `sdlc work-item validate` reports an entry that names none of them or one of this work item's own.",
+                      "minItems": 1,
+                      "uniqueItems": true,
+                      "examples": [
+                        [
+                          "WI-0187_REQ_001"
+                        ]
+                      ],
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[A-Z]{1,10}-[0-9]+_REQ_[0-9]{3,}(?:_AC_[0-9]{3,})?$",
+                        "examples": [
+                          "WI-0187_REQ_001"
+                        ]
+                      }
+                    }
+                  },
+                  "examples": [
+                    {
+                      "previousDescription": "The file list names the files the work item changes.",
+                      "reason": "The file list predates a later merge.",
+                      "conflictRefs": [
+                        "WI-0001_REQ_001"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "amends": {
+                "type": "array",
+                "description": "Optional list of the requirements and acceptance criteria of other work items of this repository that this requirement amends or supersedes, written by the planner of the work item that makes the change. The earlier work item's record is never edited: `sdlc work-item amendments` computes the pointer from the earlier requirement to this one. A requirement is in force until a requirement of a complete work item amends or supersedes it; the code and tests then follow the amending requirement. `sdlc work-item validate` reports a `ref` that names no requirement or acceptance criterion of another work item. An absent list means the requirement changes no requirement of another work item.",
+                "minItems": 1,
+                "examples": [
+                  [
+                    {
+                      "ref": "WI-0214_REQ_001",
+                      "kind": "amends",
+                      "reason": "The amendment request now also takes a requirement as a target."
+                    }
+                  ]
+                ],
+                "items": {
+                  "type": "object",
+                  "description": "One link to a requirement or acceptance criterion of another work item.",
+                  "additionalProperties": false,
+                  "required": [
+                    "ref",
+                    "kind",
+                    "reason"
+                  ],
+                  "properties": {
+                    "ref": {
+                      "type": "string",
+                      "description": "Identifier of the requirement or acceptance criterion of another work item of this repository, by bare id.",
+                      "pattern": "^[A-Z]{1,10}-[0-9]+_REQ_[0-9]{3,}(?:_AC_[0-9]{3,})?$",
+                      "examples": [
+                        "WI-0214_REQ_001",
+                        "WI-0214_REQ_001_AC_001"
+                      ]
+                    },
+                    "kind": {
+                      "type": "string",
+                      "description": "`amends` changes part of what the target states; `supersedes` replaces it.",
+                      "enum": [
+                        "amends",
+                        "supersedes"
+                      ],
+                      "examples": [
+                        "amends",
+                        "supersedes"
+                      ]
+                    },
+                    "reason": {
+                      "type": "string",
+                      "description": "What changes in the target and why.",
+                      "minLength": 1,
+                      "examples": [
+                        "The amendment request now also takes a requirement as a target."
+                      ]
+                    }
+                  },
+                  "examples": [
+                    {
+                      "ref": "WI-0214_REQ_001",
+                      "kind": "amends",
+                      "reason": "The amendment request now also takes a requirement as a target."
+                    }
+                  ]
+                }
               }
             },
             "examples": [
@@ -683,6 +891,24 @@
       ],
       "x-field-role": "authoritative"
     },
+    "authoredBy": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$",
+      "description": "Optional author of the request, copied by the planner from the `authoredBy` front-matter key of its work-item-request.md (schemas/work-item-request/v1/work-item-request.schema.json), which `sdlc work-item new --authored-by` writes: a non-empty, single-line string. Absent when the request states none.",
+      "examples": [
+        "sdlc-steward"
+      ]
+    },
+    "fromRepository": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$",
+      "description": "Optional repository the request comes from, copied by the planner from the `fromRepository` front-matter key of its work-item-request.md (schemas/work-item-request/v1/work-item-request.schema.json), which `sdlc work-item new --from-repository` writes: a non-empty, single-line string. Absent when the request states none.",
+      "examples": [
+        "sdlc"
+      ]
+    },
     "complexity": {
       "type": "object",
       "additionalProperties": false,
@@ -781,6 +1007,124 @@
         ]
       ],
       "x-field-role": "authoritative"
+    },
+    "escalations": {
+      "type": "array",
+      "description": "Optional record of the escalations of this work item (WI-0272): each time an agent judged that the work item touches an escalation area of .docs/repository-guidelines.md and the user approved it. An entry is written by the agent of the point, from the orchestrator's item state, in its own commit: the planner at point `planning` (in its planning commit), the reviewer at point `review` (in its review commit) and the integrator at point `merge` (in one commit on the context branch before the gates). An approval at point `acceptance` is not listed here: it is recorded in the `acceptance` mapping of the work item's request by `sdlc work-item accept`. An absent property means no recorded escalation; a rejected escalation is not recorded here because the work item does not proceed.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "point",
+          "areas",
+          "matchedBy",
+          "match",
+          "decidedBy",
+          "reason",
+          "decidedAt"
+        ],
+        "description": "One approved escalation: the point, the areas the work item was judged to touch, the agent that found the match and why, and who approved and why.",
+        "properties": {
+          "point": {
+            "enum": [
+              "planning",
+              "review",
+              "merge"
+            ],
+            "description": "The point at which the agent escalated and the user approved: planning, review or before merge.",
+            "examples": [
+              "review"
+            ]
+          },
+          "areas": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^ESCALATION-[0-9]+$"
+            },
+            "description": "The identifiers of the escalation areas of the repository guidelines the work item was judged to touch.",
+            "examples": [
+              [
+                "ESCALATION-1"
+              ]
+            ]
+          },
+          "matchedBy": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$",
+            "description": "The agent that judged that the work item touches the areas.",
+            "examples": [
+              "sdlc-reviewer"
+            ]
+          },
+          "match": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$",
+            "description": "Why the agent judged that the work item touches the areas: the reason it escalated with.",
+            "examples": [
+              "The branch changes src/auth/login.ts, which ESCALATION-1 covers."
+            ]
+          },
+          "decidedBy": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$",
+            "description": "Who approved the escalation: the name of the user who answered.",
+            "examples": [
+              "Jane Example"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$",
+            "description": "The reason the user gave for the approval.",
+            "examples": [
+              "The change is reviewed by the security team."
+            ]
+          },
+          "decidedAt": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.[0-9]+)?Z$",
+            "description": "When the user decided, an ISO 8601 UTC timestamp.",
+            "examples": [
+              "2026-12-01T18:00:00Z"
+            ]
+          }
+        },
+        "examples": [
+          {
+            "point": "review",
+            "areas": [
+              "ESCALATION-1"
+            ],
+            "matchedBy": "sdlc-reviewer",
+            "match": "The branch changes src/auth/login.ts, which ESCALATION-1 covers.",
+            "decidedBy": "Jane Example",
+            "reason": "The change is reviewed by the security team.",
+            "decidedAt": "2026-12-01T18:00:00Z"
+          }
+        ]
+      },
+      "examples": [
+        [
+          {
+            "point": "review",
+            "areas": [
+              "ESCALATION-1"
+            ],
+            "matchedBy": "sdlc-reviewer",
+            "match": "The branch changes src/auth/login.ts, which ESCALATION-1 covers.",
+            "decidedBy": "Jane Example",
+            "reason": "The change is reviewed by the security team.",
+            "decidedAt": "2026-12-01T18:00:00Z"
+          }
+        ]
+      ]
     },
     "versionSuggestion": {
       "type": "object",

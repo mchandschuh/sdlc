@@ -108,11 +108,23 @@ p4-changelist, p4-prepare-changelist, p4-post-changelist, p4-pre-submit,
 post-index-change
 ```
 
-Installed hooks are uniform thin wrappers that pass the hook name, original
-arguments, and inherited stdin to the dispatcher. The installer derives its
-complete hook-file list from `ALL_GIT_HOOKS`, so adding a documented hook only
-requires updating `scripts/git_hooks.mjs`, not an individual Git hook file.
-Install or refresh all wrappers with:
+The installer derives its complete hook-file list from `ALL_GIT_HOOKS` and
+writes a managed block into each hook file, in one of two forms:
+
+- A hook listed in `DISPATCHING_GIT_HOOKS` of `scripts/git_hooks.mjs`
+  (`pre-commit`, `post-merge`, and `pre-push`) gets the dispatching block. It
+  calls the dispatcher with the hook name, the original arguments, and the
+  inherited stdin, and exits with the dispatcher's status when that is not zero.
+- Every other hook in `ALL_GIT_HOOKS` gets the no-op block. It reads its stdin
+  to the end and starts no Node process, so Git pays no Node start-up cost for
+  a hook that has nothing to do.
+
+A handler in `scripts/git_hooks.mjs` that starts doing work for a hook outside
+`DISPATCHING_GIT_HOOKS` (for example `post-checkout`) never runs from an
+installed hook until the hook is added to `DISPATCHING_GIT_HOOKS` and the hooks
+are re-installed with `node ./scripts/install.mjs --hooks`. Re-running that
+command is also what upgrades hooks written by an earlier installer, which
+called the dispatcher for every hook. Install or refresh all wrappers with:
 
 ```bash
 node ./scripts/install.mjs --hooks
@@ -123,3 +135,17 @@ idempotent and preserves unmanaged hook content. The former
 `scripts/install_sdlc_validate_git_hooks.mjs` installer is removed; pre-commit
 validation, post-merge reminders, and primary-branch pre-push release checks
 remain dispatcher handlers.
+
+This section describes the installation in the sdlc repository itself; in a
+repository other than the sdlc repository the installer writes four hooks
+(`pre-commit`, `pre-push`, `post-merge` and `post-checkout`) that call
+`${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs hook <name>` instead, as `SKILL.md`
+section 7 describes.
+
+Every handler follows one output contract. A hook that succeeds prints nothing
+except the notices listed in `HOOK_NOTICES` of `scripts/git_hooks.mjs`, such as
+the post-merge reminder; a hook that fails prints its findings first, one per
+problem, each with `Remediation:` and the action that makes the hook pass,
+followed only by the closing line of each failed check and the notices that
+apply. SKILL.md section 7 ("Hook output") lists the notices; change that list
+and `HOOK_NOTICES` together.

@@ -1,0 +1,50 @@
+{
+  "workItemId": "WI-0286",
+  "round": 1,
+  "commit": "83996196e0e5964b52707b01d94862b92278da4f",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 6,
+      "subject": "WI-0286_REQ_003_AC_001 and WI-0286-10000000_TC-STEWARD-LOCK",
+      "problem": "The criterion says `lock --name steward` for a consumer repository creates the lock and \"nothing in either repository's Git common directory\", and the test case passCriteria says \"no file is added in either repository's Git common directory\". The `lock` handler of .claude/scripts/sdlc-orchestrator-state.mjs always calls logEvent(root, ...), and logEvent (sdlc-orchestrator-lib.mjs) mkdirs `<git-common-dir>/sdlc-orchestrator/` and appends events.jsonl there; `unlock` and the refused second `lock` do the same. The plan keeps that event log (non-goal per-clone-state) and changes no logEvent behavior, so the specified assertion fails against any correct implementation, and a test written as specified cannot pass.",
+      "fix": "Reword WI-0286_REQ_003_AC_001 and the passCriteria of TC-STEWARD-LOCK (and the matching sentence of the test-strategy requirement REQ-003-AC-001) to what the move changes: no steward lock directory or owner record (`sdlc-steward.lock`) in either repository's Git common directory or working tree, and none in the sdlc root; the per-clone event log events.jsonl that logEvent appends is unchanged and is not asserted absent."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "WI-0286-10000000_TC-STEWARD-STATE-HOME",
+      "problem": "The passCriteria says `reviewedAt` \"changes with each steward-reviewed\". The state script records new Date().toISOString() with millisecond resolution, so two runs in the same millisecond, or a coarse clock, make the assertion flaky.",
+      "fix": "Assert that each recorded reviewedAt parses as an ISO 8601 UTC time that is not earlier than a timestamp the test captured before that run, and that the file exists with the expected `covered`; do not assert that consecutive values differ."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 2,
+      "subject": "WI-0286_REQ_001_AC_001",
+      "problem": "The criterion makes a relative or empty `sdlcSourceRepository` in the user file fail `sdlc config show`, but the plan does not say that the commands the Git hooks run (`work-item list`, `work-item validate`) keep working with such a value. WI-0283_REQ_003_AC_003 keeps those commands independent of keys they do not use, and a rejection in the shared resolution function could break every commit in a repository for a typo in a user file.",
+      "fix": "Add to the implementation step for the configuration rules that the value is checked only where the key is used (`config show`, `filing-target`, the guard's steward rule, `isSdlcRepository` callers), not by the resolution the hook-run commands use; no new test case is needed if the implementer checks it by hand and records it in the result."
+    }
+  ],
+  "checklist": {
+    "1": "pass",
+    "2": ["SR-3"],
+    "3": "pass",
+    "4": "pass",
+    "5": "pass",
+    "6": ["SR-1"],
+    "7": "pass",
+    "8": ["SR-2"],
+    "9": "pass",
+    "10": "pass",
+    "11": "pass"
+  },
+  "unverified": [
+    "Paths and behavior that WI-0283, WI-0280 and WI-0281 add (sdlc-configuration.mjs, sdlc-config/v2, `sdlc config show`, tests/support/sdlc-home-isolation.ts, the repository identity function) are not on master yet; checked only against those work items' requirements.",
+    "Whether the guard's isTemporary shortcut can be ordered after the new sdlc-home rule so that Edits and other Writes under a temporary SDLC_HOME are blocked for every role (REQ_006_AC_001); the implementation step says 'nothing else under the sdlc home', so I judged it implementable.",
+    "The planning, implementation and testing ratings (high, high, high) are plausible for a lock move, a guard change and a changed sdlc-repository invariant, but I did not measure the effort."
+  ]
+}

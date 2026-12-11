@@ -28,7 +28,7 @@ async function createFixture(): Promise<{ root: string; home: string; source: st
 }
 
 async function install(fixture: { root: string; home: string; installer: string }, args: string[]) {
-  const { stdout } = await execFileAsync(process.execPath, [fixture.installer, ...args], { cwd: fixture.root, env: { ...process.env, HOME: fixture.home } });
+  const { stdout } = await execFileAsync(process.execPath, [fixture.installer, '--link-source', ...args], { cwd: fixture.root, env: { ...process.env, HOME: fixture.home } });
   return JSON.parse(stdout);
 }
 
@@ -51,7 +51,7 @@ describe('install.mjs --skill', () => {
     temporaryDirectories.push(other);
     await execFileAsync('git', ['init', '--quiet'], { cwd: other });
     await writeFile(join(other, 'SKILL.md'), '# decoy\n');
-    const { stdout } = await execFileAsync(process.execPath, [fixture.installer, '--skill', 'skills'], { cwd: other, env: { ...process.env, HOME: fixture.home } });
+    const { stdout } = await execFileAsync(process.execPath, [fixture.installer, '--link-source', '--skill', 'skills'], { cwd: other, env: { ...process.env, HOME: fixture.home } });
     const result = JSON.parse(stdout);
     expect(result.repositoryRoot).toBe(other);
     expect(result.skill.path).toBe(join(other, 'skills/SKILL.md'));

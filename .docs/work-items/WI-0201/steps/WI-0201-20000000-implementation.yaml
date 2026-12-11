@@ -4,7 +4,7 @@ taskUid: WI-0201-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Hold integrations until a work item with an accepted re-review is integrated
 objective: Keep the tip of a cleared re-review request in the item state, recognize an accepted re-review in the dispatch classification from the current or the kept request, list every other `integrate` work item sharing a file with it `blocked` with a reason naming it until it is merged, sent to rework, handed off or flagged, order two accepted re-reviews by acceptance date then id, record whether a CLI command carries a start order, and add the tests of the WI-0201 strategy.
 references:
@@ -72,7 +72,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -163,4 +163,128 @@ task:
       - "Add one test per executable case: WI-0201-10000000_TC-HOLD-AFTER-ACCEPT, WI-0201-10000000_TC-HOLD-AFTER-HANDOFF-REREVIEW, WI-0201-10000000_TC-RELEASE-MERGED, WI-0201-10000000_TC-RELEASE-REWORK, WI-0201-10000000_TC-RELEASE-HANDOFF, WI-0201-10000000_TC-RELEASE-NEEDS-USER, WI-0201-10000000_TC-FIRST-ACCEPTED-FIRST, WI-0201-10000000_TC-EQUAL-ACCEPTANCE-LOWER-ID and WI-0201-10000000_TC-UNSHARED-AND-PLANNING, in a new describe block of tests/claude-entry-dispatch.test.ts built on `rereviewFixture`, `requestReReview`, `commitReview`, `dispatch` and `state`. Each has exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it and the id in its title. Set the author dates the order cases depend on explicitly, because WI-0188 may give fixture commits one fixed author date."
       - Record fail-before evidence that WI-0201-10000000_TC-HOLD-AFTER-ACCEPT fails against the unchanged scripts, and that every executable WI-0201 case passes after the change.
       - Run the gates after the final edit and record a verification.tests entry for WI-0201-10000000_TC-EXISTING-TESTS-AND-GATES, and the inspection outcome of WI-0201-10000000_TC-DISPATCH-COMMAND-ORDER.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "`STATE clear --work-item <ID> --key rereview` now keeps the tip of the request it removes as `clearedReReview` in the item state. The dispatch classification of .claude/scripts/sdlc-dispatch-preview.mjs recognizes an accepted re-review: an item classified `integrate` (before any hold) whose open `reReview` request, or else the kept `clearedReReview`, names a tip on its branch that a review commit follows, with no implementation or rework commit after that tip (a commit that also changes a review record counts as a review commit, as in `reviewHistory`). Every other item that was `integrate` before the holds and whose branch changes a file such an item's branch also changes is listed `blocked`, with a reason naming the item it waits for, whatever the priorities. Of two accepted re-reviews sharing a file, the one with the earlier author date of the newest review commit after its tip, then the lower id, goes first; the later one waits for it but still holds the items it shares a file with. The hold ends when the accepted item stops being `integrate` (merged, rework, handoff, flag). The WI-0086 hold, the primary-gates hold, START_ORDER, the start sort, caps, locks and the report shape are unchanged. No command under src/ computes a start list or start order, so REQ_005 needs no change there. Nine marked tests; one WI-0086 expectation re-pinned."
+      changes:
+        - id: WI-0201-20000000_CHANGE-001
+          type: production-code
+          summary: ".claude/scripts/sdlc-orchestrator-state.mjs: `clear --key rereview` copies the tip (and `by`) of the open `reReview` request into `clearedReReview: { tip, by, clearedAt }` before deleting `reReview`; when no request is open it leaves an existing `clearedReReview` alone, so a repeated clear does not erase it. `rereview`, the other keys and `clear --key all` (which removes the whole state, including the kept tip) are unchanged. Two lines added to the `clear` usage text say what is kept and that it is never an open request."
+          objectiveRefs:
+            - WI-0201-20000000_OBJ-001
+          paths:
+            - .claude/scripts/sdlc-orchestrator-state.mjs
+        - id: WI-0201-20000000_CHANGE-002
+          type: production-code
+          summary: ".claude/scripts/sdlc-dispatch-preview.mjs: `classify` keeps each item's state in a local map; after classifying it snapshots the items that are `integrate` before any hold, computes `acceptedReReviews` (a local Map of work-item id to the author date in seconds, `git log -1 --format=%at`, of the newest review commit after the tip; nothing is added to items or the report), runs the unchanged WI-0086 `holdIntegrationsDuringReReview`, then the new `holdIntegrationsAfterAcceptedReReview`, then the unchanged primary-gates hold. The new hold compares changed files with the same `git diff --name-only <primary>...refs/heads/<branch>` the WI-0086 hold uses; an accepted item waits only for accepted items that sort before it (date, then numeric id compare as the start sort uses); an item already blocked by the WI-0086 hold keeps that reason with the new one appended. `acceptedReReviews` calls `commitOrder`, `commitsTouching`, `merge-base --is-ancestor` and `rev-list <tip>..<branch>` with the arguments `classifyBranch`/`reReviewFiles` use, so the per-classification memo answers most of them. The comment above the WI-0086 hold now says that the accepted-re-review hold continues it."
+          objectiveRefs:
+            - WI-0201-20000000_OBJ-001
+            - WI-0201-20000000_OBJ-002
+            - WI-0201-20000000_OBJ-003
+            - WI-0201-20000000_OBJ-004
+          paths:
+            - .claude/scripts/sdlc-dispatch-preview.mjs
+        - id: WI-0201-20000000_CHANGE-003
+          type: test-code
+          summary: "tests/claude-entry-dispatch.test.ts: a new describe block `sdlc-claude-entry integrations held after an accepted re-review (WI-0201)` after the WI-0086 block, with nine marked tests built on `rereviewFixture`, `requestReReview`, `commitReview`, `dispatch`, `state`, `expectHeld`, `commitOnPrimary` and `commitOn`, and new helpers in the block (no shared helper changed): `acceptAndClearReReview` (W's request, accepted review, clear), `acceptReReviewAt` (the same for any item, with the accepting review's author date set by `git commit --date`), `handOff` (runs `STATE handoff` and ends its standard input with a brief, which `state` never closes), `addV` (V = WI-0011 changing only src/w-only.ts) and `namingItems`. Re-pin: in WI-0086-10000000_TC-HOLD-ENDS-AFTER-REREVIEW the one expectation `expect(after.item(X)?.stage, 'X is released').toBe('integrate')` is now `expect(after.item(X)?.stage, 'X stays held after the accepted re-review').toBe('blocked')` with a comment naming WI-0201; that test's marker, title and other assertions are unchanged."
+          objectiveRefs:
+            - WI-0201-20000000_OBJ-001
+            - WI-0201-20000000_OBJ-002
+            - WI-0201-20000000_OBJ-003
+            - WI-0201-20000000_OBJ-004
+          paths:
+            - tests/claude-entry-dispatch.test.ts
+        - id: WI-0201-20000000_CHANGE-004
+          type: documentation
+          summary: "Task records: this implementation result (task `implemented`); test strategy WI-0201-10000000 moved from `defined` to `awaiting-review`. No test case was added to or changed in the strategy."
+          objectiveRefs:
+            - WI-0201-20000000_OBJ-004
+            - WI-0201-20000000_OBJ-005
+          paths:
+            - .docs/work-items/WI-0201/steps/WI-0201-20000000-implementation.yaml
+            - .docs/work-items/WI-0201/steps/WI-0201-10000000-test-strategy.yaml
+      testImplementations:
+        - testCaseRef: WI-0201-10000000#test-case/WI-0201-10000000_TC-HOLD-AFTER-ACCEPT
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0201-10000000_TC-HOLD-AFTER-ACCEPT keeps holding a higher-priority integration sharing a file after the re-review is accepted, before and after the request is cleared
+          traceMarker: "SDLC-TEST-CASE: WI-0201-10000000_TC-HOLD-AFTER-ACCEPT"
+        - testCaseRef: WI-0201-10000000#test-case/WI-0201-10000000_TC-HOLD-AFTER-HANDOFF-REREVIEW
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0201-10000000_TC-HOLD-AFTER-HANDOFF-REREVIEW holds an integration sharing a file after a re-review that an implementer requested after a handoff is accepted
+          traceMarker: "SDLC-TEST-CASE: WI-0201-10000000_TC-HOLD-AFTER-HANDOFF-REREVIEW"
+        - testCaseRef: WI-0201-10000000#test-case/WI-0201-10000000_TC-RELEASE-MERGED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0201-10000000_TC-RELEASE-MERGED releases the held integration when the re-reviewed work item is merged
+          traceMarker: "SDLC-TEST-CASE: WI-0201-10000000_TC-RELEASE-MERGED"
+        - testCaseRef: WI-0201-10000000#test-case/WI-0201-10000000_TC-RELEASE-REWORK
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0201-10000000_TC-RELEASE-REWORK releases the held integration when the re-review requests changes, and does not hold again after the reworked work item's ordinary review
+          traceMarker: "SDLC-TEST-CASE: WI-0201-10000000_TC-RELEASE-REWORK"
+        - testCaseRef: WI-0201-10000000#test-case/WI-0201-10000000_TC-RELEASE-HANDOFF
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0201-10000000_TC-RELEASE-HANDOFF releases the held integration when the re-reviewed work item is handed to an implementer
+          traceMarker: "SDLC-TEST-CASE: WI-0201-10000000_TC-RELEASE-HANDOFF"
+        - testCaseRef: WI-0201-10000000#test-case/WI-0201-10000000_TC-RELEASE-NEEDS-USER
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0201-10000000_TC-RELEASE-NEEDS-USER releases the held integration when the re-reviewed work item is flagged for the user
+          traceMarker: "SDLC-TEST-CASE: WI-0201-10000000_TC-RELEASE-NEEDS-USER"
+        - testCaseRef: WI-0201-10000000#test-case/WI-0201-10000000_TC-FIRST-ACCEPTED-FIRST
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0201-10000000_TC-FIRST-ACCEPTED-FIRST integrates the earlier-accepted of two re-reviewed work items sharing a file first, while the later one still holds its own neighbours
+          traceMarker: "SDLC-TEST-CASE: WI-0201-10000000_TC-FIRST-ACCEPTED-FIRST"
+        - testCaseRef: WI-0201-10000000#test-case/WI-0201-10000000_TC-EQUAL-ACCEPTANCE-LOWER-ID
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0201-10000000_TC-EQUAL-ACCEPTANCE-LOWER-ID integrates the lower id first when two accepted re-reviews sharing a file have the same acceptance date
+          traceMarker: "SDLC-TEST-CASE: WI-0201-10000000_TC-EQUAL-ACCEPTANCE-LOWER-ID"
+        - testCaseRef: WI-0201-10000000#test-case/WI-0201-10000000_TC-UNSHARED-AND-PLANNING
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0201-10000000_TC-UNSHARED-AND-PLANNING holds nothing without a re-review, and leaves an unrelated integration and a planning merge alone after an accepted re-review
+          traceMarker: "SDLC-TEST-CASE: WI-0201-10000000_TC-UNSHARED-AND-PLANNING"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0201-20000000_OBJ-001
+        - WI-0201-20000000_OBJ-002
+        - WI-0201-20000000_OBJ-003
+        - WI-0201-20000000_OBJ-004
+        - WI-0201-20000000_OBJ-005
+      tests:
+        - id: WI-0201-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0201-10000000#test-case/WI-0201-10000000_TC-HOLD-AFTER-ACCEPT
+            - WI-0201-10000000#test-case/WI-0201-10000000_TC-HOLD-AFTER-HANDOFF-REREVIEW
+            - WI-0201-10000000#test-case/WI-0201-10000000_TC-RELEASE-MERGED
+            - WI-0201-10000000#test-case/WI-0201-10000000_TC-RELEASE-REWORK
+            - WI-0201-10000000#test-case/WI-0201-10000000_TC-RELEASE-HANDOFF
+            - WI-0201-10000000#test-case/WI-0201-10000000_TC-RELEASE-NEEDS-USER
+            - WI-0201-10000000#test-case/WI-0201-10000000_TC-FIRST-ACCEPTED-FIRST
+            - WI-0201-10000000#test-case/WI-0201-10000000_TC-EQUAL-ACCEPTANCE-LOWER-ID
+            - WI-0201-10000000#test-case/WI-0201-10000000_TC-UNSHARED-AND-PLANNING
+          target: tests/claude-entry-dispatch.test.ts
+          command: npx vitest run tests/claude-entry-dispatch.test.ts
+          status: passed
+          result: "With the change (branch rebased onto master a0c7cfb7, which brought WI-0152): 83 tests pass, including the nine WI-0201 tests and every existing test (full suite in .claude/.scratch/WI-0201/implementer-suite-run-3.txt). Fail-without-change: with the new tests and the re-pin in place and both scripts as on master, the same command ran 83 tests and 9 failed (.claude/.scratch/WI-0201/implementer-fail-before-rebased.txt): TC-HOLD-AFTER-ACCEPT, TC-HOLD-AFTER-HANDOFF-REREVIEW, TC-RELEASE-MERGED, TC-RELEASE-HANDOFF and TC-RELEASE-NEEDS-USER at `X is held: expected 'integrate' to be 'blocked'` (the hold before the ending is missing), TC-FIRST-ACCEPTED-FIRST at `W waits`, TC-EQUAL-ACCEPTANCE-LOWER-ID at `the higher id waits`, TC-UNSHARED-AND-PLANNING at `only X waits for W: expected [] to deeply equal [ 'WI-0009' ]`, and the re-pinned WI-0086-10000000_TC-HOLD-ENDS-AFTER-REREVIEW at `X stays held after the accepted re-review`. TC-RELEASE-REWORK passes either way: it asserts that nothing is held after a re-review that requested changes and after the reworked item's ordinary acceptance, which is also today's behavior; it guards against the kept tip turning a later ordinary review into an accepted re-review. With only the state script as on master (the new classifier but no kept tip), 8 of the 9 WI-0201 tests fail (.claude/.scratch/WI-0201/implementer-fail-before-state-only.txt), so the kept tip is needed: every case clears the request before the hold is checked."
+        - id: WI-0201-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0201-10000000#test-case/WI-0201-10000000_TC-EXISTING-TESTS-AND-GATES
+          target: the WI-0201-hold-after-accepted-rereview worktree after the final edit
+          command: git diff --name-only master...HEAD; git diff master...HEAD -- tests/claude-entry-dispatch.test.ts; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0201 --json; node ./bin/cli.js hook precommit testCase
+          status: passed
+          result: "Run after the final edit of the scripts, the tests and both task records. Diff scope: `git diff --name-only master...HEAD` lists .claude/scripts/sdlc-dispatch-preview.mjs, .claude/scripts/sdlc-orchestrator-state.mjs, tests/claude-entry-dispatch.test.ts and the two WI-0201 task records (the start commit is on master): only ownedPaths and .docs/work-items/WI-0201/. The test-file diff removes exactly one line, the re-pinned expectation of WI-0086-10000000_TC-HOLD-ENDS-AFTER-REREVIEW (`'X is released'` ... `toBe('integrate')`, now `'X stays held after the accepted re-review'` ... `toBe('blocked')`, marker and title unchanged); every other change is added lines (the WI-0201 block and its helpers); no test is removed and no shared helper changed. yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 41 test files, 796 tests: 795 passed, 1 skipped (the pre-existing opt-in live-data guard), 0 failed (.claude/.scratch/WI-0201/implementer-suite-run-3.txt). An earlier run after the same edits (.claude/.scratch/WI-0201/implementer-suite-run-2.txt) had two 5-second timeouts in unrelated files under a load average of about 43 (tests/cli.test.ts `allows planned task lifecycle records with omitted results`, tests/test-case-correlation.test.ts WI-0089-10000000_TC-START-LOADS-OWN-GROUP); both files then passed alone (119 tests) and the full rerun passed; `node ./bin/cli.js work-item validate --work-item WI-0201 --json` exit 0, valid; `node ./bin/cli.js hook precommit testCase` exit 0 with no findings."
+        - id: WI-0201-20000000_EXEC-003
+          type: inspection
+          testCaseRefs:
+            - WI-0201-10000000#test-case/WI-0201-10000000_TC-DISPATCH-COMMAND-ORDER
+          target: src/ on the WI-0201 context branch after rebasing onto master a0c7cfb7
+          command: grep -rnE "START_ORDER|startOrder|start order|start list|holdIntegrations|reReview|rereview|caps\b|\bstart\b" src/; ls src/core | grep -i dispatch
+          status: passed
+          result: "No command under src/ computes a start list or start order (.claude/.scratch/WI-0201/implementer-src-start-order-search.txt). The search finds no START_ORDER, start list, caps, re-review hold or reReview anywhere in src/; every `start` match belongs to `work-item start`, request-document line offsets or prose. The only dispatch module is src/core/work-item-dispatch.ts (with src/cli/commands/work-item/dispatch.command.ts), which classifies stages only, as before WI-0152 and after it: its sole `start` match is the comment that a second review commit does not start a new round. WI-0119, which would add a start order to the CLI, has not landed. So WI-0201_REQ_005 needs no change under src/; the rule lives in the interim script, proven by the WI-0201 tests through `classifyRepository`."
+    limitations:
+      - "A re-review found from a merge of the primary branch, without a `STATE rereview` request, keeps the WI-0086 hold while open but gets no precedence once accepted (non-goal merge-derived-rereview)."
+      - "Item states kept from before this change have no `clearedReReview`: a re-review accepted and cleared before the change is not recognized until it is re-requested. `clear --key all` removes the kept tip with the rest of the state."
+      - "The acceptance order uses the author date of the newest review commit after the request's tip, as planned; a reviewer whose clock or `--date` is wrong changes that order, never the hold itself."
+      - "An integration held by both an open re-review (WI-0086) and an accepted one gets both reasons, the WI-0086 one first; no test covers that combination, which the requirements do not name."
+      - "The tests classify temporary repositories; they do not run the dispatcher, a reviewer or an integrator, and do not prove that a live session lands re-reviewed work items without a second re-review."

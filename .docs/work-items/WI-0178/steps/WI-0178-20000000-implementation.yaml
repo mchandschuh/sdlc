@@ -4,7 +4,7 @@ taskUid: WI-0178-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Mark a work item so the dispatcher does not dispatch it
 objective: Add the `hold` command and the `hold` key of `clear` to the orchestrator state script, make `classifyRepository` list a held work item as `blocked` with a held reason so it is never started, and add the tests of the WI-0178 strategy.
 references:
@@ -66,7 +66,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -132,4 +132,98 @@ task:
       - "Add one test per executable case: WI-0178-10000000_TC-HOLD-RECORDED, WI-0178-10000000_TC-HOLD-REFUSED, WI-0178-10000000_TC-HELD-REQUEST, WI-0178-10000000_TC-HELD-BRANCH-STAGES, WI-0178-10000000_TC-HELD-FREES-SLOT and WI-0178-10000000_TC-HOLD-CLEARED, in a new describe block of tests/claude-entry-dispatch.test.ts built on its `fixture`, `state`, `stateResult` and `dispatchWithCaps` helpers. Each has exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it and the id in its title. Leave every existing test and its assertions unchanged."
       - Record fail-before evidence that the executable cases fail against the unchanged scripts, and pass after the change.
       - Run the gates after the final edit and record a verification.tests entry for WI-0178-10000000_TC-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "`hold --work-item <ID> [--reason <text>]` of the orchestrator state script records `hold: { reason?, at }` in the work item's orchestrator state and logs a `hold` event; `clear --key hold` removes it. `classifyRepository` lists a held work item with stage `blocked` and the reason `held for manual handling` (followed by `: <reason>` when one was recorded), whatever stage it would otherwise have, before the needs-user flag and the stale claim, so it is never a start candidate and takes no cap slot. Six marked tests in a new describe block of tests/claude-entry-dispatch.test.ts."
+      changes:
+        - id: WI-0178-20000000_CHANGE-001
+          type: production-code
+          summary: ".claude/scripts/sdlc-orchestrator-state.mjs: new command `hold`, after `flag`: `workItem(options)` validates the identifier before any write (a missing or malformed --work-item exits 1 with a usage error and writes nothing); the recorded `hold` is `{ reason, at }`, without `reason` when --reason is absent or empty; it replaces an earlier hold, is written with updateItemState, logged as a `hold` event and printed. `clear` gains the key `hold` (removes `hold`); `clear --key all` already removes it. The usage comment documents `hold` and the new `clear` key."
+          objectiveRefs:
+            - WI-0178-20000000_OBJ-001
+          paths:
+            - .claude/scripts/sdlc-orchestrator-state.mjs
+        - id: WI-0178-20000000_CHANGE-002
+          type: production-code
+          summary: ".claude/scripts/sdlc-dispatch-preview.mjs: the `push` helper of `classify`, through which both the request-only and the work-item.json paths pass, checks the item state's `hold` first: the item gets stage `blocked` and the reason `held for manual handling`, followed by `: <reason>` when a non-empty reason was recorded, overriding only stage and reason as the needs-user branch does; a live (non-stale) claim still sets `claimedBy`, since a hold does not stop a running agent. `blocked` is outside START_ORDER, so a held item is never a start candidate and its cap slot goes to the next candidate of its role. Unheld items take the existing needs-user, stale-claim and claim branches unchanged."
+          objectiveRefs:
+            - WI-0178-20000000_OBJ-002
+          paths:
+            - .claude/scripts/sdlc-dispatch-preview.mjs
+        - id: WI-0178-20000000_CHANGE-003
+          type: test-code
+          summary: "tests/claude-entry-dispatch.test.ts: a new describe block `sdlc-claude-entry work items held for manual handling (WI-0178)` at the end of the file, with helpers heldClassification (on dispatchWithCaps), itemStateFiles and statusItems, and six marked tests, one per executable case, on the existing fixture, state, stateResult, commitOnPrimary and dispatchWithCaps helpers. TC-HELD-FREES-SLOT first commits WI-0003 without its dependency on WI-0002, as WI-0073-10000000_TC-DISPATCH-PRIORITY-BEFORE-STAGE does (see limitations). TC-HOLD-REFUSED first flags WI-0005 so that the byte comparison of the state directory compares real content. Only additions: no existing test, marker or assertion changed."
+          objectiveRefs:
+            - WI-0178-20000000_OBJ-001
+            - WI-0178-20000000_OBJ-002
+            - WI-0178-20000000_OBJ-003
+          paths:
+            - tests/claude-entry-dispatch.test.ts
+        - id: WI-0178-20000000_CHANGE-004
+          type: documentation
+          summary: "Task records: this implementation result (task implemented); test strategy WI-0178-10000000 moved from defined to awaiting-review. No test case was added to or changed in the strategy."
+          objectiveRefs:
+            - WI-0178-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0178/steps/WI-0178-20000000-implementation.yaml
+            - .docs/work-items/WI-0178/steps/WI-0178-10000000-test-strategy.yaml
+      testImplementations:
+        - testCaseRef: WI-0178-10000000#test-case/WI-0178-10000000_TC-HOLD-RECORDED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0178-10000000_TC-HOLD-RECORDED records a hold with its reason in the work item's orchestrator state"
+          traceMarker: "SDLC-TEST-CASE: WI-0178-10000000_TC-HOLD-RECORDED"
+        - testCaseRef: WI-0178-10000000#test-case/WI-0178-10000000_TC-HOLD-REFUSED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0178-10000000_TC-HOLD-REFUSED refuses a hold without a work item or with a malformed identifier, and writes no state"
+          traceMarker: "SDLC-TEST-CASE: WI-0178-10000000_TC-HOLD-REFUSED"
+        - testCaseRef: WI-0178-10000000#test-case/WI-0178-10000000_TC-HELD-REQUEST
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0178-10000000_TC-HELD-REQUEST starts no planner for a held request-only work item and reports it as held"
+          traceMarker: "SDLC-TEST-CASE: WI-0178-10000000_TC-HELD-REQUEST"
+        - testCaseRef: WI-0178-10000000#test-case/WI-0178-10000000_TC-HELD-BRANCH-STAGES
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0178-10000000_TC-HELD-BRANCH-STAGES starts no agent for held work items that would be implement, review, rework or integrate, and names each recorded reason"
+          traceMarker: "SDLC-TEST-CASE: WI-0178-10000000_TC-HELD-BRANCH-STAGES"
+        - testCaseRef: WI-0178-10000000#test-case/WI-0178-10000000_TC-HELD-FREES-SLOT
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0178-10000000_TC-HELD-FREES-SLOT gives the agent slot of a held work item to the next candidate of that role"
+          traceMarker: "SDLC-TEST-CASE: WI-0178-10000000_TC-HELD-FREES-SLOT"
+        - testCaseRef: WI-0178-10000000#test-case/WI-0178-10000000_TC-HOLD-CLEARED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0178-10000000_TC-HOLD-CLEARED dispatches a work item as before once its hold is cleared"
+          traceMarker: "SDLC-TEST-CASE: WI-0178-10000000_TC-HOLD-CLEARED"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0178-20000000_OBJ-001
+        - WI-0178-20000000_OBJ-002
+        - WI-0178-20000000_OBJ-003
+      tests:
+        - id: WI-0178-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0178-10000000#test-case/WI-0178-10000000_TC-HOLD-RECORDED
+            - WI-0178-10000000#test-case/WI-0178-10000000_TC-HOLD-REFUSED
+            - WI-0178-10000000#test-case/WI-0178-10000000_TC-HELD-REQUEST
+            - WI-0178-10000000#test-case/WI-0178-10000000_TC-HELD-BRANCH-STAGES
+            - WI-0178-10000000#test-case/WI-0178-10000000_TC-HELD-FREES-SLOT
+            - WI-0178-10000000#test-case/WI-0178-10000000_TC-HOLD-CLEARED
+          target: tests/claude-entry-dispatch.test.ts
+          command: "npx vitest run tests/claude-entry-dispatch.test.ts -t WI-0178, before and after the production change"
+          status: passed
+          result: "The tests were written before the production change. Against the unchanged scripts all 6 failed, 127 skipped (.claude/.scratch/WI-0178/implementer-fail-before-2.txt), each at a `hold` call that exits 1 because the command does not exist: TC-HOLD-RECORDED and TC-HOLD-CLEARED at their first hold (TC-HOLD-CLEARED after its before-hold classification, which asserts nothing); TC-HELD-REQUEST, TC-HELD-BRANCH-STAGES and TC-HELD-FREES-SLOT at their first hold, after their before-hold classification assertions passed; TC-HOLD-REFUSED at its well-formed hold. Its two invalid runs exit 1 and leave the state unchanged either way (today's script refuses the unknown command), which is why the case ends with a well-formed call. A first run (.claude/.scratch/WI-0178/implementer-fail-before.txt) showed TC-HELD-FREES-SLOT failing at its before-hold assertion instead, [WI-0002 implement] where [WI-0006 rework] was expected; the fixture step described under limitations was added and the test then failed at the hold. After the change all 6 pass (.claude/.scratch/WI-0178/implementer-pass-after.txt), and again in the full suite run of WI-0178-20000000_EXEC-002."
+        - id: WI-0178-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0178-10000000#test-case/WI-0178-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0178-dispatch-hold worktree after the final edit
+          command: "git diff --name-only master...HEAD; git diff master...HEAD -- tests/claude-entry-dispatch.test.ts; STATE gate-run --work-item WI-0178 --agent sdlc-implementer for yarn typecheck, yarn build and yarn test; node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0178; sdlc hook precommit testCase"
+          status: passed
+          result: "Gates through STATE gate-run after the final code and test edit: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 45 test files, 937 tests: 936 passed, 1 skipped (tests/live-work-items-guard.test.ts, as on master), 0 failed (.claude/.scratch/WI-0178/implementer-gate-test-1.txt). Diff scope (git diff --name-only master, rechecked as master...HEAD after the commit): .claude/scripts/sdlc-dispatch-preview.mjs, .claude/scripts/sdlc-orchestrator-state.mjs, tests/claude-entry-dispatch.test.ts and the two WI-0178 task records: only ownedPaths and .docs/work-items/WI-0178/ (the start commit is on master). The test-file diff is additions only (one hunk at the end of the file, 0 lines removed): no test, marker or assertion removed or changed. The yarn gates ran before the task records were written; only the task records changed afterwards. After the task records were written and staged: node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0178 exit 0, valid (4 objects, 0 invalid); sdlc hook precommit testCase exit 0, no findings (6 markers added, none removed); after the commit, sdlc work-item trace --work-item WI-0178 exit 0, no gaps."
+    limitations:
+      - "Strategy finding: TC-HELD-FREES-SLOT states that on the plain fixture WI-0006's rework is ahead of WI-0002's implement in the stage order. Since WI-0233, WI-0003 waiting on WI-0002 gives WI-0002 a higher unblocks weight, so with an implementer cap of 1 the plain fixture starts WI-0002 first. The test keeps the case's pass criteria exactly ([WI-0006 rework] before, [WI-0002 implement] after) by first committing WI-0003 without its dependency, the step WI-0073-10000000_TC-DISPATCH-PRIORITY-BEFORE-STAGE already takes for the same reason; the strategy case itself was not changed."
+      - "A held work item with a stale claim is listed as held, and the stale claim is not reported to the user while the hold lasts (the stale-claim attention entry is added only for claims without an items entry); `release-ended` still releases it. This follows the planned order, hold before needs-user and stale claim."
+      - "A held work item in `review` with a re-review is `blocked`, so it no longer holds integrations sharing its files during the re-review, as a work item flagged for the user does not (WI-0086 TC-RELEASE-NEEDS-USER)."
+      - "A hold does not stop an agent already running; it prevents the next start. `clear --key all` removes a hold together with the other state. `hold` does not check that the work item exists."
+      - "The tests prove what the classification reports on temporary repositories; they do not run a dispatcher session."

@@ -1,0 +1,202 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0254
+taskUid: WI-0254-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: List the hold commands among the state commands the dispatcher runs for the user
+objective: Add `hold --work-item <ID> [--reason <text>]` and `clear --work-item <ID> --key hold` to the carry-out list of the "Ask the user" section of .claude/agents/sdlc-claude-entry.md, have the definition report a work item held for manual handling as held by the user and not ask about it, and add the four marked definition tests to tests/agent-definitions.test.ts.
+references:
+  required:
+    - .docs/work-items/WI-0254/work-item.json
+    - .docs/work-items/WI-0254/steps/WI-0254-10000000-test-strategy.yaml
+    - .claude/agents/sdlc-claude-entry.md
+    - tests/agent-definitions.test.ts
+  informational:
+    - .docs/work-items/WI-0178/work-item.json
+    - .docs/work-items/WI-0131/work-item.json
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+dependsOn:
+  - WI-0254-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0254/steps/WI-0254-20000000-implementation.yaml
+    - .claude/agents/sdlc-claude-entry.md
+    - tests/agent-definitions.test.ts
+  commitSubject: "WI-0254: feat(agents): list the hold commands for the dispatcher"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0254
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: complete
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: Two carry-out entries and the held-item instructions in the dispatcher definition, and four marked tests in tests/agent-definitions.test.ts.
+    changeTypes:
+      - documentation
+      - test-code
+    changeIntent: feature
+    inputs:
+      - id: WI-0254-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0254#work-item.json#requirement/WI-0254_REQ_001
+        purpose: List `hold` and `clear --key hold` among the commands that carry out the user's answer.
+        required: true
+      - id: WI-0254-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0254#work-item.json#requirement/WI-0254_REQ_002
+        purpose: Report a held work item as held by the user and do not ask about it.
+        required: true
+      - id: WI-0254-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0254#work-item.json#requirement/WI-0254_REQ_003
+        purpose: Keep the existing carry-out entries, stay in the two files, and pass the gates.
+        required: true
+    objectives:
+      - id: WI-0254-20000000_OBJ-001
+        statement: The carry-out list of the "Ask the user" section has an entry for a work item the user takes over by hand, `hold --work-item <ID> [--reason <text>]`, and one for a work item the user hands back, `clear --work-item <ID> --key hold`.
+        inputRefs:
+          - WI-0254-20000000_INPUT-REQ-001
+        testCaseRefs:
+          - WI-0254-10000000#test-case/WI-0254-10000000_TC-CARRY-OUT-HOLD
+      - id: WI-0254-20000000_OBJ-002
+        statement: The "Report" section reports a work item whose classification reason begins with `held for manual handling` as held by the user, and the "Ask the user" section says not to ask about it.
+        inputRefs:
+          - WI-0254-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0254-10000000#test-case/WI-0254-10000000_TC-HELD-REPORTED
+          - WI-0254-10000000#test-case/WI-0254-10000000_TC-HELD-NOT-ASKED
+      - id: WI-0254-20000000_OBJ-003
+        statement: The existing carry-out entries stay, only the definition and its test change, the existing tests pass unchanged, and the quality gates pass.
+        inputRefs:
+          - WI-0254-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0254-10000000#test-case/WI-0254-10000000_TC-CARRY-OUT-KEPT
+          - WI-0254-10000000#test-case/WI-0254-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+      - .claude/agents/sdlc-claude-entry.md
+      - tests/agent-definitions.test.ts
+    nonGoals:
+      - Do not change the hold or clear commands, the orchestrator state script, the dispatch classification or its reasons, the watcher, the status script, the agent guard, the other agent definitions, SKILL.md, src/, schemas/, or scripts/; add no state command.
+      - Do not change the assertions of existing tests, including WI-0131-10000000_TC-DISPATCHER-MERGE-AS-IS and WI-0232-10000000_TC-DISPATCHER-APPROVAL-LOOP, which read the same section; add the new tests beside them.
+      - Do not read the repository's own .docs/work-items data or live orchestrator state in tests, and start no real agent.
+    steps:
+      - "Start only once WI-0178 is complete on master: it adds `hold` and `clear --key hold` to the state script and the `held for manual handling` reason to the classification, which this definition names. Rebase the context branch onto current master first (never merge master into it). Planned and active work items WI-0110, WI-0119, WI-0127, WI-0144, WI-0145, WI-0160, WI-0175, WI-0230, WI-0231 and WI-0243 also own sdlc-claude-entry.md, and many more own tests/agent-definitions.test.ts; expect to rebase over their changes."
+      - "In the \"Ask the user\" section of .claude/agents/sdlc-claude-entry.md, add to the list after \"Carry out the user's answer with the state script, and only with it:\", before \"Anything the answer requires beyond these\", an entry for a work item the user takes over by hand, `hold --work-item <ID> [--reason <text>]`, and one for a work item the user hands back, `clear --work-item <ID> --key hold`. Keep every existing entry and sentence of the section."
+      - "In the same section, say that a work item the classification lists with a reason that begins with `held for manual handling` is held by the user and is not asked about; leave the \"Ask about:\" bullets as they are. In the \"Report\" section, say that such a work item is reported as held by the user. Keep every existing sentence of the \"Report\" section."
+      - "Add one executable test per case to tests/agent-definitions.test.ts for WI-0254-10000000_TC-CARRY-OUT-HOLD, WI-0254-10000000_TC-HELD-REPORTED, WI-0254-10000000_TC-HELD-NOT-ASKED and WI-0254-10000000_TC-CARRY-OUT-KEPT, reading the definition with the existing agentBody and section helpers as WI-0131-10000000_TC-DISPATCHER-MERGE-AS-IS does; precede each with exactly one `// SDLC-TEST-CASE: <id>` line and put the id in the test title."
+      - Run the diff checks and the quality gates after the final edit, and record a verification.tests entry for WI-0254-10000000_TC-SCOPE-AND-GATES (operational).
+  result:
+    status: implemented
+    implementation:
+      summary: "The \"Ask the user\" section of sdlc-claude-entry.md lists `hold --work-item <ID> [--reason <text>]` for a work item the user takes over by hand and `clear --work-item <ID> --key hold` for one the user hands back among the commands that carry out the user's answer, and says a work item whose classification reason begins `held for manual handling` is held by the user and is not asked about; the \"Report\" section reports such a work item as held by the user. Four marked tests in tests/agent-definitions.test.ts prove it."
+      changes:
+        - id: WI-0254-20000000_CHANGE-001
+          type: documentation
+          summary: "sdlc-claude-entry.md, \"Ask the user\": two entries added to the carry-out list after the `clear --key planning` entry (hold for a work item the user takes over by hand, with the user's reason as --reason when given; `clear --work-item <ID> --key hold` for one the user hands back); after the sentence on `request approve` and `request reject`, a sentence that `hold` and `clear --key hold` are run only to carry out the user's answer, and that a work item listed with a reason beginning `held for manual handling` is held by the user and is not asked about, in this cycle or later. \"Report\": a closing sentence that such a work item is reported as held by the user, in a line of its own, not as a question or a failure. The \"Ask about:\" bullets and every existing sentence and list entry are unchanged."
+          objectiveRefs:
+            - WI-0254-20000000_OBJ-001
+            - WI-0254-20000000_OBJ-002
+            - WI-0254-20000000_OBJ-003
+          paths:
+            - .claude/agents/sdlc-claude-entry.md
+        - id: WI-0254-20000000_CHANGE-002
+          type: test-code
+          summary: "tests/agent-definitions.test.ts: a new describe block `sdlc-claude-entry lists the hold commands among the answers it carries out (WI-0254)` at the end of the file with the four cases and one local helper, askSection; no existing test is touched."
+          objectiveRefs:
+            - WI-0254-20000000_OBJ-001
+            - WI-0254-20000000_OBJ-002
+            - WI-0254-20000000_OBJ-003
+          paths:
+            - tests/agent-definitions.test.ts
+        - id: WI-0254-20000000_CHANGE-003
+          type: documentation
+          summary: "Task records: the test strategy WI-0254-10000000 set to awaiting-review with no test case added or changed; this implementation task set to implemented with this result."
+          objectiveRefs:
+            - WI-0254-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0254/steps/WI-0254-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0254/steps/WI-0254-20000000-implementation.yaml
+      testImplementations:
+        - testCaseRef: WI-0254-10000000#test-case/WI-0254-10000000_TC-CARRY-OUT-HOLD
+          path: tests/agent-definitions.test.ts
+          selector: "WI-0254-10000000_TC-CARRY-OUT-HOLD lists hold for a work item taken over by hand and clear --key hold for one handed back"
+          traceMarker: 'SDLC-TEST-CASE: WI-0254-10000000_TC-CARRY-OUT-HOLD'
+        - testCaseRef: WI-0254-10000000#test-case/WI-0254-10000000_TC-HELD-REPORTED
+          path: tests/agent-definitions.test.ts
+          selector: "WI-0254-10000000_TC-HELD-REPORTED has the report name a work item held for manual handling as held by the user"
+          traceMarker: 'SDLC-TEST-CASE: WI-0254-10000000_TC-HELD-REPORTED'
+        - testCaseRef: WI-0254-10000000#test-case/WI-0254-10000000_TC-HELD-NOT-ASKED
+          path: tests/agent-definitions.test.ts
+          selector: "WI-0254-10000000_TC-HELD-NOT-ASKED has the dispatcher not ask the user about a work item held for manual handling"
+          traceMarker: 'SDLC-TEST-CASE: WI-0254-10000000_TC-HELD-NOT-ASKED'
+        - testCaseRef: WI-0254-10000000#test-case/WI-0254-10000000_TC-CARRY-OUT-KEPT
+          path: tests/agent-definitions.test.ts
+          selector: "WI-0254-10000000_TC-CARRY-OUT-KEPT keeps the commands already in the carry-out list"
+          traceMarker: 'SDLC-TEST-CASE: WI-0254-10000000_TC-CARRY-OUT-KEPT'
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0254-20000000_OBJ-001
+        - WI-0254-20000000_OBJ-002
+        - WI-0254-20000000_OBJ-003
+      tests:
+        - id: WI-0254-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0254-10000000#test-case/WI-0254-10000000_TC-CARRY-OUT-HOLD
+            - WI-0254-10000000#test-case/WI-0254-10000000_TC-HELD-REPORTED
+            - WI-0254-10000000#test-case/WI-0254-10000000_TC-HELD-NOT-ASKED
+            - WI-0254-10000000#test-case/WI-0254-10000000_TC-CARRY-OUT-KEPT
+          command: "Fail-without-change: yarn vitest run tests/agent-definitions.test.ts -t WI-0254 through sdlc-orchestrator-state.mjs gate-run, with the four new tests in place and .claude/agents/sdlc-claude-entry.md restored to its committed (HEAD) content (output .claude/.scratch/WI-0254/implementer-without-change.txt); then the same command with the change."
+          status: passed
+          result: "Without the definition change: 3 failed, 1 passed, 166 skipped, exit 1. TC-CARRY-OUT-HOLD, TC-HELD-REPORTED and TC-HELD-NOT-ASKED fail. TC-CARRY-OUT-KEPT passes either way by design: it pins the entries that already exist and fails only when the change drops or rewrites one. With the change: 4 passed, 166 skipped, exit 0."
+        - id: WI-0254-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0254-10000000#test-case/WI-0254-10000000_TC-SCOPE-AND-GATES
+          command: "In the WI-0254 worktree after the final edit of the definition and the test, each gate through sdlc-orchestrator-state.mjs gate-run --work-item WI-0254 --agent sdlc-implementer: yarn typecheck; yarn build; yarn test (outputs .claude/.scratch/WI-0254/implementer-gate-*.txt, not committed). Then git diff --name-only master...HEAD and git diff master...HEAD -- tests/agent-definitions.test.ts, STATE validate --work-item WI-0254 and sdlc hook precommit testCase."
+          status: passed
+          result: "yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (61 test files passed; 1299 tests passed, 1 skipped). Only the two task records changed after the gate run. The test-file diff holds 70 added lines and no removed line. The name-only diff lists only .claude/agents/sdlc-claude-entry.md, tests/agent-definitions.test.ts and paths under .docs/work-items/WI-0254/ (checked on the commit). STATE validate and the testCase hook are recorded in the report."
+    limitations:
+      - "The tests read the dispatcher's instructions; no test starts a dispatcher session, so that a live dispatcher runs the hold commands on the user's answer and stays silent about a held work item is not proven."
+      - "That a held work item is classified `blocked` with a reason beginning `held for manual handling` is WI-0178's behavior and is not tested here."
+      - "Local tests do not establish remote publication or production readiness."

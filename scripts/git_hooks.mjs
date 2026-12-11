@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 export const ALL_GIT_HOOKS = [
   'applypatch-msg',
@@ -41,6 +43,13 @@ export const ALL_GIT_HOOKS = [
  */
 export const DISPATCHING_GIT_HOOKS = ['pre-commit', 'post-merge', 'pre-push'];
 
+/**
+ * WI-0285: the hooks that scripts/install.mjs installs in a repository other than the sdlc repository, each calling
+ * `${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs hook <name>`, and that `sdlc hook <name>` answers. pre-commit, pre-push and
+ * post-merge are the hooks whose handler checks something; post-checkout has the binding-change notice.
+ */
+export const SHIM_GIT_HOOKS = ['pre-commit', 'pre-push', 'post-merge', 'post-checkout'];
+
 const WORK_ITEM_PATH = /^\.docs\/work-items\/([A-Z]{1,10}-[0-9]+)(?:\/|$)/u;
 const PLANNING_BRANCH = /^([A-Z]{1,10}-[0-9]+)-planning$/u;
 const TASK_RECORD_PATH = /^\.docs\/work-items\/[A-Z]{1,10}-[0-9]+\/steps\/[^/]+\.(?:ya?ml|json)$/u;
@@ -51,8 +60,20 @@ const WORK_ITEM_RECORD_PATH = /^\.docs\/work-items\/[A-Z]{1,10}-[0-9]+\/work-ite
 const REQUEST_DOCUMENT_TITLE = /^#\s+(.+?)\s*$/u;
 const FRONT_MATTER_DELIMITER = '---';
 const FRONT_MATTER_TITLE = /^title:[ \t]*\S/u;
+// WI-0267: the decision of a request's front-matter `acceptance` mapping (WI-0265, parseRequestDocument in
+// src/core/work-item-request.ts), reduced to "records `decision: rejected`": an indented `decision` line under a top-level
+// `acceptance:` key. Keep the two in step; the CLI checks the full rule, and this hook imports no package.
+const ACCEPTANCE_KEY = /^acceptance:[ \t]*(?:#.*)?$/u;
+const REJECTED_DECISION = /^[ \t]+decision:[ \t]*(?:"rejected"|'rejected'|rejected)[ \t]*(?:#.*)?$/u;
 const SEMVER_TAG = /^\d+\.\d+\.\d+$/u;
+// The `schema` of an sdlc configuration layer (SDLC_CONFIG_SCHEMA in src/core/configuration.ts).
+const SDLC_CONFIG_SCHEMA = 'https://schemas.handschuh.dev/sdlc/config/v1';
 const ZERO_SHA = '0'.repeat(40);
+// WI-0263: the repository guidelines file, which pre-commit validates when it is staged (src/core/repository-guidelines.ts).
+const GUIDELINES_PATH = '.docs/repository-guidelines.md';
+const GUIDELINES_CLOSING = 'Repository guidelines validation failed. Commit blocked.';
+// WI-0285: the binding file whose change post-merge and post-checkout report (schema sdlc-binding/v1; only `sdlc.id` is read).
+const BINDING_FILE = '.sdlc/binding.json';
 
 function git(repositoryRoot, args) {
   return execFileSync('git', ['-C', repositoryRoot, ...args], { encoding: 'utf8' }).trim();
@@ -62,9 +83,139 @@ function repositoryRoot() {
   return git(process.cwd(), ['rev-parse', '--show-toplevel']);
 }
 
-function output(result, stream) {
-  const value = typeof result === 'string' ? result : result ? result.toString() : '';
-  if (value) stream.write(value);
+/**
+ * WI-0242: the output contract of every handler. A handler that succeeds prints nothing except a notice of
+ * HOOK_NOTICES. A handler that fails prints its findings first, one per problem, each carrying `Remediation:` and the
+ * action that makes the hook pass, then only the closing line of each failed check and the notices that apply.
+ *
+ * HOOK_NOTICES is the one list of the notices a hook may print. Each entry names its hook, says when it is printed,
+ * and gives its text, a function of the value it names. A new notice is added here and to the list in SKILL.md
+ * section 7, together; nothing else in this module prints on a success path.
+ */
+export const HOOK_NOTICES = Object.freeze([
+  Object.freeze({
+    id: 'post-merge-reminder',
+    hook: 'post-merge',
+    when: 'after every merge',
+    text: (branch) => `Post-merge reminder for ${branch}: verify completed work items, calculate the required SemVer impact, create the annotated release tag only on main/master, and push the primary branch and tag when a remote exists.`,
+  }),
+  Object.freeze({
+    id: 'tree-schemas',
+    hook: 'pre-commit',
+    when: 'when staged work items are validated with the schemas of the tree being committed because they differ from the main checkout\'s (WI-0187); after the findings of a refused commit',
+    text: (schemasDirectory) => `Validating staged work items with the schemas of the tree being committed (schemas/ in the index), not with the main checkout's schemas in ${schemasDirectory}, because they differ.`,
+  }),
+  Object.freeze({
+    id: 'release-policy-disabled',
+    hook: 'pre-push',
+    when: 'on a push from main or master in a clone with sdlc.releasePolicy false (WI-0146)',
+    text: () => 'sdlc.releasePolicy is false in the local Git configuration of this clone; the primary-branch release checks are skipped.',
+  }),
+  Object.freeze({
+    id: 'package-json-missing',
+    hook: 'pre-push',
+    when: 'on a push from main or master that needs the release version check in a repository without package.json (WI-0146); after the finding of a refused push',
+    text: () => 'package.json does not exist in this repository; the primary-branch release version check is skipped.',
+  }),
+  Object.freeze({
+    id: 'binding-change-merge',
+    hook: 'post-merge',
+    when: 'after a merge that changed .sdlc/binding.json between the commit before the merge (ORIG_HEAD) and the commit after it (WI-0285)',
+    text: (before, after) => bindingChangeText(before, after),
+  }),
+  Object.freeze({
+    id: 'binding-change-checkout',
+    hook: 'post-checkout',
+    when: 'after a checkout that changed .sdlc/binding.json between the previous and the new commit that Git passes to the hook (WI-0285)',
+    text: (before, after) => bindingChangeText(before, after),
+  }),
+]);
+
+/** A bound bundle id (or null for no binding) as the notice words it. */
+function boundBundle(id) {
+  return id === null ? 'no bundle' : `bundle ${id}`;
+}
+
+function bindingChangeText(before, after) {
+  return `${BINDING_FILE} changed: this repository was bound to ${boundBundle(before)} and is now bound to ${boundBundle(after)}; its Git hooks now run the bundle the binding pins.`;
+}
+
+/** Print the notice of HOOK_NOTICES with this id, the only way a handler prints on a success path. */
+function printNotice(id, ...values) {
+  const notice = HOOK_NOTICES.find((entry) => entry.id === id);
+  if (!notice) throw new Error(`Unknown hook notice: ${id}`);
+  process.stderr.write(`${notice.text(...values)}\n`);
+}
+
+/** One finding on one line: the problem, then `Remediation:` and the action that makes the hook pass. */
+function finding(problem, remediation) {
+  return `${problem} Remediation: ${remediation}`;
+}
+
+/** A finding taken from other output, verbatim, with the given remediation on a new line when it carries none. */
+function withRemediation(text, remediation) {
+  return /Remediation:\s*\S/u.test(text) ? text : `${text}\nRemediation: ${remediation}`;
+}
+
+/** Print findings, then closing lines, each ending with one newline; all hook output goes to stderr. */
+function printLines(lines) {
+  for (const line of lines) process.stderr.write(`${line.replace(/\s+$/u, '')}\n`);
+}
+
+function text(value) {
+  return typeof value === 'string' ? value : value ? value.toString() : '';
+}
+
+/**
+ * The findings of a failed `work-item validate --json` run. The report's findings are printed verbatim, in report
+ * order; one without `Remediation:` gets its object's `remediation` entry when that object's `findings` and
+ * `remediation` arrays have the same length, otherwise the general remediation. The stderr of a run whose report has
+ * findings is one more finding. A run without such a report is one finding of its whole output, so the cause of the
+ * block is never lost.
+ */
+function validationFindings(workItemId, result, cliPath) {
+  const remediation = `fix the problem in the records under .docs/work-items/${workItemId}/ and stage the fix (or unstage them), check it with node ${cliPath} work-item validate --work-item ${workItemId}, and commit again; if the sdlc CLI itself failed to run, rebuild it with yarn build in the sdlc checkout first.`;
+  const stderr = text(result.stderr).trim();
+  const fromReport = reportFindings(text(result.stdout), remediation);
+  if (fromReport) return stderr ? [...fromReport, withRemediation(stderr, remediation)] : fromReport;
+  const raw = [text(result.stdout).trim(), stderr].filter(Boolean).join('\n');
+  return [withRemediation(raw || `work-item validate --work-item ${workItemId} exited with status ${result.status ?? result.signal} and printed nothing.`, remediation)];
+}
+
+function reportFindings(stdout, remediation) {
+  let report;
+  try {
+    report = JSON.parse(stdout);
+  } catch {
+    return null;
+  }
+  const findings = report?.findings;
+  if (!Array.isArray(findings) || findings.length === 0 || !findings.every((entry) => typeof entry === 'string')) return null;
+  const paired = [];
+  for (const object of Array.isArray(report.objects) ? report.objects : []) {
+    if (!Array.isArray(object?.findings)) continue;
+    const remediations = Array.isArray(object.remediation) && object.remediation.length === object.findings.length ? object.remediation : [];
+    object.findings.forEach((entry, index) => paired.push({ finding: entry, remediation: typeof remediations[index] === 'string' ? remediations[index].trim() : '' }));
+  }
+  const aligned = paired.length === findings.length && paired.every((entry, index) => entry.finding === findings[index]);
+  return findings.map((entry, index) => withRemediation(entry, (aligned && paired[index].remediation) || remediation));
+}
+
+/**
+ * The findings of a failed `hook precommit testCase` run: its `finding ...` lines, which carry their remediation,
+ * without the per-marker listing; a finding line without one gets the general remediation on the same line. The
+ * stderr of a run with finding lines is one more finding; a run without finding lines is one finding of its output.
+ */
+function traceFindings(result, cliPath) {
+  const remediation = `fix the markers or task records named above and stage the fixes, check them with node ${cliPath} hook precommit testCase, and commit again.`;
+  const stderr = text(result.stderr).trim();
+  const lines = text(result.stdout).split('\n').filter((line) => line.startsWith('finding '));
+  if (lines.length > 0) {
+    const findings = lines.map((line) => (/Remediation:\s*\S/u.test(line) ? line : finding(line.trimEnd(), remediation)));
+    return stderr ? [...findings, withRemediation(stderr, remediation)] : findings;
+  }
+  const raw = [text(result.stdout).trim(), stderr].filter(Boolean).join('\n');
+  return [withRemediation(raw || `hook precommit testCase exited with status ${result.status ?? result.signal} and printed nothing.`, remediation)];
 }
 
 export function applypatchMsg() { return 0; }
@@ -73,15 +224,53 @@ export function postApplypatch() { return 0; }
 export function postMerge() {
   const root = repositoryRoot();
   const branch = currentBranch(root);
-  console.error(`Post-merge reminder for ${branch}: verify completed work items, calculate the required SemVer impact, create the annotated release tag only on main/master, and push the primary branch and tag when a remote exists.`);
+  printNotice('post-merge-reminder', branch);
+  // WI-0285: Git leaves the commit before the merge in ORIG_HEAD, also for a fast-forward.
+  printBindingChange(root, 'binding-change-merge', 'ORIG_HEAD', 'HEAD');
   return 0;
+}
+
+/** The commit `revision` names, or null when it names none (the all-zero commit of a new worktree, a missing ORIG_HEAD). */
+function commitOf(root, revision) {
+  const result = spawnSync('git', ['-C', root, 'rev-parse', '--verify', '--quiet', `${revision}^{commit}`], { encoding: 'utf8' });
+  return result.status === 0 ? result.stdout.trim() : null;
+}
+
+/** The `.sdlc/binding.json` of a commit: its text (null when the commit has none) and its bundle id, `(unreadable)` when it names none. */
+function bindingAt(root, commit) {
+  const result = spawnSync('git', ['-C', root, 'cat-file', 'blob', `${commit}:${BINDING_FILE}`], { encoding: 'utf8' });
+  if (result.status !== 0) return { text: null, id: null };
+  let id = '(unreadable)';
+  try {
+    const bundleId = JSON.parse(result.stdout)?.sdlc?.id;
+    if (typeof bundleId === 'string' && bundleId !== '') id = bundleId;
+  } catch {
+    // The binding is not JSON: the notice names it as unreadable.
+  }
+  return { text: result.stdout, id };
+}
+
+/** Print the binding-change notice `noticeId` when `.sdlc/binding.json` differs between the commits the two revisions name. */
+function printBindingChange(root, noticeId, beforeRevision, afterRevision) {
+  const before = commitOf(root, beforeRevision);
+  const after = commitOf(root, afterRevision);
+  if (before === null || after === null) return;
+  const previous = bindingAt(root, before);
+  const current = bindingAt(root, after);
+  if (previous.text === current.text) return;
+  printNotice(noticeId, previous.id, current.id);
 }
 
 export function postUpdate() { return 0; }
 export function commitMsg() { return 0; }
 export function postCommit() { return 0; }
 export function preRebase() { return 0; }
-export function postCheckout() { return 0; }
+/** WI-0285: Git passes the previous and the new commit and a flag that is 1 for a branch checkout. */
+export function postCheckout(args = []) {
+  const [previous, next] = args;
+  if (previous && next) printBindingChange(repositoryRoot(), 'binding-change-checkout', previous, next);
+  return 0;
+}
 
 /**
  * On an <ID>-planning branch, every staged path (both sides of a rename or copy) must lie inside
@@ -102,10 +291,14 @@ export function preCommit() {
   const outsidePlanning = planningBranchViolations(current, entries);
   if (outsidePlanning?.length) {
     const workItemId = PLANNING_BRANCH.exec(current)[1];
-    console.error(`${current} is a planning branch: commits there may only change files under .docs/work-items/${workItemId}/. Unstage these paths and retry:\n${outsidePlanning.map((path) => `  ${path}`).join('\n')}`);
+    printLines([...new Set(outsidePlanning)].map((path) => finding(
+      `${current} is a planning branch: commits there may only change files under .docs/work-items/${workItemId}/, but ${path} is staged. Commit blocked.`,
+      `unstage it with git restore --staged -- ${path}, and commit it on another branch.`,
+    )));
     return 1;
   }
   const planningWorkItem = PLANNING_BRANCH.exec(current ?? '')?.[1];
+  if (!rejectedRequestsFree(root, entries)) return 1;
   const requestOnly = classifyRequestOnlyWorkItems(root, workItems);
   if (requestOnly === null) return 1;
   const taskProcessing = new Map();
@@ -121,49 +314,288 @@ export function preCommit() {
     if (requestOnly.has(workItemId)) continue;
     const workItemPath = `.docs/work-items/${workItemId}/work-item.json`;
     if (!existsSync(resolve(root, workItemPath))) {
-      console.error(`Task processing for ${workItemId} is staged, but ${workItemPath} does not exist. Qualify the work item or unstage its task records. Commit blocked.`);
+      printLines([finding(
+        `Task processing for ${workItemId} is staged, but ${workItemPath} does not exist. Commit blocked.`,
+        `qualify the work item, or unstage its task records with git restore --staged -- .docs/work-items/${workItemId}/steps/.`,
+      )]);
       return 1;
     }
     const workItem = JSON.parse(readFileSync(resolve(root, workItemPath), 'utf8'));
     const expected = workItem.context?.branch?.name;
     if (current !== expected) {
-      console.error(`Task processing for ${workItemId} is staged on ${current || 'detached HEAD'}, but must be committed on ${expected}. Switch branches and retry.`);
+      printLines([finding(
+        `Task processing for ${workItemId} is staged on ${current || 'detached HEAD'}, but must be committed on ${expected}. Commit blocked.`,
+        `switch to ${expected} (the worktree of the work item) and commit the task records there, or unstage them with git restore --staged -- .docs/work-items/${workItemId}/steps/.`,
+      )]);
       return 1;
     }
   }
   // The sdlc CLI ships beside this dispatcher; repository data stays rooted at the consumer root.
   const cliPath = resolve(import.meta.dirname, '..', 'bin/cli.js');
   let status = 0;
-  for (const workItemId of workItems.filter((id) => !requestOnly.has(id))) {
-    const result = spawnSync(process.execPath, [cliPath, 'work-item', 'validate', '--work-item', workItemId, '--json'], {
-      cwd: root,
-      encoding: 'utf8',
-    });
-    output(result.stdout, process.stdout);
-    output(result.stderr, process.stderr);
-    if (result.error) {
-      console.error(`Unable to run work-item validation for ${workItemId}: ${result.error.message}`);
+  const toValidate = workItems.filter((id) => !requestOnly.has(id) && holdsSdlcRecord(root, id));
+  let treeSchemas = null;
+  if (toValidate.length > 0) {
+    try {
+      treeSchemas = treeSchemaRegistry(root);
+    } catch (error) {
+      printLines([finding(
+        `Unable to prepare the schemas in the index for work-item validation: ${error instanceof Error ? error.message : String(error)}. Commit blocked.`,
+        'fix the cause named here (an SDLC_CONFIG that names no absolute directory or whose config.json is not a JSON object, or schemas/ in the index that cannot be read or copied), then commit again.',
+      )]);
+      return 1;
+    }
+  }
+  // WI-0242: a passing run prints nothing. The findings of every failed check are printed first, then the closing
+  // line of each failed check, then the notices that apply.
+  const findings = [];
+  const closingLines = [];
+  const cliFailure = (command) => `make the sdlc CLI at ${cliPath} runnable (node and a built sdlc checkout: yarn build there), check it with node ${cliPath} ${command}, and commit again.`;
+  try {
+    for (const workItemId of toValidate) {
+      const result = spawnSync(process.execPath, [cliPath, 'work-item', 'validate', '--work-item', workItemId, '--json'], {
+        cwd: root,
+        encoding: 'utf8',
+        ...(treeSchemas ? { env: { ...process.env, SDLC_CONFIG: treeSchemas.configRoot } } : {}),
+      });
+      if (result.error) {
+        const command = `work-item validate --work-item ${workItemId}`;
+        findings.push(finding(`Unable to run work-item validation for ${workItemId}: ${result.error.message}. Commit blocked.`, cliFailure(command)));
+        const raw = [text(result.stdout).trim(), text(result.stderr).trim()].filter(Boolean).join('\n');
+        if (raw) findings.push(withRemediation(raw, cliFailure(command)));
+        status = status || 1;
+      } else if (result.status !== 0) {
+        findings.push(...validationFindings(workItemId, result, cliPath));
+        closingLines.push(`Work-item validation failed for ${workItemId}. Commit blocked.`);
+        status = status || (result.status ?? 1);
+      }
+    }
+  } finally {
+    if (treeSchemas) rmSync(treeSchemas.directory, { recursive: true, force: true });
+  }
+  if (guidelinesStaged(entries)) {
+    const check = checkStagedGuidelines(root, cliPath);
+    if (check.findings.length > 0) {
+      findings.push(...check.findings);
+      closingLines.push(GUIDELINES_CLOSING);
       status = status || 1;
-    } else if (result.status !== 0) {
-      console.error(`Work-item validation failed for ${workItemId}. Commit blocked.`);
-      status = status || (result.status ?? 1);
     }
   }
   if (testCaseTraceCheckNeeded(root)) {
     // The CLI reads the index git hands this hook (GIT_INDEX_FILE), which is the tree being committed.
     const result = spawnSync(process.execPath, [cliPath, 'hook', 'precommit', 'testCase'], { cwd: root, encoding: 'utf8' });
-    // A passing check stays quiet; its per-marker listing would repeat on every commit that edits a test file.
-    if (result.status !== 0) output(result.stdout, process.stdout);
-    output(result.stderr, process.stderr);
     if (result.error) {
-      console.error(`Unable to run the test-case trace check: ${result.error.message}. Commit blocked.`);
+      findings.push(finding(`Unable to run the test-case trace check: ${result.error.message}. Commit blocked.`, cliFailure('hook precommit testCase')));
+      const raw = [text(result.stdout).trim(), text(result.stderr).trim()].filter(Boolean).join('\n');
+      if (raw) findings.push(withRemediation(raw, cliFailure('hook precommit testCase')));
       status = status || 1;
     } else if (result.status !== 0) {
-      console.error('Test-case trace check failed. Fix the findings above and stage the fixes; nothing was changed. Commit blocked.');
+      // The per-marker listing would bury the findings; only the finding lines are printed.
+      findings.push(...traceFindings(result, cliPath));
+      closingLines.push('Test-case trace check failed. Fix the findings above and stage the fixes; nothing was changed. Commit blocked.');
       status = status || (result.status ?? 1);
     }
   }
+  printLines([...findings, ...closingLines]);
+  if (treeSchemas) printNotice('tree-schemas', resolve(import.meta.dirname, '..', 'schemas'));
   return status;
+}
+
+/** The text of a git object (`:path` is the index, `<ref>:path` a commit), or undefined when there is none. */
+function objectText(root, name) {
+  const result = spawnSync('git', ['-C', root, 'show', name], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  return result.status === 0 ? result.stdout : undefined;
+}
+
+/** WI-0267: whether a request document records the decision `rejected` in its front-matter `acceptance` mapping. */
+function requestRecordsRejection(source) {
+  if (typeof source !== 'string') return false;
+  const lines = source.split(/\r?\n/u);
+  if (lines[0] !== FRONT_MATTER_DELIMITER) return false;
+  const closing = lines.indexOf(FRONT_MATTER_DELIMITER, 1);
+  if (closing < 0) return false;
+  const block = lines.slice(1, closing);
+  const start = block.findIndex((line) => ACCEPTANCE_KEY.test(line));
+  if (start < 0) return false;
+  for (const line of block.slice(start + 1)) {
+    if (/^\S/u.test(line)) break;
+    if (REJECTED_DECISION.test(line)) return true;
+  }
+  return false;
+}
+
+/**
+ * WI-0267: a rejected request is never planned (.docs/work-item-request-acceptance/stage.md, "Rejected"). Refuses a
+ * commit that adds `.docs/work-items/<ID>/work-item.json` (a staged addition, or the destination of a rename or copy)
+ * while the work item's request in the index, or committed on the primary branch (master, else main), records the
+ * decision `rejected`; the primary branch's copy catches a planning branch cut before the rejection. Prints one finding
+ * per work item and returns false when the commit is blocked.
+ */
+function rejectedRequestsFree(root, entries) {
+  const added = [...new Set(entries
+    .filter((entry) => /^[ARC]/u.test(entry.status) && WORK_ITEM_RECORD_PATH.test(entry.path))
+    .map((entry) => WORK_ITEM_PATH.exec(entry.path)[1]))];
+  if (added.length === 0) return true;
+  const primary = ['master', 'main'].find((branch) => spawnSync('git', ['-C', root, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`], { stdio: 'ignore' }).status === 0);
+  const findings = [];
+  for (const workItemId of added) {
+    const requestPath = `.docs/work-items/${workItemId}/work-item-request.md`;
+    const where = requestRecordsRejection(objectText(root, `:${requestPath}`)) ? 'in the index'
+      : primary !== undefined && requestRecordsRejection(objectText(root, `${primary}:${requestPath}`)) ? `on ${primary}` : undefined;
+    if (where === undefined) continue;
+    findings.push(finding(
+      `${workItemId} has a rejected request: ${requestPath} records the decision rejected ${where}, so no work-item.json may be added for it. Commit blocked.`,
+      `do not plan a rejected request: unstage the record with git restore --staged -- .docs/work-items/${workItemId}/work-item.json, or, if the owner changes the request's decision on the primary branch, bring this branch up to date and commit again.`,
+    ));
+  }
+  printLines(findings);
+  return findings.length === 0;
+}
+
+/**
+ * WI-0263: whether the staged entries add, modify, rename to, copy to or change the type of the repository guidelines
+ * file. A deletion is not checked: nothing remains to validate.
+ */
+function guidelinesStaged(entries) {
+  return entries.some((entry) => /^[AMRCT]/u.test(entry.status) && entry.path === GUIDELINES_PATH);
+}
+
+/**
+ * WI-0263: validate the staged content of the repository guidelines file, never the working-tree copy, with the CLI
+ * beside this dispatcher (`guidelines validate --file --json` on a temporary copy of the staged blob). Returns the
+ * findings, each with its remediation: the CLI's findings, or one finding of the whole output when the CLI cannot run
+ * or prints no report. The findings are the same strings `sdlc guidelines validate` prints.
+ */
+function checkStagedGuidelines(root, cliPath) {
+  const remediation = `fix ${GUIDELINES_PATH} and stage it (or unstage it with git restore --staged -- ${GUIDELINES_PATH}), check it with node ${cliPath} guidelines validate --file ${GUIDELINES_PATH}, and commit again; if the sdlc CLI itself failed to run, rebuild it with yarn build in the sdlc checkout first.`;
+  const directory = mkdtempSync(join(tmpdir(), 'sdlc-staged-guidelines-'));
+  try {
+    const copy = join(directory, 'repository-guidelines.md');
+    writeFileSync(copy, gitOutput(root, ['show', `:${GUIDELINES_PATH}`]));
+    const result = spawnSync(process.execPath, [cliPath, 'guidelines', 'validate', '--file', copy, '--json'], { cwd: root, encoding: 'utf8' });
+    if (result.error) {
+      return { findings: [finding(`Unable to run the repository guidelines check: ${result.error.message}. Commit blocked.`, remediation)] };
+    }
+    let report;
+    try {
+      report = JSON.parse(text(result.stdout));
+    } catch {
+      report = undefined;
+    }
+    if (result.status === 0 && report?.valid === true) return { findings: [] };
+    if (Array.isArray(report?.findings) && report.findings.length > 0 && report.findings.every((entry) => typeof entry === 'string')) {
+      return { findings: report.findings.map((entry) => finding(`${GUIDELINES_PATH}: ${entry}`, remediation)) };
+    }
+    const raw = [text(result.stdout).trim(), text(result.stderr).trim()].filter(Boolean).join('\n');
+    return { findings: [withRemediation(raw || `guidelines validate exited with status ${result.status ?? result.signal} and printed nothing.`, remediation)] };
+  } catch (error) {
+    return { findings: [finding(`Unable to read the staged ${GUIDELINES_PATH}: ${error instanceof Error ? error.message : String(error)}. Commit blocked.`, remediation)] };
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+/**
+ * WI-0187: the schema registry for the `work-item validate` runs of pre-commit. In the sdlc repository, an index
+ * holding a package.json with the `name` of the package.json beside this dispatcher and files under schemas/, staged
+ * work items are validated with the schemas of the tree being committed: when the index's schemas/ differ from the
+ * schemas/ beside this dispatcher (the main checkout's, which the CLI selects by default), they are copied into a
+ * temporary registry, and a configuration layer that selects it through the CLI's schemaRegistryRoot is written for
+ * SDLC_CONFIG. Returns { directory, configRoot }, or null when the CLI keeps its own schemas: in every other
+ * repository (a consumer), and when the index's schemas equal the main checkout's. Throws when the index's schemas
+ * cannot be read or copied; the caller blocks the commit.
+ */
+function treeSchemaRegistry(root) {
+  const dispatcherRoot = resolve(import.meta.dirname, '..');
+  const indexPackage = spawnSync('git', ['-C', root, 'show', ':package.json'], { encoding: 'utf8' });
+  if (indexPackage.status !== 0) return null;
+  const indexName = packageName(indexPackage.stdout);
+  if (indexName === undefined) return null;
+  let dispatcherName;
+  try {
+    dispatcherName = packageName(readFileSync(resolve(dispatcherRoot, 'package.json'), 'utf8'));
+  } catch {
+    return null;
+  }
+  if (indexName !== dispatcherName) return null;
+  const indexed = new Map();
+  for (const line of gitOutput(root, ['ls-files', '--stage', '-z', '--', 'schemas/']).split('\0').filter(Boolean)) {
+    const tab = line.indexOf('\t');
+    indexed.set(line.slice(tab + 1), line.slice(0, tab).split(' ')[1]);
+  }
+  if (indexed.size === 0) return null;
+  if (sameFiles(indexed, dispatcherRoot, 'schemas')) return null;
+
+  const layer = callerConfigurationLayer();
+  const directory = mkdtempSync(join(tmpdir(), 'sdlc-pre-commit-schemas-'));
+  try {
+    const registry = join(directory, 'registry');
+    const configRoot = join(directory, 'config');
+    mkdirSync(registry);
+    mkdirSync(configRoot);
+    // checkout-index reads the index Git hands this hook (GIT_INDEX_FILE): the tree being committed.
+    const copied = spawnSync('git', ['-C', root, 'checkout-index', `--prefix=${registry}/`, '-z', '--stdin'], {
+      encoding: 'utf8',
+      input: [...indexed.keys()].join('\0'),
+    });
+    if (copied.error) throw copied.error;
+    if (copied.status !== 0) throw new Error(`git checkout-index exited ${copied.status}: ${copied.stderr.trim()}`);
+    writeFileSync(join(configRoot, 'config.json'), `${JSON.stringify({ ...layer, schema: SDLC_CONFIG_SCHEMA, schemaRegistryRoot: registry })}\n`);
+    return { directory, configRoot };
+  } catch (error) {
+    rmSync(directory, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+/** The string `name` of a package.json source, or undefined when it has none or is not valid JSON. */
+function packageName(source) {
+  try {
+    const name = JSON.parse(source)?.name;
+    return typeof name === 'string' ? name : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Whether the files under <base>/<directory> are exactly the indexed paths (repository-relative, under
+ * <directory>/), each with the bytes of its indexed object. Objects are compared by their Git blob id, computed with
+ * the hash function whose length the indexed ids have.
+ */
+function sameFiles(indexed, base, directory) {
+  const top = join(base, directory);
+  if (!statSync(top, { throwIfNoEntry: false })?.isDirectory()) return false;
+  const files = readdirSync(top, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() || entry.isSymbolicLink());
+  if (files.length !== indexed.size) return false;
+  for (const entry of files) {
+    const absolute = join(entry.parentPath, entry.name);
+    const path = relative(base, absolute).split(sep).join('/');
+    const object = indexed.get(path);
+    if (!object) return false;
+    const bytes = entry.isSymbolicLink() ? Buffer.from(readlinkSync(absolute)) : readFileSync(absolute);
+    const hash = createHash(object.length === 64 ? 'sha256' : 'sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
+    if (hash !== object) return false;
+  }
+  return true;
+}
+
+/**
+ * The configuration layer that the caller's SDLC_CONFIG names, so that the layer selecting the tree's schemas keeps
+ * its other properties: an empty object when SDLC_CONFIG is unset or its directory holds no config.json. Throws when
+ * SDLC_CONFIG names no directory or its config.json is not a JSON object, which the CLI would refuse as well.
+ */
+function callerConfigurationLayer() {
+  const directory = process.env.SDLC_CONFIG;
+  if (directory === undefined) return {};
+  if (!isAbsolute(directory) || !statSync(directory, { throwIfNoEntry: false })?.isDirectory()) {
+    throw new Error(`SDLC_CONFIG does not name an absolute directory: ${directory}`);
+  }
+  const path = join(directory, 'config.json');
+  if (!existsSync(path)) return {};
+  const value = JSON.parse(readFileSync(path, 'utf8'));
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${path} is not a JSON object`);
+  return value;
 }
 
 /**
@@ -199,14 +631,18 @@ export function prePush(args = [], stdin = '') {
   });
   const pushedTags = updates.filter((update) => update.remoteRef?.startsWith('refs/tags/'));
   if (!/^(?:main|master)$/u.test(branch)) {
-    if (pushedTags.some((update) => SEMVER_TAG.test(update.remoteRef.slice('refs/tags/'.length)))) {
-      console.error(`Release tags are only allowed on the primary branch; current branch is ${branch || 'detached HEAD'}.`);
+    const releaseTags = pushedTags.map((update) => update.remoteRef.slice('refs/tags/'.length)).filter((name) => SEMVER_TAG.test(name));
+    if (releaseTags.length > 0) {
+      printLines([finding(
+        `Release tags are only allowed on the primary branch; current branch is ${branch || 'detached HEAD'}.`,
+        `push without the SemVer tag ${releaseTags.join(', ')}, and create and push the annotated release tag from main or master after the merge.`,
+      )]);
       return 1;
     }
     return 0;
   }
   if (releasePolicyDisabled(root)) {
-    console.error('sdlc.releasePolicy is false in the local Git configuration of this clone; the primary-branch release checks are skipped.');
+    printNotice('release-policy-disabled');
     return 0;
   }
 
@@ -219,20 +655,28 @@ export function prePush(args = [], stdin = '') {
   if (completed.length === 0 && !packageChanged) return validatePrimaryTagUpdates(root, updates, remoteName, localSha, null);
   const packagePath = resolve(root, 'package.json');
   if (!existsSync(packagePath)) {
-    console.error('package.json does not exist in this repository; the primary-branch release version check is skipped.');
-    return validatePrimaryTagUpdates(root, updates, remoteName, localSha, null);
+    // The notice follows the finding of a refused push (WI-0242).
+    const status = validatePrimaryTagUpdates(root, updates, remoteName, localSha, null);
+    printNotice('package-json-missing');
+    return status;
   }
   let packageVersion;
   try {
     packageVersion = JSON.parse(readFileSync(packagePath, 'utf8'))?.version;
   } catch {
-    console.error('package.json cannot be read or parsed as JSON; the primary-branch release version check cannot run. Fix package.json and push again.');
+    printLines([finding(
+      'package.json cannot be read or parsed as JSON; the primary-branch release version check cannot run.',
+      'fix package.json so that it is valid JSON with a "version", commit the fix, and push again.',
+    )]);
     return 1;
   }
   const impact = completed.reduce((highest, item) => Math.max(highest, { revision: 1, minor: 2, major: 3 }[item.impact] || 0), 0);
   const expected = completed.length > 0 ? nextVersion(releaseBaseline(root, baseSha), impact) : packageVersion;
   if (packageVersion !== expected) {
-    console.error(`Primary release version mismatch: completed work items require ${expected}, but package.json contains ${packageVersion}. Human intervention is required; the hook will not rewrite the version.`);
+    printLines([finding(
+      `Primary release version mismatch: completed work items require ${expected}, but package.json contains ${packageVersion}. Human intervention is required; the hook will not rewrite the version.`,
+      `set "version" in package.json to ${expected} and commit it, create the annotated tag ${expected} at that commit with git tag --annotate ${expected} -m "Release ${expected}", and push the branch together with the tag.`,
+    )]);
     return 1;
   }
   return validatePrimaryTagUpdates(root, updates, remoteName, localSha, expected);
@@ -318,7 +762,10 @@ export function dispatch(args = process.argv.slice(2), stdin = readFileSync(0, '
   const handler = HANDLERS.get(hookArgs[0]);
   if (!handler) {
     const supported = ALL_GIT_HOOKS.join(', ');
-    console.error(`Unknown Git hook "${hookArgs[0] ?? ''}". Supported hooks: ${supported}`);
+    printLines([finding(
+      `Unknown Git hook "${hookArgs[0] ?? ''}". Supported hooks: ${supported}.`,
+      `call the dispatcher with one of the supported hook names, or reinstall the hook wrappers with node ${resolve(import.meta.dirname, 'install.mjs')} --hooks.`,
+    )]);
     return 1;
   }
   return handler(hookArgs.slice(1), stdin);
@@ -337,9 +784,12 @@ function stagedWorkItems(root) {
 /**
  * WI-0049: classify the staged work items from the index before any validation runs. A staged deletion of a
  * work-item.json blocks the commit, whatever the worktree holds. A work item is request-only when the index lists
- * exactly its work-item-request.md under its directory; its request must start with a level-one heading or a
- * closed front-matter block with a title (WI-0072, requestDocumentHasTitle), and it is then exempt from
- * work-item validate and the task-processing branch check, because there is no work-item.json to validate.
+ * exactly its work-item-request.md under its directory, or exactly that request and its work-item-score.json, the
+ * score record that sdlc-work-item-scorer commits on the planning branch before the planner runs (WI-0294); any other
+ * file beside them, and a score record beside a work-item.json, leave it to validation as before. The request must
+ * start with a level-one heading or a closed front-matter block with a title (WI-0072, requestDocumentHasTitle),
+ * and the work item is then exempt from work-item validate and the task-processing branch check, because there is
+ * no work-item.json to validate.
  * Returns the request-only IDs, or null after printing why the commit is blocked.
  */
 function classifyRequestOnlyWorkItems(root, workItemIds) {
@@ -347,9 +797,10 @@ function classifyRequestOnlyWorkItems(root, workItemIds) {
     .split('\0')
     .filter((path) => WORK_ITEM_RECORD_PATH.test(path));
   if (deletedRecords.length > 0) {
-    for (const path of deletedRecords) {
-      console.error(`Staged deletion of ${path} is not allowed: a work item keeps its work-item.json once qualified. Unstage the deletion and keep the worktree copy with git restore --staged -- ${path}; if the file is also missing from the worktree, then restore it with git restore --worktree -- ${path}. Commit blocked.`);
-    }
+    printLines(deletedRecords.map((path) => finding(
+      `Staged deletion of ${path} is not allowed: a work item keeps its work-item.json once qualified. Commit blocked.`,
+      `unstage the deletion and keep the worktree copy with git restore --staged -- ${path}; if the file is also missing from the worktree, then restore it with git restore --worktree -- ${path}.`,
+    )));
     return null;
   }
   const requestOnly = new Set();
@@ -357,20 +808,37 @@ function classifyRequestOnlyWorkItems(root, workItemIds) {
   for (const workItemId of workItemIds) {
     const requestPath = `.docs/work-items/${workItemId}/work-item-request.md`;
     const indexed = gitOutput(root, ['ls-files', '-z', '--', `.docs/work-items/${workItemId}/`]).split('\0').filter(Boolean);
-    if (indexed.length !== 1 || indexed[0] !== requestPath) continue;
+    const scoreRecordPath = `.docs/work-items/${workItemId}/work-item-score.json`;
+    const requestAlone = indexed.length === 1 && indexed[0] === requestPath;
+    const requestAndScore = indexed.length === 2 && indexed.includes(requestPath) && indexed.includes(scoreRecordPath);
+    if (!requestAlone && !requestAndScore) continue;
     if (!requestDocumentHasTitle(gitOutput(root, ['show', `:${requestPath}`]))) invalidRequests.push(requestPath);
     requestOnly.add(workItemId);
   }
   if (invalidRequests.length > 0) {
-    for (const path of invalidRequests) {
-      console.error(`Invalid work-item request document: ${path} must start with a level-one heading such as "# Title" or with a closed front-matter block (--- lines) that has a title. Commit blocked.`);
-    }
+    printLines(invalidRequests.map((path) => finding(
+      `Invalid work-item request document: ${path} must start with a level-one heading such as "# Title" or with a closed front-matter block (--- lines) that has a title. Commit blocked.`,
+      'make its first line a "# Title" heading, or open it with a front-matter block that has a title: line and is closed by a --- line, and stage it again.',
+    )));
     return null;
   }
-  for (const workItemId of requestOnly) {
-    console.log(`${workItemId} is request-only (only .docs/work-items/${workItemId}/work-item-request.md is in the index); skipping work-item validation.`);
-  }
+  // WI-0242: a request-only work item is skipped without a notice.
   return requestOnly;
+}
+
+/**
+ * WI-0255: true when the index or HEAD holds an sdlc record of a work item: its work-item-request.md, its
+ * work-item.json or a task record (TASK_RECORD_PATH) under its directory. A directory that holds none, and never held one at
+ * HEAD, is not an sdlc work item (a consumer repository's earlier-format work item, for example): it is not validated.
+ * An unborn HEAD lists nothing.
+ */
+function holdsSdlcRecord(root, workItemId) {
+  const directory = `.docs/work-items/${workItemId}/`;
+  const isRecord = (path) => path === `${directory}work-item-request.md` || path === `${directory}work-item.json` || (path.startsWith(directory) && TASK_RECORD_PATH.test(path));
+  const indexed = gitOutput(root, ['ls-files', '-z', '--', directory]).split('\0');
+  if (indexed.some(isRecord)) return true;
+  const atHead = spawnSync('git', ['-C', root, 'ls-tree', '-r', '--name-only', '-z', 'HEAD', '--', directory], { encoding: 'utf8' });
+  return atHead.status === 0 && atHead.stdout.split('\0').some(isRecord);
 }
 
 /**
@@ -453,8 +921,12 @@ function nextVersion(base, impact) {
 function validatePrimaryTagUpdates(root, updates, remoteName, localSha, expected) {
   const semverTagUpdates = updates.filter((update) => update.remoteRef?.startsWith('refs/tags/') && SEMVER_TAG.test(update.remoteRef.slice('refs/tags/'.length)));
   if (!expected) {
-    if (semverTagUpdates.some((update) => update.localSha === ZERO_SHA)) {
-      console.error('Deleting a primary-branch SemVer release tag is not allowed.');
+    const deletions = semverTagUpdates.filter((update) => update.localSha === ZERO_SHA);
+    if (deletions.length > 0) {
+      printLines([finding(
+        'Deleting a primary-branch SemVer release tag is not allowed.',
+        `leave the deletion of ${deletions.map((update) => update.remoteRef).join(', ')} out of the push; release tags are immutable.`,
+      )]);
       return 1;
     }
     return 0;
@@ -464,13 +936,19 @@ function validatePrimaryTagUpdates(root, updates, remoteName, localSha, expected
   const tagType = spawnSync('git', ['-C', root, 'cat-file', '-t', `refs/tags/${expected}`], { encoding: 'utf8' });
   const tagCommit = spawnSync('git', ['-C', root, 'rev-parse', `refs/tags/${expected}^{}`], { encoding: 'utf8' });
   if (tagType.status !== 0 || tagType.stdout.trim() !== 'tag' || tagCommit.stdout.trim() !== localSha || !tagUpdate || tagUpdate.localSha !== tagObject.stdout.trim()) {
-    console.error(`Primary release requires annotated tag ${expected} at the primary branch tip ${localSha}, and that exact tag must be included in the push.`);
+    printLines([finding(
+      `Primary release requires annotated tag ${expected} at the primary branch tip ${localSha}, and that exact tag must be included in the push.`,
+      `create it with git tag --annotate ${expected} -m "Release ${expected}" ${localSha} (unless an annotated tag ${expected} already points there), and push the branch together with refs/tags/${expected}.`,
+    )]);
     return 1;
   }
   for (const update of semverTagUpdates) {
     const name = update.remoteRef.slice('refs/tags/'.length);
     if (name !== expected || update.localSha === ZERO_SHA || (update.remoteSha !== ZERO_SHA && update.remoteSha !== update.localSha)) {
-      console.error(`SemVer tag update ${name} is not the required immutable primary release tag ${expected}.`);
+      printLines([finding(
+        `SemVer tag update ${name} is not the required immutable primary release tag ${expected}.`,
+        `leave ${update.remoteRef} out of the push, and push only the new annotated tag ${expected} with the branch; existing release tags are never moved or deleted.`,
+      )]);
       return 1;
     }
   }

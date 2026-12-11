@@ -1,0 +1,255 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0235
+taskUid: WI-0235-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0235-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review work-item new --message-line and the one-commit filer
+objective: Independently review the WI-0235 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0235/work-item.json
+    - .docs/work-items/WI-0235/steps/WI-0235-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0235/steps/WI-0235-20000000-implementation.yaml
+    - src/cli/commands/work-item/new.command.ts
+    - src/core/work-item-new.ts
+    - .claude/scripts/sdlc-request-filer.mjs
+    - tests/work-item-new.test.ts
+    - tests/orchestrator-request-drafts.test.ts
+  informational:
+    - tests/fixtures/cli-help/work-item-new.txt
+    - tests/support/cli-command-fixture.ts
+    - tests/cli-parse-failure.test.ts
+dependsOn:
+  - WI-0235-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0235/steps/WI-0235-30000000-review.yaml
+  commitSubject: "WI-0235: review(work-item): inspect --message-line and the filer"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0235
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: complete
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the option, its help pins, the filer change, the tests, the non-goals, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0235-20000000
+      result:
+        ref: WI-0235-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: "`sdlc work-item new` must accept a repeatable `--message-line <text>`, with `--title` and with `--file`, and write the values into its one request commit after the unchanged subject and a blank line, one per line in the given order; the request document and the report's `message` are unchanged."
+        purpose: Verify WI-0235_REQ_001.
+        required: true
+        evidenceRefs:
+          - WI-0235-20000000#result/implementation
+      - id: CRIT-002
+        statement: The help metadata, the golden help file and the `work-item new` characterization rows must describe `--message-line`.
+        purpose: Verify WI-0235_REQ_002.
+        required: true
+        evidenceRefs:
+          - WI-0235-20000000#result/implementation
+      - id: CRIT-003
+        statement: "The filer must pass `Request-Draft: <key>` and, when set, the trailer through `--message-line` and must not rewrite the request commit, so every commit master points to while filing carries the `Request-Draft` line."
+        purpose: Verify WI-0235_REQ_003.
+        required: true
+        evidenceRefs:
+          - WI-0235-20000000#result/implementation
+      - id: CRIT-004
+        statement: Apart from these changes, `work-item new`, `work-item new edit` and the filer's lock, idempotency and failure rules must behave as before, and the gates must pass.
+        purpose: Verify WI-0235_REQ_004.
+        required: true
+        evidenceRefs:
+          - WI-0235-20000000#result/implementation
+      - id: CRIT-005
+        statement: The diff changes only the implementation task's ownedPaths and .docs/work-items/WI-0235/, and no forbidden path; each executable WI-0235 test case has exactly one marker; the re-pinned existing tests keep their markers; the gates pass.
+        purpose: Verify the non-goals and traceability.
+        required: true
+        evidenceRefs:
+          - WI-0235-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0235-20000000#result/implementation
+        purpose: Inspect the command, core, filer and test changes.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0235/steps/WI-0235-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result:
+    status: complete
+    decision: accepted
+    summary: >-
+      Round 1 review of branch WI-0235-work-item-new-message-lines at tip 682b489d (master at 64bb4060, merge base equal to master, no rebase
+      needed). `work-item new --message-line` is a repeatable, non-global option accepted with --title and with --file, written after the unchanged
+      subject and a blank line in the one request commit, in the given order (commitNewRequest); the report's message stays the subject and the request
+      document is untouched. The help synopsis, option and example, the golden help file, the parser snapshot and a characterization row (in the
+      contribution file tests/support/cli-command-fixtures/work-item-new.json, granted by scope commit 48306b43) and the WI-0058 usage pin are
+      re-pinned. The filer passes `Request-Draft: <key>` and the trailer through --message-line for a new draft and no longer rewrites its commit;
+      the reported commit is the one master points to (reflog one entry per pass, TC-FILER-ONE-COMMIT). Edit drafts (WI-0243, on master after the
+      plan) still use the rewrite because `work-item new edit` takes no message lines and the non-goal forbids adding it; the implementer recorded
+      that limitation and the filer header says so. That is a lesser finding (FIND-001) and is queued as a draft. Gates through STATE gate-run:
+      yarn typecheck 0, yarn build 0, yarn test 0 (1638 tests, 1637 passed, 1 skipped, 0 failed; the 3 WI-0235 marked tests passed),
+      yarn vitest run tests/cli-help.test.ts tests/cli-command-behavior.test.ts 0 (25 tests), STATE validate 0, work-item trace 0 (10 rows, 0 gaps,
+      0 unresolved). No high finding; decision accepted.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: '#criterion/CRIT-001'
+      status: satisfied
+      summary: >-
+        Read src/core/work-item-new.ts and new.command.ts: the option is `global: false`, its values reach createWorkItemNew and
+        createWorkItemNewFromFile in order, and commitNewRequest builds `subject + blank line + lines joined by newline` only when lines exist;
+        the report's message and the document are computed before and apart from it. TC-MESSAGE-LINES asserts both forms against a temporary
+        repository: one commit on the previous tip, exact full message, document equal to the run without the option and byte-identical to the
+        --file input, the plain run is the subject alone. It fails on master (the option is unknown), as the implementer's recorded run shows.
+      evidenceRefs:
+      - WI-0235-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-002'
+      status: satisfied
+      summary: >-
+        The synopsis (the first usage line, pinned by NEW_USAGE in the edit tests, is unchanged), option and example are in HELP; the golden file
+        matches; the contribution file holds `message-line` in the parser snapshot and the row `success #message-line` with its captured literal;
+        tests/cli-help.test.ts and tests/cli-command-behavior.test.ts pass (25 tests, run through STATE gate-run). The amendment of
+        WI-0235_REQ_002_AC_001 only names the file that holds the entries since WI-0277 and removes nothing the request sentence asks.
+      evidenceRefs:
+      - WI-0235-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-003'
+      status: satisfied
+      summary: >-
+        filingArguments adds `--message-line Request-Draft: <key>` and, when the trailer is non-empty, `--message-line <trailer>` to the new-draft call;
+        fileDraft runs the commit-tree and update-ref rewrite only for an edit draft, and `filed` is the work-item commit otherwise, which the outcome
+        line names. TC-FILER-ONE-COMMIT asserts one reflog entry per pass (the old filer added two), the tip equal to the outcome line's commit, and the
+        exact message with and without the trailer. The lock, idempotency, undo and outcome rules are unchanged apart from the rewritten-commit
+        references, which the `filing.rewritten` guards keep valid. The edit-draft crash window remains (FIND-001, lesser): the request names the
+        rewrite step, `work-item new edit` is out of scope by the work item's non-goal, and the plan's REQ_003 acceptance criterion covers one new draft.
+      evidenceRefs:
+      - WI-0235-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      findingRefs:
+      - '#finding/WI-0235-30000000_FIND-001'
+    - criterionRef: '#criterion/CRIT-004'
+      status: satisfied
+      summary: >-
+        Without the option the commit message is the subject alone (asserted); `--message-line` without --title still exits 1 with `Missing required
+        argument: title` and `work-item new edit` rejects it with the parser's `Unknown arguments: message-line, messageLine`, both leaving master,
+        the work-item directories and `git status --porcelain` as they were (TC-MESSAGE-LINE-REFUSED). The existing WI-0232 and WI-0243 filer tests and
+        the work-item new tests pass unchanged; the only changes to existing tests are the WI-0058 usage constant and the parser snapshot, both pins.
+        The amendment of WI-0235_REQ_004_AC_001 follows the line the unchanged parser prints and keeps the refusal.
+      evidenceRefs:
+      - WI-0235-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      findingRefs: []
+    - criterionRef: '#criterion/CRIT-005'
+      status: satisfied
+      summary: >-
+        `git diff --name-only master...HEAD` lists only the implementation task's ownedPaths (tests/support/cli-command-fixtures/work-item-new.json
+        granted by 48306b43, which names no forbidden path) and WI-0235 records; no schema, orchestrator library, state script, hook or request-document
+        file changed. Each of the three executable cases has exactly one marker above a test whose title holds its id, and one testImplementations entry;
+        work-item trace shows 10 rows, 0 gaps. The re-pinned existing tests keep their markers and titles. The two operational cases have verification
+        entries I reproduced through STATE gate-run.
+      evidenceRefs:
+      - WI-0235-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      findingRefs: []
+    findings:
+    - id: WI-0235-30000000_FIND-001
+      severity: informational
+      status: open
+      message: >-
+        Priority lesser. Edit drafts (WI-0243) are still filed with the commit-tree and update-ref rewrite, so a crash between `work-item new edit` and the
+        update-ref leaves the edit commit on master without its Request-Draft line. This work item cannot close it: `work-item new edit` takes no
+        message lines and non-goal request-and-report-unchanged forbids adding the option. The implementer recorded the limitation and the filer header
+        documents it. Queued as the draft WI-0235-sdlc-reviewer-edit-message-line.
+      requestedChange: None in this work item.
+      criterionRefs:
+      - '#criterion/CRIT-003'
+      affectedRefs:
+      - .claude/scripts/sdlc-request-filer.mjs
+      evidenceRefs:
+      - EVID-001
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0235-20000000#result/implementation
+      claim: >-
+        Read work-item.json, the amendments, the three task records, the implementation result and the full git diff master...HEAD (command, core,
+        filer, golden help, fixture contribution file, parse-failure pin and the three tests). Fail-without-change rests on the implementer's recorded
+        run on the unchanged production code and on reasoning from the assertions (the option is unknown on master; the old filer adds two reflog
+        entries); I ran no mutant.
+      tier: inspection
+      source: repository
+    - id: EVID-002
+      kind: command
+      ref: .claude/.scratch/WI-0235/reviewer-test.json
+      claim: >-
+        Through STATE gate-run --agent sdlc-reviewer: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (1638 tests, 1637 passed, 1 skipped,
+        0 failed; the three WI-0235 marked tests passed), yarn vitest run tests/cli-help.test.ts tests/cli-command-behavior.test.ts exit 0 (25 tests),
+        STATE validate exit 0, sdlc work-item trace --work-item WI-0235: 10 rows, 0 gaps, 0 unresolved references. Outputs in
+        .claude/.scratch/WI-0235/reviewer-typecheck.txt, reviewer-build.txt and reviewer-test.txt.
+      tier: cli-audit
+      source: host
+    limitations:
+    - This build does not register work-item merge-check, so no merge-check result exists.
+    - "The schema-validate gate over every schema was not run; STATE gates prints only typecheck, build and test and the work item changes no schema."
+    - "No filer process ran against a real repository outside the test fixture; a crash between the commit and its confirmation is proven by reasoning from the code, not reproduced."
+    nonClaims:
+    - This review does not approve deployment, remote publication, or production readiness.
+    executionReceipt:
+      executionId: WI-0235-30000000_EXEC-REVIEW-R1
+      status: succeeded

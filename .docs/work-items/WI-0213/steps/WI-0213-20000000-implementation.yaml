@@ -1,0 +1,211 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0213
+taskUid: WI-0213-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Keep no re-review tip for a merged work item in STATE clear --key rereview
+objective: In .claude/scripts/sdlc-orchestrator-state.mjs, make `clear --key rereview` keep no `clearedReReview` for a work item whose work-item.json on the primary branch is `complete`, so the integrator's existing post-merge clear removes the state file of a merged work item with nothing else recorded, and keep the command as it is for a work item that is not merged; add the tests of the WI-0213 strategy.
+references:
+  required:
+    - .docs/work-items/WI-0213/work-item.json
+    - .docs/work-items/WI-0213/steps/WI-0213-10000000-test-strategy.yaml
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - tests/claude-entry-dispatch.test.ts
+  informational:
+    - .claude/scripts/sdlc-orchestrator-lib.mjs
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+    - .claude/agents/sdlc-integrator.md
+    - .claude/agents/sdlc-reviewer.md
+    - .docs/work-items/WI-0201/work-item.json
+dependsOn:
+  - WI-0213-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0213/steps/WI-0213-20000000-implementation.yaml
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - tests/claude-entry-dispatch.test.ts
+  commitSubject: "WI-0213: fix(orchestrator): drop the kept re-review tip after a merge"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0213
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: complete
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: Make the `clear` command's `rereview` key keep no re-review tip when the work item's work-item.json on the primary branch is `complete`, update the `clear` usage line, and add four marked tests beside the WI-0201 block of tests/claude-entry-dispatch.test.ts.
+    changeTypes:
+      - production-code
+      - test-code
+    changeIntent: bugfix
+    inputs:
+      - id: WI-0213-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0213#work-item.json#requirement/WI-0213_REQ_001
+        purpose: No kept tip after the merge; the state file goes when nothing else is recorded.
+        required: true
+      - id: WI-0213-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0213#work-item.json#requirement/WI-0213_REQ_002
+        purpose: "`STATE status` no longer lists the merged work item for a kept tip."
+        required: true
+      - id: WI-0213-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0213#work-item.json#requirement/WI-0213_REQ_003
+        purpose: The kept tip and the WI-0201 hold are unchanged before the merge.
+        required: true
+      - id: WI-0213-20000000_INPUT-REQ-004
+        kind: requirement
+        ref: WI-0213#work-item.json#requirement/WI-0213_REQ_004
+        purpose: Nothing else changes and the gates pass.
+        required: true
+    objectives:
+      - id: WI-0213-20000000_OBJ-001
+        statement: "`clear --key rereview` on a merged work item removes a kept `clearedReReview` and keeps none from an open request, keeps every other key, and so removes the state file when nothing else is recorded; `STATE status` then lists the work item only for its other keys."
+        inputRefs:
+          - WI-0213-20000000_INPUT-REQ-001
+          - WI-0213-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0213-10000000#test-case/WI-0213-10000000_TC-MERGED-STATE-REMOVED
+          - WI-0213-10000000#test-case/WI-0213-10000000_TC-MERGED-OPEN-REQUEST
+          - WI-0213-10000000#test-case/WI-0213-10000000_TC-MERGED-OTHER-STATE-KEPT
+      - id: WI-0213-20000000_OBJ-002
+        statement: "`clear --key rereview` on a work item that is not merged behaves as now, so the WI-0201 hold keeps reading the kept tip."
+        inputRefs:
+          - WI-0213-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0213-10000000#test-case/WI-0213-10000000_TC-UNMERGED-TIP-KEPT
+      - id: WI-0213-20000000_OBJ-003
+        statement: Existing tests keep their expected values, the diff stays in ownedPaths, and the gates pass.
+        inputRefs:
+          - WI-0213-20000000_INPUT-REQ-004
+        testCaseRefs:
+          - WI-0213-10000000#test-case/WI-0213-10000000_TC-UNCHANGED-AND-GATES
+    ownedPaths:
+      - .claude/scripts/sdlc-orchestrator-state.mjs
+      - tests/claude-entry-dispatch.test.ts
+    nonGoals:
+      - Do not change any agent definition, .claude/scripts/sdlc-dispatch-preview.mjs, when a re-review is required, or the WI-0201 hold; the integrator's existing post-merge `STATE clear --work-item <ID> --key rereview` is the call that removes the tip.
+      - Do not change the other `clear` keys, `clear --key all`, `rereview`, or `updateItemState`.
+      - Do not sweep state files left by earlier merges and do not filter `STATE status`.
+      - Do not read this repository's live orchestrator state or .docs data, the user's HOME or configuration, or the network in tests.
+    steps:
+      - "Rebase the context branch onto master first if master has moved (never merge master into it). Ordering: WI-0099, WI-0110, WI-0122, WI-0127, WI-0131, WI-0144, WI-0160 and WI-0237 (active) and WI-0119, WI-0149, WI-0175, WI-0177, WI-0178, WI-0181, WI-0194, WI-0202 and WI-0212 (planned) also own .claude/scripts/sdlc-orchestrator-state.mjs; WI-0178 adds a key to the same `keys` map of `clear`. WI-0099, WI-0106, WI-0110, WI-0119, WI-0122, WI-0127, WI-0131, WI-0143, WI-0144, WI-0160 and WI-0237 (active) and WI-0145, WI-0149, WI-0173, WI-0175, WI-0178, WI-0202, WI-0209 and WI-0212 (planned) also own tests/claude-entry-dispatch.test.ts. Touch only the `clear` command, its usage line, and a new describe block of tests after the WI-0201 block, to keep conflicts small."
+      - "In the `rereview` branch of `clear`, decide whether the work item is merged: its work-item.json committed on the primary branch, read as the dispatch classification reads it (`fallbackPrimaryBranch`, which the script already imports, and the record committed on that branch, never the working tree or `HEAD` of the checkout the command runs in, since the reviewer runs its clear in the context worktree where the record is already `complete`), has status `complete`. When it is, delete `clearedReReview` and do not create one from an open `reReview`; when it is not, or the record cannot be read, keep today's behavior. Other keys stay as they are, and `updateItemState` removes the file when the state is empty. Update the `clear` line of the usage text to say that a merged work item keeps no tip."
+      - "Add one test per executable case of the strategy (WI-0213-10000000_TC-MERGED-STATE-REMOVED, WI-0213-10000000_TC-MERGED-OPEN-REQUEST, WI-0213-10000000_TC-MERGED-OTHER-STATE-KEPT, WI-0213-10000000_TC-UNMERGED-TIP-KEPT) in a new describe block after the WI-0201 block, each with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it and the id in its title, built on `rereviewFixture`, `requestReReview`, `commitReview`, `acceptAndClearReReview`, `state`, `dispatch`, `expectHeld` and `HOLD_TIMEOUT`. Change no existing line of the test file."
+      - Record fail-before evidence that the three merged-case tests fail against the unchanged `clear` (for example by running them with only the new tests added), and that all four pass after the change.
+      - Run the operational case WI-0213-10000000_TC-UNCHANGED-AND-GATES after the final edit and record its verification entry (the diff checks and the four commands).
+  result:
+    status: implemented
+    implementation:
+      summary: "`STATE clear --work-item <ID> --key rereview` keeps no re-review tip for a merged work item. It reads the work item's work-item.json committed on the primary branch (`fallbackPrimaryBranch`, `git show refs/heads/<branch>:.docs/work-items/<ID>/work-item.json`, never the working tree or HEAD); when its status is `complete` the clear deletes `clearedReReview` and does not create one from an open `reReview`, and every other key stays, so `updateItemState` removes the state file when nothing else is recorded and `STATE status` stops listing the work item. When the record is not `complete`, or cannot be read or parsed on the primary branch, the command is as before. No agent definition, no dispatch classification code and no other `clear` key changes. Four marked tests."
+      changes:
+        - id: WI-0213-20000000_CHANGE-001
+          type: production-code
+          summary: ".claude/scripts/sdlc-orchestrator-state.mjs: new helper `mergedOnPrimary(root, workItemId, branch)` (committed work-item.json status is `complete`; false when unreadable); in `clear`, `merged` is computed for `--key rereview` only, and a merged work item deletes `clearedReReview` instead of copying the tip of an open `reReview` into it. Two comment lines of the `clear` usage text say that a merged work item keeps no tip."
+          objectiveRefs:
+            - WI-0213-20000000_OBJ-001
+            - WI-0213-20000000_OBJ-002
+          paths:
+            - .claude/scripts/sdlc-orchestrator-state.mjs
+        - id: WI-0213-20000000_CHANGE-002
+          type: test-code
+          summary: "tests/claude-entry-dispatch.test.ts: a new describe block `sdlc-claude-entry the kept re-review tip after a merge (WI-0213)` after the WI-0201 block, with four marked tests built on `rereviewFixture`, `requestReReview`, `commitReview`, `acceptAndClearReReview`, `commitOnPrimary`, `state`, `dispatch`, `expectHeld` and `HOLD_TIMEOUT`, and two helpers local to the block (`mergeW`, `clearAfterMerge`). No existing line changed; no shared helper changed."
+          objectiveRefs:
+            - WI-0213-20000000_OBJ-001
+            - WI-0213-20000000_OBJ-002
+          paths:
+            - tests/claude-entry-dispatch.test.ts
+        - id: WI-0213-20000000_CHANGE-003
+          type: documentation
+          summary: "Task records: this implementation result (task `implemented`); test strategy WI-0213-10000000 moved from `defined` to `awaiting-review`. No test case was added to or changed in the strategy."
+          objectiveRefs:
+            - WI-0213-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0213/steps/WI-0213-20000000-implementation.yaml
+            - .docs/work-items/WI-0213/steps/WI-0213-10000000-test-strategy.yaml
+      testImplementations:
+        - testCaseRef: WI-0213-10000000#test-case/WI-0213-10000000_TC-MERGED-STATE-REMOVED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0213-10000000_TC-MERGED-STATE-REMOVED removes the state file of a merged work item whose accepted re-review request was cleared, and status no longer lists it"
+          traceMarker: "SDLC-TEST-CASE: WI-0213-10000000_TC-MERGED-STATE-REMOVED"
+        - testCaseRef: WI-0213-10000000#test-case/WI-0213-10000000_TC-MERGED-OPEN-REQUEST
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0213-10000000_TC-MERGED-OPEN-REQUEST keeps no tip from a re-review request that is still open when the work item is merged"
+          traceMarker: "SDLC-TEST-CASE: WI-0213-10000000_TC-MERGED-OPEN-REQUEST"
+        - testCaseRef: WI-0213-10000000#test-case/WI-0213-10000000_TC-MERGED-OTHER-STATE-KEPT
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0213-10000000_TC-MERGED-OTHER-STATE-KEPT keeps the other recorded state of a merged work item and drops only the re-review tip"
+          traceMarker: "SDLC-TEST-CASE: WI-0213-10000000_TC-MERGED-OTHER-STATE-KEPT"
+        - testCaseRef: WI-0213-10000000#test-case/WI-0213-10000000_TC-UNMERGED-TIP-KEPT
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0213-10000000_TC-UNMERGED-TIP-KEPT keeps the tip on a further clear before the merge, also in W's own branch checkout, and the WI-0201 hold still holds"
+          traceMarker: "SDLC-TEST-CASE: WI-0213-10000000_TC-UNMERGED-TIP-KEPT"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0213-20000000_OBJ-001
+        - WI-0213-20000000_OBJ-002
+        - WI-0213-20000000_OBJ-003
+      tests:
+        - id: WI-0213-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0213-10000000#test-case/WI-0213-10000000_TC-MERGED-STATE-REMOVED
+            - WI-0213-10000000#test-case/WI-0213-10000000_TC-MERGED-OPEN-REQUEST
+            - WI-0213-10000000#test-case/WI-0213-10000000_TC-MERGED-OTHER-STATE-KEPT
+            - WI-0213-10000000#test-case/WI-0213-10000000_TC-UNMERGED-TIP-KEPT
+          target: tests/claude-entry-dispatch.test.ts
+          command: yarn vitest run tests/claude-entry-dispatch.test.ts -t WI-0213
+          status: passed
+          result: "With the change: 4 tests pass (.claude/.scratch/WI-0213/implementer-after.txt). Fail-without-change: with the four new tests and the state script as on master, the same command ran 4 tests, 3 failed and 1 passed (.claude/.scratch/WI-0213/implementer-before.txt): TC-MERGED-STATE-REMOVED fails at `the printed state is empty` and TC-MERGED-OPEN-REQUEST at `neither reReview nor clearedReReview remains` (both: expected { clearedReReview: {...} } to deeply equal {}), and TC-MERGED-OTHER-STATE-KEPT at `only needsUser remains` (expected [ 'clearedReReview', 'needsUser' ] to deeply equal [ 'needsUser' ]). TC-UNMERGED-TIP-KEPT passes either way: it is the negative guard that a work item that is not merged keeps its tip, which is also today's behavior; it is a guard, not a fail-before case. Mutation check: with `mergedOnPrimary` temporarily reading `HEAD:` instead of the primary branch, the test fails at `the kept tip is the recorded tip` (expected undefined to match object { tip }; .claude/.scratch/WI-0213/implementer-mutation-head.txt), because its second clear runs in W's own branch checkout where the record is already complete; the script was restored afterwards. A mutation that drops the tip on any clear without an open request was not run and is expected to fail the same assertion."
+        - id: WI-0213-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0213-10000000#test-case/WI-0213-10000000_TC-UNCHANGED-AND-GATES
+          target: the WI-0213 context-branch worktree after the final edit
+          command: git diff --name-only master...HEAD; git diff master...HEAD -- tests/claude-entry-dispatch.test.ts; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0213 --json; node ./bin/cli.js hook precommit testCase
+          status: passed
+          result: "Run after the final edit of the state script, the tests and both task records. Diff scope: `git diff --name-only master...HEAD` (with the commit) lists only .claude/scripts/sdlc-orchestrator-state.mjs, tests/claude-entry-dispatch.test.ts and paths under .docs/work-items/WI-0213/; the test-file diff removes and changes no existing line (80 added lines, 0 removed), so no existing test value was re-pinned. yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 54 test files, 1255 tests passed, 1 skipped (pre-existing opt-in guard), 0 failed (.claude/.scratch/WI-0213/implementer-final-yarn-test.txt); node ./bin/cli.js work-item validate --work-item WI-0213 --json exit 0; STATE validate --work-item WI-0213 exit 0; node ./bin/cli.js hook precommit testCase exit 0 with no findings; node ./bin/cli.js work-item trace --work-item WI-0213 --json exit 0 (valid, 0 gaps)."
+    limitations:
+      - "State files that merges before this change left behind are not swept (non-goal); running `STATE clear --work-item <ID> --key rereview` once for such a work item removes its file."
+      - "The merged check uses the primary branch `fallbackPrimaryBranch` reports (master when it exists, otherwise main); `clear` has no `--primary` option, as before."
+      - "The tests run the state script's commands as the agents run them; they do not run the reviewer or integrator agents."

@@ -24,8 +24,12 @@ const ROOT_SUMMARY = 'Plan, start, inspect, and validate sdlc work items and the
 
 /** Summaries of the groups that are not command modules. A facade group declares its own summary. */
 const GROUP_SUMMARIES: Readonly<Record<string, string>> = {
+  bundle: 'Install, pack, prune and list the bundles in the sdlc home.',
+  config: 'Show the effective sdlc configuration and which layer supplied each value.',
+  guidelines: 'Validate and show the repository guidelines.',
+  question: 'List and show the questions of the human-questions inbox.',
   ref: 'Validate, resolve, and migrate sdlc references.',
-  repository: 'Inspect the Git repository that contains a path.',
+  repository: 'Inspect Git repositories and the repositories registered with sdlc.',
   task: 'List, order, select, validate, and read the task records of a work item.',
   'work-item': 'Create, list, select, classify, start, summarize, trace, validate, and read work items.',
 };

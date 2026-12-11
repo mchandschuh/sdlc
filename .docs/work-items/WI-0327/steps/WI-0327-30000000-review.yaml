@@ -1,0 +1,121 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0327
+taskUid: WI-0327-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0327-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the guard rule that routes every test run through STATE gate-run
+objective: Independently review the WI-0327 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0327/work-item.json
+    - .docs/work-items/WI-0327/steps/WI-0327-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0327/steps/WI-0327-20000000-implementation.yaml
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - .claude/scripts/sdlc-configuration.mjs
+    - config/defaults.json
+    - schemas/sdlc-config/v2/sdlc-config.schema.json
+    - .sdlc/config.json
+    - .claude/agents/sdlc-implementer.md
+    - .claude/agents/sdlc-reviewer.md
+    - .claude/agents/sdlc-integrator.md
+    - SKILL.md
+  informational:
+    - .docs/work-items/WI-0102/work-item.json
+    - .docs/work-items/WI-0108/work-item.json
+    - .docs/work-items/WI-0283/work-item.json
+dependsOn:
+  - WI-0327-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0327/steps/WI-0327-30000000-review.yaml
+  commitSubject: "WI-0327: review(agents): inspect the guard rule for direct test runs"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0327
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the guard rule and its reason, the forms and directories it covers, the configuration key and where the guard reads it, the text it leaves alone, the unchanged gate-run turns, the definitions and SKILL.md, the unaffected roles, the re-pinned tests, the new tests, the diff scope, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0327-20000000
+      result:
+        ref: WI-0327-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: For the implementer, reviewer and integrator, every direct start of a configured runner or gate the request lists (full suite and named files, `yarn`, `npx`, `node_modules/.bin`, `timeout` and `time`, subshell, `sh -c`, background, any working directory) is refused with the `STATE gate-run --work-item <ID> --agent <role> --command "<command>"` form in the reason, and the same command as the `--command` value of `gate-run` is allowed.
+        purpose: Verify the requested refusal.
+        required: true
+        evidenceRefs:
+          - WI-0327-20000000#result/implementation
+      - id: CRIT-002
+        statement: The runners come from `testRunners` and `gates` of the configuration `STATE config` prints for the hook's repository, with no runner built in; `testRunners` is a team policy key in the schema, the rules and the defaults (`[]`), the sdlc repository sets `["vitest"]`, and SKILL.md describes the key and the rule; text that only names a runner (search pattern, `echo`, commit message, data heredoc) is not refused.
+        purpose: Verify the configuration and the text exemption.
+        required: true
+        evidenceRefs:
+          - WI-0327-20000000#result/implementation
+      - id: CRIT-003
+        statement: '`gate-run` is unchanged and named-file runs take its `gateConcurrency` turns; the three definitions say named-file runs go through `STATE gate-run` and the integrator rebuilds through it; no other role, no call of another agent and no other guard rule decides differently; `gateConcurrency`, the caps, time limits and worker counts are unchanged.'
+        purpose: Verify the limit, the definitions and that nothing else changes.
+        required: true
+        evidenceRefs:
+          - WI-0327-20000000#result/implementation
+      - id: CRIT-004
+        statement: Only the owned paths and WI-0327 records change; the re-pinned tests change only expected values, with no marker added, moved or removed and no test renamed; each executable test case has exactly one marker, and each that its pass criteria say fails on master does (TC-TEXT-ONLY, TC-OTHER-ROLES and TC-GATE-RUN-NAMED-FILES pass on master by design); the operational case has a verification entry; tests read no .docs/work-items data, live state, HOME or sdlc home; and the gates pass.
+        purpose: Verify scope, traceability and gates.
+        required: true
+        evidenceRefs:
+          - WI-0327-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0327-20000000#result/implementation
+        purpose: Inspect the guard, the configuration, the definitions, SKILL.md and the tests.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not prove how live agents respond to a refusal or how the host's load changes, and does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0327/steps/WI-0327-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null

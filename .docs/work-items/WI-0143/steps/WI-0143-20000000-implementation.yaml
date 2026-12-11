@@ -78,6 +78,9 @@ governance:
     - tests/agent-definitions.test.ts
     - tests/command-discovery.test.ts
     - tests/collection-list-removal.test.ts
+    - tests/support/cli-command-fixture.ts
+    - tests/fixtures/cli-help/work-item-withdraw.txt
+    - tests/fixtures/cli-help/work-item.txt
   commitSubject: "WI-0143: feat(work-item): add work-item withdraw and the withdrawn status"
   commitBody:
     requiredSections:
@@ -117,7 +120,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -290,6 +293,9 @@ task:
       - tests/agent-definitions.test.ts
       - tests/command-discovery.test.ts
       - tests/collection-list-removal.test.ts
+      - tests/support/cli-command-fixture.ts
+      - tests/fixtures/cli-help/work-item-withdraw.txt
+      - tests/fixtures/cli-help/work-item.txt
     nonGoals:
       - Add no status other than `withdrawn`; do not change work-item/v2, `work-item start`, the Git hooks, or `work-item new`; see the work item's non-goals.
       - Do not abandon started items or remove branches or worktrees; that is WI-0135.
@@ -308,4 +314,319 @@ task:
       - Add `cli/commands/work-item/withdraw.command.ts` to the pinned lists of tests/command-discovery.test.ts and of WI-0050-10000000_TC-COMMAND-REGRESSION in tests/collection-list-removal.test.ts; these entries get no WI-0143 marker.
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0143-10000000_TC-* id, with the id in the test title."
       - Run the gates and the diff checks of TC-SCOPE-AND-GATES after the final edit, and record a verification.tests entry for it.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: 'Adds the `withdrawn` status (optional `status: withdrawn` request front-matter key; `withdrawn` value of the work-item/v3 and v4 status),
+        the `sdlc work-item withdraw` command with its cli-work-item-withdraw/v1 response, and teaches discovery, the list filter, `work-item next`, both
+        dispatch classifiers, `work-item new edit`, the agent guard and the planner precondition the status; SKILL.md section 3.5 and the statuses index document
+        it.'
+      changes:
+      - id: WI-0143-20000000_CHANGE-001
+        type: schema
+        summary: work-item-request/v1 gains the optional `status` property (const `withdrawn`); work-item/v3 and v4 gain `withdrawn` in the
+          `status` enum, a oneOf entry and examples, identically.
+        objectiveRefs:
+        - WI-0143-20000000_OBJ-001
+        paths:
+        - schemas/work-item-request/v1/work-item-request.schema.json
+        - schemas/work-item/v3/work-item.schema.json
+        - schemas/work-item/v4/work-item.schema.json
+      - id: WI-0143-20000000_CHANGE-002
+        type: production-code
+        summary: parseRequestDocument accepts a third front-matter key `status` whose only value is `withdrawn` and reports it (RequestDocument.status, WITHDRAWN_STATUS);
+          any other status value still breaks the rule.
+        objectiveRefs:
+        - WI-0143-20000000_OBJ-001
+        - WI-0143-20000000_OBJ-008
+        paths:
+        - src/core/work-item-request.ts
+      - id: WI-0143-20000000_CHANGE-003
+        type: production-code
+        summary: 'New src/core/work-item-withdraw.ts (withdrawWorkItem) and src/cli/commands/work-item/withdraw.command.ts: reads the record from master only;
+          inserts `status: withdrawn` before the closing `---` of a front-matter request, converts a legacy `# Title` request to front matter (title, `priority:
+          medium`, `status: withdrawn`, then the bytes after the heading line), or replaces the top-level `status` value of a planned work-item.json in place;
+          refuses a planning branch, a started item (active or existing context branch), complete, any other status, a work-item/v2 record and a missing record;
+          already withdrawn is `changed: false`. Subject `<id>: withdraw: <title>`, `--reason` is the body; `message` in the report is the full commit message.'
+        objectiveRefs:
+        - WI-0143-20000000_OBJ-002
+        - WI-0143-20000000_OBJ-004
+        - WI-0143-20000000_OBJ-005
+        paths:
+        - src/core/work-item-withdraw.ts
+        - src/cli/commands/work-item/withdraw.command.ts
+        - schemas/sdlc-cli-work-item-withdraw/v1/sdlc-cli-work-item-withdraw.schema.json
+      - id: WI-0143-20000000_CHANGE-004
+        type: production-code
+        summary: 'src/core/work-item-new-edit.ts: the commit path of `new edit` (dirty-checkout refusal, snapshot/write/commitToBranch with the expected parent,
+          rollback of CommittedButNotStagedError, restore) moves into the exported commitFileToMaster with a MasterCommitWording parameter whose default keeps
+          every `new edit` message byte-identical; withdraw uses it with its own wording. The edit keeps a `status: withdrawn` line (its result check now
+          also compares the status) and the invalid-document message names the optional key.'
+        objectiveRefs:
+        - WI-0143-20000000_OBJ-003
+        - WI-0143-20000000_OBJ-008
+        paths:
+        - src/core/work-item-new-edit.ts
+      - id: WI-0143-20000000_CHANGE-005
+        type: production-code
+        summary: 'Readers and selectors: discovery reports a withdrawn request as `withdrawn`; `withdrawn` joins WORK_ITEM_LIST_STATUSES; selectNextWorkItem
+          and nextWorkItem pass over `withdrawn` items as over `complete` ones (only `complete` satisfies dependsOn); classifyWorkItem of src/core/work-item-dispatch.ts
+          and the request-only branch of classifyRepository of .claude/scripts/sdlc-dispatch-preview.mjs give a withdrawn request stage `other` with reason
+          "work item is withdrawn (request only)".'
+        objectiveRefs:
+        - WI-0143-20000000_OBJ-006
+        - WI-0143-20000000_OBJ-007
+        paths:
+        - src/core/discovery.ts
+        - src/core/work-item-list-filter.ts
+        - src/core/work-item-next.ts
+        - src/core/work-item-dispatch.ts
+        - .claude/scripts/sdlc-dispatch-preview.mjs
+      - id: WI-0143-20000000_CHANGE-006
+        type: production-code
+        summary: sdlcAction of the agent guard reports `work-item withdraw`, so the read-only, dispatcher, strategy-reviewer and scope-request-reviewer roles
+          are kept from it as from `work-item new`; the sdlc-planner precondition states that a withdrawn request is not `written` and is reported instead
+          of planned.
+        objectiveRefs:
+        - WI-0143-20000000_OBJ-007
+        - WI-0143-20000000_OBJ-010
+        paths:
+        - .claude/hooks/sdlc-agent-guard.mjs
+        - .claude/agents/sdlc-planner.md
+      - id: WI-0143-20000000_CHANGE-007
+        type: documentation
+        summary: 'SKILL.md: a `work-item withdraw` row in the section 2 table, the optional `status` key in section 3.1, the kept status line in the `new
+          edit` description, `withdrawn` in the `work-item next` description, and a new section 3.5 describing the command and the status; .docs/work-item-statuses/README.md
+          lists do-not-work.md.'
+        objectiveRefs:
+        - WI-0143-20000000_OBJ-009
+        paths:
+        - SKILL.md
+        - .docs/work-item-statuses/README.md
+      - id: WI-0143-20000000_CHANGE-008
+        type: test-code
+        summary: Marked WI-0143 tests in the new tests/work-item-withdraw.test.ts and in the existing test files named by the strategy; withdraw.command.ts
+          added to the pinned command-module lists of tests/command-discovery.test.ts and WI-0050-10000000_TC-COMMAND-REGRESSION (no marker).
+        objectiveRefs:
+        - WI-0143-20000000_OBJ-001
+        - WI-0143-20000000_OBJ-002
+        - WI-0143-20000000_OBJ-003
+        - WI-0143-20000000_OBJ-004
+        - WI-0143-20000000_OBJ-005
+        - WI-0143-20000000_OBJ-006
+        - WI-0143-20000000_OBJ-007
+        - WI-0143-20000000_OBJ-008
+        - WI-0143-20000000_OBJ-010
+        paths:
+        - tests/work-item-withdraw.test.ts
+        - tests/work-item-new.test.ts
+        - tests/work-item-dependencies.test.ts
+        - tests/work-item-summary.test.ts
+        - tests/work-item-list-filter.test.ts
+        - tests/work-item-next.test.ts
+        - tests/work-item-dispatch.test.ts
+        - tests/claude-entry-dispatch.test.ts
+        - tests/work-item-new-edit.test.ts
+        - tests/agent-definitions.test.ts
+        - tests/command-discovery.test.ts
+        - tests/collection-list-removal.test.ts
+      - id: WI-0143-20000000_CHANGE-009
+        type: test-code
+        summary: 'Added after the approved scope request (3913b415): tests/support/cli-command-fixture.ts gains the `work-item withdraw` rows (success
+          on the legacy request-only WI-0904, success #planned on the planned WI-0901 with --reason, json, missing --work-item, invalid #malformed, #no-record,
+          #complete, #empty-reason, #duplicate, unknown), their captured literals and the parser snapshot entry; tests/fixtures/cli-help/work-item-withdraw.txt
+          is the new golden help, and tests/fixtures/cli-help/work-item.txt lists the command. Only entries for the new command are added; no existing
+          row, literal or golden line changes. The literals and goldens were generated by running each row with runRow and the built help twice, with
+          identical output (.claude/.scratch/WI-0143/implementer-generate.mts, implementer-literals-1 and -2).'
+        objectiveRefs:
+        - WI-0143-20000000_OBJ-002
+        paths:
+        - tests/support/cli-command-fixture.ts
+        - tests/fixtures/cli-help/work-item-withdraw.txt
+        - tests/fixtures/cli-help/work-item.txt
+      - id: WI-0143-20000000_CHANGE-010
+        type: test-code
+        summary: 'Rework round 1 (integrator handoff): the branch was rebased onto master 1c4cf3bf, reusing the integrator''s conflict resolution
+          (rebased tip a099f398 onto a61b7015, then a conflict-free rebase over four .docs-only master commits). The resolution keeps both work items''
+          requirements: `status` is one more optional request front-matter key beside WI-0150''s authoredBy/fromRepository and WI-0156''s dependsOn
+          (OPTIONAL_KEYS of src/core/work-item-request.ts and OPTIONAL_REQUEST_KEYS of .claude/scripts/sdlc-dispatch-preview.mjs), `work-item new
+          edit` keeps it with the origin keys, a withdrawn request is stage `other` before the request-dependsOn wait of WI-0156 is checked (and adds no
+          waits in the preview), the work-item-request/v1 schema diff against master is only the `status` property, and the WI-0166/WI-0167 list-filter
+          tests and the WI-0143 TC-LIST-WITHDRAWN test are both kept. Two WI-0143 tests pinned to pre-rebase output contracts were updated to master''s:
+          TC-NEXT-PASSES-OVER-WITHDRAWN now expects cli-work-item-next/v3 and the WI-0152 blocker shape (`dependency` and `reason: incomplete`, through the
+          file''s `blocker` helper) for the withdrawn dependency; TC-REQUEST-STATUS-READERS now expects the WI-0101 plain summary lines `Status: written`,
+          blank, `Tasks: none`, blank before the body. `written` is what WI-0143_REQ_008_AC_002 requires, since the --json summary of a withdrawn request
+          must equal that of the same request without `status`. No master test assertion changed.'
+        objectiveRefs:
+        - WI-0143-20000000_OBJ-007
+        - WI-0143-20000000_OBJ-008
+        paths:
+        - tests/work-item-next.test.ts
+        - tests/work-item-summary.test.ts
+      testImplementations:
+      - testCaseRef: WI-0143-10000000#test-case/WI-0143-10000000_TC-REQUEST-STATUS-SCHEMA
+        path: tests/work-item-new.test.ts
+        selector: WI-0143-10000000_TC-REQUEST-STATUS-SCHEMA
+        traceMarker: '// SDLC-TEST-CASE: WI-0143-10000000_TC-REQUEST-STATUS-SCHEMA'
+      - testCaseRef: WI-0143-10000000#test-case/WI-0143-10000000_TC-WORK-ITEM-STATUS-SCHEMA
+        path: tests/work-item-dependencies.test.ts
+        selector: WI-0143-10000000_TC-WORK-ITEM-STATUS-SCHEMA
+        traceMarker: '// SDLC-TEST-CASE: WI-0143-10000000_TC-WORK-ITEM-STATUS-SCHEMA'
+      - testCaseRef: WI-0143-10000000#test-case/WI-0143-10000000_TC-REQUEST-STATUS-READERS
+        path: tests/work-item-summary.test.ts
+        selector: WI-0143-10000000_TC-REQUEST-STATUS-READERS
+        traceMarker: '// SDLC-TEST-CASE: WI-0143-10000000_TC-REQUEST-STATUS-READERS'
+      - testCaseRef: WI-0143-10000000#test-case/WI-0143-10000000_TC-WITHDRAW-REQUEST-ONLY
+        path: tests/work-item-withdraw.test.ts
+        selector: WI-0143-10000000_TC-WITHDRAW-REQUEST-ONLY
+        traceMarker: '// SDLC-TEST-CASE: WI-0143-10000000_TC-WITHDRAW-REQUEST-ONLY'
+      - testCaseRef: WI-0143-10000000#test-case/WI-0143-10000000_TC-WITHDRAW-PLANNED
+        path: tests/work-item-withdraw.test.ts
+        selector: WI-0143-10000000_TC-WITHDRAW-PLANNED
+        traceMarker: '// SDLC-TEST-CASE: WI-0143-10000000_TC-WITHDRAW-PLANNED'
+      - testCaseRef: WI-0143-10000000#test-case/WI-0143-10000000_TC-WITHDRAW-REPORT-AND-MASTER-ONLY
+        path: tests/work-item-withdraw.test.ts
+        selector: WI-0143-10000000_TC-WITHDRAW-REPORT-AND-MASTER-ONLY
+        traceMarker: '// SDLC-TEST-CASE: WI-0143-10000000_TC-WITHDRAW-REPORT-AND-MASTER-ONLY'
+      - testCaseRef: WI-0143-10000000#test-case/WI-0143-10000000_TC-WITHDRAW-COMMIT-SAFETY
+        path: tests/work-item-withdraw.test.ts
+        selector: WI-0143-10000000_TC-WITHDRAW-COMMIT-SAFETY
+        traceMarker: '// SDLC-TEST-CASE: WI-0143-10000000_TC-WITHDRAW-COMMIT-SAFETY'
+      - testCaseRef: WI-0143-10000000#test-case/WI-0143-10000000_TC-WITHDRAW-REFUSALS
+        path: tests/work-item-withdraw.test.ts
+        selector: WI-0143-10000000_TC-WITHDRAW-REFUSALS
+        traceMarker: '// SDLC-TEST-CASE: WI-0143-10000000_TC-WITHDRAW-REFUSALS'
+      - testCaseRef: WI-0143-10000000#test-case/WI-0143-10000000_TC-WITHDRAW-ALREADY-WITHDRAWN
+        path: tests/work-item-withdraw.test.ts
+        selector: WI-0143-10000000_TC-WITHDRAW-ALREADY-WITHDRAWN
+        traceMarker: '// SDLC-TEST-CASE: WI-0143-10000000_TC-WITHDRAW-ALREADY-WITHDRAWN'
+      - testCaseRef: WI-0143-10000000#test-case/WI-0143-10000000_TC-WITHDRAW-V2-REFUSED
+        path: tests/work-item-withdraw.test.ts
+        selector: WI-0143-10000000_TC-WITHDRAW-V2-REFUSED
+        traceMarker: '// SDLC-TEST-CASE: WI-0143-10000000_TC-WITHDRAW-V2-REFUSED'
+      - testCaseRef: WI-0143-10000000#test-case/WI-0143-10000000_TC-LIST-WITHDRAWN
+        path: tests/work-item-list-filter.test.ts
+        selector: WI-0143-10000000_TC-LIST-WITHDRAWN
+        traceMarker: '// SDLC-TEST-CASE: WI-0143-10000000_TC-LIST-WITHDRAWN'
+      - testCaseRef: WI-0143-10000000#test-case/WI-0143-10000000_TC-NEXT-PASSES-OVER-WITHDRAWN
+        path: tests/work-item-next.test.ts
+        selector: WI-0143-10000000_TC-NEXT-PASSES-OVER-WITHDRAWN
+        traceMarker: '// SDLC-TEST-CASE: WI-0143-10000000_TC-NEXT-PASSES-OVER-WITHDRAWN'
+      - testCaseRef: WI-0143-10000000#test-case/WI-0143-10000000_TC-DISPATCH-WITHDRAWN
+        path: tests/work-item-dispatch.test.ts
+        selector: WI-0143-10000000_TC-DISPATCH-WITHDRAWN
+        traceMarker: '// SDLC-TEST-CASE: WI-0143-10000000_TC-DISPATCH-WITHDRAWN'
+      - testCaseRef: WI-0143-10000000#test-case/WI-0143-10000000_TC-PREVIEW-WITHDRAWN
+        path: tests/claude-entry-dispatch.test.ts
+        selector: WI-0143-10000000_TC-PREVIEW-WITHDRAWN
+        traceMarker: '// SDLC-TEST-CASE: WI-0143-10000000_TC-PREVIEW-WITHDRAWN'
+      - testCaseRef: WI-0143-10000000#test-case/WI-0143-10000000_TC-EDIT-KEEPS-STATUS
+        path: tests/work-item-new-edit.test.ts
+        selector: WI-0143-10000000_TC-EDIT-KEEPS-STATUS
+        traceMarker: '// SDLC-TEST-CASE: WI-0143-10000000_TC-EDIT-KEEPS-STATUS'
+      - testCaseRef: WI-0143-10000000#test-case/WI-0143-10000000_TC-GUARD-WITHDRAW
+        path: tests/agent-definitions.test.ts
+        selector: WI-0143-10000000_TC-GUARD-WITHDRAW
+        traceMarker: '// SDLC-TEST-CASE: WI-0143-10000000_TC-GUARD-WITHDRAW'
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0143-20000000_OBJ-001
+      - WI-0143-20000000_OBJ-002
+      - WI-0143-20000000_OBJ-003
+      - WI-0143-20000000_OBJ-004
+      - WI-0143-20000000_OBJ-005
+      - WI-0143-20000000_OBJ-006
+      - WI-0143-20000000_OBJ-007
+      - WI-0143-20000000_OBJ-008
+      - WI-0143-20000000_OBJ-009
+      - WI-0143-20000000_OBJ-010
+      - WI-0143-20000000_OBJ-011
+      tests:
+      - id: WI-0143-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0143-10000000#test-case/WI-0143-10000000_TC-REQUEST-STATUS-SCHEMA
+        - WI-0143-10000000#test-case/WI-0143-10000000_TC-WORK-ITEM-STATUS-SCHEMA
+        - WI-0143-10000000#test-case/WI-0143-10000000_TC-REQUEST-STATUS-READERS
+        - WI-0143-10000000#test-case/WI-0143-10000000_TC-WITHDRAW-REQUEST-ONLY
+        - WI-0143-10000000#test-case/WI-0143-10000000_TC-WITHDRAW-PLANNED
+        - WI-0143-10000000#test-case/WI-0143-10000000_TC-WITHDRAW-REPORT-AND-MASTER-ONLY
+        - WI-0143-10000000#test-case/WI-0143-10000000_TC-WITHDRAW-COMMIT-SAFETY
+        - WI-0143-10000000#test-case/WI-0143-10000000_TC-WITHDRAW-REFUSALS
+        - WI-0143-10000000#test-case/WI-0143-10000000_TC-WITHDRAW-ALREADY-WITHDRAWN
+        - WI-0143-10000000#test-case/WI-0143-10000000_TC-WITHDRAW-V2-REFUSED
+        - WI-0143-10000000#test-case/WI-0143-10000000_TC-LIST-WITHDRAWN
+        - WI-0143-10000000#test-case/WI-0143-10000000_TC-NEXT-PASSES-OVER-WITHDRAWN
+        - WI-0143-10000000#test-case/WI-0143-10000000_TC-DISPATCH-WITHDRAWN
+        - WI-0143-10000000#test-case/WI-0143-10000000_TC-PREVIEW-WITHDRAWN
+        - WI-0143-10000000#test-case/WI-0143-10000000_TC-EDIT-KEEPS-STATUS
+        - WI-0143-10000000#test-case/WI-0143-10000000_TC-GUARD-WITHDRAW
+        command: npx vitest run --reporter=verbose tests/work-item-new.test.ts tests/work-item-dependencies.test.ts tests/work-item-summary.test.ts tests/work-item-list-filter.test.ts
+          tests/work-item-next.test.ts tests/work-item-dispatch.test.ts tests/claude-entry-dispatch.test.ts tests/work-item-new-edit.test.ts tests/agent-definitions.test.ts
+          tests/work-item-withdraw.test.ts -t WI-0143
+        status: passed
+        result: 'All 16 WI-0143 tests pass (exit 0; 16 passed, 276 skipped by the filter), and all 308 tests of the twelve touched test files pass together.
+          Fail-without-change proof: a scratch clone of the start commit 3940038 with only the test files copied in (production code unchanged) failed all
+          16 WI-0143 tests (output in .claude/.scratch/WI-0143/implementer-red-run.txt of the implementer''s worktree): of the seven tests of tests/work-item-withdraw.test.ts,
+          TC-WITHDRAW-REQUEST-ONLY, TC-WITHDRAW-PLANNED, TC-WITHDRAW-REPORT-AND-MASTER-ONLY and TC-WITHDRAW-ALREADY-WITHDRAWN with `Unknown arguments: ...
+          withdraw` (exit 2), TC-WITHDRAW-REFUSALS and TC-WITHDRAW-V2-REFUSED with `expected 2 to be 1`, and TC-WITHDRAW-COMMIT-SAFETY with `expected ''''
+          not to be ''''` (no commit was attempted); TC-EDIT-KEEPS-STATUS with `Unknown arguments: ... withdraw`; TC-REQUEST-STATUS-SCHEMA because the closed
+          schema rejects `status`, TC-WORK-ITEM-STATUS-SCHEMA because the enum lacks `withdrawn`, TC-REQUEST-STATUS-READERS, TC-LIST-WITHDRAWN and TC-NEXT-PASSES-OVER-WITHDRAWN
+          because the withdrawn request was an invalid document, TC-DISPATCH-WITHDRAWN and TC-PREVIEW-WITHDRAWN because the withdrawn request got stage `plan`,
+          and TC-GUARD-WITHDRAW with `read-only: sdlc work-item withdraw ...: expected +0 to be 2`. The three pinned-list tests (WI-0044 and WI-0045 TC-COMMAND-DISCOVERY,
+          WI-0050 TC-COMMAND-REGRESSION) also failed there because the listed module did not exist; the 289 other tests of those files passed either way.
+          No new test passed without the change. Rework round 1: after the rebase onto master the WI-0143 tests of tests/work-item-next.test.ts and
+          tests/work-item-summary.test.ts pass (62 passed, .claude/.scratch/WI-0143/implementer-rework-focused-1.txt), with the
+          expectations updated to master''s cli-work-item-next/v3 blocker and WI-0101 summary lines (CHANGE-010).'
+      - id: WI-0143-20000000_EXEC-002
+        type: inspection
+        testCaseRefs:
+        - WI-0143-10000000#test-case/WI-0143-10000000_TC-DOCS-AND-PLANNER
+        command: Read SKILL.md (section 2 table row `work-item withdraw`; section 3.1 `status` bullet; the `new edit` bullet; section 3.5; the `work-item
+          next` paragraph), .docs/work-item-statuses/README.md (index table) and .claude/agents/sdlc-planner.md (precondition) against WI-0143_REQ_007_AC_004
+          and WI-0143_REQ_009_AC_001.
+        status: passed
+        result: 'SKILL.md has the `work-item withdraw` row; section 3.5 states what is withdrawn (request-only front matter, legacy conversion, planned work-item.json
+          without context branch), the one master commit with subject `<id>: withdraw: <title>` and --reason as body, the refusals, and the no-op for an item
+          already withdrawn; section 3.1 documents the optional `status: withdrawn` key; section 3.5 and the `work-item next` paragraph state the work-item
+          status value, that `work-item list` shows it, that `work-item next` and dispatch pass over it, and that it never satisfies dependsOn. The README
+          index has a do-not-work.md row. The planner precondition says a request with `status: withdrawn` is not `written` and is reported instead of planned.'
+      - id: WI-0143-20000000_EXEC-003
+        type: operational
+        testCaseRefs:
+        - WI-0143-10000000#test-case/WI-0143-10000000_TC-SCOPE-AND-GATES
+        command: yarn typecheck; yarn build; yarn test; HOME="$PWD/.schema-validate-home" env -u SDLC_CONFIG schema-validate --root schemas $(find schemas
+          -type f -name '*.schema.json' -print | sort); node ./bin/cli.js work-item validate --work-item WI-0143 --json
+        status: passed
+        result: 'Passed after the approved scope request, run in the worktree after the final source and fixture edit: yarn typecheck exit 0; yarn build
+          exit 0; yarn test exit 0 (42 files; 784 passed, 1 skipped, 0 failed); schema-validate exit 0 (every schema PASS); node ./bin/cli.js work-item
+          validate --work-item WI-0143 --json exit 0 (valid, no findings). The 11 tests of tests/cli-help.test.ts and tests/cli-command-behavior.test.ts that
+          failed before the scope request (output in .claude/.scratch/WI-0143/implementer-resume-fixture-red.txt) pass with the withdraw rows, literals and
+          goldens (24 passed, implementer-resume-fixture-green.txt). The branch diff against master lists only the task''s ownedPaths and paths under
+          .docs/work-items/WI-0143/; the three schema diffs add only the `status` key and the `withdrawn` value; existing tests keep their assertions except
+          the command module added to the pinned lists of tests/command-discovery.test.ts and WI-0050-10000000_TC-COMMAND-REGRESSION, and the fixture
+          file and goldens only gain entries for the new command. Outputs in .claude/.scratch/WI-0143/implementer-resume-*.txt and implementer-resume-validate.json.
+          The record edits after the run touched only this task record and were rechecked with work-item validate and sdlc hook precommit testCase.
+          Rework round 1, after the rebase onto master 1c4cf3bf and the final test edit, each through STATE gate-run in the worktree: yarn typecheck exit 0;
+          yarn build exit 0; yarn test exit 0 (46 files; 1043 passed, 1 skipped, 0 failed; before the two WI-0143 test updates the same suite failed only
+          TC-NEXT-PASSES-OVER-WITHDRAWN and TC-REQUEST-STATUS-READERS, 1041 passed); schema-validate exit 0; node ./bin/cli.js work-item validate
+          --work-item WI-0143 --json exit 0 (valid); node ./bin/cli.js work-item trace --work-item WI-0143 --json exit 0 (53 rows, 0 gaps); STATE validate
+          exit 0. `git diff master --numstat -- tests/` shows no deleted line in any test file. Outputs in .claude/.scratch/WI-0143/implementer-rework-*.'
+    limitations:
+    - 'Strategy addition: WI-0143-10000000_TC-WITHDRAW-V2-REFUSED (required, covers WI-0143_REQ_002_AC_003) was added during implementation: a planned work-item/v2
+      record cannot hold `withdrawn` (schemas/work-item/v2 is a forbidden write), so the command refuses it rather than commit an invalid record.'
+    - 'Strategy wording finding: FIX-WITHDRAW-REPO says a linked worktree on another branch serves as the non-master checkout while the main checkout is on
+      master; Git.commitToBranch refuses to commit to a branch checked out in another worktree, so TC-WITHDRAW-REPORT-AND-MASTER-ONLY switches the main checkout
+      to branch `work` (master checked out nowhere), as createBranchFixture of tests/work-item-new-edit.test.ts does, and then switches back to master for
+      the master-checkout run.'
+    - 'Classifier difference (outside the acceptance criteria, which cover valid requests): for a malformed request that also carries `status: withdrawn`,
+      `sdlc work-item dispatch` parses strictly (parseRequestDocument) and gives stage `plan`, while the preview''s lightweight front-matter read gives `other`.'
+    - 'Finding (rework round 1): `work-item list` reports a withdrawn request as `withdrawn`, while `work-item summary` prints `Status: written` for it
+      (plain and --json). WI-0143_REQ_008_AC_002 requires the --json summary to equal that of the same request without `status`, so summary keeps
+      WI-0101''s `written` for every request-only item; showing `withdrawn` there would need a requirement change.'
+    - 'Finding (rework round 1): in .claude/scripts/sdlc-dispatch-preview.mjs a withdrawn request adds no waits, but a withdrawn work-item.json still adds
+      its dependsOn entries as waits through master''s record path (as a `deferred` record does), so it can raise the effective priority and unblocks
+      weight of the work items it depends on. WI-0143_REQ_007 says nothing about the unblocks ranking, so this is left unchanged.'
+    - The command validates the committed record by construction (only `status` changes, checked by parsing) and does not run the work-item validator itself;
+      TC-WITHDRAW-PLANNED validates the committed v3 and v4 records against their schemas.

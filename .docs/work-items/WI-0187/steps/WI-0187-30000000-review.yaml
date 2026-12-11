@@ -4,7 +4,7 @@ taskUid: WI-0187-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0187-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review validating staged work items with the schemas of the tree being committed
 objective: Independently review the WI-0187 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -54,7 +54,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -124,4 +124,167 @@ task:
         ref: .docs/work-items/WI-0187/steps/WI-0187-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 re-review of rebased branch tip aa1e2a4 (implementation commit 376f35a, merge base ed9677f), rebased by the integrator from c306bec on 18d22a7. The decision stays accepted: no high finding. `git range-diff 18d22a7..c306bec ed9677f..aa1e2a4` maps both commits as `=` (.claude/.scratch/WI-0187/reviewer-rr-range-diff.txt), so the hook, the tests and the records are unchanged and the round-1 mutation runs (EVID-003) still apply. The only WI-0187 path that master changed since 18d22a7 is SKILL.md, in 1daa81e (WI-0165, WI-0165_REQ_006: the section 2 `work-item update-priority` row and section 3.4), 38faa3b (WI-0152, WI-0152_REQ_006: the `work-item next` row and the section 5 dependsOn passages for foreign dependencies, next/v3 and dispatch) and 9f0fb34 (WI-0183, scope help-and-guide: `work-item new --file` in section 3.1). WI-0187 adds only the paragraph and four sub-bullets of the section 7 pre-commit bullet; the hunks do not touch each other, and the merged file keeps both texts unchanged. The demands do not compete: none of the three says which CLI or schemas pre-commit or `work-item validate` uses, and the only other such sentence in SKILL.md (section 2: schema resolution is package-owned unless the configuration selects another registry) agrees with the hook selecting a registry through configuration. Master's WI-0180 (e3966ae, merged after 18d22a7) dropped the review receipt timestamps from the required properties; after the rebase the branch's schemas are master's, so this record, which omits them, now validates with the branch-built CLI and with the main checkout's CLI alike. The reviewer reran every gate on aa1e2a4: yarn typecheck 0, yarn build 0, vitest with JSON results exit 0 (795 tests: 794 passed, 0 failed, 1 skipped, the pre-existing conditional WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA; all three WI-0187 tests passed), the schema-validate gate 0 (77 PASS), work-item validate valid with 0 findings and 0 pending (branch CLI and main checkout CLI), work-item trace valid with 9 rows, 0 gaps, 0 unresolved, task validate 0 for all three tasks, `hook precommit testCase` 0 with the branch diff staged on ed9677f in a scratch clone, `git diff master...HEAD --check` clean, and `git merge-tree --write-tree master HEAD` exits 0. work-item merge-check is not registered in this build. The round-1 review follows. Round 1 review of branch tip 6cbea32 (WI-0187-tree-schemas-pre-commit, merge base 18d22a7; one implementation commit). The decision is accepted: no high finding. preCommit in scripts/git_hooks.mjs now computes the work items to validate once and, when at least one is not request-only, calls treeSchemaRegistry(root): the index (`git show :package.json`, which honors the GIT_INDEX_FILE Git hands the hook) must hold a package.json whose string `name` equals the `name` of the package.json beside the dispatcher, and `git ls-files --stage -- schemas/` must list files; the indexed blob ids are compared with Git blob hashes of the files under the dispatcher's schemas/ (path set and bytes); when they differ, `git checkout-index --prefix=<mkdtemp>/registry/ -z --stdin` copies the index's schemas/, a config.json with the sdlc config/v1 `schema`, `schemaRegistryRoot: <registry>` and the other properties of a caller's SDLC_CONFIG layer is written to <mkdtemp>/config, one notice line is printed, the `work-item validate` spawns (only those) get SDLC_CONFIG=<config>, and the directory is removed in finally. nodejs-common's resolveConfigJson merges that layer over the application and home layers, so the home `repositories` registry is kept, and commandContext selects the copy. A failure to prepare the copy blocks the commit with one line; consumers and equal schemas run the spawns exactly as before (no env option). The validation loop, its output and failure lines, the `hook precommit testCase` spawn, prePush, postMerge and preMergeCommit are unchanged. SKILL.md section 7 states the rule, the notice, the older-branch effect and the review control for a loosened schema. The reviewer ran the gates on 6cbea32: yarn typecheck 0, yarn build 0, vitest with JSON results run 1 exit 1 (754 passed, 1 failed, 1 skipped: tests/git.test.ts `cleans the temporary index when isolated client setup fails`, the pre-existing tmpdir race that the active WI-0105 is fixing; it passed on an isolated rerun of tests/git.test.ts) and run 2 exit 0 (756 tests: 755 passed, 0 failed, 1 skipped, the pre-existing conditional WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA); all three WI-0187 tests passed in both runs. work-item validate valid with 0 findings and 0 pending, work-item trace valid with 9 rows, 0 gaps, 0 unresolved, task validate 0 for all three tasks, `git diff master...HEAD --check` clean, and `git merge-tree --write-tree master HEAD` exits 0. A mutation in a copy outside the worktree (always build the registry, skipping the sameness check) is caught by TC-BRANCH-SCHEMA-ACCEPTED at the master no-notice assertion. With the real HOME, the main checkout's CLI honors such a layer: selecting a copy of this branch's schemas/ it reports this record's omitted receipt timestamps, which master's schemas accept. work-item merge-check is not registered in this build. Five lesser findings, none pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "treeSchemaRegistry decides the sdlc repository from the index (package.json `name` equal to the dispatcher's package.json `name`, files under schemas/) and copies the index's schemas/ with checkout-index into a temporary registry selected through an SDLC_CONFIG layer that sets schemaRegistryRoot; configuration.ts assertConfig accepts exactly schema, repositoryRoot, schemaRegistryRoot and repositories, and commandContext resolves `<schemaRegistryRoot>/schemas`, which is where checkout-index writes. TC-BRANCH-SCHEMA-ACCEPTED commits, in a linked worktree started with `work-item start`, the work-item/v3 schema without `objective` in `required` together with the WI-0032 record without `objective` (exit 0, HEAD~1 the previous tip, both files in HEAD), then stages the same record on master in the main checkout and asserts the `objective` finding, the blocked line and an unchanged HEAD. The recorded fail-before run (EXEC-001) refused the branch commit with the main checkout's `objective` finding, the defect of the request; a HEAD-based implementation would fail too, because the schema change is staged in the same commit. With the real HOME and its home configuration layer, the main checkout's CLI selects a registry passed this way (EVID-005)."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+          - EVID-005
+        findingRefs:
+          - "#finding/WI-0187-30000000_FIND-004"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "The validation loop and its failure line `Work-item validation failed for <ID>. Commit blocked.` are unchanged, so a record the selected schemas reject is refused as before. TC-BRANCH-SCHEMA-REFUSED commits the `objective` schema change, stages a record without `title` (still required), and asserts a non-zero exit, the `title` finding, the blocked line, HEAD unchanged and the record still staged; it then removes `title` from `required` in the working-tree schema only and asserts the same refusal with ` M <schema>` unstaged. The schemas come from the index (ls-files and checkout-index), never the working tree; the implementer's working-tree mutant (cp -R of schemas/ instead of checkout-index, .claude/.scratch/WI-0187/implementer-worktree-mutant.txt) is caught by the second commit's exit-code assertion."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0187-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "The notice is printed once, before the loop, only when treeSchemaRegistry returned a registry, which happens only when toValidate is non-empty and the index's schemas differ from the dispatcher's schemas/; the line contains `schemas of the tree being committed`. TC-BRANCH-SCHEMA-ACCEPTED asserts exactly one such line on the accepted branch commit and none on the refused master commit; TC-BRANCH-SCHEMA-REFUSED asserts exactly one on the refused branch commit. The reviewer's mutant that always builds the registry fails TC-BRANCH-SCHEMA-ACCEPTED at the master assertion (tests/git-hooks.test.ts:1227, .claude/.scratch/WI-0187/reviewer-mutant-always-registry.txt). The no-work-item case is met by the `toValidate.length > 0` guard (inspection; the strategy defines no test for it)."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0187-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "A consumer index whose package.json `name` differs (or has none, or no package.json) makes treeSchemaRegistry return null before any schema read, and the spawn then has no env option, exactly as before. TC-CONSUMER-OWN-SCHEMAS installs hooks from an sdlc fixture named `sdlc-fixture` (tests/foreign-repository-hooks.test.ts:93) into a consumer named `consumer` (line 105) that commits schemas/work-item/v3/work-item.schema.json, and asserts one logged invocation of the fixture's bin/cli.js with `work-item validate --work-item WI-0099 --json`, cwd the consumer and sdlcConfig null, and no notice line. The implementer's mutant without the two name checks fails it with a /tmp/sdlc-pre-commit-schemas-*/config sdlcConfig (EXEC-002), so the name comparison is exercised."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-005"
+        status: satisfied
+        summary: "The added paragraph and four sub-bullets of the section 7 pre-commit bullet state: in the sdlc repository (index package.json with the installed package's name and files under schemas/) the index's schemas, never the working tree's; the temporary registry and SDLC_CONFIG layer, and one line when they differ from the main checkout's schemas/, nothing when equal; a failure to copy blocks the commit; non-conforming records are refused as before; every other repository, also one with its own schemas/, keeps the installed CLI's schemas with no SDLC_CONFIG; a branch cut before a schema change is validated with its own older schemas until brought up to date; and a loosened schema, even in the same commit, passes because the hook checks only that records and schemas agree, so the control is the review of the schema change (ownedPaths, forbiddenFileWrites, requirements, scope), with no hook or merge-time check. Each clause matches treeSchemaRegistry and preCommit; preMergeCommit is unchanged."
+        evidenceRefs:
+          - EVID-001
+          - EVID-004
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-006"
+        status: satisfied
+        summary: "`git diff --name-status master...HEAD` lists scripts/git_hooks.mjs, tests/git-hooks.test.ts, tests/foreign-repository-hooks.test.ts, SKILL.md and the WI-0187 test-strategy and implementation records; every non-record path is in the implementation ownedPaths, the strategy record change is only `defined` to `awaiting-review` as the implementer definition prescribes, and no path is under src/, bin/, schemas/, scripts/install.mjs, .claude/agents/, .claude/hooks/, .claude/scripts/, .docs/work-items/WI-0109/, .docs/work-items/WI-0180/ or .env. The hook diff removes no check and adds no switch: SDLC_CONFIG is read only to keep a caller's layer, never to skip validation; the testCase spawn, testCaseTraceCheckNeeded, prePush, postMerge and preMergeCommit are untouched. `git diff -U0 master...HEAD -- tests/` removes no line. Trace: three executable cases, each with one testImplementations entry and one committed marker directly above a test whose title holds the id (tests/git-hooks.test.ts:1199 and 1232, tests/foreign-repository-hooks.test.ts:613); TC-SKILL-PRE-COMMIT-SCHEMAS (inspection) and TC-SCOPE-AND-GATES (operational) have verification entries, which the reviewer reproduced. Tests use mkdtemp repositories, a temporary HOME, SDLC_CONFIG unset and fixtures from tests/fixtures; no live .docs data, network or provider. Gates pass (run 2); run 1's single failure is the pre-existing WI-0105 tmpdir race."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0187-30000000_FIND-003"
+          - "#finding/WI-0187-30000000_FIND-005"
+    findings:
+      - id: WI-0187-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. sameFiles compares the index with the working-tree files under the dispatcher's schemas/, so an uncommitted, untracked or end-of-line-converted file there makes the schemas differ: the hook then validates with the index's schemas and prints the notice, also on master. This is the rule as WI-0187_REQ_003 states it (the main checkout's schemas are the directory beside the dispatcher, which is what the CLI loads by default), the implementer records it as a limitation, and validation still runs with the tree's own schemas, so nothing is skipped."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - scripts/git_hooks.mjs
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0187-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The failure branch (checkout-index fails, or a caller's SDLC_CONFIG names no absolute directory or holds a config.json that is not a JSON object) blocks the commit with one line but has no test. The strategy lists this as a non-goal, the branch fails closed, and the code is short enough to verify by inspection."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - scripts/git_hooks.mjs
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0187-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. callerConfigurationLayer checks a caller's SDLC_CONFIG with statSync, which follows symbolic links, while nodejs-common's inspectDirectory refuses a symlinked environment root (lstat) and a symlinked config path. In the sdlc repository with differing schemas, a caller layer the CLI would refuse is therefore copied into the hook's own layer and accepted. It changes no validation result for a record, only whether an unusual caller configuration is refused, and agents run with SDLC_CONFIG unset."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-006"
+        affectedRefs:
+          - scripts/git_hooks.mjs
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0187-30000000_FIND-004
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The hook pairs the main checkout's CLI code with the branch's schemas. If master's code comes to depend on a schema file that an older branch's tree lacks, that branch's validation fails until it is rebased. The non-goal record-source-and-validator-code keeps the main checkout's code by design, the failure is closed (the commit is blocked, nothing is skipped), and SKILL.md already tells an older branch it is validated with its own schemas until brought up to date."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - scripts/git_hooks.mjs
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0187-30000000_FIND-005
+        severity: informational
+        status: waived
+        message: "Priority lesser; predates the work item; not filed (duplicate). The reviewer's first full run failed tests/git.test.ts `cleans the temporary index when isolated client setup fails` with a foreign `git-index-*` entry in the shared tmpdir; it passed on an isolated rerun and in the second full run. WI-0105 (active, `BUG: the git.test temporary-index cleanup test sees other processes' git-index directories`) already covers it."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-006"
+        affectedRefs:
+          - tests/git.test.ts
+        evidenceRefs:
+          - EVID-002
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0187-20000000#result/implementation
+        claim: "The reviewer read the full `git diff master...HEAD` of 6cbea32 (six paths): the preCommit change and the four new functions of scripts/git_hooks.mjs, the SKILL.md text, both new describe blocks and their helpers, and the two records; and src/core/configuration.ts and nodejs-common's src/config/resolve.ts for the layer merge and schemaRegistryRoot handling."
+        tier: inspection
+        source: agent
+      - id: EVID-002
+        kind: test
+        ref: tests/git-hooks.test.ts
+        claim: "vitest run --reporter=json on 6cbea32 with SDLC_CONFIG unset: run 1 exit 1 with 756 tests, 754 passed, 1 failed (tests/git.test.ts tmpdir race, WI-0105), 1 skipped (.claude/.scratch/WI-0187/reviewer-suite.json); isolated rerun of tests/git.test.ts exit 0 (reviewer-git-test-rerun.json); run 2 exit 0 with 756 tests, 755 passed, 0 failed, 1 skipped, the pre-existing conditional WI-0056 case (reviewer-suite-2.json). The three WI-0187 tests passed in both runs."
+        tier: integration
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: scripts/git_hooks.mjs
+        claim: "In a copy of 6cbea32 outside the worktree, removing `if (sameFiles(indexed, dispatcherRoot, 'schemas')) return null;` (always build the registry) fails TC-BRANCH-SCHEMA-ACCEPTED at the master no-notice assertion, tests/git-hooks.test.ts:1227 (.claude/.scratch/WI-0187/reviewer-mutant-always-registry.txt). The implementer's fail-before run against the unchanged hook and its working-tree and consumer mutants are consistent with the code (implementer-fail-before-git-hooks.txt, implementer-worktree-mutant.txt, implementer-mutant-consumer.txt)."
+        tier: integration
+        source: agent
+      - id: EVID-004
+        kind: command
+        ref: .docs/work-items/WI-0187/steps/WI-0187-20000000-implementation.yaml
+        claim: "Reproduced EXEC-003 and EXEC-004 on 6cbea32: yarn typecheck 0 (reviewer-typecheck.txt), yarn build 0 (reviewer-build.txt), the suite as EVID-002, `node ./bin/cli.js work-item validate --work-item WI-0187 --json` valid with 0 findings and 0 pending (reviewer-validate.json), work-item trace valid with 9 rows, 0 gaps, 0 unresolved (reviewer-trace.json), task validate 0 for all three tasks, `git diff master...HEAD --check` clean, `git merge-tree --write-tree master HEAD` 0, and the SKILL.md bullet read against WI-0187_REQ_005_AC_001 and the code."
+        tier: cli-audit
+        source: host
+      - id: EVID-005
+        kind: command
+        ref: src/core/configuration.ts
+        claim: "With the real HOME (its ~/.sdlc/config.json sets repositoryRoot and repositories, not schemaRegistryRoot), the main checkout's bin/cli.js `work-item validate --work-item WI-0187 --json`, run in this worktree with SDLC_CONFIG naming a scratch layer that selects a copy of this branch's schemas/, reports exactly this review record's omitted `startedAt` and `finishedAt` (the branch's pre-WI-0180 review schema requires them), and exits 0 without the layer (master's schemas); so the layer the hook writes is honored over the home layer (.claude/.scratch/WI-0187/reviewer-real-home-layer.txt)."
+        tier: cli-audit
+        source: host
+      - id: EVID-006
+        kind: command
+        ref: SKILL.md
+        claim: "Re-review of rebased tip aa1e2a4 on ed9677f (shared file SKILL.md; master changes 1daa81e WI-0165_REQ_006 in section 2 and section 3.4, 38faa3b WI-0152_REQ_006 in section 2 and section 5, 9f0fb34 WI-0183 in section 3.1; none in section 7). range-diff maps both commits as `=` (.claude/.scratch/WI-0187/reviewer-rr-range-diff.txt); merge-tree with master exits 0. Gates on aa1e2a4: yarn typecheck 0 (reviewer-rr-typecheck.txt), yarn build 0 (reviewer-rr-build.txt), vitest --reporter=json with SDLC_CONFIG unset exit 0 with 795 tests, 794 passed, 0 failed, 1 pre-existing conditional skip, all three WI-0187 tests passed (reviewer-rr-suite.json); schema-validate gate 0 (reviewer-rr-schema-validate.txt); work-item validate valid, 0 findings, 0 pending with the branch CLI (reviewer-rr-validate.json) and the main checkout CLI (reviewer-rr-validate-main-cli.json); work-item trace valid, 9 rows, 0 gaps, 0 unresolved (reviewer-rr-trace.json); task validate 0 for all three tasks; `hook precommit testCase` exit 0 with the eight changed paths staged on ed9677f in a scratch clone, the three WI-0187 markers added one each (reviewer-rr-testcase-hook.txt); every changed path inside the implementation ownedPaths or .docs/work-items/WI-0187/, none under a forbiddenFileWrites entry; `git diff -U0 master...HEAD -- tests/` removes no line; each marker directly above a test whose title holds its id (tests/git-hooks.test.ts:1199 and 1232, tests/foreign-repository-hooks.test.ts:613)."
+        tier: integration
+        source: host
+    limitations:
+      - "Re-review: covers aa1e2a4 on ed9677f. Fail-without-change was checked by reasoning and by reading both test diffs again: range-diff shows both commits unchanged, so the round-1 mutation run (EVID-003) and the implementer's fail-before runs still apply. Master has since moved to af14b02 (among others WI-0197, which adds the orchestrator `validate` command for the agent gates and leaves scripts/git_hooks.mjs alone by its non-goal); none of those commits changes a WI-0187 path, and `git merge-tree --write-tree master HEAD` stays clean."
+      - "Round 1 (6cbea32 on 18d22a7): the branch's schemas then predated WI-0180 (e3966ae), so the branch-built CLI reported this record's omitted receipt timestamps while master's schemas accepted it; after the rebase onto ed9677f the branch's schemas are master's and both CLIs report the record valid."
+      - "Evidence is integration tier in temporary repositories with a linked worktree; the hook itself was not run in the sdlc repository's own main checkout with concurrent agents, and no test proves that a review catches a loosened schema."
+      - "work-item merge-check is not registered in this build (sdlc work-item --help lists data, trace, validate and the intake commands only), so no merge-check result exists."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    executionReceipt:
+      executionId: WI-0187-30000000_EXEC-REVIEW-R1
+      status: succeeded

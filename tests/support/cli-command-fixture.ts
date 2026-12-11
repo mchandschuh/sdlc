@@ -1,7 +1,8 @@
 /**
  * WI-0060 characterization support: the CLI fixture repositories, the in-process runner, output normalization
- * and usage masking, repository snapshots, the row table, and every literal captured from the implementation
- * base (CAPTURED_ROWS and PARSER_SNAPSHOT). The help tests import the row table and the literals from here,
+ * and usage masking, repository snapshots, the row functions, and the assembled row table and literals captured
+ * from the implementation base (CAPTURED_ROWS and PARSER_SNAPSHOT), which the registry of
+ * tests/support/cli-command-fixtures/ reads from one contribution file per command (WI-0277). The help tests import the row table and the literals from here,
  * never from tests/cli-command-behavior.test.ts.
  *
  * This file and tests/cli-command-behavior.test.ts are proven on the implementation-base source with the same
@@ -9,16 +10,20 @@
  */
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { chmod, cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, resolve } from 'node:path';
+import { delimiter, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import yargs from 'yargs/yargs';
 import YAML from 'yaml';
 import { main } from '../../src/cli/main.js';
 import { discoverCommands } from '../../src/cli/command-discovery.js';
+import { registerRoot } from '../../src/core/repository-bind.js';
+import { bindingFromManifest, writeBinding, type BundleManifestFields } from '../../src/core/repository-binding.js';
 import type { SdlcCommandModule } from '../../src/cli/command-types.js';
+import { loadFixtureRegistry } from './cli-command-fixtures/registry.js';
+import { makeTreeWritable, writeFixtureBundle } from './bundle-install.js';
 import { defineReferencedTestCases } from './test-strategy-fixture.js';
 import { storedWorkItemFixtures } from './work-item-fixture-repository.js';
 
@@ -36,10 +41,28 @@ const USAGE_PREFIX = 'Usage: sdlc ';
 /** Facade groups at the implementation base: modules that run no operation and only report usage when run bare. */
 export const FACADE_GROUPS: readonly string[] = ['hook', 'hook precommit'];
 /** Informational groups whose bare invocation changes from printing nothing to printing group help. */
-export const INFORMATIONAL_GROUPS: readonly string[] = ['task', 'work-item', 'ref', 'repository'];
+export const INFORMATIONAL_GROUPS: readonly string[] = ['bundle', 'config', 'guidelines', 'task', 'work-item', 'ref', 'repository', 'question'];
 
 const WORK_ITEM_SCHEMA = 'https://schemas.handschuh.dev/sdlc/work-item/v3';
 const TASK_ENVELOPE_SCHEMA = 'https://schemas.handschuh.dev/sdlc/task-envelope/v1';
+
+/** The origin options `work-item new` requires without --file (WI-0150). */
+const REQUEST_ORIGIN = ['--authored-by', 'cli-command-fixture', '--from-repository', 'fixture-repository'] as const;
+/**
+ * A valid repository guidelines document (WI-0263), the fixture file `guidelines.md` that the `guidelines validate`
+ * rows read with --file. It is never committed as .docs/repository-guidelines.md, so the bare command finds no file
+ * on master.
+ */
+const GUIDELINES_FIXTURE = [
+  '---', 'version: 1', 'updated: 2026-01-02', 'owner: Fixture Owner', '---', '',
+  '# Fixture: guidelines', '',
+  '## Vision', '', '### Now', '', 'A fixture repository.', '', '### Direction', '', 'Staying a fixture.', '',
+  '## Scope', '', '- SCOPE-1: Commands of the fixture.', '',
+  '## Bounds', '', '- BOUND-1: Anything outside the fixture.', '',
+  '## Constraints', '', '- CONSTRAINT-1: Tests never use the network.', '',
+  '## Roadmap', '', '### Now', '', '- ROADMAP-1: Keep the fixture valid.', '', '### Next', '', '### Later', '', '### Not planned', '',
+  '## Change log', '', '- v1 (2026-01-02): First version.', '',
+].join('\n');
 
 /** The WI-0902 test-strategy record that defineReferencedTestCases() adds. */
 export const WI_0902_TEST_STRATEGY = 'WI-0902-05000000';
@@ -74,6 +97,8 @@ export interface CliFixture {
   readonly root: string;
   /** The temporary HOME and XDG_CONFIG_HOME. */
   readonly home: string;
+  /** The PATH of the rows that run in this fixture, when it is not the PATH of the test process (FIX-INSTALLED). */
+  readonly path?: string;
 }
 
 /** Run git with the fixture environment (temporary HOME, no system or global configuration). */
@@ -84,7 +109,7 @@ export async function fixtureGit(fixture: CliFixture, args: readonly string[]): 
   return result.stdout;
 }
 
-const REMOVED_ENVIRONMENT = ['SDLC_CONFIG', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_COMMON_DIR', 'GIT_PREFIX'] as const;
+const REMOVED_ENVIRONMENT = ['SDLC_CONFIG', 'SDLC_HOME', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_COMMON_DIR', 'GIT_PREFIX'] as const;
 
 function isolationEnvironment(fixture: CliFixture): Record<string, string> {
   return {
@@ -92,6 +117,7 @@ function isolationEnvironment(fixture: CliFixture): Record<string, string> {
     XDG_CONFIG_HOME: fixture.home,
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_CONFIG_GLOBAL: join(fixture.home, '.gitconfig'),
+    ...(fixture.path === undefined ? {} : { PATH: fixture.path }),
   };
 }
 
@@ -175,7 +201,8 @@ export async function createCliRepository(prefix = 'sdlc-wi0060-cli-'): Promise<
   await fixtureGit(fixture, ['config', 'user.email', 'wi0060-characterization@example.invalid']);
   await fixtureGit(fixture, ['config', 'commit.gpgsign', 'false']);
   await writeText(join(fixture.root, 'notes.txt'), 'Fixture notes.\n');
-  await writeText(join(fixture.root, 'request.md'), '---\ntitle: File fixture request\npriority: high\n---\n\nA request read from a file.\n');
+  await writeText(join(fixture.root, 'request.md'), '---\ntitle: File fixture request\npriority: high\nauthoredBy: cli-command-fixture\nfromRepository: fixture-repository\n---\n\nA request read from a file.\n');
+  await writeText(join(fixture.root, 'guidelines.md'), GUIDELINES_FIXTURE);
   await writeWorkItemFromTemplate(fixture.root, 'WI-0901', 'WI-0901-fixture');
   await writeWi0902(fixture.root);
   await writeWorkItemFromTemplate(fixture.root, 'WI-0903', 'WI-0903-fixture');
@@ -273,6 +300,148 @@ export async function createPrioritizedRepository(fixture: CliFixture): Promise<
   return copy;
 }
 
+/** The question ids of FIX-INBOX: two open, one answered, one resolved, and no withdrawn question. */
+export const INBOX_QUESTIONS = ['HQ-0001', 'HQ-0002', 'HQ-0003', 'HQ-0004'] as const;
+
+function inboxEntry(questionId: string, state: string, fields: { readonly priority: string; readonly workItemId: string | null; readonly agent: string; readonly stage: string; readonly round: number | null; readonly blocks: readonly string[]; readonly askedAt: string; readonly title: string }): Record<string, unknown> {
+  const answer = { optionId: 'A', text: 'Go on.', action: { kind: 'continue' }, by: 'user', via: 'cli', answeredAt: '2026-11-29T03:00:00Z' };
+  return {
+    schema: 'https://schemas.handschuh.dev/sdlc/human-question/v1',
+    questionId,
+    state,
+    title: fields.title,
+    text: `Text of ${questionId}.`,
+    options: [
+      { id: 'A', label: 'Go on', description: 'Let the work item continue.', action: { kind: 'continue' } },
+      { id: 'B', label: 'Do it by hand', action: { kind: 'user' } },
+    ],
+    allowOther: true,
+    otherAction: { kind: 'user' },
+    recommendation: { optionId: 'A', reason: 'It is the smallest step.' },
+    origin: { agent: fields.agent, stage: fields.stage, round: fields.round, workItemId: fields.workItemId, priority: fields.priority, askedAt: fields.askedAt },
+    blocks: [...fields.blocks],
+    answer: state === 'open' ? null : answer,
+    resolution: state === 'resolved' ? { by: 'sdlc-claude-entry', at: '2026-11-29T04:00:00Z', outcome: 'Carried out.' } : null,
+    withdrawal: null,
+  };
+}
+
+/**
+ * FIX-INBOX (added by WI-0205 for `question list` and `question show`, which read .docs/human-questions on master):
+ * a copy with HQ-0001 and HQ-0002 open, HQ-0003 answered and HQ-0004 resolved, committed on master. Nothing else in
+ * the copy changes.
+ */
+export async function createInboxRepository(fixture: CliFixture): Promise<CliFixture> {
+  const copy = await copyCliRepository(fixture, 'sdlc-wi0205-inbox-');
+  const entries: Record<string, Record<string, unknown>> = {
+    'HQ-0001': inboxEntry('HQ-0001', 'open', { priority: 'high', workItemId: 'WI-0901', agent: 'sdlc-claude-entry', stage: 'needs-user', round: 2, blocks: ['WI-0901', 'WI-0902'], askedAt: '2026-11-29T01:11:47Z', title: 'WI-0901: review round 2 still requests changes. Merge it as it is?' }),
+    'HQ-0002': inboxEntry('HQ-0002', 'open', { priority: 'medium', workItemId: null, agent: 'sdlc-steward', stage: 'steward', round: null, blocks: [], askedAt: '2026-11-29T02:30:00Z', title: 'Idea: show the age of each open question?' }),
+    'HQ-0003': inboxEntry('HQ-0003', 'answered', { priority: 'low', workItemId: 'WI-0902', agent: 'sdlc-planner', stage: 'plan', round: 1, blocks: ['WI-0902'], askedAt: '2026-11-29T00:30:00Z', title: 'WI-0902: which of two readings of the request is meant?' }),
+    'HQ-0004': inboxEntry('HQ-0004', 'resolved', { priority: 'nit', workItemId: null, agent: 'sdlc-integrator', stage: 'dispatch', round: null, blocks: [], askedAt: '2026-11-28T23:00:00Z', title: 'Release the stale integrator lock?' }),
+  };
+  for (const [id, entry] of Object.entries(entries)) await writeText(join(copy.root, '.docs', 'human-questions', `${id}.json`), `${JSON.stringify(entry, null, 2)}\n`);
+  await fixtureGit(copy, ['add', '--', '.docs/human-questions']);
+  await fixtureGit(copy, ['commit', '--quiet', '-m', 'inbox fixture']);
+  return copy;
+}
+
+/**
+ * FIX-GUIDELINES (added by WI-0264 for `guidelines show`, which exits 0 only for a repository whose master commit
+ * holds `.docs/repository-guidelines.md`, and FIX-CLI-REPO commits none): a copy with the valid guidelines document
+ * GUIDELINES_FIXTURE committed as that file on master. Nothing else in the copy changes.
+ */
+export async function createGuidelinesRepository(fixture: CliFixture): Promise<CliFixture> {
+  const copy = await copyCliRepository(fixture, 'sdlc-wi0264-guidelines-');
+  await writeText(join(copy.root, '.docs', 'repository-guidelines.md'), GUIDELINES_FIXTURE);
+  await fixtureGit(copy, ['add', '--', '.docs/repository-guidelines.md']);
+  await fixtureGit(copy, ['commit', '--quiet', '-m', 'guidelines fixture']);
+  return copy;
+}
+
+/**
+ * FIX-BUNDLE (added by WI-0280 for `bundle install`, whose success row needs a bundle to install): a copy with a fixture
+ * bundle in `<parent>/bundle-source`, written by tests/support/bundle-install.ts, which a row names as `../bundle-source`.
+ * Nothing in the repository of the copy changes; the install writes under the HOME of the copy, which removeCliFixture
+ * makes writable before it removes it.
+ */
+export async function createBundleRepository(fixture: CliFixture): Promise<CliFixture> {
+  const copy = await copyCliRepository(fixture, 'sdlc-wi0280-bundle-');
+  await writeFixtureBundle(join(copy.parent, 'bundle-source'));
+  return copy;
+}
+
+/** The bundle FIX-INSTALLED installs: version 0.1.0, variant `a` of tests/support/bundle-install.ts. */
+export const INSTALLED_BUNDLE_ID = '0.1.0-a271d373b254';
+
+/**
+ * FIX-INSTALLED (added by WI-0287 for `bind`, `use` and `doctor`, whose success rows need an installed bundle and a
+ * healthy installation): a copy whose HOME holds the fixture bundle `INSTALLED_BUNDLE_ID` installed by `bundle install`
+ * with a source record, the four shim hooks, `<home>/.sdlc/bin/sdlc` first on the PATH of its rows, and the repository
+ * bound to the bundle by a committed binding (with an https source URL) and the committed repository init script
+ * `scripts/init.mjs` (WI-0299: the bytes of this checkout's `scripts/init-template.mjs`, executable) and registered, so `doctor`
+ * reports every check ok. Nothing outside its parent directory is written; removeCliFixture makes the installed bundle writable before it removes it.
+ */
+export async function createInstalledRepository(fixture: CliFixture): Promise<CliFixture> {
+  const copy = await copyCliRepository(fixture, 'sdlc-wi0287-installed-');
+  const bundle = await writeFixtureBundle(join(copy.parent, 'bundle-source'));
+  if (bundle.id !== INSTALLED_BUNDLE_ID) throw new Error(`the fixture bundle is ${bundle.id}, not ${INSTALLED_BUNDLE_ID}`);
+  const sdlcHome = join(copy.home, '.sdlc');
+  const installed: CliFixture = { ...copy, path: [join(sdlcHome, 'bin'), process.env.PATH ?? ''].filter(Boolean).join(delimiter) };
+  const install = await runCli(installed, ['bundle', 'install', '--bundle', bundle.directory]);
+  if (install.code !== 0) throw new Error(`bundle install failed: ${install.stderr.join(' ')}`);
+  await writeText(join(sdlcHome, 'sources', `${bundle.id}.json`), `${JSON.stringify({
+    schema: 'https://schemas.handschuh.dev/sdlc/bundle-source/v1',
+    id: bundle.id,
+    source: { name: 'sdlc', url: 'https://example.invalid/owner/sdlc.git', commit: '0123456789abcdef0123456789abcdef01234567', tree: '89abcdef0123456789abcdef0123456789abcdef', tag: null },
+  }, null, 2)}\n`);
+  await writeText(join(sdlcHome, 'bin', 'sdlc'), '#!/bin/sh\n');
+  await chmod(join(sdlcHome, 'bin', 'sdlc'), 0o755);
+  // The binding is committed with a constant repository id, so the output that names it is the same in every run.
+  const repositoryId = '00112233445566778899aabbccddeeff';
+  await writeBinding(copy.root, bindingFromManifest(bundle.manifest as unknown as BundleManifestFields, {
+    repositoryId,
+    source: { name: 'sdlc', url: 'https://example.invalid/owner/sdlc.git', commit: '0123456789abcdef0123456789abcdef01234567', tree: '89abcdef0123456789abcdef0123456789abcdef', tag: null },
+  }));
+  await writeText(join(copy.root, 'scripts', 'init.mjs'), await readFile(join(PACKAGE_ROOT, 'scripts', 'init-template.mjs'), 'utf8'));
+  await chmod(join(copy.root, 'scripts', 'init.mjs'), 0o755);
+  await fixtureGit(copy, ['add', '--', '.sdlc/binding.json']);
+  await fixtureGit(copy, ['add', '--chmod=+x', '--', 'scripts/init.mjs']);
+  await fixtureGit(copy, ['commit', '--quiet', '-m', 'bind the fixture repository']);
+  await registerRoot(repositoryId, copy.root, copy.home);
+  for (const name of ['pre-commit', 'pre-push', 'post-merge', 'post-checkout']) {
+    const block = ['# >>> sdlc managed hook >>>', `"\${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc.mjs" hook ${name} "$@"`, '# <<< sdlc managed hook <<<', ''].join('\n');
+    await writeText(join(copy.root, '.git', 'hooks', name), `#!/bin/sh\n${block}`);
+    await chmod(join(copy.root, '.git', 'hooks', name), 0o755);
+  }
+  return installed;
+}
+
+/** The active work item of FIX-ABANDONABLE, with its context branch and worktree. */
+export const ABANDONABLE_WORK_ITEM = 'WI-0907';
+
+/**
+ * FIX-ABANDONABLE (added by WI-0135 for `work-item abandon`, which exits 0 only for an active work item, and no
+ * FIX-CLI-REPO work item is active): a copy with WI-0907 committed as an active work item, its context branch
+ * WI-0907-fixture at that commit, and a worktree with the branch checked out at `<root>-WI-0907-fixture`, the path
+ * `work-item start` would use. Nothing else in the copy changes; removeCliFixture removes the worktree.
+ */
+export async function createAbandonableRepository(fixture: CliFixture): Promise<CliFixture> {
+  const copy = await copyCliRepository(fixture, 'sdlc-wi0060-abandonable-');
+  const id = ABANDONABLE_WORK_ITEM;
+  const branch = `${id}-fixture`;
+  const path = join('.docs', 'work-items', id, 'work-item.json');
+  await writeWorkItemFromTemplate(copy.root, id, branch);
+  const record = JSON.parse(await readFile(join(copy.root, path), 'utf8')) as Record<string, any>;
+  record.status = 'active';
+  record.context.branch.created = true;
+  await writeFile(join(copy.root, path), `${JSON.stringify(record, null, 2)}\n`);
+  await fixtureGit(copy, ['add', '--', path]);
+  await fixtureGit(copy, ['commit', '--quiet', '-m', 'abandonable fixture']);
+  await fixtureGit(copy, ['branch', branch]);
+  await fixtureGit(copy, ['worktree', 'add', '--quiet', `${copy.root}-${branch}`, branch]);
+  return copy;
+}
+
 /** Remove a fixture, including any worktree a row created. */
 export async function removeCliFixture(fixture: CliFixture | undefined): Promise<void> {
   if (!fixture) return;
@@ -281,6 +450,8 @@ export async function removeCliFixture(fixture: CliFixture | undefined): Promise
     const path = line.startsWith('worktree ') ? line.slice('worktree '.length) : '';
     if (path && path !== fixture.root) await fixtureGit(fixture, ['worktree', 'remove', '--force', path]).catch(() => '');
   }
+  // An installed bundle is read-only, and its directory cannot be removed until it is writable.
+  await makeTreeWritable(join(fixture.home, '.sdlc'));
   await rm(fixture.parent, { recursive: true, force: true });
 }
 
@@ -461,7 +632,7 @@ export function commandGroups(modules: readonly string[]): string[] {
 // Row table
 
 /** Which fixture a row runs in. `fresh` rows get a clean copy of FIX-CLI-REPO. */
-export type RowFixture = 'cli' | 'fresh' | 'staged' | 'staged-undefined' | 'traced' | 'prioritized';
+export type RowFixture = 'cli' | 'fresh' | 'staged' | 'staged-undefined' | 'traced' | 'prioritized' | 'abandonable' | 'inbox' | 'guidelines' | 'bundle' | 'installed';
 
 export type RowKind =
   | 'success' | 'json' | 'missing' | 'invalid' | 'unknown' | 'bare'
@@ -486,7 +657,7 @@ export interface CliRow {
   readonly mutating?: boolean;
 }
 
-interface ModuleRowSpec {
+export interface ModuleRowSpec {
   readonly kind: RowKind;
   readonly args: readonly string[];
   readonly fixture?: RowFixture;
@@ -496,210 +667,15 @@ interface ModuleRowSpec {
   readonly label?: string;
 }
 
-const NODE_REF = 'WI-0902#work-item.json#requirement/WI-0902_REQ_001';
+/**
+ * The registry of the per-command contributions (WI-0277): the rows, captured literals and parser entries of every
+ * command, read from the files of tests/support/cli-command-fixtures/. A new command adds a file there and edits
+ * nothing in this file.
+ */
+const FIXTURE_REGISTRY = loadFixtureRegistry();
 
-/** The hand-written rows of every module, keyed by module command. */
-const MODULE_ROWS: Readonly<Record<string, readonly ModuleRowSpec[]>> = {
-  hook: [
-    { kind: 'bare', args: [], fixture: 'staged' },
-    { kind: 'unknown', args: ['--bogus'] },
-  ],
-  'hook precommit': [
-    { kind: 'bare', args: [], fixture: 'staged' },
-    { kind: 'unknown', args: ['--bogus'] },
-  ],
-  'hook precommit testCase': [
-    { kind: 'success', args: [], fixture: 'staged' },
-    { kind: 'json', args: ['--json'], fixture: 'staged' },
-    { kind: 'success', args: [], label: 'clean' },
-    { kind: 'invalid', args: [], fixture: 'staged-undefined' },
-    { kind: 'unknown', args: ['--bogus'] },
-  ],
-  'ref migrate-task-local-up': [
-    { kind: 'success', args: ['--work-item', 'WI-0902'], fixture: 'fresh', mutating: true },
-    { kind: 'success', args: ['--path', '.docs/work-items/WI-0902'], fixture: 'fresh', mutating: true },
-    { kind: 'json', args: ['--work-item', 'WI-0902', '--json'], fixture: 'fresh', mutating: true },
-    { kind: 'missing', args: [], omits: 'path', conditional: true },
-    { kind: 'missing', args: ['--json'], omits: 'work-item', conditional: true },
-    { kind: 'invalid', args: ['--path', '.docs', '--work-item', 'WI-0902'] },
-    { kind: 'invalid', args: ['--work-item', 'WI-0999'] },
-    { kind: 'unknown', args: ['--work-item', 'WI-0902', '--bogus'] },
-  ],
-  'ref migrate-work-item-up': [
-    { kind: 'success', args: ['--work-item', 'WI-0902'], fixture: 'fresh', mutating: true },
-    { kind: 'json', args: ['--work-item', 'WI-0902', '--json'], fixture: 'fresh', mutating: true },
-    { kind: 'missing', args: [], omits: 'work-item' },
-    { kind: 'invalid', args: ['--work-item', 'WI-0999'] },
-    { kind: 'unknown', args: ['--work-item', 'WI-0902', '--bogus'] },
-  ],
-  'ref resolve': [
-    { kind: 'success', args: ['--ref', NODE_REF] },
-    { kind: 'json', args: ['--ref', NODE_REF, '--json'] },
-    { kind: 'missing', args: ['--depth', '2'], omits: 'ref' },
-    { kind: 'invalid', args: ['--ref', NODE_REF, '--depth', '0'] },
-    { kind: 'invalid', args: ['--ref', 'WI-0999#work-item.json#work-item/WI-0999'] },
-    { kind: 'unknown', args: ['--ref', NODE_REF, '--bogus'] },
-  ],
-  'ref validate': [
-    { kind: 'success', args: ['--ref', NODE_REF] },
-    { kind: 'json', args: ['--ref', NODE_REF, '--json'] },
-    { kind: 'missing', args: ['--json'], omits: 'ref' },
-    { kind: 'invalid', args: ['--ref', 'not a reference'] },
-    { kind: 'unknown', args: ['--ref', NODE_REF, '--bogus'] },
-  ],
-  'repository info': [
-    { kind: 'success', args: ['--path', 'notes.txt'] },
-    { kind: 'json', args: ['--path', 'notes.txt', '--json'] },
-    { kind: 'missing', args: ['--json'], omits: 'path' },
-    { kind: 'invalid', args: ['--path', 'missing-directory/nested'] },
-    { kind: 'unknown', args: ['--path', 'notes.txt', '--bogus'] },
-  ],
-  stat: [
-    { kind: 'success', args: ['--path', 'notes.txt'] },
-    { kind: 'json', args: ['--path', 'notes.txt', '--json'] },
-    { kind: 'missing', args: ['--json'], omits: 'path' },
-    { kind: 'invalid', args: ['--path', 'missing.txt'] },
-    { kind: 'unknown', args: ['--path', 'notes.txt', '--bogus'] },
-  ],
-  'task data': [
-    { kind: 'success', args: ['--task', WI_0902_TEST_STRATEGY, '--path', '/result/status'] },
-    { kind: 'json', args: ['--task', WI_0902_TEST_STRATEGY, '--path', '/result/status', '--json'] },
-    { kind: 'missing', args: ['--path', '/result/status'], omits: 'task' },
-    { kind: 'missing', args: ['--task', WI_0902_TEST_STRATEGY], omits: 'path' },
-    { kind: 'invalid', args: ['--task', 'wi-0902', '--path', '/result/status'] },
-    { kind: 'invalid', args: ['--task', WI_0902_TEST_STRATEGY, '--path', '/status'] },
-    { kind: 'unknown', args: ['--task', WI_0902_TEST_STRATEGY, '--path', '/result/status', '--bogus'] },
-  ],
-  'task linearize': [
-    { kind: 'success', args: ['--work-item', 'WI-0902'] },
-    { kind: 'json', args: ['--work-item', 'WI-0902', '--json'] },
-    { kind: 'missing', args: ['--json'], omits: 'work-item' },
-    { kind: 'invalid', args: ['--work-item', 'WI-0999'] },
-    { kind: 'unknown', args: ['--work-item', 'WI-0902', '--bogus'] },
-  ],
-  'task list': [
-    { kind: 'success', args: ['--work-item', 'WI-0902'] },
-    { kind: 'json', args: ['--work-item', 'WI-0902', '--json'] },
-    { kind: 'missing', args: ['--json'], omits: 'work-item' },
-    { kind: 'invalid', args: ['--work-item', 'WI-0999'] },
-    { kind: 'unknown', args: ['--work-item', 'WI-0902', '--bogus'] },
-  ],
-  'task next': [
-    { kind: 'success', args: ['--work-item', 'WI-0902'] },
-    { kind: 'json', args: ['--work-item', 'WI-0902', '--json'] },
-    { kind: 'missing', args: ['--json'], omits: 'work-item' },
-    { kind: 'invalid', args: ['--work-item', 'wi-0902'] },
-    { kind: 'unknown', args: ['--work-item', 'WI-0902', '--bogus'] },
-  ],
-  'task validate': [
-    { kind: 'success', args: ['--task', WI_0902_TEST_STRATEGY] },
-    { kind: 'json', args: ['--task', WI_0902_TEST_STRATEGY, '--json'] },
-    { kind: 'missing', args: ['--json'], omits: 'task' },
-    { kind: 'invalid', args: ['--task', 'WI-0902'] },
-    { kind: 'invalid', args: ['--task', 'WI-0999-10000000'] },
-    { kind: 'unknown', args: ['--task', WI_0902_TEST_STRATEGY, '--bogus'] },
-  ],
-  'work-item data': [
-    { kind: 'success', args: ['--work-item', 'WI-0902', '--path', '/title'] },
-    { kind: 'json', args: ['--work-item', 'WI-0902', '--path', '/title', '--json'] },
-    { kind: 'missing', args: ['--path', '/title'], omits: 'work-item' },
-    { kind: 'missing', args: ['--work-item', 'WI-0902'], omits: 'path' },
-    { kind: 'invalid', args: ['--work-item', 'wi-0902', '--path', '/title'] },
-    { kind: 'invalid', args: ['--work-item', 'WI-0902', '--path', '/missing'] },
-    { kind: 'unknown', args: ['--work-item', 'WI-0902', '--path', '/title', '--bogus'] },
-  ],
-  'work-item dispatch': [
-    { kind: 'success', args: [] },
-    { kind: 'json', args: ['--json'] },
-    { kind: 'unknown', args: ['--bogus'] },
-  ],
-  'work-item list': [
-    { kind: 'success', args: [] },
-    { kind: 'json', args: ['--json'] },
-    { kind: 'success', args: ['--status', 'planned', '--search', 'Fixture', '--sort', 'desc', '--limit', '2'], label: 'filtered' },
-    { kind: 'invalid', args: ['--sort', 'sideways'] },
-    { kind: 'invalid', args: ['--priority', 'someday'], label: 'priority' },
-    { kind: 'invalid', args: ['--work-item', 'WI-0999'] },
-    { kind: 'unknown', args: ['--bogus'] },
-  ],
-  'work-item new': [
-    { kind: 'success', args: ['--title', 'Fixture request'], fixture: 'fresh', mutating: true },
-    { kind: 'json', args: ['--title', 'Fixture request', '--request', 'Fixture request body.', '--json'], fixture: 'fresh', mutating: true },
-    { kind: 'success', args: ['--file', 'request.md'], fixture: 'fresh', mutating: true, label: 'file' },
-    { kind: 'missing', args: ['--request', 'Fixture request body.'], omits: 'title', conditional: true },
-    { kind: 'invalid', args: ['--title', '   '] },
-    { kind: 'invalid', args: ['--title', 'Fixture request', '--priority', 'someday'], label: 'priority' },
-    { kind: 'unknown', args: ['--title', 'Fixture request', '--bogus'] },
-  ],
-  'work-item new edit': [
-    { kind: 'success', args: ['--work-item', 'WI-0904', '--title', 'Edited fixture request'], fixture: 'fresh', mutating: true },
-    { kind: 'success', args: ['--work-item', 'WI-0904', '--title', 'Request-only fixture'], fixture: 'fresh', mutating: true, label: 'unchanged' },
-    { kind: 'success', args: ['--work-item', 'WI-0904', '--request', 'Edited fixture body.'], fixture: 'fresh', mutating: true, label: 'request' },
-    { kind: 'json', args: ['--work-item', 'WI-0904', '--request', 'Edited fixture body.', '--json'], fixture: 'fresh', mutating: true },
-    { kind: 'missing', args: ['--title', 'Edited fixture request'], omits: 'work-item' },
-    { kind: 'missing', args: ['--work-item', 'WI-0904'], omits: 'title', conditional: true },
-    { kind: 'missing', args: ['--work-item', 'WI-0904', '--json'], omits: 'request', conditional: true },
-    { kind: 'invalid', args: ['--work-item', 'wi-0904', '--title', 'Edited fixture request'], label: 'malformed' },
-    { kind: 'invalid', args: ['--work-item', 'WI-0902', '--title', 'Edited fixture request'], label: 'no-request' },
-    { kind: 'invalid', args: ['--work-item', 'WI-0904', '--title', '   '], label: 'empty-title' },
-    { kind: 'unknown', args: ['--work-item', 'WI-0904', '--title', 'Edited fixture request', '--priority', 'high'], label: 'priority' },
-    { kind: 'unknown', args: ['--work-item', 'WI-0904', '--title', 'Edited fixture request', '--bogus'] },
-  ],
-  'work-item next': [
-    { kind: 'success', args: [] },
-    { kind: 'json', args: ['--json'] },
-    { kind: 'unknown', args: ['--bogus'] },
-  ],
-  'work-item start': [
-    { kind: 'success', args: ['--work-item', 'WI-0901'], fixture: 'fresh', mutating: true },
-    { kind: 'json', args: ['--work-item', 'WI-0901', '--json'], fixture: 'fresh', mutating: true },
-    { kind: 'missing', args: ['--json'], omits: 'work-item' },
-    { kind: 'invalid', args: ['--work-item', 'WI-0999'] },
-    { kind: 'unknown', args: ['--work-item', 'WI-0901', '--bogus'] },
-  ],
-  'work-item summary': [
-    { kind: 'success', args: ['--work-item', 'WI-0902'] },
-    { kind: 'json', args: ['--work-item', 'WI-0902', '--json'] },
-    { kind: 'success', args: ['--work-item', 'WI-0904'], label: 'request-only' },
-    { kind: 'missing', args: ['--json'], omits: 'work-item' },
-    { kind: 'invalid', args: ['--work-item', 'wi-0902'], label: 'malformed' },
-    { kind: 'invalid', args: ['--work-item', 'WI-0999'], label: 'not-found' },
-    { kind: 'unknown', args: ['--work-item', 'WI-0902', '--bogus'] },
-  ],
-  'work-item trace': [
-    { kind: 'success', args: ['--work-item', 'WI-0905'], fixture: 'traced' },
-    { kind: 'json', args: ['--work-item', 'WI-0905', '--json'], fixture: 'traced' },
-    { kind: 'invalid', args: ['--work-item', 'WI-0901'], label: 'gaps' },
-    { kind: 'invalid', args: ['--work-item', 'WI-0901', '--json'], label: 'gaps' },
-    { kind: 'missing', args: ['--json'], omits: 'work-item' },
-    { kind: 'invalid', args: ['--work-item', 'wi-0902'], label: 'malformed' },
-    { kind: 'invalid', args: ['--work-item', 'WI-0999'], label: 'not-found' },
-    { kind: 'invalid', args: ['--work-item', 'WI-0904'], label: 'request-only' },
-    { kind: 'invalid', args: ['--work-item', 'WI-0902', '--work-item', 'WI-0902'], label: 'duplicate' },
-    { kind: 'unknown', args: ['--work-item', 'WI-0902', '--bogus'] },
-  ],
-  'work-item update-priority': [
-    { kind: 'success', args: ['--work-item', 'WI-0906', '--priority', 'high'], fixture: 'prioritized', mutating: true },
-    { kind: 'success', args: ['--work-item', 'WI-0906', '--priority', 'medium'], fixture: 'prioritized', mutating: true, label: 'unchanged' },
-    { kind: 'json', args: ['--work-item', 'WI-0906', '--priority', 'low', '--json'], fixture: 'prioritized', mutating: true },
-    { kind: 'missing', args: ['--priority', 'high'], omits: 'work-item' },
-    { kind: 'missing', args: ['--work-item', 'WI-0904', '--json'], omits: 'priority' },
-    { kind: 'invalid', args: ['--work-item', 'wi-0904', '--priority', 'high'], label: 'malformed' },
-    { kind: 'invalid', args: ['--work-item', 'WI-0904', '--priority', 'someday'], label: 'priority' },
-    { kind: 'invalid', args: ['--work-item', 'WI-0904', '--priority', 'high', '--priority', 'low'], label: 'duplicate' },
-    { kind: 'invalid', args: ['--work-item', 'WI-0902', '--priority', 'high'], label: 'no-request' },
-    { kind: 'invalid', args: ['--work-item', 'WI-0904', '--priority', 'high'], label: 'legacy-request' },
-    { kind: 'unknown', args: ['--work-item', 'WI-0904', '--priority', 'high', '--bogus'] },
-  ],
-  'work-item validate': [
-    { kind: 'success', args: ['--work-item', 'WI-0902'] },
-    { kind: 'json', args: ['--work-item', 'WI-0902', '--json'] },
-    { kind: 'missing', args: ['--json'], omits: 'work-item' },
-    { kind: 'invalid', args: ['--work-item', 'WI-0904'] },
-    { kind: 'unknown', args: ['--work-item', 'WI-0902', '--bogus'] },
-  ],
-};
-
+/** The hand-written rows of every module, keyed by module command; assembled from the contribution files. */
+const MODULE_ROWS: Readonly<Record<string, readonly ModuleRowSpec[]>> = FIXTURE_REGISTRY.moduleRows;
 function rowId(kind: RowKind, args: readonly string[], fixture: RowFixture, label?: string): string {
   return [kind, fixture === 'cli' || fixture === 'fresh' ? '' : `@${fixture}`, label ? `#${label}` : '', ':', args.length === 0 ? '(none)' : args.join(' ')]
     .filter((part) => part.length > 0).join(' ');
@@ -842,6 +818,11 @@ export async function fixtureForRow(row: CliRow, fixtures: RowFixtures): Promise
   if (row.fixture === 'staged') return { fixture: await createStagedMarkerRepository(fixtures.cli), owned: true };
   if (row.fixture === 'traced') return { fixture: await createTracedRepository(fixtures.cli), owned: true };
   if (row.fixture === 'prioritized') return { fixture: await createPrioritizedRepository(fixtures.cli), owned: true };
+  if (row.fixture === 'inbox') return { fixture: await createInboxRepository(fixtures.cli), owned: true };
+  if (row.fixture === 'guidelines') return { fixture: await createGuidelinesRepository(fixtures.cli), owned: true };
+  if (row.fixture === 'bundle') return { fixture: await createBundleRepository(fixtures.cli), owned: true };
+  if (row.fixture === 'installed') return { fixture: await createInstalledRepository(fixtures.cli), owned: true };
+  if (row.fixture === 'abandonable') return { fixture: await createAbandonableRepository(fixtures.cli), owned: true };
   return { fixture: await createStagedMarkerRepository(fixtures.cli, `${WI_0902_TEST_STRATEGY}_TC-NOT-DEFINED`), owned: true };
 }
 
@@ -948,361 +929,8 @@ export function parserConfiguration(module: SdlcCommandModule, version: string):
 // ---------------------------------------------------------------------------------------------------------------
 // Captured literals (generated from the implementation-base source; see the WI-0060 implementation result)
 
-export const PARSER_SNAPSHOT: Readonly<Record<string, ParserConfiguration>> = {
-  "hook": {"command":"hook","keys":["help","version"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","version":"boolean"},"defaults":{},"demanded":[],"positionals":[]},
-  "hook precommit testCase": {"command":"hook precommit testCase","keys":["help","json","version"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","version":"boolean"},"defaults":{"json":false},"demanded":[],"positionals":[]},
-  "hook precommit": {"command":"hook precommit","keys":["help","version"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","version":"boolean"},"defaults":{},"demanded":[],"positionals":[]},
-  "ref migrate-task-local-up": {"command":"ref migrate-task-local-up","keys":["help","json","path","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","path":"string","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":[],"positionals":[]},
-  "ref migrate-work-item-up": {"command":"ref migrate-work-item-up","keys":["help","json","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":[],"positionals":[]},
-  "ref resolve": {"command":"ref resolve","keys":["depth","help","json","ref","version"],"aliases":{"help":["h"],"version":["v"]},"types":{"depth":"number","help":"boolean","json":"boolean","ref":"string","version":"boolean"},"defaults":{"depth":1,"json":false},"demanded":[],"positionals":[]},
-  "ref validate": {"command":"ref validate","keys":["help","json","ref","version"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","ref":"string","version":"boolean"},"defaults":{"json":false},"demanded":[],"positionals":[]},
-  "repository info": {"command":"repository info","keys":["help","json","path","version"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","path":"string","version":"boolean"},"defaults":{"json":false},"demanded":[],"positionals":[]},
-  "stat": {"command":"stat","keys":["help","json","path","version"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","path":"string","version":"boolean"},"defaults":{"json":false},"demanded":[],"positionals":[]},
-  "task data": {"command":"task data","keys":["help","json","path","repository-root","task","version"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","path":"string","repository-root":"string","task":"string","version":"boolean"},"defaults":{"json":false},"demanded":[],"positionals":[]},
-  "task linearize": {"command":"task linearize","keys":["help","json","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":[],"positionals":[]},
-  "task list": {"command":"task list","keys":["help","json","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":[],"positionals":[]},
-  "task next": {"command":"task next","keys":["help","json","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":[],"positionals":[]},
-  "task validate": {"command":"task validate","keys":["help","json","repository-root","task","version"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","repository-root":"string","task":"string","version":"boolean"},"defaults":{"json":false},"demanded":[],"positionals":[]},
-  "work-item data": {"command":"work-item data","keys":["help","json","path","repository-root","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","path":"string","repository-root":"string","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":[],"positionals":[]},
-  "work-item dispatch": {"command":"work-item dispatch","keys":["help","json","version"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","version":"boolean"},"defaults":{"json":false},"demanded":[],"positionals":[]},
-  "work-item list": {"command":"work-item list","keys":["help","json","limit","priority","search","sort","status","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","limit":"string","priority":"string","search":"string","sort":"string","status":"string","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":[],"positionals":[]},
-  "work-item new": {"command":"work-item new","keys":["file","help","json","priority","repository-root","request","title","version"],"aliases":{"help":["h"],"version":["v"]},"types":{"file":"string","help":"boolean","json":"boolean","priority":"string","repository-root":"string","request":"string","title":"string","version":"boolean"},"defaults":{"json":false},"demanded":[],"positionals":[]},
-  "work-item new edit": {"command":"work-item new edit","keys":["help","json","repository-root","request","title","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","repository-root":"string","request":"string","title":"string","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":["work-item"],"positionals":[]},
-  "work-item next": {"command":"work-item next","keys":["help","json","version"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","version":"boolean"},"defaults":{"json":false},"demanded":[],"positionals":[]},
-  "work-item start": {"command":"work-item start","keys":["help","json","repository-root","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","repository-root":"string","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":[],"positionals":[]},
-  "work-item summary": {"command":"work-item summary","keys":["help","json","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":[],"positionals":[]},
-  "work-item trace": {"command":"work-item trace","keys":["help","json","repository-root","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","repository-root":"string","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":[],"positionals":[]},
-  "work-item update-priority": {"command":"work-item update-priority","keys":["help","json","priority","repository-root","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","priority":"string","repository-root":"string","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":["priority","work-item"],"positionals":[]},
-  "work-item validate": {"command":"work-item validate","keys":["help","json","repository-root","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","repository-root":"string","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":[],"positionals":[]},
-};
+/** The parser configuration of every command module, assembled from the contribution files. */
+export const PARSER_SNAPSHOT: Readonly<Record<string, ParserConfiguration>> = FIXTURE_REGISTRY.parserSnapshot;
 
-export const CAPTURED_ROWS: Readonly<Record<string, CapturedRow>> = {
-  "bare @staged : hook": {"code":2,"stdout":[],"stderr":["<usage>"]},
-  "unknown : hook --bogus": {"code":2,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "bare @staged : hook precommit": {"code":2,"stdout":[],"stderr":["<usage>"]},
-  "unknown : hook precommit --bogus": {"code":2,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "success @staged : hook precommit testCase": {"code":0,"stdout":["added WI-0902-05000000_TC-FIXTURE-MARKER tests/example.test.ts:1"],"stderr":[]},
-  "json @staged : hook precommit testCase --json": {"code":0,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/cli-hook-precommit-test-case/v3\",\n  \"repositoryRoot\": \"<root>\",\n  \"baseCommit\": \"<oid>\",\n  \"added\": [\n    {\n      \"testCaseId\": \"WI-0902-05000000_TC-FIXTURE-MARKER\",\n      \"path\": \"tests/example.test.ts\",\n      \"line\": 1\n    }\n  ],\n  \"modified\": [],\n  \"deleted\": [],\n  \"malformed\": [],\n  \"skipped\": [],\n  \"valid\": true,\n  \"findings\": []\n}"],"stderr":[]},
-  "success #clean : hook precommit testCase": {"code":0,"stdout":["No staged test-case marker changes."],"stderr":[]},
-  "invalid @staged-undefined : hook precommit testCase": {"code":1,"stdout":["added WI-0902-05000000_TC-NOT-DEFINED tests/example.test.ts:1","finding TEST_CASE_UNDEFINED WI-0902-05000000_TC-NOT-DEFINED tests/example.test.ts:1 Test case WI-0902-05000000_TC-NOT-DEFINED is not defined in result.testCases of test-strategy task WI-0902-05000000. Remediation: Define WI-0902-05000000_TC-NOT-DEFINED in the test-strategy task WI-0902-05000000 and stage it, or correct the marker identifier."],"stderr":[]},
-  "unknown : hook precommit testCase --bogus": {"code":2,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "success : ref migrate-task-local-up --work-item WI-0902": {"code":0,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/ref/task-local-migration/v1\",\n  \"path\": \".docs/work-items/WI-0902\",\n  \"changedFiles\": [],\n  \"files\": [\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-05000000-test-strategy.yaml\",\n      \"changed\": false,\n      \"replacements\": []\n    },\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-10000000-implementation.yaml\",\n      \"changed\": false,\n      \"replacements\": []\n    },\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-11000000-validation.yaml\",\n      \"changed\": false,\n      \"replacements\": []\n    },\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-12000000-release.yaml\",\n      \"changed\": false,\n      \"replacements\": []\n    },\n    {\n      \"path\": \".docs/work-items/WI-0902/work-item.json\",\n      \"changed\": false,\n      \"replacements\": []\n    }\n  ],\n  \"replacements\": [],\n  \"unresolvable\": [\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-11000000-validation.yaml\",\n      \"reference\": \"WI-0902-10000000#result/R-001\",\n      \"context\": \"WI-0902-10000000\",\n      \"reason\": \"No task-local entity with id R-001 exists in intent or result.\",\n      \"preserved\": true\n    },\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-11000000-validation.yaml\",\n      \"reference\": \"#repository-state/HEAD\",\n      \"context\": \"WI-0902-11000000\",\n      \"reason\": \"No task-local entity with id HEAD exists in intent or result.\",\n      \"preserved\": true\n    },\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-12000000-release.yaml\",\n      \"reference\": \"#repository-state/HEAD\",\n      \"context\": \"WI-0902-12000000\",\n      \"reason\": \"No task-local entity with id HEAD exists in intent or result.\",\n      \"preserved\": true\n    }\n  ],\n  \"findings\": []\n}"],"stderr":[],"effects":{"head":null,"refs":[],"status":[],"commits":[],"files":{},"contents":{}}},
-  "success : ref migrate-task-local-up --path .docs/work-items/WI-0902": {"code":0,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/ref/task-local-migration/v1\",\n  \"path\": \".docs/work-items/WI-0902\",\n  \"changedFiles\": [],\n  \"files\": [\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-05000000-test-strategy.yaml\",\n      \"changed\": false,\n      \"replacements\": []\n    },\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-10000000-implementation.yaml\",\n      \"changed\": false,\n      \"replacements\": []\n    },\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-11000000-validation.yaml\",\n      \"changed\": false,\n      \"replacements\": []\n    },\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-12000000-release.yaml\",\n      \"changed\": false,\n      \"replacements\": []\n    },\n    {\n      \"path\": \".docs/work-items/WI-0902/work-item.json\",\n      \"changed\": false,\n      \"replacements\": []\n    }\n  ],\n  \"replacements\": [],\n  \"unresolvable\": [\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-11000000-validation.yaml\",\n      \"reference\": \"WI-0902-10000000#result/R-001\",\n      \"context\": \"WI-0902-10000000\",\n      \"reason\": \"No task-local entity with id R-001 exists in intent or result.\",\n      \"preserved\": true\n    },\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-11000000-validation.yaml\",\n      \"reference\": \"#repository-state/HEAD\",\n      \"context\": \"WI-0902-11000000\",\n      \"reason\": \"No task-local entity with id HEAD exists in intent or result.\",\n      \"preserved\": true\n    },\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-12000000-release.yaml\",\n      \"reference\": \"#repository-state/HEAD\",\n      \"context\": \"WI-0902-12000000\",\n      \"reason\": \"No task-local entity with id HEAD exists in intent or result.\",\n      \"preserved\": true\n    }\n  ],\n  \"findings\": []\n}"],"stderr":[],"effects":{"head":null,"refs":[],"status":[],"commits":[],"files":{},"contents":{}}},
-  "json : ref migrate-task-local-up --work-item WI-0902 --json": {"code":0,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/ref/task-local-migration/v1\",\n  \"path\": \".docs/work-items/WI-0902\",\n  \"changedFiles\": [],\n  \"files\": [\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-05000000-test-strategy.yaml\",\n      \"changed\": false,\n      \"replacements\": []\n    },\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-10000000-implementation.yaml\",\n      \"changed\": false,\n      \"replacements\": []\n    },\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-11000000-validation.yaml\",\n      \"changed\": false,\n      \"replacements\": []\n    },\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-12000000-release.yaml\",\n      \"changed\": false,\n      \"replacements\": []\n    },\n    {\n      \"path\": \".docs/work-items/WI-0902/work-item.json\",\n      \"changed\": false,\n      \"replacements\": []\n    }\n  ],\n  \"replacements\": [],\n  \"unresolvable\": [\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-11000000-validation.yaml\",\n      \"reference\": \"WI-0902-10000000#result/R-001\",\n      \"context\": \"WI-0902-10000000\",\n      \"reason\": \"No task-local entity with id R-001 exists in intent or result.\",\n      \"preserved\": true\n    },\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-11000000-validation.yaml\",\n      \"reference\": \"#repository-state/HEAD\",\n      \"context\": \"WI-0902-11000000\",\n      \"reason\": \"No task-local entity with id HEAD exists in intent or result.\",\n      \"preserved\": true\n    },\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-12000000-release.yaml\",\n      \"reference\": \"#repository-state/HEAD\",\n      \"context\": \"WI-0902-12000000\",\n      \"reason\": \"No task-local entity with id HEAD exists in intent or result.\",\n      \"preserved\": true\n    }\n  ],\n  \"findings\": []\n}"],"stderr":[],"effects":{"head":null,"refs":[],"status":[],"commits":[],"files":{},"contents":{}}},
-  "missing : ref migrate-task-local-up": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : ref migrate-task-local-up --json": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "invalid : ref migrate-task-local-up --path .docs --work-item WI-0902": {"code":1,"stdout":[],"stderr":["--path and --work-item are mutually exclusive."]},
-  "invalid : ref migrate-task-local-up --work-item WI-0999": {"code":1,"stdout":[],"stderr":["Migration path does not exist: .docs/work-items/WI-0999"]},
-  "unknown : ref migrate-task-local-up --work-item WI-0902 --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "success : ref migrate-work-item-up --work-item WI-0902": {"code":0,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/ref/work-item-migration/v1\",\n  \"path\": \".docs/work-items/WI-0902\",\n  \"changedFiles\": [],\n  \"files\": [\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-05000000-test-strategy.yaml\",\n      \"changed\": false,\n      \"replacements\": []\n    },\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-10000000-implementation.yaml\",\n      \"changed\": false,\n      \"replacements\": []\n    },\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-11000000-validation.yaml\",\n      \"changed\": false,\n      \"replacements\": []\n    },\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-12000000-release.yaml\",\n      \"changed\": false,\n      \"replacements\": []\n    },\n    {\n      \"path\": \".docs/work-items/WI-0902/work-item.json\",\n      \"changed\": false,\n      \"replacements\": []\n    }\n  ],\n  \"replacements\": [],\n  \"unresolvable\": [\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-11000000-validation.yaml\",\n      \"reference\": \"WI-0902-10000000#result/R-001\",\n      \"context\": \"WI-0902-10000000\",\n      \"reason\": \"No task-local entity with id R-001 exists in intent or result.\",\n      \"preserved\": true\n    },\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-11000000-validation.yaml\",\n      \"reference\": \"#repository-state/HEAD\",\n      \"context\": \"WI-0902-11000000\",\n      \"reason\": \"No task-local entity with id HEAD exists in intent or result.\",\n      \"preserved\": true\n    },\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-12000000-release.yaml\",\n      \"reference\": \"#repository-state/HEAD\",\n      \"context\": \"WI-0902-12000000\",\n      \"reason\": \"No task-local entity with id HEAD exists in intent or result.\",\n      \"preserved\": true\n    }\n  ],\n  \"findings\": [],\n  \"workItemId\": \"WI-0902\"\n}"],"stderr":[],"effects":{"head":null,"refs":[],"status":[],"commits":[],"files":{},"contents":{}}},
-  "json : ref migrate-work-item-up --work-item WI-0902 --json": {"code":0,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/ref/work-item-migration/v1\",\n  \"path\": \".docs/work-items/WI-0902\",\n  \"changedFiles\": [],\n  \"files\": [\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-05000000-test-strategy.yaml\",\n      \"changed\": false,\n      \"replacements\": []\n    },\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-10000000-implementation.yaml\",\n      \"changed\": false,\n      \"replacements\": []\n    },\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-11000000-validation.yaml\",\n      \"changed\": false,\n      \"replacements\": []\n    },\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-12000000-release.yaml\",\n      \"changed\": false,\n      \"replacements\": []\n    },\n    {\n      \"path\": \".docs/work-items/WI-0902/work-item.json\",\n      \"changed\": false,\n      \"replacements\": []\n    }\n  ],\n  \"replacements\": [],\n  \"unresolvable\": [\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-11000000-validation.yaml\",\n      \"reference\": \"WI-0902-10000000#result/R-001\",\n      \"context\": \"WI-0902-10000000\",\n      \"reason\": \"No task-local entity with id R-001 exists in intent or result.\",\n      \"preserved\": true\n    },\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-11000000-validation.yaml\",\n      \"reference\": \"#repository-state/HEAD\",\n      \"context\": \"WI-0902-11000000\",\n      \"reason\": \"No task-local entity with id HEAD exists in intent or result.\",\n      \"preserved\": true\n    },\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-12000000-release.yaml\",\n      \"reference\": \"#repository-state/HEAD\",\n      \"context\": \"WI-0902-12000000\",\n      \"reason\": \"No task-local entity with id HEAD exists in intent or result.\",\n      \"preserved\": true\n    }\n  ],\n  \"findings\": [],\n  \"workItemId\": \"WI-0902\"\n}"],"stderr":[],"effects":{"head":null,"refs":[],"status":[],"commits":[],"files":{},"contents":{}}},
-  "missing : ref migrate-work-item-up": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "invalid : ref migrate-work-item-up --work-item WI-0999": {"code":1,"stdout":[],"stderr":["Migration path does not exist: .docs/work-items/WI-0999"]},
-  "unknown : ref migrate-work-item-up --work-item WI-0902 --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "success : ref resolve --ref WI-0902#work-item.json#requirement/WI-0902_REQ_001": {"code":0,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/ref/resolution/v2\",\n  \"ref\": \"WI-0902#work-item.json#requirement/WI-0902_REQ_001\",\n  \"valid\": true,\n  \"resolution\": {\n    \"globalResourceId\": \"sdlc://repo/local%2Frepo/WI-0902#work-item.json%23requirement/WI-0902_REQ_001\",\n    \"fullPath\": \"<root>/.docs/work-items/WI-0902/work-item.json\",\n    \"repositoryPath\": \".docs/work-items/WI-0902/work-item.json\",\n    \"format\": \"json\",\n    \"data\": {\n      \"id\": \"WI-0902_REQ_001\",\n      \"name\": \"installed-all-hook-coverage\",\n      \"description\": \"The implementation must install and exercise every hook in scripts/git_hooks.mjs ALL_GIT_HOOKS through the actual .git/hooks wrapper files.\",\n      \"reason\": \"The user explicitly requested testing through the newly created webhooks and ensuring they are installed.\",\n      \"acceptanceCriteria\": [\n        {\n          \"id\": \"WI-0902_REQ_001_AC_001\",\n          \"description\": \"The test installs 28 wrappers, confirms each is executable and dispatches its own hook name, and confirms repeated installation is byte-for-byte idempotent.\"\n        },\n        {\n          \"id\": \"WI-0902_REQ_001_AC_002\",\n          \"description\": \"The test preserves unmanaged hook content and verifies wrapper argument and stdin forwarding through an installed hook file.\"\n        }\n      ]\n    },\n    \"references\": {}\n  },\n  \"findings\": []\n}"],"stderr":[]},
-  "json : ref resolve --ref WI-0902#work-item.json#requirement/WI-0902_REQ_001 --json": {"code":0,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/ref/resolution/v2\",\n  \"ref\": \"WI-0902#work-item.json#requirement/WI-0902_REQ_001\",\n  \"valid\": true,\n  \"resolution\": {\n    \"globalResourceId\": \"sdlc://repo/local%2Frepo/WI-0902#work-item.json%23requirement/WI-0902_REQ_001\",\n    \"fullPath\": \"<root>/.docs/work-items/WI-0902/work-item.json\",\n    \"repositoryPath\": \".docs/work-items/WI-0902/work-item.json\",\n    \"format\": \"json\",\n    \"data\": {\n      \"id\": \"WI-0902_REQ_001\",\n      \"name\": \"installed-all-hook-coverage\",\n      \"description\": \"The implementation must install and exercise every hook in scripts/git_hooks.mjs ALL_GIT_HOOKS through the actual .git/hooks wrapper files.\",\n      \"reason\": \"The user explicitly requested testing through the newly created webhooks and ensuring they are installed.\",\n      \"acceptanceCriteria\": [\n        {\n          \"id\": \"WI-0902_REQ_001_AC_001\",\n          \"description\": \"The test installs 28 wrappers, confirms each is executable and dispatches its own hook name, and confirms repeated installation is byte-for-byte idempotent.\"\n        },\n        {\n          \"id\": \"WI-0902_REQ_001_AC_002\",\n          \"description\": \"The test preserves unmanaged hook content and verifies wrapper argument and stdin forwarding through an installed hook file.\"\n        }\n      ]\n    },\n    \"references\": {}\n  },\n  \"findings\": []\n}"],"stderr":[]},
-  "missing : ref resolve --depth 2": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "invalid : ref resolve --ref WI-0902#work-item.json#requirement/WI-0902_REQ_001 --depth 0": {"code":1,"stdout":[],"stderr":["--depth requires a positive integer."]},
-  "invalid : ref resolve --ref WI-0999#work-item.json#work-item/WI-0999": {"code":1,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/ref/resolution/v2\",\n  \"ref\": \"WI-0999#work-item.json#work-item/WI-0999\",\n  \"valid\": false,\n  \"resolution\": null,\n  \"findings\": [\n    \"ENOENT: no such file or directory, open '<root>/.docs/work-items/WI-0999/work-item.json'\"\n  ]\n}"],"stderr":[]},
-  "unknown : ref resolve --ref WI-0902#work-item.json#requirement/WI-0902_REQ_001 --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "success : ref validate --ref WI-0902#work-item.json#requirement/WI-0902_REQ_001": {"code":0,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/ref/validation/v1\",\n  \"ref\": \"WI-0902#work-item.json#requirement/WI-0902_REQ_001\",\n  \"valid\": true,\n  \"matches\": [\n    {\n      \"schemaId\": \"https://schemas.handschuh.dev/sdlc/any-reference/v1\",\n      \"path\": \"schemas/common/v1/sdlc-any-reference.schema.json\"\n    },\n    {\n      \"schemaId\": \"https://schemas.handschuh.dev/sdlc/work-item-local-reference/v1\",\n      \"path\": \"schemas/common/v1/sdlc-work-item-local-reference.schema.json\"\n    },\n    {\n      \"schemaId\": \"https://schemas.handschuh.dev/sdlc/delivery-any-reference/v1\",\n      \"path\": \"schemas/sdlc-task-delivery/v1/sdlc-delivery-any-reference.schema.json\"\n    }\n  ],\n  \"findings\": [],\n  \"globalResourceId\": \"sdlc://repo/local%2Frepo/WI-0902#work-item.json%23requirement/WI-0902_REQ_001\",\n  \"repositoryRoot\": \"<root>\",\n  \"fullPath\": \"<root>/.docs/work-items/WI-0902/work-item.json\",\n  \"repositoryPath\": \".docs/work-items/WI-0902/work-item.json\"\n}"],"stderr":[]},
-  "json : ref validate --ref WI-0902#work-item.json#requirement/WI-0902_REQ_001 --json": {"code":0,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/ref/validation/v1\",\n  \"ref\": \"WI-0902#work-item.json#requirement/WI-0902_REQ_001\",\n  \"valid\": true,\n  \"matches\": [\n    {\n      \"schemaId\": \"https://schemas.handschuh.dev/sdlc/any-reference/v1\",\n      \"path\": \"schemas/common/v1/sdlc-any-reference.schema.json\"\n    },\n    {\n      \"schemaId\": \"https://schemas.handschuh.dev/sdlc/work-item-local-reference/v1\",\n      \"path\": \"schemas/common/v1/sdlc-work-item-local-reference.schema.json\"\n    },\n    {\n      \"schemaId\": \"https://schemas.handschuh.dev/sdlc/delivery-any-reference/v1\",\n      \"path\": \"schemas/sdlc-task-delivery/v1/sdlc-delivery-any-reference.schema.json\"\n    }\n  ],\n  \"findings\": [],\n  \"globalResourceId\": \"sdlc://repo/local%2Frepo/WI-0902#work-item.json%23requirement/WI-0902_REQ_001\",\n  \"repositoryRoot\": \"<root>\",\n  \"fullPath\": \"<root>/.docs/work-items/WI-0902/work-item.json\",\n  \"repositoryPath\": \".docs/work-items/WI-0902/work-item.json\"\n}"],"stderr":[]},
-  "missing : ref validate --json": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "invalid : ref validate --ref not a reference": {"code":1,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/ref/validation/v1\",\n  \"ref\": \"not a reference\",\n  \"valid\": false,\n  \"matches\": [],\n  \"findings\": [\n    \"No registered reference schema matched the supplied reference.\"\n  ]\n}"],"stderr":[]},
-  "unknown : ref validate --ref WI-0902#work-item.json#requirement/WI-0902_REQ_001 --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "success : repository info --path notes.txt": {"code":0,"stdout":["Repository: <root>","Git directory: <root>/.git"],"stderr":[]},
-  "json : repository info --path notes.txt --json": {"code":0,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/repository/info/v1\",\n  \"fullPath\": \"<root>/notes.txt\",\n  \"repositoryRoot\": \"<root>\",\n  \"gitDir\": \"<root>/.git\",\n  \"isBare\": false,\n  \"origin\": null\n}"],"stderr":[]},
-  "missing : repository info --json": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "invalid : repository info --path missing-directory/nested": {"code":1,"stdout":[],"stderr":["Path not found: missing-directory/nested"]},
-  "unknown : repository info --path notes.txt --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "success : stat --path notes.txt": {"code":0,"stdout":["{\n  \"schema\": \"sdlc/stat/v1\",\n  \"repositoryPath\": \"notes.txt\",\n  \"fullPath\": \"<root>/notes.txt\",\n  \"tracked\": true,\n  \"objectKind\": \"file\",\n  \"ref\": null,\n  \"objectType\": \"file\",\n  \"objectSchemaPath\": null,\n  \"stat\": {\n    \"size\": 15,\n    \"mtime\": \"<timestamp>\",\n    \"mode\": 33188\n  }\n}"],"stderr":[]},
-  "json : stat --path notes.txt --json": {"code":0,"stdout":["{\n  \"schema\": \"sdlc/stat/v1\",\n  \"repositoryPath\": \"notes.txt\",\n  \"fullPath\": \"<root>/notes.txt\",\n  \"tracked\": true,\n  \"objectKind\": \"file\",\n  \"ref\": null,\n  \"objectType\": \"file\",\n  \"objectSchemaPath\": null,\n  \"stat\": {\n    \"size\": 15,\n    \"mtime\": \"<timestamp>\",\n    \"mode\": 33188\n  }\n}"],"stderr":[]},
-  "missing : stat --json": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "invalid : stat --path missing.txt": {"code":1,"stdout":[],"stderr":["Path is not tracked by sdlc: missing.txt"]},
-  "unknown : stat --path notes.txt --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "success : task data --task WI-0902-05000000 --path /result/status": {"code":0,"stdout":["\"defined\""],"stderr":[]},
-  "json : task data --task WI-0902-05000000 --path /result/status --json": {"code":0,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/cli-data/v1\",\n  \"valid\": true,\n  \"recordType\": \"task\",\n  \"recordId\": \"WI-0902-05000000\",\n  \"path\": \"/result/status\",\n  \"source\": {\n    \"repositoryPath\": \".docs/work-items/WI-0902/steps/WI-0902-05000000-test-strategy.yaml\",\n    \"format\": \"yaml\"\n  },\n  \"data\": \"defined\",\n  \"findings\": []\n}"],"stderr":[]},
-  "missing : task data --path /result/status": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task data --task WI-0902-05000000": {"code":1,"stdout":[],"stderr":["--path requires a non-empty JSON path. Usage: sdlc task data --task <task-identifier> --path <json-path> [--repository-root <path>] [--json]"]},
-  "invalid : task data --task wi-0902 --path /result/status": {"code":1,"stdout":[],"stderr":["Invalid task identifier: wi-0902"]},
-  "invalid : task data --task WI-0902-05000000 --path /status": {"code":1,"stdout":[],"stderr":["Finding: Task data path \"/status\" must begin with /intent or /result; it is evaluated against the task object of the envelope."]},
-  "unknown : task data --task WI-0902-05000000 --path /result/status --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "success : task linearize --work-item WI-0902": {"code":0,"stdout":["Task linearization for WI-0902:","  1. WI-0902-05000000","  2. WI-0902-10000000","  3. WI-0902-11000000 depends-on WI-0902-10000000","  4. WI-0902-12000000 depends-on WI-0902-11000000"],"stderr":[]},
-  "json : task linearize --work-item WI-0902 --json": {"code":0,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/cli-dependency-linearization/v1\",\n  \"workItemId\": \"WI-0902\",\n  \"valid\": true,\n  \"algorithm\": \"explicit-depends-on-topological-order-v1\",\n  \"nodes\": [\n    {\n      \"taskUid\": \"WI-0902-05000000\",\n      \"orderKey\": \"05000000\",\n      \"taskType\": \"test-strategy\",\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-05000000-test-strategy.yaml\",\n      \"processingStatus\": \"processing_completed\",\n      \"taskStatus\": \"complete\",\n      \"dependsOn\": []\n    },\n    {\n      \"taskUid\": \"WI-0902-10000000\",\n      \"orderKey\": \"10000000\",\n      \"taskType\": \"implementation\",\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-10000000-implementation.yaml\",\n      \"processingStatus\": \"processing_completed\",\n      \"taskStatus\": \"implemented\",\n      \"dependsOn\": []\n    },\n    {\n      \"taskUid\": \"WI-0902-11000000\",\n      \"orderKey\": \"11000000\",\n      \"taskType\": \"validation\",\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-11000000-validation.yaml\",\n      \"processingStatus\": \"processing_completed\",\n      \"taskStatus\": \"complete\",\n      \"dependsOn\": [\n        \"WI-0902-10000000\"\n      ]\n    },\n    {\n      \"taskUid\": \"WI-0902-12000000\",\n      \"orderKey\": \"12000000\",\n      \"taskType\": \"delivery\",\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-12000000-release.yaml\",\n      \"processingStatus\": \"processing_completed\",\n      \"taskStatus\": \"complete\",\n      \"dependsOn\": [\n        \"WI-0902-11000000\"\n      ]\n    }\n  ],\n  \"linearization\": [\n    {\n      \"rank\": 1,\n      \"taskUid\": \"WI-0902-05000000\",\n      \"dependencies\": []\n    },\n    {\n      \"rank\": 2,\n      \"taskUid\": \"WI-0902-10000000\",\n      \"dependencies\": []\n    },\n    {\n      \"rank\": 3,\n      \"taskUid\": \"WI-0902-11000000\",\n      \"dependencies\": [\n        \"WI-0902-10000000\"\n      ]\n    },\n    {\n      \"rank\": 4,\n      \"taskUid\": \"WI-0902-12000000\",\n      \"dependencies\": [\n        \"WI-0902-11000000\"\n      ]\n    }\n  ],\n  \"findings\": []\n}"],"stderr":[]},
-  "missing : task linearize --json": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "invalid : task linearize --work-item WI-0999": {"code":1,"stdout":[],"stderr":["Work item not found: WI-0999"]},
-  "unknown : task linearize --work-item WI-0902 --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "success : task list --work-item WI-0902": {"code":0,"stdout":["Tasks for WI-0902:","  WI-0902-05000000  test-strategy  processing_completed   .docs/work-items/WI-0902/steps/WI-0902-05000000-test-strategy.yaml","  WI-0902-10000000  implementation processing_completed   .docs/work-items/WI-0902/steps/WI-0902-10000000-implementation.yaml","  WI-0902-11000000  validation     processing_completed   .docs/work-items/WI-0902/steps/WI-0902-11000000-validation.yaml","  WI-0902-12000000  delivery       processing_completed   .docs/work-items/WI-0902/steps/WI-0902-12000000-release.yaml"],"stderr":[]},
-  "json : task list --work-item WI-0902 --json": {"code":0,"stdout":["{\n  \"schema\": \"sdlc-task-list/v1\",\n  \"workItemId\": \"WI-0902\",\n  \"items\": [\n    {\n      \"taskUid\": \"WI-0902-05000000\",\n      \"taskType\": \"test-strategy\",\n      \"processingStatus\": \"processing_completed\",\n      \"taskStatus\": \"complete\",\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-05000000-test-strategy.yaml\"\n    },\n    {\n      \"taskUid\": \"WI-0902-10000000\",\n      \"taskType\": \"implementation\",\n      \"processingStatus\": \"processing_completed\",\n      \"taskStatus\": \"implemented\",\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-10000000-implementation.yaml\"\n    },\n    {\n      \"taskUid\": \"WI-0902-11000000\",\n      \"taskType\": \"validation\",\n      \"processingStatus\": \"processing_completed\",\n      \"taskStatus\": \"complete\",\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-11000000-validation.yaml\"\n    },\n    {\n      \"taskUid\": \"WI-0902-12000000\",\n      \"taskType\": \"delivery\",\n      \"processingStatus\": \"processing_completed\",\n      \"taskStatus\": \"complete\",\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-12000000-release.yaml\"\n    }\n  ],\n  \"findings\": []\n}"],"stderr":[]},
-  "missing : task list --json": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "invalid : task list --work-item WI-0999": {"code":1,"stdout":[],"stderr":["Work item not found: WI-0999"]},
-  "unknown : task list --work-item WI-0902 --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "success : task next --work-item WI-0902": {"code":0,"stdout":["Next task for WI-0902:","  WI-0902-10000000  implementation processing_completed   .docs/work-items/WI-0902/steps/WI-0902-10000000-implementation.yaml"],"stderr":[]},
-  "json : task next --work-item WI-0902 --json": {"code":0,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/cli-task-next/v1\",\n  \"workItemId\": \"WI-0902\",\n  \"selection\": \"selected\",\n  \"task\": {\n    \"taskUid\": \"WI-0902-10000000\",\n    \"taskType\": \"implementation\",\n    \"processingStatus\": \"processing_completed\",\n    \"taskStatus\": \"implemented\",\n    \"path\": \".docs/work-items/WI-0902/steps/WI-0902-10000000-implementation.yaml\",\n    \"dependencies\": []\n  },\n  \"findings\": []\n}"],"stderr":[]},
-  "missing : task next --json": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "invalid : task next --work-item wi-0902": {"code":1,"stdout":[],"stderr":["Invalid work-item ID: wi-0902"]},
-  "unknown : task next --work-item WI-0902 --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "success : task validate --task WI-0902-05000000": {"code":0,"stdout":["Task validation: passed","  PASS task .docs/work-items/WI-0902/steps/WI-0902-05000000-test-strategy.yaml"],"stderr":[]},
-  "json : task validate --task WI-0902-05000000 --json": {"code":0,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/work-item-validation/v2\",\n  \"workItemId\": \"WI-0902\",\n  \"valid\": true,\n  \"objectCount\": 1,\n  \"validObjectCount\": 1,\n  \"invalidObjectCount\": 0,\n  \"objects\": [\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-05000000-test-strategy.yaml\",\n      \"schema\": \"sdlc/stat/v1\",\n      \"repositoryPath\": \".docs/work-items/WI-0902/steps/WI-0902-05000000-test-strategy.yaml\",\n      \"fullPath\": \"<root>/.docs/work-items/WI-0902/steps/WI-0902-05000000-test-strategy.yaml\",\n      \"tracked\": true,\n      \"objectKind\": \"file\",\n      \"ref\": \"WI-0902#steps/WI-0902-05000000-test-strategy.yaml#task/WI-0902-05000000\",\n      \"objectType\": \"task\",\n      \"objectSchemaPath\": \"schemas/sdlc-task-envelope/v1/sdlc-task-envelope.schema.json\",\n      \"taskUid\": \"WI-0902-05000000\",\n      \"valid\": true,\n      \"findings\": [],\n      \"schemaFindings\": [],\n      \"referenceFindings\": [\n        {\n          \"path\": \"$.task.intent.inputs[0].ref\",\n          \"value\": \"WI-0902#work-item.json#requirement/WI-0902_REQ_001\",\n          \"category\": \"target\",\n          \"syntaxValid\": true,\n          \"resolved\": true,\n          \"reason\": \"Reference syntax and local target resolved successfully.\",\n          \"remediation\": \"No remediation required.\"\n        },\n        {\n          \"path\": \"$.task.result.fixtures[0].sourceRefs[0]\",\n          \"value\": \"WI-0902#work-item.json#requirement/WI-0902_REQ_001\",\n          \"category\": \"target\",\n          \"syntaxValid\": true,\n          \"resolved\": true,\n          \"reason\": \"Reference syntax and local target resolved successfully.\",\n          \"remediation\": \"No remediation required.\"\n        }\n      ],\n      \"remediation\": [],\n      \"identifierFindings\": []\n    }\n  ],\n  \"findings\": [],\n  \"scope\": \"task\",\n  \"taskUid\": \"WI-0902-05000000\",\n  \"referenceCount\": 2,\n  \"validReferenceCount\": 2,\n  \"invalidReferenceCount\": 0,\n  \"unresolvedReferenceCount\": 0,\n  \"pendingReferenceCount\": 0,\n  \"references\": [\n    {\n      \"path\": \"$.task.intent.inputs[0].ref\",\n      \"value\": \"WI-0902#work-item.json#requirement/WI-0902_REQ_001\",\n      \"category\": \"target\",\n      \"syntaxValid\": true,\n      \"resolved\": true,\n      \"reason\": \"Reference syntax and local target resolved successfully.\",\n      \"remediation\": \"No remediation required.\"\n    },\n    {\n      \"path\": \"$.task.result.fixtures[0].sourceRefs[0]\",\n      \"value\": \"WI-0902#work-item.json#requirement/WI-0902_REQ_001\",\n      \"category\": \"target\",\n      \"syntaxValid\": true,\n      \"resolved\": true,\n      \"reason\": \"Reference syntax and local target resolved successfully.\",\n      \"remediation\": \"No remediation required.\"\n    }\n  ],\n  \"branch\": {\n    \"currentBranch\": \"master\",\n    \"detachedHead\": false,\n    \"mergeTargetBranch\": \"master\",\n    \"contextBranch\": \"WI-0902-hook-delivery-tests\",\n    \"mergeTargetLocal\": true,\n    \"mergeTargetRemote\": false,\n    \"remotes\": []\n  },\n  \"delivery\": {\n    \"primaryBranch\": \"master\",\n    \"tagRequired\": true,\n    \"expectedVersion\": null,\n    \"findings\": []\n  }\n}"],"stderr":[]},
-  "missing : task validate --json": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "invalid : task validate --task WI-0902": {"code":1,"stdout":[],"stderr":["Invalid task identifier: WI-0902"]},
-  "invalid : task validate --task WI-0999-10000000": {"code":1,"stdout":[],"stderr":["Work item not found: WI-0999"]},
-  "unknown : task validate --task WI-0902-05000000 --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "success : work-item data --work-item WI-0902 --path /title": {"code":0,"stdout":["\"Exercise installed Git hook wrappers and branch-aware release delivery\""],"stderr":[]},
-  "json : work-item data --work-item WI-0902 --path /title --json": {"code":0,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/cli-data/v1\",\n  \"valid\": true,\n  \"recordType\": \"work-item\",\n  \"recordId\": \"WI-0902\",\n  \"path\": \"/title\",\n  \"source\": {\n    \"repositoryPath\": \".docs/work-items/WI-0902/work-item.json\",\n    \"format\": \"json\"\n  },\n  \"data\": \"Exercise installed Git hook wrappers and branch-aware release delivery\",\n  \"findings\": []\n}"],"stderr":[]},
-  "missing : work-item data --path /title": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : work-item data --work-item WI-0902": {"code":1,"stdout":[],"stderr":["--path requires a non-empty JSON path. Usage: sdlc work-item data --work-item <work-item> --path <json-path> [--repository-root <path>] [--json]"]},
-  "invalid : work-item data --work-item wi-0902 --path /title": {"code":1,"stdout":[],"stderr":["Invalid work-item identifier: wi-0902"]},
-  "invalid : work-item data --work-item WI-0902 --path /missing": {"code":1,"stdout":[],"stderr":["Finding: Data path not found: \"/missing\" (no property \"missing\" at the document root)."]},
-  "unknown : work-item data --work-item WI-0902 --path /title --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "success : work-item dispatch": {"code":0,"stdout":["WI-0901  implement  planned; no dependencies\nWI-0903  implement  planned; no dependencies\nWI-0904  plan  work item is written (request only)"],"stderr":[]},
-  "json : work-item dispatch --json": {"code":0,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/cli-work-item-dispatch/v1\",\n  \"repository\": \"<root>\",\n  \"primaryBranch\": \"master\",\n  \"locks\": {\n    \"planner\": null,\n    \"integrator\": null\n  },\n  \"items\": [\n    {\n      \"workItemId\": \"WI-0901\",\n      \"title\": \"Fixture WI-0901\",\n      \"stage\": \"implement\",\n      \"reason\": \"planned; no dependencies\"\n    },\n    {\n      \"workItemId\": \"WI-0903\",\n      \"title\": \"Fixture WI-0903\",\n      \"stage\": \"implement\",\n      \"reason\": \"planned; no dependencies\"\n    },\n    {\n      \"workItemId\": \"WI-0904\",\n      \"stage\": \"plan\",\n      \"reason\": \"work item is written (request only)\"\n    }\n  ]\n}"],"stderr":[]},
-  "unknown : work-item dispatch --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "success : work-item list": {"code":0,"stdout":["Work items:","  WI-0901  planned      Fixture WI-0901","  WI-0902  complete     Exercise installed Git hook wrappers and branch-aware release delivery","  WI-0903  planned      Fixture WI-0903","  WI-0904  written      Request-only fixture"],"stderr":[]},
-  "json : work-item list --json": {"code":0,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/cli-work-item-list/v1\",\n  \"items\": [\n    {\n      \"workItemId\": \"WI-0901\",\n      \"status\": \"planned\",\n      \"title\": \"Fixture WI-0901\",\n      \"path\": \".docs/work-items/WI-0901/work-item.json\"\n    },\n    {\n      \"workItemId\": \"WI-0902\",\n      \"status\": \"complete\",\n      \"title\": \"Exercise installed Git hook wrappers and branch-aware release delivery\",\n      \"path\": \".docs/work-items/WI-0902/work-item.json\"\n    },\n    {\n      \"workItemId\": \"WI-0903\",\n      \"status\": \"planned\",\n      \"title\": \"Fixture WI-0903\",\n      \"path\": \".docs/work-items/WI-0903/work-item.json\"\n    },\n    {\n      \"workItemId\": \"WI-0904\",\n      \"status\": \"written\",\n      \"title\": \"Request-only fixture\",\n      \"path\": \".docs/work-items/WI-0904/work-item-request.md\"\n    }\n  ],\n  \"findings\": []\n}"],"stderr":[]},
-  "success #filtered : work-item list --status planned --search Fixture --sort desc --limit 2": {"code":0,"stdout":["Work items:","  WI-0903  planned      Fixture WI-0903","  WI-0901  planned      Fixture WI-0901"],"stderr":[]},
-  "invalid : work-item list --sort sideways": {"code":1,"stdout":[],"stderr":["--sort must be asc or desc: sideways"]},
-  "invalid #priority : work-item list --priority someday": {"code":1,"stdout":[],"stderr":["Unknown --priority value: someday. Accepted values: urgent, high, medium, low, nit."]},
-  "invalid : work-item list --work-item WI-0999": {"code":1,"stdout":["Work items:","  none"],"stderr":["Finding: Work item not found: WI-0999"]},
-  "unknown : work-item list --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "success : work-item new --title Fixture request": {"code":0,"stdout":["Created WI-0905 in .docs/work-items/WI-0905/work-item-request.md (<oid>)."],"stderr":[],"effects":{"head":null,"refs":["refs/heads/master changed"],"status":[],"commits":["WI-0905: request: Fixture request"],"files":{".docs/work-items/WI-0905/work-item-request.md":"written"},"contents":{".docs/work-items/WI-0905/work-item-request.md":"7008e610a60504db90d0e0ba517e0a648d496b2d4e7722bfc58add38f188affe"}}},
-  "json : work-item new --title Fixture request --request Fixture request body. --json": {"code":0,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/cli-work-item-new/v1\",\n  \"workItemId\": \"WI-0905\",\n  \"requestPath\": \".docs/work-items/WI-0905/work-item-request.md\",\n  \"commit\": \"<oid>\",\n  \"message\": \"WI-0905: request: Fixture request\"\n}"],"stderr":[],"effects":{"head":null,"refs":["refs/heads/master changed"],"status":[],"commits":["WI-0905: request: Fixture request"],"files":{".docs/work-items/WI-0905/work-item-request.md":"written"},"contents":{".docs/work-items/WI-0905/work-item-request.md":"170f86f27fae80a4a1579048a76b8be68d9f88c93591eb57d9775d2ffdadac02"}}},
-  "success #file : work-item new --file request.md": {"code":0,"stdout":["Created WI-0905 in .docs/work-items/WI-0905/work-item-request.md (<oid>)."],"stderr":[],"effects":{"head":null,"refs":["refs/heads/master changed"],"status":[],"commits":["WI-0905: request: File fixture request"],"files":{".docs/work-items/WI-0905/work-item-request.md":"written"},"contents":{".docs/work-items/WI-0905/work-item-request.md":"30b6636cf2ebf8adc7ec37aaf44beb3d1b5ea1491fc3ad56d0fdcc459c9303fa"}}},
-  "missing : work-item new --request Fixture request body.": {"code":1,"stdout":[],"stderr":["Missing required argument: title"]},
-  "invalid : work-item new --title    ": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "invalid #priority : work-item new --title Fixture request --priority someday": {"code":1,"stdout":[],"stderr":["--priority must be one of urgent, high, medium, low, nit."]},
-  "unknown : work-item new --title Fixture request --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "success : work-item next": {"code":0,"stdout":["Next work item: WI-0901  planned  Fixture WI-0901"],"stderr":[]},
-  "json : work-item next --json": {"code":0,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/cli-work-item-next/v3\",\n  \"selection\": \"selected\",\n  \"workItem\": {\n    \"workItemId\": \"WI-0901\",\n    \"status\": \"planned\",\n    \"title\": \"Fixture WI-0901\",\n    \"path\": \".docs/work-items/WI-0901/work-item.json\"\n  },\n  \"skipped\": [],\n  \"findings\": []\n}"],"stderr":[]},
-  "unknown : work-item next --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "success : work-item start --work-item WI-0901": {"code":0,"stdout":["Started WI-0901: committed status active on master (<oid>), created branch WI-0901-fixture, and added its worktree. Work only in the worktree <root>-WI-0901-fixture; do not work in this checkout."],"stderr":[],"effects":{"head":null,"refs":["refs/heads/WI-0901-fixture added","refs/heads/master changed"],"status":[],"commits":["WI-0901: chore(work-item): start processing branch"],"files":{".docs/work-items/WI-0901/work-item.json":"written"},"contents":{".docs/work-items/WI-0901/work-item.json":"dd7a204928fe35eb583a15ff407e3961d9dc771d6350840817b0a7f935d01516"}}},
-  "json : work-item start --work-item WI-0901 --json": {"code":0,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/work-item-start/v2\",\n  \"workItemId\": \"WI-0901\",\n  \"started\": true,\n  \"status\": \"active\",\n  \"branch\": \"WI-0901-fixture\",\n  \"primaryCommit\": \"<oid>\",\n  \"worktreePath\": \"<root>-WI-0901-fixture\",\n  \"message\": \"Started WI-0901: committed status active on master (<oid>), created branch WI-0901-fixture, and added its worktree. Work only in the worktree <root>-WI-0901-fixture; do not work in this checkout.\"\n}"],"stderr":[],"effects":{"head":null,"refs":["refs/heads/WI-0901-fixture added","refs/heads/master changed"],"status":[],"commits":["WI-0901: chore(work-item): start processing branch"],"files":{".docs/work-items/WI-0901/work-item.json":"written"},"contents":{".docs/work-items/WI-0901/work-item.json":"dd7a204928fe35eb583a15ff407e3961d9dc771d6350840817b0a7f935d01516"}}},
-  "missing : work-item start --json": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "invalid : work-item start --work-item WI-0999": {"code":1,"stdout":[],"stderr":["Cannot start WI-0999: .docs/work-items/WI-0999/work-item.json does not exist, so the work item is request-only (written); only a planned work item can be started."]},
-  "unknown : work-item start --work-item WI-0901 --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "success : work-item summary --work-item WI-0902": {"code":0,"stdout":["WI-0902: Exercise installed Git hook wrappers and branch-aware release delivery\n\nGenerate a new .docs/work-items/* in order to test through the newly created webhooks. Ensure they are installed and go\nthrough branch operations followed by a new revision release. Commit the new work item. Implement the new work item and\nperform a release."],"stderr":[]},
-  "json : work-item summary --work-item WI-0902 --json": {"code":0,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/cli-work-item-summary/v1\",\n  \"workItemId\": \"WI-0902\",\n  \"title\": \"Exercise installed Git hook wrappers and branch-aware release delivery\",\n  \"source\": \"work-item.json\",\n  \"path\": \".docs/work-items/WI-0902/work-item.json\",\n  \"request\": \"Generate a new .docs/work-items/* in order to test through the newly created webhooks. Ensure they are installed and go through branch operations followed by a new revision release. Commit the new work item. Implement the new work item and perform a release.\"\n}"],"stderr":[]},
-  "success #request-only : work-item summary --work-item WI-0904": {"code":0,"stdout":["WI-0904: Request-only fixture\n\nA request that has not been qualified."],"stderr":[]},
-  "missing : work-item summary --json": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "invalid #malformed : work-item summary --work-item wi-0902": {"code":1,"stdout":[],"stderr":["Invalid work-item ID: wi-0902"]},
-  "invalid #not-found : work-item summary --work-item WI-0999": {"code":1,"stdout":[],"stderr":["Work item not found: WI-0999"]},
-  "unknown : work-item summary --work-item WI-0902 --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "success @traced : work-item trace --work-item WI-0905": {"code":0,"stdout":["Trace for WI-0905: 1 rows, 0 gaps, 0 unresolved references","  row WI-0905_REQ_001_AC_001 (WI-0905_REQ_001) WI-0905-10000000_TC-TRACED strategy=WI-0905-10000000 mode=operational level=required implementations=0 markers=0 executions=1(WI-0905-20000000_EXEC-001 passed)"],"stderr":[]},
-  "json @traced : work-item trace --work-item WI-0905 --json": {"code":0,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/cli-work-item-trace/v1\",\n  \"workItemId\": \"WI-0905\",\n  \"valid\": true,\n  \"rowCount\": 1,\n  \"gapCount\": 0,\n  \"unresolvedReferenceCount\": 0,\n  \"rows\": [\n    {\n      \"acceptanceCriterion\": {\n        \"id\": \"WI-0905_REQ_001_AC_001\",\n        \"requirementId\": \"WI-0905_REQ_001\"\n      },\n      \"testCase\": {\n        \"id\": \"WI-0905-10000000_TC-TRACED\",\n        \"strategyTaskUid\": \"WI-0905-10000000\",\n        \"defined\": true,\n        \"executionMode\": \"operational\",\n        \"requirementLevel\": \"required\"\n      },\n      \"testImplementations\": [],\n      \"markers\": {\n        \"count\": 0,\n        \"locations\": []\n      },\n      \"executions\": [\n        {\n          \"taskUid\": \"WI-0905-20000000\",\n          \"id\": \"WI-0905-20000000_EXEC-001\",\n          \"type\": \"operational\",\n          \"status\": \"passed\"\n        }\n      ],\n      \"gaps\": []\n    }\n  ],\n  \"unresolvedReferences\": []\n}"],"stderr":[]},
-  "invalid #gaps : work-item trace --work-item WI-0901": {"code":1,"stdout":["Trace for WI-0901: 12 rows, 12 gaps, 0 unresolved references","  row WI-0055_REQ_001_AC_001 (WI-0055_REQ_001) -","    gap ACCEPTANCE_CRITERION_UNCOVERED WI-0055_REQ_001_AC_001 - No test case covers acceptance criterion WI-0055_REQ_001_AC_001 of WI-0901. Remediation: Add a test-strategy input of kind acceptanceCriterion whose ref resolves to WI-0901#work-item.json#acceptance-criterion/WI-0055_REQ_001_AC_001, map it from a strategy requirement, and list that requirement with a covering test case in a coverage entry.","  row WI-0055_REQ_001_AC_002 (WI-0055_REQ_001) -","    gap ACCEPTANCE_CRITERION_UNCOVERED WI-0055_REQ_001_AC_002 - No test case covers acceptance criterion WI-0055_REQ_001_AC_002 of WI-0901. Remediation: Add a test-strategy input of kind acceptanceCriterion whose ref resolves to WI-0901#work-item.json#acceptance-criterion/WI-0055_REQ_001_AC_002, map it from a strategy requirement, and list that requirement with a covering test case in a coverage entry.","  row WI-0055_REQ_001_AC_003 (WI-0055_REQ_001) -","    gap ACCEPTANCE_CRITERION_UNCOVERED WI-0055_REQ_001_AC_003 - No test case covers acceptance criterion WI-0055_REQ_001_AC_003 of WI-0901. Remediation: Add a test-strategy input of kind acceptanceCriterion whose ref resolves to WI-0901#work-item.json#acceptance-criterion/WI-0055_REQ_001_AC_003, map it from a strategy requirement, and list that requirement with a covering test case in a coverage entry.","  row WI-0055_REQ_002_AC_001 (WI-0055_REQ_002) -","    gap ACCEPTANCE_CRITERION_UNCOVERED WI-0055_REQ_002_AC_001 - No test case covers acceptance criterion WI-0055_REQ_002_AC_001 of WI-0901. Remediation: Add a test-strategy input of kind acceptanceCriterion whose ref resolves to WI-0901#work-item.json#acceptance-criterion/WI-0055_REQ_002_AC_001, map it from a strategy requirement, and list that requirement with a covering test case in a coverage entry.","  row WI-0055_REQ_002_AC_002 (WI-0055_REQ_002) -","    gap ACCEPTANCE_CRITERION_UNCOVERED WI-0055_REQ_002_AC_002 - No test case covers acceptance criterion WI-0055_REQ_002_AC_002 of WI-0901. Remediation: Add a test-strategy input of kind acceptanceCriterion whose ref resolves to WI-0901#work-item.json#acceptance-criterion/WI-0055_REQ_002_AC_002, map it from a strategy requirement, and list that requirement with a covering test case in a coverage entry.","  row WI-0055_REQ_002_AC_003 (WI-0055_REQ_002) -","    gap ACCEPTANCE_CRITERION_UNCOVERED WI-0055_REQ_002_AC_003 - No test case covers acceptance criterion WI-0055_REQ_002_AC_003 of WI-0901. Remediation: Add a test-strategy input of kind acceptanceCriterion whose ref resolves to WI-0901#work-item.json#acceptance-criterion/WI-0055_REQ_002_AC_003, map it from a strategy requirement, and list that requirement with a covering test case in a coverage entry.","  row WI-0055_REQ_003_AC_001 (WI-0055_REQ_003) -","    gap ACCEPTANCE_CRITERION_UNCOVERED WI-0055_REQ_003_AC_001 - No test case covers acceptance criterion WI-0055_REQ_003_AC_001 of WI-0901. Remediation: Add a test-strategy input of kind acceptanceCriterion whose ref resolves to WI-0901#work-item.json#acceptance-criterion/WI-0055_REQ_003_AC_001, map it from a strategy requirement, and list that requirement with a covering test case in a coverage entry.","  row WI-0055_REQ_003_AC_002 (WI-0055_REQ_003) -","    gap ACCEPTANCE_CRITERION_UNCOVERED WI-0055_REQ_003_AC_002 - No test case covers acceptance criterion WI-0055_REQ_003_AC_002 of WI-0901. Remediation: Add a test-strategy input of kind acceptanceCriterion whose ref resolves to WI-0901#work-item.json#acceptance-criterion/WI-0055_REQ_003_AC_002, map it from a strategy requirement, and list that requirement with a covering test case in a coverage entry.","  row WI-0055_REQ_003_AC_003 (WI-0055_REQ_003) -","    gap ACCEPTANCE_CRITERION_UNCOVERED WI-0055_REQ_003_AC_003 - No test case covers acceptance criterion WI-0055_REQ_003_AC_003 of WI-0901. Remediation: Add a test-strategy input of kind acceptanceCriterion whose ref resolves to WI-0901#work-item.json#acceptance-criterion/WI-0055_REQ_003_AC_003, map it from a strategy requirement, and list that requirement with a covering test case in a coverage entry.","  row WI-0055_REQ_004_AC_001 (WI-0055_REQ_004) -","    gap ACCEPTANCE_CRITERION_UNCOVERED WI-0055_REQ_004_AC_001 - No test case covers acceptance criterion WI-0055_REQ_004_AC_001 of WI-0901. Remediation: Add a test-strategy input of kind acceptanceCriterion whose ref resolves to WI-0901#work-item.json#acceptance-criterion/WI-0055_REQ_004_AC_001, map it from a strategy requirement, and list that requirement with a covering test case in a coverage entry.","  row WI-0055_REQ_005_AC_001 (WI-0055_REQ_005) -","    gap ACCEPTANCE_CRITERION_UNCOVERED WI-0055_REQ_005_AC_001 - No test case covers acceptance criterion WI-0055_REQ_005_AC_001 of WI-0901. Remediation: Add a test-strategy input of kind acceptanceCriterion whose ref resolves to WI-0901#work-item.json#acceptance-criterion/WI-0055_REQ_005_AC_001, map it from a strategy requirement, and list that requirement with a covering test case in a coverage entry.","  row WI-0055_REQ_005_AC_002 (WI-0055_REQ_005) -","    gap ACCEPTANCE_CRITERION_UNCOVERED WI-0055_REQ_005_AC_002 - No test case covers acceptance criterion WI-0055_REQ_005_AC_002 of WI-0901. Remediation: Add a test-strategy input of kind acceptanceCriterion whose ref resolves to WI-0901#work-item.json#acceptance-criterion/WI-0055_REQ_005_AC_002, map it from a strategy requirement, and list that requirement with a covering test case in a coverage entry."],"stderr":[]},
-  "invalid #gaps : work-item trace --work-item WI-0901 --json": {"code":1,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/cli-work-item-trace/v1\",\n  \"workItemId\": \"WI-0901\",\n  \"valid\": false,\n  \"rowCount\": 12,\n  \"gapCount\": 12,\n  \"unresolvedReferenceCount\": 0,\n  \"rows\": [\n    {\n      \"acceptanceCriterion\": {\n        \"id\": \"WI-0055_REQ_001_AC_001\",\n        \"requirementId\": \"WI-0055_REQ_001\"\n      },\n      \"testCase\": null,\n      \"testImplementations\": [],\n      \"markers\": {\n        \"count\": 0,\n        \"locations\": []\n      },\n      \"executions\": [],\n      \"gaps\": [\n        {\n          \"code\": \"ACCEPTANCE_CRITERION_UNCOVERED\",\n          \"acceptanceCriterionId\": \"WI-0055_REQ_001_AC_001\",\n          \"testCaseId\": null,\n          \"message\": \"No test case covers acceptance criterion WI-0055_REQ_001_AC_001 of WI-0901.\",\n          \"remediation\": \"Add a test-strategy input of kind acceptanceCriterion whose ref resolves to WI-0901#work-item.json#acceptance-criterion/WI-0055_REQ_001_AC_001, map it from a strategy requirement, and list that requirement with a covering test case in a coverage entry.\"\n        }\n      ]\n    },\n    {\n      \"acceptanceCriterion\": {\n        \"id\": \"WI-0055_REQ_001_AC_002\",\n        \"requirementId\": \"WI-0055_REQ_001\"\n      },\n      \"testCase\": null,\n      \"testImplementations\": [],\n      \"markers\": {\n        \"count\": 0,\n        \"locations\": []\n      },\n      \"executions\": [],\n      \"gaps\": [\n        {\n          \"code\": \"ACCEPTANCE_CRITERION_UNCOVERED\",\n          \"acceptanceCriterionId\": \"WI-0055_REQ_001_AC_002\",\n          \"testCaseId\": null,\n          \"message\": \"No test case covers acceptance criterion WI-0055_REQ_001_AC_002 of WI-0901.\",\n          \"remediation\": \"Add a test-strategy input of kind acceptanceCriterion whose ref resolves to WI-0901#work-item.json#acceptance-criterion/WI-0055_REQ_001_AC_002, map it from a strategy requirement, and list that requirement with a covering test case in a coverage entry.\"\n        }\n      ]\n    },\n    {\n      \"acceptanceCriterion\": {\n        \"id\": \"WI-0055_REQ_001_AC_003\",\n        \"requirementId\": \"WI-0055_REQ_001\"\n      },\n      \"testCase\": null,\n      \"testImplementations\": [],\n      \"markers\": {\n        \"count\": 0,\n        \"locations\": []\n      },\n      \"executions\": [],\n      \"gaps\": [\n        {\n          \"code\": \"ACCEPTANCE_CRITERION_UNCOVERED\",\n          \"acceptanceCriterionId\": \"WI-0055_REQ_001_AC_003\",\n          \"testCaseId\": null,\n          \"message\": \"No test case covers acceptance criterion WI-0055_REQ_001_AC_003 of WI-0901.\",\n          \"remediation\": \"Add a test-strategy input of kind acceptanceCriterion whose ref resolves to WI-0901#work-item.json#acceptance-criterion/WI-0055_REQ_001_AC_003, map it from a strategy requirement, and list that requirement with a covering test case in a coverage entry.\"\n        }\n      ]\n    },\n    {\n      \"acceptanceCriterion\": {\n        \"id\": \"WI-0055_REQ_002_AC_001\",\n        \"requirementId\": \"WI-0055_REQ_002\"\n      },\n      \"testCase\": null,\n      \"testImplementations\": [],\n      \"markers\": {\n        \"count\": 0,\n        \"locations\": []\n      },\n      \"executions\": [],\n      \"gaps\": [\n        {\n          \"code\": \"ACCEPTANCE_CRITERION_UNCOVERED\",\n          \"acceptanceCriterionId\": \"WI-0055_REQ_002_AC_001\",\n          \"testCaseId\": null,\n          \"message\": \"No test case covers acceptance criterion WI-0055_REQ_002_AC_001 of WI-0901.\",\n          \"remediation\": \"Add a test-strategy input of kind acceptanceCriterion whose ref resolves to WI-0901#work-item.json#acceptance-criterion/WI-0055_REQ_002_AC_001, map it from a strategy requirement, and list that requirement with a covering test case in a coverage entry.\"\n        }\n      ]\n    },\n    {\n      \"acceptanceCriterion\": {\n        \"id\": \"WI-0055_REQ_002_AC_002\",\n        \"requirementId\": \"WI-0055_REQ_002\"\n      },\n      \"testCase\": null,\n      \"testImplementations\": [],\n      \"markers\": {\n        \"count\": 0,\n        \"locations\": []\n      },\n      \"executions\": [],\n      \"gaps\": [\n        {\n          \"code\": \"ACCEPTANCE_CRITERION_UNCOVERED\",\n          \"acceptanceCriterionId\": \"WI-0055_REQ_002_AC_002\",\n          \"testCaseId\": null,\n          \"message\": \"No test case covers acceptance criterion WI-0055_REQ_002_AC_002 of WI-0901.\",\n          \"remediation\": \"Add a test-strategy input of kind acceptanceCriterion whose ref resolves to WI-0901#work-item.json#acceptance-criterion/WI-0055_REQ_002_AC_002, map it from a strategy requirement, and list that requirement with a covering test case in a coverage entry.\"\n        }\n      ]\n    },\n    {\n      \"acceptanceCriterion\": {\n        \"id\": \"WI-0055_REQ_002_AC_003\",\n        \"requirementId\": \"WI-0055_REQ_002\"\n      },\n      \"testCase\": null,\n      \"testImplementations\": [],\n      \"markers\": {\n        \"count\": 0,\n        \"locations\": []\n      },\n      \"executions\": [],\n      \"gaps\": [\n        {\n          \"code\": \"ACCEPTANCE_CRITERION_UNCOVERED\",\n          \"acceptanceCriterionId\": \"WI-0055_REQ_002_AC_003\",\n          \"testCaseId\": null,\n          \"message\": \"No test case covers acceptance criterion WI-0055_REQ_002_AC_003 of WI-0901.\",\n          \"remediation\": \"Add a test-strategy input of kind acceptanceCriterion whose ref resolves to WI-0901#work-item.json#acceptance-criterion/WI-0055_REQ_002_AC_003, map it from a strategy requirement, and list that requirement with a covering test case in a coverage entry.\"\n        }\n      ]\n    },\n    {\n      \"acceptanceCriterion\": {\n        \"id\": \"WI-0055_REQ_003_AC_001\",\n        \"requirementId\": \"WI-0055_REQ_003\"\n      },\n      \"testCase\": null,\n      \"testImplementations\": [],\n      \"markers\": {\n        \"count\": 0,\n        \"locations\": []\n      },\n      \"executions\": [],\n      \"gaps\": [\n        {\n          \"code\": \"ACCEPTANCE_CRITERION_UNCOVERED\",\n          \"acceptanceCriterionId\": \"WI-0055_REQ_003_AC_001\",\n          \"testCaseId\": null,\n          \"message\": \"No test case covers acceptance criterion WI-0055_REQ_003_AC_001 of WI-0901.\",\n          \"remediation\": \"Add a test-strategy input of kind acceptanceCriterion whose ref resolves to WI-0901#work-item.json#acceptance-criterion/WI-0055_REQ_003_AC_001, map it from a strategy requirement, and list that requirement with a covering test case in a coverage entry.\"\n        }\n      ]\n    },\n    {\n      \"acceptanceCriterion\": {\n        \"id\": \"WI-0055_REQ_003_AC_002\",\n        \"requirementId\": \"WI-0055_REQ_003\"\n      },\n      \"testCase\": null,\n      \"testImplementations\": [],\n      \"markers\": {\n        \"count\": 0,\n        \"locations\": []\n      },\n      \"executions\": [],\n      \"gaps\": [\n        {\n          \"code\": \"ACCEPTANCE_CRITERION_UNCOVERED\",\n          \"acceptanceCriterionId\": \"WI-0055_REQ_003_AC_002\",\n          \"testCaseId\": null,\n          \"message\": \"No test case covers acceptance criterion WI-0055_REQ_003_AC_002 of WI-0901.\",\n          \"remediation\": \"Add a test-strategy input of kind acceptanceCriterion whose ref resolves to WI-0901#work-item.json#acceptance-criterion/WI-0055_REQ_003_AC_002, map it from a strategy requirement, and list that requirement with a covering test case in a coverage entry.\"\n        }\n      ]\n    },\n    {\n      \"acceptanceCriterion\": {\n        \"id\": \"WI-0055_REQ_003_AC_003\",\n        \"requirementId\": \"WI-0055_REQ_003\"\n      },\n      \"testCase\": null,\n      \"testImplementations\": [],\n      \"markers\": {\n        \"count\": 0,\n        \"locations\": []\n      },\n      \"executions\": [],\n      \"gaps\": [\n        {\n          \"code\": \"ACCEPTANCE_CRITERION_UNCOVERED\",\n          \"acceptanceCriterionId\": \"WI-0055_REQ_003_AC_003\",\n          \"testCaseId\": null,\n          \"message\": \"No test case covers acceptance criterion WI-0055_REQ_003_AC_003 of WI-0901.\",\n          \"remediation\": \"Add a test-strategy input of kind acceptanceCriterion whose ref resolves to WI-0901#work-item.json#acceptance-criterion/WI-0055_REQ_003_AC_003, map it from a strategy requirement, and list that requirement with a covering test case in a coverage entry.\"\n        }\n      ]\n    },\n    {\n      \"acceptanceCriterion\": {\n        \"id\": \"WI-0055_REQ_004_AC_001\",\n        \"requirementId\": \"WI-0055_REQ_004\"\n      },\n      \"testCase\": null,\n      \"testImplementations\": [],\n      \"markers\": {\n        \"count\": 0,\n        \"locations\": []\n      },\n      \"executions\": [],\n      \"gaps\": [\n        {\n          \"code\": \"ACCEPTANCE_CRITERION_UNCOVERED\",\n          \"acceptanceCriterionId\": \"WI-0055_REQ_004_AC_001\",\n          \"testCaseId\": null,\n          \"message\": \"No test case covers acceptance criterion WI-0055_REQ_004_AC_001 of WI-0901.\",\n          \"remediation\": \"Add a test-strategy input of kind acceptanceCriterion whose ref resolves to WI-0901#work-item.json#acceptance-criterion/WI-0055_REQ_004_AC_001, map it from a strategy requirement, and list that requirement with a covering test case in a coverage entry.\"\n        }\n      ]\n    },\n    {\n      \"acceptanceCriterion\": {\n        \"id\": \"WI-0055_REQ_005_AC_001\",\n        \"requirementId\": \"WI-0055_REQ_005\"\n      },\n      \"testCase\": null,\n      \"testImplementations\": [],\n      \"markers\": {\n        \"count\": 0,\n        \"locations\": []\n      },\n      \"executions\": [],\n      \"gaps\": [\n        {\n          \"code\": \"ACCEPTANCE_CRITERION_UNCOVERED\",\n          \"acceptanceCriterionId\": \"WI-0055_REQ_005_AC_001\",\n          \"testCaseId\": null,\n          \"message\": \"No test case covers acceptance criterion WI-0055_REQ_005_AC_001 of WI-0901.\",\n          \"remediation\": \"Add a test-strategy input of kind acceptanceCriterion whose ref resolves to WI-0901#work-item.json#acceptance-criterion/WI-0055_REQ_005_AC_001, map it from a strategy requirement, and list that requirement with a covering test case in a coverage entry.\"\n        }\n      ]\n    },\n    {\n      \"acceptanceCriterion\": {\n        \"id\": \"WI-0055_REQ_005_AC_002\",\n        \"requirementId\": \"WI-0055_REQ_005\"\n      },\n      \"testCase\": null,\n      \"testImplementations\": [],\n      \"markers\": {\n        \"count\": 0,\n        \"locations\": []\n      },\n      \"executions\": [],\n      \"gaps\": [\n        {\n          \"code\": \"ACCEPTANCE_CRITERION_UNCOVERED\",\n          \"acceptanceCriterionId\": \"WI-0055_REQ_005_AC_002\",\n          \"testCaseId\": null,\n          \"message\": \"No test case covers acceptance criterion WI-0055_REQ_005_AC_002 of WI-0901.\",\n          \"remediation\": \"Add a test-strategy input of kind acceptanceCriterion whose ref resolves to WI-0901#work-item.json#acceptance-criterion/WI-0055_REQ_005_AC_002, map it from a strategy requirement, and list that requirement with a covering test case in a coverage entry.\"\n        }\n      ]\n    }\n  ],\n  \"unresolvedReferences\": []\n}"],"stderr":[]},
-  "missing : work-item trace --json": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "invalid #malformed : work-item trace --work-item wi-0902": {"code":1,"stdout":[],"stderr":["Invalid work-item ID: wi-0902"]},
-  "invalid #not-found : work-item trace --work-item WI-0999": {"code":1,"stdout":[],"stderr":["Work item not found: WI-0999"]},
-  "invalid #request-only : work-item trace --work-item WI-0904": {"code":1,"stdout":[],"stderr":["Work item WI-0904 is request-only: .docs/work-items/WI-0904/work-item-request.md exists but work-item.json does not. Qualify the work item before running work-item trace."]},
-  "invalid #duplicate : work-item trace --work-item WI-0902 --work-item WI-0902": {"code":1,"stdout":[],"stderr":["Duplicate --work-item option. Usage: sdlc work-item trace --work-item <work-item> [--repository-root <path>] [--json]"]},
-  "unknown : work-item trace --work-item WI-0902 --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "success : work-item validate --work-item WI-0902": {"code":0,"stdout":["Work item validation for WI-0902: passed","  Objects: 5/5 valid","  PASS work-item .docs/work-items/WI-0902/work-item.json","  PASS task .docs/work-items/WI-0902/steps/WI-0902-05000000-test-strategy.yaml","  PASS task .docs/work-items/WI-0902/steps/WI-0902-10000000-implementation.yaml","  PASS task .docs/work-items/WI-0902/steps/WI-0902-11000000-validation.yaml","  PASS task .docs/work-items/WI-0902/steps/WI-0902-12000000-release.yaml"],"stderr":[]},
-  "json : work-item validate --work-item WI-0902 --json": {"code":0,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/work-item-validation/v2\",\n  \"workItemId\": \"WI-0902\",\n  \"valid\": true,\n  \"objectCount\": 5,\n  \"validObjectCount\": 5,\n  \"invalidObjectCount\": 0,\n  \"objects\": [\n    {\n      \"path\": \".docs/work-items/WI-0902/work-item.json\",\n      \"schema\": \"sdlc/stat/v1\",\n      \"repositoryPath\": \".docs/work-items/WI-0902/work-item.json\",\n      \"fullPath\": \"<root>/.docs/work-items/WI-0902/work-item.json\",\n      \"tracked\": true,\n      \"objectKind\": \"file\",\n      \"ref\": \"WI-0902#work-item.json#work-item/WI-0902\",\n      \"objectType\": \"work-item\",\n      \"objectSchemaPath\": \"schemas/work-item/v3/work-item.schema.json\",\n      \"valid\": true,\n      \"findings\": [],\n      \"schemaFindings\": [],\n      \"referenceFindings\": [],\n      \"remediation\": []\n    },\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-05000000-test-strategy.yaml\",\n      \"schema\": \"sdlc/stat/v1\",\n      \"repositoryPath\": \".docs/work-items/WI-0902/steps/WI-0902-05000000-test-strategy.yaml\",\n      \"fullPath\": \"<root>/.docs/work-items/WI-0902/steps/WI-0902-05000000-test-strategy.yaml\",\n      \"tracked\": true,\n      \"objectKind\": \"file\",\n      \"ref\": \"WI-0902#steps/WI-0902-05000000-test-strategy.yaml#task/WI-0902-05000000\",\n      \"objectType\": \"task\",\n      \"objectSchemaPath\": \"schemas/sdlc-task-envelope/v1/sdlc-task-envelope.schema.json\",\n      \"taskUid\": \"WI-0902-05000000\",\n      \"valid\": true,\n      \"findings\": [],\n      \"schemaFindings\": [],\n      \"referenceFindings\": [\n        {\n          \"path\": \"$.task.intent.inputs[0].ref\",\n          \"value\": \"WI-0902#work-item.json#requirement/WI-0902_REQ_001\",\n          \"category\": \"target\",\n          \"syntaxValid\": true,\n          \"resolved\": true,\n          \"reason\": \"Reference syntax and local target resolved successfully.\",\n          \"remediation\": \"No remediation required.\"\n        },\n        {\n          \"path\": \"$.task.result.fixtures[0].sourceRefs[0]\",\n          \"value\": \"WI-0902#work-item.json#requirement/WI-0902_REQ_001\",\n          \"category\": \"target\",\n          \"syntaxValid\": true,\n          \"resolved\": true,\n          \"reason\": \"Reference syntax and local target resolved successfully.\",\n          \"remediation\": \"No remediation required.\"\n        }\n      ],\n      \"remediation\": [],\n      \"identifierFindings\": []\n    },\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-10000000-implementation.yaml\",\n      \"schema\": \"sdlc/stat/v1\",\n      \"repositoryPath\": \".docs/work-items/WI-0902/steps/WI-0902-10000000-implementation.yaml\",\n      \"fullPath\": \"<root>/.docs/work-items/WI-0902/steps/WI-0902-10000000-implementation.yaml\",\n      \"tracked\": true,\n      \"objectKind\": \"file\",\n      \"ref\": \"WI-0902#steps/WI-0902-10000000-implementation.yaml#task/WI-0902-10000000\",\n      \"objectType\": \"task\",\n      \"objectSchemaPath\": \"schemas/sdlc-task-envelope/v1/sdlc-task-envelope.schema.json\",\n      \"taskUid\": \"WI-0902-10000000\",\n      \"valid\": true,\n      \"findings\": [],\n      \"schemaFindings\": [],\n      \"referenceFindings\": [\n        {\n          \"path\": \"$.task.intent.inputs[0].ref\",\n          \"value\": \"WI-0902#work-item.json#requirement/WI-0902_REQ_001\",\n          \"category\": \"target\",\n          \"syntaxValid\": true,\n          \"resolved\": true,\n          \"reason\": \"Reference syntax and local target resolved successfully.\",\n          \"remediation\": \"No remediation required.\"\n        },\n        {\n          \"path\": \"$.task.intent.inputs[1].ref\",\n          \"value\": \"WI-0902#work-item.json#requirement/WI-0902_REQ_002\",\n          \"category\": \"target\",\n          \"syntaxValid\": true,\n          \"resolved\": true,\n          \"reason\": \"Reference syntax and local target resolved successfully.\",\n          \"remediation\": \"No remediation required.\"\n        },\n        {\n          \"path\": \"$.task.intent.objectives[0].testCaseRefs[0]\",\n          \"value\": \"#test-case/WI-0902-10000000_TC-INSTALLED-HOOKS\",\n          \"category\": \"target\",\n          \"syntaxValid\": true,\n          \"resolved\": true,\n          \"reason\": \"Reference syntax and local target resolved successfully.\",\n          \"remediation\": \"No remediation required.\"\n        },\n        {\n          \"path\": \"$.task.intent.objectives[1].testCaseRefs[0]\",\n          \"value\": \"#test-case/WI-0902-10000000_TC-BRANCH-OPERATIONS\",\n          \"category\": \"target\",\n          \"syntaxValid\": true,\n          \"resolved\": true,\n          \"reason\": \"Reference syntax and local target resolved successfully.\",\n          \"remediation\": \"No remediation required.\"\n        },\n        {\n          \"path\": \"$.task.result.implementation.testImplementations[0].testCaseRef\",\n          \"value\": \"#test-case/WI-0902-10000000_TC-INSTALLED-HOOKS\",\n          \"category\": \"target\",\n          \"syntaxValid\": true,\n          \"resolved\": true,\n          \"reason\": \"Reference syntax and local target resolved successfully.\",\n          \"remediation\": \"No remediation required.\"\n        },\n        {\n          \"path\": \"$.task.result.implementation.testImplementations[1].testCaseRef\",\n          \"value\": \"#test-case/WI-0902-10000000_TC-BRANCH-OPERATIONS\",\n          \"category\": \"target\",\n          \"syntaxValid\": true,\n          \"resolved\": true,\n          \"reason\": \"Reference syntax and local target resolved successfully.\",\n          \"remediation\": \"No remediation required.\"\n        },\n        {\n          \"path\": \"$.task.result.verification.tests[0].testCaseRefs[0]\",\n          \"value\": \"#test-case/WI-0902-10000000_TC-INSTALLED-HOOKS\",\n          \"category\": \"target\",\n          \"syntaxValid\": true,\n          \"resolved\": true,\n          \"reason\": \"Reference syntax and local target resolved successfully.\",\n          \"remediation\": \"No remediation required.\"\n        },\n        {\n          \"path\": \"$.task.result.verification.tests[0].testCaseRefs[1]\",\n          \"value\": \"#test-case/WI-0902-10000000_TC-BRANCH-OPERATIONS\",\n          \"category\": \"target\",\n          \"syntaxValid\": true,\n          \"resolved\": true,\n          \"reason\": \"Reference syntax and local target resolved successfully.\",\n          \"remediation\": \"No remediation required.\"\n        },\n        {\n          \"path\": \"$.task.result.verification.tests[1].testCaseRefs[0]\",\n          \"value\": \"#test-case/WI-0902-10000000_TC-BRANCH-OPERATIONS\",\n          \"category\": \"target\",\n          \"syntaxValid\": true,\n          \"resolved\": true,\n          \"reason\": \"Reference syntax and local target resolved successfully.\",\n          \"remediation\": \"No remediation required.\"\n        },\n        {\n          \"path\": \"$.task.result.verification.tests[2].testCaseRefs[0]\",\n          \"value\": \"#test-case/WI-0902-10000000_TC-INSTALLED-HOOKS\",\n          \"category\": \"target\",\n          \"syntaxValid\": true,\n          \"resolved\": true,\n          \"reason\": \"Reference syntax and local target resolved successfully.\",\n          \"remediation\": \"No remediation required.\"\n        }\n      ],\n      \"remediation\": [],\n      \"identifierFindings\": []\n    },\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-11000000-validation.yaml\",\n      \"schema\": \"sdlc/stat/v1\",\n      \"repositoryPath\": \".docs/work-items/WI-0902/steps/WI-0902-11000000-validation.yaml\",\n      \"fullPath\": \"<root>/.docs/work-items/WI-0902/steps/WI-0902-11000000-validation.yaml\",\n      \"tracked\": true,\n      \"objectKind\": \"file\",\n      \"ref\": \"WI-0902#steps/WI-0902-11000000-validation.yaml#task/WI-0902-11000000\",\n      \"objectType\": \"task\",\n      \"objectSchemaPath\": \"schemas/sdlc-task-envelope/v1/sdlc-task-envelope.schema.json\",\n      \"taskUid\": \"WI-0902-11000000\",\n      \"valid\": true,\n      \"findings\": [],\n      \"schemaFindings\": [],\n      \"referenceFindings\": [\n        {\n          \"path\": \"$.task.intent.inputs[0].ref\",\n          \"value\": \"WI-0902-10000000#result/R-001\",\n          \"category\": \"target\",\n          \"syntaxValid\": true,\n          \"resolved\": true,\n          \"reason\": \"Reference syntax and local target resolved successfully.\",\n          \"remediation\": \"No remediation required.\"\n        },\n        {\n          \"path\": \"$.task.intent.inputs[1].ref\",\n          \"value\": \"WI-0902#work-item.json#requirement/WI-0902_REQ_001\",\n          \"category\": \"target\",\n          \"syntaxValid\": true,\n          \"resolved\": true,\n          \"reason\": \"Reference syntax and local target resolved successfully.\",\n          \"remediation\": \"No remediation required.\"\n        },\n        {\n          \"path\": \"$.task.intent.inputs[2].ref\",\n          \"value\": \"WI-0902#work-item.json#requirement/WI-0902_REQ_002\",\n          \"category\": \"target\",\n          \"syntaxValid\": true,\n          \"resolved\": true,\n          \"reason\": \"Reference syntax and local target resolved successfully.\",\n          \"remediation\": \"No remediation required.\"\n        },\n        {\n          \"path\": \"$.task.intent.targets[0].ref\",\n          \"value\": \"#repository-state/HEAD\",\n          \"category\": \"target\",\n          \"syntaxValid\": true,\n          \"resolved\": true,\n          \"reason\": \"Reference syntax and local target resolved successfully.\",\n          \"remediation\": \"No remediation required.\"\n        },\n        {\n          \"path\": \"$.task.intent.objectiveRefs[0]\",\n          \"value\": \"WI-0902-10000000#intent/objectives/WI-0902-10000000_OBJ-001\",\n          \"category\": \"target\",\n          \"syntaxValid\": true,\n          \"resolved\": true,\n          \"reason\": \"Reference syntax and local target resolved successfully.\",\n          \"remediation\": \"No remediation required.\"\n        },\n        {\n          \"path\": \"$.task.intent.objectiveRefs[1]\",\n          \"value\": \"WI-0902-10000000#intent/objectives/WI-0902-10000000_OBJ-002\",\n          \"category\": \"target\",\n          \"syntaxValid\": true,\n          \"resolved\": true,\n          \"reason\": \"Reference syntax and local target resolved successfully.\",\n          \"remediation\": \"No remediation required.\"\n        },\n        {\n          \"path\": \"$.task.intent.testCaseRefs[0]\",\n          \"value\": \"#test-case/WI-0902-11000000_TC-INSTALLED-HOOKS\",\n          \"category\": \"target\",\n          \"syntaxValid\": true,\n          \"resolved\": true,\n          \"reason\": \"Reference syntax and local target resolved successfully.\",\n          \"remediation\": \"No remediation required.\"\n        },\n        {\n          \"path\": \"$.task.intent.testCaseRefs[1]\",\n          \"value\": \"#test-case/WI-0902-11000000_TC-BRANCH-OPERATIONS\",\n          \"category\": \"target\",\n          \"syntaxValid\": true,\n          \"resolved\": true,\n          \"reason\": \"Reference syntax and local target resolved successfully.\",\n          \"remediation\": \"No remediation required.\"\n        },\n        {\n          \"path\": \"$.task.intent.procedures[0].targetRefs[0]\",\n          \"value\": \"#target/WI-0902-11000000_TARGET-REPOSITORY-001\",\n          \"category\": \"target\",\n          \"syntaxValid\": true,\n          \"resolved\": true,\n          \"reason\": \"Reference syntax and local target resolved successfully.\",\n          \"remediation\": \"No remediation required.\"\n        },\n        {\n          \"path\": \"$.task.intent.procedures[0].objectiveRefs[0]\",\n          \"value\": \"WI-0902-10000000#intent/objectives/WI-0902-10000000_OBJ-001\",\n          \"category\": \"target\",\n          \"syntaxValid\": true,\n          \"resolved\": true,\n          \"reason\": \"Reference syntax and local target resolved successfully.\",\n          \"remediation\": \"No remediation required.\"\n        },\n        {\n          \"path\": \"$.task.intent.procedures[0].objectiveRefs[1]\",\n          \"value\": \"WI-0902-10000000#intent/objectives/WI-0902-10000000_OBJ-002\",\n          \"category\": \"target\",\n          \"syntaxValid\": true,\n          \"resolved\": true,\n          \"reason\": \"Reference syntax and local target resolved successfully.\",\n          \"remediation\": \"No remediation required.\"\n        },\n        {\n          \"path\": \"$.task.intent.procedures[0].testCaseRefs[0]\",\n          \"value\": \"#test-case/WI-0902-11000000_TC-INSTALLED-HOOKS\",\n          \"category\": \"target\",\n          \"syntaxValid\": true,\n          \"resolved\": true,\n          \"reason\": \"Reference syntax and local target resolved successfully.\",\n          \"remediation\": \"No remediation required.\"\n        },\n        {\n          \"path\": \"$.task.intent.procedures[0].testCaseRefs[1]\",\n          \"value\": \"#test-case/WI-0902-11000000_TC-BRANCH-OPERATIONS\",\n          \"category\": \"target\",\n          \"syntaxValid\": true,\n          \"resolved\": true,\n          \"reason\": \"Reference syntax and local target resolved successfully.\",\n          \"remediation\": \"No remediation required.\"\n        },\n        {\n          \"path\": \"$.task.result.executions[0].procedureRef\",\n          \"value\": \"#procedure/WI-0902-11000000_VAL-DELIVERY\",\n          \"category\": \"target\",\n          \"syntaxValid\": true,\n          \"resolved\": true,\n          \"reason\": \"Reference syntax and local target resolved successfully.\",\n          \"remediation\": \"No remediation required.\"\n        }\n      ],\n      \"remediation\": [],\n      \"identifierFindings\": []\n    },\n    {\n      \"path\": \".docs/work-items/WI-0902/steps/WI-0902-12000000-release.yaml\",\n      \"schema\": \"sdlc/stat/v1\",\n      \"repositoryPath\": \".docs/work-items/WI-0902/steps/WI-0902-12000000-release.yaml\",\n      \"fullPath\": \"<root>/.docs/work-items/WI-0902/steps/WI-0902-12000000-release.yaml\",\n      \"tracked\": true,\n      \"objectKind\": \"file\",\n      \"ref\": \"WI-0902#steps/WI-0902-12000000-release.yaml#task/WI-0902-12000000\",\n      \"objectType\": \"task\",\n      \"objectSchemaPath\": \"schemas/sdlc-task-envelope/v1/sdlc-task-envelope.schema.json\",\n      \"taskUid\": \"WI-0902-12000000\",\n      \"valid\": true,\n      \"findings\": [],\n      \"schemaFindings\": [],\n      \"referenceFindings\": [\n        {\n          \"path\": \"$.task.intent.inputs[0].ref\",\n          \"value\": \"WI-0902-11000000#result/WI-0902-11000000_R-001\",\n          \"category\": \"target\",\n          \"syntaxValid\": true,\n          \"resolved\": true,\n          \"reason\": \"Reference syntax and local target resolved successfully.\",\n          \"remediation\": \"No remediation required.\"\n        },\n        {\n          \"path\": \"$.task.intent.inputs[1].ref\",\n          \"value\": \"#repository-state/HEAD\",\n          \"category\": \"target\",\n          \"syntaxValid\": true,\n          \"resolved\": true,\n          \"reason\": \"Reference syntax and local target resolved successfully.\",\n          \"remediation\": \"No remediation required.\"\n        },\n        {\n          \"path\": \"$.task.result.executions[0].procedureRef\",\n          \"value\": \"#procedure/WI-0902-12000000_PROC-COMPUTE\",\n          \"category\": \"target\",\n          \"syntaxValid\": true,\n          \"resolved\": true,\n          \"reason\": \"Reference syntax and local target resolved successfully.\",\n          \"remediation\": \"No remediation required.\"\n        }\n      ],\n      \"remediation\": [],\n      \"identifierFindings\": []\n    }\n  ],\n  \"findings\": [],\n  \"scope\": \"work-item\",\n  \"referenceCount\": 29,\n  \"validReferenceCount\": 29,\n  \"invalidReferenceCount\": 0,\n  \"unresolvedReferenceCount\": 0,\n  \"pendingReferenceCount\": 0,\n  \"references\": [\n    {\n      \"path\": \"$.task.intent.inputs[0].ref\",\n      \"value\": \"WI-0902#work-item.json#requirement/WI-0902_REQ_001\",\n      \"category\": \"target\",\n      \"syntaxValid\": true,\n      \"resolved\": true,\n      \"reason\": \"Reference syntax and local target resolved successfully.\",\n      \"remediation\": \"No remediation required.\"\n    },\n    {\n      \"path\": \"$.task.result.fixtures[0].sourceRefs[0]\",\n      \"value\": \"WI-0902#work-item.json#requirement/WI-0902_REQ_001\",\n      \"category\": \"target\",\n      \"syntaxValid\": true,\n      \"resolved\": true,\n      \"reason\": \"Reference syntax and local target resolved successfully.\",\n      \"remediation\": \"No remediation required.\"\n    },\n    {\n      \"path\": \"$.task.intent.inputs[0].ref\",\n      \"value\": \"WI-0902#work-item.json#requirement/WI-0902_REQ_001\",\n      \"category\": \"target\",\n      \"syntaxValid\": true,\n      \"resolved\": true,\n      \"reason\": \"Reference syntax and local target resolved successfully.\",\n      \"remediation\": \"No remediation required.\"\n    },\n    {\n      \"path\": \"$.task.intent.inputs[1].ref\",\n      \"value\": \"WI-0902#work-item.json#requirement/WI-0902_REQ_002\",\n      \"category\": \"target\",\n      \"syntaxValid\": true,\n      \"resolved\": true,\n      \"reason\": \"Reference syntax and local target resolved successfully.\",\n      \"remediation\": \"No remediation required.\"\n    },\n    {\n      \"path\": \"$.task.intent.objectives[0].testCaseRefs[0]\",\n      \"value\": \"#test-case/WI-0902-10000000_TC-INSTALLED-HOOKS\",\n      \"category\": \"target\",\n      \"syntaxValid\": true,\n      \"resolved\": true,\n      \"reason\": \"Reference syntax and local target resolved successfully.\",\n      \"remediation\": \"No remediation required.\"\n    },\n    {\n      \"path\": \"$.task.intent.objectives[1].testCaseRefs[0]\",\n      \"value\": \"#test-case/WI-0902-10000000_TC-BRANCH-OPERATIONS\",\n      \"category\": \"target\",\n      \"syntaxValid\": true,\n      \"resolved\": true,\n      \"reason\": \"Reference syntax and local target resolved successfully.\",\n      \"remediation\": \"No remediation required.\"\n    },\n    {\n      \"path\": \"$.task.result.implementation.testImplementations[0].testCaseRef\",\n      \"value\": \"#test-case/WI-0902-10000000_TC-INSTALLED-HOOKS\",\n      \"category\": \"target\",\n      \"syntaxValid\": true,\n      \"resolved\": true,\n      \"reason\": \"Reference syntax and local target resolved successfully.\",\n      \"remediation\": \"No remediation required.\"\n    },\n    {\n      \"path\": \"$.task.result.implementation.testImplementations[1].testCaseRef\",\n      \"value\": \"#test-case/WI-0902-10000000_TC-BRANCH-OPERATIONS\",\n      \"category\": \"target\",\n      \"syntaxValid\": true,\n      \"resolved\": true,\n      \"reason\": \"Reference syntax and local target resolved successfully.\",\n      \"remediation\": \"No remediation required.\"\n    },\n    {\n      \"path\": \"$.task.result.verification.tests[0].testCaseRefs[0]\",\n      \"value\": \"#test-case/WI-0902-10000000_TC-INSTALLED-HOOKS\",\n      \"category\": \"target\",\n      \"syntaxValid\": true,\n      \"resolved\": true,\n      \"reason\": \"Reference syntax and local target resolved successfully.\",\n      \"remediation\": \"No remediation required.\"\n    },\n    {\n      \"path\": \"$.task.result.verification.tests[0].testCaseRefs[1]\",\n      \"value\": \"#test-case/WI-0902-10000000_TC-BRANCH-OPERATIONS\",\n      \"category\": \"target\",\n      \"syntaxValid\": true,\n      \"resolved\": true,\n      \"reason\": \"Reference syntax and local target resolved successfully.\",\n      \"remediation\": \"No remediation required.\"\n    },\n    {\n      \"path\": \"$.task.result.verification.tests[1].testCaseRefs[0]\",\n      \"value\": \"#test-case/WI-0902-10000000_TC-BRANCH-OPERATIONS\",\n      \"category\": \"target\",\n      \"syntaxValid\": true,\n      \"resolved\": true,\n      \"reason\": \"Reference syntax and local target resolved successfully.\",\n      \"remediation\": \"No remediation required.\"\n    },\n    {\n      \"path\": \"$.task.result.verification.tests[2].testCaseRefs[0]\",\n      \"value\": \"#test-case/WI-0902-10000000_TC-INSTALLED-HOOKS\",\n      \"category\": \"target\",\n      \"syntaxValid\": true,\n      \"resolved\": true,\n      \"reason\": \"Reference syntax and local target resolved successfully.\",\n      \"remediation\": \"No remediation required.\"\n    },\n    {\n      \"path\": \"$.task.intent.inputs[0].ref\",\n      \"value\": \"WI-0902-10000000#result/R-001\",\n      \"category\": \"target\",\n      \"syntaxValid\": true,\n      \"resolved\": true,\n      \"reason\": \"Reference syntax and local target resolved successfully.\",\n      \"remediation\": \"No remediation required.\"\n    },\n    {\n      \"path\": \"$.task.intent.inputs[1].ref\",\n      \"value\": \"WI-0902#work-item.json#requirement/WI-0902_REQ_001\",\n      \"category\": \"target\",\n      \"syntaxValid\": true,\n      \"resolved\": true,\n      \"reason\": \"Reference syntax and local target resolved successfully.\",\n      \"remediation\": \"No remediation required.\"\n    },\n    {\n      \"path\": \"$.task.intent.inputs[2].ref\",\n      \"value\": \"WI-0902#work-item.json#requirement/WI-0902_REQ_002\",\n      \"category\": \"target\",\n      \"syntaxValid\": true,\n      \"resolved\": true,\n      \"reason\": \"Reference syntax and local target resolved successfully.\",\n      \"remediation\": \"No remediation required.\"\n    },\n    {\n      \"path\": \"$.task.intent.targets[0].ref\",\n      \"value\": \"#repository-state/HEAD\",\n      \"category\": \"target\",\n      \"syntaxValid\": true,\n      \"resolved\": true,\n      \"reason\": \"Reference syntax and local target resolved successfully.\",\n      \"remediation\": \"No remediation required.\"\n    },\n    {\n      \"path\": \"$.task.intent.objectiveRefs[0]\",\n      \"value\": \"WI-0902-10000000#intent/objectives/WI-0902-10000000_OBJ-001\",\n      \"category\": \"target\",\n      \"syntaxValid\": true,\n      \"resolved\": true,\n      \"reason\": \"Reference syntax and local target resolved successfully.\",\n      \"remediation\": \"No remediation required.\"\n    },\n    {\n      \"path\": \"$.task.intent.objectiveRefs[1]\",\n      \"value\": \"WI-0902-10000000#intent/objectives/WI-0902-10000000_OBJ-002\",\n      \"category\": \"target\",\n      \"syntaxValid\": true,\n      \"resolved\": true,\n      \"reason\": \"Reference syntax and local target resolved successfully.\",\n      \"remediation\": \"No remediation required.\"\n    },\n    {\n      \"path\": \"$.task.intent.testCaseRefs[0]\",\n      \"value\": \"#test-case/WI-0902-11000000_TC-INSTALLED-HOOKS\",\n      \"category\": \"target\",\n      \"syntaxValid\": true,\n      \"resolved\": true,\n      \"reason\": \"Reference syntax and local target resolved successfully.\",\n      \"remediation\": \"No remediation required.\"\n    },\n    {\n      \"path\": \"$.task.intent.testCaseRefs[1]\",\n      \"value\": \"#test-case/WI-0902-11000000_TC-BRANCH-OPERATIONS\",\n      \"category\": \"target\",\n      \"syntaxValid\": true,\n      \"resolved\": true,\n      \"reason\": \"Reference syntax and local target resolved successfully.\",\n      \"remediation\": \"No remediation required.\"\n    },\n    {\n      \"path\": \"$.task.intent.procedures[0].targetRefs[0]\",\n      \"value\": \"#target/WI-0902-11000000_TARGET-REPOSITORY-001\",\n      \"category\": \"target\",\n      \"syntaxValid\": true,\n      \"resolved\": true,\n      \"reason\": \"Reference syntax and local target resolved successfully.\",\n      \"remediation\": \"No remediation required.\"\n    },\n    {\n      \"path\": \"$.task.intent.procedures[0].objectiveRefs[0]\",\n      \"value\": \"WI-0902-10000000#intent/objectives/WI-0902-10000000_OBJ-001\",\n      \"category\": \"target\",\n      \"syntaxValid\": true,\n      \"resolved\": true,\n      \"reason\": \"Reference syntax and local target resolved successfully.\",\n      \"remediation\": \"No remediation required.\"\n    },\n    {\n      \"path\": \"$.task.intent.procedures[0].objectiveRefs[1]\",\n      \"value\": \"WI-0902-10000000#intent/objectives/WI-0902-10000000_OBJ-002\",\n      \"category\": \"target\",\n      \"syntaxValid\": true,\n      \"resolved\": true,\n      \"reason\": \"Reference syntax and local target resolved successfully.\",\n      \"remediation\": \"No remediation required.\"\n    },\n    {\n      \"path\": \"$.task.intent.procedures[0].testCaseRefs[0]\",\n      \"value\": \"#test-case/WI-0902-11000000_TC-INSTALLED-HOOKS\",\n      \"category\": \"target\",\n      \"syntaxValid\": true,\n      \"resolved\": true,\n      \"reason\": \"Reference syntax and local target resolved successfully.\",\n      \"remediation\": \"No remediation required.\"\n    },\n    {\n      \"path\": \"$.task.intent.procedures[0].testCaseRefs[1]\",\n      \"value\": \"#test-case/WI-0902-11000000_TC-BRANCH-OPERATIONS\",\n      \"category\": \"target\",\n      \"syntaxValid\": true,\n      \"resolved\": true,\n      \"reason\": \"Reference syntax and local target resolved successfully.\",\n      \"remediation\": \"No remediation required.\"\n    },\n    {\n      \"path\": \"$.task.result.executions[0].procedureRef\",\n      \"value\": \"#procedure/WI-0902-11000000_VAL-DELIVERY\",\n      \"category\": \"target\",\n      \"syntaxValid\": true,\n      \"resolved\": true,\n      \"reason\": \"Reference syntax and local target resolved successfully.\",\n      \"remediation\": \"No remediation required.\"\n    },\n    {\n      \"path\": \"$.task.intent.inputs[0].ref\",\n      \"value\": \"WI-0902-11000000#result/WI-0902-11000000_R-001\",\n      \"category\": \"target\",\n      \"syntaxValid\": true,\n      \"resolved\": true,\n      \"reason\": \"Reference syntax and local target resolved successfully.\",\n      \"remediation\": \"No remediation required.\"\n    },\n    {\n      \"path\": \"$.task.intent.inputs[1].ref\",\n      \"value\": \"#repository-state/HEAD\",\n      \"category\": \"target\",\n      \"syntaxValid\": true,\n      \"resolved\": true,\n      \"reason\": \"Reference syntax and local target resolved successfully.\",\n      \"remediation\": \"No remediation required.\"\n    },\n    {\n      \"path\": \"$.task.result.executions[0].procedureRef\",\n      \"value\": \"#procedure/WI-0902-12000000_PROC-COMPUTE\",\n      \"category\": \"target\",\n      \"syntaxValid\": true,\n      \"resolved\": true,\n      \"reason\": \"Reference syntax and local target resolved successfully.\",\n      \"remediation\": \"No remediation required.\"\n    }\n  ],\n  \"branch\": {\n    \"currentBranch\": \"master\",\n    \"detachedHead\": false,\n    \"mergeTargetBranch\": \"master\",\n    \"contextBranch\": \"WI-0902-hook-delivery-tests\",\n    \"mergeTargetLocal\": true,\n    \"mergeTargetRemote\": false,\n    \"remotes\": []\n  },\n  \"delivery\": {\n    \"primaryBranch\": \"master\",\n    \"tagRequired\": true,\n    \"expectedVersion\": null,\n    \"findings\": []\n  }\n}"],"stderr":[]},
-  "missing : work-item validate --json": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "invalid : work-item validate --work-item WI-0904": {"code":1,"stdout":[],"stderr":["Work item WI-0904 is request-only: .docs/work-items/WI-0904/work-item-request.md exists but work-item.json does not. Qualify the work item before running work-item validate."]},
-  "unknown : work-item validate --work-item WI-0902 --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "help : hook precommit testCase --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : hook precommit testCase -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : hook precommit testCase --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : hook precommit testCase --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : hook precommit testCase --bogus": {"code":2,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "help : ref migrate-task-local-up --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : ref migrate-task-local-up -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : ref migrate-task-local-up --work-item WI-0902 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : ref migrate-task-local-up --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : ref migrate-task-local-up --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "help : ref migrate-work-item-up --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : ref migrate-work-item-up -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : ref migrate-work-item-up --work-item WI-0902 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : ref migrate-work-item-up --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : ref migrate-work-item-up --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "help : ref resolve --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : ref resolve -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : ref resolve --ref WI-0902#work-item.json#requirement/WI-0902_REQ_001 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : ref resolve --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : ref resolve --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "help : ref validate --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : ref validate -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : ref validate --ref WI-0902#work-item.json#requirement/WI-0902_REQ_001 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : ref validate --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : ref validate --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "help : repository info --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : repository info -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : repository info --path notes.txt --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : repository info --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : repository info --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "help : stat --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : stat -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : stat --path notes.txt --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : stat --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : stat --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "help : task data --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task data -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task data --task WI-0902-05000000 --path /result/status --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task data --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task data --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "help : task linearize --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task linearize -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task linearize --work-item WI-0902 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task linearize --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task linearize --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "help : task list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task list --work-item WI-0902 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task list --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "help : task next --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task next -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task next --work-item WI-0902 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task next --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task next --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "help : task validate --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task validate -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task validate --task WI-0902-05000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task validate --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task validate --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "help : work-item data --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : work-item data -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : work-item data --work-item WI-0902 --path /title --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : work-item data --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : work-item data --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "help : work-item dispatch --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : work-item dispatch -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : work-item dispatch --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : work-item dispatch --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : work-item dispatch --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "help : work-item list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : work-item list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : work-item list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : work-item list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : work-item list --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "help : work-item new --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : work-item new -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : work-item new --title Fixture request --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : work-item new --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : work-item new --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "help : work-item next --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : work-item next -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : work-item next --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : work-item next --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : work-item next --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "help : work-item start --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : work-item start -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : work-item start --work-item WI-0901 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : work-item start --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : work-item start --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "help : work-item summary --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : work-item summary -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : work-item summary --work-item WI-0902 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : work-item summary --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : work-item summary --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "help : work-item trace --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : work-item trace -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help @traced #valid-options : work-item trace --work-item WI-0905 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : work-item trace --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : work-item trace --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "help : work-item validate --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : work-item validate -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : work-item validate --work-item WI-0902 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : work-item validate --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : work-item validate --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "help : (none)": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : --bogus": {"code":2,"stdout":[],"stderr":["Unknown option: --bogus","Run \"sdlc --help\" to see available options."]},
-  "help : hook --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : hook -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : hook help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : --help hook": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : hook --bogus": {"code":2,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "control : hook bogus": {"code":2,"stdout":[],"stderr":["Unknown option: bogus"]},
-  "help : hook precommit --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : hook precommit -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : hook precommit help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : --help hook precommit": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : hook precommit --bogus": {"code":2,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "control : hook precommit bogus": {"code":2,"stdout":[],"stderr":["Unknown option: bogus"]},
-  "help : ref --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : ref -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : ref help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : --help ref": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : ref --bogus": {"code":2,"stdout":[],"stderr":["Unknown option: --bogus","Run \"sdlc --help\" to see available options."]},
-  "control : ref bogus": {"code":2,"stdout":[],"stderr":["Unknown option: bogus","Run \"sdlc --help\" to see available options."]},
-  "help : repository --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : repository -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : repository help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : --help repository": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : repository --bogus": {"code":2,"stdout":[],"stderr":["Unknown option: --bogus","Run \"sdlc --help\" to see available options."]},
-  "control : repository bogus": {"code":2,"stdout":[],"stderr":["Unknown option: bogus","Run \"sdlc --help\" to see available options."]},
-  "help : task --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : --help task": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task --bogus": {"code":2,"stdout":[],"stderr":["Unknown option: --bogus","Run \"sdlc --help\" to see available options."]},
-  "control : task bogus": {"code":2,"stdout":[],"stderr":["Unknown option: bogus","Run \"sdlc --help\" to see available options."]},
-  "help : work-item --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : work-item -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : work-item help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : --help work-item": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : work-item --bogus": {"code":2,"stdout":[],"stderr":["Unknown option: --bogus","Run \"sdlc --help\" to see available options."]},
-  "control : work-item bogus": {"code":2,"stdout":[],"stderr":["Unknown option: bogus","Run \"sdlc --help\" to see available options."]},
-  "control : stat -- --help": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "help #token : hook precommit testCase help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : ref migrate-task-local-up help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : ref migrate-work-item-up help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : ref resolve help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : ref validate help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : repository info help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : stat help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task data help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task linearize help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task next help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task validate help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : work-item data help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : work-item dispatch help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : work-item list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : work-item new help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : work-item next help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : work-item start help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : work-item summary help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : work-item trace help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : work-item validate help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "success : work-item new edit --work-item WI-0904 --title Edited fixture request": {"code":0,"stdout":["Edited the WI-0904 request on master in .docs/work-items/WI-0904/work-item-request.md (<oid>)."],"stderr":[],"effects":{"head":null,"refs":["refs/heads/master changed"],"status":[],"commits":["WI-0904: request(edit): Edited fixture request"],"files":{".docs/work-items/WI-0904/work-item-request.md":"written"},"contents":{".docs/work-items/WI-0904/work-item-request.md":"35e0f0039adad27d5308cf050df15f0031516d701478b2270af17258477dfe7e"}}},
-  "success #unchanged : work-item new edit --work-item WI-0904 --title Request-only fixture": {"code":0,"stdout":["The WI-0904 request on master already has this content; nothing was committed."],"stderr":[],"effects":{"head":null,"refs":[],"status":[],"commits":[],"files":{},"contents":{}}},
-  "success #request : work-item new edit --work-item WI-0904 --request Edited fixture body.": {"code":0,"stdout":["Edited the WI-0904 request on master in .docs/work-items/WI-0904/work-item-request.md (<oid>)."],"stderr":[],"effects":{"head":null,"refs":["refs/heads/master changed"],"status":[],"commits":["WI-0904: request(edit): Request-only fixture"],"files":{".docs/work-items/WI-0904/work-item-request.md":"written"},"contents":{".docs/work-items/WI-0904/work-item-request.md":"7cc8a0e9d3645c5149298f75b85f7c6de5bd522b2539e3047c11ec7e98b26b11"}}},
-  "json : work-item new edit --work-item WI-0904 --request Edited fixture body. --json": {"code":0,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/cli-work-item-new-edit/v1\",\n  \"workItemId\": \"WI-0904\",\n  \"requestPath\": \".docs/work-items/WI-0904/work-item-request.md\",\n  \"fields\": [\n    \"request\"\n  ],\n  \"changed\": true,\n  \"commit\": \"<oid>\",\n  \"message\": \"WI-0904: request(edit): Request-only fixture\"\n}"],"stderr":[],"effects":{"head":null,"refs":["refs/heads/master changed"],"status":[],"commits":["WI-0904: request(edit): Request-only fixture"],"files":{".docs/work-items/WI-0904/work-item-request.md":"written"},"contents":{".docs/work-items/WI-0904/work-item-request.md":"7cc8a0e9d3645c5149298f75b85f7c6de5bd522b2539e3047c11ec7e98b26b11"}}},
-  "missing : work-item new edit --title Edited fixture request": {"code":1,"stdout":[],"stderr":["Missing required argument: work-item"]},
-  "missing : work-item new edit --work-item WI-0904": {"code":1,"stdout":[],"stderr":["--title, --request, or both are required."]},
-  "missing : work-item new edit --work-item WI-0904 --json": {"code":1,"stdout":[],"stderr":["--title, --request, or both are required."]},
-  "invalid #malformed : work-item new edit --work-item wi-0904 --title Edited fixture request": {"code":1,"stdout":[],"stderr":["--work-item must be a work-item identifier such as WI-0001: \"wi-0904\""]},
-  "invalid #no-request : work-item new edit --work-item WI-0902 --title Edited fixture request": {"code":1,"stdout":[],"stderr":["WI-0902 has no request on master: .docs/work-items/WI-0902/work-item-request.md"]},
-  "invalid #empty-title : work-item new edit --work-item WI-0904 --title    ": {"code":1,"stdout":[],"stderr":["--title requires a non-empty title."]},
-  "unknown #priority : work-item new edit --work-item WI-0904 --title Edited fixture request --priority high": {"code":1,"stdout":[],"stderr":["Unknown option: --priority"]},
-  "unknown : work-item new edit --work-item WI-0904 --title Edited fixture request --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "help : work-item new edit --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : work-item new edit -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : work-item new edit --work-item WI-0904 --title Edited fixture request --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : work-item new edit --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : work-item new edit --bogus": {"code":1,"stdout":[],"stderr":["Missing required argument: work-item","Unknown option: --bogus"]},
-  "help #token : work-item new edit help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "success @prioritized : work-item update-priority --work-item WI-0906 --priority high": {"code":0,"stdout":["Set the priority of WI-0906 to high on master (<oid>)."],"stderr":[],"effects":{"head":null,"refs":["refs/heads/master changed"],"status":[],"commits":["WI-0906: chore(work-item): set priority to high"],"files":{".docs/work-items/WI-0906/work-item-request.md":"written"},"contents":{".docs/work-items/WI-0906/work-item-request.md":"b9eecf758d8ef93131b5dd2cf0c35767b2b2543efed501682daaf5c601f0bbb4"}}},
-  "success @prioritized #unchanged : work-item update-priority --work-item WI-0906 --priority medium": {"code":0,"stdout":["WI-0906 already has priority medium; nothing was committed."],"stderr":[],"effects":{"head":null,"refs":[],"status":[],"commits":[],"files":{},"contents":{}}},
-  "json @prioritized : work-item update-priority --work-item WI-0906 --priority low --json": {"code":0,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/cli-work-item-update-priority/v1\",\n  \"workItemId\": \"WI-0906\",\n  \"priority\": \"low\",\n  \"changed\": true,\n  \"branches\": [\n    {\n      \"branch\": \"master\",\n      \"commit\": \"<oid>\",\n      \"paths\": [\n        \".docs/work-items/WI-0906/work-item-request.md\"\n      ]\n    }\n  ],\n  \"message\": \"WI-0906: chore(work-item): set priority to low\"\n}"],"stderr":[],"effects":{"head":null,"refs":["refs/heads/master changed"],"status":[],"commits":["WI-0906: chore(work-item): set priority to low"],"files":{".docs/work-items/WI-0906/work-item-request.md":"written"},"contents":{".docs/work-items/WI-0906/work-item-request.md":"f53a5f5fda900363cb09deb113e17467df2f03d5fdbfbf13de2f5cdcdf63f1d3"}}},
-  "missing : work-item update-priority --priority high": {"code":1,"stdout":[],"stderr":["Missing required argument: work-item"]},
-  "missing : work-item update-priority --work-item WI-0904 --json": {"code":1,"stdout":[],"stderr":["Missing required argument: priority"]},
-  "invalid #malformed : work-item update-priority --work-item wi-0904 --priority high": {"code":1,"stdout":[],"stderr":["--work-item must be a work-item identifier such as WI-0001: \"wi-0904\""]},
-  "invalid #priority : work-item update-priority --work-item WI-0904 --priority someday": {"code":1,"stdout":[],"stderr":["--priority must be one of urgent, high, medium, low, nit."]},
-  "invalid #duplicate : work-item update-priority --work-item WI-0904 --priority high --priority low": {"code":1,"stdout":[],"stderr":["Duplicate --priority option."]},
-  "invalid #no-request : work-item update-priority --work-item WI-0902 --priority high": {"code":1,"stdout":[],"stderr":["WI-0902 has no request on master: .docs/work-items/WI-0902/work-item-request.md; nothing was changed."]},
-  "invalid #legacy-request : work-item update-priority --work-item WI-0904 --priority high": {"code":1,"stdout":[],"stderr":["WI-0904 is request-only and its request .docs/work-items/WI-0904/work-item-request.md on master is a legacy \"# <title>\" document, which states no priority; nothing was changed."]},
-  "unknown : work-item update-priority --work-item WI-0904 --priority high --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "help : work-item update-priority --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : work-item update-priority -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help @prioritized #valid-options : work-item update-priority --work-item WI-0906 --priority high --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : work-item update-priority --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : work-item update-priority --bogus": {"code":1,"stdout":[],"stderr":["Missing required arguments: work-item, priority","Unknown option: --bogus"]},
-  "help #token : work-item update-priority help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-};
+/** The captured output of every row, assembled from the contribution files. */
+export const CAPTURED_ROWS: Readonly<Record<string, CapturedRow>> = FIXTURE_REGISTRY.capturedRows;
