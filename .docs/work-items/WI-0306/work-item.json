@@ -1,0 +1,137 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0306",
+  "status": "planned",
+  "title": "Have the implementer finish only when sdlc work-item trace exits 0",
+  "type": "bug",
+  "priority": "low",
+  "authoredBy": "sdlc-reviewer WI-0127",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "routine",
+    "implementation": "routine",
+    "testing": "routine"
+  },
+  "objective": "Make the implementer definition finish an implementation task only when the work item's trace is clean. Before the implementer sets the implementation task to `implemented`, in every stage, it runs `sdlc work-item trace --work-item <ID>` when this build registers the command, and it does not set `implemented` while the command exits non-zero. When a rerun of a test case passes after a recorded failure of that test case, the passing run replaces the failed `verification.tests` entry, and the failure's history is kept in the replacing entry's `result` text or in a `changes` entry of the implementation result. The change is to the implementer agent definition and its test file only. The trace command, its gap rules, the Git hooks, the agent guard and the reviewer's trace gate do not change.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0306-implementer-trace-gate",
+      "created": false,
+      "rationale": "Isolates the implementer definition change and its marked tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nIn the sdlc repository, WI-0127 (round 1 re-review of branch tip 6d265c3f, review commit a43b0931) was sent back\nto rework for one reason: `sdlc work-item trace --work-item WI-0127 --json` exited 1 with an\n`EXECUTION_NOT_PASSED` gap for the operational case WI-0127-10000000_TC-GATES. In a rework round, the implementer\nrecorded a failed gate run (WI-0127-20000000_EXEC-004) and later added the passing run as a new entry\n(EXEC-005, \"Supersedes EXEC-004\") instead of replacing it. The trace command's remediation says to record the\npassing execution \"in place of each non-passed entry\". The implementer had run its gates, `STATE validate` and\n`sdlc hook precommit testCase`, all clean, and set the task to `implemented`. None of these checks reads\nrecorded executions.\n\nThe `Record` section of .claude/agents/sdlc-implementer.md tells the implementer to read trace data and\n\"Confirm every test case has exactly one marker before you record\". It does not require the trace to be free of\ngaps, and it does not say that a superseded failed execution is replaced, not kept. The reviewer's trace gate\ntreats a non-zero trace as a `high` finding, so the gap costs a full review round.\n\n## Required behavior\n\n- Before the implementer sets the implementation task to `implemented` (in every stage), it runs\n  `sdlc work-item trace --work-item <ID>` when the build registers it, and does not finish while the command\n  exits non-zero.\n- The implementer definition says that when a rerun of a test case passes after a recorded failure, the\n  passing run replaces the failed entry in `verification.tests`, and the failure's history is kept in the\n  replacing entry's text or in a change entry.\n- tests/agent-definitions.test.ts pins both rules.\n\n## Scope limits\n\n- Definition text and its test only; no change to the trace command, its gap rules, the hooks, or the reviewer's\n  trace gate.\n- Records of work items already merged are not migrated.\n",
+    "sha256": "dfcefde32ec1ad155baa0630c7a178dcf5485b2cad22d3767996fabcd43791d3"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "implementer-trace-gate",
+      "description": "In .claude/agents/sdlc-implementer.md, section \"Gates and commits\", one new bullet, the bullet that begins \"After the final edit\" staying as it is. It has the implementer run `sdlc work-item trace --work-item <ID>` before it sets the implementation task to `implemented`, in every stage, when the build registers the command, and not set `implemented` while the command exits non-zero.",
+      "reason": "Request, Required behavior, first bullet: \"Before the implementer sets the implementation task to `implemented` (in every stage), it runs `sdlc work-item trace --work-item <ID>` when the build registers it, and does not finish while the command exits non-zero.\""
+    },
+    {
+      "name": "replaced-executions",
+      "description": "In .claude/agents/sdlc-implementer.md, section \"Record\", one new bullet on the `verification.tests` entries: a passing rerun of a test case after a recorded failure replaces the failed entry, and the failure's history is kept in the replacing entry's `result` text or in a `changes` entry of the implementation result.",
+      "reason": "Request, Required behavior, second bullet, and Observed need: WI-0127-20000000_EXEC-004 stayed as a failed entry and EXEC-005 was added beside it, while the trace remediation (src/core/work-item-trace.ts, EXECUTION_NOT_PASSED) says to record the passing execution \"in place of each non-passed entry\"."
+    },
+    {
+      "name": "tests",
+      "description": "The new file tests/agent-definitions/WI-0306.test.ts, with the four marked tests of the strategy that read the implementer definition.",
+      "reason": "Repository test policy: a test about an agent definition goes in the work item's own file tests/agent-definitions/<work item id>.test.ts. The request names tests/agent-definitions.test.ts; that shared file is not changed, because it pins no behavior this change alters."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "trace-command-unchanged",
+      "description": "Do not change the trace command, its gap rules, its help or its output: src/core/work-item-trace.ts and src/cli/commands/work-item/trace.command.ts stay as they are.",
+      "reason": "Request, Scope limits: \"no change to the trace command, its gap rules\".",
+      "forbiddenFileWrites": [
+        "src/core/work-item-trace.ts",
+        "src/cli/commands/work-item/trace.command.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "hooks-and-reviewer-unchanged",
+      "description": "Do not change the Git hooks, the agent guard, or the reviewer's trace gate in .claude/agents/sdlc-reviewer.md.",
+      "reason": "Request, Scope limits: \"no change to ... the hooks, or the reviewer's trace gate\".",
+      "forbiddenFileWrites": [
+        ".claude/hooks/",
+        "scripts/git_hooks.mjs",
+        ".claude/agents/sdlc-reviewer.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-definitions-and-shared-test-unchanged",
+      "description": "Do not change any other agent definition, SKILL.md, or the shared test file tests/agent-definitions.test.ts. The new tests go in tests/agent-definitions/WI-0306.test.ts.",
+      "reason": "Request, Required behavior: definition text and its test only; repository test policy for agent definitions.",
+      "forbiddenFileWrites": [
+        "tests/agent-definitions.test.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-migration",
+      "description": "Do not migrate or edit the task records or the verification entries of work items already merged.",
+      "reason": "Request, Scope limits: \"Records of work items already merged are not migrated.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data",
+      "description": "The tests read the repository's agent definition files only. They do not read the repository's own .docs/work-items data, the user's HOME or configuration, live orchestrator state, or the network.",
+      "reason": "Repository test policy.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0306_REQ_001",
+        "name": "trace-before-implemented",
+        "description": "Before the implementer sets the implementation task to `implemented`, in every stage (`implement`, `resume` and `rework`), it runs `sdlc work-item trace --work-item <ID>` when this build registers the command, and it does not set the task to `implemented`, and does not finish, while the command exits non-zero.",
+        "reason": "Request, Required behavior, first bullet: \"Before the implementer sets the implementation task to `implemented` (in every stage), it runs `sdlc work-item trace --work-item <ID>` when the build registers it, and does not finish while the command exits non-zero.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0306_REQ_001_AC_001",
+            "description": "The implementer definition tells the implementer to run `sdlc work-item trace --work-item <ID>` before it sets the implementation task to `implemented`, when the build registers the command, and not to set `implemented` while the command exits non-zero."
+          },
+          {
+            "id": "WI-0306_REQ_001_AC_002",
+            "description": "The instruction is stated for every stage: its sentence says it applies in every stage, or names `implement`, `resume` and `rework`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0306_REQ_002",
+        "name": "replace-failed-execution",
+        "description": "When a rerun of a test case passes after a recorded failure of that test case, the passing run replaces the failed entry in `verification.tests` of the implementation result, and the failure's history is kept in the replacing entry's `result` text or in a `changes` entry, so that no failed entry stays beside the passing one.",
+        "reason": "Request, Required behavior, second bullet, and Observed need (WI-0127-20000000_EXEC-004 and EXEC-005), the trace remediation \"record its passing execution in place of each non-passed entry\" (src/core/work-item-trace.ts).",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0306_REQ_002_AC_003",
+            "description": "The implementer definition says that a passing rerun of a test case after a recorded failure replaces the failed `verification.tests` entry rather than being recorded beside it, and that the failure's history is kept in the replacing entry's `result` text or in a `changes` entry of the implementation result."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0306/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only the implementer agent definition and its test file change; no command, schema, Git hook, guard or report contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
