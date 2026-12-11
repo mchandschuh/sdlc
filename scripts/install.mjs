@@ -383,14 +383,15 @@ writes refers to the checkout, so the checkout can be renamed or removed afterwa
 Options:
   -h, --help         Print this help and exit. Changes nothing.
   --bind             Also bind the repository: write .sdlc/binding.json for the bundle and the repository's init script
-                     scripts/init.mjs, a byte copy of scripts/init-template.mjs of the bundle (executable), and commit them
+                     scripts/init.mjs and scripts/init.sh, byte copies of scripts/init-template.mjs and
+                     scripts/init-sh-template.sh of the bundle (executable), and commit them
                      on main or master in one commit that also removes the legacy pin .sdlc/version.json and the six
                      .sdlc/scripts/*.mjs entry scripts where they are committed, and no other path. A repository
-                     already bound to that bundle gets no commit when its init script has those bytes and is
-                     executable, and otherwise one commit that adds or updates only the init script. Refused, changing
+                     already bound to that bundle gets no commit when both init scripts have those bytes and are
+                     executable, and otherwise one commit that adds or updates only the init scripts. Refused, changing
                      nothing, on another branch, on a detached HEAD, with uncommitted changes to a path the commit
-                     would change, when HEAD holds a scripts/init.mjs that is not an sdlc init script (it lacks the
-                     marker line of the template), in the sdlc repository itself, and for a bundle of a lower version
+                     would change, when HEAD holds a scripts/init.mjs or scripts/init.sh that is not an sdlc init script
+                     (it lacks the marker line of the template), in the sdlc repository itself, and for a bundle of a lower version
                      than the bound one without --allow-downgrade. After a bind it prints one warning line on standard
                      error when no remote-tracking branch of this checkout's origin contains the bound commit (or
                      there is no origin): a clone on a machine without an sdlc checkout that holds the commit cannot
@@ -798,7 +799,10 @@ const SOURCE_URL = [
 // WI-0299: the repository's init script, committed by every bind: a byte copy of the bundle's scripts/init-template.mjs.
 const INIT_SCRIPT_PATH = 'scripts/init.mjs';
 const INIT_MARKER = '// SDLC-REPOSITORY-INIT-SCRIPT v1: written and refreshed by `sdlc bind`; do not edit it, a bind replaces it.';
-const BIND_CHANGED_PATHS = [BINDING_FILE, ...BINDING_PATHS, INIT_SCRIPT_PATH];
+// WI-0331: the sourceable init script, committed beside it: a byte copy of the bundle's scripts/init-sh-template.sh.
+const INIT_SH_PATH = 'scripts/init.sh';
+const INIT_SH_MARKER = '# SDLC-REPOSITORY-INIT-SH v1: written and refreshed by `sdlc bind`; do not edit it, a bind replaces it.';
+const BIND_CHANGED_PATHS = [BINDING_FILE, ...BINDING_PATHS, INIT_SCRIPT_PATH, INIT_SH_PATH];
 
 /** The sdlc home: SDLC_HOME when it is set and not empty, otherwise ~/.sdlc. */
 function sdlcHome() {
@@ -967,6 +971,10 @@ function checkBindRepository(root, self) {
   const init = committedBytes(root, INIT_SCRIPT_PATH);
   if (init !== null && !init.toString('utf8').split('\n').includes(INIT_MARKER)) {
     throw new Error(`--bind is refused: ${INIT_SCRIPT_PATH} at HEAD of ${root} is not an sdlc init script (it lacks the marker line of scripts/init-template.mjs), so a bind never replaces it; move or remove it, commit that, and rerun. Nothing was changed.`);
+  }
+  const initSh = committedBytes(root, INIT_SH_PATH);
+  if (initSh !== null && !initSh.toString('utf8').split('\n').includes(INIT_SH_MARKER)) {
+    throw new Error(`--bind is refused: ${INIT_SH_PATH} at HEAD of ${root} is not an sdlc init script (it lacks the marker line of scripts/init-sh-template.sh), so a bind never replaces it; fix: move or remove it, commit that, and rerun. Nothing was changed.`);
   }
   return branch;
 }
@@ -1150,11 +1158,14 @@ async function runBundleInstall(options) {
       const bound = existing && existing.id === id && existing.hash === manifest.hash;
       const templateBytes = await readFile(join(out, 'scripts', 'init-template.mjs'));
       const committedInit = committedBytes(root, INIT_SCRIPT_PATH);
-      const initCurrent = committedInit !== null && committedInit.equals(templateBytes) && committedMode(root, INIT_SCRIPT_PATH) === '100755';
+      const shTemplateBytes = await readFile(join(out, 'scripts', 'init-sh-template.sh'));
+      const committedSh = committedBytes(root, INIT_SH_PATH);
+      const initCurrent = committedInit !== null && committedInit.equals(templateBytes) && committedMode(root, INIT_SCRIPT_PATH) === '100755'
+        && committedSh !== null && committedSh.equals(shTemplateBytes) && committedMode(root, INIT_SH_PATH) === '100755';
       if (bound && legacy.length === 0 && initCurrent) binding = { status: 'unchanged', id, version: manifest.version };
       else if (dryRun) {
         binding = { status: 'would-commit', id, version: manifest.version };
-        const parts = [...(bound ? [] : [`a binding that names the bundle ${id}`]), ...(initCurrent ? [] : [`the init script ${INIT_SCRIPT_PATH}`])];
+        const parts = [...(bound ? [] : [`a binding that names the bundle ${id}`]), ...(initCurrent ? [] : [`the init scripts ${INIT_SCRIPT_PATH} and ${INIT_SH_PATH}`])];
         steps.push(`commit ${parts.length === 0 ? 'the removal of' : `${parts.join(' and ')}${legacy.length > 0 ? ', removing' : ''}`} ${legacy.length > 0 ? `${legacy.length} legacy path${legacy.length === 1 ? '' : 's'}` : ''} on ${branch}`.replace(/ {2,}/gu, ' '));
       } else {
         const before = runGit(root, ['rev-parse', 'HEAD']).stdout.trim();

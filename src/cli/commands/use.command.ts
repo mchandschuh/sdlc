@@ -5,6 +5,7 @@ import { registerDocumentedOptions, renderUsage } from '../help.js';
 import { resolveBundleHome, verifyBundleDirectory } from '../../core/bundle-install.js';
 import { DiscoveryError } from '../../core/discovery.js';
 import { BINDING_PATH, bundleDirectory, isBundleId, readBinding } from '../../core/repository-binding.js';
+import { relinkRememberedSkills } from '../../core/skill-links.js';
 
 export const HELP: CommandHelp = {
   kind: 'command',
@@ -15,6 +16,7 @@ export const HELP: CommandHelp = {
     'Writes <home>/current.json (sdlc-current/v1) naming an installed bundle, which the shim runs when neither SDLC_BUNDLE nor a .sdlc/binding.json chooses a bundle. <home> is $SDLC_HOME when that is set and not empty, otherwise ~/.sdlc.',
     'The one target is a bundle id (<semVer>-<hash12>) or the path of a directory. A directory names the bundle id that the nearest .sdlc/binding.json at or above it pins; . is the working directory. A target that is a valid bundle id is an id even when a directory has that name.',
     'The command prints one line that names the bundle id and its version and, for a directory, the repository root and the binding file it read. A target that is neither a bundle id nor an existing directory, a directory at or below no binding, a malformed binding, a bundle that is not installed or not intact, and a missing or repeated target are one line on standard error and exit status 1, and current.json keeps its bytes. The command writes no other file.',
+    'It also links every directory remembered by `sdlc skill install` again to the SKILL.md of the bundle it writes into current.json, so the skill links follow the bundle; a deleted directory and a regular SKILL.md are left as they are. See the section "Skill links" of README.md.',
   ],
   options: [],
   examples: ['sdlc use 0.16.0-0123456789ab', 'sdlc use .', 'sdlc use ../other-repository'],
@@ -74,6 +76,7 @@ export default function createUseCommand(_context: SdlcCommandContext): SdlcComm
       const temporary = `${path}.${process.pid}.tmp`;
       await writeFile(temporary, `${JSON.stringify({ schema: 'https://schemas.handschuh.dev/sdlc/current/v1', id }, null, 2)}\n`, 'utf8');
       await rename(temporary, path);
+      await relinkRememberedSkills(id, home);
       const named = `${path} now names the bundle ${id} (version ${verification.version})`;
       console.log(binding === undefined ? named : `${named}, the bundle that ${binding.path} pins for the repository ${binding.root}`);
       return 0;

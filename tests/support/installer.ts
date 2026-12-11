@@ -148,7 +148,7 @@ export interface Checkout {
 }
 
 /** A committed fixture sdlc checkout of the given package version, holding this checkout's scripts, bin, schemas and .claude. */
-export async function createCheckout(world: World, version: string, options: { readonly origin?: string; readonly tag?: string; readonly initTemplateNote?: string } = {}): Promise<Checkout> {
+export async function createCheckout(world: World, version: string, options: { readonly origin?: string; readonly tag?: string; readonly initTemplateNote?: string; readonly files?: Readonly<Record<string, string>>; readonly executableFiles?: readonly string[] } = {}): Promise<Checkout> {
   const fixture = await createFixtureSource();
   worlds.push(fixture.parent);
   const manifestPath = join(fixture.source, 'package.json');
@@ -161,6 +161,13 @@ export async function createCheckout(world: World, version: string, options: { r
     const templatePath = join(fixture.source, 'scripts', 'init-template.mjs');
     await writeFile(templatePath, `${await readFile(templatePath, 'utf8')}\n// ${options.initTemplateNote}\n`);
     paths.push('scripts/init-template.mjs');
+  }
+  // WI-0331: files a fixture checkout holds instead of this checkout's copies (a stub launcher, a second init.sh template).
+  for (const [path, text] of Object.entries(options.files ?? {})) {
+    await mkdir(dirname(join(fixture.source, path)), { recursive: true });
+    await writeFile(join(fixture.source, path), text);
+    if (options.executableFiles?.includes(path) === true) await chmod(join(fixture.source, path), 0o755);
+    paths.push(path);
   }
   await git(world, fixture.source, ['add', '--', ...paths]);
   await git(world, fixture.source, ['commit', '--quiet', '--no-verify', '-m', `version ${version}`]);
@@ -408,3 +415,119 @@ export async function otherSdlcDirectory(world: World, name = 'other-bin'): Prom
   await chmod(join(directory, 'sdlc'), 0o755);
   return directory;
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// WI-0331: a bound consumer repository with its bundle installed, the shim on the PATH of a run, a pseudo-terminal runner,
+// and a stub launcher. Opt-in functions: no existing caller changes.
+
+export interface Installation {
+  readonly world: World;
+  readonly checkout: Checkout;
+  /** A consumer repository on `main`, bound by `install.mjs --bind` (it commits scripts/init.mjs and scripts/init.sh). */
+  readonly consumer: string;
+  readonly id: string;
+  /** The sdlc home of the world, `<HOME>/.sdlc`. */
+  readonly sdlcHome: string;
+}
+
+/** A world, a fixture checkout, and a consumer bound to it; the bundle is installed in `<HOME>/.sdlc`. */
+export async function createInstallation(version = '1.0.0', options: { readonly files?: Readonly<Record<string, string>>; readonly executableFiles?: readonly string[]; readonly world?: World } = {}): Promise<Installation> {
+  const world = options.world ?? await createWorld();
+  const checkout = await createCheckout(world, version, { files: options.files, executableFiles: options.executableFiles });
+  const consumer = await createConsumer(world, 'consumer');
+  const result = await install(world, checkout, { cwd: consumer, args: ['--bind'] });
+  if (result.code !== 0) throw new Error(`bind failed: ${result.stderr}`);
+  return { world, checkout, consumer, id: parseReport(result).bundle!.id, sdlcHome: join(world.home, '.sdlc') };
+}
+
+/** The environment of a terminal of the installation: the shim first on PATH, the given shell, and no SDLC_* variable. */
+export function installationEnvironment(installation: Installation, extra: Readonly<Record<string, string | undefined>> = {}): NodeJS.ProcessEnv {
+  return environment(installation.world, { PATH: [join(installation.sdlcHome, 'bin'), installation.world.path].join(delimiter), SHELL: '/bin/bash', ...extra });
+}
+
+/** Run `sdlc <args>` through the shim of the installation. */
+export function sdlc(installation: Installation, args: readonly string[], options: { readonly cwd?: string; readonly extra?: Readonly<Record<string, string | undefined>>; readonly input?: string } = {}): Promise<RunResult> {
+  return run(process.execPath, [join(installation.sdlcHome, 'bin', 'sdlc.mjs'), ...args], options.cwd ?? installation.consumer, installationEnvironment(installation, options.extra), options.input);
+}
+
+/** Run the bundle's own CLI, not through the shim: `node <home>/<id>/bin/cli.js <args>`. */
+export function bundleCliOf(installation: Installation, args: readonly string[], options: { readonly cwd?: string; readonly extra?: Readonly<Record<string, string | undefined>> } = {}): Promise<RunResult> {
+  return run(process.execPath, [join(installation.sdlcHome, installation.id, 'bin', 'cli.js'), ...args], options.cwd ?? installation.consumer, installationEnvironment(installation, options.extra));
+}
+
+/** Run `node scripts/init.mjs <args>` in the consumer. */
+export function initScript(installation: Installation, args: readonly string[], options: { readonly extra?: Readonly<Record<string, string | undefined>>; readonly input?: string; readonly cwd?: string } = {}): Promise<RunResult> {
+  return run(process.execPath, [join(options.cwd ?? installation.consumer, 'scripts', 'init.mjs'), ...args], options.cwd ?? installation.consumer, installationEnvironment(installation, options.extra), options.input);
+}
+
+/** The absolute path of a tool found on the PATH of the test process (a run's own PATH holds only the tools of its world). */
+export function findExecutable(name: string): string {
+  for (const directory of (process.env.PATH ?? '').split(delimiter)) if (directory !== '' && existsSync(join(directory, name))) return join(directory, name);
+  throw new Error(`${name} is not on the PATH of the test process`);
+}
+
+/**
+ * Run `command` under a pseudo-terminal made by `script` of util-linux and write `answers` to the terminal once the command has
+ * started (typed-ahead input waits in the terminal's line buffer until the command reads it). `\u0004` is end of input.
+ */
+export function underTerminal(command: string, cwd: string, env: NodeJS.ProcessEnv, answers: readonly string[] = [], delayMs = 700): Promise<RunResult> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(findExecutable('script'), ['-qec', command, '/dev/null'], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => { stdout += chunk.toString(); });
+    child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
+    child.stdin.on('error', () => undefined);
+    child.on('error', reject);
+    child.on('close', (code) => resolve({ code, stdout, stderr }));
+    setTimeout(() => {
+      for (const answer of answers) child.stdin.write(answer);
+    }, delayMs);
+  });
+}
+
+/** Run a command in a new session without a controlling terminal, with `input` piped to its standard input. */
+export function withoutTerminal(command: string, args: readonly string[], cwd: string, env: NodeJS.ProcessEnv, input: string): Promise<RunResult> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => { stdout += chunk.toString(); });
+    child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
+    child.on('error', reject);
+    child.on('close', (code) => resolve({ code, stdout, stderr }));
+    child.stdin.on('error', () => undefined);
+    child.stdin.end(input);
+  });
+}
+
+/**
+ * A `scripts/launch.mjs` that records what it is started with to `$STUB_RECORD` (one JSON object per line) and then behaves as
+ * `$STUB_MODE` says: `exit7` exits 7, `signal` waits and ends by the first signal it receives (after recording it), `tty` reads one
+ * line from standard input, anything else exits 0.
+ */
+export const STUB_LAUNCHER = `import { appendFileSync, writeFileSync } from 'node:fs';
+const record = (entry) => { if (process.env.STUB_RECORD) appendFileSync(process.env.STUB_RECORD, JSON.stringify(entry) + '\\n'); };
+record({ started: true, args: process.argv.slice(2), cwd: process.cwd(), ppid: process.ppid, stdinTty: process.stdin.isTTY === true, stdoutTty: process.stdout.isTTY === true });
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT']) {
+  process.on(signal, () => {
+    record({ signal });
+    process.removeAllListeners(signal);
+    process.kill(process.pid, signal);
+  });
+}
+if (process.env.STUB_MODE === 'exit7') process.exit(7);
+if (process.env.STUB_MODE === 'signal') {
+  if (process.env.STUB_READY) writeFileSync(process.env.STUB_READY, String(process.pid));
+  setInterval(() => undefined, 1000);
+} else if (process.env.STUB_MODE === 'tty') {
+  let text = '';
+  process.stdin.setEncoding('utf8');
+  process.stdin.on('data', (chunk) => {
+    text += chunk;
+    if (!text.includes('\\n')) return;
+    record({ line: text.split('\\n')[0] });
+    process.exit(0);
+  });
+}
+`;

@@ -49,10 +49,17 @@ export const INIT_TEMPLATE_PATH = 'scripts/init-template.mjs';
 /** The one line that identifies an sdlc init script: a `scripts/init.mjs` without it is never replaced by a bind. */
 export const INIT_MARKER = '// SDLC-REPOSITORY-INIT-SCRIPT v1: written and refreshed by `sdlc bind`; do not edit it, a bind replaces it.';
 
+/** The repository's sourceable init script (WI-0331): a byte copy of `scripts/init-sh-template.sh`, committed beside `scripts/init.mjs`. */
+export const INIT_SH_PATH = 'scripts/init.sh';
+/** The template of `scripts/init.sh`, relative to the sdlc root that runs the command. */
+export const INIT_SH_TEMPLATE_PATH = 'scripts/init-sh-template.sh';
+/** The one line that identifies an sdlc `scripts/init.sh`: a file without it is never replaced by a bind. */
+export const INIT_SH_MARKER = '# SDLC-REPOSITORY-INIT-SH v1: written and refreshed by `sdlc bind`; do not edit it, a bind replaces it.';
+
 /** Every path an unbind commit may change. */
 const CHANGED_PATHS: readonly string[] = [BINDING_PATH, ...LEGACY_PATHS];
-/** Every path a bind commit may change: the binding, the legacy pin and entry scripts, and the init script. */
-const BIND_PATHS: readonly string[] = [...CHANGED_PATHS, INIT_SCRIPT_PATH];
+/** Every path a bind commit may change: the binding, the legacy pin and entry scripts, and the two init scripts. */
+const BIND_PATHS: readonly string[] = [...CHANGED_PATHS, INIT_SCRIPT_PATH, INIT_SH_PATH];
 
 const PRIMARY_BRANCHES = ['main', 'master'];
 
@@ -238,6 +245,18 @@ export function isInitScript(text: string): boolean {
   return text.split('\n').includes(INIT_MARKER);
 }
 
+/** The template of `scripts/init.sh` of the sdlc installation that runs the bind. */
+async function readInitShTemplate(): Promise<string> {
+  let template: string;
+  try {
+    template = await readFile(join(sdlcRoot(), INIT_SH_TEMPLATE_PATH), 'utf8');
+  } catch {
+    throw new DiscoveryError(`the template ${INIT_SH_TEMPLATE_PATH} is missing from the sdlc installation that runs this command, so ${INIT_SH_PATH} cannot be committed`);
+  }
+  if (!template.split('\n').includes(INIT_SH_MARKER)) throw new DiscoveryError(`the template ${INIT_SH_TEMPLATE_PATH} of this sdlc installation lacks the marker line of ${INIT_SH_PATH}, so it cannot be committed`);
+  return template;
+}
+
 /** The `name` of the package this bundle (or checkout) was built from. */
 async function ownPackageName(): Promise<string | undefined> {
   try {
@@ -358,9 +377,14 @@ export async function bindRepository(directory: string, id: string, options: Bin
   const identity = await repositoryIdentity(root);
   await readRegistryFile(options.homeDirectory === undefined ? {} : { homeDirectory: options.homeDirectory });
   const template = await readInitTemplate();
+  const shTemplate = await readInitShTemplate();
   const committedInit = await committedBytes(root, INIT_SCRIPT_PATH);
   if (committedInit !== undefined && !isInitScript(committedInit)) {
     throw new DiscoveryError(`${INIT_SCRIPT_PATH} at HEAD of ${root} is not an sdlc init script (it lacks the marker line of the template ${INIT_TEMPLATE_PATH}), so a bind never replaces it; move or remove it, commit that, and bind again`);
+  }
+  const committedSh = await committedBytes(root, INIT_SH_PATH);
+  if (committedSh !== undefined && !committedSh.split('\n').includes(INIT_SH_MARKER)) {
+    throw new DiscoveryError(`${INIT_SH_PATH} at HEAD of ${root} is not an sdlc init script (it lacks the marker line of the template ${INIT_SH_TEMPLATE_PATH}), so a bind never replaces it; fix: move or remove it, commit that, and bind again`);
   }
 
   const committed = await committedBytes(root, BINDING_PATH);
@@ -370,7 +394,9 @@ export async function bindRepository(directory: string, id: string, options: Bin
   }
   const legacy = (await git(root, ['ls-tree', '-r', '--name-only', '-z', 'HEAD', '--', ...LEGACY_PATHS])).stdout.split('\0').filter(Boolean);
   const current = existing !== undefined && existing.sdlc.id === bundle.id && existing.sdlc.hash === bundle.hash;
-  const initCurrent = committedInit === template && (await committedMode(root, INIT_SCRIPT_PATH)) === '100755';
+  const mjsCurrent = committedInit === template && (await committedMode(root, INIT_SCRIPT_PATH)) === '100755';
+  const shCurrent = committedSh === shTemplate && (await committedMode(root, INIT_SH_PATH)) === '100755';
+  const initCurrent = mjsCurrent && shCurrent;
   const repositoryId = existing?.repositoryId ?? generateRepositoryId();
   if (current && legacy.length === 0 && initCurrent) {
     await registerRoot(repositoryId, identity.root, options.homeDirectory);
@@ -388,12 +414,13 @@ export async function bindRepository(directory: string, id: string, options: Bin
       if (!added.ok) throw new DiscoveryError(`git add failed: ${oneLine(added.stderr)}`);
       changed.push(BINDING_PATH);
     }
-    if (!initCurrent) {
-      changed.push(INIT_SCRIPT_PATH);
+    for (const [path, text, currentCopy] of [[INIT_SCRIPT_PATH, template, mjsCurrent], [INIT_SH_PATH, shTemplate, shCurrent]] as const) {
+      if (currentCopy) continue;
+      changed.push(path);
       await mkdir(join(root, 'scripts'), { recursive: true });
-      await writeFile(join(root, INIT_SCRIPT_PATH), template, 'utf8');
-      await chmod(join(root, INIT_SCRIPT_PATH), 0o755);
-      const added = await git(root, ['add', '--chmod=+x', '--', INIT_SCRIPT_PATH]);
+      await writeFile(join(root, path), text, 'utf8');
+      await chmod(join(root, path), 0o755);
+      const added = await git(root, ['add', '--chmod=+x', '--', path]);
       if (!added.ok) throw new DiscoveryError(`git add failed: ${oneLine(added.stderr)}`);
     }
     if (legacy.length > 0) {
@@ -406,9 +433,10 @@ export async function bindRepository(directory: string, id: string, options: Bin
   }
   const parts: string[] = [];
   if (!current) parts.push(`${BINDING_PATH} names the bundle ${bundle.id}`);
-  if (!initCurrent) parts.push(`${INIT_SCRIPT_PATH} is the repository's init script (a copy of ${INIT_TEMPLATE_PATH} of that bundle)`);
+  if (!mjsCurrent) parts.push(`${INIT_SCRIPT_PATH} is the repository's init script (a copy of ${INIT_TEMPLATE_PATH} of that bundle)`);
+  if (!shCurrent) parts.push(`${INIT_SH_PATH} is the repository's sourceable init script (a copy of ${INIT_SH_TEMPLATE_PATH} of that bundle)`);
   if (legacy.length > 0) parts.push('the legacy version pin and entry scripts are removed');
-  const subject = current ? `chore(sdlc): ${committedInit === undefined ? 'add' : 'update'} the repository init script for sdlc ${bundle.version}` : `chore(sdlc): bind this repository to sdlc ${bundle.version}`;
+  const subject = current ? `chore(sdlc): ${committedInit === undefined && committedSh === undefined ? 'add' : 'update'} the repository init scripts for sdlc ${bundle.version}` : `chore(sdlc): bind this repository to sdlc ${bundle.version}`;
   const message = `${subject}\n\nWritten by sdlc bind (or scripts/install.mjs --bind): ${parts.join('; ')}.\n`;
   const commit = await commitPaths(root, tip, changed, message, created);
   await registerRoot(repositoryId, identity.root, options.homeDirectory);

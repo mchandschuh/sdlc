@@ -182,8 +182,8 @@ describe('WI-0290 acceptance: no checkout, no tracked artifacts, two clones', { 
       expect(fields(result.stdout), variant).toMatchObject({ LAUNCH: '0', COMMIT: '0' });
 
       const after = await listFiles();
-      expect(after, variant).toEqual([...before.filter((path) => !LEGACY_FILES.includes(path)), '.sdlc/binding.json', 'scripts/init.mjs'].sort());
-      for (const path of after.filter((candidate) => !before.includes(candidate))) expect(path.startsWith('.sdlc/') || path === 'scripts/init.mjs', `${variant}: ${path}`).toBe(true);
+      expect(after, variant).toEqual([...before.filter((path) => !LEGACY_FILES.includes(path)), '.sdlc/binding.json', 'scripts/init.mjs', 'scripts/init.sh'].sort());
+      for (const path of after.filter((candidate) => !before.includes(candidate))) expect(path.startsWith('.sdlc/') || path === 'scripts/init.mjs' || path === 'scripts/init.sh', `${variant}: ${path}`).toBe(true);
       for (const path of own) expect(after, `${variant}: ${path}`).toContain(path);
       expect(await git(world, consumer, ['status', '--porcelain']), variant).toBe('');
       expect(await git(world, consumer, ['check-ignore', '-q', '--', '.claude/.scratch/note.txt']).catch(() => 'not ignored'), variant).toBe('');

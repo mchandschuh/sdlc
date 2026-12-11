@@ -1,0 +1,138 @@
+import { spawn } from 'node:child_process';
+import { constants as osConstants } from 'node:os';
+import { access, stat } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
+import { BUNDLE_MANIFEST, resolveBundleHome } from './bundle-install.js';
+import { BINDING_PATH, bundleDirectory, readBinding } from './repository-binding.js';
+
+/** `sdlc launch` (WI-0331): run the `scripts/launch.mjs` of the bundle the repository is bound to. See README.md, section "Launch". */
+
+/** The signals `sdlc launch` forwards to the launcher process. */
+export const FORWARDED_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT'] as const;
+
+export interface RepositoryOption {
+  /** How many times `--repository` was given before a `--`. */
+  readonly count: number;
+  /** The value of the first `--repository`, undefined when there is none or it has no value. */
+  readonly value: string | undefined;
+  /** Whether a `--repository` was given without a value. */
+  readonly missingValue: boolean;
+}
+
+/** Read `--repository <path>` and `--repository=<path>` in the tokens before `--`; the tokens themselves are never changed. */
+export function repositoryOption(tokens: readonly string[]): RepositoryOption {
+  let count = 0;
+  let value: string | undefined;
+  let missingValue = false;
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index]!;
+    if (token === '--') break;
+    if (token === '--repository') {
+      count += 1;
+      const next = tokens[index + 1];
+      if (next === undefined || next === '--') missingValue = true;
+      else {
+        value ??= next;
+        index += 1;
+      }
+    } else if (token.startsWith('--repository=')) {
+      count += 1;
+      const text = token.slice('--repository='.length);
+      if (text === '') missingValue = true;
+      else value ??= text;
+    }
+  }
+  return { count, value, missingValue };
+}
+
+/**
+ * The arguments after the command word `launch`, in the order they were given. `argv` is the process argument vector: its leading
+ * arguments are the optional `--repository <name>` of the shim form and then `launch`. When it does not have that shape (an in-process
+ * call), the arguments are rebuilt from the parsed options.
+ */
+export function launchArguments(processArguments: readonly string[], rebuilt: () => string[]): string[] {
+  const tokens = processArguments.slice(2);
+  const offset = tokens[0] === '--repository' ? 2 : 0;
+  if (tokens[offset] === 'launch') return tokens.slice(offset + 1);
+  return rebuilt();
+}
+
+export interface LaunchRefusal {
+  readonly code: 1 | 2 | 3;
+  readonly line: string;
+}
+
+export interface LaunchPlan {
+  readonly script: string;
+  readonly id: string;
+  readonly home: string;
+}
+
+/** The binding of the nearest `.sdlc/binding.json` at or above `directory`: its bundle id, or undefined when there is none. */
+async function boundBundleId(directory: string): Promise<string | undefined> {
+  for (let current = directory; ; current = dirname(current)) {
+    const reading = await readBinding(current);
+    if (reading.status === 'bound') return reading.binding.sdlc.id;
+    if (dirname(current) === current) return undefined;
+  }
+}
+
+/** Resolve what to run for the arguments: the launcher script of the bound bundle, or the refusal that starts nothing. */
+export async function planLaunch(tokens: readonly string[], cwd: string = process.cwd(), home: string = resolveBundleHome()): Promise<LaunchPlan | LaunchRefusal> {
+  const option = repositoryOption(tokens);
+  if (option.count > 1) return { code: 2, line: 'sdlc: --repository was given twice; fix: give it once, as in sdlc launch --repository <path>' };
+  if (option.missingValue) return { code: 2, line: 'sdlc: --repository needs a path; fix: sdlc launch --repository <path>' };
+  const directory = option.value === undefined ? cwd : resolve(cwd, option.value);
+  const status = await stat(directory).catch(() => undefined);
+  if (status === undefined || !status.isDirectory()) return { code: 1, line: `sdlc: ${directory} is not a directory; fix: sdlc launch --repository <path of a bound repository>` };
+  let id: string | undefined;
+  try {
+    id = await boundBundleId(directory);
+  } catch (error) {
+    return { code: 1, line: `sdlc: ${(error instanceof Error ? error.message : String(error)).replace(/\s+/gu, ' ').trim()}; fix: restore ${BINDING_PATH} with git, or bind the repository: sdlc bind <id>` };
+  }
+  if (id === undefined) return { code: 3, line: `sdlc: no sdlc binding for ${directory}; fix: sdlc bind` };
+  const bundle = bundleDirectory(home, id);
+  const script = join(bundle, 'scripts', 'launch.mjs');
+  const installed = await access(join(bundle, BUNDLE_MANIFEST)).then(() => access(script)).then(() => true, () => false);
+  if (!installed) {
+    const init = await access(join(directory, 'scripts', 'init.mjs')).then(() => true, () => false);
+    return { code: 1, line: `sdlc: bundle ${id} is not installed in ${home}; fix: ${init ? 'eval "$(node scripts/init.mjs)"' : 'sdlc bundle install --bundle <directory>'}` };
+  }
+  return { script, id, home };
+}
+
+/**
+ * Start the launcher with the terminal inherited, forward the signals, and return its exit status. When the launcher dies by a signal
+ * this process ends by the same signal, so the parent shell sees 128 plus its number; the function then never returns.
+ */
+export function runLauncher(script: string, tokens: readonly string[]): Promise<number> {
+  return new Promise((done) => {
+    const child = spawn(process.execPath, [script, ...tokens], { stdio: 'inherit' });
+    const handlers = FORWARDED_SIGNALS.map((signal) => {
+      const handler = (): void => {
+        child.kill(signal);
+      };
+      process.on(signal, handler);
+      return [signal, handler] as const;
+    });
+    const release = (): void => {
+      for (const [signal, handler] of handlers) process.off(signal, handler);
+    };
+    child.on('error', (error) => {
+      release();
+      console.error(`sdlc: cannot run ${script}: ${error.message}; fix: reinstall the bundle (sdlc bundle install --bundle <directory>)`);
+      done(1);
+    });
+    child.on('exit', (code, signal) => {
+      release();
+      if (signal === null) {
+        done(code ?? 1);
+        return;
+      }
+      // The launcher died by a signal: end by the same one. The status is then what the shell computes; the timer is the fallback.
+      process.kill(process.pid, signal);
+      setTimeout(() => process.exit(128 + (osConstants.signals[signal] ?? 1)), 1000);
+    });
+  });
+}

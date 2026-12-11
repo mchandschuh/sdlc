@@ -280,7 +280,7 @@ function versionArguments(command) {
 
 function run(directory, args) {
   const child = spawn(process.execPath, [join(directory, 'bin', 'cli.js'), ...args], { stdio: 'inherit' });
-  const forwarded = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+  const forwarded = ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT'];
   const handlers = forwarded.map((signal) => {
     const handler = () => {
       child.kill(signal);

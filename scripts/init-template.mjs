@@ -11,10 +11,12 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  accessSync, closeSync, constants, copyFileSync, createReadStream, createWriteStream, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync,
+} from 'node:fs';
 import { mkdtemp } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { createGunzip } from 'node:zlib';
@@ -39,6 +41,8 @@ const EXIT = {
   BUILD: 14,
   UNTRUSTED: 15,
   NODE: 16,
+  USAGE: 2,
+  DECLINED: 4,
 };
 
 const USAGE = `Usage: eval "$(node scripts/init.mjs [options])"
@@ -78,17 +82,38 @@ Options:
   --print-id      Print the bundle id the binding pins and exit 0, registering, fetching, building and writing nothing.
   -h, --help      Print this help and exit 0.
 
+Persistent PATH (node scripts/init.mjs --persist [--shell bash|zsh|sh] [--profile <file>] [--yes | --ci] [--dry-run] [--remove]):
+a child process cannot change the PATH of the shell that ran it, so --persist writes one block, from the line "# >>> sdlc >>>"
+to the line "# <<< sdlc <<<", into your shell startup file, which puts <home>/bin on PATH in every new terminal ('\${SDLC_HOME:-$HOME/.sdlc}'
+is read when the shell starts). It installs no bundle, prints no shell code and writes nothing on standard output. Re-running leaves one
+block; --remove deletes only the block. After the PATH question it asks whether to link the skill to ~/.claude/skills/sdlc (default no;
+yes runs \`sdlc skill install --tool claude\` of the bound bundle).
+  --persist       Write the block (see above).
+  --shell <name>  The shell whose startup file is written: bash (~/.bashrc), zsh (~/.zshrc), anything else ~/.profile. Default:
+                  the basename of $SHELL. The shell and the file are printed on standard error.
+  --profile <file>  Write this file instead of the startup file of the shell.
+  --yes           With --persist, answer both questions yes without asking. Otherwise the questions are read from /dev/tty, never
+                  from standard input; without a terminal the question is printed, nothing is written and the exit status is 4.
+  --ci            With --persist, never ask and never write: print one line and exit 0. Not together with --yes and --persist.
+  --dry-run       With --persist, print the block and the file on standard error and write nothing.
+  --remove        With --persist, delete the block; with no block nothing changes.
+The file is written safely: a symbolic link is followed and kept, a file with exactly one marker or the end before the start is refused,
+a lock directory <dir>/.sdlc-persist.lock is held during the run, <file>.sdlc.bak keeps the original once, and the new content replaces
+the file by an atomic rename that keeps its mode. See README.md, section "Why init.mjs alone does not set PATH".
+
 Every failure is one line on standard error and one of these exit codes:
-  0   done, or the help, or the id
+  0   done, or the help, or the id, or --persist --ci
   1   any other failure
-  2   .sdlc/binding.json is missing, is not valid JSON, or lacks or malforms a value the script needs
+  2   .sdlc/binding.json is missing, is not valid JSON, or lacks or malforms a value the script needs; or a usage error: an unknown
+      option or one that needs --persist or a value, or --yes together with --ci and --persist (the usage text is on standard error)
   10  the bundle is not installed and --offline forbids fetching it
   11  authentication failed (git, or HTTP 401 or 403 for the archive)
   12  the checkout or clone does not contain the pinned commit
   13  the archive sha256, the bundle hash or the bundle integrity does not match the pin
   14  building the bundle failed
   15  the source is not trusted
-  16  the running Node.js does not satisfy the range the binding names`;
+  16  the running Node.js does not satisfy the range the binding names
+  4   --persist was declined: the question was answered n or not at all, or no terminal could be opened and --yes was not given`;
 
 class ExitError extends Error {
   constructor(code, message) {
@@ -109,9 +134,10 @@ function lastLine(text) {
   return oneLine(String(text).trim().split('\n').filter(Boolean).slice(-1)[0] ?? '');
 }
 
-const state = { temporary: undefined, child: undefined, controller: undefined };
+const state = { temporary: undefined, child: undefined, controller: undefined, lock: undefined };
 
 function cleanup() {
+  releaseLock();
   if (state.temporary === undefined) return;
   const directory = state.temporary;
   state.temporary = undefined;
@@ -141,8 +167,20 @@ async function interrupt(signal, code) {
 
 for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]]) process.on(signal, () => { void interrupt(signal, code); });
 
+/** A usage error (exit 2): one `sdlc:` line, then the usage text, on standard error. */
+class UsageError extends Error {}
+
+function usageError(message) {
+  throw new UsageError(message);
+}
+
 function parseArguments(argv) {
-  const options = { help: false, offline: false, ci: false, yes: false, printId: false, sdlc: undefined };
+  const options = { help: false, offline: false, ci: false, yes: false, printId: false, sdlc: undefined, persist: false, shell: undefined, profile: undefined, dryRun: false, remove: false };
+  const value = (argument, index, name) => {
+    const text = argument === name ? argv[index + 1] : argument.slice(`${name}=`.length);
+    if (text === undefined || text === '' || (argument === name && text.startsWith('-'))) usageError(`${name} needs a value; fix: node scripts/init.mjs ${name} <value>`);
+    return text;
+  };
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
     if (argument === '-h' || argument === '--help') options.help = true;
@@ -150,13 +188,28 @@ function parseArguments(argv) {
     else if (argument === '--ci') options.ci = true;
     else if (argument === '--yes') options.yes = true;
     else if (argument === '--print-id') options.printId = true;
+    else if (argument === '--persist') options.persist = true;
+    else if (argument === '--dry-run') options.dryRun = true;
+    else if (argument === '--remove') options.remove = true;
     else if (argument === '--sdlc' || argument.startsWith('--sdlc=')) {
-      const value = argument === '--sdlc' ? argv[index + 1] : argument.slice('--sdlc='.length);
-      if (value === undefined || value === '' || (argument === '--sdlc' && value.startsWith('-'))) fail(EXIT.OTHER, '--sdlc requires the path of an sdlc checkout.');
+      const text = value(argument, index, '--sdlc');
       if (argument === '--sdlc') index += 1;
-      options.sdlc = resolve(value);
-    } else if (argument.startsWith('-')) fail(EXIT.OTHER, `unknown option ${JSON.stringify(argument)}; run with --help for the options.`);
-    else fail(EXIT.OTHER, `unexpected argument ${JSON.stringify(argument)}; this script takes options only (run with --help).`);
+      options.sdlc = resolve(text);
+    } else if (argument === '--shell' || argument.startsWith('--shell=')) {
+      options.shell = value(argument, index, '--shell');
+      if (argument === '--shell') index += 1;
+    } else if (argument === '--profile' || argument.startsWith('--profile=')) {
+      options.profile = value(argument, index, '--profile');
+      if (argument === '--profile') index += 1;
+    } else if (argument.startsWith('-')) usageError(`unknown option ${JSON.stringify(argument)}; fix: node scripts/init.mjs --help`);
+    else usageError(`unexpected argument ${JSON.stringify(argument)}, this script takes options only; fix: node scripts/init.mjs --help`);
+  }
+  if (!options.help) {
+    if (!options.persist) {
+      for (const [name, given] of [['--shell', options.shell !== undefined], ['--profile', options.profile !== undefined], ['--dry-run', options.dryRun], ['--remove', options.remove]]) {
+        if (given) usageError(`${name} applies to --persist only; fix: node scripts/init.mjs --persist ${name}`);
+      }
+    } else if (options.yes && options.ci) usageError('--yes and --ci cannot be used together with --persist; fix: give one of them');
   }
   return options;
 }
@@ -464,10 +517,257 @@ async function registerShell(root, home, binding) {
   return { code: registered.stdout, message: registered.stderr };
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// --persist: one marked PATH block in the shell startup file (WI-0331).
+
+const BLOCK_START = '# >>> sdlc >>>';
+const BLOCK_END = '# <<< sdlc <<<';
+const PERSIST_BLOCK = [
+  BLOCK_START,
+  '# Written by `node scripts/init.mjs --persist`; `node scripts/init.mjs --persist --remove` deletes this block.',
+  'case ":$PATH:" in',
+  '  ":${SDLC_HOME:-$HOME/.sdlc}/bin:"*) ;;',
+  '  *) PATH="${SDLC_HOME:-$HOME/.sdlc}/bin:$PATH" ;;',
+  'esac',
+  'export PATH',
+  BLOCK_END,
+];
+
+/** A failure of --persist that the run reports as one line and exit status 1. */
+class PersistFailure extends Error {}
+
+function userHome() {
+  let home;
+  try {
+    home = homedir();
+  } catch {
+    home = '';
+  }
+  if (home === '') throw new PersistFailure('sdlc: HOME is not set, so the startup file cannot be found; fix: set HOME, or choose the file with --profile <file>');
+  return home;
+}
+
+/** The shell and the startup file `--persist` writes: `--shell` or the basename of $SHELL, then `--profile` or the shell's file. */
+function startupTarget(options) {
+  const shell = options.shell ?? basename(process.env.SHELL ?? '') ?? '';
+  const file = options.profile !== undefined ? resolve(options.profile) : join(userHome(), shell === 'bash' ? '.bashrc' : shell === 'zsh' ? '.zshrc' : '.profile');
+  return { shell: shell === '' ? 'sh' : shell, file };
+}
+
+/** Whether `text` holds the block: both markers present, the start before the end, each once. Exactly one marker, or any other order, is `unpaired`. */
+function findBlock(text) {
+  const lines = text.split('\n');
+  const starts = lines.flatMap((line, index) => (line === BLOCK_START ? [index] : []));
+  const ends = lines.flatMap((line, index) => (line === BLOCK_END ? [index] : []));
+  if (starts.length === 0 && ends.length === 0) return { state: 'none', lines };
+  if (starts.length === 1 && ends.length === 1 && starts[0] < ends[0]) return { state: 'block', lines, start: starts[0], end: ends[0] };
+  return { state: 'unpaired', lines };
+}
+
+function withBlock(text, found) {
+  if (found.state === 'block') return [...found.lines.slice(0, found.start), ...PERSIST_BLOCK, ...found.lines.slice(found.end + 1)].join('\n');
+  return `${text}${text === '' || text.endsWith('\n') ? '' : '\n'}${PERSIST_BLOCK.join('\n')}\n`;
+}
+
+function withoutBlock(found) {
+  return [...found.lines.slice(0, found.start), ...found.lines.slice(found.end + 1)].join('\n');
+}
+
+/** The real path of the file to write: a symbolic link is followed, a file that does not exist yet is named in its real directory. */
+function resolveStartupFile(file) {
+  try {
+    return realpathSync(file);
+  } catch (error) {
+    if (error?.code !== 'ENOENT') throw new PersistFailure(`sdlc: ${file} cannot be resolved (${error?.code ?? 'error'}); fix: choose another file with --profile <file>`);
+  }
+  try {
+    return join(realpathSync(dirname(file)), basename(file));
+  } catch {
+    throw new PersistFailure(`sdlc: the directory of ${file} does not exist; fix: create it, or choose another file with --profile <file>`);
+  }
+}
+
+function readStartupFile(file) {
+  try {
+    return readFileSync(file, 'utf8');
+  } catch (error) {
+    if (error?.code === 'ENOENT') return undefined;
+    throw new PersistFailure(`sdlc: ${file} cannot be read (${error?.code ?? 'error'}); fix: make it readable, or choose another file with --profile <file>`);
+  }
+}
+
+function unwritable(file, error) {
+  return new PersistFailure(`sdlc: ${file} cannot be written (${error?.code ?? 'error'}); fix: make the file and its directory writable, or choose another file with --profile <file>`);
+}
+
+/**
+ * Add or remove the block in `file`, in the five steps of the request in order: resolve the link, read and check the markers, take the lock
+ * `<dir>/.sdlc-persist.lock`, keep the one-time backup, and replace the file by an atomic rename that keeps its mode. A run that would change
+ * nothing takes no lock and writes nothing. Returns what happened: `unchanged`, `added`, `updated` or `removed`.
+ */
+function writeStartupFile(file, remove) {
+  const resolved = resolveStartupFile(file);
+  const directory = dirname(resolved);
+  const unpaired = () => new PersistFailure(`sdlc: ${resolved} has an unpaired sdlc marker; fix: remove the lines between the markers by hand, then re-run`);
+  const next = (text) => {
+    const found = findBlock(text ?? '');
+    if (found.state === 'unpaired') throw unpaired();
+    if (remove) return found.state === 'none' ? undefined : withoutBlock(found);
+    const updated = withBlock(text ?? '', found);
+    return updated === text ? undefined : updated;
+  };
+  let original = readStartupFile(resolved);
+  const first = next(original);
+  if (first === undefined) return 'unchanged';
+  try {
+    accessSync(directory, constants.W_OK | constants.X_OK);
+    if (original !== undefined) accessSync(resolved, constants.W_OK);
+  } catch (error) {
+    throw unwritable(resolved, error);
+  }
+  const lock = join(directory, '.sdlc-persist.lock');
+  try {
+    mkdirSync(lock);
+  } catch (error) {
+    if (error?.code === 'EEXIST') throw new PersistFailure(`sdlc: another --persist is running; fix: wait, or remove ${lock} if no run is active`);
+    throw unwritable(resolved, error);
+  }
+  state.lock = lock;
+  const temporary = join(directory, `.${basename(resolved)}.sdlc-persist.${process.pid}.tmp`);
+  try {
+    // The file may have changed between the first read and the lock: decide again with what the lock protects.
+    original = readStartupFile(resolved);
+    const content = next(original);
+    if (content === undefined) return 'unchanged';
+    const backup = `${resolved}.sdlc.bak`;
+    if (original !== undefined && !existsSync(backup)) copyFileSync(resolved, backup, constants.COPYFILE_EXCL);
+    const mode = original === undefined ? 0o644 : statSync(resolved).mode & 0o7777;
+    const descriptor = openSync(temporary, 'w', mode);
+    try {
+      writeFileSync(descriptor, content);
+      fsyncSync(descriptor);
+    } finally {
+      closeSync(descriptor);
+    }
+    renameSync(temporary, resolved);
+    return remove ? 'removed' : original === undefined || !original.includes(BLOCK_START) ? 'added' : 'updated';
+  } catch (error) {
+    rmSync(temporary, { force: true });
+    if (error instanceof PersistFailure) throw error;
+    throw unwritable(resolved, error);
+  } finally {
+    releaseLock();
+  }
+}
+
+function releaseLock() {
+  if (state.lock === undefined) return;
+  const lock = state.lock;
+  state.lock = undefined;
+  try {
+    rmSync(lock, { recursive: true, force: true });
+  } catch {
+    // The lock directory is empty and ours; nothing more can be done when it cannot be removed.
+  }
+}
+
+/** The terminal, opened once: `/dev/tty` read through one buffered reader, so that typed-ahead answers to both questions are kept. */
+function openTerminal() {
+  let descriptor;
+  try {
+    descriptor = openSync('/dev/tty', 'r');
+  } catch {
+    return undefined;
+  }
+  const stream = createReadStream('', { fd: descriptor, autoClose: true });
+  stream.on('error', () => undefined);
+  const lines = createInterface({ input: stream })[Symbol.asyncIterator]();
+  return {
+    async ask(question) {
+      process.stderr.write(question);
+      const next = await lines.next();
+      if (next.done) process.stderr.write('\n');
+      return next.done ? '' : String(next.value);
+    },
+    close() {
+      stream.destroy();
+    },
+  };
+}
+
+function yes(answer) {
+  return /^y(?:es)?$/iu.test(answer.trim());
+}
+
+/** Link the skill of the bound bundle for the `claude` tool: `sdlc skill install --tool claude` of that bundle, its output on standard error. */
+async function linkSkill() {
+  const root = repositoryRoot();
+  const binding = readBinding(root);
+  const home = sdlcHome();
+  const cli = join(home, binding.id, 'bin', 'cli.js');
+  if (!existsSync(cli)) throw new PersistFailure(`sdlc: the bundle ${binding.id} is not installed in ${home}, so the skill cannot be linked; fix: eval "$(node scripts/init.mjs)"`);
+  const linked = await runChild(process.execPath, [cli, 'skill', 'install', '--tool', 'claude'], { cwd: root, env: { SDLC_HOME: home } });
+  process.stderr.write(linked.stdout.replace(/^/gmu, 'sdlc: skill '));
+  process.stderr.write(linked.stderr);
+  if (linked.code !== 0) throw new PersistFailure('');
+}
+
+/** `--persist`: returns the exit status. Nothing is written on standard output. */
+async function persist(options) {
+  if (options.ci) {
+    process.stderr.write('sdlc: --persist skipped in --ci mode; fix: node scripts/init.mjs --persist --yes\n');
+    return 0;
+  }
+  const { shell, file } = startupTarget(options);
+  // The shell and the file are named where the run goes on: a refusal (an unpaired marker, a held lock, an unwritable file) is one line.
+  let announced = false;
+  const announce = () => {
+    if (announced) return;
+    announced = true;
+    process.stderr.write(`sdlc: shell is ${shell}\nsdlc: startup file is ${file}\n`);
+  };
+  if (options.dryRun) {
+    announce();
+    process.stderr.write(options.remove ? `sdlc: dry run: would delete from ${file} the block that starts with ${BLOCK_START}; nothing was written\n` : `sdlc: dry run: would write this block to ${file}; nothing was written\n${PERSIST_BLOCK.join('\n')}\n`);
+    return 0;
+  }
+  let terminal;
+  let linkSkillToo = options.yes;
+  try {
+    if (!options.yes) {
+      announce();
+      terminal = openTerminal();
+      const question = `${options.remove ? `Remove the sdlc block from ${file}?` : `Add ${'${SDLC_HOME:-$HOME/.sdlc}'}/bin to PATH in ${file} for every new ${shell} terminal?`} [y/N] `;
+      if (terminal === undefined) {
+        process.stderr.write(`${question}\nsdlc: no terminal to ask on, so nothing was written; fix: node scripts/init.mjs --persist --yes\n`);
+        return EXIT.DECLINED;
+      }
+      if (!yes(await terminal.ask(question))) {
+        process.stderr.write('sdlc: declined, nothing was written; fix: node scripts/init.mjs --persist --yes\n');
+        return EXIT.DECLINED;
+      }
+    }
+    const outcome = writeStartupFile(file, options.remove);
+    announce();
+    process.stderr.write(outcome === 'unchanged' ? `sdlc: ${file} needs no change\n` : `sdlc: ${outcome === 'removed' ? 'removed the block from' : 'wrote the block to'} ${file}\n`);
+    if (options.remove) return 0;
+    if (!options.yes) linkSkillToo = yes(await terminal.ask('Link the sdlc skill to ~/.claude/skills/sdlc so Claude Code can use it? [y/N] '));
+    if (linkSkillToo) await linkSkill();
+    return 0;
+  } finally {
+    terminal?.close();
+    releaseLock();
+  }
+}
+
 async function main() {
   const options = parseArguments(process.argv.slice(2));
   if (options.help) {
     console.log(USAGE);
+    return;
+  }
+  if (options.persist) {
+    process.exitCode = await persist(options);
     return;
   }
   const root = repositoryRoot();
@@ -497,7 +797,15 @@ try {
   await main();
 } catch (error) {
   cleanup();
-  const code = error instanceof ExitError ? error.code : EXIT.OTHER;
-  console.error(`sdlc: ${oneLine(error instanceof Error ? error.message : error)}`);
-  process.exitCode = code;
+  if (error instanceof UsageError) {
+    console.error(`sdlc: ${oneLine(error.message)}\n${USAGE}`);
+    process.exitCode = EXIT.USAGE;
+  } else if (error instanceof PersistFailure) {
+    if (error.message !== '') console.error(error.message);
+    process.exitCode = EXIT.OTHER;
+  } else {
+    const code = error instanceof ExitError ? error.code : EXIT.OTHER;
+    console.error(`sdlc: ${oneLine(error instanceof Error ? error.message : error)}`);
+    process.exitCode = code;
+  }
 }
