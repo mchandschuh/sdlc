@@ -1,0 +1,127 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0318
+taskUid: WI-0318-30000000
+orderKey: '30000000'
+parentTaskUid: WI-0318-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the configured preparation of a started work item's worktree
+objective: Independently review the WI-0318 implementation before merge, against its requirements, non-goals and test strategy, and against the rules of WI-0108 and WI-0283 it amends.
+references:
+  required:
+  - .docs/work-items/WI-0318/work-item.json
+  - .docs/work-items/WI-0318/steps/WI-0318-10000000-test-strategy.yaml
+  - .docs/work-items/WI-0318/steps/WI-0318-20000000-implementation.yaml
+  - .claude/scripts/sdlc-configuration.mjs
+  - config/defaults.json
+  - schemas/sdlc-config/v2/sdlc-config.schema.json
+  - .claude/scripts/sdlc-orchestrator-state.mjs
+  - .claude/agents/sdlc-implementer.md
+  - SKILL.md
+  informational:
+  - .docs/work-items/WI-0108/work-item.json
+  - .docs/work-items/WI-0283/work-item.json
+  - .docs/work-items/WI-0294/work-item.json
+dependsOn:
+- WI-0318-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  ownedPaths:
+  - .docs/work-items/WI-0318/steps/WI-0318-30000000-review.yaml
+  commitSubject: 'WI-0318: review(orchestrator): inspect the configured worktree preparation'
+  validationProcedures:
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - validate
+    - --work-item
+    - WI-0318
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the `worktreePreparation` key, the `prepare-worktree` command and its event, the `gate-run` refusal, the implementer definition and guide text, the re-pins, the tests, scope and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0318-20000000
+      result:
+        ref: WI-0318-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+    - id: CRIT-001
+      statement: |-
+        WI-0318_REQ_001 holds:
+        - `worktreePreparation` is in `ORCHESTRATOR_KEYS` and `POLICY_KEYS`, checked as an array of non-empty strings, and in both schema definitions;
+        - config/defaults.json sets it to `[]`, and .sdlc/config.json is unchanged;
+        - the re-pins of the policy-key list and the printed defaults carry no marker and are named in the result.
+      purpose: Verify the setting, its default and the re-pins.
+      required: true
+      evidenceRefs:
+      - WI-0318-20000000#result/implementation
+    - id: CRIT-002
+      statement: |-
+        WI-0318_REQ_002 to WI-0318_REQ_004 hold:
+        - `prepare-worktree` reads the work item's claimed configuration, refuses any worktree but the context branch's, and runs the commands in order in the worktree's root, stopping at the first failure with exit 3 and a line naming the command and its exit status;
+        - the prepared mark and the failed preparation belong to the worktree, outside its working tree, and a removed and re-added worktree is prepared again;
+        - each run that starts a command logs one `worktree-prepare` event with each command, its exit code and its duration;
+        - `gate-run` refuses only after a failed preparation, before any gate event, and never runs a preparation command;
+        - the command creates nothing itself in any checkout and does not use `prepareCheckout`.
+      purpose: Verify the step, its record, its event, the refusal and that the worktree uses only its own branch.
+      required: true
+      evidenceRefs:
+      - WI-0318-20000000#result/implementation
+    - id: CRIT-003
+      statement: |-
+        WI-0318_REQ_005 and WI-0318_REQ_006 hold:
+        - the implementer definition runs the step after the main-checkout lock is released and after it adds a missing worktree, forbids every other way of preparing a worktree while the setting is not empty, and on failure runs no gate and flags the work item;
+        - SKILL.md describes the setting and the command;
+        - `sdlc work-item start`, `primary-gates` and `prepareCheckout`, the branch refresher, the merge train, the guard and the hooks are unchanged, and a never-prepared worktree keeps today's `gate-run`;
+        - the diff stays in ownedPaths and outside every forbiddenFileWrites;
+        - tests use temporary repositories, a temporary HOME and sdlc home only, install no packages, and stop every process they start;
+        - the gates pass.
+      purpose: Verify the definition, the guide, the unchanged behavior, scope and isolation.
+      required: true
+      evidenceRefs:
+      - WI-0318-20000000#result/implementation
+    evidenceRequirements:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0318-20000000#result/implementation
+      purpose: Inspect the configuration, the command, the refusal, the definition and guide text, the tests, the re-pins and the recorded fail-before runs.
+      required: true
+      minimumTier: inspection
+    nonGoals:
+    - id: NON-001
+      statement: This review does not approve deployment, remote publication, or production readiness, and does not choose the value of `worktreePreparation` for any repository.
+    context:
+    - id: CTX-001
+      kind: other
+      ref: .docs/work-items/WI-0318/steps/WI-0318-10000000-test-strategy.yaml
+      purpose: Check each test case against its implementation and evidence.
+      required: true
+  result: null
