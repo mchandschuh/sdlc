@@ -418,11 +418,8 @@ export async function createInstalledRepository(fixture: CliFixture): Promise<Cl
   }));
   await writeText(join(copy.root, 'scripts', 'init.mjs'), await readFile(join(PACKAGE_ROOT, 'scripts', 'init-template.mjs'), 'utf8'));
   await chmod(join(copy.root, 'scripts', 'init.mjs'), 0o755);
-  // WI-0331: a bind also commits the sourceable init script, so the bound fixture tracks it too.
-  await writeText(join(copy.root, 'scripts', 'init.sh'), await readFile(join(PACKAGE_ROOT, 'scripts', 'init-sh-template.sh'), 'utf8'));
-  await chmod(join(copy.root, 'scripts', 'init.sh'), 0o755);
   await fixtureGit(copy, ['add', '--', '.sdlc/binding.json']);
-  await fixtureGit(copy, ['add', '--chmod=+x', '--', 'scripts/init.mjs', 'scripts/init.sh']);
+  await fixtureGit(copy, ['add', '--chmod=+x', '--', 'scripts/init.mjs']);
   await fixtureGit(copy, ['commit', '--quiet', '-m', 'bind the fixture repository']);
   await registerRoot(repositoryId, copy.root, copy.home);
   for (const name of ['pre-commit', 'pre-push', 'post-merge', 'post-checkout']) {

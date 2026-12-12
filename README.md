@@ -3,6 +3,58 @@
 Schema-first SDLC process definitions and, eventually, a CLI built on top of
 [`langgraph-exec`](https://github.com/mchandschuh/langgraph-exec).
 
+Which section do I need?
+
+- I work in a repository that is already bound to sdlc (a teammate): [Quick start](#quick-start).
+- I want to bind a new repository to sdlc: [Installation](#installation) and `sdlc bind`.
+- I develop sdlc itself: `scripts/install.mjs` ([Developing sdlc itself](#developing-sdlc-itself)).
+
+## Quick start
+
+You need Linux (or WSL) with bash or zsh, a Node.js that satisfies the binding's `sdlc.node` (`scripts/init.mjs` exits 16 otherwise), git and claude. Check them:
+
+```bash
+node -v && git --version && claude --version
+```
+
+In a bound repository, run these seven commands (`. scripts/init.sh` works only in a bound repository, at its root):
+
+```bash
+git clone <repository-url> app && cd app
+. scripts/init.sh
+node scripts/init.mjs --persist --yes
+sdlc skill install --tool claude
+sdlc doctor
+sdlc launch --dry-run
+sdlc launch
+```
+
+`sdlc doctor` prints one line for each check (a problem line ends with `fix: <command>`), for example:
+
+```text
+binding: ok (<repository>/.sdlc/binding.json names sdlc 1.0.0 (bundle 1.0.0-0123456789ab))
+PATH: ok (the first sdlc on PATH is <home>/bin/sdlc)
+launch: ok (<HOME>/.claude/agents is not a link into an sdlc source checkout, so a launch uses ...)
+```
+
+`sdlc launch --dry-run` runs every check, prints what a launch would do and starts nothing:
+
+```text
+repository: <repository>
+configuration: {...}
+command: claude --add-dir <home>/<id> --agent sdlc-claude-entry ...
+```
+
+Problems: [`sdlc` is not found](#which-sdlc-not-found), [no binding](#no-binding), [init.sh must be sourced](#init-sh-must-be-sourced), [a skill link is stale](#skill-stale), [a copy](#skill-copy) or [missing](#skill-missing), [an unpaired marker](#unpaired-marker).
+
+## Task index
+
+- Install: [Quick start](#quick-start), [Installation](#installation), [Setup for a teammate](#setup-for-a-teammate-sdlc-bootstrap) and [The repository init script](#the-repository-init-script-scriptsinitmjs).
+- Bind: [Installation](#installation) and the `sdlc bind` command in [Commands](#commands).
+- Launch: [Launch from an installed bundle](#launch-from-an-installed-bundle) and `sdlc launch`.
+- Migrate: [Migrating from the legacy layout](#migrating-from-the-legacy-layout).
+- Recovery: [Recovery messages](#recovery-messages).
+
 ## The installed model
 
 sdlc is installed once per machine and bound once per repository; nothing at runtime refers to the checkout that built it.
@@ -139,6 +191,8 @@ that already holds the same bytes as it is, and refuses with one line, writing n
 absolute `--path` or one that leaves the repository, and when the path holds a file with other bytes, which is never
 replaced (so the default path never overwrites the sdlc repository's own installer).
 
+The script installs the bundle and sets the clone up but cannot change the `PATH` of your terminal: see [Why init.mjs alone does not set PATH](#why-initmjs-alone-does-not-set-path).
+
 ```bash
 node scripts/install.mjs                       # in a fresh clone: install the pinned sdlc and set the clone up
 node scripts/install.mjs --print-id            # print the bundle id the binding pins and nothing else
@@ -247,6 +301,32 @@ node scripts/init.mjs --help                                 # every option and 
   `scripts/init.mjs` and `eval "$(node scripts/init.mjs)"` when the repository holds the script, and no init or setup script
   when it holds none; the shim's line always keeps the binding file, the bundle id and `bundle install`.
 
+See also [Why init.mjs alone does not set PATH](#why-initmjs-alone-does-not-set-path), which says what `scripts/init.sh` and `--persist` add.
+
+### Why init.mjs alone does not set PATH
+
+A child process cannot change the environment of its parent. `node scripts/init.mjs` is a child of your shell, so whatever it does, the `PATH`
+of the terminal that ran it stays as it was. Three things change a shell's `PATH`, and each is the shell's own action:
+
+- **Evaluate the output.** `eval "$(node scripts/init.mjs)"` runs the shell code the script prints, in your shell, once.
+- **Source `scripts/init.sh`.** `. scripts/init.sh [options]` does the same in one step. Every bind commits it beside `scripts/init.mjs`
+  (an executable byte copy of `scripts/init-sh-template.sh`, with the marker line `# SDLC-REPOSITORY-INIT-SH v1`, refreshed by every
+  bind and never replaced without the marker). It is POSIX shell code that holds no sdlc code, runs `node scripts/init.mjs` with your
+  options in the current directory (so it works only at the root of a bound repository), evaluates the code that prints, and leaves your
+  shell as it was: it unsets the variables it used, never changes your shell options, and a failure prints one line and returns the
+  exit status of `init.mjs` without ending your shell. `--help` and `--print-id` print what `init.mjs` prints. Executed instead of
+  sourced it prints `sdlc: init.sh must be sourced; fix: . scripts/init.sh` and exits 1; `-h` and `--help` still print its usage.
+- **Read a startup file.** `node scripts/init.mjs --persist [--shell bash|zsh|sh] [--profile <file>] [--yes | --ci] [--dry-run] [--remove]`
+  writes one block, from `# >>> sdlc >>>` to `# <<< sdlc <<<`, into the startup file of your shell (`~/.bashrc` for bash, `~/.zshrc`
+  for zsh, `~/.profile` otherwise, or `--profile`), so that every new terminal has `<home>/bin` first on `PATH`. The block reads
+  `${SDLC_HOME:-$HOME/.sdlc}` when the shell starts. It asks at the terminal (`/dev/tty`, never standard input) whether to write
+  the file and then whether to link the skill (`sdlc skill install --tool claude`, default no); `--yes` answers both yes, `--ci`
+  never asks and never writes, prints one line and exits 0, and without a terminal nothing is written and the exit status is 4. `--dry-run` prints the
+  block and the file on standard error and writes nothing, and `--remove` deletes the block. The write is safe: a symbolic link is
+  followed and kept, a file with one marker or the end before the start is refused ([unpaired marker](#unpaired-marker)), a lock
+  directory `.sdlc-persist.lock` is held during the run, `<file>.sdlc.bak` keeps the original once, and an atomic rename keeps the
+  file's mode. Nothing is written to standard output.
+
 ### One terminal, one repository
 
 `<home>/bin/init.mjs` registers the shim on the PATH of one terminal. In a directory of a bound repository run:
@@ -270,7 +350,9 @@ checkout leaves PATH alone.
   there is one) and the repository's init script `scripts/init.mjs`, and removes the legacy pin and entry scripts. It
   commits nothing when the binding already names the bundle and the init script has the template's bytes and is
   executable, makes one commit that adds or updates only the script otherwise, never replaces a `scripts/init.mjs` without
-  the marker line of the template, and, like `install.mjs --bind`, it refuses in the sdlc repository itself (a repository whose committed `package.json` is
+  the marker line of the template, adds, refreshes and protects `scripts/init.sh` the same way (an executable copy of
+  `scripts/init-sh-template.sh`, refused when HEAD holds one without its marker line or it has an uncommitted change; see "Why init.mjs alone does
+  not set PATH"), links the remembered skill directories again ("Skill links") and, like `install.mjs --bind`, it refuses in the sdlc repository itself (a repository whose committed `package.json` is
   the sdlc package and that commits `schemas/`, a clone or a linked worktree alike), which is never bound to a bundle.
 - `sdlc bootstrap [--path <file>]` writes the repository's own setup script (section "Setup for a teammate"); it makes no
   commit.
@@ -281,7 +363,7 @@ checkout leaves PATH alone.
   directory (`.` is the working directory): a directory names the bundle id that the nearest `.sdlc/binding.json` at or
   above it pins, and a target that is a valid bundle id is an id even when a directory has that name. It prints one line
   that names the bundle id and its version and, for a directory, the repository root and the binding file it read, and
-  writes no other file. A target that is neither a bundle id nor an existing directory, a directory at or below no
+  writes no other file but the remembered skill links, which it links again to the bundle `current.json` names ("Skill links"). A target that is neither a bundle id nor an existing directory, a directory at or below no
   binding, a malformed binding, a bundle that is not installed or not intact, and no target or more than one are one
   line on standard error and exit status 1, with `current.json` unchanged. A binding outranks `current.json`, so `use`
   inside a bound repository sets the machine default and does not refuse.
@@ -291,7 +373,11 @@ checkout leaves PATH alone.
 - `sdlc doctor [--verify]` prints one line for each of `binding`, `init`, `source`, `bundle`, `hooks`, `agents`, `registry`,
   `PATH` and `node`, each `ok (...)` or the problem with its fix, exits 1 when a check fails and writes nothing (it uses no
   network); `init` is `ok` when the repository tracks `scripts/init.mjs`, and `source` when the binding lists an archive or a
-  source URL; `--verify` also checks the bytes of every listed bundle file.
+  source URL; `--verify` also checks the bytes of every listed bundle file. After those nine lines it prints a `launch` line
+  (`ok`, or a `warn` when `~/.claude/agents` is a link into an sdlc source checkout, which a launch from the bound bundle does not use) and
+  one `skill:<dir>` line for each skill directory that `sdlc skill install` remembered ("Skill links"). A `warn` line has the form
+  `<name>: warn: <problem>; fix: <fix>`, does not change the exit status, and `--json` prints every line as one `sdlc-cli-checks/v1`
+  document. `init` is `ok` when the repository tracks `scripts/init.mjs` and `scripts/init.sh`, and a failure when either is not tracked.
 
 `--skill <dir>` (or `--skill=<dir>`) creates `<dir>/SKILL.md` as a symlink to the `SKILL.md` of the installed bundle
 (`<home>/<id>/SKILL.md`; with `--link-source`, to this repository's `SKILL.md`); see `SKILL.md` §7 for details.
@@ -460,11 +546,17 @@ problem it finds). The causes and fixes, by the beginning of the line:
 | `install: did not write the per-user repository file <path> from <source>: ...` | `install.mjs` | The legacy `.claude/sdlc-orchestrator.json` is not a JSON object, or its values are not valid configuration. | Move its values to the per-user repository file by hand. |
 | `agents: ... would be used in place of the definition of the same name of the bound bundle ...; fix: rename or remove each file ...` | `doctor` | As the line for `launch.mjs` of a bundle above. | Rename or remove each file, or give it another `name`. |
 | `agents: the agent definitions of the bound bundle <id> are missing: <dir> does not exist or holds no .md definition; fix: ...` | `doctor` | The bundle the binding names is not installed, or its `.claude/agents` is empty. | Install the bundle, or run `doctor` through an installed bundle. |
-| `PATH: the first sdlc on PATH is ..., not the shim` or `no sdlc is on PATH` | `doctor` | The terminal did not register the shim, or a legacy `sdlc` comes first. | Evaluate `eval "$(node "${SDLC_HOME:-$HOME/.sdlc}/bin/init.mjs")"`; `sdlc migrate` removes a legacy link. |
+| `PATH: the first sdlc on PATH is ..., not the shim` or `PATH: no sdlc is on PATH, so the shim ... is not found; fix: ...` | `doctor` | The terminal did not register the shim, or a legacy `sdlc` comes first. See [sdlc is not found](#which-sdlc-not-found). | Run `. scripts/init.sh` in this terminal of a bound repository, and `node scripts/init.mjs --persist --yes` once; `sdlc migrate` removes a legacy link. |
 | `migrate runs only from an installed bundle, and this sdlc is a source checkout` | `migrate` | `migrate` was run by the CLI of a checkout. | Run `${SDLC_HOME:-$HOME/.sdlc}/bin/sdlc migrate`. |
 | `<home>/bin/init.mjs does not exist, so the line that puts the shim on a terminal's PATH would not work` | `migrate` | The home has no `init.mjs`. | Run `scripts/install.mjs` from a checkout of sdlc, then `migrate` again. |
 | `there is no migration record to roll back in <home>/migrations` | `migrate --rollback` | `migrate` removed no link, or every record is rolled back. | Nothing to undo. |
 | `cannot roll back <record>: <path> is a file` or `... is a directory ...; remove it and run migrate --rollback again` | `migrate --rollback` | A recorded path holds something else, such as a directory of agent copies that an earlier launch wrote. | Remove it, then run the rollback again. |
+| `sdlc: no sdlc binding for <path>; fix: sdlc bind` | `sdlc launch`, `sdlc skill install` | There is no `.sdlc/binding.json` at or above the directory (exit 3). See [no binding](#no-binding). | `cd` to a bound repository, or run `sdlc bind <id>`. |
+| `sdlc: init.sh must be sourced; fix: . scripts/init.sh` | `scripts/init.sh` | The script was executed (`sh scripts/init.sh`, `./scripts/init.sh`) and cannot change the `PATH` of its parent. See [init.sh must be sourced](#init-sh-must-be-sourced). | Source it: `. scripts/init.sh`. |
+| `skill:<dir>: warn: <dir>/SKILL.md links into <target>, not the bound bundle; fix: sdlc skill install --dir <dir>` | `doctor` (`sdlc skill status` prints `sdlc: <problem>; fix: <fix>`) | The skill link points into another bundle or a source checkout. See [skill link is stale](#skill-stale). | `sdlc skill install --dir <dir>`. |
+| `skill:<dir>: warn: <dir>/SKILL.md is a regular file, not a link; fix: sdlc skill install --dir <dir> --force` | `doctor` (`sdlc skill status` prints `sdlc: <problem>; fix: <fix>`) | The skill is a copy of a SKILL.md. See [skill copy](#skill-copy). | `sdlc skill install --dir <dir> --force` (the file is kept as `SKILL.md.sdlc.bak`). |
+| `skill:<dir>: warn: skill directory <dir> is missing; fix: sdlc skill install --dir <dir>` | `doctor` (`sdlc skill status` prints `sdlc: <problem>; fix: <fix>`) | A remembered skill directory or its SKILL.md was deleted. See [skill missing](#skill-missing). | `sdlc skill install --dir <dir>`. |
+| `sdlc: <file> has an unpaired sdlc marker; fix: remove the lines between the markers by hand, then re-run` | `scripts/init.mjs --persist` | The startup file holds exactly one of the lines `# >>> sdlc >>>` and `# <<< sdlc <<<`, or the end before the start. See [unpaired marker](#unpaired-marker). | Remove the marker lines by hand, then run `node scripts/init.mjs --persist` again. |
 
 The init script (`scripts/init.mjs` of a bound repository) and the bootstrap script (`scripts/install.mjs`) each end with one line and one exit code: `2` invalid binding,
 `10` bundle not installed while `--offline`, `11` authentication failure, `12` not the pinned commit, `13` archive or bundle
@@ -478,6 +570,69 @@ The acceptance suite of the installer series, `tests/install/WI-0290-acceptance.
 checkout renamed away (the CLI, the hooks, a launch, the commands of the agent definitions and schema validation), scans the
 sdlc home, `~/.claude` and the clone's hooks for the checkout's path, compares everything Git tracks before and after an
 install, and runs two clones bound to two versions at the same time. `tests/install/WI-0290.test.ts` proves `sdlc migrate`.
+
+<a id="which-sdlc-not-found"></a>
+### `sdlc` is not found
+
+```text
+PATH: no sdlc is on PATH, so the shim <home>/bin/sdlc is not found; fix: run `. scripts/init.sh` in this terminal of a bound repository, and `node scripts/init.mjs --persist --yes` once so that every terminal has it
+```
+
+This terminal has no `<home>/bin` on its `PATH` (a program cannot set it for its parent: see "Why init.mjs alone does not set PATH"). Run `. scripts/init.sh` at the root of the bound repository for this terminal, and `node scripts/init.mjs --persist --yes` once for every new terminal.
+
+<a id="no-binding"></a>
+### No binding
+
+```text
+sdlc: no sdlc binding for <path>; fix: sdlc bind
+```
+
+`sdlc launch` and `sdlc skill install` found no `.sdlc/binding.json` at or above the directory. Change to a bound repository, or bind this one with `sdlc bind <id>`.
+
+<a id="init-sh-must-be-sourced"></a>
+### init.sh must be sourced
+
+```text
+sdlc: init.sh must be sourced; fix: . scripts/init.sh
+```
+
+A script cannot change the `PATH` of the shell that runs it, so `scripts/init.sh` was executed in vain. Source it with `. scripts/init.sh`.
+
+<a id="skill-stale"></a>
+### Skill link is stale
+
+```text
+skill:<dir>: warn: <dir>/SKILL.md links into <target>, not the bound bundle; fix: sdlc skill install --dir <dir>
+```
+
+The link names another bundle or a source checkout. `sdlc skill install --dir <dir>` replaces it.
+
+<a id="skill-copy"></a>
+### Skill is a copy
+
+```text
+skill:<dir>: warn: <dir>/SKILL.md is a regular file, not a link; fix: sdlc skill install --dir <dir> --force
+```
+
+A regular file is never replaced without `--force`, which keeps it as `SKILL.md.sdlc.bak`.
+
+<a id="skill-missing"></a>
+### Skill directory is missing
+
+```text
+skill:<dir>: warn: skill directory <dir> is missing; fix: sdlc skill install --dir <dir>
+```
+
+The directory, or its SKILL.md, was deleted. `sdlc skill install --dir <dir>` creates it again.
+
+<a id="unpaired-marker"></a>
+### Unpaired marker
+
+```text
+sdlc: <file> has an unpaired sdlc marker; fix: remove the lines between the markers by hand, then re-run
+```
+
+`--persist` refuses a startup file with one marker line only, or the end marker before the start marker, and changes nothing. Edit the file by hand, then run `node scripts/init.mjs --persist` again.
 
 ## Planned direction
 
@@ -615,6 +770,9 @@ implementation result.
 lands in `~/.sdlc/<semVer>-<hash12>`. `SDLC_HOME` replaces `~/.sdlc` for the bundle directory and for the user configuration
 files (see Configuration layers). The command reports `created`, or `unchanged`
 when the id is already installed.
+
+After it installed the bundle or found it installed, the command links the skill directories remembered by `sdlc skill install` again to the
+SKILL.md of that bundle ("Skill links"); a deleted directory and a regular SKILL.md are left as they are, and the output and the exit status do not change.
 
 - **Verification.** Before it installs, and before it reports `unchanged`, the command checks the bundle it works on:
   `bundle.json` validates against the schema `sdlc-bundle/v1`, its `id` is the version, a hyphen and the first 12 hex
@@ -829,9 +987,39 @@ repository, the sdlc repository itself, which needs no link ("Developing sdlc it
 - **`SDLC_HOME`.** The claude session receives `SDLC_HOME`: the value of the variable when it is set and not empty,
   otherwise `<HOME>/.sdlc`, next to `SDLC_ORCHESTRATOR_REPOSITORY` and `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`.
 
+- **`sdlc launch`.** `sdlc launch [options] [-- <extra claude arguments>]` runs `node <home>/<id>/scripts/launch.mjs` of the bundle that
+  the nearest `.sdlc/binding.json` at or above the working directory (or the `--repository` path) names, so you never type a bundle id
+  or a path. Every argument after `launch` reaches the launcher unchanged and in order; the launcher keeps the working directory and
+  the terminal (standard input, output and error are inherited); SIGINT, SIGTERM, SIGHUP and SIGQUIT are forwarded, and when the
+  launcher dies by a signal the command ends by the same signal. Otherwise it exits with the launcher's status. `--repository` is
+  read once to choose the binding and forwarded once; given twice it exits 2 and starts nothing. Without a binding it exits 3 with
+  the line `sdlc: no sdlc binding for <path>; fix: sdlc bind` ([no binding](#no-binding)), and a bound bundle that is not installed
+  exits 1 with one line. `sdlc launch --dry-run` runs every check and prints the command; `sdlc config show --origin` prints the
+  configuration that the options default to.
+
 `tests/install/WI-0300.test.ts`, `tests/launch-bundle.test.ts` and `tests/agent-definitions/WI-0284.test.ts` prove it on bundles
 built and installed in temporary directories with a stub `claude`; the runs of the real Claude Code are recorded in the
 implementation results of WI-0284 and WI-0300.
+
+## Skill links
+
+`sdlc skill install [--dir <path>]... [--tool claude|cline] [--force]` makes `<dir>/SKILL.md` a symbolic link to
+`<home>/<id>/SKILL.md` of the bundle the repository is bound to, for each directory given, creating the directory when it is
+missing. `--tool claude` means `~/.claude/skills/sdlc` and `--tool cline` the same directory under the cline home; `--dir` accepts
+any directory, and for one inside the repository's working tree the command prints a note on standard error that the link is
+machine-specific and must not be committed. It prints one line for each directory: `created`, `unchanged` or `replaced` (a link
+that points elsewhere, for example into a source checkout, is replaced). A regular `SKILL.md` is refused with exit 1 and nothing
+changes; `--force` copies it to `<dir>/SKILL.md.sdlc.bak` and replaces it. Without a binding the command exits 3
+([no binding](#no-binding)), and without `--dir` and `--tool` it is a usage error (exit 2).
+
+Every directory given is remembered, as an absolute path and once, in `<home>/skills.json` (`sdlc-skill-directories/v1`); the
+command never writes `<home>/config.json`. `sdlc use`, `sdlc bind` and `sdlc bundle install` link the remembered directories again to
+the bundle they select, after their own work succeeded and without changing their output, so the links follow the bundle; a deleted
+directory and a regular file are passed over. `sdlc skill status [--json]` lists the remembered directories, one `skill:<dir>` check
+for each, in one of four states: `current` (the link names the SKILL.md of the bundle `sdlc` runs), `stale` (it links elsewhere,
+see [skill link is stale](#skill-stale)), `copy` (a regular file, see [skill copy](#skill-copy)) and `missing` (see
+[skill missing](#skill-missing)). `sdlc doctor` prints the same checks after its own nine lines, as `warn` lines, and `--json` of
+both commands prints one `cli-checks/v1` document.
 
 ## Developing sdlc itself
 
