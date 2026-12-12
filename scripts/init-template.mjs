@@ -12,7 +12,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import {
-  accessSync, closeSync, constants, copyFileSync, createReadStream, createWriteStream, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync,
+  accessSync, closeSync, constants, copyFileSync, createReadStream, createWriteStream, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
 import { mkdtemp } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
@@ -671,7 +671,10 @@ function releaseLock() {
   }
 }
 
-/** The terminal, opened once: `/dev/tty` read through one buffered reader, so that typed-ahead answers to both questions are kept. */
+/**
+ * The terminal, opened once: `/dev/tty` read synchronously (never standard input), so that typed-ahead answers to both questions are
+ * kept in one buffer. A blocking read on the main thread leaves nothing pending in the thread pool when the process ends.
+ */
 function openTerminal() {
   let descriptor;
   try {
@@ -679,18 +682,41 @@ function openTerminal() {
   } catch {
     return undefined;
   }
-  const stream = createReadStream('', { fd: descriptor, autoClose: true });
-  stream.on('error', () => undefined);
-  const lines = createInterface({ input: stream })[Symbol.asyncIterator]();
+  let pending = '';
+  let ended = false;
   return {
-    async ask(question) {
+    ask(question) {
       process.stderr.write(question);
-      const next = await lines.next();
-      if (next.done) process.stderr.write('\n');
-      return next.done ? '' : String(next.value);
+      for (;;) {
+        const at = pending.indexOf('\n');
+        if (at >= 0) {
+          const line = pending.slice(0, at);
+          pending = pending.slice(at + 1);
+          return line;
+        }
+        if (ended) {
+          process.stderr.write('\n');
+          const rest = pending;
+          pending = '';
+          return rest;
+        }
+        const buffer = Buffer.alloc(256);
+        let count = 0;
+        try {
+          count = readSync(descriptor, buffer, 0, buffer.length, null);
+        } catch (error) {
+          if (error?.code === 'EAGAIN') continue;
+        }
+        if (count === 0) ended = true;
+        else pending += buffer.toString('utf8', 0, count);
+      }
     },
     close() {
-      stream.destroy();
+      try {
+        closeSync(descriptor);
+      } catch {
+        // Already closed.
+      }
     },
   };
 }
