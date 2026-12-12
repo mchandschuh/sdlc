@@ -1,0 +1,147 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0308",
+  "status": "planned",
+  "title": "Dispatch ranking must not count a withdrawn work item as a waiter that raises the priority of the work items it depends on",
+  "type": "bugfix",
+  "priority": "low",
+  "authoredBy": "sdlc-reviewer WI-0143",
+  "fromRepository": "sdlc",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "routine",
+    "testing": "routine"
+  },
+  "objective": "Make the dispatch classification record no waits for a work-item.json whose status is `withdrawn` or `abandoned`, so that those records no longer raise the work items their `dependsOn` names, through effectivePriority, priorityFrom, unblocks or unblocksWeight. A work-item.json with status `deferred`, and every other status, waits as before. The comment above `START_ORDER` in src/core/work-item-dispatch-agents.ts and SKILL.md section 5 state the rule. The stage of a withdrawn item, the `withdrawn` status and `work-item next` do not change.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0308-withdrawn-waiters",
+      "created": false,
+      "rationale": "Isolates the waiting-set rule, its two statements and its tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nRepository: sdlc. Work item: WI-0143 (`work-item withdraw` and the `withdrawn` status), re-review of tip\nc34cff6e after its rebase onto master 1c4cf3bf.\n\nIn `.claude/scripts/sdlc-dispatch-preview.mjs`, `classify` records the waits of a work-item.json\n(`addWaits(waits, workItemId, dependsOn...)`) before it checks the status, so a record whose status is outside\nthe dispatch lifecycle (`deferred`, and now `withdrawn`) still counts as a waiter in `waitingSets`\n(WI-0233). A withdrawn request-only item, by contrast, adds no waits (WI-0143 returns before the wait step),\nso the two kinds of withdrawn item behave differently.\n\nReproduced with the preview on a scratch repository (reviewer scratch\n`.claude/.scratch/WI-0143/reviewer-rr-rank.sh`, output `reviewer-rr-rank-output.txt`): WI-0003 is `withdrawn`,\n`urgent`, with `dependsOn: [\"WI-0001\"]`; WI-0001 is `planned`, `low`; WI-0002 is `planned`, `medium`. The preview\nreports WI-0001 with `effectivePriority: urgent`, `priorityFrom: WI-0003` and `unblocks: [WI-0003, ...]`, and\n`start` lists WI-0001 before WI-0002, although the work item that would be \"unblocked\" will never be done.\n`work-item next` selects WI-0002, so the two disagree about which item is next. WI-0233_REQ_007_AC_006 excludes\nonly `complete` items from the waiting sets, and WI-0143 limited itself to selection, stage and blocking\n(its implementation result records this as a finding).\n\n## Required behavior\n\nThe waiting sets of the dispatch preview (and of any other implementation of them) count only work items that\ncan still be started or planned as waiters. A `withdrawn` work-item.json adds no waits, as a withdrawn\nrequest-only item already adds none. Decide, and state in the request's plan, whether `deferred` is treated the\nsame way; its present behavior is not necessarily wrong, since a deferred item may be resumed.\n\n## Scope limits\n\nOnly the wait collection and its tests, and the statements of the start order that name which work items count\n(SKILL.md, the comment above `START_ORDER`). The `withdrawn` status, `work-item next`, and the stage a withdrawn\nitem gets do not change.\n",
+    "sha256": "e92dba336340a6a5bcd83db25dacccc09e91785d9f62b0f92bee6e32babaad6f"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "terminal-records-add-no-waits",
+      "description": "In `classify` of src/core/work-item-dispatch-agents.ts, the dependsOn entries of a work-item.json whose status is `withdrawn` or `abandoned` are not recorded as its waits. Its stage is unchanged.",
+      "reason": "Request, \"Required behavior\": \"count only work items that can still be started or planned as waiters. A `withdrawn` work-item.json adds no waits\"."
+    },
+    {
+      "name": "waiter-statements",
+      "description": "The comment above `START_ORDER` in src/core/work-item-dispatch-agents.ts, and the SKILL.md section 5 sentence that lists the sources of `unblocks`.",
+      "reason": "Request, \"Scope limits\": \"the statements of the start order that name which work items count (SKILL.md, the comment above `START_ORDER`)\"."
+    },
+    {
+      "name": "dispatch-tests",
+      "description": "tests/claude-entry-dispatch/WI-0308.test.ts, a new file of this work item, with the marked cases of the test strategy.",
+      "reason": "Request, \"Scope limits\" (its tests). The file follows tests/claude-entry-dispatch/WI-0294.test.ts, a dispatch classification test file, and takes its helpers from tests/support/claude-entry-dispatch.ts."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-status-or-stage-change",
+      "description": "Do not change the status values, the `withdrawn` status, the stage a withdrawn item gets, or the waits of request-only work items (front-matter dependsOn and recorded planning waits).",
+      "reason": "Request, \"Scope limits\": \"The `withdrawn` status, `work-item next`, and the stage a withdrawn item gets do not change.\"",
+      "forbiddenFileWrites": [
+        "schemas/work-item/v4/work-item.schema.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-work-item-next-change",
+      "description": "Do not change `work-item next`. It already closes withdrawn and abandoned items, and its selection and skipped list stay as they are.",
+      "reason": "Request, \"Scope limits\": \"`work-item next` ... do not change.\"",
+      "forbiddenFileWrites": [
+        "src/core/work-item-next.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-other-statement-change",
+      "description": "Do not change .docs/work-item-statuses/current-statuses.md, which states the sources of the waits (dependsOn of work-item.json among them). The scope limits name SKILL.md and the comment above START_ORDER only.",
+      "reason": "Request, \"Scope limits\" names SKILL.md and the comment above `START_ORDER`; the status document is a follow-up.",
+      "forbiddenFileWrites": [
+        ".docs/work-item-statuses/current-statuses.md"
+      ],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0308_REQ_001",
+        "name": "terminal-records-add-no-waits",
+        "description": "In the dispatch classification, a work-item.json whose status is `withdrawn` or `abandoned` records no waits: the work items its `dependsOn` names gain no effectivePriority, priorityFrom, unblocks or unblocksWeight from it, directly or through a chain of waiters. Its own stage stays `other`, and no agent is started for it. A work-item.json with status `deferred` keeps waiting, as it does today.",
+        "reason": "Request, \"Required behavior\": \"The waiting sets ... count only work items that can still be started or planned as waiters. A `withdrawn` work-item.json adds no waits ... Decide ... whether `deferred` is treated the same way\". Withdrawn and abandoned are the statuses that close a work item in work-item next (its CLOSED_STATUSES, complete aside); abandoned is therefore read as withdrawn (Decisions). deferred may be resumed and keeps waiting.",
+        "amends": [
+          {
+            "ref": "WI-0233_REQ_007_AC_005",
+            "kind": "amends",
+            "reason": "AC_005 makes every work-item.json dependsOn entry a waiting source. This requirement takes the withdrawn and abandoned records out of that source; the other sources and every other status are as AC_005 states."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0308_REQ_001_AC_001",
+            "description": "With WI-0001 planned at low, WI-0002 planned at medium and WI-0003 withdrawn at urgent with dependsOn [WI-0001], the dispatch classification reports WI-0001 with priority low, effectivePriority low, no priorityFrom, unblocks [] and unblocksWeight 0; reports WI-0003 with stage other and no start entry; and lists WI-0002 before WI-0001 in the start list."
+          },
+          {
+            "id": "WI-0308_REQ_001_AC_002",
+            "description": "A withdrawn work item adds no waits along a chain either: with WI-0010 planned at low, WI-0011 planned at medium with dependsOn [WI-0010] and WI-0012 withdrawn at urgent with dependsOn [WI-0011], WI-0011 has effectivePriority medium with no priorityFrom and unblocks [], and WI-0010 has effectivePriority medium, priorityFrom WI-0011, unblocks [WI-0011] and unblocksWeight 2."
+          },
+          {
+            "id": "WI-0308_REQ_001_AC_003",
+            "description": "An abandoned work-item.json adds no waits as a withdrawn one does: with WI-0020 planned at low and WI-0021 abandoned at urgent with dependsOn [WI-0020], WI-0020 has effectivePriority low and unblocks []. A deferred work-item.json keeps waiting: with WI-0023 planned at low and WI-0022 deferred at urgent with dependsOn [WI-0023], WI-0023 has effectivePriority urgent, priorityFrom WI-0022, unblocks [WI-0022] and unblocksWeight 4."
+          }
+        ]
+      },
+      {
+        "id": "WI-0308_REQ_002",
+        "name": "statements-name-the-waiters",
+        "description": "The comment above `START_ORDER` in src/core/work-item-dispatch-agents.ts and the SKILL.md section 5 sentence that lists the sources of `unblocks` state the rule of WI-0308_REQ_001: a work-item.json dependsOn entry makes a waiter, unless its status is `withdrawn` or `abandoned`.",
+        "reason": "Request, \"Scope limits\": \"Only the wait collection and its tests, and the statements of the start order that name which work items count (SKILL.md, the comment above `START_ORDER`)\". Both statements currently name every work-item.json dependsOn as a waiting source.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0308_REQ_002_AC_001",
+            "description": "The comment above `START_ORDER` and SKILL.md section 5 name the same rule: a work-item.json with status `withdrawn` or `abandoned` does not make its dependsOn entries waiters, and one with status `deferred` does."
+          }
+        ]
+      },
+      {
+        "id": "WI-0308_REQ_003",
+        "name": "otherwise-unchanged",
+        "description": "Otherwise the behaviour is unchanged: a withdrawn or abandoned work item keeps stage `other` and starts no agent; the withdrawn status, `work-item next` and the stage of a withdrawn item do not change; and the existing dispatch tests keep their assertions.",
+        "reason": "Request, \"Scope limits\": \"The `withdrawn` status, `work-item next`, and the stage a withdrawn item gets do not change.\" This is the at-most-one criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0308_REQ_003_AC_001",
+            "description": "The withdrawn and abandoned work items of the fixtures of WI-0308_REQ_001_AC_001 and AC_003 have stage `other`, and no start entry names them."
+          },
+          {
+            "id": "WI-0308_REQ_003_AC_002",
+            "description": "The existing tests of tests/claude-entry-dispatch.test.ts and tests/work-item-dispatch.test.ts pass with their assertions unchanged, and the work item's typecheck, build, test and validation commands exit 0."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0308/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Corrects the ranking that the start list and the unblocks report give to withdrawn and abandoned work items. No command, option, schema or status changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}

@@ -1,0 +1,350 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0308
+taskUid: WI-0308-10000000
+orderKey: "10000000"
+parentTaskUid: null
+taskType: test-strategy
+processingStatus: processing_completed
+title: Define the test strategy for dispatch ranking that ignores withdrawn and abandoned waiters
+objective: "Define the cases that prove the rule of WI-0308_REQ_001: a withdrawn or abandoned work-item.json adds no waits, every other status waits as before, the two statements name the rule, and the existing tests and gates keep passing."
+references:
+  required:
+    - .docs/work-items/WI-0308/work-item.json
+    - .docs/work-items/WI-0308/steps/WI-0308-10000000-test-strategy.yaml
+    - src/core/work-item-dispatch-agents.ts
+    - src/core/work-item-next.ts
+    - SKILL.md
+    - tests/support/claude-entry-dispatch.ts
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+  informational:
+    - tests/claude-entry-dispatch.test.ts
+    - tests/work-item-dispatch.test.ts
+    - .docs/work-items/WI-0233/work-item.json
+    - .docs/work-items/WI-0143/work-item.json
+dependsOn: []
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0308/steps/WI-0308-10000000-test-strategy.yaml
+  commitSubject: "WI-0308: docs(planning): plan waits of withdrawn work items"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0308
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: defined
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
+  intent:
+    summary: "Five cases: three executable integration cases in one new file, tests/claude-entry-dispatch/WI-0308.test.ts, each with a marker; one inspection of the two statements; and one operational case for the gates. Each acceptance criterion has at least one case whose pass criteria fail for the partial implementations they name."
+    inputs:
+      - id: WI-0308-10000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0308#work-item.json#requirement/WI-0308_REQ_001
+        purpose: Trace WI-0308_REQ_001.
+        required: true
+      - id: WI-0308-10000000_INPUT-AC-001-1
+        kind: acceptanceCriterion
+        ref: WI-0308#work-item.json#acceptance-criterion/WI-0308_REQ_001_AC_001
+        purpose: Trace WI-0308_REQ_001_AC_001.
+        required: true
+      - id: WI-0308-10000000_INPUT-AC-001-2
+        kind: acceptanceCriterion
+        ref: WI-0308#work-item.json#acceptance-criterion/WI-0308_REQ_001_AC_002
+        purpose: Trace WI-0308_REQ_001_AC_002.
+        required: true
+      - id: WI-0308-10000000_INPUT-AC-001-3
+        kind: acceptanceCriterion
+        ref: WI-0308#work-item.json#acceptance-criterion/WI-0308_REQ_001_AC_003
+        purpose: Trace WI-0308_REQ_001_AC_003.
+        required: true
+      - id: WI-0308-10000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0308#work-item.json#requirement/WI-0308_REQ_002
+        purpose: Trace WI-0308_REQ_002.
+        required: true
+      - id: WI-0308-10000000_INPUT-AC-002-1
+        kind: acceptanceCriterion
+        ref: WI-0308#work-item.json#acceptance-criterion/WI-0308_REQ_002_AC_001
+        purpose: Trace WI-0308_REQ_002_AC_001.
+        required: true
+      - id: WI-0308-10000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0308#work-item.json#requirement/WI-0308_REQ_003
+        purpose: Trace WI-0308_REQ_003.
+        required: true
+      - id: WI-0308-10000000_INPUT-AC-003-1
+        kind: acceptanceCriterion
+        ref: WI-0308#work-item.json#acceptance-criterion/WI-0308_REQ_003_AC_001
+        purpose: Trace WI-0308_REQ_003_AC_001.
+        required: true
+      - id: WI-0308-10000000_INPUT-AC-003-2
+        kind: acceptanceCriterion
+        ref: WI-0308#work-item.json#acceptance-criterion/WI-0308_REQ_003_AC_002
+        purpose: Trace WI-0308_REQ_003_AC_002.
+        required: true
+    requirements:
+      - id: REQ-001
+        kind: requirement
+        statement: "In the dispatch classification, a work-item.json whose status is `withdrawn` or `abandoned` records no waits: the work items its `dependsOn` names gain no effectivePriority, priorityFrom, unblocks or unblocksWeight from it, directly or through a chain of waiters, and its own stage stays `other` with no agent started for it. A work-item.json with status `deferred` keeps waiting, as it does today."
+        inputRefs:
+          - WI-0308-10000000_INPUT-REQ-001
+        required: true
+      - id: REQ-001-AC-001
+        kind: acceptanceCriterion
+        statement: With WI-0001 planned at low, WI-0002 planned at medium and WI-0003 withdrawn at urgent with dependsOn [WI-0001], the dispatch classification reports WI-0001 with priority low, effectivePriority low, no priorityFrom, unblocks [] and unblocksWeight 0; reports WI-0003 with stage other and no start entry; and lists WI-0002 before WI-0001 in the start list.
+        inputRefs:
+          - WI-0308-10000000_INPUT-AC-001-1
+        required: true
+      - id: REQ-001-AC-002
+        kind: acceptanceCriterion
+        statement: "A withdrawn work item adds no waits along a chain either: with WI-0010 planned at low, WI-0011 planned at medium with dependsOn [WI-0010] and WI-0012 withdrawn at urgent with dependsOn [WI-0011], WI-0011 has effectivePriority medium with no priorityFrom and unblocks [], and WI-0010 has effectivePriority medium, priorityFrom WI-0011, unblocks [WI-0011] and unblocksWeight 2."
+        inputRefs:
+          - WI-0308-10000000_INPUT-AC-001-2
+        required: true
+      - id: REQ-001-AC-003
+        kind: acceptanceCriterion
+        statement: "An abandoned work-item.json adds no waits as a withdrawn one does: with WI-0020 planned at low and WI-0021 abandoned at urgent with dependsOn [WI-0020], WI-0020 has effectivePriority low and unblocks []. A deferred work-item.json keeps waiting: with WI-0023 planned at low and WI-0022 deferred at urgent with dependsOn [WI-0023], WI-0023 has effectivePriority urgent, priorityFrom WI-0022, unblocks [WI-0022] and unblocksWeight 4."
+        inputRefs:
+          - WI-0308-10000000_INPUT-AC-001-3
+        required: true
+      - id: REQ-002
+        kind: requirement
+        statement: "The comment above `START_ORDER` in src/core/work-item-dispatch-agents.ts and the sentence of SKILL.md section 5 that lists the sources of `unblocks` state the rule of WI-0308_REQ_001: a work-item.json dependsOn entry makes a waiter unless its status is `withdrawn` or `abandoned`."
+        inputRefs:
+          - WI-0308-10000000_INPUT-REQ-002
+        required: true
+      - id: REQ-002-AC-001
+        kind: acceptanceCriterion
+        statement: "The comment above `START_ORDER` and SKILL.md section 5 name the same rule: a work-item.json with status `withdrawn` or `abandoned` does not make its dependsOn entries waiters, and one with status `deferred` does."
+        inputRefs:
+          - WI-0308-10000000_INPUT-AC-002-1
+        required: true
+      - id: REQ-003
+        kind: requirement
+        statement: "Otherwise the behaviour is unchanged: a withdrawn or abandoned item keeps stage `other` and starts no agent; the withdrawn status, `work-item next` and the stage of a withdrawn item do not change; and the existing dispatch tests keep their assertions."
+        inputRefs:
+          - WI-0308-10000000_INPUT-REQ-003
+        required: true
+      - id: REQ-003-AC-001
+        kind: acceptanceCriterion
+        statement: The withdrawn and abandoned work items of the fixtures of WI-0308_REQ_001_AC_001 and AC_003 have stage `other`, and no start entry names them.
+        inputRefs:
+          - WI-0308-10000000_INPUT-AC-003-1
+        required: true
+      - id: REQ-003-AC-002
+        kind: acceptanceCriterion
+        statement: The existing tests of tests/claude-entry-dispatch.test.ts and tests/work-item-dispatch.test.ts pass with their assertions unchanged, and the work item's typecheck, build, test and validation commands exit 0.
+        inputRefs:
+          - WI-0308-10000000_INPUT-AC-003-2
+        required: true
+    invariants:
+      - id: WI-0308-10000000_INV-001
+        statement: Tests use temporary repositories with their own committed work-item records, a temporary HOME and sdlc home, and Git's global and system configuration ignored. They never read this repository's .docs data, the user's HOME or configuration, or the network, and they stop every process they start.
+        inputRefs:
+          - WI-0308-10000000_INPUT-REQ-001
+        required: true
+    objectives:
+      - id: WI-0308-10000000_OBJ-001
+        statement: The waiting sets count a work-item.json with status withdrawn or abandoned as no waiter, and every other status as before, deferred included.
+        inputRefs:
+          - WI-0308-10000000_INPUT-REQ-001
+          - WI-0308-10000000_INPUT-AC-001-1
+          - WI-0308-10000000_INPUT-AC-001-2
+          - WI-0308-10000000_INPUT-AC-001-3
+        requirementRefs:
+          - REQ-001
+          - REQ-001-AC-001
+          - REQ-001-AC-002
+          - REQ-001-AC-003
+        invariantRefs:
+          - WI-0308-10000000_INV-001
+      - id: WI-0308-10000000_OBJ-002
+        statement: The comment above START_ORDER and SKILL.md section 5 state the same rule.
+        inputRefs:
+          - WI-0308-10000000_INPUT-REQ-002
+          - WI-0308-10000000_INPUT-AC-002-1
+        requirementRefs:
+          - REQ-002
+          - REQ-002-AC-001
+        invariantRefs:
+          - WI-0308-10000000_INV-001
+      - id: WI-0308-10000000_OBJ-003
+        statement: Otherwise the classification, the start order and the existing dispatch tests are unchanged.
+        inputRefs:
+          - WI-0308-10000000_INPUT-REQ-003
+          - WI-0308-10000000_INPUT-AC-003-1
+          - WI-0308-10000000_INPUT-AC-003-2
+        requirementRefs:
+          - REQ-003
+          - REQ-003-AC-001
+          - REQ-003-AC-002
+        invariantRefs:
+          - WI-0308-10000000_INV-001
+    nonGoals:
+      - Do not change work-item next, the status values or the stage of a withdrawn item.
+      - Do not change an assertion of the two existing dispatch test files.
+  result:
+    status: defined
+    testCases:
+      - id: WI-0308-10000000_TC-WITHDRAWN-WAITER
+        title: a withdrawn work-item.json raises none of the work items it depends on and starts nothing
+        type: integration
+        requirementLevel: required
+        purpose: Positive case for WI-0308_REQ_001_AC_001 and WI-0308_REQ_003_AC_001.
+        procedure:
+          executionMode: executable
+          target: "the dispatch classification of a temporary repository: classifyRepository of .claude/scripts/sdlc-dispatch-preview.mjs, which runs src/core/work-item-dispatch-agents.ts from dist/ (tests/claude-entry-dispatch/WI-0308.test.ts)"
+          steps:
+            - Create a temporary repository on master with WI-0001 planned at low, WI-0002 planned at medium, and WI-0003 withdrawn at urgent with dependsOn [WI-0001].
+            - Classify it and read the report.
+        expectedOutcome: WI-0001 keeps its own priority and ranks as low; WI-0003 is stage other and starts nothing; WI-0002 starts before WI-0001.
+        passCriteria: WI-0001 reports priority low, effectivePriority low, no priorityFrom, unblocks [] and unblocksWeight 0. WI-0003 reports stage other with no start entry. The start list holds WI-0002 before WI-0001. An implementation that drops the withdrawn item only from unblocks, or only from the start order, fails one of these values.
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-DISPATCH-WAITERS
+        limitations: []
+      - id: WI-0308-10000000_TC-WITHDRAWN-CHAIN
+        title: a withdrawn work item at the end of a chain raises no waiter along the chain
+        type: integration
+        requirementLevel: required
+        purpose: Positive case for WI-0308_REQ_001_AC_002.
+        procedure:
+          executionMode: executable
+          target: the dispatch classification of a temporary repository (classifyRepository of .claude/scripts/sdlc-dispatch-preview.mjs, src/core/work-item-dispatch-agents.ts from dist/) (tests/claude-entry-dispatch/WI-0308.test.ts)
+          steps:
+            - Create a temporary repository on master with WI-0010 planned at low, WI-0011 planned at medium with dependsOn [WI-0010], and WI-0012 withdrawn at urgent with dependsOn [WI-0011].
+            - Classify it and read the report.
+        expectedOutcome: WI-0011 keeps its medium priority; WI-0010 is raised to medium by WI-0011 and by nothing else.
+        passCriteria: WI-0011 reports effectivePriority medium, no priorityFrom and unblocks []. WI-0010 reports effectivePriority medium, priorityFrom WI-0011, unblocks [WI-0011] and unblocksWeight 2. An implementation that hides the withdrawn item from the direct waiters of WI-0011 only, while the walk still reaches it through WI-0011, fails WI-0010's values.
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-DISPATCH-WAITERS
+        limitations: []
+      - id: WI-0308-10000000_TC-OTHER-STATUSES
+        title: an abandoned work item raises nothing, and a deferred work item keeps raising its dependency
+        type: integration
+        requirementLevel: required
+        purpose: "Boundary case for WI-0308_REQ_001_AC_003: an abandoned waiter adds no waits, and a deferred waiter keeps its waits."
+        procedure:
+          executionMode: executable
+          target: the dispatch classification of a temporary repository (classifyRepository of .claude/scripts/sdlc-dispatch-preview.mjs, src/core/work-item-dispatch-agents.ts from dist/) (tests/claude-entry-dispatch/WI-0308.test.ts)
+          steps:
+            - Create a temporary repository on master with WI-0020 planned at low, WI-0021 abandoned at urgent with dependsOn [WI-0020], WI-0023 planned at low, and WI-0022 deferred at urgent with dependsOn [WI-0023].
+            - Classify it and read the report.
+        expectedOutcome: WI-0020 is not raised by the abandoned WI-0021; WI-0023 is raised to urgent by the deferred WI-0022.
+        passCriteria: WI-0020 reports effectivePriority low and unblocks []. WI-0023 reports effectivePriority urgent, priorityFrom WI-0022, unblocks [WI-0022] and unblocksWeight 4. WI-0021 and WI-0022 report stage other. An implementation that excludes withdrawn records only fails WI-0020; one that excludes every status other than planned and active fails WI-0023.
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-DISPATCH-WAITERS
+        limitations: []
+      - id: WI-0308-10000000_TC-DOCS-STATEMENTS
+        title: the comment above START_ORDER and SKILL.md section 5 name withdrawn and abandoned records as non-waiters and deferred ones as waiters
+        type: inspection
+        requirementLevel: required
+        purpose: Positive case for WI-0308_REQ_002_AC_001.
+        procedure:
+          executionMode: inspection
+          target: the comment above START_ORDER in src/core/work-item-dispatch-agents.ts and the sentence of SKILL.md section 5 that lists the sources of unblocks
+          steps:
+            - Read the comment above START_ORDER in src/core/work-item-dispatch-agents.ts and the sentence of SKILL.md section 5 that lists the sources of unblocks, in the implementation commit.
+        expectedOutcome: Both statements give the same rule for withdrawn, abandoned and deferred work-item.json records.
+        passCriteria: Both name withdrawn and abandoned work-item.json records as not making waiters, and deferred ones as waiters. Neither says that every work-item.json dependsOn makes a waiter without a status condition.
+        evidenceTier: inspection
+        fixtureRefs: []
+        limitations:
+          - The inspection reads the statements; it does not prove that a later edit keeps them.
+      - id: WI-0308-10000000_TC-GATES
+        title: the change passes typecheck, build, the full test suite and the work-item validation, and the dispatch test files keep their assertions
+        type: operational
+        requirementLevel: required
+        purpose: Positive case for WI-0308_REQ_003_AC_002.
+        procedure:
+          executionMode: operational
+          target: the WI-0308 context branch
+          steps:
+            - After the final edit, run `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0308 --json`, and record each exit status.
+            - Run `git diff --name-only master...HEAD` and check that it names no path of tests/claude-entry-dispatch.test.ts or tests/work-item-dispatch.test.ts.
+        expectedOutcome: Every command exits 0, and the existing dispatch test files are not changed.
+        passCriteria: The four commands exit 0, and the diff names no path of the two existing test files. A failing assertion in one of them is requested with STATE scope-request, not edited.
+        evidenceTier: cli-audit
+        fixtureRefs: []
+        limitations: []
+    fixtures:
+      - id: FIX-DISPATCH-WAITERS
+        name: dispatch-waiters-repository
+        purpose: A temporary repository on master whose work-item.json files the test writes and commits, classified by the built dispatch classification, as the WI-0143 preview test does in tests/claude-entry-dispatch.test.ts.
+        setup: Created per test.
+        teardown: Removed after each test.
+        sourceRefs:
+          - WI-0308#work-item.json#requirement/WI-0308_REQ_001
+    coverage:
+      - id: COV-001
+        requirementRefs:
+          - REQ-001
+          - REQ-001-AC-001
+          - REQ-001-AC-002
+          - REQ-001-AC-003
+        invariantRefs:
+          - WI-0308-10000000_INV-001
+        objectiveRefs:
+          - WI-0308-10000000_OBJ-001
+        testCaseRefs:
+          - WI-0308-10000000_TC-WITHDRAWN-WAITER
+          - WI-0308-10000000_TC-WITHDRAWN-CHAIN
+          - WI-0308-10000000_TC-OTHER-STATUSES
+        rationale: The reported ranking, the chain through a withdrawn item, and the abandoned and deferred statuses, each with the value a partial implementation would get wrong.
+      - id: COV-002
+        requirementRefs:
+          - REQ-002
+          - REQ-002-AC-001
+        invariantRefs:
+          - WI-0308-10000000_INV-001
+        objectiveRefs:
+          - WI-0308-10000000_OBJ-002
+        testCaseRefs:
+          - WI-0308-10000000_TC-DOCS-STATEMENTS
+        rationale: The two statements, read as they stand after the implementation.
+      - id: COV-003
+        requirementRefs:
+          - REQ-003
+          - REQ-003-AC-001
+          - REQ-003-AC-002
+        invariantRefs:
+          - WI-0308-10000000_INV-001
+        objectiveRefs:
+          - WI-0308-10000000_OBJ-003
+        testCaseRefs:
+          - WI-0308-10000000_TC-WITHDRAWN-WAITER
+          - WI-0308-10000000_TC-OTHER-STATUSES
+          - WI-0308-10000000_TC-GATES
+        rationale: The withdrawn and abandoned items keep stage other with no start entry, and the existing dispatch tests and the gates pass.
+    minimumRequiredTestCaseRefs:
+      - WI-0308-10000000_TC-WITHDRAWN-WAITER
+      - WI-0308-10000000_TC-WITHDRAWN-CHAIN
+      - WI-0308-10000000_TC-OTHER-STATUSES
+      - WI-0308-10000000_TC-DOCS-STATEMENTS
+      - WI-0308-10000000_TC-GATES
+    recommendedTestCaseRefs: []
+    evidenceLimitations:
+      - The strategy defines procedures and expected outcomes. It does not claim that any test has executed or passed.
+      - The integration cases classify temporary repositories with the built classification. They do not run a dispatcher session or measure the live start list of this repository.
