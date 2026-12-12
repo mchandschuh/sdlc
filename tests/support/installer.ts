@@ -431,9 +431,10 @@ export interface Installation {
 }
 
 /** A world, a fixture checkout, and a consumer bound to it; the bundle is installed in `<HOME>/.sdlc`. */
-export async function createInstallation(version = '1.0.0', options: { readonly files?: Readonly<Record<string, string>>; readonly executableFiles?: readonly string[]; readonly world?: World } = {}): Promise<Installation> {
+export async function createInstallation(version = '1.0.0', options: { readonly files?: Readonly<Record<string, string>>; readonly executableFiles?: readonly string[]; readonly world?: World; readonly origin?: string } = {}): Promise<Installation> {
   const world = options.world ?? await createWorld();
-  const checkout = await createCheckout(world, version, { files: options.files, executableFiles: options.executableFiles });
+  // WI-0331: with an `origin`, the binding names a source URL, so that `sdlc doctor` reports the source line as ok.
+  const checkout = await createCheckout(world, version, { files: options.files, executableFiles: options.executableFiles, origin: options.origin });
   const consumer = await createConsumer(world, 'consumer');
   const result = await install(world, checkout, { cwd: consumer, args: ['--bind'] });
   if (result.code !== 0) throw new Error(`bind failed: ${result.stderr}`);
@@ -483,6 +484,42 @@ export function underTerminal(command: string, cwd: string, env: NodeJS.ProcessE
     setTimeout(() => {
       for (const answer of answers) child.stdin.write(answer);
     }, delayMs);
+  });
+}
+
+/**
+ * WI-0331: like {@link underTerminal}, but each entry of `steps` is typed only once its prompt has appeared, after the previous one.
+ * When the command is still running `fallbackMs` after the last entry, one newline is typed so that it can end, and `waited` is true.
+ */
+export function atPrompts(command: string, cwd: string, env: NodeJS.ProcessEnv, steps: ReadonlyArray<readonly [prompt: string, keys: string]>, fallbackMs = 20_000): Promise<RunResult & { readonly waited: boolean }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(findExecutable('script'), ['-qec', command, '/dev/null'], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    let next = 0;
+    let seen = 0;
+    let waited = false;
+    let fallback: NodeJS.Timeout | undefined;
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk.toString();
+      const step = steps[next];
+      if (step === undefined) return;
+      const at = stdout.indexOf(step[0], seen);
+      if (at < 0) return;
+      seen = at + step[0].length;
+      next += 1;
+      setTimeout(() => {
+        child.stdin.write(step[1]);
+        if (next === steps.length) fallback = setTimeout(() => { waited = true; child.stdin.write('\n'); }, fallbackMs);
+      }, 500);
+    });
+    child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
+    child.stdin.on('error', () => undefined);
+    child.on('error', reject);
+    child.on('close', (code) => {
+      clearTimeout(fallback);
+      resolve({ code, stdout, stderr, waited });
+    });
   });
 }
 

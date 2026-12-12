@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { validateAgainstSchema } from '../../src/core/work-item-validation.js';
-import { bundleCliOf, cleanupWorlds, createInstallation, environment, run, sdlc, type Installation, type RunResult } from '../support/installer.js';
+import { ORIGIN_URL, bundleCliOf, cleanupWorlds, createInstallation, environment, run, sdlc, type Installation, type RunResult } from '../support/installer.js';
 
 // Tests of WI-0331 `sdlc doctor`: the `launch` and `skill:<dir>` lines, the `warn` form, and `--json`. Every run uses the temporary
 // HOME and sdlc home of a world and one remembered skill directory in that world; the checks read nothing outside it.
@@ -14,7 +14,7 @@ let inst: Installation;
 let skillDirectory: string;
 
 beforeAll(async () => {
-  inst = await createInstallation('1.0.0');
+  inst = await createInstallation('1.0.0', { origin: ORIGIN_URL });
   skillDirectory = join(inst.world.parent, 'doctor-skills', 'sdlc');
 }, 600_000);
 
@@ -59,7 +59,8 @@ interface Line { readonly name: string; readonly status: 'ok' | 'warn' | 'fail';
 /** `<name>: <message>` for ok, `<name>: warn: <message>; fix: <fix>` and `<name>: <message>; fix: <fix>` for the others. */
 function parse(text: string): Line[] {
   return text.trimEnd().split('\n').map((line) => {
-    const name = line.slice(0, line.indexOf(':'));
+    // The name of a skill line holds a colon (`skill:<dir>`), so the name ends at the first colon that a space follows.
+    const name = line.slice(0, line.indexOf(': '));
     const rest = line.slice(name.length + 2);
     if (rest.startsWith('warn: ')) return { name, status: 'warn', rest: rest.slice(6) };
     return rest.startsWith('ok (') ? { name, status: 'ok', rest: rest.slice(4, -1) } : { name, status: 'fail', rest };

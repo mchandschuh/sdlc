@@ -4,7 +4,7 @@ import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { createStubClaude, trustDirectories } from '../support/launch-bundle.js';
 import {
-  bundleCliOf, cleanupWorlds, createInstallation, environment, findExecutable, installationEnvironment, packageRoot, run, sdlc, type Installation,
+  ORIGIN_URL, bundleCliOf, cleanupWorlds, createInstallation, environment, findExecutable, installationEnvironment, packageRoot, run, sdlc, type Installation,
 } from '../support/installer.js';
 
 // Tests of WI-0331 documentation: the structure of README.md and the anchors, links and recovery messages it promises, the
@@ -198,7 +198,7 @@ let preparing: Promise<void> | undefined;
 /** The installation the command tests share, built by the first test that needs it (the structure tests need none). */
 function ready(): Promise<void> {
   preparing ??= (async () => {
-    inst = await createInstallation('1.1.0');
+    inst = await createInstallation('1.1.0', { origin: ORIGIN_URL });
     stubDirectory = (await createStubClaude(inst.world.parent)).directory;
     await trustDirectories(inst.world.home, [inst.sdlcHome]);
   })();
@@ -332,7 +332,7 @@ describe('WI-0331 README.md against the commands', { timeout: 900_000 }, () => {
     expect(commands.at(-1)).toBe('sdlc launch');
 
     // A fresh world, a bound fixture repository, an empty sdlc home and a stub claude.
-    const machine = await createInstallation('1.2.0');
+    const machine = await createInstallation('1.2.0', { origin: ORIGIN_URL });
     const claude = (await createStubClaude(machine.world.parent)).directory;
     const checkoutPath = machine.checkout.source;
     await rm(join(machine.world.home, '.sdlc'), { recursive: true, force: true }).catch(async () => {
@@ -407,7 +407,8 @@ describe('WI-0331 documented invocations', { timeout: 900_000 }, () => {
     const helpCache = new Map<string, Promise<string | undefined>>();
     const cliHelp = (path: string): Promise<string | undefined> => {
       if (!helpCache.has(path)) {
-        helpCache.set(path, run(process.execPath, [join(packageRoot, 'bin', 'cli.js'), ...path.split(' ').filter(Boolean), '--help'], packageRoot, environment(inst.world))
+        // The bundle's CLI, run in the fixture repository: the repository's own CLI is never started in this checkout.
+        helpCache.set(path, bundleCliOf(inst, [...path.split(' ').filter(Boolean), '--help'])
           .then((result) => (result.code === 0 && result.stdout.includes(`Usage: sdlc ${path}`.trimEnd()) ? result.stdout : undefined)));
       }
       return helpCache.get(path)!;
@@ -444,7 +445,7 @@ describe('WI-0331 documented invocations', { timeout: 900_000 }, () => {
       }
       if (words.length === 0) {
         path = '';
-        help = await run(process.execPath, [join(packageRoot, 'bin', 'cli.js'), '--help'], packageRoot, environment(inst.world)).then((result) => result.stdout);
+        help = await bundleCliOf(inst, ['--help']).then((result) => result.stdout);
       }
       if (help === undefined) return [`${invocation.file}: ${invocation.text}: no command of the catalog is named by "${words.join(' ')}"`];
       for (const option of options(rest.slice(words.length))) {

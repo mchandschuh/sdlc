@@ -3,7 +3,7 @@ import { chmod, lstat, mkdir, readdir, readFile, readlink, rm, stat, symlink, ut
 import { existsSync } from 'node:fs';
 import { delimiter, dirname, join } from 'node:path';
 import {
-  cleanupWorlds, createInstallation, findExecutable, initScript, installationEnvironment, run, snapshotHome, snapshotTree, terminal, underTerminal, withoutTerminal, type Installation, type RunResult,
+  atPrompts, cleanupWorlds, createInstallation, findExecutable, initScript, installationEnvironment, run, snapshotHome, snapshotTree, terminal, underTerminal, withoutTerminal, type Installation, type RunResult,
 } from '../support/installer.js';
 
 // Tests of WI-0331 `node scripts/init.mjs --persist`: the one marked PATH block in a shell startup file, the questions asked at the
@@ -148,6 +148,21 @@ describe('WI-0331 init.mjs --persist', { timeout: 300_000 }, () => {
     const link = file('.claude/skills/sdlc/SKILL.md');
     if (linked) expect(await readlink(link)).toBe(join(inst.sdlcHome, inst.id, 'SKILL.md'));
     else expect(existsSync(link)).toBe(false);
+  });
+
+  // SDLC-TEST-CASE: WI-0331-10000000_TC-PERSIST-PROMPT-INTERRUPT
+  it.each([
+    ['at the PATH question', [['[y/N]', '\u0003']], false],
+    ['at the skill question', [['[y/N]', 'y\n'], ['[y/N]', '\u0003']], true],
+  ] as const)('WI-0331-10000000_TC-PERSIST-PROMPT-INTERRUPT Ctrl-C %s ends the run at once', async (_name, steps, wrote) => {
+    await writeFile(file('.bashrc'), 'export KEEP=1\n');
+    const result = await atPrompts(`exec node ${join(inst.consumer, 'scripts', 'init.mjs')} --persist --shell bash`, inst.consumer, installationEnvironment(inst), steps);
+    expect(result.waited, result.stdout).toBe(false);
+    expect(result.code, result.stdout).toBe(130);
+    const text = await readFile(file('.bashrc'), 'utf8');
+    expect(blockCount(text)).toEqual(wrote ? { starts: 1, ends: 1 } : { starts: 0, ends: 0 });
+    if (!wrote) expect(text).toBe('export KEEP=1\n');
+    expect(existsSync(file('.claude/skills/sdlc/SKILL.md'))).toBe(false);
   });
 
   // SDLC-TEST-CASE: WI-0331-10000000_TC-PERSIST-CI-AND-USAGE

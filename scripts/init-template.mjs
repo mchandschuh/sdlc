@@ -684,31 +684,42 @@ function openTerminal() {
   }
   let pending = '';
   let ended = false;
+  const readLine = () => {
+    for (;;) {
+      const at = pending.indexOf('\n');
+      if (at >= 0) {
+        const line = pending.slice(0, at);
+        pending = pending.slice(at + 1);
+        return line;
+      }
+      if (ended) {
+        process.stderr.write('\n');
+        const rest = pending;
+        pending = '';
+        return rest;
+      }
+      const buffer = Buffer.alloc(256);
+      let count = 0;
+      try {
+        count = readSync(descriptor, buffer, 0, buffer.length, null);
+      } catch (error) {
+        if (error?.code === 'EAGAIN') continue;
+      }
+      if (count === 0) ended = true;
+      else pending += buffer.toString('utf8', 0, count);
+    }
+  };
   return {
     ask(question) {
       process.stderr.write(question);
-      for (;;) {
-        const at = pending.indexOf('\n');
-        if (at >= 0) {
-          const line = pending.slice(0, at);
-          pending = pending.slice(at + 1);
-          return line;
-        }
-        if (ended) {
-          process.stderr.write('\n');
-          const rest = pending;
-          pending = '';
-          return rest;
-        }
-        const buffer = Buffer.alloc(256);
-        let count = 0;
-        try {
-          count = readSync(descriptor, buffer, 0, buffer.length, null);
-        } catch (error) {
-          if (error?.code === 'EAGAIN') continue;
-        }
-        if (count === 0) ended = true;
-        else pending += buffer.toString('utf8', 0, count);
+      // A signal handler runs only after the blocking read has returned, so Ctrl-C would be ignored at the question. Without a
+      // handler the signal ends the script at once; nothing is locked or half-written while it asks.
+      const handlers = ['SIGINT', 'SIGTERM', 'SIGHUP'].map((signal) => [signal, process.listeners(signal)]);
+      for (const [signal] of handlers) process.removeAllListeners(signal);
+      try {
+        return readLine();
+      } finally {
+        for (const [signal, listeners] of handlers) for (const listener of listeners) process.on(signal, listener);
       }
     },
     close() {
