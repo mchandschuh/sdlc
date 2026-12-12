@@ -1,0 +1,113 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0200
+taskUid: WI-0200-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0200-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the operator script that polls and answers the human-questions inbox
+objective: Independently review the WI-0200 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0200/work-item.json
+    - .docs/work-items/WI-0200/steps/WI-0200-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0200/steps/WI-0200-20000000-implementation.yaml
+    - .docs/human-questions-design.md
+  informational:
+    - .claude/scripts/sdlc-status.mjs
+    - scripts/sdlc-shim.mjs
+    - .docs/work-items/WI-0206/work-item.json
+dependsOn:
+  - WI-0200-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0200/steps/WI-0200-30000000-review.yaml
+  commitSubject: "WI-0200: review(orchestrator): inspect the human-questions operator script"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0200
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the script's repository discovery, list order, polling, answering and refusals, the SKILL.md section, the tests, the non-goals and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0200-20000000
+      result:
+        ref: WI-0200-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: The script reads every repository `sdlc repository list` reports, counts a main checkout and its worktrees once, reads a bound repository through the shim of the sdlc home and any other with its own sdlc (never a bare `sdlc` from PATH), stops on an invalid registry, and reports an unreadable repository or an invalid entry without hiding the other questions.
+        purpose: Verify WI-0200_REQ_001.
+        required: true
+        evidenceRefs:
+          - WI-0200-20000000#result/implementation
+      - id: CRIT-002
+        statement: The list is one numbered list in priority, asked-at, repository and id order with the named fields, or `No open questions.`; the script polls at the interval and on an empty line, quits on `q` and the end of input, and refuses invalid options before reading any repository.
+        purpose: Verify WI-0200_REQ_002 and WI-0200_REQ_003.
+        required: true
+        evidenceRefs:
+          - WI-0200-20000000#result/implementation
+      - id: CRIT-003
+        statement: A selected question (a number of the list printed last) is shown as `sdlc question show` shows it; an option id answers with that option and other text as free text only after the `y` confirmation, through `sdlc question answer` in the question's own repository; a refused answer, an unconfirmed or empty answer and an unknown number record nothing and the script goes on; an answer with a `continue` option releases the work item the question held.
+        purpose: Verify WI-0200_REQ_004 and WI-0200_REQ_005.
+        required: true
+        evidenceRefs:
+          - WI-0200-20000000#result/implementation
+      - id: CRIT-004
+        statement: SKILL.md describes the script in its human-questions inbox section; the diff changes only .claude/scripts/sdlc-questions.mjs, tests/claude-entry-dispatch/WI-0200.test.ts, SKILL.md and .docs/work-items/WI-0200/ and no forbidden path; each executable WI-0200 test case has exactly one marker; the gates pass.
+        purpose: Verify WI-0200_REQ_006, WI-0200_REQ_007, the non-goals and traceability.
+        required: true
+        evidenceRefs:
+          - WI-0200-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0200-20000000#result/implementation
+        purpose: Inspect the script, the SKILL.md section and the tests.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0200/steps/WI-0200-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null

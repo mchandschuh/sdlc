@@ -1,0 +1,190 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0200
+taskUid: WI-0200-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Add the operator script that polls and answers the human-questions inbox of every registered repository
+objective: Add .claude/scripts/sdlc-questions.mjs, which polls the open questions of every registered repository (a bound one through the shim), shows them as one prioritized list and records the operator's answers with `sdlc question answer`, document it in SKILL.md, and add the WI-0200 tests.
+references:
+  required:
+    - .docs/work-items/WI-0200/work-item.json
+    - .docs/work-items/WI-0200/steps/WI-0200-10000000-test-strategy.yaml
+    - .docs/human-questions-design.md
+    - .claude/scripts/sdlc-status.mjs
+    - tests/support/claude-entry-dispatch.ts
+    - SKILL.md
+  informational:
+    - scripts/sdlc-shim.mjs
+    - scripts/install.mjs
+    - scripts/build-bundle.mjs
+    - .claude/scripts/sdlc-orchestrator-lib.mjs
+    - src/cli/commands/question/list.command.ts
+    - src/cli/commands/question/show.command.ts
+    - src/cli/commands/repository/list.command.ts
+    - tests/question-list-show.test.ts
+    - .docs/work-items/WI-0206/work-item.json
+    - .docs/work-items/WI-0311/work-item.json
+dependsOn:
+  - WI-0200-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0200/steps/WI-0200-20000000-implementation.yaml
+    - .claude/scripts/sdlc-questions.mjs
+    - tests/claude-entry-dispatch/WI-0200.test.ts
+    - SKILL.md
+  commitSubject: "WI-0200: feat(orchestrator): add the human-questions operator script"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0200
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: Add .claude/scripts/sdlc-questions.mjs (Node.js, line-oriented input from standard input), add eleven marked tests in tests/claude-entry-dispatch/WI-0200.test.ts, and describe the script in the human-questions inbox section of SKILL.md.
+    changeTypes:
+      - production-code
+      - test-code
+      - documentation
+    changeIntent: feature
+    inputs:
+      - id: WI-0200-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0200#work-item.json#requirement/WI-0200_REQ_001
+        purpose: "`node <sdlc>/.claude/scripts/sdlc-questions.mjs`, where `<sdlc>` is the sdlc checkout or installed bundle that holds the script, started from any working directory, must read the open questions of every repository that `sdlc repository list --json` reports, which it runs with `<sdlc>/bin/cli.js`, by running `sdlc question list --state open --json` with the repository's root as the working directory. Roots that share one Git common directory (a main checkout and its linked worktrees) are one repository, whose questions it lists once; the repository's main checkout is the working directory of its `sdlc question` commands and decides whether it is bound. For a repository whose main checkout's working tree holds `.sdlc/binding.json` the script must run every `sdlc question` command through the shim `<sdlc home>/bin/sdlc.mjs` that scripts/install.mjs installs (`<sdlc home>` being `SDLC_HOME` when it is set and not empty, otherwise `~/.sdlc`), so that the bundle the repository is bound to reads and answers its inbox; for every other repository (the sdlc repository itself, which is never bound, and a repository without a binding) it runs them with `<sdlc>/bin/cli.js`. When `sdlc repository list` fails, the script exits 1 with one line on standard error that gives the reason. A repository whose questions cannot be read is named in one line with the reason, and the questions of the other repositories are still listed; when the report of a repository's `sdlc question list` has findings, each finding is printed with the repository's name and the questions that report lists are still listed."
+        required: true
+      - id: WI-0200-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0200#work-item.json#requirement/WI-0200_REQ_002
+        purpose: The script must show the open questions of all repositories as one list, numbered from 1, ordered by priority (`urgent`, `high`, `medium`, `low`, `nit`), then by asked-at time (earliest first), then by repository name, then by question id. Each entry names the repository (the directory name of its main checkout), the question id, its priority, its work item (`-` when it has none), what it blocks (`blocks <ids>` or `blocks nothing`) and its title. With no open question in any repository it prints `No open questions.`
+        required: true
+      - id: WI-0200-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0200#work-item.json#requirement/WI-0200_REQ_003
+        purpose: The script must keep running until the operator enters `q` or standard input ends, and then exit 0. It must read every repository again every `--interval <seconds>` seconds (a positive integer, default 60), printing the list when it differs from the list it printed last, and whenever the operator enters an empty line, printing the list then. An `--interval` that is not a positive integer, and an option the script does not know, end it with exit 1, one line on standard error and nothing on standard output, before it reads any repository.
+        required: true
+      - id: WI-0200-20000000_INPUT-REQ-004
+        kind: requirement
+        ref: WI-0200#work-item.json#requirement/WI-0200_REQ_004
+        purpose: "When the operator enters the number of a question in the list the script printed last, the script must print that question as `sdlc question show --question <id>` prints it in the question's repository and read the operator's answer line: the id of one of the question's options answers with that option; an empty line goes back without answering; any other line is a free-text answer, recorded only when the operator confirms it by entering `y` on the next line. It must record the answer by running `sdlc question answer --question <id>` with `--option <id>` or `--text <line>` in the question's repository, print what that command prints on standard output and standard error, and read every repository again. A number that names no question of the list prints one line and runs no `sdlc question` command."
+        required: true
+      - id: WI-0200-20000000_INPUT-REQ-005
+        kind: requirement
+        ref: WI-0200#work-item.json#requirement/WI-0200_REQ_005
+        purpose: "An answer the script records must be the committed answer that the dispatch classification (`sdlc work-item dispatch agents`) reads: a work item held by an open blocking question must no longer be held for that question once the operator has answered the question through the script with an option whose action is `continue`."
+        required: true
+      - id: WI-0200-20000000_INPUT-REQ-006
+        kind: requirement
+        ref: WI-0200#work-item.json#requirement/WI-0200_REQ_006
+        purpose: "SKILL.md, in its section `### The human-questions inbox`, must describe the script: how to start it (`node <sdlc>/.claude/scripts/sdlc-questions.mjs`, `<sdlc>` being an sdlc checkout or an installed bundle), that it reads every registered repository, through the shim for a bound repository, the order of its list, how the operator answers a question, that `sdlc question answer` records the answer, and `--interval`."
+        required: true
+      - id: WI-0200-20000000_INPUT-REQ-007
+        kind: requirement
+        ref: WI-0200#work-item.json#requirement/WI-0200_REQ_007
+        purpose: "Existing behavior is otherwise unchanged: no sdlc command, schema, Git hook, agent definition, agent guard, installer, shim, bundle build or dispatch classification changes, and the gates pass."
+        required: true
+    objectives:
+      - id: WI-0200-20000000_OBJ-001
+        statement: "`node <sdlc>/.claude/scripts/sdlc-questions.mjs`, where `<sdlc>` is the sdlc checkout or installed bundle that holds the script, started from any working directory, must read the open questions of every repository that `sdlc repository list --json` reports, which it runs with `<sdlc>/bin/cli.js`, by running `sdlc question list --state open --json` with the repository's root as the working directory. Roots that share one Git common directory (a main checkout and its linked worktrees) are one repository, whose questions it lists once; the repository's main checkout is the working directory of its `sdlc question` commands and decides whether it is bound. For a repository whose main checkout's working tree holds `.sdlc/binding.json` the script must run every `sdlc question` command through the shim `<sdlc home>/bin/sdlc.mjs` that scripts/install.mjs installs (`<sdlc home>` being `SDLC_HOME` when it is set and not empty, otherwise `~/.sdlc`), so that the bundle the repository is bound to reads and answers its inbox; for every other repository (the sdlc repository itself, which is never bound, and a repository without a binding) it runs them with `<sdlc>/bin/cli.js`. When `sdlc repository list` fails, the script exits 1 with one line on standard error that gives the reason. A repository whose questions cannot be read is named in one line with the reason, and the questions of the other repositories are still listed; when the report of a repository's `sdlc question list` has findings, each finding is printed with the repository's name and the questions that report lists are still listed."
+        inputRefs:
+          - WI-0200-20000000_INPUT-REQ-001
+        testCaseRefs:
+          - WI-0200-10000000#test-case/WI-0200-10000000_TC-ALL-REPOSITORIES
+          - WI-0200-10000000#test-case/WI-0200-10000000_TC-WORKTREE-ONCE
+          - WI-0200-10000000#test-case/WI-0200-10000000_TC-UNREADABLE
+      - id: WI-0200-20000000_OBJ-002
+        statement: The script must show the open questions of all repositories as one list, numbered from 1, ordered by priority (`urgent`, `high`, `medium`, `low`, `nit`), then by asked-at time (earliest first), then by repository name, then by question id. Each entry names the repository (the directory name of its main checkout), the question id, its priority, its work item (`-` when it has none), what it blocks (`blocks <ids>` or `blocks nothing`) and its title. With no open question in any repository it prints `No open questions.`
+        inputRefs:
+          - WI-0200-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0200-10000000#test-case/WI-0200-10000000_TC-PRIORITY-ORDER
+          - WI-0200-10000000#test-case/WI-0200-10000000_TC-NO-OPEN-QUESTIONS
+      - id: WI-0200-20000000_OBJ-003
+        statement: The script must keep running until the operator enters `q` or standard input ends, and then exit 0. It must read every repository again every `--interval <seconds>` seconds (a positive integer, default 60), printing the list when it differs from the list it printed last, and whenever the operator enters an empty line, printing the list then. An `--interval` that is not a positive integer, and an option the script does not know, end it with exit 1, one line on standard error and nothing on standard output, before it reads any repository.
+        inputRefs:
+          - WI-0200-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0200-10000000#test-case/WI-0200-10000000_TC-POLL-INTERVAL
+          - WI-0200-10000000#test-case/WI-0200-10000000_TC-INVALID-OPTIONS
+      - id: WI-0200-20000000_OBJ-004
+        statement: "When the operator enters the number of a question in the list the script printed last, the script must print that question as `sdlc question show --question <id>` prints it in the question's repository and read the operator's answer line: the id of one of the question's options answers with that option; an empty line goes back without answering; any other line is a free-text answer, recorded only when the operator confirms it by entering `y` on the next line. It must record the answer by running `sdlc question answer --question <id>` with `--option <id>` or `--text <line>` in the question's repository, print what that command prints on standard output and standard error, and read every repository again. A number that names no question of the list prints one line and runs no `sdlc question` command."
+        inputRefs:
+          - WI-0200-20000000_INPUT-REQ-004
+        testCaseRefs:
+          - WI-0200-10000000#test-case/WI-0200-10000000_TC-POLL-INTERVAL
+          - WI-0200-10000000#test-case/WI-0200-10000000_TC-ANSWER
+          - WI-0200-10000000#test-case/WI-0200-10000000_TC-ANSWER-REFUSED
+      - id: WI-0200-20000000_OBJ-005
+        statement: "An answer the script records must be the committed answer that the dispatch classification (`sdlc work-item dispatch agents`) reads: a work item held by an open blocking question must no longer be held for that question once the operator has answered the question through the script with an option whose action is `continue`."
+        inputRefs:
+          - WI-0200-20000000_INPUT-REQ-005
+        testCaseRefs:
+          - WI-0200-10000000#test-case/WI-0200-10000000_TC-DISPATCH-RELEASE
+      - id: WI-0200-20000000_OBJ-006
+        statement: "SKILL.md, in its section `### The human-questions inbox`, must describe the script: how to start it (`node <sdlc>/.claude/scripts/sdlc-questions.mjs`, `<sdlc>` being an sdlc checkout or an installed bundle), that it reads every registered repository, through the shim for a bound repository, the order of its list, how the operator answers a question, that `sdlc question answer` records the answer, and `--interval`."
+        inputRefs:
+          - WI-0200-20000000_INPUT-REQ-006
+        testCaseRefs:
+          - WI-0200-10000000#test-case/WI-0200-10000000_TC-SKILL-DOCS
+      - id: WI-0200-20000000_OBJ-007
+        statement: "Existing behavior is otherwise unchanged: no sdlc command, schema, Git hook, agent definition, agent guard, installer, shim, bundle build or dispatch classification changes, and the gates pass."
+        inputRefs:
+          - WI-0200-20000000_INPUT-REQ-007
+        testCaseRefs:
+          - WI-0200-10000000#test-case/WI-0200-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+      - .claude/scripts/sdlc-questions.mjs
+      - tests/claude-entry-dispatch/WI-0200.test.ts
+      - SKILL.md
+    nonGoals:
+      - Do not add or change an sdlc command, its help or characterization rows, or a schema.
+      - Do not change scripts/install.mjs, the shim, the init scripts, the bundle build, the Git hooks, any agent definition, the agent guard, the dispatch classification, the dispatch watcher or sdlc-status.
+      - Do not ask, resolve or withdraw questions, and do not carry out an answer's action.
+      - Do not read this repository's .docs data or orchestrator state, the user's HOME, registry or configuration, or the network in tests.
+    steps:
+      - "Ordering: WI-0206 (active) adds `sdlc question answer`, which this task needs, and changes the section `### The human-questions inbox` of SKILL.md that this task extends; it lands first (dependsOn). WI-0311 (planned) adds a `Questions:` line to the start prompt of a work item whose question was answered with `continue`; WI-0200-10000000_TC-DISPATCH-RELEASE compares stage and reason only, so it holds in either order. Many other work items own SKILL.md (WI-0118, WI-0159, WI-0160, WI-0162, WI-0172, WI-0184, WI-0193, WI-0206, WI-0207, WI-0217, WI-0218, WI-0219, WI-0230, WI-0244, WI-0257, WI-0270, WI-0302, WI-0319, WI-0321, WI-0322, WI-0327, WI-0328, WI-0331), and WI-0219, WI-0257 and WI-0331 change the installation (scripts/install.mjs, the registry entries it writes, the launch and PATH setup) on which the script relies for the shim path `<sdlc home>/bin/sdlc.mjs` and the output of `sdlc repository list`. If one of them has landed first, rebase the context branch onto master (never merge master into it), keep both changes and run every gate again; if the shim's path or a command the script runs has moved, request the paths where the code now lives with `STATE scope-request`, and the wording of each criterion and test case that names the old place with `STATE amend-request`."
+      - Add the eleven executable tests first in tests/claude-entry-dispatch/WI-0200.test.ts, with the shared helpers of tests/support/claude-entry-dispatch.ts (git, write, workItem, commitAll, childEnvironment, trackTemporaryDirectory, cleanupTemporaryDirectories) and helpers of the test file's own for inbox entries, the registry file under a temporary HOME, and the stand-in shim of FIX-OPERATOR-WORLD; run the script with a PATH that holds no `sdlc`. Do not add helpers to tests/support/claude-entry-dispatch.ts. Run the tests against the unchanged code and record that they fail.
+      - "Add .claude/scripts/sdlc-questions.mjs: derive its own sdlc `<sdlc>` from its location (the directory two levels above it, as SDLC_ROOT of sdlc-orchestrator-lib.mjs is derived); parse `--interval <seconds>` (positive integer, default 60) and refuse an invalid value or an unknown option with exit 1 and one standard-error line before running anything; read the repositories with `node <sdlc>/bin/cli.js repository list --json` and exit 1 with one line giving its reason when it fails; group the roots by Git common directory and use the repository's main checkout as its name, as the working directory of its `sdlc question` commands and to decide whether it is bound (`.sdlc/binding.json` in its working tree); run those commands through `<sdlc home>/bin/sdlc.mjs` (`SDLC_HOME` when set and not empty, otherwise `~/.sdlc`) for a bound repository and with `<sdlc>/bin/cli.js` otherwise, never a bare `sdlc` from PATH; run `question list --state open --json` for each repository, naming in one line a repository that cannot be read and each finding of a report, and going on; print one numbered list in the order of WI-0200_REQ_002, or `No open questions.`; read standard input line by line: a number of the list printed last shows the question (`question show --question <id>` in its repository) and reads the answer line (an option id of the question gives `--option`; an empty line goes back; any other line is sent as `--text` only after the operator confirms it with `y` on the next line), runs `question answer` in its repository, prints its standard output and standard error, and polls again; an empty line polls again and prints the list; `q` or the end of input exits 0; a number that names no listed question prints one line; a timer polls every interval and prints the list when it changed. Use `node:` modules only and give the file a header comment with its usage, as sdlc-status.mjs has."
+      - "Describe the script in SKILL.md, section `### The human-questions inbox`: how to start it (`node <sdlc>/.claude/scripts/sdlc-questions.mjs [--interval <seconds>]`, `<sdlc>` being an sdlc checkout or an installed bundle under the sdlc home), that it reads every repository `sdlc repository list` reports, a main checkout and its worktrees once, a bound repository through the shim `<sdlc home>/bin/sdlc.mjs` and any other with its own sdlc, the order of the list, how the operator selects and answers a question (option id, empty line, free text confirmed with `y`), that `sdlc question answer` records the answer, and the polling."
+      - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it, for TC-ALL-REPOSITORIES, TC-WORKTREE-ONCE, TC-UNREADABLE, TC-PRIORITY-ORDER, TC-NO-OPEN-QUESTIONS, TC-POLL-INTERVAL, TC-INVALID-OPTIONS, TC-ANSWER, TC-ANSWER-REFUSED, TC-DISPATCH-RELEASE, TC-SKILL-DOCS, with the id in the test title."
+      - Record fail-before evidence for the tests that fail on the unchanged code and that all eleven pass after the change.
+      - Run the gates after the final edit and record a verification.tests entry for WI-0200-10000000_TC-SCOPE-AND-GATES.
+  result: null
