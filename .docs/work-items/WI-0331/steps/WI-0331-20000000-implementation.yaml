@@ -142,7 +142,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: active
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -410,10 +410,10 @@ task:
       - Do not change scripts/launch.mjs, the agent definitions, the agent guard, the work-item and task schemas, the dispatch classification, `sdlc bootstrap` and its template, the home init script scripts/init.mjs,
         scripts/git_hooks.mjs, scripts/build-bundle.mjs, the binding and install-report schemas, or the configuration layers (`<home>/config.json`, sdlc-config/v2, config/defaults.json, `sdlc config show`).
   result:
-    status: partially-implemented
+    status: implemented
     implementation:
-      summary: "Every requirement is implemented and every WI-0331 test passes. Open: two tests of earlier work items fail until tests/support/cli-command-fixture.ts, outside ownedPaths, tracks
-        scripts/init.sh in its bound repository (scope request)."
+      summary: Every requirement is implemented; typecheck, build, the complete test suite (with five vitest workers), the schema gate and work-item validate pass. tests/support/cli-command-fixture.ts,
+        granted by a scope request, now tracks scripts/init.sh in its bound repository.
       changes:
         - id: WI-0331-20000000_CHANGE-001
           type: production-code
@@ -487,7 +487,8 @@ task:
         - id: WI-0331-20000000_CHANGE-008
           type: test-code
           summary: Six new test files with one marked test for each executable case; an `origin` option and terminal helpers in tests/support/installer.ts; golden help, command fixture contributions and pinned
-            command lists; re-pins of WI-0287, WI-0290 and WI-0299 tests (no marker added to them).
+            command lists; re-pins of WI-0287, WI-0290 and WI-0299 tests (no marker added to them); createInstalledRepository of tests/support/cli-command-fixture.ts (granted by a scope request) also
+            writes and commits scripts/init.sh (3 lines added, 1 changed).
           objectiveRefs:
             - WI-0331-20000000_OBJ-001
             - WI-0331-20000000_OBJ-002
@@ -526,6 +527,7 @@ task:
             - tests/install/WI-0290.test.ts
             - tests/install/WI-0290-acceptance.test.ts
             - tests/install/WI-0299.test.ts
+            - tests/support/cli-command-fixture.ts
       testImplementations:
         - testCaseRef: WI-0331-10000000#test-case/WI-0331-10000000_TC-LAUNCH-DRY-RUN
           path: tests/install/WI-0331-launch.test.ts
@@ -704,7 +706,7 @@ task:
           selector: WI-0331-10000000_TC-HELP-README-SECTIONS the help of each added or changed command names a README.md section
           traceMarker: "SDLC-TEST-CASE: WI-0331-10000000_TC-HELP-README-SECTIONS"
     verification:
-      status: partial
+      status: passed
       objectiveRefs:
         - WI-0331-20000000_OBJ-001
         - WI-0331-20000000_OBJ-002
@@ -765,9 +767,10 @@ task:
           command: "VITEST_MAX_FORKS=5 VITEST_MIN_FORKS=1 yarn test (through STATE gate-run); without the production change: in .claude/.scratch/WI-0331/base (the production files of master, this branch's
             tests) `yarn build`, then `npx vitest run` of the six WI-0331 files, tests/cli-help.test.ts, tests/command-discovery.test.ts and tests/collection-list-removal.test.ts"
           status: passed
-          result: "Every WI-0331 test passes (.claude/.scratch/WI-0331/implementer-gate4-test.txt). Without the production change all 44 executable test cases fail and none passes either way
-            (.claude/.scratch/WI-0331/implementer-without-change.txt: 67 failed, 31 passed, the passing ones being tests of earlier work items). TC-PERSIST-PROMPT-INTERRUPT also failed, both variants,
-            against this branch's own template before the signal handling was fixed (.claude/.scratch/WI-0331/implementer-interrupt-before-fix.txt)."
+          result: "Every WI-0331 test passes: yarn test exit 0, test files 126 passed (126), tests 1765 passed | 1 skipped (1766) (.claude/.scratch/WI-0331/implementer-gate6-yarn-test.txt). Without the
+            production change all 44 executable test cases fail and none passes either way (.claude/.scratch/WI-0331/implementer-without-change.txt: 67 failed, 31 passed, the passing ones being tests of
+            earlier work items; after that run only src/cli/commands/bind.command.ts and tests/fixtures/cli-help/bind.txt changed). TC-PERSIST-PROMPT-INTERRUPT also failed, both variants, against this
+            branch's own template before the signal handling was fixed (.claude/.scratch/WI-0331/implementer-interrupt-before-fix.txt)."
         - id: WI-0331-20000000_EXEC-002
           type: inspection
           testCaseRefs:
@@ -786,17 +789,21 @@ task:
           type: operational
           testCaseRefs:
             - WI-0331-10000000#test-case/WI-0331-10000000_TC-SCOPE-AND-GATES
-          target: the context branch after the last edit, before the scope request
+          target: the context branch after the last edit of code, tests and documentation
           command: git diff --name-only master...HEAD; yarn typecheck; yarn build; VITEST_MAX_FORKS=5 VITEST_MIN_FORKS=1 yarn test; the schema gate (HOME="$PWD/.schema-validate-home" env -u SDLC_CONFIG
             schema-validate --root schemas $(find schemas -type f -name "*.schema.json" -print | sort)); node ./bin/cli.js work-item validate --work-item WI-0331 --json; each gate of STATE gates through
             STATE gate-run
-          status: failed
-          result: "typecheck exit 0; build exit 0; test exit 1 (1763 passed, 1 skipped, 2 failed: WI-0060-10000000_TC-COMMAND-CHARACTERIZATION and TC-COMMAND-LISTINGS, both because
-            tests/support/cli-command-fixture.ts, outside ownedPaths, builds a bound repository that does not track scripts/init.sh); schema gate exit 0. In a scratch copy with that file patched,
-            tests/cli-help.test.ts and tests/cli-command-behavior.test.ts pass (25 of 25, implementer-verify-fixture.txt). A scope request asks for the file."
+          status: passed
+          result: "git diff --name-only master...HEAD: 52 paths, all in ownedPaths (tests/support/cli-command-fixture.ts by the approved scope request) except
+            .docs/work-items/WI-0331/steps/WI-0331-10000000-test-strategy.yaml, the work item's own strategy record, which holds the test case added during implementation and the awaiting-review status
+            the process sets; no path a non-goal forbids. yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 in 268.37s with five workers (test files 126 passed (126); tests 1765 passed | 1
+            skipped (1766)); the schema gate exit 0 (115 schemas PASS); node ./bin/cli.js work-item validate --work-item WI-0331 --json exit 0. An earlier run of the same tree with the default worker
+            count exited 1 (see the limitations)."
     limitations:
-      - The test gate ran with VITEST_MAX_FORKS=5 and VITEST_MIN_FORKS=1. With the default worker count on this loaded machine (load average 35 to 60) the suite ran over an hour and tests exceeded their
-        30 s and 60 s limits; that run and a second one with default workers were stopped (implementer-gate1-yarn-test.txt and implementer-gate2-yarn-test.txt).
+      - "The passing test gate ran with VITEST_MAX_FORKS=5 and VITEST_MIN_FORKS=1. With the default worker count on this 18-core machine the suite does not complete reliably: a run of the final tree on
+        2026-12-12 took 5471 s and exited 1 (455 failed, 1228 passed, 72 skipped, 21 errors), its log full of test, hook and vitest-worker timeouts (implementer-gate5-yarn-test.txt); two earlier
+        default-worker runs were stopped (implementer-gate1-yarn-test.txt, implementer-gate2-yarn-test.txt). Whether master fails the same way was not tested."
       - The test case WI-0331-10000000_TC-PERSIST-PROMPT-INTERRUPT was added during implementation; the objectives of this task's intent do not name it.
       - Tests use a stub claude, temporary homes and pseudo-terminals on Linux; no real Claude Code session, no real startup file and no macOS shell was exercised. Ctrl-C is tested as SIGINT only.
-      - Commits f1f06cf8 changed tests/support/cli-command-fixture.ts and 0c8e186b reverted it, so the branch diff against master does not include the file.
+      - WI-0331_REQ_017_AC_001 names only owned and granted paths, while the branch diff also holds .docs/work-items/WI-0331/steps/WI-0331-10000000-test-strategy.yaml.
+      - Commit f1f06cf8 changed tests/support/cli-command-fixture.ts before the scope request and 0c8e186b reverted it; the change now on the branch is the granted one.
