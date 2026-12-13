@@ -1005,7 +1005,7 @@ implementation results of WI-0284 and WI-0300.
 
 `sdlc skill install [--dir <path>]... [--tool claude|cline] [--force]` makes `<dir>/SKILL.md` a symbolic link to
 `<home>/<id>/SKILL.md` of the bundle the repository is bound to, for each directory given, creating the directory when it is
-missing. `--tool claude` means `~/.claude/skills/sdlc` and `--tool cline` the same directory under the cline home; `--dir` accepts
+missing. `--tool claude` means `~/.claude/skills/sdlc` and `--tool cline` means `~/.cline/skills/sdlc`; `--dir` accepts
 any directory, and for one inside the repository's working tree the command prints a note on standard error that the link is
 machine-specific and must not be committed. It prints one line for each directory: `created`, `unchanged` or `replaced` (a link
 that points elsewhere, for example into a source checkout, is replaced). A regular `SKILL.md` is refused with exit 1 and nothing
