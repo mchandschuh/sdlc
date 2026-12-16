@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { chmod, copyFile, lstat, mkdir, mkdtemp, readdir, readFile, readlink, rename, rm, symlink } from 'node:fs/promises';
+import { chmodSync, copyFileSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, symlinkSync } from 'node:fs';
+import { chmod, lstat, mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { DiscoveryError } from './discovery.js';
@@ -133,12 +134,12 @@ export async function verifyBundleDirectory(directory: string): Promise<BundleVe
     if (!safeRelativePath(entry.path)) continue;
     const path = join(directory, ...entry.path.split('/'));
     try {
-      const stat = await lstat(path);
+      const stat = lstatSync(path);
       if (!stat.isFile()) {
         findings.push(`${entry.path} is not a regular file`);
         continue;
       }
-      if (sha256(await readFile(path)) !== entry.installedSha256) findings.push(`${entry.path} does not have the bytes of its installedSha256`);
+      if (sha256(readFileSync(path)) !== entry.installedSha256) findings.push(`${entry.path} does not have the bytes of its installedSha256`);
       if (((stat.mode & 0o111) !== 0) !== (entry.mode === '755')) findings.push(`${entry.path} ${entry.mode === '755' ? 'lacks' : 'has'} an execute bit, but the manifest lists mode ${entry.mode}`);
     } catch (error) {
       findings.push(errorCode(error) === 'ENOENT' || errorCode(error) === 'ENOTDIR' ? `${entry.path} is missing` : `${entry.path} cannot be read: ${reason(error)}`);
@@ -158,50 +159,54 @@ interface EntryMode {
   readonly directory: boolean;
 }
 
-/** Copy `source` to `target`, bundle.json last. Symbolic links are copied as links and never followed. Directories stay writable. */
-async function copyTree(source: string, target: string, modes: Map<string, EntryMode>, root = true): Promise<void> {
-  const entries = (await readdir(source, { withFileTypes: true })).sort((left, right) => (left.name < right.name ? -1 : 1));
+/**
+ * Copy `source` to `target`, bundle.json last. Symbolic links are copied as links and never followed. Directories stay writable.
+ * A bundle has some thousand files and nothing else runs in an install, so the files are handled synchronously, which is
+ * several times faster than one asynchronous call after the other.
+ */
+function copyTree(source: string, target: string, modes: Map<string, EntryMode>, root = true): void {
+  const entries = readdirSync(source, { withFileTypes: true }).sort((left, right) => (left.name < right.name ? -1 : 1));
   for (const entry of entries) {
     if (root && entry.name === BUNDLE_MANIFEST) continue;
-    await copyEntry(join(source, entry.name), join(target, entry.name), modes);
+    copyEntry(join(source, entry.name), join(target, entry.name), modes);
   }
-  if (root) await copyEntry(join(source, BUNDLE_MANIFEST), join(target, BUNDLE_MANIFEST), modes);
+  if (root) copyEntry(join(source, BUNDLE_MANIFEST), join(target, BUNDLE_MANIFEST), modes);
 }
 
-async function copyEntry(from: string, to: string, modes: Map<string, EntryMode>): Promise<void> {
-  const stat = await lstat(from);
-  if (stat.isSymbolicLink()) await symlink(await readlink(from), to);
+function copyEntry(from: string, to: string, modes: Map<string, EntryMode>): void {
+  const stat = lstatSync(from);
+  if (stat.isSymbolicLink()) symlinkSync(readlinkSync(from), to);
   else if (stat.isDirectory()) {
-    await mkdir(to, { mode: 0o700 });
-    await copyTree(from, to, modes, false);
+    mkdirSync(to, { mode: 0o700 });
+    copyTree(from, to, modes, false);
     modes.set(to, { mode: stat.mode, directory: true });
   } else if (stat.isFile()) {
-    await copyFile(from, to);
-    await chmod(to, stat.mode & 0o777);
+    copyFileSync(from, to);
+    chmodSync(to, stat.mode & 0o777);
     modes.set(to, { mode: stat.mode, directory: false });
   } else throw new Error(`${from} is not a regular file, a directory or a symbolic link, which a bundle cannot hold`);
 }
 
 /** Remove the write bits of every file and directory below `root` (not `root` itself), keeping the read and execute bits. Symbolic links are left alone. */
-async function makeReadOnly(modes: ReadonlyMap<string, EntryMode>): Promise<void> {
+function makeReadOnly(modes: ReadonlyMap<string, EntryMode>): void {
   // Deeper paths first, so that a directory is changed after what it holds.
   const entries = [...modes].sort(([left], [right]) => right.length - left.length);
-  for (const [path, { mode, directory }] of entries) await chmod(path, (mode & 0o555) | (directory ? 0o500 : 0o400));
+  for (const [path, { mode, directory }] of entries) chmodSync(path, (mode & 0o555) | (directory ? 0o500 : 0o400));
 }
 
 /** Make a tree writable again so that it can be removed; symbolic links are not followed. */
 export async function makeWritable(path: string): Promise<void> {
   let stat;
   try {
-    stat = await lstat(path);
+    stat = lstatSync(path);
   } catch {
     return;
   }
   if (stat.isSymbolicLink()) return;
   if (stat.isDirectory()) {
-    await chmod(path, 0o700);
-    for (const entry of await readdir(path)) await makeWritable(join(path, entry));
-  } else await chmod(path, stat.mode | 0o200);
+    chmodSync(path, 0o700);
+    for (const entry of readdirSync(path)) await makeWritable(join(path, entry));
+  } else chmodSync(path, stat.mode | 0o200);
 }
 
 /** Remove a staging directory of this install, including a read-only one. Failures are ignored: it is cleanup. */
@@ -266,10 +271,10 @@ export async function installBundle(sourceDirectory: string, options: InstallOpt
   try {
     const modes = new Map<string, EntryMode>();
     await chmod(staging, 0o755);
-    await copyTree(source, staging, modes);
+    copyTree(source, staging, modes);
     const staged = await verifyBundleDirectory(staging);
     if (staged.findings.length > 0 || staged.id !== id) throw new DiscoveryError(findingLine(id, staged.findings.length > 0 ? staged.findings : [`the staged copy holds the bundle ${staged.id}`]));
-    await makeReadOnly(modes);
+    makeReadOnly(modes);
     await options.afterStaging?.(staging);
     try {
       await rename(staging, target);

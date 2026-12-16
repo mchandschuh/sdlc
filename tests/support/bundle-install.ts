@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmodSync, lstatSync, readFileSync, readdirSync, readlinkSync, rmSync } from 'node:fs';
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -21,17 +22,21 @@ export function sha256(bytes: Buffer | string): string {
 
 /** Make a tree writable (never through a symbolic link) so that it can be altered or removed. */
 export async function makeTreeWritable(path: string): Promise<void> {
-  let stat;
-  try {
-    stat = await lstat(path);
-  } catch {
-    return;
-  }
-  if (stat.isSymbolicLink()) return;
-  if (stat.isDirectory()) {
-    await chmod(path, 0o700);
-    for (const entry of await readdir(path)) await makeTreeWritable(join(path, entry));
-  } else await chmod(path, stat.mode | 0o200);
+  // Synchronous: a bundle has some thousand files, and one asynchronous call after the other is several times slower.
+  const visit = (current: string): void => {
+    let stat;
+    try {
+      stat = lstatSync(current);
+    } catch {
+      return;
+    }
+    if (stat.isSymbolicLink()) return;
+    if (stat.isDirectory()) {
+      chmodSync(current, 0o700);
+      for (const entry of readdirSync(current)) visit(join(current, entry));
+    } else if ((stat.mode & 0o200) === 0) chmodSync(current, stat.mode | 0o200);
+  };
+  visit(path);
 }
 
 export async function temporaryDirectory(prefix = 'sdlc-bi-'): Promise<string> {
@@ -43,7 +48,7 @@ export async function temporaryDirectory(prefix = 'sdlc-bi-'): Promise<string> {
 export async function removeTemporaryDirectories(): Promise<void> {
   for (const directory of temporaryDirectories.splice(0)) {
     await makeTreeWritable(directory);
-    await rm(directory, { recursive: true, force: true });
+    rmSync(directory, { recursive: true, force: true });
   }
 }
 
@@ -154,15 +159,15 @@ export interface TreeEntry {
 /** Every path below `root` (and the root itself, as `.`) with its type, mode, modification time and content digest or link target. */
 export async function snapshotTree(root: string): Promise<Record<string, TreeEntry>> {
   const result: Record<string, TreeEntry> = {};
-  const visit = async (path: string, key: string): Promise<void> => {
-    const stat = await lstat(path);
-    if (stat.isSymbolicLink()) result[key] = { type: 'symlink', mode: stat.mode, mtimeMs: stat.mtimeMs, content: await readlink(path) };
+  const visit = (path: string, key: string): void => {
+    const stat = lstatSync(path);
+    if (stat.isSymbolicLink()) result[key] = { type: 'symlink', mode: stat.mode, mtimeMs: stat.mtimeMs, content: readlinkSync(path) };
     else if (stat.isDirectory()) {
       result[key] = { type: 'directory', mode: stat.mode, mtimeMs: stat.mtimeMs };
-      for (const entry of (await readdir(path)).sort()) await visit(join(path, entry), key === '.' ? entry : `${key}/${entry}`);
-    } else result[key] = { type: 'file', mode: stat.mode, mtimeMs: stat.mtimeMs, content: sha256(await readFile(path)) };
+      for (const entry of (readdirSync(path)).sort()) visit(join(path, entry), key === '.' ? entry : `${key}/${entry}`);
+    } else result[key] = { type: 'file', mode: stat.mode, mtimeMs: stat.mtimeMs, content: sha256(readFileSync(path)) };
   };
-  await visit(root, '.');
+  visit(root, '.');
   return result;
 }
 

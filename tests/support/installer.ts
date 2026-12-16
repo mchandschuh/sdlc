@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rm, symlink, writeFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, rmSync } from 'node:fs';
+import { chmod, lstat, mkdir, mkdtemp, readFile, readlink, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { createFakeYarn, createFixtureSource, packageRoot, type FakeYarn } from './build-bundle.js';
@@ -63,7 +63,7 @@ export async function createWorld(): Promise<World> {
 export async function cleanupWorlds(): Promise<void> {
   for (const parent of worlds.splice(0)) {
     await makeTreeWritable(parent);
-    await rm(parent, { recursive: true, force: true });
+    rmSync(parent, { recursive: true, force: true });
   }
 }
 
@@ -242,24 +242,27 @@ function sha256(bytes: Buffer | string): string {
 /** Every path below `root` as `<kind>:<mode>:<digest or link target>`, with `.git` and the given relative paths left out. */
 export async function snapshotTree(root: string, skip: readonly string[] = [], prefix = ''): Promise<Record<string, string>> {
   const result: Record<string, string> = {};
-  let entries;
-  try {
-    entries = await readdir(join(root, prefix), { withFileTypes: true });
-  } catch {
-    return result;
-  }
-  for (const entry of entries) {
-    const path = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
-    if (skip.includes(path)) continue;
-    const full = join(root, path);
-    const stat = await lstat(full);
-    const mode = (stat.mode & 0o777).toString(8);
-    if (entry.isSymbolicLink()) result[path] = `l:${mode}:${await readlink(full)}`;
-    else if (entry.isDirectory()) {
-      result[path] = `d:${mode}`;
-      Object.assign(result, await snapshotTree(root, skip, path));
-    } else result[path] = `f:${mode}:${sha256(await readFile(full))}`;
-  }
+  // Synchronous: a home holds some thousand files, and one asynchronous call after the other is several times slower.
+  const visit = (directory: string): void => {
+    let entries;
+    try {
+      entries = readdirSync(join(root, directory), { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const path = directory === '' ? entry.name : `${directory}/${entry.name}`;
+      if (skip.includes(path)) continue;
+      const full = join(root, path);
+      const mode = (lstatSync(full).mode & 0o777).toString(8);
+      if (entry.isSymbolicLink()) result[path] = `l:${mode}:${readlinkSync(full)}`;
+      else if (entry.isDirectory()) {
+        result[path] = `d:${mode}`;
+        visit(path);
+      } else result[path] = `f:${mode}:${sha256(readFileSync(full))}`;
+    }
+  };
+  visit(prefix);
   return result;
 }
 
