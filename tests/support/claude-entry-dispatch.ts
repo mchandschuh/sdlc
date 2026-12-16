@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { runStateCommand } from './orchestrator-state.js';
+import { repositoryTemplate } from './repository-template.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -101,7 +102,7 @@ export async function pinRoundLimits(root: string, overrides: Partial<Record<key
  * WI-0005 implemented on its branch, WI-0006 reviewed with changes requested, WI-0007 complete on its
  * branch, WI-0008 in a legacy status, plus an uncommitted draft for WI-0001. Removed by cleanupTemporaryDirectories().
  */
-export async function fixture(): Promise<string> {
+export const fixture = repositoryTemplate(async () => {
   const root = trackTemporaryDirectory(await mkdtemp(join(tmpdir(), 'sdlc-dispatch-preview-')));
   await git(root, ['init', '--quiet', '--initial-branch=master']);
   await pinRoundLimits(root);
@@ -134,7 +135,7 @@ export async function fixture(): Promise<string> {
 
   await write(root, `${ITEMS}/WI-0001/work-item.json`, workItem('WI-0001', 'planned'));
   return root;
-}
+}, trackTemporaryDirectory);
 
 /** The dispatch preview module of the checkout under test. */
 export async function preview(): Promise<PreviewModule> {

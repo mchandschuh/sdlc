@@ -10,11 +10,13 @@ import { pathToFileURL } from 'node:url';
 import { repositoryIdentity } from '../src/core/repository-identity.js';
 import { validateAgainstSchema } from '../src/core/work-item-validation.js';
 import { runStateCommand } from './support/orchestrator-state.js';
+import { repositoryTemplate } from './support/repository-template.js';
 import { chmod, cp, symlink } from 'node:fs/promises';
 
 const execFileAsync = promisify(execFile);
 const scripts = resolve(import.meta.dirname, '..', '.claude', 'scripts');
 const temporaryDirectories: string[] = [];
+const trackTemporaryDirectory = (directory: string): void => { temporaryDirectories.push(directory); };
 // WI-0106: time limits sized from each test's slowest duration in repeated runs of this file under concurrent agent
 // load (one-minute load average of 40 and more), the approach WI-0104 uses for tests/git-hooks.test.ts: every limit
 // is at least 10 times that duration. The tests build fixture repositories with many git processes and run the
@@ -89,7 +91,7 @@ async function pinRoundLimits(root: string, overrides: Partial<Record<keyof type
  * WI-0005 implemented on its branch, WI-0006 reviewed with changes requested, WI-0007 complete on its
  * branch, WI-0008 in a legacy status, plus an uncommitted draft for WI-0001.
  */
-async function fixture(): Promise<string> {
+const fixture = repositoryTemplate(async () => {
   const root = await mkdtemp(join(tmpdir(), 'sdlc-dispatch-preview-'));
   temporaryDirectories.push(root);
   await git(root, ['init', '--quiet', '--initial-branch=master']);
@@ -123,7 +125,7 @@ async function fixture(): Promise<string> {
 
   await write(root, `${ITEMS}/WI-0001/work-item.json`, workItem('WI-0001', 'planned'));
   return root;
-}
+}, trackTemporaryDirectory);
 
 async function preview(): Promise<PreviewModule> {
   return import(join(scripts, 'sdlc-dispatch-preview.mjs')) as Promise<PreviewModule>;
@@ -257,7 +259,7 @@ function ownedTask(id: string, status: string, owned: readonly string[]): string
  * The base fixture plus WI-0009, active with a commit on its branch, owning src/a.ts and forbidding
  * secret/; WI-0002 (planned) owns tests/pinned.test.ts.
  */
-async function scopeFixture(): Promise<string> {
+const scopeFixture = repositoryTemplate(async () => {
   const root = await fixture();
   await git(root, ['stash', '--include-untracked', '--quiet']);
   await write(root, `${ITEMS}/WI-0002/steps/WI-0002-20000000-implementation.yaml`, ownedTask('WI-0002', 'planned', ['tests/pinned.test.ts']));
@@ -270,7 +272,7 @@ async function scopeFixture(): Promise<string> {
   await commitAll(root, 'WI-0009 started');
   await git(root, ['switch', '--quiet', 'master']);
   return root;
-}
+}, trackTemporaryDirectory);
 
 const REQUEST = ['scope-request', '--work-item', 'WI-0009', '--task', 'WI-0009-20000000', '--by', 'sdlc-implementer', '--reason', 'pinned lists fail'];
 
@@ -448,7 +450,7 @@ const AMEND_BOTH = [...AMEND, '--target', AMEND_CRITERION, '--text', AMEND_CRITE
  * The scope fixture plus, on WI-0009's context branch, one acceptance criterion in its work-item.json and a
  * test-strategy record with one test case. WI-0009's implementation task is `active` there.
  */
-async function amendmentFixture(): Promise<string> {
+const amendmentFixture = repositoryTemplate(async () => {
   const root = await scopeFixture();
   const requirements = {
     items: [{
@@ -468,7 +470,7 @@ async function amendmentFixture(): Promise<string> {
     [AMEND_STRATEGY]: `${JSON.stringify(strategy, null, 2)}\n`,
   }, 'WI-0009 plan records');
   return root;
-}
+}, trackTemporaryDirectory);
 
 async function recordedAmendment(root: string): Promise<Record<string, unknown> | undefined> {
   const file = await itemStateFile(root, 'WI-0009');
@@ -592,7 +594,7 @@ const OTHER_WORK_ITEM = `${ITEMS}/WI-0020/work-item.json`;
  * The amendment fixture plus, on the primary branch, complete WI-0020 whose work-item.json holds the requirement
  * Q (WI-0020_REQ_001) and its acceptance criterion QA (WI-0020_REQ_001_AC_001).
  */
-async function conflictFixture(): Promise<string> {
+const conflictFixture = repositoryTemplate(async () => {
   const root = await amendmentFixture();
   const requirements = {
     items: [{
@@ -602,7 +604,7 @@ async function conflictFixture(): Promise<string> {
   };
   await commitOnPrimary(root, { [OTHER_WORK_ITEM]: workItem('WI-0020', 'complete', { requirements }) }, 'WI-0020 complete');
   return root;
-}
+}, trackTemporaryDirectory);
 
 describe('sdlc-claude-entry conflicting amendment requests (WI-0259)', () => {
   // SDLC-TEST-CASE: WI-0259-10000000_TC-CONFLICT-AMEND-RECORDED
@@ -673,7 +675,7 @@ describe('sdlc-claude-entry conflicting amendment requests (WI-0259)', () => {
 /** WI-0111 FIX-STARTED-REPO: A active with its branch at master, B active without its branch, C planned with its branch at master. */
 const STARTED = { active: 'WI-0010', missing: 'WI-0011', planned: 'WI-0012' } as const;
 
-async function startedFixture(): Promise<string> {
+const startedFixture = repositoryTemplate(async () => {
   const root = await fixture();
   await commitOnPrimary(root, {
     [`${ITEMS}/${STARTED.active}/work-item.json`]: workItem(STARTED.active, 'active'),
@@ -684,7 +686,7 @@ async function startedFixture(): Promise<string> {
   await git(root, ['branch', `${STARTED.active}-branch`, 'master']);
   await git(root, ['branch', `${STARTED.planned}-branch`, 'master']);
   return root;
-}
+}, trackTemporaryDirectory);
 
 type StartedItem = { readonly workItemId: string; readonly stage: string; readonly branch?: string; readonly reason?: string; readonly claimedBy?: string };
 
@@ -824,6 +826,11 @@ interface PlanningItem {
 
 /** The base fixture with WI-0001 planned on WI-0001-planning and strategy round 1 returning revise. */
 async function planningFixture(): Promise<{ root: string; commit: string }> {
+  const root = await planningRepository();
+  return { root, commit: await git(root, ['rev-parse', 'WI-0001-planning~1']) };
+}
+
+const planningRepository = repositoryTemplate(async () => {
   const root = await fixture();
   await git(root, ['stash', '--include-untracked', '--quiet']);
   await git(root, ['switch', '--quiet', '-c', 'WI-0001-planning']);
@@ -834,8 +841,8 @@ async function planningFixture(): Promise<{ root: string; commit: string }> {
   await write(root, `${ITEMS}/WI-0001/strategy-review/round-1.json`, `${JSON.stringify(findings)}\n`);
   await commitAll(root, 'WI-0001: docs(planning): strategy review round 1 (revise)');
   await git(root, ['switch', '--quiet', 'master']);
-  return { root, commit };
-}
+  return root;
+}, trackTemporaryDirectory);
 
 async function planningItem(root: string): Promise<PlanningItem> {
   const { classifyRepository } = await preview();
@@ -962,7 +969,7 @@ async function dispatch(root: string): Promise<HoldResult & { item(id: string): 
  * W (WI-0007) changes src/shared.ts and its own src/w-only.ts; X (WI-0009) also changes src/shared.ts;
  * Y (WI-0010) changes only src/y-only.ts. X and Y are added to master after W's branch was cut.
  */
-async function rereviewFixture(): Promise<string> {
+const rereviewFixture = repositoryTemplate(async () => {
   const root = await fixture();
   await git(root, ['stash', '--include-untracked', '--quiet']);
   await git(root, ['switch', '--quiet', 'WI-0007-branch']);
@@ -984,7 +991,7 @@ async function rereviewFixture(): Promise<string> {
   }
   await git(root, ['switch', '--quiet', 'master']);
   return root;
-}
+}, trackTemporaryDirectory);
 
 async function requestReReview(root: string): Promise<void> {
   const tip = await git(root, ['rev-parse', 'WI-0007-branch']);
@@ -1611,7 +1618,7 @@ async function commitAt(root: string, message: string, hours: number): Promise<v
 }
 
 /** FIX-INTEGRATOR-QUEUE: a repository with one commit on the primary branch and the pinned round limits. */
-async function queueRepository(): Promise<string> {
+const queueRepository = repositoryTemplate(async () => {
   const root = await mkdtemp(join(tmpdir(), 'sdlc-dispatch-waiting-'));
   temporaryDirectories.push(root);
   await git(root, ['init', '--quiet', '--initial-branch=master']);
@@ -1619,7 +1626,7 @@ async function queueRepository(): Promise<string> {
   await write(root, 'README.md', '# queue\n');
   await commitAll(root, 'fixture');
   return root;
-}
+}, trackTemporaryDirectory);
 
 /** A work item in stage `integrate`: active on the primary branch, complete on its context branch, whose tip is authored at `hours`. */
 async function addIntegration(root: string, id: string, hours: number, priority = 'medium'): Promise<void> {
@@ -4045,10 +4052,14 @@ const FLAG_GATE = 'node gates/flag.mjs';
  * directory outside the repository where counting gates record their runs.
  */
 async function gatesFixture(): Promise<{ root: string; effects: string }> {
-  const root = await fixture();
-  await git(root, ['stash', '--include-untracked', '--quiet']);
   const effects = await mkdtemp(join(tmpdir(), 'sdlc-primary-gates-effects-'));
   temporaryDirectories.push(effects);
+  return { root: await gatesRepository(), effects };
+}
+
+const gatesRepository = repositoryTemplate(async () => {
+  const root = await fixture();
+  await git(root, ['stash', '--include-untracked', '--quiet']);
   for (const [path, content] of Object.entries(GATE_SCRIPTS)) await write(root, path, content);
   await write(root, `${ITEMS}/${Z}/work-item.json`, workItem(Z, 'planned'));
   await write(root, `${ITEMS}/${Z}/steps/${Z}-20000000-implementation.yaml`, task('implementation', 'planned'));
@@ -4058,8 +4069,8 @@ async function gatesFixture(): Promise<{ root: string; effects: string }> {
   await write(root, `${ITEMS}/${Z}/work-item.json`, workItem(Z, 'complete'));
   await commitAll(root, `${Z} complete`);
   await git(root, ['switch', '--quiet', 'master']);
-  return { root, effects };
-}
+  return root;
+}, trackTemporaryDirectory);
 
 /** A gate that counts its runs in `counter` and exits with `status`. */
 function countingGate(counter: string, status = 0): string {
@@ -6787,6 +6798,15 @@ async function reviewRoundsOn(root: string, id: string, decisions: readonly stri
  * review accepted. WI-0020's context branch has a linked worktree.
  */
 async function decisionFixture(): Promise<DecisionFixture> {
+  const root = await decisionRepository();
+  const parent = await mkdtemp(join(tmpdir(), 'sdlc-merge-as-is-worktree-'));
+  temporaryDirectories.push(parent);
+  const worktree = join(parent, DECIDED);
+  await git(root, ['worktree', 'add', '--quiet', worktree, `${DECIDED}-branch`]);
+  return { root, worktree };
+}
+
+const decisionRepository = repositoryTemplate(async () => {
   const root = await fixture();
   await rm(join(root, ITEMS, 'WI-0001', 'work-item.json'));
   await pinRoundLimits(root, { reviewRounds: DECISION_ROUNDS });
@@ -6800,12 +6820,8 @@ async function decisionFixture(): Promise<DecisionFixture> {
   await reviewRoundsOn(root, ALSO_AT_LIMIT, ['changes_requested', 'changes_requested'], [DECIDED_FINDINGS[0]]);
   await reviewRoundsOn(root, BELOW_LIMIT, ['changes_requested'], [DECIDED_FINDINGS[0]]);
   await reviewRoundsOn(root, ACCEPTED, ['changes_requested', 'accepted'], [{ ...DECIDED_FINDINGS[0], status: 'resolved' }]);
-  const parent = await mkdtemp(join(tmpdir(), 'sdlc-merge-as-is-worktree-'));
-  temporaryDirectories.push(parent);
-  const worktree = join(parent, DECIDED);
-  await git(root, ['worktree', 'add', '--quiet', worktree, `${DECIDED}-branch`]);
-  return { root, worktree };
-}
+  return root;
+}, trackTemporaryDirectory);
 
 async function decisionReport(root: string): Promise<DecisionReport & { item(id: string): DecisionItem | undefined; startOf(id: string): DecisionStart | undefined }> {
   const { classifyRepository } = await preview() as unknown as { classifyRepository(root: string): DecisionReport };
@@ -7072,7 +7088,7 @@ interface StabilityStart {
 const STABILITY_TIMEOUT = 60_000;
 const COVERAGE = '.git/sdlc-orchestrator/stability-improver.json';
 
-async function cadenceFixture(): Promise<string> {
+const cadenceFixture = repositoryTemplate(async () => {
   const root = await mkdtemp(join(tmpdir(), 'sdlc-stability-improver-'));
   temporaryDirectories.push(root);
   await git(root, ['init', '--quiet', '--initial-branch=master']);
@@ -7080,7 +7096,7 @@ async function cadenceFixture(): Promise<string> {
   await write(root, `${ITEMS}/WI-0020/work-item.json`, workItem('WI-0020', 'planned', { dependsOn: [] }));
   await commitAll(root, 'WI-0020 planned');
   return root;
-}
+}, trackTemporaryDirectory);
 
 /** Commit each id as a work item complete on master. */
 async function complete(root: string, ...ids: readonly string[]): Promise<void> {
@@ -7644,11 +7660,11 @@ interface TargetReport {
 }
 
 /** FIX-TWO-TARGET-REPOSITORIES: the integrator queue repository, with a `main` branch beside `master`. */
-async function twoTargetRepository(): Promise<string> {
+const twoTargetRepository = repositoryTemplate(async () => {
   const root = await queueRepository();
   await git(root, ['branch', 'main']);
   return root;
-}
+}, trackTemporaryDirectory);
 
 /** A repository whose only branch is `main`. */
 async function mainOnlyRepository(): Promise<string> {
