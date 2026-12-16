@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
@@ -7,22 +7,13 @@ import {
   agentCommands, markHookHandler, plantedCopy, scanTree, shell,
 } from '../support/legacy-migration.js';
 import {
-  LEGACY_FILES, cleanupWorlds, createCheckout, createConsumer, createWorld, environment, git, initLine, install, parseReport, readJson, run, snapshotTree, terminal,
+  LEGACY_FILES, cleanupWorlds, createCheckout, createConsumer, createWorld, environment, git, initLine, install, parseReport, readJson, run, savedWorld, snapshotTree, terminal,
   type Checkout, type World,
 } from '../support/installer.js';
 
 // Tests of WI-0290: the acceptance suite of the installer series. A bound clone keeps working with the checkout renamed away and
 // nothing of the sdlc home refers to the checkout; a bound repository tracks only the binding (and its own optional files); two
 // clones bound to two versions run at the same time with their own agents and hooks.
-
-let one: Checkout;
-let two: Checkout;
-
-beforeAll(async () => {
-  const world = await createWorld();
-  one = await createCheckout(world, '1.0.0');
-  two = await createCheckout(world, '2.0.0');
-}, 120_000);
 
 afterAll(cleanupWorlds, 120_000);
 
@@ -42,6 +33,17 @@ async function boundClone(world: World, checkout: Checkout, name = 'clone'): Pro
   return { clone, id: parseReport(result).bundle!.id };
 }
 
+/** A bound clone whose checkout was renamed away after the installation: one installation, which every test that calls this starts from. */
+const cloneWithoutCheckout = savedWorld(async (): Promise<{ world: World; original: string; moved: string; clone: string; id: string }> => {
+  const world = await createWorld();
+  const { source: original } = await createCheckout(world, '1.0.0');
+  const { clone, id } = await boundClone(world, { source: original, version: '1.0.0' });
+  const moved = join(world.parent, 'moved-checkout');
+  await rename(original, moved);
+  expect(existsSync(original)).toBe(false);
+  return { world, original, moved, clone, id };
+});
+
 /** The lines the terminal scripts print, as `name=value` records. */
 function fields(stdout: string): Record<string, string> {
   const result: Record<string, string> = {};
@@ -55,13 +57,8 @@ function fields(stdout: string): Record<string, string> {
 describe('WI-0290 acceptance: no checkout, no tracked artifacts, two clones', { timeout: 300_000 }, () => {
   // SDLC-TEST-CASE: WI-0290-10000000_TC-NO-CHECKOUT-RUN
   it('WI-0290-10000000_TC-NO-CHECKOUT-RUN a bound clone runs the CLI, the hooks, launch, the agent commands and schema validation with the checkout renamed away', async () => {
-    const world = await createWorld();
-    const checkout = await createCheckout(world, '1.0.0');
-    const { clone, id } = await boundClone(world, checkout);
+    const { world, original, moved, clone, id } = await cloneWithoutCheckout();
     const bundle = join(sdlcHome(world), id);
-    const moved = join(world.parent, 'moved-checkout');
-    await rename(checkout.source, moved);
-    expect(existsSync(checkout.source)).toBe(false);
     const stub = await createStubClaude(world.parent);
 
     const workItem = join(clone, '.docs', 'work-items', 'WI-0001', 'work-item.json');
@@ -103,18 +100,13 @@ describe('WI-0290 acceptance: no checkout, no tracked artifacts, two clones', { 
     const state = await shell(world, clone, `${commands.state} config --key gateConcurrency`, '');
     expect(state.code, state.stderr).toBe(0);
     expect(state.stdout.trim()).toBe(String(defaults.gateConcurrency));
-    expect(commands.guard).not.toContain(checkout.source);
+    expect(commands.guard).not.toContain(original);
     expect(commands.guard).not.toContain(moved);
   });
 
   // SDLC-TEST-CASE: WI-0290-10000000_TC-NO-CHECKOUT-SCAN
   it('WI-0290-10000000_TC-NO-CHECKOUT-SCAN no file name, content or link target of the sdlc home, ~/.claude and the clone hooks names the checkout, and the scan finds a planted path', async () => {
-    const world = await createWorld();
-    const checkout = await createCheckout(world, '1.0.0');
-    const { clone, id } = await boundClone(world, checkout);
-    const original = checkout.source;
-    const moved = join(world.parent, 'moved-checkout');
-    await rename(original, moved);
+    const { world, original, moved, clone, id } = await cloneWithoutCheckout();
     const stub = await createStubClaude(world.parent);
     const launched = await run(process.execPath, [join(sdlcHome(world), id, 'scripts', 'launch.mjs'), '--repository', clone], clone, environment(world, {
       PATH: [stub.directory, world.path].join(delimiter),

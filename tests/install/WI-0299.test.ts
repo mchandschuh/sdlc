@@ -5,7 +5,7 @@ import { INIT_MARKER } from '../../src/core/repository-bind.js';
 import { makeTreeWritable } from '../support/bundle-install.js';
 import {
   LEGACY_FILES, ORIGIN_URL, bundleCli, cleanupWorlds, commitChanges, commitCount, createCheckout, createConsumer, createWorld, environment, git, install, parseReport, readJson, refusalLine,
-  run, setOriginTracking, snapshotHome, snapshotRepository, type Checkout, type World,
+  run, savedWorld, setOriginTracking, snapshotHome, snapshotRepository, type Checkout, type World,
 } from '../support/installer.js';
 
 // Tests of WI-0299: the repository init script that `install.mjs --bind` and `sdlc bind` commit, the refusals of a bind, the
@@ -42,6 +42,13 @@ async function bound(world: World, checkout: Checkout, cwd: string, args: readon
   expect(result.code, result.stderr).toBe(0);
   return parseReport(result).bundle!.id;
 }
+
+/** A repository bound to the bundle of `one`: one installation, which every test that calls this starts from. */
+const boundToOne = savedWorld(async (): Promise<{ world: World; consumer: string; id: string }> => {
+  const world = await createWorld();
+  const consumer = await createConsumer(world, 'consumer');
+  return { world, consumer, id: await bound(world, one, consumer) };
+});
 
 async function readBinding(root: string): Promise<Binding> {
   return readJson<Binding>(join(root, '.sdlc', 'binding.json'));
@@ -98,9 +105,7 @@ describe('WI-0299 the repository init script, the bind that commits it and the c
 
   // SDLC-TEST-CASE: WI-0299-10000000_TC-REBIND-REFRESHES-INIT
   it('WI-0299-10000000_TC-REBIND-REFRESHES-INIT a bind to a bundle whose template differs changes the binding and the script in one commit', async () => {
-    const world = await createWorld();
-    const consumer = await createConsumer(world, 'consumer');
-    const idOne = await bound(world, one, consumer);
+    const { world, consumer, id: idOne } = await boundToOne();
     const firstScript = (await committedScript(world, consumer)).bytes;
     const count = await commitCount(world, consumer);
 
@@ -121,9 +126,7 @@ describe('WI-0299 the repository init script, the bind that commits it and the c
 
   // SDLC-TEST-CASE: WI-0299-10000000_TC-BIND-ADDS-INIT-TO-BOUND
   it('WI-0299-10000000_TC-BIND-ADDS-INIT-TO-BOUND a repository bound without the script gets one commit that adds only the script', async () => {
-    const world = await createWorld();
-    const consumer = await createConsumer(world, 'consumer');
-    await bound(world, one, consumer);
+    const { world, consumer } = await boundToOne();
     await git(world, consumer, ['rm', '--quiet', '--', SCRIPT]);
     await git(world, consumer, ['commit', '--quiet', '--no-verify', '-m', 'as a bind before the init script left it']);
     const bindingBytes = await readFile(join(consumer, '.sdlc', 'binding.json'));
@@ -141,9 +144,7 @@ describe('WI-0299 the repository init script, the bind that commits it and the c
 
   // SDLC-TEST-CASE: WI-0299-10000000_TC-BIND-INIT-REFUSALS
   it('WI-0299-10000000_TC-BIND-INIT-REFUSALS a bind refuses an uncommitted change to the script and a script that is not an sdlc init script, and changes nothing', async () => {
-    const world = await createWorld();
-    const modified = await createConsumer(world, 'modified');
-    const id = await bound(world, one, modified);
+    const { world, consumer: modified, id } = await boundToOne();
     const foreign = await createConsumer(world, 'foreign');
     await mkdir(join(foreign, 'scripts'), { recursive: true });
     await writeFile(join(foreign, SCRIPT), '// the repository\'s own init script\n');
@@ -200,10 +201,8 @@ describe('WI-0299 the repository init script, the bind that commits it and the c
 
   // SDLC-TEST-CASE: WI-0299-10000000_TC-RECOVERY-NAMES-SCRIPT
   it('WI-0299-10000000_TC-RECOVERY-NAMES-SCRIPT the not-installed lines of the shim, the pre-commit hook and init.mjs name the script the repository has, and no script it lacks', async () => {
-    const world = await createWorld();
-    const withScript = await createConsumer(world, 'with-script');
+    const { world, consumer: withScript, id } = await boundToOne();
     const without = await createConsumer(world, 'without-script');
-    const id = await bound(world, one, withScript);
     await bound(world, one, without);
     await git(world, without, ['rm', '--quiet', '--', SCRIPT]);
     await git(world, without, ['commit', '--quiet', '--no-verify', '-m', 'no init script']);

@@ -4,7 +4,7 @@ import { readFile, readdir, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { validateAgainstSchema } from '../../src/core/work-item-validation.js';
 import {
-  LEGACY_FILES, cleanupWorlds, commitChanges, commitCount, createCheckout, createConsumer, createWorld, environment, git, install, makeRunnable, packageRoot, parseReport, readJson, refusalLine, run,
+  LEGACY_FILES, cleanupWorlds, commitChanges, commitCount, createCheckout, createConsumer, createWorld, environment, git, install, makeRunnable, packageRoot, parseReport, readJson, refusalLine, run, savedWorld,
   snapshotHome, snapshotRepository, snapshotTree, type Checkout, type World,
 } from '../support/installer.js';
 
@@ -34,6 +34,15 @@ afterAll(cleanupWorlds);
 async function readBinding(root: string): Promise<Binding> {
   return readJson<Binding>(join(root, '.sdlc', 'binding.json'));
 }
+
+/** A repository bound to the bundle of `one`: one installation, which every test that calls this starts from. */
+const boundToOne = savedWorld(async (): Promise<{ world: World; consumer: string; id: string }> => {
+  const world = await createWorld();
+  const consumer = await createConsumer(world, 'consumer');
+  const result = await install(world, one, { cwd: consumer, args: ['--bind'] });
+  expect(result.code, result.stderr).toBe(0);
+  return { world, consumer, id: parseReport(result).bundle!.id };
+});
 
 /** Everything a refusal must leave as it was: HOME (the sdlc home and the registry included), the repository, and an empty TMPDIR. */
 async function state(world: World, root: string): Promise<{ home: Record<string, string>; repository: Awaited<ReturnType<typeof snapshotRepository>> }> {
@@ -76,11 +85,7 @@ describe('WI-0287 --bind, --dry-run and --link-source', { timeout: 300_000 }, ()
 
   // SDLC-TEST-CASE: WI-0287-10000000_TC-OTHER-VERSION
   it('WI-0287-10000000_TC-OTHER-VERSION changes nothing without --bind when the repository is bound to another bundle, and --bind rebinds and keeps current.json', async () => {
-    const world = await createWorld();
-    const consumer = await createConsumer(world, 'consumer');
-    const bound = await install(world, one, { cwd: consumer, args: ['--bind'] });
-    expect(bound.code, bound.stderr).toBe(0);
-    const idOfOne = parseReport(bound).bundle!.id;
+    const { world, consumer, id: idOfOne } = await boundToOne();
     const repositoryId = (await readBinding(consumer)).repositoryId;
     const before = await state(world, consumer);
 
@@ -124,7 +129,7 @@ describe('WI-0287 --bind, --dry-run and --link-source', { timeout: 300_000 }, ()
 
   // SDLC-TEST-CASE: WI-0287-10000000_TC-BIND-REFUSALS
   it('WI-0287-10000000_TC-BIND-REFUSALS refuses off main or master, on a detached HEAD, with a dirty binding and in the sdlc repository, and restores after a rejected commit', async () => {
-    const world = await createWorld();
+    const { world, consumer: dirty } = await boundToOne();
     const first = await createConsumer(world, 'feature-consumer');
     expect((await install(world, one, { cwd: first })).code).toBe(0);
     await git(world, first, ['checkout', '--quiet', '-b', 'feature']);
@@ -137,8 +142,6 @@ describe('WI-0287 --bind, --dry-run and --link-source', { timeout: 300_000 }, ()
     expect(refusalLine(await install(world, one, { cwd: first, args: ['--bind'] }))).toContain('detached');
     expect(await state(world, first)).toEqual(before);
 
-    const dirty = await createConsumer(world, 'dirty-consumer');
-    expect((await install(world, one, { cwd: dirty, args: ['--bind'] })).code).toBe(0);
     await writeFile(join(dirty, '.sdlc', 'binding.json'), `${await readFile(join(dirty, '.sdlc', 'binding.json'), 'utf8')}\n`);
     before = await state(world, dirty);
     expect(refusalLine(await install(world, one, { cwd: dirty, args: ['--bind'] }))).toContain('.sdlc/binding.json');
@@ -164,9 +167,7 @@ describe('WI-0287 --bind, --dry-run and --link-source', { timeout: 300_000 }, ()
 
   // SDLC-TEST-CASE: WI-0287-10000000_TC-DRY-RUN
   it('WI-0287-10000000_TC-DRY-RUN reports and writes nothing, and exits as the real run would', async () => {
-    const world = await createWorld();
-    const consumer = await createConsumer(world, 'consumer');
-    expect((await install(world, one, { cwd: consumer, args: ['--bind'] })).code).toBe(0);
+    const { world, consumer } = await boundToOne();
     const before = await state(world, consumer);
 
     const plain = await install(world, oneOne, { cwd: consumer, args: ['--dry-run'] });

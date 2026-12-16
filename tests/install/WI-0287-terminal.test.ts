@@ -3,7 +3,7 @@ import { mkdir, readdir, readFile, rename, symlink } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import { createStubClaude, readStubRecord, trustDirectories } from '../support/launch-bundle.js';
 import {
-  cleanupWorlds, commitCount, createCheckout, createConsumer, createWorld, environment, filesContaining, git, install, otherSdlcDirectory, packageRoot, parseReport, run,
+  cleanupWorlds, commitCount, createCheckout, createConsumer, createWorld, environment, filesContaining, git, install, otherSdlcDirectory, packageRoot, parseReport, run, savedWorld,
   snapshotHome, terminal, type Checkout, type World,
 } from '../support/installer.js';
 
@@ -26,6 +26,13 @@ async function bound(world: World, checkout: Checkout, cwd: string): Promise<str
   return parseReport(result).bundle!.id;
 }
 
+/** A repository bound to the bundle of `one`: one installation, which every test that calls this starts from. */
+const boundToOne = savedWorld(async (): Promise<{ world: World; consumer: string; id: string }> => {
+  const world = await createWorld();
+  const consumer = await createConsumer(world, 'consumer');
+  return { world, consumer, id: await bound(world, one, consumer) };
+});
+
 const sdlcBin = (world: World): string => join(world.home, '.sdlc', 'bin');
 const initScript = (world: World): string => join(sdlcBin(world), 'init.mjs');
 
@@ -46,9 +53,7 @@ function occurrences(path: string, entry: string): number {
 describe('WI-0287 init.mjs, the session PATH and a clone without the checkout', { timeout: 300_000 }, () => {
   // SDLC-TEST-CASE: WI-0287-10000000_TC-TERMINAL-INIT
   it('WI-0287-10000000_TC-TERMINAL-INIT evaluating init.mjs twice puts the shim on that terminal\'s PATH once, --remove takes it off, and nothing else changes', async () => {
-    const world = await createWorld();
-    const consumer = await createConsumer(world, 'consumer');
-    const id = await bound(world, one, consumer);
+    const { world, consumer, id } = await boundToOne();
     const bin = sdlcBin(world);
     const home = await snapshotHome(world);
     const processPath = process.env.PATH;
@@ -91,12 +96,10 @@ describe('WI-0287 init.mjs, the session PATH and a clone without the checkout', 
 
   // SDLC-TEST-CASE: WI-0287-10000000_TC-TERMINAL-TWO-REPOSITORIES
   it('WI-0287-10000000_TC-TERMINAL-TWO-REPOSITORIES two terminals in two repositories bound to different versions each run their own bundle, and init refuses without a usable binding', async () => {
-    const world = await createWorld();
-    const first = await createConsumer(world, 'first');
+    const { world, consumer: first, id: idOne } = await boundToOne();
     const second = await createConsumer(world, 'second');
     const unbound = await createConsumer(world, 'unbound');
     const missing = await createConsumer(world, 'missing');
-    const idOne = await bound(world, one, first);
     const idTwo = await bound(world, two, second);
     await bound(world, one, missing);
     const sdlcHome = join(world.home, '.sdlc');
@@ -125,9 +128,7 @@ describe('WI-0287 init.mjs, the session PATH and a clone without the checkout', 
 
   // SDLC-TEST-CASE: WI-0287-10000000_TC-SESSION-PATH
   it('WI-0287-10000000_TC-SESSION-PATH a bundle launch puts the shim first on the session\'s PATH once and a source launch leaves PATH alone', async () => {
-    const world = await createWorld();
-    const consumer = await createConsumer(world, 'consumer');
-    const id = await bound(world, one, consumer);
+    const { world, consumer, id } = await boundToOne();
     const bin = sdlcBin(world);
     const stub = await createStubClaude(world.parent);
     const record = join(world.parent, 'stub-record.json');

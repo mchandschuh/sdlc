@@ -3,7 +3,7 @@ import { delimiter, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { validateAgainstSchema } from '../../src/core/work-item-validation.js';
 import {
-  ORIGIN_URL, bundleCli, cleanupWorlds, createCheckout, createConsumer, createWorld, install, parseReport, snapshotHome, snapshotTree, type Checkout, type RunResult, type World,
+  ORIGIN_URL, bundleCli, cleanupWorlds, createCheckout, createConsumer, createWorld, install, parseReport, savedWorld, snapshotHome, snapshotTree, type Checkout, type RunResult, type World,
 } from '../support/installer.js';
 import { EVAL_LINE, RECORD_SCHEMA, installBundle, migrate, migrationsDirectory, oneErrorLine, outputLines, readRecords } from '../support/legacy-migration.js';
 
@@ -26,11 +26,12 @@ afterAll(cleanupWorlds);
 /** The suffix WI-0284 derived from a bundle id, written here from its rule: `-`, then the id lowercased with each run of other characters one hyphen. */
 const suffixOf = (id: string): string => `-${id.toLowerCase().replace(/[^a-z0-9]+/gu, '-')}`;
 
-async function boundWorld(): Promise<{ world: World; id: string; consumer: string; path: string; agents: string }> {
+/** A repository bound to the bundle of `one`: one installation, which every test that calls this starts from. */
+const boundWorld = savedWorld(async (): Promise<{ world: World; id: string; consumer: string; path: string; agents: string }> => {
   const world = await createWorld();
   const { id, consumer } = await installBundle(world, one, { bind: true });
   return { world, id, consumer, path: `${join(world.home, '.sdlc', 'bin')}${delimiter}${world.path}`, agents: join(world.home, '.claude', 'agents') };
-}
+});
 
 function agentsLine(result: RunResult): string {
   const line = result.stdout.split('\n').find((candidate) => candidate.startsWith('agents:'));

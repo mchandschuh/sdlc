@@ -1,11 +1,11 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { readdir, readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { HOOKS, bundleVerifies, createStandIns, createUnrelatedRepository, installedHash, resetWorld, standInEnvironment, use } from '../support/bootstrap.js';
 import { PLACEHOLDER } from '../support/build-bundle.js';
 import {
-  advanceCheckout, cleanupWorlds, createCheckout, createConsumer, createWorld, git, install, readJson, run, snapshotRepository, snapshotTree, type Checkout, type World,
+  advanceCheckout, cleanupWorlds, createCheckout, createConsumer, createWorld, git, install, readJson, run, savedWorld, snapshotRepository, snapshotTree, type Checkout, type World,
 } from '../support/installer.js';
 
 // Tests of WI-0299: the repository init script, run the way a terminal runs it, as `eval "$(node scripts/init.mjs ...)"` in
@@ -16,11 +16,6 @@ import {
 const SCRIPT = 'scripts/init.mjs';
 
 let world: World;
-
-beforeAll(async () => {
-  world = await createWorld();
-  await createStandIns(world);
-}, 120_000);
 
 afterAll(cleanupWorlds, 120_000);
 
@@ -49,6 +44,13 @@ async function bind(version: string): Promise<Bound> {
   return { checkout, consumer, clone, id: binding.sdlc.id, commit: binding.sdlc.source.commit, repositoryId: binding.repositoryId };
 }
 
+/** A world with the stand-ins and one bound consumer with its clone: one installation, which every test starts from. `world` is this world. */
+const boundConsumer = savedWorld(async (): Promise<{ world: World; bound: Bound }> => {
+  world = await createWorld();
+  await createStandIns(world);
+  return { world, bound: await bind('3.0.0') };
+});
+
 /** Evaluate the output of the init script of `clone` in a `sh` that stands for a terminal, then run `after` there. */
 async function terminal(clone: string, evaluation: readonly string[], after: string, stand: Parameters<typeof standInEnvironment>[1] = {}): Promise<{ code: number | null; stdout: string; stderr: string }> {
   const script = [...evaluation.map((arguments_) => `eval "$(node scripts/init.mjs ${arguments_})"`), after].join('\n');
@@ -63,7 +65,7 @@ function version(stdout: string): { id: string; source: string } {
 describe('WI-0299 the repository init script', { timeout: 300_000 }, () => {
   // SDLC-TEST-CASE: WI-0299-10000000_TC-INIT-HOLDS-NO-SDLC
   it('WI-0299-10000000_TC-INIT-HOLDS-NO-SDLC the committed init script imports Node.js built-ins only and holds no path into sdlc', async () => {
-    const bound = await bind('3.0.0');
+    const { bound } = await boundConsumer();
     const text = await git(world, bound.consumer, ['show', `HEAD:${SCRIPT}`]);
     const specifiers = [
       ...[...text.matchAll(/\bimport\s*(?:[^'"()]*?\bfrom\s*)?['"]([^'"]+)['"]/gu)].map((match) => match[1]!),
@@ -78,7 +80,7 @@ describe('WI-0299 the repository init script', { timeout: 300_000 }, () => {
 
   // SDLC-TEST-CASE: WI-0299-10000000_TC-INIT-INSTALLED-REGISTERS
   it('WI-0299-10000000_TC-INIT-INSTALLED-REGISTERS with the bundle installed, evaluating the script twice puts the shim first on PATH once, offline and without touching the bundle', async () => {
-    const bound = await bind('3.1.0');
+    const { bound } = await boundConsumer();
     const home = join(world.home, '.sdlc');
     const before = await snapshotTree(join(home, bound.id));
     const usedBefore = await use(world);
@@ -105,7 +107,7 @@ describe('WI-0299 the repository init script', { timeout: 300_000 }, () => {
 
   // SDLC-TEST-CASE: WI-0299-10000000_TC-INIT-INSTALLS-MISSING
   it('WI-0299-10000000_TC-INIT-INSTALLS-MISSING with an empty home and a moved checkout, the script rebuilds the pinned commit offline, sets the clone up and registers the shell', async () => {
-    const bound = await bind('3.2.0');
+    const { bound } = await boundConsumer();
     const tip = await advanceCheckout(world, bound.checkout);
     expect(tip).not.toBe(bound.commit);
     await resetWorld(world);
@@ -129,7 +131,7 @@ describe('WI-0299 the repository init script', { timeout: 300_000 }, () => {
 
   // SDLC-TEST-CASE: WI-0299-10000000_TC-INIT-FAILURE-LEAVES-PATH
   it('WI-0299-10000000_TC-INIT-FAILURE-LEAVES-PATH a script that cannot install prints one line, nothing to evaluate, and leaves PATH and the home as they were', async () => {
-    const bound = await bind('3.3.0');
+    const { bound } = await boundConsumer();
     await resetWorld(world);
     const unrelated = await createUnrelatedRepository(world);
     const home = join(world.home, '.sdlc');
@@ -158,7 +160,7 @@ describe('WI-0299 the repository init script', { timeout: 300_000 }, () => {
 
   // SDLC-TEST-CASE: WI-0299-10000000_TC-INIT-TWO-REPOSITORIES
   it('WI-0299-10000000_TC-INIT-TWO-REPOSITORIES two clones bound to two bundles each register their own bundle and leave current.json alone', async () => {
-    const first = await bind('3.4.0');
+    const { bound: first } = await boundConsumer();
     const second = await bind('3.5.0');
     expect(second.id).not.toBe(first.id);
     const currentPath = join(world.home, '.sdlc', 'current.json');

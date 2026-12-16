@@ -4,7 +4,7 @@ import { delimiter, join } from 'node:path';
 import { validateAgainstSchema } from '../../src/core/work-item-validation.js';
 import {
   LEGACY_FILES, ORIGIN_URL, bundleCli, cleanupWorlds, commitChanges, commitCount, createCheckout, createConsumer, createWorld, git, install, otherSdlcDirectory, parseReport, readJson, refusalLine,
-  run, environment, snapshotHome, snapshotRepository, snapshotTree, type Checkout, type World,
+  run, savedWorld, environment, snapshotHome, snapshotRepository, snapshotTree, type Checkout, type World,
 } from '../support/installer.js';
 
 // Tests of WI-0287: the commands sdlc bind, sdlc unbind, sdlc use and sdlc doctor.
@@ -34,6 +34,23 @@ async function installed(world: World, checkout: Checkout, cwd: string, args: re
   return parseReport(result).bundle!.id;
 }
 
+// Two installations that the tests below start from; the installer itself is tested in WI-0287.test.ts and WI-0287-bind.test.ts.
+
+/** Both bundles installed from a repository in the legacy layout, which stays unbound. */
+const unboundWithBoth = savedWorld(async (): Promise<{ world: World; consumer: string; idOne: string; idTwo: string }> => {
+  const world = await createWorld();
+  const consumer = await createConsumer(world, 'consumer', { legacy: true });
+  return { world, consumer, idOne: await installed(world, one, consumer), idTwo: await installed(world, two, consumer) };
+});
+
+/** A repository bound to the first bundle, and the second bundle installed from another one. */
+const boundToOne = savedWorld(async (): Promise<{ world: World; consumer: string; idOne: string; idTwo: string }> => {
+  const world = await createWorld();
+  const consumer = await createConsumer(world, 'consumer');
+  const idOne = await installed(world, one, consumer, ['--bind']);
+  return { world, consumer, idOne, idTwo: await installed(world, two, await createConsumer(world, 'unbound')) };
+});
+
 async function everything(world: World, root: string): Promise<{ home: Record<string, string>; repository: Awaited<ReturnType<typeof snapshotRepository>> }> {
   return { home: await snapshotHome(world), repository: await snapshotRepository(world, root) };
 }
@@ -41,9 +58,7 @@ async function everything(world: World, root: string): Promise<{ home: Record<st
 describe('WI-0287 sdlc bind, unbind, use and doctor', { timeout: 300_000 }, () => {
   // SDLC-TEST-CASE: WI-0287-10000000_TC-BIND-COMMAND
   it('WI-0287-10000000_TC-BIND-COMMAND sdlc bind and sdlc unbind commit the binding and its removal once and leave the shim alone', async () => {
-    const world = await createWorld();
-    const consumer = await createConsumer(world, 'consumer', { legacy: true });
-    const id = await installed(world, one, consumer);
+    const { world, consumer, idOne: id } = await unboundWithBoth();
     const before = await commitCount(world, consumer);
 
     const bound = await bundleCli(world, id, ['bind', id], consumer);
@@ -75,10 +90,7 @@ describe('WI-0287 sdlc bind, unbind, use and doctor', { timeout: 300_000 }, () =
 
   // SDLC-TEST-CASE: WI-0287-10000000_TC-BIND-COMMAND-REFUSALS
   it('WI-0287-10000000_TC-BIND-COMMAND-REFUSALS sdlc bind and unbind refuse with exit 1 and change nothing', async () => {
-    const world = await createWorld();
-    const consumer = await createConsumer(world, 'consumer');
-    const idOne = await installed(world, one, consumer);
-    const idTwo = await installed(world, two, consumer);
+    const { world, consumer, idOne, idTwo } = await unboundWithBoth();
     const refuse = async (args: readonly string[], cwd: string, bundle = idOne, mention?: string): Promise<void> => {
       const before = await everything(world, cwd);
       const result = await bundleCli(world, bundle, args, cwd);
@@ -110,9 +122,7 @@ describe('WI-0287 sdlc bind, unbind, use and doctor', { timeout: 300_000 }, () =
 
   // SDLC-TEST-CASE: WI-0287-10000000_TC-BIND-COMMAND-SELF
   it('WI-0287-10000000_TC-BIND-COMMAND-SELF sdlc bind refuses in the sdlc repository itself and changes nothing', async () => {
-    const world = await createWorld();
-    const consumer = await createConsumer(world, 'consumer');
-    const id = await installed(world, one, consumer);
+    const { world, consumer, idOne: id } = await unboundWithBoth();
     // `two.source` is a committed sdlc repository (package.json named sdlc, schemas/ committed), on the branch bind would otherwise accept.
     const branch = await git(world, two.source, ['symbolic-ref', '--short', 'HEAD']);
     expect(['main', 'master']).toContain(branch);
@@ -133,10 +143,7 @@ describe('WI-0287 sdlc bind, unbind, use and doctor', { timeout: 300_000 }, () =
 
   // SDLC-TEST-CASE: WI-0287-10000000_TC-USE
   it('WI-0287-10000000_TC-USE sdlc use repoints current.json and refuses an id that is not installed', async () => {
-    const world = await createWorld();
-    const consumer = await createConsumer(world, 'consumer');
-    const idOne = await installed(world, one, consumer);
-    const idTwo = await installed(world, two, consumer);
+    const { world, consumer, idOne, idTwo } = await unboundWithBoth();
     const current = join(world.home, '.sdlc', 'current.json');
     expect((await readJson<{ id: string }>(current)).id).toBe(idOne);
 
@@ -163,9 +170,7 @@ describe('WI-0287 sdlc bind, unbind, use and doctor', { timeout: 300_000 }, () =
 
   // SDLC-TEST-CASE: WI-0287-10000000_TC-DOCTOR-HEALTHY
   it('WI-0287-10000000_TC-DOCTOR-HEALTHY sdlc doctor and doctor --verify report every check ok in a healthy installation and write nothing', async () => {
-    const world = await createWorld();
-    const consumer = await createConsumer(world, 'consumer');
-    const id = await installed(world, one, consumer, ['--bind']);
+    const { world, consumer, idOne: id } = await boundToOne();
     const path = `${join(world.home, '.sdlc', 'bin')}${delimiter}${world.path}`;
     const before = await everything(world, consumer);
     for (const args of [['doctor'], ['doctor', '--verify']]) {
@@ -180,10 +185,7 @@ describe('WI-0287 sdlc bind, unbind, use and doctor', { timeout: 300_000 }, () =
 
   // SDLC-TEST-CASE: WI-0287-10000000_TC-DOCTOR-PROBLEMS
   it('WI-0287-10000000_TC-DOCTOR-PROBLEMS sdlc doctor reports each broken check with its fix and exit 1, and --verify finds a modified bundle file', async () => {
-    const world = await createWorld();
-    const consumer = await createConsumer(world, 'consumer');
-    const idOne = await installed(world, one, consumer, ['--bind']);
-    const idTwo = await installed(world, two, await createConsumer(world, 'unbound'));
+    const { world, consumer, idOne, idTwo } = await boundToOne();
     const sdlcHome = join(world.home, '.sdlc');
     const good = `${join(sdlcHome, 'bin')}${delimiter}${world.path}`;
     const doctor = async (check: string, options: { path?: string; through?: string; args?: string[] } = {}): Promise<string> => {
