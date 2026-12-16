@@ -1,7 +1,7 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, rmSync } from 'node:fs';
-import { chmod, lstat, mkdir, mkdtemp, readFile, readlink, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { createFakeYarn, createFixtureSource, packageRoot, type FakeYarn } from './build-bundle.js';
@@ -65,6 +65,37 @@ export async function cleanupWorlds(): Promise<void> {
     await makeTreeWritable(parent);
     rmSync(parent, { recursive: true, force: true });
   }
+}
+
+/**
+ * `build` as a function that runs it once per test file and starts every caller from the state it left: an installer run
+ * takes many times as long as putting a world back. Use it for an installation a test only starts from, never for the run a
+ * test checks. A bundle names the home it is installed in, so the world is put back at its own path: the world a call
+ * returned is gone with the next call, and two calls never give two worlds. What `build` makes outside the world, such as a
+ * checkout, is not put back.
+ */
+export function savedWorld<T extends { readonly world: World }>(build: () => Promise<T>): () => Promise<T> {
+  let saved: { readonly value: T; readonly copy: string } | undefined;
+  return async () => {
+    if (saved === undefined) {
+      const value = await build();
+      const directory = await mkdtemp(join(tmpdir(), 'sdlc-saved-world-'));
+      worlds.push(directory);
+      saved = { value, copy: join(directory, 'world') };
+      copyTree(value.world.parent, saved.copy);
+    } else {
+      const { parent } = saved.value.world;
+      await makeTreeWritable(parent);
+      rmSync(parent, { recursive: true, force: true });
+      copyTree(saved.copy, parent);
+    }
+    return saved.value;
+  };
+}
+
+/** Copy a directory with its modes, read-only directories included, its times and its symbolic links as they are. */
+function copyTree(from: string, to: string): void {
+  execFileSync('cp', ['-a', '--', from, to]);
 }
 
 /** The environment of every run: HOME of the world, its PATH, a TMPDIR of its own, a Git identity, and no SDLC_* or GIT_DIR-like variable. */

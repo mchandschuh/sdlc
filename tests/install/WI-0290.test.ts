@@ -8,7 +8,7 @@ import {
 } from '../support/legacy-migration.js';
 import {
   LEGACY_FILES, ORIGIN_URL, cleanupWorlds, commitChanges, commitCount, createCheckout, createConsumer, createWorld, environment, git, initLine, install, makeRunnable, packageRoot, run,
-  terminal, type Checkout, type World,
+  savedWorld, terminal, type Checkout, type World,
 } from '../support/installer.js';
 
 // Tests of WI-0290: `sdlc migrate [--dry-run | --rollback]` of an installed bundle on a machine in the legacy layout (a
@@ -34,12 +34,13 @@ function withoutMigrations(snapshot: Record<string, string>, ...removed: string[
   return Object.fromEntries(Object.entries(snapshot).filter(([path]) => !path.startsWith('.sdlc/migrations') && !removed.includes(path)));
 }
 
-async function legacyWorld(options: { readonly bind?: boolean } = {}): Promise<{ world: World; machine: LegacyMachine; id: string; consumer: string }> {
+/** A legacy machine with the bundle installed: one installation, which every test that calls this starts from. */
+const legacyWorld = savedWorld(async (): Promise<{ world: World; machine: LegacyMachine; id: string; consumer: string }> => {
   const world = await createWorld();
   const machine = await createLegacyMachine(world, one);
-  const { id, consumer } = await installBundle(world, one, options);
+  const { id, consumer } = await installBundle(world, one);
   return { world, machine, id, consumer };
-}
+});
 
 describe('WI-0290 migrate and its rollback', { timeout: 300_000 }, () => {
   // SDLC-TEST-CASE: WI-0290-10000000_TC-MIGRATE-REMOVES
@@ -228,7 +229,7 @@ describe('WI-0290 migrate and its rollback', { timeout: 300_000 }, () => {
 
   // SDLC-TEST-CASE: WI-0290-10000000_TC-ROLLBACK-REFUSALS
   it('WI-0290-10000000_TC-ROLLBACK-REFUSALS refuses with one line and changes nothing without a record, with a rolled-back record, and with an occupied path', async () => {
-    const { world, machine, id, consumer } = await legacyWorld({ bind: true });
+    const { world, machine, id, consumer } = await legacyWorld();
     const sameState = async (state: Awaited<ReturnType<typeof machineState>>): Promise<void> => expect(await machineState(world, machine, consumer)).toEqual(state);
 
     let state = await machineState(world, machine, consumer);
@@ -273,7 +274,8 @@ describe('WI-0290 migrate and its rollback', { timeout: 300_000 }, () => {
   // SDLC-TEST-CASE: WI-0290-10000000_TC-LEGACY-END-TO-END
   it('WI-0290-10000000_TC-LEGACY-END-TO-END --bind then migrate leave the installed layout with a passing doctor, and --link-source and --rollback in either order restore the legacy layout', async () => {
     const shimLine = (world: World): string => `'${join(world.home, '.sdlc', 'bin', 'sdlc')}'`;
-    for (const order of ['link-source-first', 'rollback-first'] as const) {
+    // Both orders start from the machine this migration leaves.
+    const migratedMachine = savedWorld(async (): Promise<{ world: World; machine: LegacyMachine; consumer: string }> => {
       const world = await createWorld();
       const machine = await createLegacyMachine(world, legacy);
       const consumer = await createConsumer(world, 'consumer', { legacy: true });
@@ -284,17 +286,20 @@ describe('WI-0290 migrate and its rollback', { timeout: 300_000 }, () => {
       expect(await commitChanges(world, consumer)).toEqual(['A .sdlc/binding.json', 'A scripts/init.mjs', ...LEGACY_FILES.map((path) => `D ${path}`)].sort());
 
       const migrated = await terminal(world, consumer, `${shimLine(world)} migrate`, { path: machine.path });
-      expect(migrated.code, `${order}: ${migrated.stderr}`).toBe(0);
+      expect(migrated.code, migrated.stderr).toBe(0);
       expect(outputLines(migrated)).toEqual([...machine.links.map(removedLine), EVAL_LINE]);
       expect(await linkTexts(machine.links)).toEqual([null, null, null]);
       expect(await commitCount(world, consumer)).toBe(commitsBefore + 1);
 
       const doctor = await terminal(world, consumer, [initLine(world.home), 'sdlc doctor'].join('\n'), { path: machine.path });
-      expect(doctor.code, `${order}: ${doctor.stdout}${doctor.stderr}`).toBe(0);
+      expect(doctor.code, `${doctor.stdout}${doctor.stderr}`).toBe(0);
       const checks = outputLines(doctor);
       expect(checks.map((line) => line.split(':')[0])).toEqual(['binding', 'init', 'source', 'bundle', 'hooks', 'agents', 'registry', 'PATH', 'node']);
       for (const line of checks) expect(line, line).toMatch(/^[A-Za-z]+: ok /u);
-
+      return { world, machine, consumer };
+    });
+    for (const order of ['link-source-first', 'rollback-first'] as const) {
+      const { world, machine, consumer } = await migratedMachine();
       const restoreLayout = async (): Promise<void> => {
         const result = await install(world, legacy, { cwd: consumer, args: ['--link-source', '--hooks'] });
         expect(result.code, `${order}: ${result.stderr}`).toBe(0);
