@@ -46,7 +46,8 @@ Most of the time goes to starting processes and repeating the same setup, hardly
 6. **Put only what is needed into a fixture.** Every extra file is copied, hashed, listed and deleted again.
 7. **Do not raise a time limit to make a slow test pass** before you know why it is slow.
 
-More parallel workers are no saving: what counts is the time with a single worker.
+More parallel workers are no saving: what counts is the time with a single worker. `vitest.config.ts` limits a run to two
+workers, because several agents run the suite on one machine at the same time. Do not raise the limit in a gate.
 
 ## Writing code that tests and hooks run often
 
