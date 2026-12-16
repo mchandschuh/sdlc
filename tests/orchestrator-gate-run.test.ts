@@ -23,9 +23,10 @@ const gitEnvironment = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CON
 // Generous: every test starts several node processes, and the suite may run on a loaded host.
 const TEST_TIMEOUT_MS = 60_000;
 const WAIT_TIMEOUT_MS = 30_000;
-// How long a waiting run is watched before the run ahead of it is released. Only a broken limit can make
-// a gate start inside it, so a slow host can let such a defect pass unnoticed but never fails a correct run.
-const HOLD_MS = 750;
+// How long a waiting run is watched, from the moment it has its place in the queue (see watchWaiting), before the run
+// ahead of it is released: more than two of its looks at the queue (GATE_TURN_POLL_MS is 100). Only a broken limit can
+// make a gate start inside it, so a slow host can let such a defect pass unnoticed but never fails a correct run.
+const HOLD_MS = 250;
 
 const temporaryDirectories: string[] = [];
 /** Every run leads its own process group, so one SIGKILL ends gate-run and its gate together. */
@@ -251,6 +252,19 @@ async function sleep(ms: number): Promise<void> {
   await new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
 }
 
+/**
+ * Waits until `queued` runs have a numbered turn file, the ones whose gate executes included, so that the waiting run has
+ * decided to wait or has started its gate; then watches it for HOLD_MS.
+ */
+async function watchWaiting(fx: Fixture, queued = 2): Promise<void> {
+  const directory = join(fx.main, '.git', 'sdlc-orchestrator', 'gate-turns');
+  await waitFor(`${queued} runs in the queue`, async () => {
+    const tickets = await Promise.all((await readdir(directory)).map((name) => readFile(join(directory, name), 'utf8').catch(() => '')));
+    return tickets.filter((ticket) => ticket !== '').length === queued;
+  });
+  await sleep(HOLD_MS);
+}
+
 /** The one `gate-start` and the `gate-end` events (none or one) the run of `agent` logged. */
 async function runEvents(fx: Fixture, agent: string): Promise<{ readonly start: GateEvent; readonly ends: GateEvent[] }> {
   const events = (await gateEvents(fx)).filter((event) => event.agent === agent);
@@ -325,7 +339,7 @@ describe('STATE gate-run', () => {
 
     const run3 = gateRun(fx.main, { workItem: 'WI-0003', agent: 'run-3', command: await gate(fx, 'g3') });
     await waitFor('the gate-start event of run 3', startLogged(fx, 'run-3'));
-    await sleep(HOLD_MS);
+    await watchWaiting(fx, 3);
     expect(await gateRecord(fx, 'g3', 'start'), 'gate 3 waits while two gates run').toBeUndefined();
 
     await release(fx, 'g1');
@@ -356,7 +370,7 @@ describe('STATE gate-run', () => {
     await waitFor('gate A to start', gateStarted(fx, 'gA'));
     const runB = gateRun(fx.main, { workItem: 'WI-0002', agent: 'run-b', command: commandB });
     await waitFor('the gate-start event of run B', startLogged(fx, 'run-b'));
-    await sleep(HOLD_MS);
+    await watchWaiting(fx);
     expect(await gateRecord(fx, 'gB', 'start'), 'gate B waits while gate A runs').toBeUndefined();
     const releasedAt = await release(fx, 'gA');
     const [resultA, resultB] = await Promise.all([runA.done, runB.done]);
@@ -442,7 +456,7 @@ describe('STATE gate-run', () => {
     await waitFor('gate A to start', gateStarted(fx, 'gA'));
     const runB = gateRun(fx.worktree, { workItem: 'WI-0002', agent: 'run-b', command: await gate(fx, 'gB') });
     await waitFor('the gate-start event of run B', startLogged(fx, 'run-b'));
-    await sleep(HOLD_MS);
+    await watchWaiting(fx);
     expect(await gateRecord(fx, 'gB', 'start'), 'gate B waits while run A holds the turn').toBeUndefined();
 
     const killedAt = Date.now();
@@ -561,13 +575,13 @@ describe('STATE gate-run', () => {
     await waitFor('gate A to start', gateStarted(fx, 'gA'));
     const runB = gateRun(fx.main, { workItem: 'steward', agent: 'sdlc-steward', command: commandB });
     await waitFor('the gate-start event of the steward run', startLogged(fx, 'sdlc-steward'));
-    await sleep(HOLD_MS);
+    await watchWaiting(fx);
     expect(await gateRecord(fx, 'gB', 'start'), 'the steward gate waits while gate A runs').toBeUndefined();
     await release(fx, 'gA');
     await waitFor('the steward gate to start', gateStarted(fx, 'gB'));
     const runC = gateRun(fx.worktree, { workItem: 'WI-0001', agent: 'run-c', command: commandC });
     await waitFor('the gate-start event of run C', startLogged(fx, 'run-c'));
-    await sleep(HOLD_MS);
+    await watchWaiting(fx);
     expect(await gateRecord(fx, 'gC', 'start'), 'gate C waits while the steward gate runs').toBeUndefined();
     await release(fx, 'gB');
     const resultB = await runB.done;
@@ -674,7 +688,7 @@ describe('STATE primary-gates', () => {
     await waitFor('gate A to start', gateStarted(fx, 'gA'));
     const primary = await primaryGates(fx);
     await waitFor('the turn file of primary-gates', () => turnOf(fx, primary.child.pid!));
-    await sleep(HOLD_MS);
+    await watchWaiting(fx);
     expect(await gateRecord(fx, 'p1', 'start'), 'the first primary gate waits while gate A runs').toBeUndefined();
     expect(await gateRecord(fx, 'p2', 'start'), 'the second primary gate waits while gate A runs').toBeUndefined();
     await release(fx, 'gA');
@@ -714,14 +728,14 @@ describe('STATE primary-gates', () => {
     await waitFor('the first primary gate to start', gateStarted(fx, 'p1'));
     const runB = gateRun(fx.worktree, { workItem: 'WI-0002', agent: 'run-b', command: await gate(fx, 'gB', { hold: true }) });
     await waitFor('the gate-start event of run B', startLogged(fx, 'run-b'));
-    await sleep(HOLD_MS);
+    await watchWaiting(fx);
     expect(await gateRecord(fx, 'gB', 'start'), 'gate B waits while the first primary gate runs').toBeUndefined();
     await release(fx, 'p1');
 
     // Exactly one of the second primary gate and gate B starts, and the other waits for it.
     const started = async (name: string) => (await gateRecord(fx, name, 'start')) !== undefined;
     await waitFor('the second primary gate or gate B to start', async () => (await started('p2')) || (await started('gB')));
-    await sleep(HOLD_MS);
+    await watchWaiting(fx);
     const first = (await started('p2')) ? 'p2' : 'gB';
     const second = first === 'p2' ? 'gB' : 'p2';
     expect(await started(second), `${second} waits while ${first} runs`).toBe(false);
@@ -757,7 +771,7 @@ describe('STATE primary-gates', () => {
     expect(await gateRecord(fx, 'gA', 'end'), 'gate A still runs').toBeUndefined();
     const runC = gateRun(fx.main, { workItem: 'WI-0003', agent: 'run-c', command: await gate(fx, 'gC') });
     await waitFor('the gate-start event of run C', startLogged(fx, 'run-c'));
-    await sleep(HOLD_MS);
+    await watchWaiting(fx, 3);
     expect(await gateRecord(fx, 'gC', 'start'), 'gate C waits while two gates run').toBeUndefined();
     await release(fx, 'gA');
     const resultA = await runA.done;
@@ -784,7 +798,7 @@ describe('STATE primary-gates', () => {
     await waitFor('the primary gate to start', gateStarted(fx, 'p1'));
     const runB = gateRun(fx.worktree, { workItem: 'WI-0002', agent: 'run-b', command: await gate(fx, 'gB') });
     await waitFor('the gate-start event of run B', startLogged(fx, 'run-b'));
-    await sleep(HOLD_MS);
+    await watchWaiting(fx);
     expect(await gateRecord(fx, 'gB', 'start'), 'gate B waits while the primary gate runs').toBeUndefined();
     await release(fx, 'p1');
     const [resultPrimary, resultB] = await Promise.all([primary.done, runB.done]);
@@ -813,7 +827,7 @@ describe('STATE primary-gates', () => {
     await waitFor('the primary gate to start', gateStarted(fx, 'p1'));
     const runB = gateRun(fx.worktree, { workItem: 'WI-0002', agent: 'run-b', command: await gate(fx, 'gB') });
     await waitFor('the gate-start event of run B', startLogged(fx, 'run-b'));
-    await sleep(HOLD_MS);
+    await watchWaiting(fx);
     expect(await gateRecord(fx, 'gB', 'start'), 'gate B waits while primary-gates holds the turn').toBeUndefined();
 
     const killedAt = Date.now();
@@ -854,7 +868,7 @@ describe('STATE primary-gates', () => {
     await waitFor('gate A to start', gateStarted(fx, 'gA'));
     const verify = await execFileAsync(process.execPath, [stateScript, 'primary-gates-verify'], { cwd: fx.main, encoding: 'utf8', env });
     expect(JSON.parse(verify.stdout), 'primary-gates-verify returns while the gate-run holds the only turn').toMatchObject({ branch: 'master', commit: secondMerge, started: true });
-    await sleep(HOLD_MS);
+    await watchWaiting(fx);
     expect(await startCount(fx, 'v1'), 'no verification gate starts while gate A runs').toBe(startsBefore);
     expect(await gateRecord(fx, 'gA', 'end'), 'gate A still runs').toBeUndefined();
 
@@ -900,7 +914,7 @@ describe('STATE primary-gates', () => {
     await waitFor('the gate of the bisect probe to start', gateStarted(fx, 'probe'));
     const runB = gateRun(fx.worktree, { workItem: 'WI-0002', agent: 'run-b', command: await gate(fx, 'gB') });
     await waitFor('the gate-start event of run B', startLogged(fx, 'run-b'));
-    await sleep(HOLD_MS);
+    await watchWaiting(fx);
     expect(await gateRecord(fx, 'gB', 'start'), 'gate B waits while the probe holds the turn').toBeUndefined();
     expect(await gateRecord(fx, 'probe', 'end'), 'the probe gate still runs').toBeUndefined();
 
