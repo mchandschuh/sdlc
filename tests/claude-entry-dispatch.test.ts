@@ -9,6 +9,7 @@ import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { repositoryIdentity } from '../src/core/repository-identity.js';
 import { validateAgainstSchema } from '../src/core/work-item-validation.js';
+import { runStateCommand } from './support/orchestrator-state.js';
 import { chmod, cp, symlink } from 'node:fs/promises';
 
 const execFileAsync = promisify(execFile);
@@ -240,13 +241,8 @@ interface StateRun {
 }
 
 async function state(root: string, args: readonly string[]): Promise<StateRun> {
-  try {
-    const { stdout } = await execFileAsync('node', [join(scripts, 'sdlc-orchestrator-state.mjs'), ...args, '--repository', root], { encoding: 'utf8', env: gitEnvironment });
-    return { status: 0, output: stdout.trim() ? JSON.parse(stdout) as Record<string, unknown> : {} };
-  } catch (error) {
-    const failed = error as { code?: number; stdout?: string };
-    return { status: failed.code ?? 1, output: failed.stdout?.trim() ? JSON.parse(failed.stdout) as Record<string, unknown> : {} };
-  }
+  const { status, stdout } = await runStateCommand([...args, '--repository', root], gitEnvironment);
+  return { status, output: stdout.trim() ? JSON.parse(stdout) as Record<string, unknown> : {} };
 }
 
 function ownedTask(id: string, status: string, owned: readonly string[]): string {
@@ -1850,13 +1846,7 @@ interface StateResult {
 
 /** Like `state`, but keeps standard output as text and standard error. */
 async function stateResult(repository: string, args: readonly string[]): Promise<StateResult> {
-  try {
-    const { stdout, stderr } = await execFileAsync('node', [join(scripts, 'sdlc-orchestrator-state.mjs'), ...args, '--repository', repository], { encoding: 'utf8', env: gitEnvironment });
-    return { status: 0, stdout, stderr };
-  } catch (error) {
-    const failed = error as { code?: number; stdout?: string; stderr?: string };
-    return { status: failed.code ?? 1, stdout: failed.stdout ?? '', stderr: failed.stderr ?? '' };
-  }
+  return runStateCommand([...args, '--repository', repository], gitEnvironment);
 }
 
 type Report = Record<string, unknown> & {
@@ -3143,15 +3133,8 @@ function at(start: string, offsetMs: number): string {
 
 /** The `usage` command of the state script, with its stderr and an optional environment (HOME). */
 async function usage(root: string, args: readonly string[], env: Record<string, string> = {}): Promise<UsageRun> {
-  try {
-    const { stdout, stderr } = await execFileAsync('node', [join(scripts, 'sdlc-orchestrator-state.mjs'), 'usage', ...args, '--repository', root], {
-      encoding: 'utf8', env: { ...gitEnvironment, ...env },
-    });
-    return { status: 0, stdout, stderr, report: JSON.parse(stdout) as UsageReport };
-  } catch (error) {
-    const failed = error as { code?: number; stdout?: string; stderr?: string };
-    return { status: failed.code ?? 1, stdout: failed.stdout ?? '', stderr: failed.stderr ?? '' };
-  }
+  const result = await runStateCommand(['usage', ...args, '--repository', root], { ...gitEnvironment, ...env });
+  return result.status === 0 ? { ...result, report: JSON.parse(result.stdout) as UsageReport } : result;
 }
 
 /** FIX-USAGE-REPO: a temporary Git repository with one commit; its path as Git reports it. */
@@ -5073,13 +5056,8 @@ async function reclassify(root: string): Promise<ReloadReport> {
 
 /** Runs the state script and returns its exit code and raw standard output (gates print plain lines). */
 async function stateText(root: string, args: readonly string[]): Promise<{ status: number; stdout: string }> {
-  try {
-    const { stdout } = await execFileAsync('node', [join(scripts, 'sdlc-orchestrator-state.mjs'), ...args, '--repository', root], { encoding: 'utf8', env: gitEnvironment });
-    return { status: 0, stdout: stdout.trim() };
-  } catch (error) {
-    const failed = error as { code?: number; stdout?: string };
-    return { status: failed.code ?? 1, stdout: failed.stdout?.trim() ?? '' };
-  }
+  const { status, stdout } = await runStateCommand([...args, '--repository', root], gitEnvironment);
+  return { status, stdout: stdout.trim() };
 }
 
 async function printedConfig(root: string): Promise<Record<string, unknown>> {

@@ -13,6 +13,7 @@ import { cp, mkdir, mkdtemp, readdir, realpath, rm, symlink, writeFile } from 'n
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { runStateCommand } from './orchestrator-state.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -153,13 +154,8 @@ export interface StateRun {
 
 /** Runs the orchestrator state script against the fixture repository `root`; the exit status and its JSON output. */
 export async function state(root: string, args: readonly string[]): Promise<StateRun> {
-  try {
-    const { stdout } = await execFileAsync('node', [join(scripts, 'sdlc-orchestrator-state.mjs'), ...args, '--repository', root], { encoding: 'utf8', env: gitEnvironment });
-    return { status: 0, output: stdout.trim() ? JSON.parse(stdout) as Record<string, unknown> : {} };
-  } catch (error) {
-    const failed = error as { code?: number; stdout?: string };
-    return { status: failed.code ?? 1, output: failed.stdout?.trim() ? JSON.parse(failed.stdout) as Record<string, unknown> : {} };
-  }
+  const { status, stdout } = await runStateCommand([...args, '--repository', root], gitEnvironment);
+  return { status, output: stdout.trim() ? JSON.parse(stdout) as Record<string, unknown> : {} };
 }
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -1771,8 +1771,12 @@ const commands = {
   },
 };
 
-if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
-  const [name, ...rest] = process.argv.slice(2);
+/**
+ * Run one command line (the arguments after the script's path) and return its exit status. The command prints with
+ * console.log, and a failure prints one line with console.error and is status 1.
+ */
+export async function runCommandLine(argv) {
+  const [name, ...rest] = argv;
   try {
     if (!name || !(name in commands)) throw new UsageError(`unknown command "${name ?? ''}"; expected one of ${Object.keys(commands).join(', ')}`);
     let options;
@@ -1787,9 +1791,13 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
     if (!root) throw new UsageError(`not inside a Git repository: ${start}`);
     delete options.repository;
     // gate-run, primary-gates and primary-gates-rerun are the asynchronous commands: they wait for a turn.
-    process.exitCode = (await withCommonDirectoryMemo(() => commands[name](root, options))) ?? 0;
+    return (await withCommonDirectoryMemo(() => commands[name](root, options))) ?? 0;
   } catch (error) {
     console.error(`sdlc-orchestrator-state: ${error instanceof Error ? error.message : String(error)}`);
-    process.exitCode = 1;
+    return 1;
   }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
+  process.exitCode = await runCommandLine(process.argv.slice(2));
 }
