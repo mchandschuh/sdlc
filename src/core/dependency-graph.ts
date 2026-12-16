@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import YAML from 'yaml';
 import { discoverTasks, DiscoveryError, type TaskSummary } from './discovery.js';
+import { parseYaml } from './yaml-source.js';
 
 export type DependencyFindingCode = 'DUPLICATE_TASK_UID' | 'DUPLICATE_ORDER_KEY' | 'MISSING_DEPENDENCY' | 'SELF_DEPENDENCY' | 'DEPENDENCY_CYCLE';
 
@@ -62,7 +62,7 @@ async function readTaskEnvelopes(repositoryRoot: string, workItemId: string, sum
   for (const summary of summaries) {
     try {
       const source = await readFile(join(repositoryRoot, summary.path), 'utf8');
-      const envelope = (summary.path.endsWith('.json') ? JSON.parse(source) : YAML.parse(source)) as Record<string, unknown>;
+      const envelope = (summary.path.endsWith('.json') ? JSON.parse(source) : parseYaml(source)) as Record<string, unknown>;
       const task = envelope.task as Record<string, unknown> | undefined;
       const dependsOn = Array.isArray(envelope.dependsOn) && envelope.dependsOn.every((value) => typeof value === 'string') ? envelope.dependsOn as string[] : [];
       const orderKey = typeof envelope.orderKey === 'string' ? envelope.orderKey : '';

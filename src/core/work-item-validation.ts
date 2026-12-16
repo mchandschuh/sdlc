@@ -8,7 +8,6 @@ import { dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { format, promisify } from 'node:util';
 import type { Ajv2020, AnySchemaObject, ValidateFunction } from 'ajv/dist/2020.js';
-import YAML from 'yaml';
 import type { CachedRegistrySchemaFileSystem } from '../vendor/schema-validate/core/schema/cached-registry-schema-resolver.js';
 import type { SchemaResolver } from '../vendor/schema-validate/core/schema/resolver-contract.js';
 import { discoverTasks, DiscoveryError, type TaskSummary } from './discovery.js';
@@ -22,6 +21,7 @@ import { validateWorkItemDependencies } from './work-item-dependencies.js';
 import { amendsRefPaths, validateAmendmentLinks } from './work-item-amendments.js';
 import { isPlainObject, missingOverrides } from './work-item-overrides.js';
 import { parseRequestDocument } from './work-item-request.js';
+import { parseYaml } from './yaml-source.js';
 
 export const WORK_ITEM_VALIDATION_SCHEMA = 'https://schemas.handschuh.dev/sdlc/work-item-validation/v2';
 
@@ -778,10 +778,10 @@ async function statIdentity(repositoryRoot: string, repositoryPath: string, work
 
 async function validateTask(repositoryRoot: string, schemaRoot: string, temporaryDirectory: string, workItemId: string, task: TaskSummary): Promise<WorkItemObjectValidation> {
   const path = resolve(repositoryRoot, task.path);
-  const relativeTaskSchema = taskSchemaPath((YAML.parse(await readFile(path, 'utf8')) as Record<string, unknown>).task && typeof (YAML.parse(await readFile(path, 'utf8')) as Record<string, any>).task.taskSchema === 'string'
-    ? (YAML.parse(await readFile(path, 'utf8')) as Record<string, any>).task.taskSchema
+  const relativeTaskSchema = taskSchemaPath((parseYaml(await readFile(path, 'utf8')) as Record<string, unknown>).task && typeof (parseYaml(await readFile(path, 'utf8')) as Record<string, any>).task.taskSchema === 'string'
+    ? (parseYaml(await readFile(path, 'utf8')) as Record<string, any>).task.taskSchema
     : '');
-  const document = YAML.parse(await readFile(path, 'utf8')) as Record<string, any>;
+  const document = parseYaml(await readFile(path, 'utf8')) as Record<string, any>;
   const envelopePath = await writeJson(temporaryDirectory, `${task.taskUid}.envelope.json`, document);
   const payloadPath = await writeJson(temporaryDirectory, `${task.taskUid}.payload.json`, { status: document.task?.status, intent: document.task?.intent, result: document.task?.result });
   const findings = [

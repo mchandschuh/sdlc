@@ -3,8 +3,8 @@ import { readFile, readdir, stat as statFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
-import YAML from 'yaml';
 import { parseRequestDocument } from './work-item-request.js';
+import { InvalidYamlDocumentError, parseSingleYamlDocument, parseYaml } from './yaml-source.js';
 
 const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
 const TASK_UID = /^[A-Z]{1,10}-[0-9]+-[0-9]{8}$/u;
@@ -141,7 +141,7 @@ async function statObjectMetadata(repositoryRoot: string, repositoryPath: string
   if (!taskMatch) return generic;
   try {
     const taskPath = join(repositoryRoot, repositoryPath);
-    const document = YAML.parse(await readFile(taskPath, 'utf8')) as Record<string, unknown>;
+    const document = parseYaml(await readFile(taskPath, 'utf8')) as Record<string, unknown>;
     const taskUid = typeof document.taskUid === 'string' ? document.taskUid : '';
     const taskType = typeof document.taskType === 'string' ? document.taskType : '';
     if (!TASK_UID.test(taskUid) || !taskType || !document.task || typeof document.task !== 'object') return generic;
@@ -248,6 +248,15 @@ export async function enumerateWorkItemObjects(directory: string, root = directo
   return files.sort((left, right) => relative(root, left).localeCompare(relative(root, right), undefined, { numeric: true }));
 }
 
+function taskDocumentValue(source: string, path: string): unknown {
+  try {
+    return parseSingleYamlDocument(source);
+  } catch (error) {
+    if (error instanceof InvalidYamlDocumentError) throw new DiscoveryError(`Invalid YAML task document: ${path}`);
+    throw error;
+  }
+}
+
 export async function discoverTasks(repositoryRoot: string, workItemId: string): Promise<DiscoveryReport<TaskSummary>> {
   if (!WORK_ITEM_ID.test(workItemId)) throw new DiscoveryError(`Invalid work-item ID: ${workItemId}`);
   const workItemPath = containedPath(repositoryRoot, `.docs/work-items/${workItemId}/work-item.json`);
@@ -263,11 +272,7 @@ export async function discoverTasks(repositoryRoot: string, workItemId: string):
   for (const path of files) {
     try {
       const source = await readFile(path, 'utf8');
-      const envelope = recordObject(path.endsWith('.json') ? JSON.parse(source) : (() => {
-        const documents = YAML.parseAllDocuments(source, { version: '1.2', uniqueKeys: true });
-        if (documents.length !== 1 || documents[0]!.errors.length > 0) throw new DiscoveryError(`Invalid YAML task document: ${path}`);
-        return documents[0]!.toJSON();
-      })(), path);
+      const envelope = recordObject(path.endsWith('.json') ? JSON.parse(source) : taskDocumentValue(source, path), path);
       const task = recordObject(envelope.task, path);
       const taskUid = typeof envelope.taskUid === 'string' ? envelope.taskUid : '';
       const taskType = typeof envelope.taskType === 'string' ? envelope.taskType : '';

@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, relative, resolve, sep } from 'node:path';
-import YAML from 'yaml';
 import { discoverTasks, DiscoveryError } from './discovery.js';
 import { validateReference } from './reference.js';
 import { globalResourceId, repositoryIdentifier } from './global-reference.js';
 import { taskOwnedParts } from './identifier.js';
+import { parseYaml } from './yaml-source.js';
 
 export const REFERENCE_RESOLUTION_SCHEMA = 'https://schemas.handschuh.dev/sdlc/ref/resolution/v2';
 
@@ -180,7 +180,7 @@ async function parseDocument(repositoryRoot: string, requestedPath: string): Pro
     return { fullPath, repositoryPath: repositoryPath(repositoryRoot, fullPath), format: 'json', value: JSON.parse(source) };
   }
   if (extension === '.yaml' || extension === '.yml') {
-    return { fullPath, repositoryPath: repositoryPath(repositoryRoot, fullPath), format: 'yaml', value: YAML.parse(source) };
+    return { fullPath, repositoryPath: repositoryPath(repositoryRoot, fullPath), format: 'yaml', value: parseYaml(source) };
   }
   throw new DiscoveryError(`Unsupported reference document format: ${requestedPath}`);
 }
