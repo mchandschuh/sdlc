@@ -1115,17 +1115,12 @@ function planningHasBegun(objects: Json, primary: Json, workItemId: Json) {
 
 /**
  * Whether the committed `.docs/repository-guidelines.md` of the primary branch is `valid`, `missing` or `invalid`
- * (WI-0267). The format rule is not copied here: a committed file is checked by `sdlc guidelines validate`, run from the
- * sdlc checkout this build belongs to in `root`, which reads the same committed file of the primary branch.
+ * (WI-0267), by the rule of `sdlc guidelines validate` (repository-guidelines.ts) on the same committed file.
  */
-function guidelinesState(root: Json, objects: Json, primary: Json): 'valid' | 'missing' | 'invalid' {
-  if (show(objects, primary, GUIDELINES_PATH) === undefined) return 'missing';
-  try {
-    execFileSync(process.execPath, [join(lib().SDLC_ROOT, 'bin', 'cli.js'), 'guidelines', 'validate', '--json'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-    return 'valid';
-  } catch {
-    return 'invalid';
-  }
+function guidelinesState(objects: Json, primary: Json): 'valid' | 'missing' | 'invalid' {
+  const source = show(objects, primary, GUIDELINES_PATH);
+  if (source === undefined) return 'missing';
+  return parseRepositoryGuidelines(source).findings.length === 0 ? 'valid' : 'invalid';
 }
 
 let scoreValidator: ValidateFunction | null | undefined;
@@ -1791,7 +1786,7 @@ function classify(root: Json, options: Json, collected?: Json) {
         // planning (WI-0267): `accept`, or `blocked` while the guidelines it is checked against are missing or invalid.
         // A planning branch with planning commits counts as accepted; every other request is classified as before.
         if (config.acceptance === 'on' && decision === undefined && !planningHasBegun(objects, fallbackPrimary, workItemId)) {
-          const guidelines = guidelinesState(root, objects, fallbackPrimary);
+          const guidelines = guidelinesState(objects, fallbackPrimary);
           if (guidelines === 'missing') push({ stage: 'blocked', reason: `${GUIDELINES_PATH} is missing on the primary branch (${fallbackPrimary}), so the request cannot be checked` });
           else if (guidelines === 'invalid') push({ stage: 'blocked', reason: `${GUIDELINES_PATH} on the primary branch (${fallbackPrimary}) does not validate, so the request cannot be checked` });
           else push({ stage: 'accept', reason: 'request awaits an acceptance decision (request only)' });
