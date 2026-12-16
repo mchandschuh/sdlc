@@ -1,11 +1,8 @@
-import { execFile } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { basename, resolve } from 'node:path';
-import { promisify } from 'node:util';
 import { BINDING_PATH } from './repository-binding.js';
 import { DiscoveryError } from './discovery.js';
-
-const execFileAsync = promisify(execFile);
 
 /** Where an identity comes from. */
 export type RepositoryIdentitySource = 'binding' | 'remote' | 'path';
@@ -52,10 +49,9 @@ function gitEnvironment(): NodeJS.ProcessEnv {
 }
 
 /** One local, read-only Git command in `directory`; the trimmed-free stdout, or undefined when Git fails. */
-async function readGit(directory: string, args: readonly string[]): Promise<string | undefined> {
+function readGit(directory: string, args: readonly string[]): string | undefined {
   try {
-    const result = await execFileAsync('git', ['-C', directory, ...args], { encoding: 'utf8', env: gitEnvironment(), maxBuffer: 16 * 1024 * 1024 });
-    return result.stdout;
+    return execFileSync('git', ['-C', directory, ...args], { encoding: 'utf8', env: gitEnvironment(), maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
   } catch {
     return undefined;
   }
@@ -94,10 +90,10 @@ export function committedRepositoryId(text: string): string | undefined {
 }
 
 /** The root of the main checkout of the repository that contains `directory`: for a linked worktree, the checkout of the common Git directory. */
-async function mainCheckout(directory: string): Promise<string | undefined> {
-  const toplevel = (await readGit(directory, ['rev-parse', '--show-toplevel']))?.trim();
+function mainCheckout(directory: string): string | undefined {
+  const toplevel = readGit(directory, ['rev-parse', '--show-toplevel'])?.trim();
   if (!toplevel) return undefined;
-  const listing = await readGit(toplevel, ['worktree', 'list', '--porcelain']);
+  const listing = readGit(toplevel, ['worktree', 'list', '--porcelain']);
   const first = listing?.split('\n').find((line) => line.startsWith('worktree '));
   const bare = listing?.split('\n\n')[0]?.split('\n').includes('bare') ?? false;
   if (first === undefined || bare) return toplevel;
@@ -105,9 +101,9 @@ async function mainCheckout(directory: string): Promise<string | undefined> {
 }
 
 /** The primary branch of the repository at `root`: `master` when it exists, otherwise `main`; undefined when neither does. */
-async function primaryBranch(root: string): Promise<(typeof PRIMARY_BRANCHES)[number] | undefined> {
+function primaryBranch(root: string): (typeof PRIMARY_BRANCHES)[number] | undefined {
   for (const branch of PRIMARY_BRANCHES) {
-    if (await readGit(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`]) !== undefined) return branch;
+    if (readGit(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`]) !== undefined) return branch;
   }
   return undefined;
 }
@@ -126,25 +122,31 @@ function pathIdentity(path: string): RepositoryIdentity {
  * - otherwise the same of the absolute root of the main checkout: source `path`. A path that does not exist or is
  *   not inside a Git repository gets the `path` identity of the path as given.
  * The slug is the directory name of the root and is a display name only. Nothing is written.
+ * Synchronous, because the configuration resolution of .claude/scripts/sdlc-configuration.mjs is.
  */
-export async function repositoryIdentity(path: string): Promise<RepositoryIdentity> {
-  const root = await mainCheckout(path);
+export function repositoryIdentitySync(path: string): RepositoryIdentity {
+  const root = mainCheckout(path);
   if (root === undefined) return pathIdentity(path);
   const slug = basename(root);
-  const branch = await primaryBranch(root);
+  const branch = primaryBranch(root);
   if (branch !== undefined) {
-    const entry = await readGit(root, ['ls-tree', '--name-only', '-z', `refs/heads/${branch}`, '--', BINDING_PATH]);
+    const entry = readGit(root, ['ls-tree', '--name-only', '-z', `refs/heads/${branch}`, '--', BINDING_PATH]);
     if (entry !== undefined && entry.split('\0').includes(BINDING_PATH)) {
-      const content = await readGit(root, ['cat-file', 'blob', `refs/heads/${branch}:${BINDING_PATH}`]);
+      const content = readGit(root, ['cat-file', 'blob', `refs/heads/${branch}:${BINDING_PATH}`]);
       const id = content === undefined ? undefined : committedRepositoryId(content);
       if (id === undefined) throw new DiscoveryError(`${BINDING_PATH} on branch ${branch} of ${root} is not valid JSON with a repositoryId of 32 lowercase hex characters.`);
       return { id, source: 'binding', root, slug };
     }
   }
-  const origin = (await readGit(root, ['config', '--get', 'remote.origin.url']))?.trim();
+  const origin = readGit(root, ['config', '--get', 'remote.origin.url'])?.trim();
   if (origin) {
     const normalized = normalizeRemoteUrl(origin);
     if (normalized) return { id: hashIdentity(normalized), source: 'remote', root, slug };
   }
   return { id: hashIdentity(root), source: 'path', root, slug };
+}
+
+/** {@link repositoryIdentitySync} as a promise: an invalid binding rejects it. */
+export async function repositoryIdentity(path: string): Promise<RepositoryIdentity> {
+  return repositoryIdentitySync(path);
 }

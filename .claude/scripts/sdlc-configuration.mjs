@@ -14,15 +14,15 @@
 // <sdlc home> is SDLC_HOME when it is set and not empty, otherwise <home directory>/.sdlc.
 //
 // This module is a build-free ES module with no top-level await: it is loaded synchronously from CommonJS
-// (`require` of an ES module) and from the orchestrator scripts. It imports nothing of the sdlc repository. The
-// repository identity is asynchronous TypeScript (dist/core/repository-identity.js); a caller that is synchronous
-// passes an `identity` function of its own, and `readIdentitySync` runs that function in a child process.
+// (`require` of an ES module) and from the orchestrator scripts. It imports nothing of the sdlc repository when
+// it is loaded: `readIdentitySync` loads the repository identity (dist/core/repository-identity.js) when it is first
+// needed, unless the caller passes an `identity` function of its own.
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, readFileSync, statSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 
 export const CONFIG_SCHEMA_V1 = 'https://schemas.handschuh.dev/sdlc/config/v1';
 export const CONFIG_SCHEMA_V2 = 'https://schemas.handschuh.dev/sdlc/config/v2';
@@ -214,31 +214,17 @@ export function readCommittedFile(start) {
 
 /**
  * The identity ({ id, slug }) of the repository containing `path`, from dist/core/repository-identity.js of
- * `sdlcRoot`, run in a child process so a synchronous caller can use the asynchronous function as it is. Throws an
- * Error saying to run `yarn build` when the module is missing, and the identity function's own error otherwise.
+ * `sdlcRoot`, loaded on first use (`require` of an ES module is synchronous). Throws an Error saying to run `yarn build`
+ * when the module is missing or older than this script, and the identity function's own error otherwise.
  */
 export function readIdentitySync(path, sdlcRoot) {
   const module = join(sdlcRoot, 'dist', 'core', 'repository-identity.js');
-  if (!existsSync(module)) throw new Error(`${module} is missing; run \`yarn build\` in the sdlc checkout (the per-user repository file is named from the repository identity)`);
-  const program = [
-    `const { repositoryIdentity } = await import(${JSON.stringify(pathToFileURL(module).href)});`,
-    'try {',
-    '  const identity = await repositoryIdentity(process.env.SDLC_IDENTITY_PATH);',
-    '  console.log(JSON.stringify({ id: identity.id, slug: identity.slug }));',
-    '} catch (error) {',
-    '  console.error(error instanceof Error ? error.message : String(error));',
-    '  process.exit(1);',
-    '}',
-  ].join('\n');
-  try {
-    const stdout = execFileSync(process.execPath, ['--input-type=module', '-e', program], {
-      encoding: 'utf8', env: { ...gitEnvironment(), SDLC_IDENTITY_PATH: resolve(path) }, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1024 * 1024,
-    });
-    return JSON.parse(stdout);
-  } catch (error) {
-    const detail = String(error?.stderr ?? '').trim();
-    throw new Error(detail || (error instanceof Error ? error.message : String(error)));
-  }
+  const build = 'run `yarn build` in the sdlc checkout (the per-user repository file is named from the repository identity)';
+  if (!existsSync(module)) throw new Error(`${module} is missing; ${build}`);
+  const { repositoryIdentitySync } = createRequire(import.meta.url)(module);
+  if (typeof repositoryIdentitySync !== 'function') throw new Error(`${module} is out of date; ${build}`);
+  const { id, slug } = repositoryIdentitySync(resolve(path));
+  return { id, slug };
 }
 
 /** The JSON pointer of `segments` (RFC 6901 escaping). */
