@@ -1,13 +1,16 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFile } from 'node:child_process';
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { accessSync, constants, existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { cp, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { accessSync, constants, existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { delimiter, extname, isAbsolute, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { format, promisify } from 'node:util';
+import type { Ajv2020, AnySchemaObject, ValidateFunction } from 'ajv/dist/2020.js';
 import YAML from 'yaml';
+import type { CachedRegistrySchemaFileSystem } from '../vendor/schema-validate/core/schema/cached-registry-schema-resolver.js';
+import type { SchemaResolver } from '../vendor/schema-validate/core/schema/resolver-contract.js';
 import { discoverTasks, DiscoveryError, type TaskSummary } from './discovery.js';
 import { validateReference } from './reference.js';
 import { isPendingResolution, resolveReference, type TaskContext } from './reference-resolution.js';
@@ -283,17 +286,29 @@ async function validateTaskPayload(
   const statusPolicy = typeof lifecycleStatus === 'string' ? policy.statuses[lifecycleStatus] : undefined;
   if (statusPolicy?.result !== 'optional') return validateDocument(join(schemaRoot, 'schemas'), schemaPath, documentPath, cwd);
 
+  const schemasDirectory = join(schemaRoot, 'schemas');
+  const relaxed = relaxedTaskSchema(await readFile(join(schemasDirectory, schemaPath), 'utf8'));
+  const inProcess = await validateDocumentInProcess(schemasDirectory, join(schemasDirectory, schemaPath), documentPath, cwd, validatorEnvironment(documentPath), relaxed);
+  if (inProcess) return inProcess;
+
   const relaxedRegistry = join(temporaryDirectory, `${taskUid}-schemas`);
-  await cp(join(schemaRoot, 'schemas'), relaxedRegistry, { recursive: true });
-  const relaxedSchemaPath = join(relaxedRegistry, schemaPath);
-  const relaxedSchema = JSON.parse(await readFile(relaxedSchemaPath, 'utf8')) as {
-    required?: string[];
-    properties?: Record<string, unknown>;
-  };
-  relaxedSchema.required = (relaxedSchema.required ?? []).filter((property) => property !== 'result');
-  relaxedSchema.properties = { ...(relaxedSchema.properties ?? {}), result: {} };
-  await writeFile(relaxedSchemaPath, JSON.stringify(relaxedSchema, null, 2));
+  await cp(schemasDirectory, relaxedRegistry, { recursive: true });
+  await writeFile(join(relaxedRegistry, schemaPath), relaxed);
   return validateDocument(relaxedRegistry, schemaPath, documentPath, cwd);
+}
+
+/** The text of a task schema that does not require `result` and accepts any value for it. */
+function relaxedTaskSchema(source: string): string {
+  const schema = JSON.parse(source) as { required?: string[]; properties?: Record<string, unknown> };
+  schema.required = (schema.required ?? []).filter((property) => property !== 'result');
+  schema.properties = { ...(schema.properties ?? {}), result: {} };
+  return JSON.stringify(schema, null, 2);
+}
+
+/** The result of validating one instance. */
+interface ValidationReport {
+  readonly valid: boolean;
+  readonly errors: readonly { readonly instancePath: string; readonly keyword: string; readonly message: string }[];
 }
 
 /** The part of the schema-validate package's public API that validates one instance the way its CLI does. */
@@ -303,12 +318,9 @@ interface SchemaValidatePackage {
     readonly homeDirectory: string;
     readonly environment: Readonly<Record<string, string | undefined>>;
   }) => { list(selection: 'all'): Promise<readonly { readonly directory: string }[]> };
-  readonly CachedRegistrySchemaResolver: new (options: { readonly registryConfiguration: unknown }) => unknown;
+  readonly CachedRegistrySchemaResolver: new (options: { readonly registryConfiguration: unknown; readonly fileSystem?: CachedRegistrySchemaFileSystem }) => unknown;
   readonly SchemaInstanceValidator: new (options: { readonly schemaResolver: unknown }) => {
-    validateAsync(schema: unknown, instance: unknown, options: { readonly documentPath: string; readonly schemaRoots: readonly string[] }): Promise<{
-      readonly valid: boolean;
-      readonly errors: readonly { readonly instancePath: string; readonly keyword: string; readonly message: string }[];
-    }>;
+    validateAsync(schema: unknown, instance: unknown, options: { readonly documentPath: string; readonly schemaRoots: readonly string[] }): Promise<ValidationReport>;
   };
 }
 
@@ -406,23 +418,118 @@ function captureValidatorConsoleOutput(): void {
   }
 }
 
+/** A compiled schema of the package's own validator, with what compiling it wrote to the console. */
+interface CompiledSchema {
+  readonly fingerprint: string;
+  readonly compileOutput: ValidatorOutput;
+  readonly validate: ValidateFunction;
+}
+
+/** Compiled schemas by schema file, registry roots and relaxed text, least recently used first. */
+const compiledSchemas = new Map<string, CompiledSchema>();
+const COMPILED_SCHEMA_LIMIT = 32;
+
+/**
+ * The identity of every file and directory below the registry roots: inode, size, and the nanosecond modification and
+ * change times. Any change to a registry gives another fingerprint, so a compiled schema is never used for schemas
+ * other than the ones it was compiled from.
+ */
+function registryFingerprint(roots: readonly string[]): string {
+  const entries: string[] = [];
+  const visit = (directory: string): void => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const path = join(directory, entry.name);
+      if (entry.isDirectory()) visit(path);
+      else if (entry.isFile() && entry.name.endsWith('.json')) {
+        const stats = lstatSync(path, { bigint: true });
+        entries.push(`${path}\0${stats.ino}\0${stats.size}\0${stats.mtimeNs}\0${stats.ctimeNs}`);
+      }
+    }
+  };
+  for (const root of new Set(roots)) visit(root);
+  return entries.sort().join('\n');
+}
+
+/**
+ * Validate `document` with the package's own validator, compiling `schemaFile` only when no compiled schema of the same
+ * file, registry roots and registry content exists. `relaxed`, when given, is the text used for `schemaFile` in place of
+ * its content. A schema that does not compile is not kept.
+ */
+async function validateWithCompiledSchema(
+  schemaValidate: SchemaValidatePackage,
+  registryConfiguration: unknown,
+  schemaFile: string,
+  schemaRoots: readonly string[],
+  document: unknown,
+  output: ValidatorOutput,
+  relaxed: string | undefined,
+): Promise<ValidationReport> {
+  const key = [schemaFile, ...schemaRoots, relaxed ?? ''].join('\0');
+  const fingerprint = registryFingerprint([dirname(schemaFile), ...schemaRoots]);
+  let compiled = compiledSchemas.get(key);
+  compiledSchemas.delete(key);
+  if (compiled?.fingerprint !== fingerprint) {
+    const schema = JSON.parse(relaxed ?? await readFile(schemaFile, 'utf8')) as unknown;
+    const overlay = relaxed === undefined ? {} : { fileSystem: registryFileSystem(schemaFile, relaxed) };
+    const resolver = new schemaValidate.CachedRegistrySchemaResolver({ registryConfiguration, ...overlay }) as SchemaResolver;
+    let ajv: Parameters<SchemaResolver['register']>[0] | undefined;
+    const schemaResolver = {
+      register: (instance: Parameters<SchemaResolver['register']>[0], context: Parameters<SchemaResolver['register']>[1]) => {
+        ajv = instance;
+        return resolver.register(instance, context);
+      },
+      createLoadSchema: (context: Parameters<SchemaResolver['createLoadSchema']>[0]) => resolver.createLoadSchema(context),
+    };
+    const report = await new schemaValidate.SchemaInstanceValidator({ schemaResolver }).validateAsync(schema, document, { documentPath: schemaFile, schemaRoots });
+    // Ajv returns the function it compiled for the same schema object; a schema that failed to compile throws again.
+    let validate: ValidateFunction;
+    try {
+      validate = (ajv as unknown as Ajv2020).compile(schema as AnySchemaObject);
+    } catch {
+      return report;
+    }
+    compiledSchemas.set(key, { fingerprint, compileOutput: { ...output }, validate });
+    if (compiledSchemas.size > COMPILED_SCHEMA_LIMIT) compiledSchemas.delete(compiledSchemas.keys().next().value!);
+    return report;
+  }
+  compiledSchemas.set(key, compiled);
+  output.stdout += compiled.compileOutput.stdout;
+  output.stderr += compiled.compileOutput.stderr;
+  if (compiled.validate(document)) return { valid: true, errors: [] };
+  return {
+    valid: false,
+    errors: (compiled.validate.errors ?? []).map((error) => ({ instancePath: error.instancePath || '$', keyword: error.keyword, message: error.message ?? 'is invalid' })),
+  };
+}
+
+/** The file system of a schema resolver that reads `text` for `schemaFile` and every other file from disk. */
+function registryFileSystem(schemaFile: string, text: string): CachedRegistrySchemaFileSystem {
+  return {
+    readFileSync: (path) => path === schemaFile ? text : readFileSync(path, 'utf8'),
+    readFile: async (path) => path === schemaFile ? text : readFile(path, 'utf8'),
+    readdirSync: (path) => readdirSync(path, { withFileTypes: true }),
+    readdir: (path) => readdir(path, { withFileTypes: true }),
+    realpathSync: (path) => realpathSync(path),
+    realpath: (path) => realpath(path),
+  };
+}
+
 /**
  * Validate one document in this process with the schema-validate package that the selected validator executable
  * belongs to, reproducing what its `--root --schema --document` command does in a process started with `cwd` and
- * `environment`: the registry locations it reads (app under cwd, home under HOME, env from SDLC_CONFIG), a fresh
- * schema resolver and Ajv instance per document, and its output, where anything the package writes to the console
+ * `environment`: the registry locations it reads (app under cwd, home under HOME, env from SDLC_CONFIG) and its output, where anything the package writes to the console
  * comes before the `FAIL` report, standard output before standard error. Returns undefined, so that the
  * validator runs as a process instead, whenever the result could differ from the CLI's: the executable is not
  * that package's CLI, the package cannot be loaded, or a path, the registry, the schema, or the document is not
  * one the in-process route handles.
  */
-async function validateDocumentInProcess(schemaRoot: string, schemaFile: string, documentPath: string, cwd: string, environment: NodeJS.ProcessEnv): Promise<string[] | undefined> {
+async function validateDocumentInProcess(schemaRoot: string, schemaFile: string, documentPath: string, cwd: string, environment: NodeJS.ProcessEnv, relaxed?: string): Promise<string[] | undefined> {
   try {
     if (![schemaRoot, schemaFile, documentPath, cwd].every(isAbsolute) || extname(documentPath).toLowerCase() !== '.json') return undefined;
     // The package's own validator is the vendored code of this build, which needs no executable file to be loaded.
     const configured = validatorExecutable();
     const executable = configured === bundledValidator ? bundledValidator : executableFile(configured, cwd, environment);
-    if (!executable) return undefined;
+    if (!executable || (relaxed !== undefined && executable !== bundledValidator)) return undefined;
     let loading = schemaValidatePackages.get(executable);
     if (!loading) {
       loading = loadSchemaValidatePackage(executable).catch(() => undefined);
@@ -436,11 +543,12 @@ async function validateDocumentInProcess(schemaRoot: string, schemaFile: string,
       const registryConfiguration = new schemaValidate.SchemaRegistryConfiguration({ cwd, homeDirectory: environment.HOME!, environment });
       const configured = await registryConfiguration.list('all');
       const registeredRoots = [...new Set(configured.map((entry) => entry.directory))];
-      const [schemaSource, documentSource] = await Promise.all([readFile(schemaFile, 'utf8'), readFile(documentPath, 'utf8')]);
-      const schema = JSON.parse(schemaSource) as unknown;
-      const document = JSON.parse(documentSource) as unknown;
+      const schemaRoots = [schemaRoot, ...registeredRoots];
+      const document = JSON.parse(await readFile(documentPath, 'utf8')) as unknown;
+      if (executable === bundledValidator) return validateWithCompiledSchema(schemaValidate, registryConfiguration, schemaFile, schemaRoots, document, output, relaxed);
+      const schema = JSON.parse(await readFile(schemaFile, 'utf8')) as unknown;
       const validator = new schemaValidate.SchemaInstanceValidator({ schemaResolver: new schemaValidate.CachedRegistrySchemaResolver({ registryConfiguration }) });
-      return validator.validateAsync(schema, document, { documentPath: schemaFile, schemaRoots: [schemaRoot, ...registeredRoots] });
+      return validator.validateAsync(schema, document, { documentPath: schemaFile, schemaRoots });
     });
     if (report.valid) return [];
     const failure = [`FAIL ${documentPath}`, ...report.errors.map((error) => `  ${error.instancePath} [${error.keyword}] ${error.message}`)].join('\n');
@@ -450,10 +558,16 @@ async function validateDocumentInProcess(schemaRoot: string, schemaFile: string,
   }
 }
 
-async function validateDocument(schemaRoot: string, schemaPath: string, documentPath: string, cwd: string): Promise<string[]> {
+/** The environment of a validator run: no SDLC_CONFIG, and a HOME beside the document that does not exist. */
+function validatorEnvironment(documentPath: string): NodeJS.ProcessEnv {
   const environment = { ...process.env };
   delete environment.SDLC_CONFIG;
   environment.HOME = join(dirname(documentPath), '.schema-validate-home');
+  return environment;
+}
+
+async function validateDocument(schemaRoot: string, schemaPath: string, documentPath: string, cwd: string): Promise<string[]> {
+  const environment = validatorEnvironment(documentPath);
   const inProcess = await validateDocumentInProcess(schemaRoot, join(schemaRoot, schemaPath), documentPath, cwd, environment);
   if (inProcess) return inProcess;
   try {
