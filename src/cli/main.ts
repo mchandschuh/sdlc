@@ -20,6 +20,11 @@ export async function main(args: readonly string[] = process.argv.slice(2)): Pro
     const selection = await selectRepository(args);
     const commandArgs = selection ? selection.args : args;
     const currentVersion = await version();
+    // The version needs no command: answering here spares loading every command module.
+    if (commandArgs.length === 1 && (commandArgs[0] === '--version' || commandArgs[0] === '-v')) {
+      console.log(currentVersion);
+      return 0;
+    }
     // Import only the command modules this invocation can select; see withCommandSelection.
     const run = () => withCommandSelection(import.meta.url, commandArgs, () => runDiscoveredCommands(commandArgs, import.meta.url, packageRoot, currentVersion));
     return await (selection ? runInSelectedRepository(selection.root, run) : run()) ?? 0;
