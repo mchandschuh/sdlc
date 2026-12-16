@@ -10,6 +10,7 @@
  */
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
+import { lstatSync, readdirSync } from 'node:fs';
 import { chmod, cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, relative, resolve } from 'node:path';
@@ -453,6 +454,7 @@ export async function removeCliFixture(fixture: CliFixture | undefined): Promise
   // An installed bundle is read-only, and its directory cannot be removed until it is writable.
   await makeTreeWritable(join(fixture.home, '.sdlc'));
   await rm(fixture.parent, { recursive: true, force: true });
+  lastSnapshots.delete(fixture.root);
 }
 
 export interface CliRun {
@@ -541,8 +543,42 @@ export interface RepositorySnapshot {
   readonly files: Readonly<Record<string, string>>;
 }
 
-/** Refs, HEAD, status including ignored files, the index, every commit subject, and every file hash outside .git. */
+/** The last snapshot of each fixture root, with the fingerprint its repository had when the snapshot was complete. */
+const lastSnapshots = new Map<string, { readonly fingerprint: string; readonly snapshot: RepositorySnapshot }>();
+
+/**
+ * The identity of every path below `root`, `.git` included: type, mode, inode, size, and the nanosecond modification and
+ * change times. The change time is set by the kernel on every write, rename, link and chmod and cannot be set back, so
+ * equal fingerprints mean that nothing in the repository was touched.
+ */
+function repositoryFingerprint(root: string): string {
+  const entries: string[] = [];
+  const visit = (directory: string): void => {
+    for (const name of readdirSync(directory).sort()) {
+      const path = join(directory, name);
+      const stats = lstatSync(path, { bigint: true });
+      entries.push(`${path}\0${stats.mode}\0${stats.ino}\0${stats.size}\0${stats.mtimeNs}\0${stats.ctimeNs}`);
+      if (stats.isDirectory()) visit(path);
+    }
+  };
+  visit(root);
+  return entries.join('\n');
+}
+
+/** The snapshot of a fixture. An untouched repository has the snapshot it had, so its five Git processes are not run again. */
 export async function repositorySnapshot(fixture: CliFixture): Promise<RepositorySnapshot> {
+  // A linked worktree keeps its refs and index outside its root, where the fingerprint does not see them.
+  if (!(lstatSync(join(fixture.root, '.git'), { throwIfNoEntry: false })?.isDirectory() ?? false)) return takeRepositorySnapshot(fixture);
+  const last = lastSnapshots.get(fixture.root);
+  if (last !== undefined && last.fingerprint === repositoryFingerprint(fixture.root)) return last.snapshot;
+  const snapshot = await takeRepositorySnapshot(fixture);
+  // Taken after the Git processes, because `git status` may refresh the index file.
+  lastSnapshots.set(fixture.root, { fingerprint: repositoryFingerprint(fixture.root), snapshot });
+  return snapshot;
+}
+
+/** Refs, HEAD, status including ignored files, the index, every commit subject, and every file hash outside .git. */
+async function takeRepositorySnapshot(fixture: CliFixture): Promise<RepositorySnapshot> {
   return {
     head: (await fixtureGit(fixture, ['symbolic-ref', '-q', 'HEAD']).catch(() => 'detached')).trim(),
     refs: await fixtureGit(fixture, ['for-each-ref', '--format=%(refname) %(objectname)']),
