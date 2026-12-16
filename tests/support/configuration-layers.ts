@@ -14,12 +14,12 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { repositoryIdentity } from '../../src/core/repository-identity.js';
 import { validateAgainstSchema } from '../../src/core/work-item-validation.js';
+import { runCliCommand } from './in-process.js';
+import { runStateCommand } from './orchestrator-state.js';
 
 /** The root of the checkout under test. */
 export const SDLC_CHECKOUT = resolve(import.meta.dirname, '..', '..');
 export const LAUNCHER = join(SDLC_CHECKOUT, 'scripts', 'launch.mjs');
-export const CLI = join(SDLC_CHECKOUT, 'bin', 'cli.js');
-export const STATE_SCRIPT = join(SDLC_CHECKOUT, '.claude', 'scripts', 'sdlc-orchestrator-state.mjs');
 export const SHOW_SCHEMA = 'sdlc-cli-config-show/v1/sdlc-cli-config-show.schema.json';
 export const SESSION_SCHEMA_PATH = 'sdlc-orchestrator-session/v1/sdlc-orchestrator-session.schema.json';
 export const CONFIG_SCHEMA_PATH = 'sdlc-config/v2/sdlc-config.schema.json';
@@ -186,9 +186,10 @@ export async function writeUserRepositoryFile(fixture: LayerFixture, sdlcHome: s
   return join(directory, 'config.json');
 }
 
-/** Runs `node bin/cli.js <args>` in `cwd` (the main checkout by default). */
-export function runCli(fixture: LayerFixture, args: readonly string[], options: { readonly cwd?: string; readonly environment?: ExtraEnvironment } = {}): Promise<RunResult> {
-  return run(process.execPath, [CLI, ...args], options.cwd ?? fixture.root, childEnvironment(fixture, options.environment));
+/** Runs `bin/cli.js <args>` in `cwd` (the main checkout by default), inside the test process. */
+export async function runCli(fixture: LayerFixture, args: readonly string[], options: { readonly cwd?: string; readonly environment?: ExtraEnvironment } = {}): Promise<RunResult> {
+  const { status, stdout, stderr } = await runCliCommand(args, { cwd: options.cwd ?? fixture.root, environment: childEnvironment(fixture, options.environment) });
+  return { code: status, stdout, stderr };
 }
 
 /** Runs `launch.mjs --repository <root> <args>`. */
@@ -197,8 +198,9 @@ export function runLaunch(fixture: LayerFixture, args: readonly string[], option
 }
 
 /** Runs the orchestrator state script against the fixture repository; its raw result (`gates` prints plain lines). */
-export function runState(fixture: LayerFixture, args: readonly string[], options: { readonly environment?: ExtraEnvironment } = {}): Promise<RunResult> {
-  return run(process.execPath, [STATE_SCRIPT, ...args, '--repository', fixture.root], fixture.root, childEnvironment(fixture, options.environment));
+export async function runState(fixture: LayerFixture, args: readonly string[], options: { readonly environment?: ExtraEnvironment } = {}): Promise<RunResult> {
+  const { status, stdout, stderr } = await runStateCommand([...args, '--repository', fixture.root], childEnvironment(fixture, options.environment), fixture.root);
+  return { code: status, stdout, stderr };
 }
 
 export interface ConfigDocument {

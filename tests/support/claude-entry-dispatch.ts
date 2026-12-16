@@ -206,6 +206,8 @@ export async function runNode(args: readonly string[], cwd: string, environment:
 
 /** Runs `<scripts>/sdlc-orchestrator-state.mjs <args> --repository <repository>` in the working directory `cwd`. */
 export function runStateScript(scriptsDirectory: string, repository: string, args: readonly string[], environment: NodeJS.ProcessEnv, cwd = repository): Promise<ProcessRun> {
+  // A copy of the scripts belongs to another checkout, so it gets a process of its own.
+  if (scriptsDirectory === scripts) return runStateCommand([...args, '--repository', repository], environment, cwd);
   return runNode([join(scriptsDirectory, 'sdlc-orchestrator-state.mjs'), ...args, '--repository', repository], cwd, environment);
 }
 

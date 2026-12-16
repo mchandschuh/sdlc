@@ -6,16 +6,16 @@ import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import YAML from 'yaml';
+import { runStateCommand } from './support/orchestrator-state.js';
 
 // WI-0232: request drafts. `request approve` and `request reject` of the state script, and the request filer,
-// run as child processes of this worktree's scripts on a temporary repository with its own orchestrator
+// run with this worktree's scripts, the filer as a child process, on a temporary repository with its own orchestrator
 // configuration and event log in its Git common directory, a temporary HOME, and Git's global and system
 // configuration ignored. The filer files with this worktree's built CLI (`yarn build` runs before `yarn test`).
 
 const execFileAsync = promisify(execFile);
 const repositoryRoot = resolve(import.meta.dirname, '..');
 const scripts = join(repositoryRoot, '.claude', 'scripts');
-const stateScript = join(scripts, 'sdlc-orchestrator-state.mjs');
 const filerScript = join(scripts, 'sdlc-request-filer.mjs');
 const DRAFTS = join('.claude', '.scratch', 'sdlc-work-item-new');
 const TRAILER = 'Filed-By: request drafts tests <request-drafts-tests@example.invalid>';
@@ -91,7 +91,7 @@ async function run(fx: Fixture, script: string, args: readonly string[], extra: 
 }
 
 function state(fx: Fixture, args: readonly string[]): Promise<Run> {
-  return run(fx, stateScript, [...args, '--repository', fx.main]);
+  return runStateCommand([...args, '--repository', fx.main], fx.environment, fx.main);
 }
 
 /** One filing pass. */

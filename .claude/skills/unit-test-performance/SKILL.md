@@ -29,9 +29,11 @@ Most of the time goes to starting processes and repeating the same setup, hardly
 
 ## Writing a test
 
-1. **Call the function, not the CLI.** Use `main([...])`, the exported core function, or `runStateCommand` of
-   `tests/support/orchestrator-state.ts`. Start a real process only when the process is what the test proves: its exit,
-   signals, standard input, the launcher, a hook, its environment, or several processes at once.
+1. **Call the function, not the program.** Use the exported core function, `runCliCommand` of `tests/support/in-process.ts`
+   for `bin/cli.js <args>`, or `runStateCommand` of `tests/support/orchestrator-state.ts` for the state script: they take the
+   same arguments, variables and working directory and return the status and the output. Start a real process only when the
+   process is what the test proves: its exit, signals, standard input, the launcher, a hook, several processes at once, or a
+   program other than this checkout's, such as an installed bundle.
 2. **Build a fixture once.** Wrap a fixture repository that several tests use in `repositoryTemplate` of
    `tests/support/repository-template.ts`: it is built once and copied for each test. Wrap an installation that tests only
    start from in `savedWorld` of `tests/support/installer.ts`: it is put back, unchanged, before each test. Run the real

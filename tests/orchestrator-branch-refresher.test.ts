@@ -5,11 +5,12 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
+import { runStateCommand } from './support/orchestrator-state.js';
 
-// WI-0275: the branch refresher (.claude/scripts/sdlc-branch-refresher.mjs), the `rebase` stage, the `refresh`
-// record and `STATE refreshed`. Every script runs as a child process of this worktree's scripts on a temporary
-// repository (FIX-REFRESH-REPO) with its own orchestrator configuration and event log in its Git common directory,
-// a temporary HOME, and Git's global and system configuration ignored. The work items are made of committed
+// WI-0275: the branch refresher (.claude/scripts/sdlc-branch-refresher.mjs), the `rebase` stage, the `refresh` record
+// and `STATE refreshed`. Commands run with this worktree's scripts (see tests/support/orchestrator-state.ts) on a
+// temporary repository (FIX-REFRESH-REPO) with its own orchestrator configuration and event log in its Git common
+// directory, a temporary HOME, and Git's global and system configuration ignored. The work items are made of committed
 // fixtures only: nothing here reads the repository's own .docs data.
 
 const execFileAsync = promisify(execFile);
@@ -143,7 +144,7 @@ async function run(fx: Fixture, script: string, args: readonly string[], extra: 
 }
 
 function state(fx: Fixture, args: readonly string[]): Promise<Run> {
-  return run(fx, stateScript, [...args, '--repository', fx.main]);
+  return runStateCommand([...args, '--repository', fx.main], fx.environment, fx.main);
 }
 
 /** One pass of the refresher; its output lines are in `stdout`. */

@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import { afterEach, beforeAll } from 'vitest';
 import YAML from 'yaml';
 import { storedWorkItemFixtures } from './work-item-fixture-repository.js';
+import { runStateCommand } from './orchestrator-state.js';
 
 // Fixtures of the merge train tests (WI-0274, moved here by WI-0293 so that a second test file can use them). The train script and the state script run as child processes of this worktree's scripts
 // on temporary repositories with their own orchestrator configuration in their Git common directories, a temporary
@@ -18,7 +19,6 @@ import { storedWorkItemFixtures } from './work-item-fixture-repository.js';
 const execFileAsync = promisify(execFile);
 export const repositoryRoot = resolve(import.meta.dirname, '..', '..');
 export const scripts = join(repositoryRoot, '.claude', 'scripts');
-export const stateScript = join(scripts, 'sdlc-orchestrator-state.mjs');
 export const trainScript = join(scripts, 'sdlc-merge-train.mjs');
 export const TRAILER = 'Merged-By: merge train tests <merge-train-tests@example.invalid>';
 const SOURCE_ID = 'WI-0082';
@@ -235,7 +235,7 @@ export async function run(fx: Fixture, script: string, args: readonly string[], 
 }
 
 export function state(fx: Fixture, args: readonly string[]): Promise<Run> {
-  return run(fx, stateScript, [...args, '--repository', fx.main]);
+  return runStateCommand([...args, '--repository', fx.main], fx.environment, fx.main);
 }
 
 /** One pass of the merge train. */

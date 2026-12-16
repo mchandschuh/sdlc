@@ -19,11 +19,11 @@ import {
   repositorySnapshot, runNode, runStateScript, scripts, sdlcCheckoutRoot, trackTemporaryDirectory, write, writeUserConfiguration,
 } from '../support/claude-entry-dispatch.js';
 import { committedFileProblems, configProblems } from '../support/configuration-layers.js';
+import { runCliCommand } from '../support/in-process.js';
 
 const TIMEOUT = 120_000;
 const FILING_TARGET_SCHEMA = 'sdlc-orchestrator-filing-target/v1/sdlc-orchestrator-filing-target.schema.json';
 const FILING_TARGET_ID = 'https://schemas.handschuh.dev/sdlc/orchestrator-filing-target/v1';
-const CLI = join(sdlcCheckoutRoot, 'bin', 'cli.js');
 const QUEUE = join('.claude', '.scratch', 'sdlc-work-item-new', 'requires-approval');
 
 afterEach(async () => {
@@ -91,7 +91,7 @@ describe('WI-0286 sdlcSourceRepository, the sdlc repository, the steward lock an
     const consumer = (await consumerRepositoryWithWorktree()).root;
     const environment = childEnvironment(home, sdlcHome);
     const userFile = join(sdlcHome, 'config.json');
-    const show = (cwd = consumer) => runNode([CLI, 'config', 'show', '--origin', '--json'], cwd, environment);
+    const show = (cwd = consumer) => runCliCommand(['config', 'show', '--origin', '--json'], { cwd: cwd, environment });
 
     // No session was launched for the consumer repository: the user layer alone makes the setting apply.
     await writeUserConfiguration(sdlcHome, { sdlcSourceRepository: source });
@@ -119,7 +119,7 @@ describe('WI-0286 sdlcSourceRepository, the sdlc repository, the steward lock an
     }
 
     // The commands the Git hooks run do not check the key where it is not used.
-    const list = await runNode([CLI, 'work-item', 'list', '--json'], consumer, environment);
+    const list = await runCliCommand(['work-item', 'list', '--json'], { cwd: consumer, environment });
     expect(list.status, list.stderr).toBe(0);
 
     // Committed in .sdlc/config.json on the primary branch, the key is refused as a machine-scope key.
@@ -311,7 +311,7 @@ describe('WI-0286 sdlcSourceRepository, the sdlc repository, the steward lock an
       expect(await Promise.all(watched.map((directory) => listing(directory))), `${label}: no file or directory is created`).toEqual(before);
 
       // The parent is the per-user repository directory that holds the repository's configuration file.
-      const shown = await runNode([CLI, 'config', 'show', '--origin', '--json'], root, environment);
+      const shown = await runCliCommand(['config', 'show', '--origin', '--json'], { cwd: root, environment });
       expect(shown.status, shown.stderr).toBe(0);
       const layers = (JSON.parse(shown.stdout) as { layers: Array<{ layer: string; location: string | null }> }).layers;
       expect(dirname(layers.find((layer) => layer.layer === 'user-repository')?.location ?? ''), `${label}: the per-user repository directory`).toBe(dirname(expected));
