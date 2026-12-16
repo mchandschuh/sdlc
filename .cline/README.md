@@ -92,6 +92,12 @@ At minimum, review the skill whenever changing:
 - branch, merge, hook, tag, or push enforcement; or
 - required agent sequencing, commit, validation, or release behavior.
 
+## Keep the unit tests fast
+
+Follow `.claude/skills/unit-test-performance/SKILL.md` when you write, change or review a test, a fixture or code that tests
+run often. After every full test run, compare the times of its test files with the reference as that skill describes, and
+report a sudden jump even when all tests pass and your change did not cause it.
+
 ## Git hook installation
 
 Git hook behavior is centralized in `scripts/git_hooks.mjs`. The module exposes
