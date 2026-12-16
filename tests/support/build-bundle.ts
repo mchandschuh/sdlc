@@ -160,8 +160,10 @@ export interface YarnInvocation {
 }
 
 /**
- * A directory holding a fake `yarn`. `install` plants node_modules (the runtime closure of this checkout's
- * dependencies in mode `real`, a marker package in mode `minimal`) and, unless it is called with `--production`, a
+ * A directory holding a fake `yarn`. `install` plants node_modules (in mode `real` the runtime closure of this checkout's
+ * dependencies, without the type declarations, TypeScript sources, source maps and readmes that no program loads, and not
+ * in the directory `staging` where build-bundle.mjs only compiles, which the fake `build` does not do; a marker package in
+ * mode `minimal`) and, unless it is called with `--production`, a
  * development-only package; `build` plants dist (this checkout's built files without source maps in mode `real`, a
  * stub in mode `minimal`) and fails without the development-only package. `FAKE_YARN_FAIL=install` makes `install` exit 1.
  * Every call appends one JSON line to `record`.
@@ -174,7 +176,7 @@ export async function createFakeYarn(parent: string, name = 'fake-yarn'): Promis
     `#!${process.execPath}`,
     "const { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } = require('node:fs');",
     "const { createHash } = require('node:crypto');",
-    "const { dirname, join } = require('node:path');",
+    "const { basename, dirname, join } = require('node:path');",
     'const args = process.argv.slice(2);',
     'const cwd = process.cwd();',
     "const digest = (path) => (existsSync(path) ? createHash('sha256').update(readFileSync(path)).digest('hex') : null);",
@@ -182,6 +184,7 @@ export async function createFakeYarn(parent: string, name = 'fake-yarn'): Promis
     'const checkout = process.env.FAKE_YARN_CHECKOUT;',
     "const real = process.env.FAKE_YARN_MODE === 'real';",
     "function locate(name, from) { for (let dir = from; ; dir = dirname(dir)) { const candidate = join(dir, 'node_modules', name); if (existsSync(join(candidate, 'package.json'))) return candidate; if (dir === checkout || dirname(dir) === dir) return null; } }",
+    "const loaded = (path) => !/\\.(?:[cm]?ts|map|md)$/u.test(path);",
     'function closure(modules) {',
     '  const seen = new Set();',
     "  const queue = Object.keys(JSON.parse(readFileSync(join(checkout, 'package.json'), 'utf8')).dependencies).map((name) => [name, checkout]);",
@@ -190,7 +193,7 @@ export async function createFakeYarn(parent: string, name = 'fake-yarn'): Promis
     '    const directory = locate(name, from);',
     '    if (!directory || seen.has(directory)) continue;',
     '    seen.add(directory);',
-    "    if (directory === join(checkout, 'node_modules', name)) cpSync(directory, join(modules, name), { recursive: true, verbatimSymlinks: true });",
+    "    if (directory === join(checkout, 'node_modules', name)) cpSync(directory, join(modules, name), { recursive: true, verbatimSymlinks: true, filter: loaded });",
     "    const manifest = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'));",
     '    for (const dependency of Object.keys({ ...manifest.dependencies, ...manifest.optionalDependencies })) queue.push([dependency, directory]);',
     '  }',
@@ -199,7 +202,7 @@ export async function createFakeYarn(parent: string, name = 'fake-yarn'): Promis
     "  if (process.env.FAKE_YARN_FAIL === 'install') { console.error('fake yarn: install failed'); process.exit(1); }",
     "  const modules = join(cwd, 'node_modules');",
     '  mkdirSync(modules, { recursive: true });',
-    "  if (real) closure(modules); else { mkdirSync(join(modules, 'runtime-marker')); writeFileSync(join(modules, 'runtime-marker', 'package.json'), '{\"name\":\"runtime-marker\",\"version\":\"1.0.0\"}\\n'); }",
+    "  if (real) { if (basename(cwd) !== 'staging') closure(modules); } else { mkdirSync(join(modules, 'runtime-marker')); writeFileSync(join(modules, 'runtime-marker', 'package.json'), '{\"name\":\"runtime-marker\",\"version\":\"1.0.0\"}\\n'); }",
     `  if (!args.includes('--production')) { mkdirSync(join(modules, '${DEVELOPMENT_ONLY_PACKAGE}')); writeFileSync(join(modules, '${DEVELOPMENT_ONLY_PACKAGE}', 'package.json'), '{\"name\":\"${DEVELOPMENT_ONLY_PACKAGE}\",\"version\":\"1.0.0\"}\\n'); }`,
     '  process.exit(0);',
     '}',
