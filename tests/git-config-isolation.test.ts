@@ -13,20 +13,17 @@ import { guardedRepositoryRoot } from './support/live-work-items-guard.js';
 const root = guardedRepositoryRoot;
 const vitest = join(root, 'node_modules/vitest/vitest.mjs');
 
+/** One commit by each way the suite starts Git: a test helper, the code under test, a spawned CLI and a Git hook. */
+const CANARY_FILE = 'tests/git-config-canary.test.ts';
+
 /**
- * The child runs: Git started by a test helper (the shared fixture pattern), Git started by the
- * code under test through simple-git, and Git started by spawned CLI and hook processes.
+ * The files of the guarded child run: the canary, and the tests that set a temporary HOME of their own. Until December 2026 the
+ * run repeated four more whole test files, which start Git in the same ways as the canary.
  */
-const GUARDED_FILES = [
-  'tests/work-item-request-text.test.ts',
-  'tests/work-item-dependencies.test.ts',
-  'tests/git.test.ts',
-  'tests/work-item-new.test.ts',
-  'tests/foreign-repository-hooks.test.ts',
-] as const;
+const GUARDED_FILES = [CANARY_FILE, 'tests/git.test.ts'] as const;
 
 /** Errors that only the hostile global configuration of FIX-HOSTILE-HOME causes. */
-const HOSTILE_GIT_FAILURE = /gpg failed to sign the data|ref updates aborted by hook|hostile global hook|paths are ignored/u;
+const HOSTILE_GIT_FAILURE = /gpg failed to sign the data|ref updates aborted by hook|hostile global hook|paths are ignored|advice\.addIgnoredFile/u;
 
 interface ChildRun {
   readonly code: number;
@@ -91,6 +88,7 @@ let scratch: string;
 let hostileHome: string;
 let hostileEnvironment: NodeJS.ProcessEnv;
 let guardReport: string;
+let controlReport: string;
 let childRuns: { readonly guard: Promise<ChildRun>; readonly control: Promise<ChildRun> } | undefined;
 
 /**
@@ -151,11 +149,11 @@ async function startChildRuns(): Promise<NonNullable<typeof childRuns>> {
   const controlConfig = join(scratch, 'vitest.without-git-isolation.config.mjs');
   await writeFile(controlConfig, `export default { test: { setupFiles: [${JSON.stringify(join(root, 'tests/support/live-work-items-guard.ts'))}] } };\n`);
   const guardFiles = GUARDED_FILES.map((file) => join(root, file));
-  // The guard's files run one at a time: the parent suite runs in parallel with this child, and five
+  // The guard's files run one at a time: the parent suite runs in parallel with this child, and
   // extra parallel workers push the parent's slower tests past their own timeouts.
   childRuns = {
     guard: runVitest(['--config', join(root, 'vitest.config.ts'), '--no-file-parallelism', '--reporter=json', `--outputFile=${guardReport}`, ...guardFiles]),
-    control: runVitest(['--config', controlConfig, join(root, 'tests/work-item-request-text.test.ts')]),
+    control: runVitest(['--config', controlConfig, '--reporter=json', `--outputFile=${controlReport}`, join(root, CANARY_FILE)]),
   };
   return childRuns;
 }
@@ -173,6 +171,7 @@ beforeAll(async () => {
   hostileHome = await createHostileHome(scratch);
   hostileEnvironment = hostileChildEnvironment(hostileHome);
   guardReport = join(scratch, 'guard-report.json');
+  controlReport = join(scratch, 'control-report.json');
 });
 
 afterAll(async () => {
@@ -215,7 +214,14 @@ describe('test Git configuration isolation', () => {
   it('WI-0068-10000000_TC-HOSTILE-CONTROL fails the same kind of child run without the isolation', async () => {
     const run = await (await startChildRuns()).control;
     expect(run.code, run.output).not.toBe(0);
-    expect(run.output).toMatch(HOSTILE_GIT_FAILURE);
+    // Every way of starting Git fails, and for the hostile configuration: none of them passes the guard vacuously.
+    const report = JSON.parse(await readFile(controlReport, 'utf8')) as JsonReport;
+    const tests = report.testResults.flatMap((file) => file.assertionResults);
+    expect(tests.length).toBe(4);
+    for (const test of tests) {
+      expect(test.status, test.title).toBe('failed');
+      expect(String(test.failureMessages?.[0]), test.title).toMatch(HOSTILE_GIT_FAILURE);
+    }
   }, 240_000);
 
   // SDLC-TEST-CASE: WI-0068-10000000_TC-SYSTEM-CONFIG-SKIPPED
