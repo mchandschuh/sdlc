@@ -156,6 +156,11 @@ Report: decision; each amendment with the checks and their result; the commit; t
    execute across the repository's worktrees, then passes the command's output and exit code through
    unchanged and never retries. Repeated full-suite runs made for a comparison (for example to tell a
    timing failure from a real one) go through `STATE gate-run` too.
+   A run that loads the host on purpose (test processes started side by side, or test runs started so that
+   they overlap, for example a measurement under load) goes through
+   `STATE load-run --work-item <ID> --agent sdlc-reviewer --command "<command>"`, never straight to the
+   command: it waits until no gate run of another work item executes, holds those runs back while it runs,
+   and passes the command's output and exit code through unchanged.
 2. Read trace data with whichever commands this sdlc build registers (check `sdlc task --help` and
    `sdlc work-item --help`): `sdlc work-item trace` if present; otherwise `sdlc task data` and
    `sdlc work-item data`. Without `work-item trace`, join by hand: acceptance criteria, coverage, test cases, testImplementations, markers in the committed tree, test results.

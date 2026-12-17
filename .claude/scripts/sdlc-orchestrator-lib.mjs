@@ -41,9 +41,11 @@
 //   sdlc-orchestrator/primary-gates-locks/<branch>.lock/
 //                                       short mutex of the commands that update the three files above for one
 //                                       branch; it holds the pid of its owner, and a dead owner holds nothing
-//   sdlc-orchestrator/gate-turns/       one file per `gate-run`, `primary-gates` or `primary-gates-verify` run
-//                                       (and bisect probe) waiting for or holding a turn, named <pid>-<runId>; a
-//                                       file whose pid is dead holds nothing
+//   sdlc-orchestrator/gate-turns/       one file per `gate-run`, `load-run`, `primary-gates` or
+//                                       `primary-gates-verify` run (and bisect probe) waiting for or holding a
+//                                       turn, named <pid>-<runId> (a run that names a work item adds -<0 for a
+//                                       gate run, 1 for a load-run>-<its hex>), holding its ticket; a file whose
+//                                       pid is dead holds nothing
 //   sdlc-orchestrator/stability-improver.json   the stability improver's coverage: { reviewedAt, covered:
 //                                       [work-item ids] }, written only by the state script
 //   sdlc-orchestrator/pauses.json       the user's pauses of dispatching (WI-0231): { pauses: [{ stage, reason,

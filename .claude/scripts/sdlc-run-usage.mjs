@@ -18,7 +18,7 @@ import { join } from 'node:path';
 
 export const DISPATCHED_AGENTS = [
   'sdlc-work-item-scorer', 'sdlc-planner', 'sdlc-strategy-reviewer', 'sdlc-implementer', 'sdlc-reviewer', 'sdlc-scope-request-reviewer', 'sdlc-integrator',
-  'sdlc-steward',
+  'sdlc-steward', 'sdlc-stability-improver', 'sdlc-request-acceptor', 'sdlc-rebaser',
 ];
 
 const SYNTHETIC_MODEL = '<synthetic>';
