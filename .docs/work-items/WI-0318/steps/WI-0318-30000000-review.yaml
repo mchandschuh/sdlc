@@ -55,7 +55,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -124,4 +124,104 @@ task:
       ref: .docs/work-items/WI-0318/steps/WI-0318-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: >-
+      Round 1, branch tip b1443ad2. No high finding. worktreePreparation, prepare-worktree, the gate-run refusal, the implementer definition and the
+      guide text meet WI-0318_REQ_001 to WI-0318_REQ_006. work-item trace shows 30 rows, 0 gaps, 0 unresolved references; the full suite passes
+      through gate-run (1768 tests, 1767 passed, 1 skipped, 0 failed; all 11 WI-0318 tests pass); typecheck, build and the work-item validation pass.
+      Two lesser observations are recorded as not pursued.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: '#criterion/CRIT-001'
+        status: satisfied
+        summary: >-
+          worktreePreparation is in ORCHESTRATOR_KEYS and POLICY_KEYS and checked in validateConfig as an array of non-empty strings; both definitions of
+          the sdlc-config/v2 schema carry it (minLength 1 items); config/defaults.json sets []; .sdlc/config.json is unchanged. The three re-pins
+          (configuration-layers WI-0283 policy document, WI-0099 stored-session expectation, config-show.json defaults) change only expected values, add no
+          marker and are named in the implementation result (CHANGE-006). TC-SETTING and TC-SETTING-REFUSED pass.
+        evidenceRefs:
+          - WI-0318-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: '#criterion/CRIT-002'
+        status: satisfied
+        summary: >-
+          prepare-worktree reads the work item's context branch from work-item.json on the primary branch, refuses (exit 1, one line naming the branch) any
+          other checkout, reads the claimed configuration through loadConfig(root, id), runs each command through the shell in the worktree root in order,
+          stops at the first failure (exit 3, a line naming the command and its status) and logs one worktree-prepare event per run that started a command
+          with command, exitCode and durationMs. The prepared or failed record is the file sdlc-worktree-preparation.json in the worktree's own Git directory,
+          outside the working tree, so git worktree remove deletes it and a re-added worktree is prepared again. gate-run reads the record before gate-start and
+          refuses only after a failed preparation; it never runs a preparation command. The step creates nothing and does not call prepareCheckout.
+        evidenceRefs:
+          - WI-0318-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: '#criterion/CRIT-003'
+        status: satisfied
+        summary: >-
+          The implementer definition adds step 3 of Start after the unlock step and outside the lock, and the Resume text after the missing worktree is added;
+          it forbids other ways of preparing while the setting is not empty and says what to do on failure and on a gate-run refusal. SKILL.md section 7
+          describes the setting and the command. The diff stays inside the implementation task's ownedPaths and the work item's records; .sdlc/config.json,
+          work-item start, the guard, hooks, branch refresher and merge train are untouched, and no line of prepareCheckout, checkGatesAt or runPrimaryGates
+          changes. TC-UNPREPARED-WORKTREE shows a never-prepared worktree keeps today's gate-run. Tests use temporary repositories, HOME and sdlc home and
+          install no packages. typecheck, build, test and work-item validation exit 0.
+        evidenceRefs:
+          - WI-0318-20000000#result/implementation
+        findingRefs: []
+    findings:
+      - id: WI-0318-30000000_FIND-001
+        severity: informational
+        status: not-applicable
+        message: >-
+          Lesser, not pursued. A signal to prepare-worktree is forwarded only to the shell of the running preparation command (child.kill), not to its
+          descendants as gate-run does, so a package manager started by a shell that does not exec it could outlive an interrupted run. The preparation is
+          repeated from the start by the next run, the request asks nothing about signals, and the benefit of a draft is small.
+        criterionRefs:
+          - '#criterion/CRIT-002'
+        affectedRefs:
+          - .claude/scripts/sdlc-orchestrator-state.mjs
+        evidenceRefs:
+          - WI-0318-20000000#result/implementation
+      - id: WI-0318-30000000_FIND-002
+        severity: informational
+        status: not-applicable
+        message: >-
+          Lesser, not pursued. The branch is 19 commits behind master. The implementer notes that WI-0327 adds the policy key testRunners in the same files and
+          re-pins the same three tests; whichever lands second keeps both keys. The integrator or rebaser handles this and a conflict-free rebase needs no
+          re-review.
+        criterionRefs:
+          - '#criterion/CRIT-001'
+        affectedRefs: []
+        evidenceRefs: []
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0318-20000000#result/implementation
+        claim: The diff of master...HEAD (tip b1443ad2) was read in full, configuration check, defaults, both schema definitions, state-script command and gate-run change, implementer definition, SKILL.md and both new test files, and every changed path is inside ownedPaths or the work item's records.
+        tier: static
+        source: agent
+      - id: EVID-002
+        kind: validation
+        ref: WI-0318-20000000#result/implementation
+        claim: 'sdlc work-item trace --work-item WI-0318 reports 30 rows, 0 gaps, 0 unresolved references. yarn test through gate-run wrote .claude/.scratch/WI-0318/reviewer-test-results.json (1768 tests, 1767 passed, 1 skipped, 0 failed; all 11 WI-0318 tests passed); yarn typecheck and yarn build through gate-run exit 0; STATE validate --work-item WI-0318 exit 0 with no findings.'
+        tier: integration
+        source: agent
+      - id: EVID-003
+        kind: validation
+        ref: WI-0318-20000000#result/implementation
+        claim: The recorded fail-before runs (.claude/.scratch/WI-0318/implementer-fail-before.txt, implementer-fail-before-config.txt, implementer-fail-before-definition.txt) show that seven prepare and gate tests, both setting tests and the definition test fail without the production change; by reasoning, TC-ONCE-PER-WORKTREE would fail without the record (the file would hold four lines) and TC-GATE-RUN-REFUSED without the refusal (the marker file would exist and gate events would be logged).
+        tier: unit
+        source: referenced-result
+    limitations:
+      - 'The merge-check command is not registered in this build, so no merge-check result is recorded.'
+      - 'The tests run on temporary repositories with preparation commands that only write files; that an offline yarn install works in a real worktree is not proven here.'
+      - 'No mutation of the production code was run; the fail-without-change proof is the implementer record plus reasoning over the assertions.'
+      - 'The guidelines file does not exist on master, so no escalation area applies.'
+    nonClaims:
+      - This decision does not approve deployment, remote publication or production readiness, and does not choose the value of worktreePreparation for any repository.
+    executionReceipt:
+      executionId: WI-0318-30000000_EXEC-REVIEW-001
+      status: succeeded
