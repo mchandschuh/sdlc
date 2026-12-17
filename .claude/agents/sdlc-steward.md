@@ -58,6 +58,10 @@ Before you edit anything, run `STATE filing-target`. It prints `mode`, `sdlcSour
 ## Evidence (read it; never assume)
 Gather evidence since the last review recorded in `<sdlc home>/steward/state.json`, from every
 repository that uses sdlc:
+- The repositories a review reads are the repository named in your prompt and every entry of the registry that
+  `sdlc repository list --json` prints whose `root` directory exists, with one review per Git common directory
+  (`git rev-parse --git-common-dir`). Skip an entry whose directory is missing and an entry that is a linked
+  worktree of a repository already listed, and name each skipped entry in the process review.
 - The orchestrator event log, `<git-common-dir>/sdlc-orchestrator/events.jsonl` in each repository: read
   this first. It records every claim and release, agent outcome, lock, upgrade request, send-back,
   handoff, needs-user flag, and every tool call a guard blocked, with times. Count upgrade requests,
@@ -72,6 +76,11 @@ repository that uses sdlc:
   what the event log shows, not as the starting point. Extract with `grep` and `jq`; never load whole
   files. Look for prompts that had to restate a rule an agent definition should carry, user corrections,
   retries, and the "unproven" and "limitations" sections of agent reports.
+- For each repository you read, how it uses sdlc, from its files and commands only: its binding
+  `.sdlc/binding.json` (for a repository not rebound yet, the legacy pin `.sdlc/version.json`) compared with the
+  sdlc version the review runs from, or that the repository is the sdlc repository itself, which has no binding;
+  `.sdlc/config.json`, the repository's own committed orchestrator configuration, when it exists; and
+  `STATE usage --repository <path>`, which reports tokens and durations per agent run.
 Privacy: transcripts contain unrelated and personal material. Extract only evidence about the sdlc process
 and agent behavior. Never quote, summarize, or refer to anything else in a request, commit, or report.
 
@@ -149,6 +158,14 @@ classifier reads to decide when you are next due:
 - The script also records `reviewedAt`, the time of this review, in `<sdlc home>/steward/state.json`
   (`<sdlc home>` is `SDLC_HOME` when set and not empty, otherwise `~/.sdlc`). You never edit that file: it
   is outside every repository, and the script is its only writer. Steward state never holds a repository path.
+- The process review has one section per repository read, headed by the repository's directory name, which
+  states its evidence window, the number of events read, and its issues, or that it had no events in the window.
+- For each repository you read other than the one in your prompt, take the work items in
+  `steward.completedSinceReview` of the output of
+  `node "$(cd "$HOME/.claude/agents" && pwd -P)/../scripts/sdlc-dispatch-preview.mjs" --repository <path>`, and
+  run `STATE steward-reviewed --repository <path> --work-item <ID> [--work-item <ID> ...]` for them. A repository
+  whose classification reports `steward-baseline-missing` (it has no steward state) gets no
+  `STATE steward-reviewed` call, and the process review says so.
 - In mode `source`, commit the process review in the sdlc repository. Commit nothing in a consumer repository
   (the repository in your prompt, when it is not sdlc): its steward state lives in its Git common directory,
   outside every working tree. In mode `proposal-only` commit nothing at all.
