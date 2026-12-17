@@ -52,7 +52,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: reviewed
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -122,4 +122,381 @@ task:
         ref: .docs/work-items/WI-0331/steps/WI-0331-10000000-test-strategy.yaml
         purpose: Test strategy to trace against.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: changes_requested
+    summary: 'Round 1 at tip b8cca69c: seven high findings, so changes are requested. The gates pass (typecheck, build, the complete suite with 1765 tests passed and 1 skipped, the schema gate, work-item validate),
+      every executable test case has one marker and a passed assertion, the re-pins are clean and the commands, doctor, bind and skill links meet their requirements in the common case. Defects: --persist does
+      not keep the file mode, replaces a dangling link, rewrites bytes that are not UTF-8, and asks before a no-op --remove (FIND-001 to FIND-004); failure lines are not in the required form on three paths
+      and one test asserts less than its criterion (FIND-005); launch, skill install and skill status ignore a leading --repository <name> (FIND-006); README.md states a dash behavior the code does not have
+      (FIND-007). Eight lesser findings: three have drafts awaiting the user, five are not pursued.'
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: '#criterion/CRIT-001'
+      status: unsatisfied
+      summary: The launcher of the bound bundle runs with the raw arguments, inherited streams, forwarded signals and its status; the unbound (exit 3, exact line), the repeated --repository (exit 2) and the
+        not-installed (exit 1) refusals start nothing; the shim forwards SIGQUIT; scripts/launch.mjs is unchanged (the diff lists no change). A leading --repository <name> is ignored (FIND-006).
+      evidenceRefs:
+      - EVID-001
+      - EVID-004
+      findingRefs:
+      - '#finding/WI-0331-30000000_FIND-006'
+      - '#finding/WI-0331-30000000_FIND-011'
+    - criterionRef: '#criterion/CRIT-002'
+      status: unsatisfied
+      summary: The marker pairing, the mkdir lock around a write, the one-time backup, /dev/tty and the empty standard output hold, and an unknown option exits 2. The mode (FIND-001), a dangling link (FIND-002),
+        the bytes outside the block (FIND-003), --remove without a block (FIND-004) and the failure lines (FIND-005) do not.
+      evidenceRefs:
+      - EVID-001
+      - EVID-003
+      findingRefs:
+      - '#finding/WI-0331-30000000_FIND-001'
+      - '#finding/WI-0331-30000000_FIND-002'
+      - '#finding/WI-0331-30000000_FIND-003'
+      - '#finding/WI-0331-30000000_FIND-004'
+      - '#finding/WI-0331-30000000_FIND-005'
+      - '#finding/WI-0331-30000000_FIND-009'
+      - '#finding/WI-0331-30000000_FIND-013'
+    - criterionRef: '#criterion/CRIT-003'
+      status: satisfied
+      summary: init.sh has 22 lines, uses no $0 and no set --, has exit only in the executed branch, reads no unguarded variable, unsets its __sdlc_ variables, and both bind paths commit, refresh and protect
+        it (diff of src/core/repository-bind.ts and scripts/install.mjs; TC-BIND-INIT-SH and TC-BIND-INIT-SH-REFUSAL pass). What it prints for a failing init.mjs is under REQ_001 (FIND-005).
+      evidenceRefs:
+      - EVID-001
+      - EVID-005
+      findingRefs:
+      - '#finding/WI-0331-30000000_FIND-005'
+      - '#finding/WI-0331-30000000_FIND-014'
+    - criterionRef: '#criterion/CRIT-004'
+      status: unsatisfied
+      summary: The links, <home>/skills.json (config.json untouched), the re-linking by use, bind and bundle install, the doctor lines (nine kept, launch, skill:<dir>, warn, --json) and the two closed schemas
+        are as stated in a repository run directly. Under a leading --repository the wrong bundle is linked and compared (FIND-006), and skill install prints raw errors (FIND-005).
+      evidenceRefs:
+      - EVID-001
+      - EVID-004
+      findingRefs:
+      - '#finding/WI-0331-30000000_FIND-005'
+      - '#finding/WI-0331-30000000_FIND-006'
+      - '#finding/WI-0331-30000000_FIND-010'
+      - '#finding/WI-0331-30000000_FIND-012'
+      - '#finding/WI-0331-30000000_FIND-015'
+    - criterionRef: '#criterion/CRIT-005'
+      status: unsatisfied
+      summary: 'The re-pins change only expected values with no marker or title added, moved or renamed. All 44 executable cases have one marker and one passed assertion in the reviewer''s run (no skip), the
+        inspection and the operational case have verification entries. README.md states one behavior the code does not have (FIND-007), and three marked tests pass while their requirement is violated (FIND-001
+        to FIND-003) and one asserts less than its criterion (FIND-005). One changed path is outside ownedPaths: the strategy record (FIND-008, lesser). The gates pass.'
+      evidenceRefs:
+      - EVID-001
+      - EVID-002
+      - EVID-006
+      findingRefs:
+      - '#finding/WI-0331-30000000_FIND-007'
+      - '#finding/WI-0331-30000000_FIND-008'
+      - '#finding/WI-0331-30000000_FIND-001'
+      - '#finding/WI-0331-30000000_FIND-002'
+      - '#finding/WI-0331-30000000_FIND-003'
+      - '#finding/WI-0331-30000000_FIND-005'
+    findings:
+    - id: WI-0331-30000000_FIND-001
+      severity: required
+      status: open
+      message: 'High. WI-0331_REQ_008 step 5 ("given the original file''s mode") is not met: the file mode does not survive a write. writeStartupFile (scripts/init-template.mjs, the line `const descriptor =
+        openSync(temporary, ''w'', mode)`) passes the mode to open(2), where the umask removes bits, and never calls chmod. Reproduced in this review: a 0664 startup file under umask 022 is 0644 after `--persist
+        --remove --yes`. TC-PERSIST-BACKUP-AND-MODE uses only 0600, which the umask of the run does not change, so it passes while the requirement is violated and could not fail on this defect.'
+      requestedChange: Set the original mode on the temporary file after it is created (for example fchmodSync on the descriptor) before the rename. In TC-PERSIST-BACKUP-AND-MODE use a mode that the umask of
+        the run would reduce (0664 under umask 022) and set that umask in the test. Extend the existing marked test named here so that it fails on the old code; add no test case.
+      criterionRefs:
+      - '#criterion/CRIT-002'
+      - '#criterion/CRIT-005'
+      affectedRefs:
+      - scripts/init-template.mjs
+      - tests/install/WI-0331-persist.test.ts
+      - WI-0331-10000000#test-case/WI-0331-10000000_TC-PERSIST-BACKUP-AND-MODE
+      evidenceRefs:
+      - EVID-003
+    - id: WI-0331-30000000_FIND-002
+      severity: required
+      status: open
+      message: 'High. WI-0331_REQ_008 step 1 ("through a symbolic link the resolved file is written, and the link is never replaced") is not met for a symbolic link whose target does not exist. resolveStartupFile
+        takes the ENOENT of realpath as a file that does not exist yet and names the link itself, so the rename replaces the link. Reproduced in this review: ~/.bashrc -> dotfiles/bashrc with no target is a
+        regular file after `--persist --yes --shell bash`, and dotfiles/ stays empty. TC-PERSIST-SYMLINK links only to an existing file.'
+      requestedChange: 'For a symbolic link whose target does not exist, write the target (following a chain of links) or refuse with one "sdlc: ...; fix: ..." line that changes nothing; never rename over the
+        link. Add the dangling link to TC-PERSIST-SYMLINK. Extend the existing marked test named here so that it fails on the old code; add no test case.'
+      criterionRefs:
+      - '#criterion/CRIT-002'
+      - '#criterion/CRIT-005'
+      affectedRefs:
+      - scripts/init-template.mjs
+      - WI-0331-10000000#test-case/WI-0331-10000000_TC-PERSIST-SYMLINK
+      evidenceRefs:
+      - EVID-003
+    - id: WI-0331-30000000_FIND-003
+      severity: required
+      status: open
+      message: 'High. WI-0331_REQ_006_AC_003 (`--remove` leaves "exactly those lines with their bytes") and the same rule for adding the block are not met for a startup file that is not valid UTF-8. readStartupFile
+        reads and writeStartupFile writes the file as ''utf8''. Reproduced in this review: a Latin-1 byte 0xE9 in a comment line outside the block is 0xEF 0xBF 0xBD (od: 357 277 275) after `--persist --remove
+        --yes`, which exits 0. The tool silently corrupts a file of the user.'
+      requestedChange: Read, edit and write the startup file as bytes (a Buffer, or the 'latin1' encoding in both directions). Put a byte that is not valid UTF-8 into the surrounding lines of TC-PERSIST-REMOVE
+        and compare bytes. Extend the existing marked test named here so that it fails on the old code; add no test case.
+      criterionRefs:
+      - '#criterion/CRIT-002'
+      - '#criterion/CRIT-005'
+      affectedRefs:
+      - scripts/init-template.mjs
+      - WI-0331-10000000#test-case/WI-0331-10000000_TC-PERSIST-REMOVE
+      evidenceRefs:
+      - EVID-003
+    - id: WI-0331-30000000_FIND-004
+      severity: required
+      status: open
+      message: 'High. WI-0331_REQ_006 ("`--remove` ... with no block changes nothing and exits 0") is not met without `--yes`. persist() asks before it looks for the block. Reproduced in this review: `--persist
+        --remove` on a file with no block, with no terminal, prints "Remove the sdlc block from <file>? [y/N]" and exits 4; a terminal answer `n` would end the same way. The declined lines also name "fix: node
+        scripts/init.mjs --persist --yes" for `--remove`, a command that adds the block the user asked to delete. REQ_007 ("without --yes, --persist asks before it writes") asks for no question when there is
+        nothing to write.'
+      requestedChange: With `--remove` and no block, say that nothing changes and exit 0 without asking (an unpaired marker still refuses with exit 1). Keep exit 4 when a removal is pending and not confirmed,
+        and make the fix command of the declined lines keep `--remove`. Cover both in TC-PERSIST-REMOVE. Extend the existing marked test named here so that it fails on the old code; add no test case.
+      criterionRefs:
+      - '#criterion/CRIT-002'
+      affectedRefs:
+      - scripts/init-template.mjs
+      - WI-0331-10000000#test-case/WI-0331-10000000_TC-PERSIST-REMOVE
+      evidenceRefs:
+      - EVID-003
+    - id: WI-0331-30000000_FIND-005
+      severity: required
+      status: open
+      message: 'High. WI-0331_REQ_001 ("every failure that sdlc launch, sdlc skill install, sdlc skill status, scripts/init.mjs --persist and scripts/init.sh report is one line on standard error of the form
+        `sdlc: <what failed>; fix: <command>`") and WI-0331_REQ_001_AC_001 are not met on three paths, all reproduced in this review. (a) skill install prints raw errors: `--dir <a regular file>` prints "EEXIST:
+        file already exists, mkdir ''<path>''" and `--dir <below a read-only directory>` prints "EACCES: permission denied, mkdir ''<path>''", both with exit 1 and no `sdlc:` line. (b) `--persist --yes` in
+        a repository with no .sdlc/binding.json first writes the block, then prints "sdlc: .sdlc/binding.json: the file does not exist in <root>; the script cannot go on. Restore the file with git, ..." (no
+        "; fix:") and exits 2, the status of a usage error; with a damaged binding it is the same. (c) init.sh passes the failure lines of init.mjs through unchanged, and those lines end without "; fix: <command>"
+        (a failing `. scripts/init.sh` printed the line of (b); with an empty home and `--offline` init.mjs prints "sdlc: the bundle <id> is not installed in <home> and --offline forbids fetching it; run the
+        script without --offline, ..." and returns 10). AC_001 covers every test case of this work item that makes init.sh fail: TC-INIT-SH-FAILURE asserts only /^sdlc: /, not the form `^sdlc: .+; fix: .+$`
+        or the fix text, so it passes while the criterion is unmet. No test of WI-0299 pins these init.mjs lines (grep of tests/install/WI-0299*.test.ts), and WI-0299_REQ_002 itself says init.mjs prints "one
+        line ... that names the cause and the fix".'
+      requestedChange: '(a) Turn every error of skill install into one "sdlc: <what failed>; fix: <command>" line with the documented exit status (1 for a failure to write). (b) In the --persist path report
+        a missing or damaged binding in that form, with exit 1, and preferably before the block is written. (c) End the failure lines of init.mjs that init.sh passes through with "; fix: <command>" (standard
+        output of the run without --persist stays as it is, so REQ_006 holds), and assert the form and the fix text in TC-INIT-SH-FAILURE; if a test of an earlier work item pins one of those lines, re-pin it.
+        If REQ_006 is read to forbid a change to those lines, file an amendment request for REQ_001 and AC_001 instead of leaving them. Extend the existing marked test named here so that it fails on the old
+        code; add no test case.'
+      criterionRefs:
+      - '#criterion/CRIT-002'
+      - '#criterion/CRIT-003'
+      - '#criterion/CRIT-004'
+      - '#criterion/CRIT-005'
+      affectedRefs:
+      - src/cli/commands/skill/install.command.ts
+      - src/core/skill-links.ts
+      - scripts/init-template.mjs
+      - WI-0331-10000000#test-case/WI-0331-10000000_TC-INIT-SH-FAILURE
+      evidenceRefs:
+      - EVID-003
+      - EVID-004
+      - EVID-005
+    - id: WI-0331-30000000_FIND-006
+      severity: required
+      status: open
+      message: 'High. A leading `sdlc --repository <name>` is ignored by the commands this work item adds, so they act on the working directory. In force (work-item amendments for WI-0138 shows it was only
+        amended in name resolution by WI-0281_REQ_006): WI-0138_REQ_003, "`sdlc --repository <name> <command> ...` must run `<command>` on the repository registered under `<name>`, as if sdlc had been started
+        in that repository''s root, while path-valued arguments keep resolving against the caller''s working directory". planLaunch (src/core/bundle-launch.ts), skill install (src/cli/commands/skill/install.command.ts)
+        and skill status (skillChecks default directory, src/core/skill-links.ts) use process.cwd(), not repositoryStartingDirectory() (src/core/repository-selection.ts). Reproduced in this review with a registry
+        and two bound fixture repositories: `--repository repo-b launch --dry-run` run in repo-a ran the launcher of repo-a in repo-a and exited 0 (the shim chose the bundle of repo-b), from an unbound directory
+        it exited 3, and `--repository repo-b skill install --dir <d>` run in repo-a linked the bundle of repo-a. A user who names repository B starts the orchestrator on A. WI-0331_REQ_003 words its own `--repository
+        <path>` option; it does not waive the contract of the global option.'
+      requestedChange: Take the starting directory from repositoryStartingDirectory() in launch (the launcher then runs in the selected repository), skill install and skill status, and run TC-LAUNCH-REPOSITORY,
+        TC-SKILL-INSTALL and TC-SKILL-STATUS for a repository selected by name from another one. Extend the existing marked test named here so that it fails on the old code; add no test case.
+      criterionRefs:
+      - '#criterion/CRIT-001'
+      - '#criterion/CRIT-004'
+      affectedRefs:
+      - src/core/bundle-launch.ts
+      - src/cli/commands/skill/install.command.ts
+      - src/core/skill-links.ts
+      evidenceRefs:
+      - EVID-004
+    - id: WI-0331-30000000_FIND-007
+      severity: required
+      status: open
+      message: 'High. WI-0331_REQ_016_AC_002 (README.md states "nothing of them that the code does not do") is not met. The Recovery messages table (README.md, the row of "sdlc: init.sh must be sourced") says
+        the script "was executed (`sh scripts/init.sh`, `./scripts/init.sh`)". Reproduced in this review: with sh = dash (as on Debian and Ubuntu, and on this machine) `sh scripts/init.sh` does not print the
+        line: dash accepts `return` at the top level, so init.sh takes the run for a sourced one, runs init.mjs, and exits 0 without a message (stub init.mjs printed its output); `bash scripts/init.sh` and
+        `./scripts/init.sh` print the line and exit 1. REQ_009 lists only ./scripts/init.sh, bash and zsh as executed forms, and no `$0`-free test can tell the cases apart in dash, so the defect is the documented
+        claim.'
+      requestedChange: Remove `sh scripts/init.sh` from that row of the Recovery messages table and from any other statement of README.md or SKILL.md that lists it as an executed form.
+      criterionRefs:
+      - '#criterion/CRIT-005'
+      affectedRefs:
+      - README.md
+      evidenceRefs:
+      - EVID-005
+    - id: WI-0331-30000000_FIND-008
+      severity: informational
+      status: waived
+      message: 'Priority lesser; draft written in the proposal-only directory, awaiting the user (WI-0331-sdlc-reviewer-implementer-test-case-additions, with the implementer''s draft WI-0331-sdlc-implementer-scope-criterion-excludes-own-records).
+        The branch changes .docs/work-items/WI-0331/steps/WI-0331-10000000-test-strategy.yaml, which is not in the ownedPaths of the implementation task, so WI-0331_REQ_017_AC_001 and the pass criteria of TC-SCOPE-AND-GATES
+        ("the name-only diff lists only owned paths") are not met if read by path alone. Judged against trace-gate step 4 (a case added during implementation is justified, in scope and covered): TC-PERSIST-PROMPT-INTERRUPT
+        is justified (the implementer shows it failing before the signal handling was fixed: implementer-interrupt-before-fix.txt), in scope (Ctrl-C at a question of REQ_007), has one marker and one implementation
+        entry, and its coverage entry is under REQ_007_AC_002, whose text names no interrupt (a loose mapping). The implementer definition tells the implementer to add such cases, and the status change defined
+        -> awaiting-review of the same record, like the review record this commit writes, can never be an owned path, so no branch meets the criterion by path alone. A relayed ruling of the user about the wording
+        of the criterion was not part of this review''s prompt; it is quoted second-hand in the earlier draft, which itself says the user was not asked about this edit, so it is not applied to the added case.
+        The user decides in the draft.'
+      criterionRefs:
+      - '#criterion/CRIT-005'
+      affectedRefs:
+      - .docs/work-items/WI-0331/steps/WI-0331-10000000-test-strategy.yaml
+      - WI-0331-10000000#test-case/WI-0331-10000000_TC-PERSIST-PROMPT-INTERRUPT
+      evidenceRefs:
+      - EVID-001
+      - EVID-006
+    - id: WI-0331-30000000_FIND-009
+      severity: informational
+      status: waived
+      message: 'Priority lesser; draft written in the proposal-only directory, awaiting the user (WI-0331-sdlc-reviewer-persist-skill-line-prefix). linkSkill (scripts/init-template.mjs) prefixes the output
+        of skill install with replace(/^/gmu, ''sdlc: skill ''), which also matches after the last newline: a successful `--persist --yes` ends with the stray fragment "sdlc: skill ", and a refusal reads "sdlc:
+        skill sdlc: <dir>/SKILL.md is a regular file, ..." (seen in this review). The rework of FIND-005 passes this function and may correct it.'
+      criterionRefs:
+      - '#criterion/CRIT-002'
+      affectedRefs:
+      - scripts/init-template.mjs
+      evidenceRefs:
+      - EVID-004
+    - id: WI-0331-30000000_FIND-010
+      severity: informational
+      status: waived
+      message: Priority lesser; predates this work item; draft written in the proposal-only directory, awaiting the user (WI-0331-sdlc-reviewer-installer-commands-ignore-repository-selector). bind, unbind,
+        doctor and bootstrap start from process.cwd() on master, so a leading --repository does not change the repository they act on (read from the source of bind and doctor; not run). It does not excuse the
+        commands this work item adds (FIND-006).
+      criterionRefs:
+      - '#criterion/CRIT-004'
+      affectedRefs:
+      - src/cli/commands/bind.command.ts
+      - src/core/doctor.ts
+      evidenceRefs:
+      - EVID-001
+    - id: WI-0331-30000000_FIND-011
+      severity: informational
+      status: waived
+      message: Priority lesser; not pursued. `sdlc launch --version` prints the sdlc version and starts nothing (reproduced), although REQ_003 says every argument reaches the launcher; scripts/launch.mjs documents
+        no --version option, so nothing the launcher offers is lost, and `sdlc launch -- --version` reaches it.
+      criterionRefs:
+      - '#criterion/CRIT-001'
+      affectedRefs:
+      - src/cli/commands/launch.command.ts
+      evidenceRefs:
+      - EVID-004
+    - id: WI-0331-30000000_FIND-012
+      severity: informational
+      status: waived
+      message: 'Priority lesser; not pursued. `skill install --bogus` exits 2 and `skill status --bogus` exits 1, both with the line "Unknown option: --bogus" of the common command runner (reproduced). REQ_001
+        names an unknown option only for scripts/init.mjs, and every sdlc command reports it this way.'
+      criterionRefs:
+      - '#criterion/CRIT-004'
+      affectedRefs:
+      - src/cli/commands/skill/status.command.ts
+      evidenceRefs:
+      - EVID-004
+    - id: WI-0331-30000000_FIND-013
+      severity: informational
+      status: waived
+      message: Priority lesser; not pursued. A --persist run that has nothing to write takes no lock, so with <dir>/.sdlc-persist.lock present and the block in place it prints "needs no change" and goes on
+        instead of exiting 1 (read from the code and from the earlier scratch probe, not rerun). REQ_008_AC_005 stands under REQ_008, which governs writes, and no startup file is touched; the code comment states
+        the choice.
+      criterionRefs:
+      - '#criterion/CRIT-002'
+      affectedRefs:
+      - scripts/init-template.mjs
+      evidenceRefs:
+      - EVID-003
+    - id: WI-0331-30000000_FIND-014
+      severity: informational
+      status: waived
+      message: Priority lesser; not pursued. init.sh decides sourced or executed with (return 0) and ZSH_EVAL_CONTEXT and not BASH_SOURCE, which REQ_009 also names as a means; every listed executed and sourced
+        form behaves as required except the dash form of FIND-007.
+      criterionRefs:
+      - '#criterion/CRIT-003'
+      affectedRefs:
+      - scripts/init-sh-template.sh
+      evidenceRefs:
+      - EVID-005
+    - id: WI-0331-30000000_FIND-015
+      severity: informational
+      status: waived
+      message: Priority lesser; not pursued, read from the code and not run. When linkSkill fails for a later directory, skill install has linked the earlier ones and remembers none of them (src/cli/commands/skill/install.command.ts).
+        It needs two directories and an unexpected filesystem error; the rework of FIND-005 passes this code.
+      criterionRefs:
+      - '#criterion/CRIT-004'
+      affectedRefs:
+      - src/cli/commands/skill/install.command.ts
+      evidenceRefs:
+      - EVID-001
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0331-20000000#result/implementation
+      tier: inspection
+      source: repository
+      claim: 'Read git diff master...HEAD at tip b8cca69c: launch, skill install and skill status commands, src/core/bundle-launch.ts and skill-links.ts, doctor, bind, use, bundle install, the shim, the persist
+        code of scripts/init-template.mjs, init-sh-template.sh, the two schemas, the re-pinned tests, the strategy record diff and the scope approval 93ca8704. 52 changed paths; one is outside ownedPaths (the
+        strategy record) and none matches a forbiddenFileWrites entry (scripts/launch.mjs, scripts/init.mjs, schemas/sdlc-config/ and the others are unchanged). Not every test body and not every line of README.md
+        and SKILL.md was read.'
+    - id: EVID-002
+      kind: validation
+      ref: WI-0331-20000000#result/implementation
+      tier: cli-audit
+      source: host
+      claim: 'Through STATE gate-run, in this worktree at b8cca69c: yarn typecheck exit 0; yarn build exit 0; yarn test (default workers, json reporter, .claude/.scratch/WI-0331/reviewer-suite-run-1.json) exit
+        0 in 219 s: 453 suites, 1766 tests, 1765 passed, 0 failed, 1 skipped (WI-0056 live-work-items-guard, not a WI-0331 test); the schema gate over every schema exit 0; STATE validate --work-item WI-0331
+        exit 0. `work-item merge-check` is not registered in this build (Unknown arguments), so there is no merge-check result.'
+    - id: EVID-003
+      kind: command
+      ref: .claude/.scratch/WI-0331/reviewer2-probe
+      tier: integration
+      source: agent
+      claim: 'Probes of scripts/init-template.mjs --persist with a temporary HOME, run in this review: mode 0664 -> 0644 under umask 022; a dangling link replaced by a regular file; bytes 357 277 275 for a
+        Latin-1 byte after --remove; `--remove` without --yes and without a terminal on a file with no block asks and exits 4; --persist --yes without a binding writes the block and exits 2 with a line that
+        has no "; fix:". The results are quoted in the findings because scratch files are deleted with the worktree.'
+    - id: EVID-004
+      kind: command
+      ref: .claude/.scratch/WI-0331/reviewer2-probe-cli.mjs
+      tier: integration
+      source: agent
+      claim: 'Probes of the built CLI (node bin/cli.js) with two bound fixture repositories, a registry and a temporary HOME, run in this review: launch and skill install under --repository repo-b from repo-a
+        act on repo-a; from an unbound directory launch exits 3; skill install raw EEXIST and EACCES lines with exit 1; `launch --version` prints 0.16.0; `launch -- --version` reaches the launcher; unknown
+        options of skill install and skill status; the stray "sdlc: skill " fragment of --persist. The output is quoted in the findings.'
+    - id: EVID-005
+      kind: command
+      ref: .claude/.scratch/WI-0331/reviewer2-probe/r
+      tier: integration
+      source: agent
+      claim: 'A stub init.mjs with the committed scripts/init-sh-template.sh: `sh scripts/init.sh` (sh is dash) printed the stub output and exited 0; `bash scripts/init.sh` printed "sdlc: init.sh must be sourced;
+        fix: . scripts/init.sh" and exited 1. Sourced in bash in a repository with no binding, init.mjs''s line "sdlc: .sdlc/binding.json: the file does not exist ...; the script cannot go on ..." was returned
+        with status 2 and no "; fix:".'
+    - id: EVID-006
+      kind: command
+      ref: WI-0331-10000000#result/strategy
+      tier: cli-audit
+      source: host
+      claim: 'work-item trace exit 0: valid, 204 rows, 0 gaps, 0 unresolved references (it reads the implementer''s recorded execution EXEC-001). Joined by hand against the reviewer''s own run: all 44 executable
+        cases appear in a passed assertion of .claude/.scratch/WI-0331/reviewer-suite-run-1.json, each it.each row included; 44 SDLC-TEST-CASE markers in the six new files, 44 tests, none unmarked; the two
+        non-executable cases (inspection TC-DOCS-SKILL-AND-RECOVERY, operational TC-SCOPE-AND-GATES) have verification entries EXEC-002 and EXEC-003, and the gates of the latter were rerun above. work-item
+        amendments was read for WI-0331, WI-0138, WI-0281, WI-0287, WI-0290 and WI-0299: WI-0138_REQ_003 is in force as amended in name resolution only; WI-0331_REQ_010 amends WI-0299_REQ_001, which the plan
+        declares.'
+    limitations:
+    - No real Claude Code session, real startup file or macOS shell was exercised; the tests and the probes use a stub claude, temporary homes and pseudo-terminals on Linux.
+    - shellcheck is not installed on this machine, so request test 31 (shellcheck -s sh) was not run.
+    - 'No mutation of the code was run. The spot-check that a test would fail if its behavior broke is by reasoning, plus the implementer''s recorded run without the production change (implementer-without-change.txt:
+      44 executable cases fail there) and its run of TC-PERSIST-PROMPT-INTERRUPT before the signal fix (implementer-interrupt-before-fix.txt), which were read and not rerun.'
+    - The suite ran with the default workers on a machine whose load average was 40 to 70 from other worktrees; it passed in 219 s. An earlier uncommitted review session on this branch recorded a default-worker
+      run killed after 5325 s; it is not evidence about this tip.
+    - Findings 13 and 15 were read from the code and not run; finding 10 was read from the source of bind and doctor.
+    - The review criteria of this record were evaluated partly from the diff and the probes above; the test bodies of the docs, launch and skill test files and the whole README.md and SKILL.md were sampled,
+      not read line by line.
+    - The five WI-0331 drafts that an earlier session left in <sdlc home>/repositories/sdlc-e02131d8/drafts (proposal-only mode) were read, not edited or rewritten; they are not filed and wait for the user.
+    nonClaims:
+    - This review does not approve a release, deployment, remote publication, or production readiness.
+    executionReceipt:
+      executionId: WI-0331-30000000_EXEC-REVIEW-1
+      status: succeeded
