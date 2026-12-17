@@ -1,0 +1,49 @@
+---
+title: Release automatically and push each release to its Git remote, with configurable checks that can block it
+priority: urgent
+authoredBy: sdlc-claude-entry (owner's request and roadmap of 2026-12-17)
+fromRepository: vector
+---
+
+
+Roadmap item S06 of Vector's intake roadmap, changed by the owner's request. Replaces the draft `vector-automatic-release-push`, which was never queued.
+
+## Observed need
+
+The owner asked to automate GitHub pushes and to let users "configure their own release time checks that can block a release (this can later support human authorized releases only, but for now, let's automate by default)" (2026-12-17). WI-0217 releases locally and by hand, and WI-0172 plans that "nothing pushes automatically".
+
+**Where this differs from the roadmap.** The roadmap keeps releases human-driven at first and wants S09 (separate identities for agents and controllers) before automated publication. The owner's decision comes first, so S09 is not a prerequisite here. Until S09 exists, a release gate runs code an agent wrote under the user's own identity and credentials. The documentation states this plainly.
+
+## Required behavior
+
+**Release**
+
+- A deterministic program beside the merge train releases when completed work items with an impact are on the primary branch, the primary gates pass on its tip and no integration is running. It uses the code of S03 and S04.
+- It is its own authorized role. No agent can start it, release, tag or push, and a forged agent report cannot trigger it. It refuses stale gate results and changed content.
+
+**Checks**
+
+- `.sdlc/config.json` lists checks with a name, command, time limit and point: before the release is created, or before it is pushed. Each runs in a temporary checkout of the release commit and receives a versioned JSON description of the release.
+- Anything but exit status 0 blocks the release, including a timeout. Before creation nothing is left behind; before the push the local release stays unpushed. The user gets a question with the check's output. It is tried again when the branch or the configuration changes, or the user asks.
+- Results are an extensible set, so "waiting for a person" can be added later.
+
+**Push**
+
+- Push exactly the release commit to the primary branch, and its tag, both or neither, to the release remote of WI-0172. The pre-push hook must judge that commit: `prePush` in `scripts/git_hooks.mjs` falls back to `HEAD` when the pushed ref is not the local branch.
+- Every hook runs. No force, no `--no-verify`, no automatic merge with a remote that is ahead.
+- Use the user's own Git login. Never ask for, store or print a credential; fail at once when a prompt would appear.
+- Retry network failures within limits. After an interruption continue with the unpushed release instead of making another. Push several releases in order.
+
+**Defaults and control**
+
+- On by default. Without a remote, release locally. Separate settings turn off releasing and pushing; `pause` and `resume` accept it as a stage; a preview shows what would be released.
+- Before the first automatic push of a repository, also after an upgrade of sdlc, state the remote, the commits to be published and how to turn it off.
+- Every release, check, push, failure and retry is logged. Update the release methodology and SKILL.md, which say that only the operator pushes.
+
+Tests use temporary repositories and a local bare remote for: success; a block and a timeout at each point; a remote that is ahead; a lost and restored connection; an interruption between tag and push; a moving branch; a login prompt; and each setting off.
+
+Depends on: S03, S04, WI-0172, WI-0218.
+
+## Scope limits
+
+Branch and tag only: no GitHub Releases or API. No approval by a person yet. This work item pushes nothing from a real repository.
