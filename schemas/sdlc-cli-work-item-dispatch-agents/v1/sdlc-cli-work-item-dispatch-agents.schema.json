@@ -22,7 +22,11 @@
     "start",
     "completed",
     "requests",
-    "pauses"
+    "pauses",
+    "ask",
+    "carryOut",
+    "withdraw",
+    "questions"
   ],
   "properties": {
     "schema": {
@@ -1125,6 +1129,46 @@
       "examples": [
         []
       ]
+    },
+    "ask": {
+      "type": "array",
+      "description": "One entry for every needs-user condition (rule 4 of \"Dispatching\" in .docs/human-questions-design.md, WI-0311): every work item listed `needs-user` before an inbox question holds it, then every attention entry whose stage is `needs-user`, as the question `sdlc question ask` takes. An entry is left out while a question with its key is `open` or `answered`.",
+      "items": {
+        "$ref": "#/$defs/Ask"
+      },
+      "examples": [
+        []
+      ]
+    },
+    "carryOut": {
+      "type": "array",
+      "description": "One entry for every `answered` question whose action is `clear-flag`, `restart-planning`, `release-claim` or `unlock` with values its command can carry, in question-id order, whether or not it blocks: the exact state-script command that carries the answer out. A resolved question has no entry.",
+      "items": {
+        "$ref": "#/$defs/CarryOut"
+      },
+      "examples": [
+        []
+      ]
+    },
+    "withdraw": {
+      "type": "array",
+      "description": "One entry for every `open` question whose key starts with `needs-user:` and is the key of no needs-user condition the classification reports, in question-id order: the dispatcher withdraws it.",
+      "items": {
+        "$ref": "#/$defs/Withdraw"
+      },
+      "examples": [
+        []
+      ]
+    },
+    "questions": {
+      "type": "array",
+      "description": "The id and state of every entry of the human-questions inbox on the primary branch, in id order; the dispatch watcher's signature includes them, so an answer committed by anyone wakes the dispatcher.",
+      "items": {
+        "$ref": "#/$defs/Question"
+      },
+      "examples": [
+        []
+      ]
     }
   },
   "$defs": {
@@ -1843,6 +1887,729 @@
           "reason": "the integrator lock is held but no integrator is running in this session"
         }
       ]
+    },
+    "CarryOutAction": {
+      "description": "An action the dispatcher carries out with a state-script command (.docs/human-questions-design.md, \"Action kinds and their executors\"): the only kinds a `carryOut` entry has.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "description": "The dispatcher clears the needs-user flag of the work item.",
+          "properties": {
+            "kind": {
+              "const": "clear-flag",
+              "description": "The action kind.",
+              "examples": [
+                "clear-flag"
+              ]
+            }
+          },
+          "examples": [
+            {
+              "kind": "clear-flag"
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "description": "The dispatcher clears the planning state of the work item.",
+          "properties": {
+            "kind": {
+              "const": "restart-planning",
+              "description": "The action kind.",
+              "examples": [
+                "restart-planning"
+              ]
+            }
+          },
+          "examples": [
+            {
+              "kind": "restart-planning"
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "description": "The dispatcher releases the claim of the work item.",
+          "properties": {
+            "kind": {
+              "const": "release-claim",
+              "description": "The action kind.",
+              "examples": [
+                "release-claim"
+              ]
+            }
+          },
+          "examples": [
+            {
+              "kind": "release-claim"
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "lock"
+          ],
+          "description": "The dispatcher releases the named lock.",
+          "properties": {
+            "kind": {
+              "const": "unlock",
+              "description": "The action kind.",
+              "examples": [
+                "unlock"
+              ]
+            },
+            "lock": {
+              "enum": [
+                "integrator",
+                "main-checkout",
+                "steward",
+                "branch"
+              ],
+              "description": "The state-script lock the answer releases.",
+              "examples": [
+                "main-checkout"
+              ]
+            }
+          },
+          "examples": [
+            {
+              "kind": "unlock",
+              "lock": "main-checkout"
+            }
+          ]
+        }
+      ],
+      "examples": [
+        {
+          "kind": "clear-flag"
+        }
+      ]
+    },
+    "AskAction": {
+      "description": "The action of an option of an `ask` entry: an action the dispatcher carries out, `merge-as-is`, `close` or `user`, with the parameters of the kind.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "description": "The dispatcher clears the needs-user flag of the work item.",
+          "properties": {
+            "kind": {
+              "const": "clear-flag",
+              "description": "The action kind.",
+              "examples": [
+                "clear-flag"
+              ]
+            }
+          },
+          "examples": [
+            {
+              "kind": "clear-flag"
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "description": "The dispatcher clears the planning state of the work item.",
+          "properties": {
+            "kind": {
+              "const": "restart-planning",
+              "description": "The action kind.",
+              "examples": [
+                "restart-planning"
+              ]
+            }
+          },
+          "examples": [
+            {
+              "kind": "restart-planning"
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "description": "The dispatcher releases the claim of the work item.",
+          "properties": {
+            "kind": {
+              "const": "release-claim",
+              "description": "The action kind.",
+              "examples": [
+                "release-claim"
+              ]
+            }
+          },
+          "examples": [
+            {
+              "kind": "release-claim"
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "lock"
+          ],
+          "description": "The dispatcher releases the named lock.",
+          "properties": {
+            "kind": {
+              "const": "unlock",
+              "description": "The action kind.",
+              "examples": [
+                "unlock"
+              ]
+            },
+            "lock": {
+              "enum": [
+                "integrator",
+                "main-checkout",
+                "steward",
+                "branch"
+              ],
+              "description": "The state-script lock the answer releases.",
+              "examples": [
+                "main-checkout"
+              ]
+            }
+          },
+          "examples": [
+            {
+              "kind": "unlock",
+              "lock": "main-checkout"
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "openFindings"
+          ],
+          "description": "The work item is merged although the findings stay open.",
+          "properties": {
+            "kind": {
+              "const": "merge-as-is",
+              "description": "The action kind.",
+              "examples": [
+                "merge-as-is"
+              ]
+            },
+            "openFindings": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "The open `blocker` and `required` findings of the latest review record.",
+              "examples": [
+                [
+                  "FIND-001"
+                ]
+              ]
+            }
+          },
+          "examples": [
+            {
+              "kind": "merge-as-is",
+              "openFindings": [
+                "FIND-001"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "description": "The work item is closed without merging.",
+          "properties": {
+            "kind": {
+              "const": "close",
+              "description": "The action kind.",
+              "examples": [
+                "close"
+              ]
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Why the work item is closed.",
+              "examples": [
+                "user decision"
+              ]
+            }
+          },
+          "examples": [
+            {
+              "kind": "close",
+              "reason": "user decision"
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "description": "The user carries out the step and then resolves the question.",
+          "properties": {
+            "kind": {
+              "const": "user",
+              "description": "The action kind.",
+              "examples": [
+                "user"
+              ]
+            }
+          },
+          "examples": [
+            {
+              "kind": "user"
+            }
+          ]
+        }
+      ],
+      "examples": [
+        {
+          "kind": "user"
+        }
+      ]
+    },
+    "AskOption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "label",
+        "action"
+      ],
+      "description": "One choice of an `ask` entry.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Z]$",
+          "description": "One capital letter, A, B, ... in order.",
+          "examples": [
+            "A"
+          ]
+        },
+        "label": {
+          "type": "string",
+          "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$",
+          "description": "One line that names the choice.",
+          "examples": [
+            "Clear the flag so the work item is dispatched again"
+          ]
+        },
+        "action": {
+          "$ref": "#/$defs/AskAction",
+          "description": "What carrying out this option means.",
+          "examples": [
+            {
+              "kind": "clear-flag"
+            }
+          ]
+        }
+      },
+      "examples": [
+        {
+          "id": "A",
+          "label": "Clear the flag so the work item is dispatched again",
+          "action": {
+            "kind": "clear-flag"
+          }
+        }
+      ]
+    },
+    "Ask": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "origin",
+        "blocks",
+        "title",
+        "text",
+        "options",
+        "allowOther",
+        "otherAction"
+      ],
+      "description": "One needs-user condition as the question `sdlc question ask` takes (rule 4 of \"Dispatching\" in .docs/human-questions-design.md): its deduplication key, where it came from, the work items it blocks, a title, a text and options with actions chosen by the condition.",
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^needs-user:\\S",
+          "description": "The deduplication key `needs-user:<subject>:<kind>`: at most one question with it is open or answered, and the entry is left out while one is.",
+          "examples": [
+            "needs-user:WI-0051:flag",
+            "needs-user:lock:main-checkout"
+          ]
+        },
+        "origin": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "agent",
+            "stage",
+            "round",
+            "workItemId",
+            "priority"
+          ],
+          "description": "The origin fields of the question; `askedAt` is added when the question is asked.",
+          "properties": {
+            "agent": {
+              "const": "sdlc-claude-entry",
+              "description": "The dispatcher asks.",
+              "examples": [
+                "sdlc-claude-entry"
+              ]
+            },
+            "stage": {
+              "enum": [
+                "needs-user",
+                "dispatch"
+              ],
+              "description": "`needs-user` for a work item that needs the user, `dispatch` for a lock, a claim or another condition of the dispatch.",
+              "examples": [
+                "needs-user",
+                "dispatch"
+              ]
+            },
+            "round": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1,
+              "description": "The round of the work item's item, null without one.",
+              "examples": [
+                2,
+                null
+              ]
+            },
+            "workItemId": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^[A-Z]{1,10}-[0-9]+$",
+              "description": "The work item the condition is about, null when it is about none.",
+              "examples": [
+                "WI-0051",
+                null
+              ]
+            },
+            "priority": {
+              "enum": [
+                "urgent",
+                "high",
+                "medium",
+                "low",
+                "nit"
+              ],
+              "description": "The priority the classification reports for the work item, `medium` without one.",
+              "examples": [
+                "medium"
+              ]
+            }
+          },
+          "examples": [
+            {
+              "agent": "sdlc-claude-entry",
+              "stage": "needs-user",
+              "round": null,
+              "workItemId": "WI-0051",
+              "priority": "medium"
+            }
+          ]
+        },
+        "blocks": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Z]{1,10}-[0-9]+$"
+          },
+          "description": "The work item of a work-item condition, empty for an attention entry.",
+          "examples": [
+            [
+              "WI-0051"
+            ],
+            []
+          ]
+        },
+        "title": {
+          "type": "string",
+          "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$",
+          "description": "`<subject>: <first line of the reason>`, one line.",
+          "examples": [
+            "WI-0051: flagged by sdlc-implementer: needs a decision"
+          ]
+        },
+        "text": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "The reason of the condition.",
+          "examples": [
+            "flagged by sdlc-implementer: needs a decision"
+          ]
+        },
+        "options": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/AskOption"
+          },
+          "description": "The choices, in order.",
+          "examples": [
+            [
+              {
+                "id": "A",
+                "label": "Something else: I will handle it myself",
+                "action": {
+                  "kind": "user"
+                }
+              }
+            ]
+          ]
+        },
+        "allowOther": {
+          "const": true,
+          "description": "The user may answer with free text.",
+          "examples": [
+            true
+          ]
+        },
+        "otherAction": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "description": "The action of a free-text answer: the user's.",
+          "properties": {
+            "kind": {
+              "const": "user",
+              "description": "The action kind.",
+              "examples": [
+                "user"
+              ]
+            }
+          },
+          "examples": [
+            {
+              "kind": "user"
+            }
+          ]
+        }
+      },
+      "examples": [
+        {
+          "key": "needs-user:WI-0051:flag",
+          "origin": {
+            "agent": "sdlc-claude-entry",
+            "stage": "needs-user",
+            "round": null,
+            "workItemId": "WI-0051",
+            "priority": "medium"
+          },
+          "blocks": [
+            "WI-0051"
+          ],
+          "title": "WI-0051: flagged by sdlc-implementer: needs a decision",
+          "text": "flagged by sdlc-implementer: needs a decision",
+          "options": [
+            {
+              "id": "A",
+              "label": "Clear the flag so the work item is dispatched again",
+              "action": {
+                "kind": "clear-flag"
+              }
+            },
+            {
+              "id": "B",
+              "label": "Something else: I will handle it myself",
+              "action": {
+                "kind": "user"
+              }
+            }
+          ],
+          "allowOther": true,
+          "otherAction": {
+            "kind": "user"
+          }
+        }
+      ]
+    },
+    "CarryOut": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "questionId",
+        "workItemId",
+        "action",
+        "command"
+      ],
+      "description": "An answered question whose action the dispatcher carries out: the exact state-script command, with `SCRIPTS` for the directory of the orchestrator scripts, as `roundLimitReason` writes `merge-as-is`.",
+      "properties": {
+        "questionId": {
+          "type": "string",
+          "pattern": "^HQ-[0-9]{4,}$",
+          "description": "The answered question.",
+          "examples": [
+            "HQ-0001"
+          ]
+        },
+        "workItemId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[A-Z]{1,10}-[0-9]+$",
+          "description": "The question's `origin.workItemId`, null without one.",
+          "examples": [
+            "WI-0051",
+            null
+          ]
+        },
+        "action": {
+          "$ref": "#/$defs/CarryOutAction",
+          "description": "The answer's action.",
+          "examples": [
+            {
+              "kind": "clear-flag"
+            }
+          ]
+        },
+        "command": {
+          "type": "string",
+          "pattern": "^node SCRIPTS/sdlc-orchestrator-state\\.mjs ",
+          "description": "The state-script command that carries the answer out.",
+          "examples": [
+            "node SCRIPTS/sdlc-orchestrator-state.mjs clear --work-item WI-0051 --key needs-user"
+          ]
+        }
+      },
+      "examples": [
+        {
+          "questionId": "HQ-0001",
+          "workItemId": "WI-0051",
+          "action": {
+            "kind": "clear-flag"
+          },
+          "command": "node SCRIPTS/sdlc-orchestrator-state.mjs clear --work-item WI-0051 --key needs-user"
+        }
+      ]
+    },
+    "Withdraw": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "questionId",
+        "key",
+        "reason"
+      ],
+      "description": "An open needs-user question whose condition the classification no longer reports.",
+      "properties": {
+        "questionId": {
+          "type": "string",
+          "pattern": "^HQ-[0-9]{4,}$",
+          "description": "The open question to withdraw.",
+          "examples": [
+            "HQ-0001"
+          ]
+        },
+        "key": {
+          "type": "string",
+          "pattern": "^needs-user:\\S",
+          "description": "The question's key.",
+          "examples": [
+            "needs-user:WI-0051:flag"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Why the question no longer applies.",
+          "examples": [
+            "the condition needs-user:WI-0051:flag is no longer reported by the classification"
+          ]
+        }
+      },
+      "examples": [
+        {
+          "questionId": "HQ-0001",
+          "key": "needs-user:WI-0051:flag",
+          "reason": "the condition needs-user:WI-0051:flag is no longer reported by the classification"
+        }
+      ]
+    },
+    "Question": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "questionId",
+        "state"
+      ],
+      "description": "One entry of the human-questions inbox on the primary branch.",
+      "properties": {
+        "questionId": {
+          "type": "string",
+          "pattern": "^HQ-[0-9]{4,}$",
+          "description": "The question id, the file name without `.json`.",
+          "examples": [
+            "HQ-0001"
+          ]
+        },
+        "state": {
+          "enum": [
+            "open",
+            "answered",
+            "resolved",
+            "withdrawn"
+          ],
+          "description": "The entry's state.",
+          "examples": [
+            "open"
+          ]
+        }
+      },
+      "examples": [
+        {
+          "questionId": "HQ-0001",
+          "state": "open"
+        }
+      ]
     }
   },
   "examples": [
@@ -1968,7 +2735,11 @@
         "WI-0041"
       ],
       "requests": [],
-      "pauses": []
+      "pauses": [],
+      "ask": [],
+      "carryOut": [],
+      "withdraw": [],
+      "questions": []
     }
   ]
 }

@@ -83,6 +83,7 @@ const HUMAN_QUESTIONS = '.docs/human-questions';
 // The guidelines file the acceptance stage checks, committed on the primary branch (WI-0154, WI-0267).
 const GUIDELINES_PATH = '.docs/repository-guidelines.md';
 const QUESTION_FILE = /^(HQ-[0-9]{4,})\.json$/u;
+const QUESTION_STATES = ['open', 'answered', 'resolved', 'withdrawn'];
 // The score record sdlc-work-item-scorer commits on the planning branch (WI-0294), and its schema.
 const SCORE_RECORD = 'work-item-score.json';
 const SCORE_SCHEMA_PATH = 'schemas/work-item-score/v1/work-item-score.schema.json';
@@ -1222,7 +1223,12 @@ function userDecisionLine(decision: Json) {
     + `accepted as open: ${list(decision.acceptedFindings)}; reason: ${reason}`;
 }
 
-function buildPrompt(root: Json, primary: Json, item: Json, state: Json = {}) {
+/**
+ * The prompt of the agent started for `item`, one line per fact: the repository, primary branch, work item and stage, then
+ * what the stage adds (round, planning branch, record, requests, user decision, conflicting files). `questions`, the
+ * `Questions: <ids>` line of the answered `continue` questions of the work item (WI-0311), is always the last line.
+ */
+function buildPrompt(root: Json, primary: Json, item: Json, state: Json = {}, questions?: string) {
   const prompt = [`Repository: ${root}`, `Primary branch: ${primary}`, `Work item: ${item.workItemId}`, `Stage: ${item.stage}`];
   if (item.round !== undefined) prompt.push(`Round: ${item.round}`);
   if (item.reReview) prompt.push(`Re-review: the primary branch also changed ${item.sharedFiles.join(', ')}`);
@@ -1250,6 +1256,8 @@ function buildPrompt(root: Json, primary: Json, item: Json, state: Json = {}) {
     const files = Array.isArray(state.refresh?.files) ? state.refresh.files : [];
     prompt.push(`Branch: ${item.branch}`, `Conflicting files:\n${files.map((file: Json) => `- ${file}`).join('\n')}`);
   }
+  // The answered `continue` questions of the work item (WI-0311), the last line of the prompt of its agent.
+  if (questions !== undefined) prompt.push(questions);
   return prompt.join('\n');
 }
 
@@ -1438,22 +1446,39 @@ function holdIntegrationsWhilePrimaryFails(root: Json, fallbackPrimary: Json, it
 }
 
 /**
- * The open blocking questions of the human-questions inbox on the primary branch `primary`, in id order, as
- * .docs/human-questions-design.md (WI-0123) defines them: a question is open while its `state` is `open`, and
- * blocking when its `blocks` array is not empty; `blocks` names the work items it holds. Only the committed
- * tree is read. An entry that is not a JSON object, or names no work item in `blocks`, holds nothing.
+ * Every entry of the human-questions inbox on the primary branch `primary`, in id order, as `{ questionId, entry }`
+ * (.docs/human-questions-design.md, WI-0123): the file `HQ-####.json` of the committed tree, never a working tree. An
+ * entry that is not a JSON object is left out. Read once per classification and shared by every rule below.
  */
-function openBlockingQuestions(objects: Json, primary: Json) {
+function readInbox(objects: Json, primary: Json) {
   const files = listNames(objects, primary, HUMAN_QUESTIONS).filter((name: Json) => QUESTION_FILE.test(name)).sort(compareIds);
   prefetchSafely(objects, () => files.map((name: Json) => `${primary}:${HUMAN_QUESTIONS}/${name}`));
-  const questions = [];
+  const inbox: Json[] = [];
   for (const name of files) {
     const entry = readJson(objects, primary, `${HUMAN_QUESTIONS}/${name}`);
     if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    inbox.push({ questionId: QUESTION_FILE.exec(name)?.[1], entry });
+  }
+  return inbox;
+}
+
+/** The work items of a question's `blocks` that are work-item ids, in the order given. */
+function blockedItems(entry: Json): string[] {
+  return Array.isArray(entry.blocks) ? entry.blocks.filter((id: Json) => typeof id === 'string' && WORK_ITEM_ID.test(id)) : [];
+}
+
+/**
+ * The open blocking questions of the inbox, in id order, as .docs/human-questions-design.md (WI-0123) defines them: a
+ * question is open while its `state` is `open`, and blocking when its `blocks` array names a work item; `blocks` names
+ * the work items it holds. An entry that names no work item in `blocks` holds nothing.
+ */
+function openBlockingQuestions(inbox: Json) {
+  const questions = [];
+  for (const { questionId, entry } of inbox) {
     if (entry.state !== 'open' || !Array.isArray(entry.blocks)) continue;
-    const blocks = entry.blocks.filter((id: Json) => typeof id === 'string' && WORK_ITEM_ID.test(id));
+    const blocks = blockedItems(entry);
     if (blocks.length === 0) continue;
-    questions.push({ questionId: QUESTION_FILE.exec(name)?.[1], title: typeof entry.title === 'string' ? entry.title : undefined, blocks });
+    questions.push({ questionId, title: typeof entry.title === 'string' ? entry.title : undefined, blocks });
   }
   return questions;
 }
@@ -1469,10 +1494,10 @@ function openBlockingQuestions(objects: Json, primary: Json) {
  * An item in any other stage (`other`), a non-blocking, answered, resolved or withdrawn question, and an item no
  * open blocking question names keep their classification, including the work item a question came from. Runs after
  * the other holds, so they see the stages they always saw; only `stage` and `reason` change, and no claim, record or
- * wait between work items is written or added.
+ * wait between work items is written or added. An answered question holds in `holdForAnsweredQuestions`.
  */
-function holdForOpenQuestions(objects: Json, primary: Json, items: Json) {
-  const questions = openBlockingQuestions(objects, primary);
+function holdForOpenQuestions(inbox: Json, items: Json) {
+  const questions = openBlockingQuestions(inbox);
   if (questions.length === 0) return;
   for (const item of items) {
     if (!START_ORDER.includes(item.stage) && !HELD_STAGES.includes(item.stage)) continue;
@@ -1482,6 +1507,184 @@ function holdForOpenQuestions(objects: Json, primary: Json, items: Json) {
     item.reason = item.stage === 'blocked' && typeof item.reason === 'string' && item.reason.length > 0 ? `${item.reason}; ${waiting}` : waiting;
     item.stage = 'blocked';
   }
+}
+
+// The state-script locks an answered `unlock` question can release, and the owner the dispatcher takes them as.
+const UNLOCKABLE_LOCKS = ['integrator', 'main-checkout', 'steward', 'branch'];
+const STATE_SCRIPT_COMMAND = 'node SCRIPTS/sdlc-orchestrator-state.mjs';
+const ASKING_AGENT = 'sdlc-claude-entry';
+
+/**
+ * The state-script command that carries out an answer whose action the dispatcher executes (`clear-flag`,
+ * `restart-planning`, `release-claim`, `unlock`; .docs/human-questions-design.md, "Action kinds and their executors"),
+ * written as `roundLimitReason` writes `merge-as-is`, or undefined when the answer cannot be carried out: the question's
+ * work item is needed by every command but the unlock of a lock other than `branch`, and it must be a work-item id; the
+ * `lock` of an `unlock` must be one of UNLOCKABLE_LOCKS. No other value is placed in a command.
+ */
+function carryOutCommand(questionId: Json, workItemId: Json, action: Json): string | undefined {
+  const id = typeof workItemId === 'string' && WORK_ITEM_ID.test(workItemId) ? workItemId : undefined;
+  switch (action?.kind) {
+    case 'clear-flag': return id === undefined ? undefined : `${STATE_SCRIPT_COMMAND} clear --work-item ${id} --key needs-user`;
+    case 'restart-planning': return id === undefined ? undefined : `${STATE_SCRIPT_COMMAND} clear --work-item ${id} --key planning`;
+    case 'release-claim': return id === undefined ? undefined : `${STATE_SCRIPT_COMMAND} release --work-item ${id}`;
+    case 'unlock': {
+      if (typeof action.lock !== 'string' || !UNLOCKABLE_LOCKS.includes(action.lock)) return undefined;
+      if (action.lock === 'branch' && id === undefined) return undefined;
+      const item = action.lock === 'branch' ? ` --work-item ${id}` : '';
+      return `${STATE_SCRIPT_COMMAND} unlock --name ${action.lock}${item} --owner ${ASKING_AGENT} --override ${shellWord(`answer to ${questionId}`)}`;
+    }
+    default: return undefined;
+  }
+}
+
+/** The answer of an answered question as a reason shows it: its `text` when it is not empty, otherwise the chosen option's label. */
+function answerText(entry: Json): string {
+  const text = entry.answer?.text;
+  if (typeof text === 'string' && text.trim().length > 0) return text;
+  const option = Array.isArray(entry.options) ? entry.options.find((candidate: Json) => candidate?.id === entry.answer?.optionId) : undefined;
+  return typeof option?.label === 'string' ? option.label : '(no answer text)';
+}
+
+/**
+ * How each `answered` question of the inbox is routed by its answer's action (rule 2 of "Dispatching" in
+ * .docs/human-questions-design.md, WI-0311), in id order:
+ * - `continue`: `continues` names the work items it comes from and blocks, for the `Questions:` line; it holds nothing.
+ * - `clear-flag`, `restart-planning`, `release-claim`, `unlock`: a `carryOut` entry when `carryOutCommand` can build
+ *   its command, and the hold `answer to HQ-#### is being carried out` for the work items in `blocks`.
+ * - any other action, a dispatcher action whose values no command can carry, and an answer without a readable action
+ *   (so a damaged record never releases a hold): the hold `answered HQ-####; the step is yours: <answer>`.
+ * - `steward`: nothing; the steward's own rule (item 10 of the design) is not part of this classification.
+ * A resolved, withdrawn or open question is not routed here.
+ */
+function routeAnsweredQuestions(inbox: Json) {
+  const continues: Json[] = [];
+  const holds: Json[] = [];
+  const carryOut: Json[] = [];
+  for (const { questionId, entry } of inbox) {
+    if (entry.state !== 'answered') continue;
+    const action = entry.answer?.action;
+    const kind = typeof action?.kind === 'string' ? action.kind : undefined;
+    const origin = typeof entry.origin?.workItemId === 'string' && WORK_ITEM_ID.test(entry.origin.workItemId) ? entry.origin.workItemId : null;
+    const blocks = blockedItems(entry);
+    if (kind === 'steward') continue;
+    if (kind === 'continue') {
+      continues.push({ questionId, workItems: [...new Set([...(origin === null ? [] : [origin]), ...blocks])] });
+      continue;
+    }
+    const command = carryOutCommand(questionId, origin, action);
+    if (command !== undefined) {
+      carryOut.push({ questionId, workItemId: origin, action: kind === 'unlock' ? { kind, lock: action.lock } : { kind }, command });
+      holds.push({ questionId, blocks, reason: `answer to ${questionId} is being carried out` });
+    } else {
+      holds.push({ questionId, blocks, reason: `answered ${questionId}; the step is yours: ${answerText(entry)}` });
+    }
+  }
+  return { continues, holds, carryOut };
+}
+
+/**
+ * An answered question whose action the dispatcher or the user carries out holds the work items it blocks until it is
+ * resolved or withdrawn (rule 2 of "Dispatching", WI-0311), in the stages an open blocking question holds
+ * (`holdForOpenQuestions`, WI-0252), with the reasons `routeAnsweredQuestions` gives; an item that is already `blocked`
+ * keeps its `dependsOn` and its reason, and the question's reason follows it after `; `. Only `stage` and `reason`
+ * change. Runs after the open-question hold.
+ */
+function holdForAnsweredQuestions(holds: Json, items: Json) {
+  if (holds.length === 0) return;
+  for (const item of items) {
+    if (!START_ORDER.includes(item.stage) && !HELD_STAGES.includes(item.stage)) continue;
+    const holding = holds.filter((hold: Json) => hold.blocks.includes(item.workItemId));
+    if (holding.length === 0) continue;
+    const reasons = holding.map((hold: Json) => hold.reason).join('; ');
+    item.reason = item.stage === 'blocked' && typeof item.reason === 'string' && item.reason.length > 0 ? `${item.reason}; ${reasons}` : reasons;
+    item.stage = 'blocked';
+  }
+}
+
+/** The `Questions:` line of a start entry's prompt: the answered `continue` questions of the work item, in id order. */
+function questionsLine(continues: Json, workItemId: Json): string | undefined {
+  const ids = continues.filter((question: Json) => question.workItems.includes(workItemId)).map((question: Json) => question.questionId);
+  return ids.length === 0 ? undefined : `Questions: ${ids.join(', ')}`;
+}
+
+const ASK_LABELS: Record<string, string> = {
+  'clear-flag': 'Clear the flag so the work item is dispatched again',
+  'restart-planning': 'Restart planning of the work item',
+  'release-claim': 'Release the stale claim',
+  'merge-as-is': 'Merge it as it is and keep the open findings open',
+  close: 'Close the work item without merging',
+  user: 'Something else: I will handle it myself',
+};
+
+/** The options of an `ask` entry for the actions given, with ids A, B, ... in order. */
+function askOptions(actions: Json[]) {
+  return actions.map((action: Json, index: number) => ({
+    id: String.fromCharCode(65 + index),
+    label: action.kind === 'unlock' ? `Release the ${action.lock} lock` : ASK_LABELS[action.kind],
+    action,
+  }));
+}
+
+/**
+ * The actions an `ask` entry offers for a work-item condition of `kind`, in order: a flag `clear-flag`, `user`; a review
+ * round limit `merge-as-is` (naming `findings`), `close`, `user`; a strategy round limit `restart-planning`, `user`; a
+ * stale claim `release-claim`, `user`; every other condition `user` only.
+ */
+function itemConditionActions(kind: string, findings: Json): Json[] {
+  if (kind === 'flag') return [{ kind: 'clear-flag' }, { kind: 'user' }];
+  if (kind.startsWith('review-round-limit:')) return [{ kind: 'merge-as-is', openFindings: Array.isArray(findings) ? findings : [] }, { kind: 'close', reason: 'user decision' }, { kind: 'user' }];
+  if (kind.startsWith('strategy-round-limit:')) return [{ kind: 'restart-planning' }, { kind: 'user' }];
+  if (kind === 'stale-claim') return [{ kind: 'release-claim' }, { kind: 'user' }];
+  return [{ kind: 'user' }];
+}
+
+/** The first line of a reason, for a title. */
+function firstLine(text: Json): string {
+  return String(text).split(/\r?\n/u)[0].trim();
+}
+
+/**
+ * The needs-user conditions of a classification as the entries `sdlc question ask` takes (rule 4 of "Dispatching",
+ * WI-0311), in the order of the work items' conditions (`itemConditions`, taken before any inbox hold changed a stage)
+ * and then of the attention entries whose stage is `needs-user`: `{ key, origin, blocks, title, text, options,
+ * allowOther, otherAction }`, where `key` is `needs-user:<subject>:<kind>`. `priorityOf` is the priority the
+ * classification reports for a work item. A work item's condition blocks the work item; an attention entry blocks
+ * nothing. The unsuppressed entries are `ask`; every key, suppressed or not, is a condition the classification reports.
+ */
+function needsUserConditions(itemConditions: Json[], attention: Json[], primary: Json, priorityOf: (id: Json) => Json) {
+  const entries: Json[] = [];
+  const origin = (stage: string, round: Json, workItemId: Json) => ({
+    agent: ASKING_AGENT, stage, round: Number.isInteger(round) && round >= 1 ? round : null, workItemId,
+    priority: (workItemId !== null && PRIORITIES.includes(priorityOf(workItemId)) ? priorityOf(workItemId) : DEFAULT_PRIORITY),
+  });
+  const make = (key: string, subject: string, reason: Json, originFields: Json, blocks: string[], actions: Json[]) => ({
+    key, origin: originFields, blocks, title: `${subject}: ${firstLine(reason)}`, text: String(reason),
+    options: askOptions(actions), allowOther: true, otherAction: { kind: 'user' },
+  });
+  for (const condition of itemConditions) {
+    entries.push(make(`needs-user:${condition.workItemId}:${condition.kind}`, condition.workItemId, condition.reason,
+      origin('needs-user', condition.round, condition.workItemId), [condition.workItemId], itemConditionActions(condition.kind, condition.findings)));
+  }
+  for (const entry of attention) {
+    if (entry.stage !== 'needs-user') continue;
+    const subject = String(entry.workItemId ?? entry.lock ?? entry.file ?? entry.branch ?? entry.kind);
+    const workItemId = typeof entry.workItemId === 'string' && WORK_ITEM_ID.test(entry.workItemId) ? entry.workItemId : null;
+    let key = `needs-user:${subject}:${entry.kind}`;
+    let actions: Json[] = [{ kind: 'user' }];
+    if (entry.kind === 'stale-lock') {
+      key = `needs-user:lock:${entry.lock}${entry.lock === 'integrator' ? `:${entry.target}` : entry.lock === 'branch' ? `:${entry.workItemId}` : ''}`;
+      if (UNLOCKABLE_LOCKS.includes(entry.lock) && (entry.lock !== 'integrator' || entry.target === primary)) actions = [{ kind: 'unlock', lock: entry.lock }, { kind: 'user' }];
+    } else if (entry.kind === 'stale-claim') {
+      key = `needs-user:${subject}:stale-claim`;
+      if (workItemId !== null) actions = [{ kind: 'release-claim' }, { kind: 'user' }];
+    } else if (entry.kind === 'config-invalid') {
+      key = `needs-user:config-invalid:${entry.file}`;
+    } else if (entry.kind === 'primary-gates-failed') {
+      key = `needs-user:primary-gates-failed:${entry.branch}:${entry.commit}`;
+    }
+    entries.push(make(key, subject, entry.reason, origin('dispatch', null, workItemId), [], actions));
+  }
+  return entries;
 }
 
 // The owner the request filer takes the main-checkout lock as (sdlc-request-filer.mjs). While it holds the
@@ -1630,7 +1833,15 @@ export function integrationPreconditionProblems(root: Json, workItemId: Json, op
   });
 }
 
-/** Classify every work item of `root` and decide what to start. */
+/**
+ * Classify every work item of `root` and decide what to start. The inbox of .docs/human-questions-design.md (WI-0123) is
+ * read once from the primary branch and applied after the other holds: an open blocking question holds its work items
+ * (WI-0173, WI-0252), and an `answered` question is routed by its answer's action (WI-0311): `continue` adds the
+ * `Questions:` line to the prompt of the work item's agent, an action the dispatcher carries out (`carryOut`) or the user's
+ * holds the work items in its `blocks`. The report also lists every needs-user condition as an `ask` entry unless a question
+ * with its key is open or answered, the open needs-user questions whose condition is gone as `withdraw`, and the id and
+ * state of every inbox entry as `questions`, which the watcher's signature includes.
+ */
 export function classifyRepositoryAgents(root: string, options: AgentsClassificationOptions = {}): Json {
   return withCommonDirectoryMemo(() => classify(root, options));
 }
@@ -1725,6 +1936,9 @@ function classify(root: Json, options: Json, collected?: Json) {
   const states = new Map();
   // The work items each work item waits on (WI-0233), collected while it is classified and from the holds.
   const waits = new Map();
+  // What each `needs-user` item is, for the `ask` list (WI-0311): its condition's kind, and for a review round limit the
+  // open `blocker` and `required` findings of its latest review record. Kept beside the items, which stay as they were.
+  const conditions = new Map<string, Json>();
 
   for (const workItemId of workItemIds) {
     const base = `${WORK_ITEMS}/${workItemId}`;
@@ -1734,8 +1948,11 @@ function classify(root: Json, options: Json, collected?: Json) {
     const claim = claimOf.get(workItemId);
     // Priority from the primary branch: the work-item.json `priority`, or a request-only item's front matter.
     priorityRanks.set(workItemId, priorityRank(record?.priority));
-    let push = (item: Json) => {
+    let push = (item: Json, condition?: Json) => {
       const result = { workItemId, ...item };
+      // The needs-user condition this item is, for the `ask` list (WI-0311): the kind of the first rule below that gives
+      // `needs-user`, else the one the caller names; a manual hold is no condition.
+      let kind: string | undefined = result.stage === 'needs-user' ? condition?.kind : undefined;
       // A work item the user holds for manual handling (state script `hold`, WI-0178) is never started, whatever
       // stage it would otherwise be in; the hold comes first, so the user is not asked about it.
       if (state.hold) {
@@ -1746,10 +1963,13 @@ function classify(root: Json, options: Json, collected?: Json) {
         // An escalated work item (state script `escalate`, WI-0272) is the user's question while every other work item is
         // dispatched as before; the user's decision removes the open escalation, and a rejection flags the item instead.
         Object.assign(result, openEscalation(state.escalation));
+        kind = 'escalation';
       } else if (state.needsUser) {
         Object.assign(result, { stage: 'needs-user', reason: `flagged by ${state.needsUser.by ?? 'an agent'}: ${state.needsUser.reason ?? 'no reason recorded'}` });
+        kind = 'flag';
       } else if (claim?.stale) {
         Object.assign(result, { stage: 'needs-user', reason: `stale claim: ${claim.agent} (${claim.stage}) was started ${claim.at} by an entry session that is gone` });
+        kind = 'stale-claim';
       } else if (claim) {
         result.claimedBy = claim.agent;
       }
@@ -1760,6 +1980,7 @@ function classify(root: Json, options: Json, collected?: Json) {
         && lowScore(objects, result.stage.startsWith('plan') ? `refs/heads/${planningBranch(workItemId)}` : result.primaryBranch ?? fallbackPrimary, workItemId)) {
         result.model = LOW_SCORE_MODEL;
       }
+      if (result.stage === 'needs-user') conditions.set(workItemId, { kind: kind ?? 'needs-user', findings: kind === condition?.kind ? condition?.findings : undefined });
       items.push(result);
     };
 
@@ -1803,18 +2024,18 @@ function classify(root: Json, options: Json, collected?: Json) {
         const named = (dependency: Json) => requestDecision(show(objects, fallbackPrimary, `${WORK_ITEMS}/${dependency}/work-item-request.md`)) === 'rejected' ? `${dependency} (rejected)` : dependency;
         push(unplanned.length > 0
           ? { stage: 'blocked', reason: `waits for planning of ${unplanned.map(named).join(', ')}`, dependsOn: unplanned }
-          : planning);
+          : planning, { kind: `strategy-round-limit:${(planning as Json).round}` });
       }
       continue;
     }
     if (record === null) {
-      push({ stage: 'needs-user', reason: 'work-item.json is not valid JSON on the primary branch' });
+      push({ stage: 'needs-user', reason: 'work-item.json is not valid JSON on the primary branch' }, { kind: 'invalid-record' });
       continue;
     }
     const title = typeof record.title === 'string' ? record.title : undefined;
     const primary = options.primary ?? record.context?.mergeTarget?.branch ?? fallbackPrimary;
     const pushItem = push;
-    push = (item: Json) => pushItem(primary === fallbackPrimary ? item : { ...item, primaryBranch: primary });
+    push = (item: Json, condition?: Json) => pushItem(primary === fallbackPrimary ? item : { ...item, primaryBranch: primary }, condition);
     if (record.status === 'complete') {
       completed.push(workItemId);
       continue;
@@ -1841,7 +2062,7 @@ function classify(root: Json, options: Json, collected?: Json) {
         const request = state.scopeRequest;
         push({ title, branch, stage: 'scope-request-review', scopeRequest: request, reason: `${request.by ?? 'an agent'} asks to add ${request.paths?.length ?? 0} path(s) to ${request.task}: ${request.reason ?? 'no reason recorded'}` });
       } else {
-        push({ title, stage: 'needs-user', reason: `a scope request is open but the context branch ${branch ?? '(none declared)'} does not exist` });
+        push({ title, stage: 'needs-user', reason: `a scope request is open but the context branch ${branch ?? '(none declared)'} does not exist` }, { kind: 'scope-request-without-branch' });
       }
       continue;
     }
@@ -1852,7 +2073,7 @@ function classify(root: Json, options: Json, collected?: Json) {
         const targets = Array.isArray(request.amendments) ? request.amendments.map((entry: Json) => entry.target).join(', ') : '';
         push({ title, branch, stage: 'amendment-review', amendment: request, reason: `${request.by ?? 'an agent'} asks to amend ${targets || 'its plan'}: ${request.reason ?? 'no reason recorded'}` });
       } else {
-        push({ title, stage: 'needs-user', reason: `an amendment request is open but the context branch ${branch ?? '(none declared)'} does not exist` });
+        push({ title, stage: 'needs-user', reason: `an amendment request is open but the context branch ${branch ?? '(none declared)'} does not exist` }, { kind: 'amendment-request-without-branch' });
       }
       continue;
     }
@@ -1865,7 +2086,9 @@ function classify(root: Json, options: Json, collected?: Json) {
       } else if (classified.stage === 'in-progress' && !claim) {
         push({ title, branch, stage: 'resume', reason: `${classified.reason}, and no agent holds the work item` });
       } else {
-        push({ title, branch, ...classified });
+        push({ title, branch, ...classified }, classified.stage === 'needs-user'
+          ? { kind: `review-round-limit:${classified.round}`, findings: openFindings(reviewState(objects, primary, workItemId, branchRef).review).blocking }
+          : undefined);
       }
       continue;
     }
@@ -1873,7 +2096,7 @@ function classify(root: Json, options: Json, collected?: Json) {
     // primary branch and creates the context branch there) and its implementer has not committed yet.
     if (record.status !== 'planned') {
       if (!branchRef || !refExists(objects, branchRef)) {
-        push({ title, stage: 'needs-user', reason: `status is ${record.status} but its context branch ${branch ?? '(none declared)'} does not exist` });
+        push({ title, stage: 'needs-user', reason: `status is ${record.status} but its context branch ${branch ?? '(none declared)'} does not exist` }, { kind: 'missing-context-branch' });
       } else if (claim) {
         push({ title, stage: 'in-progress', reason: `status is ${record.status} with no branch commits` });
       } else {
@@ -1894,7 +2117,15 @@ function classify(root: Json, options: Json, collected?: Json) {
   holdIntegrationsDuringReReview(root, fallbackPrimary, items, waits);
   holdIntegrationsAfterAcceptedReReview(root, fallbackPrimary, integrating, accepted, waits);
   holdIntegrationsWhilePrimaryFails(root, fallbackPrimary, items, attention);
-  holdForOpenQuestions(objects, fallbackPrimary, items);
+  // The inbox is read once. The needs-user conditions are taken before any inbox hold changes a stage, so a work item held
+  // by its own question keeps its condition (WI-0311).
+  const inbox = readInbox(objects, fallbackPrimary);
+  const itemConditions = items.filter((item: Json) => item.stage === 'needs-user').map((item: Json) => ({
+    workItemId: item.workItemId, reason: item.reason, round: item.round, kind: conditions.get(item.workItemId)?.kind ?? 'needs-user', findings: conditions.get(item.workItemId)?.findings,
+  }));
+  const routed = routeAnsweredQuestions(inbox);
+  holdForOpenQuestions(inbox, items);
+  holdForAnsweredQuestions(routed.holds, items);
   const heldBranchLocks = branchLocks(root);
   refreshBranches(objects, items, states, heldBranchLocks);
 
@@ -2045,7 +2276,7 @@ function classify(root: Json, options: Json, collected?: Json) {
     start.push({
       workItemId: item.workItemId, stage: item.stage, agent: AGENT_OF_STAGE[item.stage] ?? AGENT_OF_ROLE[role], ...(item.round !== undefined ? { round: item.round } : {}),
       ...(item.model ? { model: item.model } : {}), capacity: count < capOf(role) ? 'regular' : 'reserve',
-      prompt: buildPrompt(root, item.primaryBranch ?? fallbackPrimary, item, states.get(item.workItemId)),
+      prompt: buildPrompt(root, item.primaryBranch ?? fallbackPrimary, item, states.get(item.workItemId), questionsLine(routed.continues, item.workItemId)),
       ...ranking.get(item.workItemId).fields,
     });
   }
@@ -2074,6 +2305,20 @@ function classify(root: Json, options: Json, collected?: Json) {
   // Startable: the start candidates (start-order stages that have a role and that no claim holds), whether or not a cap lets them start.
   const byEffectivePriority = (list: Json) => Object.fromEntries(PRIORITIES.map((priority: Json) => [priority, list.filter((item: Json) => item.effectivePriority === priority).length]));
   counts.byEffectivePriority = { startable: byEffectivePriority(candidates), blocked: byEffectivePriority(items.filter((item: Json) => item.stage === 'blocked')) };
+  // The needs-user conditions as questions to ask, and the open questions whose condition is gone (rule 4 of "Dispatching").
+  // A question with a condition's key that is open or answered suppresses the condition's entry; a resolved or withdrawn
+  // one does not. A condition counts as reported whether or not it is suppressed.
+  const reported = needsUserConditions(itemConditions, attention, fallbackPrimary, (id: Json) => ranking.get(id)?.fields.priority);
+  const keyed = (state: Json[]) => new Set(inbox.filter(({ entry }: Json) => state.includes(entry.state) && typeof entry.key === 'string').map(({ entry }: Json) => entry.key));
+  const asked = keyed(['open', 'answered']);
+  const reportedKeys = new Set(reported.map((entry: Json) => entry.key));
+  const ask = reported.filter((entry: Json) => !asked.has(entry.key));
+  const withdraw = inbox
+    .filter(({ entry }: Json) => entry.state === 'open' && typeof entry.key === 'string' && entry.key.startsWith('needs-user:') && !reportedKeys.has(entry.key))
+    .map(({ questionId, entry }: Json) => ({ questionId, key: entry.key, reason: `the condition ${entry.key} is no longer reported by the classification` }));
+  const questions = inbox
+    .filter(({ entry }: Json) => QUESTION_STATES.includes(entry.state))
+    .map(({ questionId, entry }: Json) => ({ questionId, state: entry.state }));
   return {
     schema: WORK_ITEM_DISPATCH_AGENTS_SCHEMA,
     repository: root,
@@ -2092,5 +2337,9 @@ function classify(root: Json, options: Json, collected?: Json) {
     completed,
     requests,
     pauses,
+    ask,
+    carryOut: routed.carryOut,
+    withdraw,
+    questions,
   };
 }
