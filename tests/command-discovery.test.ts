@@ -68,6 +68,7 @@ const expectedCommandFiles = [
   'cli/commands/work-item/new.command.ts',
   'cli/commands/work-item/next.command.ts',
   'cli/commands/work-item/paths-check.command.ts',
+  'cli/commands/work-item/plan-currency.command.ts',
   'cli/commands/work-item/reconsider.command.ts',
   'cli/commands/work-item/reject.command.ts',
   'cli/commands/work-item/start.command.ts',

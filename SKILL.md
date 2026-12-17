@@ -157,6 +157,7 @@ The current command registry exposes these families:
 | `work-item summary` | Print, read-only and wrapped to 120 characters per line, `<id>: <title>`, `Status: <status>` (`withdrawn` for a request-only work item whose front matter has `status: withdrawn`, otherwise `written`, followed by the lines of its `acceptance` decision when it records one: `Decision:`, `Reason:`, `Clauses:` when present, `Guidelines version:`, `Decided by:`, `Decided at:`), `Objective: <objective>` from `work-item.json`, a table of the task records under its `stepsPath` with each task's type, `task.status`, and title in `task list` order (or `Tasks: none`), and the request; taken from `work-item.json` when it exists, otherwise from `work-item-request.md`. A record without `status`, `objective`, or `stepsPath`, or an unreadable task record, fails the command. `--json` emits the same information as `cli-work-item-summary/v2`, with the unwrapped request and, for a request that records a decision, its optional `acceptance` mapping. |
 | `work-item amendments` | Read-only: for each requirement and acceptance criterion of one work item (`--work-item <ID> [--json]`), print its `amendmentHistory`, the requirements of other work items whose `amends` names it (with that work item's status, the kind and the reason), the requirements and criteria whose `amendmentHistory` names it in `conflictRefs`, and whether it is in force or which requirement of a complete work item the code and tests follow instead, then the `amends` links the work item's own requirements declare. Every agent that reads requirements runs it (section 6, "Amending requirements"). A missing or request-only work item exits 1. `--json` emits `cli-work-item-amendments/v1`. |
 | `work-item paths-check` | Read-only report: `--work-item <ID> [--json]`. Lists `git diff --name-status <primary>...<context branch>` of committed Git objects and reports, for each changed path, the tasks that own it, the `forbiddenFileWrites` entries that contain it, the scope approval that granted it, and whether it is a lifecycle file; exit 0 without a finding and 1 with one or when the work item cannot be checked. It is a report only, not `work-item merge-check` (section 2, "Checking the paths of a context branch"). `--json` emits `cli-work-item-paths-check/v1`. |
+| `work-item plan-currency` | Read-only: `--work-item <ID> [--json]` reports what landed on the primary branch (`master`, otherwise `main`) since the commit at which the work item's plan landed that the plan or its tests depend on. The baseline is the first commit of the primary branch's first-parent history whose tree holds the work item's `work-item.json`; each later first-parent commit is a landing, compared with its first parent. Findings: `touched-path` (a landing changed a path inside an `ownedPaths` entry of a task, a path in a task's `references.required`, or a test file recorded in a `testImplementations` entry or named in a test case's `procedure.target`; commit, subject, path), `overlapping-work-item` (a work item that became `complete` since the baseline whose tasks' `ownedPaths` overlap this work item's; identifier, title, paths) and `plan-record-changed` (a landing changed the work item's own `work-item.json`, request or a task record, except its start-processing-branch commit). Findings are printed on stdout; exit 0 without findings, 1 with any, and also 1 for a malformed or repeated `--work-item`, a work item without `work-item.json` on the primary branch, or a repository with neither branch. `--json` emits `cli-work-item-plan-currency/v1`. It reads only committed trees and Git history (never the working tree or the index), changes nothing, and judges nothing: a finding is a place to look, not a defect. Section 2, "Reading what landed since a plan". |
 | `work-item data` | Read-only: print the value at an exact `--path` of one work item's `work-item.json`. |
 | `work-item validate` | Validate one complete work item, its references, tasks, payloads, and dependency graph. |
 | `work-item start` | Commit `status: active` and `context.branch.created: true` to the merge target, create the context branch at that commit, and add a dedicated worktree for it; the current checkout stays put. |
@@ -322,6 +323,29 @@ value is in `data`; otherwise there is no `data` property and `findings` names
 the problem. An invalid path, a missing property, an array or scalar boundary,
 or a missing record exits 1; without `--json` its findings are printed to
 stderr.
+
+### Reading what landed since a plan
+
+`sdlc work-item plan-currency --work-item <ID> [--json]` (WI-0322) tells an agent, when it starts or reviews a work
+item, what landed on the primary branch after the plan did. It is a report only: it rebases, blocks and flags
+nothing, judges nothing about whether a landing conflicts with the plan, and is wired into no Git hook or guard.
+
+- **Baseline and window.** The baseline is the first commit of the first-parent history of the primary branch whose
+  tree holds `.docs/work-items/<ID>/work-item.json`; the landings are the first-parent commits after it, each compared
+  with its first parent. Commits only on the context branch are not landings.
+- **Plan records.** The task records and the test strategy are read at the tip of the work item's context branch
+  when that branch exists (so an `ownedPaths` entry added by an approved scope request counts), otherwise at the tip
+  of the primary branch.
+- **Findings.** `touched-path` (commit, subject, path), `overlapping-work-item` (identifier, title, overlapping paths:
+  for each pair of equal or containing `ownedPaths` entries the longer one) and `plan-record-changed` (commit, subject,
+  path). A path under `.docs/work-items/<ID>/` is reported only as `plan-record-changed`, and the landing
+  `<ID>: chore(work-item): start processing branch` is not reported.
+- **Exit status.** 0 without findings, 1 with any (the findings are on stdout, stderr is empty) and 1 with one stderr
+  line for a refusal. `--json` emits `cli-work-item-plan-currency/v1`
+  (`schemas/sdlc-cli-work-item-plan-currency/v1/sdlc-cli-work-item-plan-currency.schema.json`): `schema`,
+  `workItemId`, `primaryBranch`, `baseline` (`commit`, `subject`) and `findings`.
+- **Who runs it.** The implementer before its first change, and the reviewer before each review round; each reads the
+  findings as input, a place to look and not a defect.
 
 ### The human-questions inbox
 

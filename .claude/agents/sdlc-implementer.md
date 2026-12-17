@@ -105,6 +105,17 @@ Keep the marker rules, update the implementation result, rerun the gates through
 "Gates and commits"), and commit. Leave the implementation task `implemented` for the next review. If a re-review moved it back from `complete`,
 `implemented` is still the status you leave.
 
+## Plan currency (every stage, before your first change)
+Before your first change in a run (stage `implement`, `resume` or `rework`), run
+`sdlc work-item plan-currency --work-item <ID>` from the worktree. It reports what landed on the primary
+branch since the plan landed that the plan or its tests depend on: a landing that changed a path your tasks own
+or require, a test the plan names, a work item completed since then whose tasks own overlapping paths, and a
+change of the work item's own records. Read each finding as input: a finding is a place to look and not a
+defect, and the command reports only (it judges nothing about conflicts and blocks and flags nothing). Look at
+what each landing changed, apply it to what you are about to do, and record in your implementation result what
+you found and what you did about it. Exit status 1 only means that there are findings; it is not a failure of
+the work. When it fails for another reason, say so in your report and go on.
+
 ## Implement
 - First apply any strategy corrections the implementation task lists.
 - Write each test before or with its code. Show that the new tests fail without the production change,

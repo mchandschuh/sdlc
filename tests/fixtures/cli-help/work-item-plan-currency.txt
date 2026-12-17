@@ -1,0 +1,35 @@
+Usage: sdlc work-item plan-currency --work-item <work-item> [--json]
+
+Report what landed on the primary branch since a work item's plan that the plan or its tests depend on.
+
+Reads only committed trees and Git history of the repository, never the working tree or the index, and changes nothing.
+The baseline is the commit of the first-parent history of the primary branch (master, otherwise main) that first holds
+the work item's work-item.json; each later first-parent commit of the primary branch is a landing, compared with its
+first parent. The task records and the test strategy are read at the tip of the work item's context branch when that
+branch exists, otherwise at the primary tip.
+
+It reports three kinds of finding. touched-path: a landing changed a path inside an ownedPaths entry of a task, a path
+named in a task's references.required, or a test file recorded in a testImplementations entry or named in the target of
+a test case of the test strategy; it names the commit, its subject and the path. overlapping-work-item: a work item that
+became complete since the baseline owns paths that overlap this work item's; it names the work item, its title and the
+overlapping paths. plan-record-changed: a landing changed the work item's own work-item.json, work-item-request.md or a
+task record, except the start-processing-branch commit.
+
+A finding is a place to look, not a defect: the command judges nothing about whether a landing conflicts with the plan,
+and it rebases, blocks and flags nothing. Findings are printed on stdout in both modes.
+
+Options:
+  --work-item <work-item>  Work-item ID. Required.
+  --json                   Emit the sdlc-cli-work-item-plan-currency/v1 JSON response. Default: false.
+  -h, --help               Show this help.
+  -v, --version            Show the sdlc version.
+
+Examples:
+  sdlc work-item plan-currency --work-item WI-0001
+  sdlc work-item plan-currency --work-item WI-0001 --json
+
+Exit status:
+  0  No landing since the baseline touches the plan: the report has no finding.
+  1  The report has at least one finding, --work-item is missing, malformed, or given twice, the work item has no
+     work-item.json on the primary branch, the repository has neither a master nor a main branch, or an option or
+     argument is not recognized.
