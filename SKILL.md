@@ -1964,8 +1964,9 @@ The score record is validated by `schemas/work-item-score/v1/work-item-score.sch
 named scores that requires `complexity`, `risk` and `levelOfEffort` and admits any further
 key that matches `^[a-z][A-Za-z0-9]*$`, each score a `level` (`routine`, `moderate` or
 `high`) and a non-empty `rationale`. A reader ignores the keys it does not know, and no custom
-key changes a stage or a model. The record is separate from `work-item.json`, which is
-unchanged. The planner keeps it unchanged in its planning commit, so it reaches the primary
+key changes a stage; a model-policy/v1 rule may test a custom score key's level and a planning
+count (section 7, "Model policy"), though no dispatch consults a policy yet. The record is
+separate from `work-item.json`, which is unchanged. The planner keeps it unchanged in its planning commit, so it reaches the primary
 branch with the plan.
 
 Model rule: the start entries of `sdlc-planner` (stages `plan` and `plan-revise`, which read
@@ -3103,9 +3104,9 @@ layer file):
   files' `gates`, and `--gate` replaces them all.
 - The committed `.sdlc/config.json` holds the team policy keys only: `gates`,
   `reviewRounds`, `strategyRounds`, `stewardEvery`, `stabilityImproverEvery`,
-  `staleLock`, `acceptance` and `scoring`. A machine-scope key there (`caps`, `urgentCaps`,
+  `staleLock`, `acceptance`, `scoring` and `modelPolicy`. A machine-scope key there (`caps`, `urgentCaps`,
   `planner`, `advisor`, `gateConcurrency`, `commitTrailer`, `schemaRegistryRoot`,
-  `repositoryRoot`, `repositories`, `sdlcSourceRepository`) is rejected with a message naming the file
+  `repositoryRoot`, `repositories`, `sdlcSourceRepository`, `modelFunction`) is rejected with a message naming the file
   and the key; the same key is accepted in the per-user files. It is read from
   the primary branch's commit, never from a working tree or another branch, so
   a linked worktree resolves as the main checkout does, and it wins over the
@@ -3204,6 +3205,124 @@ layer file):
   configuration and is reported as a `config-invalid` attention entry naming
   the file. A session recorded by an earlier build (without that schema) keeps
   its stored configuration unchanged.
+
+### Model policy
+
+A model policy selects the model of planner and implementer starts from a Markdown file with YAML front matter
+(WI-0332). This section describes the contract and its resolver only: **no dispatch consults a policy yet**. The
+rule evaluation, the stage context, the policy function and the dispatch integration are later work items
+(WI-0333 to WI-0336), so a policy changes the model of no start entry today and every start is selected as
+section 5 describes.
+
+- **The file.** Its first line is `---` and the YAML front matter runs to the next `---` line; the Markdown body below
+  is free text and is never read, so `---` blocks and YAML-like lines in it change nothing. The schema is
+  `schemas/model-policy/v1/model-policy.schema.json` (`https://schemas.handschuh.dev/sdlc/model-policy/v1`), closed at
+  every level. `src/core/model-policy.ts` parses the front matter with the `yaml` package and refuses a missing or
+  unclosed front matter, malformed YAML, a duplicate key, a YAML tag, an anchor and an alias, and checks the
+  document against the schema and the rules below. Every problem names the file and the key, or the rule and the path
+  or operator.
+- **Roles, rules and aliases.** `schema`, and `roles.planner` and `roles.implementer`, both required: a policy is
+  complete and replaces the built-in policy as a whole, so `extends` and every other key outside this list are refused,
+  nothing is merged and a missing role is never filled in. Each role has a `default` model (required) and
+  `rules` (required, ordered, possibly empty; the first rule whose `when` holds gives the model); the planner alone
+  has an optional `upgrade` model, which an upgraded planner uses before any rule. A rule has a `name`, unique within
+  its role (the same name may appear in both roles), a `when` and a `model`. A model is one of the aliases `sonnet`,
+  `opus`, `haiku` or `fable` (the list `MODEL_ALIASES` of `.claude/scripts/sdlc-configuration.mjs`), or `null`, which
+  puts no model on the start entry.
+- **`when`.** A mapping from leaves of the stage context to operands, all of which must hold; an empty `when` always
+  holds. The leaves are `score.scores.<key>.level` (`<key>` matches `^[a-z][A-Za-z0-9]*$`, so a custom score key
+  works; a valid key that no score record holds is accepted and its leaf is missing), `planning.tier`,
+  `planning.complexity.planning`, `planning.complexity.implementation`, `planning.complexity.testing`,
+  `planning.requirements.count`, `planning.testCases.count`, `planning.acceptanceCriteria.count`,
+  `planning.tasks.count`, `planning.strategyRounds.count`, `planning.upgraded`, `role`, `stage` and `round`. An operand
+  is a scalar (strict typed equality), a non-empty list of scalars of one type (membership), `{min, max}` (inclusive,
+  finite numbers, `min` not above `max`, numeric leaves only), `{not: scalar}` or `{exists: true|false}`; its type
+  must fit the leaf (`routine`, `moderate` or `high` for a level, a number for a count and `round`, a boolean for
+  `planning.upgraded`). The reserved keys `any` and `all` take a non-empty list of nested conditions and `not` takes
+  one, nested to at most four logical levels below the rule's `when`. The validator checks all of this when the policy
+  is loaded; how a condition evaluates against a context, and what a missing leaf does, is for WI-0334.
+- **The function.** An optional top-level `function` has `module`, `export` and an optional `timeoutMs`, an integer
+  from 1 to the configured `modelFunction.maxTimeoutMs`; a policy whose `timeoutMs` is outside that range is refused
+  when it is loaded. Without `timeoutMs` the configured `modelFunction.timeoutMs` applies. A `function` inside a role
+  is refused. The resolver only validates the declaration: it neither reads nor loads the module, and the function
+  is trusted code that runs in the owner's account, not a sandbox.
+- **Sources and precedence.** `resolveModelPolicy` selects exactly one complete policy for a repository. It looks at
+  the sources one by one and never at the merged value of `modelPolicy`, in this order: (1) the committed explicit
+  setting, `modelPolicy` in `.sdlc/config.json` committed on the primary branch; (2) the committed conventional file
+  `.sdlc/model-policy.md`; (3) the per-user repository setting, `modelPolicy` in
+  `<sdlc home>/repositories/<slug>-<id8>/config.json`; (4) the user setting, `modelPolicy` in
+  `<sdlc home>/config.json`; (5) the built-in policy. The first source that is present is selected, so a user or
+  per-user setting never applies while a committed source does. `modelPolicy` in the `SDLC_CONFIG` layer is not a
+  source and is refused. The result names the source (`committed-explicit`, `committed-conventional`,
+  `user-repository`, `user` or `built-in`), the file, the commit and the validated policy, or it is a refusal. The
+  built-in policy gives neither role a default model, gives `haiku` for a `routine` score of `complexity` and of
+  `levelOfEffort`, and gives the planner `upgrade` the configured `planner.upgradeModel`; WI-0334 proves its
+  equivalence with today's selection. The resolver takes no work item and reads no `modelPolicy` of a work item's
+  request or a policy under its directory.
+- **Path rules.** A repository-relative path, from any layer, names a regular file tracked at the primary-branch
+  commit (`master`, otherwise `main`) that the resolver reads once; the file is read from that commit with read-only
+  Git object reads and the result names the commit. An absolute path is accepted from the per-user repository and
+  user files only and must name a regular file on disk. A path with a `..` segment, a directory, an untracked path, a
+  symbolic link or a path below one (also for `.sdlc/model-policy.md`), an absolute path in the committed
+  `.sdlc/config.json`, and an absolute path that is or passes through a symbolic link are refused, naming the layer's
+  file, `modelPolicy` and the path.
+- **No fall-through.** When the selected source fails (its path is refused, its file is missing, or its front matter
+  does not validate), the resolver returns a refusal that names the source, the file and each problem. It never
+  selects a lower source or the built-in policy instead.
+- **Trust rule.** A policy, and so the module its `function` names, is never taken from a planning branch, a context
+  branch, the index or a working tree: only from the primary-branch commit, or from a user-controlled absolute file.
+  The resolver neither reads nor loads the module (WI-0335 does, and decides where a module may live).
+- **Configuration keys.** `modelPolicy` (a path, or `null`, the default) is a team policy key, so the committed
+  `.sdlc/config.json` may set it; `modelFunction` (`timeoutMs` 2000 and `maxTimeoutMs` 10000 by default, integers of
+  at least 1 with `timeoutMs` not above `maxTimeoutMs`, no other member) is machine scope. An invalid value is refused
+  with a message naming the file and the key, as every key is. No repository's committed team file sets
+  `modelPolicy` yet.
+
+The example below passes the validator; the rules that test a risk score precede the rules that select a model for
+routine work, because the first rule that holds wins, so a high-risk routine item gets the risk rule's model. It also
+uses a custom score key (`securityImpact`) and a planning count.
+
+```markdown
+---
+schema: https://schemas.handschuh.dev/sdlc/model-policy/v1
+roles:
+  planner:
+    default: null
+    upgrade: opus
+    rules:
+      - name: high-risk
+        when:
+          score.scores.risk.level: high
+        model: opus
+      - name: security-sensitive
+        when:
+          score.scores.securityImpact.level: [moderate, high]
+        model: opus
+      - name: large-plan
+        when:
+          planning.requirements.count: {min: 7}
+        model: opus
+      - name: routine-by-score
+        when:
+          score.scores.complexity.level: routine
+          score.scores.levelOfEffort.level: routine
+        model: haiku
+  implementer:
+    default: null
+    rules:
+      - name: high-risk
+        when:
+          score.scores.risk.level: high
+        model: opus
+      - name: routine-by-score
+        when:
+          score.scores.complexity.level: routine
+          score.scores.levelOfEffort.level: routine
+        model: haiku
+---
+
+The body of the file is free text for the team and is never read.
+```
 
 ## 8. Validation and review
 

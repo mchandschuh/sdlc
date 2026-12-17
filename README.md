@@ -917,9 +917,10 @@ directory name of the repository's main checkout and `<id8>` the first 8 charact
 `sdlc repository list` shows, so every linked worktree of a repository reads the same file.
 
 - **Team policy and machine scope.** The committed `.sdlc/config.json` holds the team policy keys only: `gates`,
-  `reviewRounds`, `strategyRounds`, `stewardEvery`, `stabilityImproverEvery`, `staleLock` and `acceptance`. Every other
+  `reviewRounds`, `strategyRounds`, `stewardEvery`, `stabilityImproverEvery`, `staleLock`, `acceptance`, `scoring` and
+  `modelPolicy` (the path of a model-policy file; SKILL.md section 7 describes the contract). Every other
   key (`caps`, `urgentCaps`, `planner`, `advisor`, `gateConcurrency`, `commitTrailer`, `schemaRegistryRoot`,
-  `repositoryRoot`, `repositories`, `sdlcSourceRepository`) is machine scope: it is rejected in the committed file, with a message that names the
+  `repositoryRoot`, `repositories`, `sdlcSourceRepository`, `modelFunction`) is machine scope: it is rejected in the committed file, with a message that names the
   file and the key, and accepted in the user files. A developer keeps their own caps, models and commit trailer in
   `<sdlc home>/repositories/<slug>-<id8>/config.json`, and a repository that uses npm can set `gates` there (or commit
   them in `.sdlc/config.json`) instead of repeating `--gate` at every launch.
