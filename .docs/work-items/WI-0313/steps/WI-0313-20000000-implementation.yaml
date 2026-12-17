@@ -4,7 +4,7 @@ taskUid: WI-0313-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Add STATE load-run, give it time exclusive of other work items' gate runs, and name it in two definitions
 objective: Add the state-script command `load-run`, which runs a command as gate-run does but only while no gate run of another work item executes, holds those gate runs (gate-run and the primary-gates commands) back while it runs, is not passed while it waits, holds nothing once its process has ended, and logs load-start and load-end events; say in the implementer's and reviewer's definitions, next to their gate-run rule, that runs that load the host on purpose go through it; and add the marked tests.
 references:
@@ -74,7 +74,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -142,6 +142,7 @@ task:
           - WI-0313-20000000_INPUT-REQ-005
         testCaseRefs:
           - WI-0313-10000000#test-case/WI-0313-10000000_TC-SCOPE-AND-GATES
+          - WI-0313-10000000#test-case/WI-0313-10000000_TC-TURN-FILE-COMPATIBILITY
     ownedPaths:
       - .claude/scripts/sdlc-orchestrator-state.mjs
       - .claude/scripts/sdlc-orchestrator-lib.mjs
@@ -162,4 +163,125 @@ task:
       - "In .claude/agents/sdlc-implementer.md, add a bullet to `## Gates and commits` directly after the bullet \"Every run of a gate or of the full test suite goes through `STATE gate-run` ...\": a run that loads the host on purpose (test processes started side by side, or test runs started so that they overlap, for example a measurement under load) goes through `STATE load-run --work-item <ID> --agent sdlc-implementer --command \"<command>\"`, never straight to the command; it waits until no gate run of another work item executes, holds those runs back while it runs, and passes the command's output and exit code through. In .claude/agents/sdlc-reviewer.md, add the same in step 1 of `## Trace gate`, after its gate-run sentences, with `--agent sdlc-reviewer`. Leave both gate-run rules as they are."
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0313-10000000_TC-* id, with the id in the test title. Change no existing test file."
       - Run the gates through `STATE gate-run` and the diff-scope check after the final edit, and record a verification.tests entry for TC-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: '`STATE load-run --work-item <ID> --agent <name> --command <command line>` runs a command as `gate-run` runs one (the shared function runCounted: shell, current directory, inherited streams, forwarded signals, exit status rule, no output of its own, no retry) and logs `load-start` before it waits and `load-end` (waitMs, runMs, exitCode) when the command ends, with no gate event. The turn file of a run that names a work item is now named `<pid>-<runId>-<0 for a gate run, 1 for a load-run>-<hex of the work item>` and keeps a bare ticket as its content (a state script of an earlier version, still in memory in a running agent, reads such a file as an ordinary turn); takeGateTurn (used by gate-run, load-run, primary-gates, primary-gates-rerun, primary-gates-verify and its probes through withGateTurn) lets a gate run start when fewer than `gateConcurrency` gate runs and no load-run of another work item are ahead of it, and a load-run start when no gate run of another work item is ahead of it. Ahead means a lower ticket (ties by name), so a waiting load-run is not passed by later runs, and a run whose process has died is removed as before, so a killed load-run holds nothing. The implementer''s and reviewer''s definitions name `STATE load-run` next to their gate-run rule. Without a load-run the rule and the order are as before.'
+      changes:
+      - id: WI-0313-20000000_CHANGE-001
+        type: production-code
+        summary: '.claude/scripts/sdlc-orchestrator-state.mjs: new `load-run` command and usage comment; the body of `gate-run` moved unchanged into runCounted(root, { kind, workItemId, agent, command, limit }), which both commands call and which logs `<kind>-start` and `<kind>-end`; turnFileName builds the name above, turnOwner reads kind and work item back from a name, otherTurns returns them with each turn, and takeGateTurn applies the rules above to the kind and work item of its own name. withGateTurn and its callers are unchanged.'
+        objectiveRefs:
+        - WI-0313-20000000_OBJ-001
+        - WI-0313-20000000_OBJ-002
+        paths:
+        - .claude/scripts/sdlc-orchestrator-state.mjs
+      - id: WI-0313-20000000_CHANGE-002
+        type: documentation
+        summary: '.claude/scripts/sdlc-orchestrator-lib.mjs: the `gate-turns/` line of the state-layout comment names `load-run` and the name of a turn file. Nothing else there changed.'
+        objectiveRefs:
+        - WI-0313-20000000_OBJ-002
+        paths:
+        - .claude/scripts/sdlc-orchestrator-lib.mjs
+      - id: WI-0313-20000000_CHANGE-003
+        type: documentation
+        summary: '.claude/agents/sdlc-implementer.md: a bullet in `## Gates and commits` directly after the gate-run bullet; .claude/agents/sdlc-reviewer.md: a paragraph in step 1 of `## Trace gate`, after its gate-run sentences. Each says a run that loads the host on purpose goes through `STATE load-run --work-item <ID> --agent <own agent> --command "<command>"`, never straight to the command, waits until no gate run of another work item executes, holds those runs back while it runs, and passes the command''s output and exit code through. Both gate-run rules are unchanged.'
+        objectiveRefs:
+        - WI-0313-20000000_OBJ-003
+        paths:
+        - .claude/agents/sdlc-implementer.md
+        - .claude/agents/sdlc-reviewer.md
+      - id: WI-0313-20000000_CHANGE-004
+        type: test-code
+        summary: 'tests/claude-entry-dispatch/WI-0313.test.ts (new): eight marked integration tests on temporary repositories (a main checkout and a linked worktree with gateConcurrency 2, and the gate fixture of tests/support/primary-gates.ts for TC-PRIMARY-GATES), with commands that hold until released; temporary HOME and sdlc home through childEnvironment. tests/agent-definitions/WI-0313.test.ts (new): TC-DEFINITIONS. No existing test file changed.'
+        objectiveRefs:
+        - WI-0313-20000000_OBJ-001
+        - WI-0313-20000000_OBJ-002
+        - WI-0313-20000000_OBJ-003
+        - WI-0313-20000000_OBJ-004
+        paths:
+        - tests/claude-entry-dispatch/WI-0313.test.ts
+        - tests/agent-definitions/WI-0313.test.ts
+      - id: WI-0313-20000000_CHANGE-005
+        type: documentation
+        summary: 'Task records: the test strategy moves from defined to awaiting-review (result.status stays defined) and gains TC-TURN-FILE-COMPATIBILITY (added during implementation, covering REQ_005_AC_001 in COV-005 and the minimum required cases); this task moves from planned to implemented with processingStatus processing_completed and lists the new case under its OBJ-004. work-item.json was set active by the start commit on master.'
+        objectiveRefs:
+        - WI-0313-20000000_OBJ-004
+        paths:
+        - .docs/work-items/WI-0313/steps/WI-0313-10000000-test-strategy.yaml
+        - .docs/work-items/WI-0313/steps/WI-0313-20000000-implementation.yaml
+      testImplementations:
+      - testCaseRef: WI-0313-10000000#test-case/WI-0313-10000000_TC-PASS-THROUGH-AND-EVENTS
+        path: tests/claude-entry-dispatch/WI-0313.test.ts
+        selector: WI-0313-10000000_TC-PASS-THROUGH-AND-EVENTS runs its command once, passes its output and exit status through, and logs one load-start and one load-end event
+        traceMarker: 'SDLC-TEST-CASE: WI-0313-10000000_TC-PASS-THROUGH-AND-EVENTS'
+      - testCaseRef: WI-0313-10000000#test-case/WI-0313-10000000_TC-INVALID-INPUT
+        path: tests/claude-entry-dispatch/WI-0313.test.ts
+        selector: WI-0313-10000000_TC-INVALID-INPUT refuses a missing option or a value that is not a work-item identifier before any command starts
+        traceMarker: 'SDLC-TEST-CASE: WI-0313-10000000_TC-INVALID-INPUT'
+      - testCaseRef: WI-0313-10000000#test-case/WI-0313-10000000_TC-WAITS-FOR-GATE-RUN
+        path: tests/claude-entry-dispatch/WI-0313.test.ts
+        selector: WI-0313-10000000_TC-WAITS-FOR-GATE-RUN waits while a gate run of another work item runs its command, then runs
+        traceMarker: 'SDLC-TEST-CASE: WI-0313-10000000_TC-WAITS-FOR-GATE-RUN'
+      - testCaseRef: WI-0313-10000000#test-case/WI-0313-10000000_TC-HOLDS-OTHER-GATE-RUNS
+        path: tests/claude-entry-dispatch/WI-0313.test.ts
+        selector: WI-0313-10000000_TC-HOLDS-OTHER-GATE-RUNS holds a gate run of another work item while it runs, and does not hold one of its own work item
+        traceMarker: 'SDLC-TEST-CASE: WI-0313-10000000_TC-HOLDS-OTHER-GATE-RUNS'
+      - testCaseRef: WI-0313-10000000#test-case/WI-0313-10000000_TC-NOT-PASSED-WHILE-WAITING
+        path: tests/claude-entry-dispatch/WI-0313.test.ts
+        selector: WI-0313-10000000_TC-NOT-PASSED-WHILE-WAITING is not passed by a gate run that starts waiting after it, although a turn is free
+        traceMarker: 'SDLC-TEST-CASE: WI-0313-10000000_TC-NOT-PASSED-WHILE-WAITING'
+      - testCaseRef: WI-0313-10000000#test-case/WI-0313-10000000_TC-PRIMARY-GATES
+        path: tests/claude-entry-dispatch/WI-0313.test.ts
+        selector: WI-0313-10000000_TC-PRIMARY-GATES primary-gates and a load-run do not run together, in either order
+        traceMarker: 'SDLC-TEST-CASE: WI-0313-10000000_TC-PRIMARY-GATES'
+      - testCaseRef: WI-0313-10000000#test-case/WI-0313-10000000_TC-KILLED-LOAD-RUN
+        path: tests/claude-entry-dispatch/WI-0313.test.ts
+        selector: WI-0313-10000000_TC-KILLED-LOAD-RUN frees a gate run waiting for a load-run that is killed with SIGKILL
+        traceMarker: 'SDLC-TEST-CASE: WI-0313-10000000_TC-KILLED-LOAD-RUN'
+      - testCaseRef: WI-0313-10000000#test-case/WI-0313-10000000_TC-TURN-FILE-COMPATIBILITY
+        path: tests/claude-entry-dispatch/WI-0313.test.ts
+        selector: WI-0313-10000000_TC-TURN-FILE-COMPATIBILITY keeps a bare ticket in each turn file and a name that a state script of an earlier version accepts
+        traceMarker: 'SDLC-TEST-CASE: WI-0313-10000000_TC-TURN-FILE-COMPATIBILITY'
+      - testCaseRef: WI-0313-10000000#test-case/WI-0313-10000000_TC-DEFINITIONS
+        path: tests/agent-definitions/WI-0313.test.ts
+        selector: WI-0313-10000000_TC-DEFINITIONS the implementer and reviewer definitions send runs that load the host on purpose through STATE load-run, next to their gate-run rule
+        traceMarker: 'SDLC-TEST-CASE: WI-0313-10000000_TC-DEFINITIONS'
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0313-20000000_OBJ-001
+      - WI-0313-20000000_OBJ-002
+      - WI-0313-20000000_OBJ-003
+      - WI-0313-20000000_OBJ-004
+      tests:
+      - id: WI-0313-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0313-10000000#test-case/WI-0313-10000000_TC-PASS-THROUGH-AND-EVENTS
+        - WI-0313-10000000#test-case/WI-0313-10000000_TC-INVALID-INPUT
+        - WI-0313-10000000#test-case/WI-0313-10000000_TC-WAITS-FOR-GATE-RUN
+        - WI-0313-10000000#test-case/WI-0313-10000000_TC-HOLDS-OTHER-GATE-RUNS
+        - WI-0313-10000000#test-case/WI-0313-10000000_TC-NOT-PASSED-WHILE-WAITING
+        - WI-0313-10000000#test-case/WI-0313-10000000_TC-PRIMARY-GATES
+        - WI-0313-10000000#test-case/WI-0313-10000000_TC-KILLED-LOAD-RUN
+        - WI-0313-10000000#test-case/WI-0313-10000000_TC-TURN-FILE-COMPATIBILITY
+        - WI-0313-10000000#test-case/WI-0313-10000000_TC-DEFINITIONS
+        target: tests/claude-entry-dispatch/WI-0313.test.ts and tests/agent-definitions/WI-0313.test.ts in the WI-0313 worktree
+        command: npx vitest run tests/claude-entry-dispatch/WI-0313.test.ts tests/agent-definitions/WI-0313.test.ts in a copy of master (git archive of master plus the two test files, .claude/.scratch/WI-0313/implementer-fail-without-change-2.txt; the first run, implementer-fail-without-change.txt, was with an earlier version of TC-INVALID-INPUT), then in the worktree after the change
+        status: passed
+        result: 'Fail without the change (implementer-fail-without-change-2.txt, the final tests against master''s script and definitions): 9 failed, 0 passed. TC-PASS-THROUGH-AND-EVENTS, TC-WAITS-FOR-GATE-RUN, TC-HOLDS-OTHER-GATE-RUNS, TC-NOT-PASSED-WHILE-WAITING, TC-PRIMARY-GATES and TC-KILLED-LOAD-RUN fail because the unchanged script has no load-run (exit 1, no load-start event); TC-DEFINITIONS fails because neither definition names STATE load-run; TC-INVALID-INPUT fails because the unchanged script''s refusal is an unknown-command message that names no missing option; TC-TURN-FILE-COMPATIBILITY fails only because load-run does not exist there (it is a guard on the form of the turn files, which the unchanged script already satisfies for gate-run). In the first run (implementer-fail-without-change.txt) the earlier TC-INVALID-INPUT passed either way, since an unknown command is also refused with exit 1 and one stderr line; it was made stricter. After the change all 8 state-script tests and the definition test pass. Mixed versions: .claude/.scratch/WI-0313/implementer-mixed-version.sh runs gate-runs of master''s script and of this branch''s together with gateConcurrency 1 (old holder, old waiter, new gate-run, new load-run): all of them run once the holder is released.'
+      - id: WI-0313-20000000_EXEC-002
+        type: cli-audit
+        testCaseRefs:
+        - WI-0313-10000000#test-case/WI-0313-10000000_TC-SCOPE-AND-GATES
+        target: the WI-0313 context branch worktree after the final edit
+        command: git diff --name-status master...HEAD; STATE gate-run --work-item WI-0313 --agent sdlc-implementer --command "<gate>" for yarn typecheck, yarn build and yarn test; STATE validate --work-item WI-0313; sdlc hook precommit testCase
+        status: passed
+        result: 'Diff scope (git diff --name-status master...HEAD after the commit): M .claude/agents/sdlc-implementer.md, M .claude/agents/sdlc-reviewer.md, M .claude/scripts/sdlc-orchestrator-lib.mjs, M .claude/scripts/sdlc-orchestrator-state.mjs, A tests/agent-definitions/WI-0313.test.ts, A tests/claude-entry-dispatch/WI-0313.test.ts, M the two WI-0313 step records; no existing test file (every test file is status A), nothing under .claude/hooks/, vitest.config.ts, config/defaults.json, schemas/sdlc-config/, .sdlc/config.json or the records of WI-0104, WI-0106 and WI-0209. Gates through STATE gate-run after the final edit to the code and tests (.claude/.scratch/WI-0313/implementer-gates-2.txt): yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 130 test files passed and 1749 tests passed, 1 skipped (1750). STATE validate --work-item WI-0313, sdlc hook precommit testCase (with the files staged) and sdlc work-item trace --work-item WI-0313: see the commit; run after the record edits.'
+    limitations:
+    - The tests prove ordering with files and timestamps on temporary repositories; a slow host can let a broken rule pass the short HOLD_MS watch unnoticed but never fails a correct run.
+    - Two load-runs of different work items do not wait for each other, because the requirements name gate runs only; they are ordered only through a gate run of another work item that lies between them in the queue. A load-run is held back by no load-run, and gate runs of other work items queued behind a load-run wait for it strictly in ticket order.
+    - 'Strict ticket order: a gate run of the load-run''s own work item that is queued behind `gateConcurrency` or more gate runs of other work items waits for them, as it does today; the load-run does not take part in the limit.'
+    - 'The agent guard is unchanged (non-goal): it lets the implementer and the reviewer run `load-run`; whether it refuses a test-runner command passed to it is WI-0327.'
+    - TC-TURN-FILE-COMPATIBILITY proves the form of the turn files and a script-run check (implementer-mixed-version.sh) shows both versions making progress; no committed test runs two versions of the script together.
