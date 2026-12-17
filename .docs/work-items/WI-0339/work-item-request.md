@@ -3,6 +3,8 @@ title: Accept requests from an authorized program once, even when the response i
 priority: medium
 authoredBy: sdlc-claude-entry (owner's roadmap of 2026-12-17)
 fromRepository: vector
+dependsOn:
+  - WI-0338
 ---
 
 
