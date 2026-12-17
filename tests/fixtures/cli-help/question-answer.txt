@@ -1,0 +1,40 @@
+Usage: sdlc question answer --question <question> (--option <option> [--text <text>] | --text <text>)
+       [--via <cli|dispatcher>] [--json]
+
+Answer an open question of the human-questions inbox with one of its options or with free text.
+
+Changes one open entry to answered and records the answer: the chosen option (null for a free-text answer), the text,
+the action of the option (the other action of the entry for a free-text answer), by user, via, and the time of writing;
+no other field changes. It commits only that entry file to the primary branch with the subject "<id>: answer: <title>",
+from the main checkout and under the main-checkout lock, as question ask does. A free-text answer is refused unless the
+entry allows it.
+
+The first line of the output is "Answered <id> with <option> (<action kind>). Carried out by: <executor>.", with "free
+text" in place of the option for a free-text answer; the second names the commit.
+
+Options:
+  --question <question>  Question ID, HQ- and at least four digits. Required.
+  --option <option>      The id of one of the options of the question, a capital letter. Required when --text is not
+                         given.
+  --text <text>          The user's words: optional with --option, and the whole answer without it. Required when
+                         --option is not given.
+  --via <via>            How the answer reached the inbox: cli, or dispatcher when the dispatcher records an answer the
+                         user wrote in its session. Default: cli.
+  --json                 Emit the cli-question-answer/v1 JSON response: the updated entry and the commit. Default:
+                         false.
+  -h, --help             Show this help.
+  -v, --version          Show the sdlc version.
+
+Examples:
+  sdlc question answer --question HQ-0003 --option A
+  sdlc question answer --question HQ-0003 --option A --text 'Merge as is, track FIND-009 separately.' --json
+  sdlc question answer --question HQ-0003 --text 'Something else.' --via dispatcher
+
+Exit status:
+  0  The answer was recorded and committed.
+  1  --question is missing or malformed, the question is not in the inbox or is not open, neither --option nor --text is
+     given or the text is empty, the option does not exist, a free-text answer is given for an entry that does not allow
+     it, --via is not cli or dispatcher, an option is given twice, the repository has no master or main branch, the
+     commit cannot be made (the tip kept moving after three retries, or the main checkout could not stage the entry,
+     which is rolled back), or an option or argument is not recognized.
+  2  Another holder has the main-checkout lock: nothing was written, and one line names the holder.
