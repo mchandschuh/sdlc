@@ -11,14 +11,17 @@ import { classifyRepository } from './sdlc-dispatch-preview.mjs';
 
 /**
  * A stable signature of everything the dispatcher acts on: agents to start and questions for the user,
- * including the request drafts awaiting the user's approval (`requests`, by key).
+ * including the request drafts awaiting the user's approval (`requests`, by key) and the id and state of every entry of
+ * the human-questions inbox (`questions`, WI-0311), so a new entry or an answer committed by anyone changes it. A report
+ * without `questions` adds none.
  */
 export function actionableSignature(report) {
   const start = report.start.map((entry) => `${entry.workItemId}:${entry.stage}:${entry.round ?? ''}:${entry.model ?? ''}`);
   const ask = report.items.filter((item) => item.stage === 'needs-user').map((item) => `${item.workItemId}:${item.reason}`);
   const attention = report.attention.filter((entry) => entry.stage === 'needs-user').map((entry) => (entry.kind === 'primary-gates-failed' ? `${entry.kind}:${entry.branch}:${entry.commit}` : `${entry.kind}:${entry.lock ?? entry.workItemId ?? ''}`));
   const requests = (report.requests ?? []).map((entry) => entry.key);
-  return JSON.stringify({ start, ask, attention, requests });
+  const questions = (report.questions ?? []).map((entry) => `${entry.questionId}:${entry.state}`);
+  return JSON.stringify({ start, ask, attention, requests, questions });
 }
 
 function option(argv, name) {

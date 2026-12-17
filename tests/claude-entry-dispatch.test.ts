@@ -2363,6 +2363,10 @@ const WI0091_EXPECTED: Record<string, unknown> = {
     ],
     "requests": [],
     "pauses": [],
+    "ask": [],
+    "carryOut": [],
+    "withdraw": [],
+    "questions": [],
     "locks": {
       "integrator": {
         "master": {
@@ -7370,7 +7374,9 @@ describe('sdlc-claude-entry work items held by open blocking inbox questions (WI
     const answered = await dispatchWithCaps(root, CAPS);
     expect(classified(answered)[A], 'A has its stage and reason without the question').toEqual(classified(before)[A]);
     expect(answered.stageOf(A)).toBe('implement');
-    expect(answered.startOf(A), 'A starts again').toEqual(before.startOf(A));
+    // WI-0311: the answered `continue` question reaches A's agent as the last line of its prompt.
+    const beforeStart = before.startOf(A) as { readonly prompt: string };
+    expect(answered.startOf(A), 'A starts again, its prompt ending with the Questions line').toEqual({ ...beforeStart, prompt: `${beforeStart.prompt}\nQuestions: HQ-0001` });
     expect(answered.stageOf(B), 'B is still held').toBe('blocked');
     expect(reasonOf(answered, B), 'B still names its question').toContain('HQ-0002');
     expect(answered.startOf(B), 'B is still not started').toBeUndefined();
@@ -7482,7 +7488,11 @@ describe('sdlc-claude-entry work items held by open blocking inbox questions (WI
     }, 'HQ-0001 to HQ-0004: answered, resolved, withdrawn and non-blocking questions');
     const asked = await dispatchWithCaps(first, CAPS);
     expect(snapshot(asked, [...heldStages, O]), 'the four work items and their start entries are as before').toEqual(snapshot(unasked, [...heldStages, O]));
-    expect(others(asked, []), 'every work item is classified and started as before').toEqual(others(unasked, []));
+    // WI-0311: S, where the answered `continue` question HQ-0001 came from, starts with the Questions line at the end of its prompt.
+    const withQuestionsLine = (entries: unknown[]): unknown[] => entries.map((entry) => (
+      (entry as { workItemId: string }).workItemId === S ? { ...(entry as { prompt: string }), prompt: `${(entry as { prompt: string }).prompt}\nQuestions: HQ-0001` } : entry));
+    const unaskedAll = others(unasked, []);
+    expect(others(asked, []), 'every work item is classified and started as before, S with the Questions line').toEqual({ items: unaskedAll.items, start: withQuestionsLine(unaskedAll.start) });
 
     const second = await heldStagesRepository();
     await claimAs(second, [P]);
