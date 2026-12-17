@@ -1,5 +1,5 @@
 /**
- * Tests of WI-0270: the request-draft instruction of the ten agent definitions that write request drafts, and
+ * Tests of WI-0270: the request-draft instruction of the eleven agent definitions that write request drafts, and
  * SKILL.md section 3.1, tell a requester to read the guidelines of the repository the request is for with
  * `sdlc --repository <name> guidelines show` before writing, to name the scope clause the request falls under or
  * say that none does and why it should still be accepted, and to say that the repository has no guidelines file
@@ -39,6 +39,7 @@ const DRAFT_WRITING_DEFINITIONS = [
   'sdlc-implementer.md',
   'sdlc-integrator.md',
   'sdlc-planner.md',
+  'sdlc-rebaser.md',
   'sdlc-reviewer.md',
   'sdlc-scope-request-reviewer.md',
   'sdlc-stability-improver.md',
