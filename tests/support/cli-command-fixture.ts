@@ -347,6 +347,19 @@ export async function createInboxRepository(fixture: CliFixture): Promise<CliFix
 }
 
 /**
+ * FIX-INBOX-LOCKED (added by WI-0206 for the exit status 2 of the `question` write commands): FIX-INBOX with the
+ * orchestrator's main-checkout lock held by another holder, the `sdlc-main-checkout.lock` directory of the Git common
+ * directory with an `owner.json` that names the holder, so a write command exits 2 and writes nothing.
+ */
+export async function createLockedInboxRepository(fixture: CliFixture): Promise<CliFixture> {
+  const copy = await createInboxRepository(fixture);
+  const lock = join(copy.root, '.git', 'sdlc-main-checkout.lock');
+  await mkdir(lock, { recursive: true });
+  await writeText(join(lock, 'owner.json'), `${JSON.stringify({ owner: 'sdlc-fixture-holder', workItemId: 'WI-0901', at: '2026-11-29T05:00:00.000Z' }, null, 2)}\n`);
+  return copy;
+}
+
+/**
  * FIX-GUIDELINES (added by WI-0264 for `guidelines show`, which exits 0 only for a repository whose master commit
  * holds `.docs/repository-guidelines.md`, and FIX-CLI-REPO commits none): a copy with the valid guidelines document
  * GUIDELINES_FIXTURE committed as that file on master. Nothing else in the copy changes.
@@ -668,7 +681,7 @@ export function commandGroups(modules: readonly string[]): string[] {
 // Row table
 
 /** Which fixture a row runs in. `fresh` rows get a clean copy of FIX-CLI-REPO. */
-export type RowFixture = 'cli' | 'fresh' | 'staged' | 'staged-undefined' | 'traced' | 'prioritized' | 'abandonable' | 'inbox' | 'guidelines' | 'bundle' | 'installed';
+export type RowFixture = 'cli' | 'fresh' | 'staged' | 'staged-undefined' | 'traced' | 'prioritized' | 'abandonable' | 'inbox' | 'inbox-locked' | 'guidelines' | 'bundle' | 'installed';
 
 export type RowKind =
   | 'success' | 'json' | 'missing' | 'invalid' | 'unknown' | 'bare'
@@ -855,6 +868,7 @@ export async function fixtureForRow(row: CliRow, fixtures: RowFixtures): Promise
   if (row.fixture === 'traced') return { fixture: await createTracedRepository(fixtures.cli), owned: true };
   if (row.fixture === 'prioritized') return { fixture: await createPrioritizedRepository(fixtures.cli), owned: true };
   if (row.fixture === 'inbox') return { fixture: await createInboxRepository(fixtures.cli), owned: true };
+  if (row.fixture === 'inbox-locked') return { fixture: await createLockedInboxRepository(fixtures.cli), owned: true };
   if (row.fixture === 'guidelines') return { fixture: await createGuidelinesRepository(fixtures.cli), owned: true };
   if (row.fixture === 'bundle') return { fixture: await createBundleRepository(fixtures.cli), owned: true };
   if (row.fixture === 'installed') return { fixture: await createInstalledRepository(fixtures.cli), owned: true };

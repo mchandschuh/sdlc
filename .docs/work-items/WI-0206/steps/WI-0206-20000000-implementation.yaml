@@ -113,7 +113,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: active
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -234,4 +234,196 @@ task:
       - Add `question ask`, `question answer`, `question resolve` and `question withdraw` rows to the SKILL.md section 2 command table, replace the sentence that says the write commands are a separate work item, and describe the four commands as WI-0206_REQ_006_AC_002 states.
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0206-10000000_TC-* id, with the id in the test title."
       - Run the gates and the checks of TC-HELP-AND-CHARACTERIZATION and TC-SCOPE-AND-GATES, and record a verification.tests entry for each.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: Adds `sdlc question ask`, `answer`, `resolve` and `withdraw`. src/core/human-question-write.ts holds the option parsing and refusals, the id allocation from the entry file names on the primary-branch tip, the key rule, the entries and transitions each command writes (validated against human-question/v1 before anything is written), and the commit path (the first worktree of `git worktree list` is the main checkout; the entry file is written there; Git.commitToBranch commits only it with an isolated index and a compare-and-swap on the tip read; a moved tip is read again and retried, four attempts in all; a commit that reached the branch but could not be staged is moved back with a compare-and-swap and the file restored; the `sdlc-main-checkout.lock` directory of the Git common directory is taken through acquireLock of .claude/scripts/sdlc-orchestrator-lib.mjs with the owner `sdlc-question-<command>` and released on every path, and a held lock exits 2 with one line naming the holder). Four command modules with help metadata, four closed response schemas, golden help files, one characterization contribution file per command, the pinned module lists, and the SKILL.md text; twelve marked tests.
+      changes:
+      - id: WI-0206-20000000_CHANGE-001
+        type: production-code
+        summary: "src/core/human-question-write.ts: the shared write code (option parsing, id allocation, key rule, entries and transitions, entry validation, main-checkout commit path with retry and rollback, main-checkout lock, output lines). src/core/human-questions.ts: exports what the writers reuse (WORK_ITEM_ID, PRIORITIES, entryPath, summarizeSchemaFindings, executorOf, primaryBranchName), the four response schema URIs, `entryFiles` on the inbox and an optional commit to read at on readInbox and readQuestion, so one attempt reads everything from the commit it commits on; the read commands behave as before."
+        objectiveRefs:
+        - WI-0206-20000000_OBJ-001
+        - WI-0206-20000000_OBJ-002
+        - WI-0206-20000000_OBJ-003
+        - WI-0206-20000000_OBJ-004
+        - WI-0206-20000000_OBJ-005
+        paths:
+        - src/core/human-question-write.ts
+        - src/core/human-questions.ts
+      - id: WI-0206-20000000_CHANGE-002
+        type: production-code
+        summary: "src/cli/commands/question/ask.command.ts, answer.command.ts, resolve.command.ts and withdraw.command.ts: the four command modules with HELP metadata (summary, description, every option with its placeholder, examples, exit statuses 0, 1 and 2); the handlers return 2 from the held-lock error. `question ask` turns off yargs boolean negation so that `--no-blocks` is its own option. src/cli/help.ts: the `question` group summary names asking, answering, resolving and withdrawing."
+        objectiveRefs:
+        - WI-0206-20000000_OBJ-001
+        - WI-0206-20000000_OBJ-002
+        - WI-0206-20000000_OBJ-003
+        - WI-0206-20000000_OBJ-005
+        - WI-0206-20000000_OBJ-006
+        paths:
+        - src/cli/commands/question/ask.command.ts
+        - src/cli/commands/question/answer.command.ts
+        - src/cli/commands/question/resolve.command.ts
+        - src/cli/commands/question/withdraw.command.ts
+        - src/cli/help.ts
+      - id: WI-0206-20000000_CHANGE-003
+        type: schema
+        summary: "The closed response schemas cli-question-ask/v1, cli-question-answer/v1, cli-question-resolve/v1 and cli-question-withdraw/v1, each `{ schema, question, commit }` with `question` the human-question/v1 entry and `commit` a 40-hex commit id (null allowed only in cli-question-ask/v1, for an existing entry returned by its key)."
+        objectiveRefs:
+        - WI-0206-20000000_OBJ-001
+        - WI-0206-20000000_OBJ-002
+        - WI-0206-20000000_OBJ-003
+        paths:
+        - schemas/sdlc-cli-question-ask/v1/sdlc-cli-question-ask.schema.json
+        - schemas/sdlc-cli-question-answer/v1/sdlc-cli-question-answer.schema.json
+        - schemas/sdlc-cli-question-resolve/v1/sdlc-cli-question-resolve.schema.json
+        - schemas/sdlc-cli-question-withdraw/v1/sdlc-cli-question-withdraw.schema.json
+      - id: WI-0206-20000000_CHANGE-004
+        type: test-code
+        summary: "tests/question-write-commands.test.ts: twelve marked tests, run in-process against temporary repositories (a main checkout and a linked worktree for TC-MAIN-CHECKOUT, a Git spy and a second writer for TC-MOVED-TIP, an index.lock for TC-ROLLBACK, a lock taken through the orchestrator library for TC-LOCK-HELD). Four contribution files tests/support/cli-command-fixtures/question-ask.json, question-answer.json, question-resolve.json and question-withdraw.json: rows on the `inbox` fixture (a mutating success, a mutating --json success, a missing required option, an invalid option value or state, an unknown option) and one lock-held row on the new `inbox-locked` fixture kind (exit status 2). tests/support/cli-command-fixture.ts: the `inbox-locked` fixture kind (the `inbox` repository with the main-checkout lock held by another holder), added under the approved scope request, because WI-0060-10000000_TC-EXIT-STATUS-DOCUMENTED requires every documented exit status to be observed by a row, the help rows, the parser entries and the captured literals. tests/command-discovery.test.ts and tests/collection-list-removal.test.ts: the four modules added to the pinned lists, without markers."
+        objectiveRefs:
+        - WI-0206-20000000_OBJ-001
+        - WI-0206-20000000_OBJ-002
+        - WI-0206-20000000_OBJ-003
+        - WI-0206-20000000_OBJ-004
+        - WI-0206-20000000_OBJ-005
+        - WI-0206-20000000_OBJ-006
+        paths:
+        - tests/question-write-commands.test.ts
+        - tests/support/cli-command-fixtures/question-ask.json
+        - tests/support/cli-command-fixtures/question-answer.json
+        - tests/support/cli-command-fixtures/question-resolve.json
+        - tests/support/cli-command-fixtures/question-withdraw.json
+        - tests/support/cli-command-fixture.ts
+        - tests/command-discovery.test.ts
+        - tests/collection-list-removal.test.ts
+      - id: WI-0206-20000000_CHANGE-005
+        type: documentation
+        summary: "Golden help files tests/fixtures/cli-help/question-ask.txt, question-answer.txt, question-resolve.txt and question-withdraw.txt (rendered from the help metadata) and the re-pinned question.txt and the `sdlc question` line of root.txt. SKILL.md: the four rows of the section 2 command table, the sentence that said the write commands are a separate work item replaced, and the subsection \"The write commands\" under \"The human-questions inbox\"."
+        objectiveRefs:
+        - WI-0206-20000000_OBJ-006
+        paths:
+        - tests/fixtures/cli-help/question.txt
+        - tests/fixtures/cli-help/question-ask.txt
+        - tests/fixtures/cli-help/question-answer.txt
+        - tests/fixtures/cli-help/question-resolve.txt
+        - tests/fixtures/cli-help/question-withdraw.txt
+        - tests/fixtures/cli-help/root.txt
+        - SKILL.md
+      - id: WI-0206-20000000_CHANGE-006
+        type: documentation
+        summary: "Task records: this implementation result (task `implemented`) and test strategy WI-0206-10000000 moved from `defined` to `awaiting-review`; work-item.json is already `active`. No test case was added to or changed in the strategy."
+        objectiveRefs:
+        - WI-0206-20000000_OBJ-007
+        paths:
+        - .docs/work-items/WI-0206/steps/WI-0206-20000000-implementation.yaml
+        - .docs/work-items/WI-0206/steps/WI-0206-10000000-test-strategy.yaml
+      testImplementations:
+      - testCaseRef: WI-0206-10000000#test-case/WI-0206-10000000_TC-ASK-ENTRY
+        path: tests/question-write-commands.test.ts
+        selector: "WI-0206-10000000_TC-ASK-ENTRY question ask writes the next entry with every given field, commits only it, and reports it"
+        traceMarker: 'SDLC-TEST-CASE: WI-0206-10000000_TC-ASK-ENTRY'
+      - testCaseRef: WI-0206-10000000#test-case/WI-0206-10000000_TC-ASK-DEFAULTS
+        path: tests/question-write-commands.test.ts
+        selector: "WI-0206-10000000_TC-ASK-DEFAULTS question ask fills priority, blocks, round, work item and text by the design's defaults"
+        traceMarker: 'SDLC-TEST-CASE: WI-0206-10000000_TC-ASK-DEFAULTS'
+      - testCaseRef: WI-0206-10000000#test-case/WI-0206-10000000_TC-ASK-KEY
+        path: tests/question-write-commands.test.ts
+        selector: "WI-0206-10000000_TC-ASK-KEY question ask with the key of an open or answered entry writes nothing and names that entry"
+        traceMarker: 'SDLC-TEST-CASE: WI-0206-10000000_TC-ASK-KEY'
+      - testCaseRef: WI-0206-10000000#test-case/WI-0206-10000000_TC-ASK-REFUSALS
+        path: tests/question-write-commands.test.ts
+        selector: "WI-0206-10000000_TC-ASK-REFUSALS question ask refuses actions outside the closed list and invalid options without writing"
+        traceMarker: 'SDLC-TEST-CASE: WI-0206-10000000_TC-ASK-REFUSALS'
+      - testCaseRef: WI-0206-10000000#test-case/WI-0206-10000000_TC-ANSWER
+        path: tests/question-write-commands.test.ts
+        selector: "WI-0206-10000000_TC-ANSWER question answer records an option answer, an option answer without text and a free-text answer"
+        traceMarker: 'SDLC-TEST-CASE: WI-0206-10000000_TC-ANSWER'
+      - testCaseRef: WI-0206-10000000#test-case/WI-0206-10000000_TC-ANSWER-REFUSALS
+        path: tests/question-write-commands.test.ts
+        selector: "WI-0206-10000000_TC-ANSWER-REFUSALS question answer refuses entries that are not open and answers the entry does not allow, without writing"
+        traceMarker: 'SDLC-TEST-CASE: WI-0206-10000000_TC-ANSWER-REFUSALS'
+      - testCaseRef: WI-0206-10000000#test-case/WI-0206-10000000_TC-RESOLVE-WITHDRAW
+        path: tests/question-write-commands.test.ts
+        selector: "WI-0206-10000000_TC-RESOLVE-WITHDRAW question resolve and question withdraw record their transitions and report them"
+        traceMarker: 'SDLC-TEST-CASE: WI-0206-10000000_TC-RESOLVE-WITHDRAW'
+      - testCaseRef: WI-0206-10000000#test-case/WI-0206-10000000_TC-STATE-REFUSALS
+        path: tests/question-write-commands.test.ts
+        selector: "WI-0206-10000000_TC-STATE-REFUSALS question resolve and question withdraw refuse entries in other states and empty records, without writing"
+        traceMarker: 'SDLC-TEST-CASE: WI-0206-10000000_TC-STATE-REFUSALS'
+      - testCaseRef: WI-0206-10000000#test-case/WI-0206-10000000_TC-MAIN-CHECKOUT
+        path: tests/question-write-commands.test.ts
+        selector: "WI-0206-10000000_TC-MAIN-CHECKOUT Run from a linked worktree, the commands commit from the main checkout and change only the entry there"
+        traceMarker: 'SDLC-TEST-CASE: WI-0206-10000000_TC-MAIN-CHECKOUT'
+      - testCaseRef: WI-0206-10000000#test-case/WI-0206-10000000_TC-MOVED-TIP
+        path: tests/question-write-commands.test.ts
+        selector: "WI-0206-10000000_TC-MOVED-TIP A moved tip is re-read and retried up to three times, under the lock, and the lock is released after the final failure"
+        traceMarker: 'SDLC-TEST-CASE: WI-0206-10000000_TC-MOVED-TIP'
+      - testCaseRef: WI-0206-10000000#test-case/WI-0206-10000000_TC-ROLLBACK
+        path: tests/question-write-commands.test.ts
+        selector: "WI-0206-10000000_TC-ROLLBACK A commit that cannot be staged in the main checkout is rolled back and nothing changes"
+        traceMarker: 'SDLC-TEST-CASE: WI-0206-10000000_TC-ROLLBACK'
+      - testCaseRef: WI-0206-10000000#test-case/WI-0206-10000000_TC-LOCK-HELD
+        path: tests/question-write-commands.test.ts
+        selector: "WI-0206-10000000_TC-LOCK-HELD Every write command exits 2 naming the holder and writes nothing while another holder has the main-checkout lock"
+        traceMarker: 'SDLC-TEST-CASE: WI-0206-10000000_TC-LOCK-HELD'
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0206-20000000_OBJ-001
+      - WI-0206-20000000_OBJ-002
+      - WI-0206-20000000_OBJ-003
+      - WI-0206-20000000_OBJ-004
+      - WI-0206-20000000_OBJ-005
+      - WI-0206-20000000_OBJ-006
+      - WI-0206-20000000_OBJ-007
+      tests:
+      - id: WI-0206-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0206-10000000#test-case/WI-0206-10000000_TC-ASK-ENTRY
+        - WI-0206-10000000#test-case/WI-0206-10000000_TC-ASK-DEFAULTS
+        - WI-0206-10000000#test-case/WI-0206-10000000_TC-ASK-KEY
+        - WI-0206-10000000#test-case/WI-0206-10000000_TC-ASK-REFUSALS
+        - WI-0206-10000000#test-case/WI-0206-10000000_TC-ANSWER
+        - WI-0206-10000000#test-case/WI-0206-10000000_TC-ANSWER-REFUSALS
+        - WI-0206-10000000#test-case/WI-0206-10000000_TC-RESOLVE-WITHDRAW
+        - WI-0206-10000000#test-case/WI-0206-10000000_TC-STATE-REFUSALS
+        - WI-0206-10000000#test-case/WI-0206-10000000_TC-MAIN-CHECKOUT
+        - WI-0206-10000000#test-case/WI-0206-10000000_TC-MOVED-TIP
+        - WI-0206-10000000#test-case/WI-0206-10000000_TC-ROLLBACK
+        - WI-0206-10000000#test-case/WI-0206-10000000_TC-LOCK-HELD
+        target: tests/question-write-commands.test.ts
+        command: "yarn vitest run tests/question-write-commands.test.ts"
+        status: passed
+        result: "With the change: all 12 tests pass (`✓ tests/question-write-commands.test.ts (12 tests)` in the full `yarn test` run after the final edit: 121 files, 1717 passed, 1 skipped). Fail-without-change: the same file was run with vitest in .claude/.scratch/WI-0206/base, a copy of the repository at the base commit that holds the identical tests/question-write-commands.test.ts (checked with diff against the committed file) and none of the production change (no src/core/human-question-write.ts, no write command module under src/cli/commands/question/, no write response schema); all 12 tests failed (.claude/.scratch/WI-0206/implementer-proof-without-change.txt): eleven at `Unknown arguments` because `question ask|answer|resolve|withdraw` are not commands, and TC-LOCK-HELD at its first assertion (`expected [ ...(2) ] to have a length of 1 but got 2`). No test passes either way."
+      - id: WI-0206-20000000_EXEC-002
+        type: cli-audit
+        testCaseRefs:
+        - WI-0206-10000000#test-case/WI-0206-10000000_TC-HELP-AND-CHARACTERIZATION
+        target: the WI-0206 context branch after the final edit
+        command: "yarn vitest run tests/cli-help.test.ts tests/cli-command-behavior.test.ts"
+        status: passed
+        result: "Inspected: the four command modules export HELP (summary, description, every option with its placeholder, `--json`, examples, exit statuses 0, 1 and 2); tests/fixtures/cli-help/question-ask.txt, question-answer.txt, question-resolve.txt and question-withdraw.txt exist; question.txt lists the six `sdlc question` commands and its summary and the `sdlc question` line of root.txt name writing as well as reading; tests/support/cli-command-fixtures/question-ask.json, question-answer.json, question-resolve.json and question-withdraw.json hold rows for a success, a --json success, a missing required option (one row per required option), an invalid option value or state, a lock-held row (exit 2, on the new `inbox-locked` fixture kind of tests/support/cli-command-fixture.ts, approved by the scope request) and an unknown option. Both test files pass in the full run after the final edit (WI-0060-10000000_TC-EXIT-STATUS-DOCUMENTED, which failed before the exit-2 rows existed, now passes)."
+      - id: WI-0206-20000000_EXEC-003
+        type: inspection
+        testCaseRefs:
+        - WI-0206-10000000#test-case/WI-0206-10000000_TC-SKILL-DOCUMENTATION
+        target: SKILL.md on the context branch
+        command: "Read the four rows of the section 2 command table and the subsection \"The write commands\" under \"The human-questions inbox\", and compare each statement of WI-0206_REQ_006_AC_002 with src/core/human-question-write.ts and the four command modules."
+        status: passed
+        result: "Present and in agreement with the implementation: the four table rows; the sentence that said the write commands were a separate work item is replaced; the options of each command, the id allocation, the key rule (an open or answered entry holds its key), the closed list of nine action kinds with their parameters, the transitions and what each records (answer, resolution, withdrawal), the commit subjects (`HQ-####: question|answer|resolve|withdraw: <title>`), the main checkout, the retry (four attempts, the first and three retries), the `main-checkout` lock with the owner `sdlc-question-<command>` and exit status 2, the output lines and the four response schemas with their paths."
+      - id: WI-0206-20000000_EXEC-004
+        type: operational
+        testCaseRefs:
+        - WI-0206-10000000#test-case/WI-0206-10000000_TC-SCOPE-AND-GATES
+        target: the WI-0206 context branch after the final edit
+        command: "git diff --name-only master...HEAD; git diff master...HEAD -- tests/command-discovery.test.ts tests/collection-list-removal.test.ts tests/fixtures/cli-help/question.txt tests/fixtures/cli-help/root.txt; yarn typecheck; yarn build; yarn test; HOME=\"$PWD/.claude/.scratch/WI-0206/svhome2\" env -u SDLC_CONFIG schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort); node ./bin/cli.js work-item validate --work-item WI-0206 --json; sdlc hook precommit testCase"
+        status: passed
+        result: "Run after the final edit of code and records (gates rerun on the amended tip), each gate through STATE gate-run: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (121 files passed; 1717 tests passed, 1 skipped; .claude/.scratch/WI-0206/implementer-gate2-yarn-test.txt), the schema-validate gate exit 0 over 117 schemas (only the existing `unknown format uri` warnings), work-item validate valid. Scope: `git diff --name-only master...HEAD` lists the owned paths, the two WI-0206 task records and, from the priority commit c75282fc (`work-item update-priority`, made before this work began), .docs/work-items/WI-0206/work-item.json and work-item-request.md; none is under a forbiddenFileWrites entry (the diff is also empty for .claude/, scripts/, bin/, src/core/work-item-new.ts and the read commands and schemas); the diffs of tests/command-discovery.test.ts and tests/collection-list-removal.test.ts only add the four modules to the pinned lists, and those of question.txt and root.txt (read in full) only change the question group summary, the question command listing (four commands added, two kept) and the `sdlc question` line of root.txt. `work-item trace --work-item WI-0206` reports valid, gapCount 0, 46 rows (.claude/.scratch/WI-0206/implementer-trace.json); `sdlc hook precommit testCase` ran in the commit hook with the markers staged. tests/support/cli-command-fixture.ts changes only by the new `inbox-locked` fixture kind (RowFixture member, createLockedInboxRepository, one fixtureForRow line) that the approved scope request named."
+    limitations:
+    - The tests run the commands in-process in temporary repositories, never in the repository's own Git common directory; they do not run the dispatcher or an agent, and nothing here proves any agent writes the inbox (the guard rules are WI-0312).
+    - Only a primary branch named master and a main checkout on master are exercised; a second writer is simulated by a Git spy and by commits made between calls, not by a second process.
+    - The lock is the directory protocol of acquireLock in .claude/scripts/sdlc-orchestrator-lib.mjs (it is imported, not changed); a stale lock of a dead holder is not released by these commands, as for `STATE lock`.
+    - "Each test starts the CLI several times and validates every entry against the schema, so the file sets a 240-second timeout; under the machine load seen during this work (load average 40 to 87) a single test took up to 175 seconds."
+    - The characterization rows give each mutating row a fresh copy, so the retry is characterized only in tests/question-write-commands.test.ts; the lock is characterized by one lock-held row per command on the `inbox-locked` fixture and by TC-LOCK-HELD.
