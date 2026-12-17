@@ -186,6 +186,10 @@ Report: decision; each amendment with the checks and their result; the commit; t
    finding.
 4. Each test case added during implementation is justified, in scope, and covered.
 5. Run `sdlc work-item merge-check --work-item <ID>` if this build registers it, and record its full result.
+6. For the review's evidence step, run `sdlc work-item evidence-check --work-item <ID>` and read each
+   finding it reports (`open-finding-on-accepted-review`, `criterion-not-evaluated`, `evidence-stale`,
+   `trace-gap`) with its path and remediation. The command only reports: its exit status is no condition
+   for accepting a review, and you judge each finding yourself.
 
 ## Review criteria (each criterion in the review task, plus)
 - Each requirement and acceptance criterion is met by the code, not only asserted by a test.
