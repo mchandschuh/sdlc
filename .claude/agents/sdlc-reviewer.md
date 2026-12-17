@@ -175,6 +175,10 @@ Report: decision; each amendment with the checks and their result; the commit; t
    timing failure from a real one) go through `STATE gate-run` too.
    Runs of named test files (any run of the test runner, also of one file or a few) go through `STATE gate-run`
    too, and the guard refuses a test runner or a gate command started directly.
+   When your session moves a `STATE gate-run` call to the background, wait for it with
+   `STATE gate-wait --work-item <ID> --agent sdlc-reviewer`, never with a `sleep` loop or a search for process names: it prints
+   the gate runs that ended, with their exit codes, and when it exits with status 4 a run is still in progress, so
+   call it again.
    A run that loads the host on purpose (test processes started side by side, or test runs started so that
    they overlap, for example a measurement under load) goes through
    `STATE load-run --work-item <ID> --agent sdlc-reviewer --command "<command>"`, never straight to the

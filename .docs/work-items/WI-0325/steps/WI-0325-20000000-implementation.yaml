@@ -71,7 +71,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -156,4 +156,109 @@ task:
       - "Tests. Add one test per executable case, with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it and the id at the start of its title: in tests/claude-entry-dispatch/WI-0325.test.ts, with the helpers of tests/support/claude-entry-dispatch.ts (`runStateScript` and the fixture helpers; follow tests/claude-entry-dispatch/WI-0324.test.ts): WI-0325-10000000_TC-NO-RUN-IN-PROGRESS, WI-0325-10000000_TC-ENDS-WHILE-WAITING, WI-0325-10000000_TC-BOUNDED-RETURN, WI-0325-10000000_TC-OTHER-RUNS-IGNORED, WI-0325-10000000_TC-RUN-WITHOUT-PROCESS, WI-0325-10000000_TC-READ-ONLY and WI-0325-10000000_TC-INVALID-INVOCATION; in tests/agent-definitions/WI-0325.test.ts, with the shared helpers of tests/support/agent-definitions.ts: WI-0325-10000000_TC-DEFINITIONS. The operational case gets no marker. Write the records the test needs yourself (events in the format `gate-run` logs, and turn files named `<pid>-<uuid>` after the test process for a live run and after a process that has ended for a gone one); start no real gate-run. A helper only these tests use stays in their own file. Use a temporary HOME and sdlc home, and stop every process a test starts, also when it fails."
       - "Re-pins. None is expected: no existing assertion changes its value. Run the whole suite before changing any existing assertion; if one must change, it is a re-pin with no marker and no title change, named in the result with the WI-0325 rule that requires it."
       - Record fail-before evidence for WI-0325-10000000_TC-ENDS-WHILE-WAITING and WI-0325-10000000_TC-RUN-WITHOUT-PROCESS against the unchanged state script, which has no `gate-wait`. Run the gates after the final edit, each through `STATE gate-run`, and record a verification.tests entry for WI-0325-10000000_TC-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: The state script has a new read-only command `gate-wait --work-item <ID> --agent <agent> [--timeout <seconds>]` that waits, from the `gate-start` and `gate-end` events and the turn files alone, until no gate run of that agent for that work item is waiting or running, prints the runs that ended since it started (or the latest ended run) with their command, exit code, wait and run time, returns at the bound (default 90 seconds) with each run in progress and exit status 4, reports a run whose process is gone as `ended-without-result`, and the implementer, reviewer and integrator definitions name it in one sentence each. Eight marked tests in two new files; no existing test changed.
+      changes:
+        - id: WI-0325-20000000_CHANGE-001
+          type: production-code
+          summary: ".claude/scripts/sdlc-orchestrator-state.mjs: the command `gate-wait` and its usage header entry, plus the helpers `gateRuns` and `confirmedGateRuns` and the constants GATE_WAIT_DEFAULT_TIMEOUT_SECONDS (90), GATE_WAIT_EXIT_IN_PROGRESS (4), GATE_WAIT_POLL_MS (1000), GATE_WAIT_NO_TURN_FILE_MS (30 s) and GATE_WAIT_CONFIRM_MS (300 ms). `gateRuns` reads events.jsonl for the `gate-start` and `gate-end` events of the agent and work item and lists the gate-turns directory with `readdirSync` and `holdsTurn`; each run is `ended` (a gate-end event), `ended-without-result` (its turn file names a process for which holdsTurn is false, or it has no turn file and its gate-start event is older than 30 seconds), `running` (a ticket, and fewer than gateConcurrency live turn files hold a lower ticket, ties by file name) or `waiting` (an empty turn file, no turn file yet, or a ticket with enough runs ahead). `gate-wait` polls once a second until no run is in progress or the bound has passed, prints `{ workItemId, agent, timeoutSeconds, runs }` (each run with runId, command, state, exitCode, waitMs, runMs) and exits 0 with the runs that ended since it started in the order of their gate-start events (the latest ended or gone run when none did, nothing when the agent has no run), or 4 with each run in progress. `--work-item` must be a work-item identifier, `--agent` is required and `--timeout` an integer of at least 1, each a UsageError (exit 1, one line). It never calls otherTurns, takeGateTurn or logEvent and imports nothing new. A run that seems gone (no turn file, or a turn file of a process that has ended) is read once more after 300 ms before it is reported, because gate-run removes its turn file a moment before it logs gate-end and ends after it, and the records are read at slightly different instants. gate-run, takeGateTurn, otherTurns and holdsTurn are unchanged."
+          objectiveRefs:
+            - WI-0325-20000000_OBJ-001
+          paths:
+            - .claude/scripts/sdlc-orchestrator-state.mjs
+        - id: WI-0325-20000000_CHANGE-002
+          type: documentation
+          summary: ".claude/agents/sdlc-implementer.md (Gates and commits), sdlc-reviewer.md (Trace gate step 1) and sdlc-integrator.md (Gate): one sentence each, directly after the sentence about repeated full-suite runs, that names `STATE gate-wait --work-item <ID> --agent <that agent's name>` as the way to wait for a `STATE gate-run` call that the session moved to the background and says to call it again when it exits with status 4. No other line of the three definitions changes."
+          objectiveRefs:
+            - WI-0325-20000000_OBJ-002
+          paths:
+            - .claude/agents/sdlc-implementer.md
+            - .claude/agents/sdlc-reviewer.md
+            - .claude/agents/sdlc-integrator.md
+        - id: WI-0325-20000000_CHANGE-003
+          type: test-code
+          summary: "Two new marked test files with eight tests, one per executable case: tests/claude-entry-dispatch/WI-0325.test.ts (seven; each builds a temporary repository with a temporary HOME and sdlc home, writes the events and turn files itself, and starts the state script with `spawn` so that it can write records while the command waits and stop it afterwards; a live turn file is named after the test process, a dead one after a reaped process, and a decoy process carries the command, `--work-item`, `gate-run` and `vitest` on its command line) and tests/agent-definitions/WI-0325.test.ts (one). No existing test, marker or assertion is changed and no re-pin was needed."
+          objectiveRefs:
+            - WI-0325-20000000_OBJ-001
+            - WI-0325-20000000_OBJ-002
+          paths:
+            - tests/claude-entry-dispatch/WI-0325.test.ts
+            - tests/agent-definitions/WI-0325.test.ts
+        - id: WI-0325-20000000_CHANGE-004
+          type: documentation
+          summary: "The test-strategy task status is `awaiting-review` and the implementation task status `implemented`, with this result. No test case was added to the strategy."
+          objectiveRefs:
+            - WI-0325-20000000_OBJ-002
+          paths:
+            - .docs/work-items/WI-0325/steps/WI-0325-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0325/steps/WI-0325-20000000-implementation.yaml
+      testImplementations:
+        - testCaseRef: WI-0325-10000000#test-case/WI-0325-10000000_TC-NO-RUN-IN-PROGRESS
+          path: tests/claude-entry-dispatch/WI-0325.test.ts
+          selector: WI-0325-10000000_TC-NO-RUN-IN-PROGRESS returns at once with the latest ended run, or an empty list, from the records alone
+          traceMarker: "SDLC-TEST-CASE: WI-0325-10000000_TC-NO-RUN-IN-PROGRESS"
+        - testCaseRef: WI-0325-10000000#test-case/WI-0325-10000000_TC-ENDS-WHILE-WAITING
+          path: tests/claude-entry-dispatch/WI-0325.test.ts
+          selector: WI-0325-10000000_TC-ENDS-WHILE-WAITING reports a run that ends while the command waits with its result, and not an older ended run
+          traceMarker: "SDLC-TEST-CASE: WI-0325-10000000_TC-ENDS-WHILE-WAITING"
+        - testCaseRef: WI-0325-10000000#test-case/WI-0325-10000000_TC-BOUNDED-RETURN
+          path: tests/claude-entry-dispatch/WI-0325.test.ts
+          selector: WI-0325-10000000_TC-BOUNDED-RETURN prints each run in progress with its state and exits 4 at the bound, and without --timeout keeps waiting
+          traceMarker: "SDLC-TEST-CASE: WI-0325-10000000_TC-BOUNDED-RETURN"
+        - testCaseRef: WI-0325-10000000#test-case/WI-0325-10000000_TC-OTHER-RUNS-IGNORED
+          path: tests/claude-entry-dispatch/WI-0325.test.ts
+          selector: WI-0325-10000000_TC-OTHER-RUNS-IGNORED neither waits for nor prints the runs of another agent and of another work item
+          traceMarker: "SDLC-TEST-CASE: WI-0325-10000000_TC-OTHER-RUNS-IGNORED"
+        - testCaseRef: WI-0325-10000000#test-case/WI-0325-10000000_TC-RUN-WITHOUT-PROCESS
+          path: tests/claude-entry-dispatch/WI-0325.test.ts
+          selector: WI-0325-10000000_TC-RUN-WITHOUT-PROCESS reports a run whose process is gone without a gate-end event as ended without a result and does not wait for it
+          traceMarker: "SDLC-TEST-CASE: WI-0325-10000000_TC-RUN-WITHOUT-PROCESS"
+        - testCaseRef: WI-0325-10000000#test-case/WI-0325-10000000_TC-READ-ONLY
+          path: tests/claude-entry-dispatch/WI-0325.test.ts
+          selector: WI-0325-10000000_TC-READ-ONLY leaves the event log and the gate-turns directory as they were, the turn file of a dead run included
+          traceMarker: "SDLC-TEST-CASE: WI-0325-10000000_TC-READ-ONLY"
+        - testCaseRef: WI-0325-10000000#test-case/WI-0325-10000000_TC-INVALID-INVOCATION
+          path: tests/claude-entry-dispatch/WI-0325.test.ts
+          selector: WI-0325-10000000_TC-INVALID-INVOCATION refuses a missing or malformed option with exit 1, one line, no output and no event
+          traceMarker: "SDLC-TEST-CASE: WI-0325-10000000_TC-INVALID-INVOCATION"
+        - testCaseRef: WI-0325-10000000#test-case/WI-0325-10000000_TC-DEFINITIONS
+          path: tests/agent-definitions/WI-0325.test.ts
+          selector: WI-0325-10000000_TC-DEFINITIONS has the implementer, reviewer and integrator name STATE gate-wait for a gate run moved to the background
+          traceMarker: "SDLC-TEST-CASE: WI-0325-10000000_TC-DEFINITIONS"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0325-20000000_OBJ-001
+        - WI-0325-20000000_OBJ-002
+      tests:
+        - id: WI-0325-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0325-10000000#test-case/WI-0325-10000000_TC-NO-RUN-IN-PROGRESS
+            - WI-0325-10000000#test-case/WI-0325-10000000_TC-ENDS-WHILE-WAITING
+            - WI-0325-10000000#test-case/WI-0325-10000000_TC-BOUNDED-RETURN
+            - WI-0325-10000000#test-case/WI-0325-10000000_TC-OTHER-RUNS-IGNORED
+            - WI-0325-10000000#test-case/WI-0325-10000000_TC-RUN-WITHOUT-PROCESS
+            - WI-0325-10000000#test-case/WI-0325-10000000_TC-READ-ONLY
+            - WI-0325-10000000#test-case/WI-0325-10000000_TC-INVALID-INVOCATION
+            - WI-0325-10000000#test-case/WI-0325-10000000_TC-DEFINITIONS
+          target: tests/claude-entry-dispatch/WI-0325.test.ts tests/agent-definitions/WI-0325.test.ts
+          command: npx vitest run tests/claude-entry-dispatch/WI-0325.test.ts tests/agent-definitions/WI-0325.test.ts
+          status: passed
+          result: "All eight executable cases pass: 8 tests in 2 files, exit 0 (.claude/.scratch/WI-0325/implementer-test-run-1.txt, run through STATE gate-run). Fail-without-change proof (.claude/.scratch/WI-0325/implementer-fail-before.txt): with .claude/scripts/sdlc-orchestrator-state.mjs restored to its HEAD version (no gate-wait) and the new tests kept, all seven tests of tests/claude-entry-dispatch/WI-0325.test.ts fail, including the two the plan names, TC-ENDS-WHILE-WAITING (the command does not exist, so it exits 1 at once instead of reporting the run that ended) and TC-RUN-WITHOUT-PROCESS (exit 1 instead of ended-without-result). TC-INVALID-INVOCATION also fails, because it asserts that the one line on standard error names the option and is not the unknown-command line; without that assertion it would pass either way (an unknown command also exits 1 with one line, no output and no event). TC-DEFINITIONS (tests/agent-definitions/WI-0325.test.ts) fails without the three added sentences, since it requires exactly one sentence naming STATE gate-wait in each definition; rerun with the three definitions restored from the start commit 40fdc4b1, `npx vitest run tests/agent-definitions/WI-0325.test.ts` exits 1 with `sdlc-implementer: exactly one sentence names STATE gate-wait: expected [] to have a length of 1 but got +0` (.claude/.scratch/WI-0325/implementer-fail-before-definitions.txt). `gate-wait` was also used for real while the first run waited for a turn behind other worktrees' gates: it printed the run as `waiting` with exit 4 twice and then as `ended` with the run's exit code, wait and run time."
+        - id: WI-0325-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0325-10000000#test-case/WI-0325-10000000_TC-GATES
+          target: The WI-0325 context branch
+          command: git diff --name-only master...HEAD; git diff master...HEAD -- tests/orchestrator-gate-run.test.ts; yarn typecheck; yarn build; yarn test; node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0325 (each gate through STATE gate-run)
+          status: passed
+          result: "Diff scope: the branch changes only the implementation task's ownedPaths, the test-strategy status line and the two task records under .docs/work-items/WI-0325/; `git diff master -- tests/orchestrator-gate-run.test.ts` is empty; the diff of .claude/scripts/sdlc-orchestrator-state.mjs is 123 added lines and no removed or changed line (the header entry, the gate-wait constants and helpers placed before `exitStatus`, and the `gate-wait` command), so gate-run, takeGateTurn, otherTurns and holdsTurn are untouched; no existing test is changed and no re-pin was needed. Gates after the final edit of code, each through STATE gate-run (.claude/.scratch/WI-0325/implementer-gate-yarn-typecheck.txt, -yarn-build.txt, -yarn-test.txt, implementer-gates-summary.txt): `yarn typecheck` exit 0; `yarn build` exit 0; `yarn test` exit 0 in one run (136 test files passed, 1778 tests passed, 1 skipped); `node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0325` exit 0; the pre-commit hook, which runs the test-case trace check on the staged index, passed at commit, and `node bin/cli.js work-item trace --work-item WI-0325` reports 0 gaps at HEAD. The record text of this entry was written after these runs and changes no executed file."
+    limitations:
+      - The tests write the records themselves and start no real gate-run, so they do not prove that gate-run writes the records the way the tests do; the real use above (a gate-run that waited behind other worktrees' gates) is the only evidence of that, and it is not a test.
+      - "A run is `waiting` or `running` by the turn files and tickets as they are at one instant; a run whose ticket is lowest is reported `running` although gate-run may still wait for another run that is choosing its ticket, because `gate-wait` does not apply the `nobody is choosing` clause of takeGateTurn (the plan's choice: it decides when a run may start, not whether a run holds a turn). The difference lasts milliseconds."
+      - "A run whose gate-run process was stopped by a signal before it started its command removes its turn file and logs no gate-end event; gate-wait keeps it `waiting` for up to 30 seconds (GATE_WAIT_NO_TURN_FILE_MS) and then reports it `ended-without-result`."
+      - "Plan-conformant gaps: when a call returns 4 and a later call finds that run ended before it, the later call prints only the runs that ended since it started, or the latest one by start order when none did, so a run that ended between two calls is not printed when another run ended after it; a sequence of gates run by one background script has moments between two gates in which no run is in progress, and gate-wait returns 0 then; the latest ended run is chosen by the order of the gate-start events, not of the gate-end events."
+      - "The default bound is proven by the header and by a run without --timeout that is still waiting after 3 seconds and by the `timeoutSeconds` 90 of the runs that return at once, not by waiting 90 seconds."

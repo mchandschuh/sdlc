@@ -253,6 +253,10 @@ retries. Repeated full-suite runs made for a comparison (for example to tell a t
 one) go through `STATE gate-run` too.
 Runs of named test files (any run of the test runner, also of one file or a few) go through `STATE gate-run`
 too, and the guard refuses a test runner or a gate command started directly.
+When your session moves a `STATE gate-run` call to the background, wait for it with
+`STATE gate-wait --work-item <ID> --agent sdlc-integrator`, never with a `sleep` loop or a search for process names: it prints
+the gate runs that ended, with their exit codes, and when it exits with status 4 a run is still in progress, so
+call it again.
 A branch the branch refresher already rebased and tested: unless your prompt has a `User decision:` line, run
 `STATE refreshed --work-item <ID>` first. It prints the work item's `refresh` record and exits 0 exactly when the
 record is a passing refresh of the current tip of the context branch with the gate commands in force. When it exits
