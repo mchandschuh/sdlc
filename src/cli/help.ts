@@ -34,6 +34,27 @@ const GROUP_SUMMARIES: Readonly<Record<string, string>> = {
   'work-item': 'Create, list, select, classify, start, summarize, trace, validate, and read work items.',
 };
 
+/** One titled section of the root help and the top-level commands it lists. */
+export interface RootHelpSection {
+  readonly title: string;
+  readonly commands: readonly string[];
+}
+
+/**
+ * The sections of the root help, in order (WI-0302). This table is the only place that assigns a top-level command
+ * to a section; a command it does not list, and the catalog may hold one, is shown under the final section Other,
+ * so a new command is never hidden. A name here that the catalog does not hold is not shown.
+ */
+export const ROOT_HELP_SECTIONS: readonly RootHelpSection[] = [
+  { title: 'Work', commands: ['work-item', 'task', 'question'] },
+  { title: 'Setup', commands: ['bind', 'bootstrap', 'bundle', 'config', 'doctor', 'migrate', 'uninstall', 'unbind', 'use'] },
+  { title: 'Inspect', commands: ['guidelines', 'ref', 'repository', 'stat'] },
+  { title: 'Internal', commands: ['hook'] },
+];
+
+/** The title of the final root help section, which holds every command that ROOT_HELP_SECTIONS does not list. */
+export const ROOT_OTHER_SECTION = 'Other';
+
 /** The help and version options every parser registers. */
 const STANDARD_OPTIONS: ReadonlyArray<readonly [string, string]> = [
   ['-h, --help', 'Show this help.'],
@@ -97,22 +118,24 @@ export function wrapWords(text: string, width: number): string[] {
   return lines;
 }
 
-/** Two aligned columns: labels on the left, wrapped text on the right. */
-function twoColumns(rows: ReadonlyArray<readonly [string, string]>): string[] {
+/** Two aligned columns, one group of lines for each row: labels on the left, wrapped text on the right. */
+function twoColumnRows(rows: ReadonlyArray<readonly [string, string]>): string[][] {
   const labelWidth = Math.max(...rows.map(([label]) => label.length));
   const column = INDENT.length + labelWidth + COLUMN_GAP.length;
   const textWidth = MAX_HELP_WIDTH - column;
-  const lines: string[] = [];
-  for (const [label, text] of rows) {
+  return rows.map(([label, text]) => {
     const wrapped = wrapWords(text, textWidth);
-    if (wrapped.length === 0) {
-      lines.push(`${INDENT}${label}`);
-      continue;
-    }
-    lines.push(`${INDENT}${label.padEnd(labelWidth)}${COLUMN_GAP}${wrapped[0]}`);
-    for (const continuation of wrapped.slice(1)) lines.push(`${' '.repeat(column)}${continuation}`);
-  }
-  return lines;
+    if (wrapped.length === 0) return [`${INDENT}${label}`];
+    return [
+      `${INDENT}${label.padEnd(labelWidth)}${COLUMN_GAP}${wrapped[0]}`,
+      ...wrapped.slice(1).map((continuation) => `${' '.repeat(column)}${continuation}`),
+    ];
+  });
+}
+
+/** Two aligned columns: labels on the left, wrapped text on the right. */
+function twoColumns(rows: ReadonlyArray<readonly [string, string]>): string[] {
+  return twoColumnRows(rows).flat();
 }
 
 /** Split a synopsis into tokens at spaces outside `[...]`, `(...)`, and `<...>`. */
@@ -186,6 +209,23 @@ function commandsSection(entries: readonly ListingEntry[]): string[] {
   return ['Commands:', ...twoColumns(entries.map((entry) => [`sdlc ${entry.path}`, entry.summary] as const))];
 }
 
+/** The root listing split into the sections of ROOT_HELP_SECTIONS and Other; a section without an entry is dropped. */
+function rootSections(entries: readonly ListingEntry[]): Array<{ readonly title: string; readonly entries: readonly ListingEntry[] }> {
+  const named = new Set(ROOT_HELP_SECTIONS.flatMap((section) => section.commands));
+  const byPath = (left: ListingEntry, right: ListingEntry): number => left.path.localeCompare(right.path);
+  return [
+    ...ROOT_HELP_SECTIONS.map((section) => ({ title: section.title, entries: entries.filter((entry) => section.commands.includes(entry.path)).sort(byPath) })),
+    { title: ROOT_OTHER_SECTION, entries: entries.filter((entry) => !named.has(entry.path)).sort(byPath) },
+  ].filter((section) => section.entries.length > 0);
+}
+
+/** The titled sections of the root help; the rows of every section share the label width of the whole listing. */
+function rootCommandsSections(entries: readonly ListingEntry[]): string[][] {
+  const rows = new Map(entries.map((entry, index) => [entry.path, index] as const));
+  const laidOut = twoColumnRows(entries.map((entry) => [`sdlc ${entry.path}`, entry.summary] as const));
+  return rootSections(entries).map((section) => [`${section.title}:`, ...section.entries.flatMap((entry) => laidOut[rows.get(entry.path)!]!)]);
+}
+
 function standardOptionsSection(): string[] {
   return ['Options:', ...twoColumns(STANDARD_OPTIONS)];
 }
@@ -226,7 +266,7 @@ export function renderGroupHelp(path: string, summary: string, entries: readonly
   return joinSections([
     [usageBlock(path === ROOT_HELP_PATH ? '' : path, ['<command>', '[options]'])],
     paragraphs(summary),
-    commandsSection(entries),
+    ...(path === ROOT_HELP_PATH ? rootCommandsSections(entries) : [commandsSection(entries)]),
     standardOptionsSection(),
     [CLOSING_LINE],
   ]);

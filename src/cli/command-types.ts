@@ -1,4 +1,5 @@
 import type { Argv, ArgumentsCamelCase } from 'yargs';
+import type { HelpCatalog } from './help.js';
 
 export interface SdlcCommandContext {
   readonly repositoryRoot?: string;
@@ -8,6 +9,11 @@ export interface SdlcCommandContext {
    * absent when a module is loaded outside the runner, for example by command discovery in a test.
    */
   readonly renderHelp?: (path: string) => string;
+  /**
+   * The help catalog of the discovered commands, available once discovery has finished (WI-0302). The runner
+   * provides it; it is absent when a module is loaded outside the runner.
+   */
+  readonly helpCatalog?: () => HelpCatalog;
 }
 
 export type SdlcCommandArguments = Record<string, unknown>;
@@ -80,6 +86,11 @@ export interface SdlcCommandModule {
   readonly parseFailureExitCode?: number;
   /** The help metadata of the module. */
   readonly help?: SdlcCommandHelp;
+  /**
+   * The command reads the catalog of every command (`sdlc completion`, WI-0302), so a start that selects this module
+   * loads every command module instead of only the modules the first argument can select.
+   */
+  readonly needsFullCatalog?: boolean;
 }
 
 export type SdlcCommandFactory = (context: SdlcCommandContext) => SdlcCommandModule;
