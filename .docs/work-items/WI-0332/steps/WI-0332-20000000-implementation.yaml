@@ -88,7 +88,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -187,4 +187,240 @@ task:
     - 'Add the new file tests/model-policy/WI-0332.test.ts with one test per executable case of WI-0332-10000000 (TC-PRECEDENCE, TC-REPLACE-NOT-MERGE, TC-PATH-RULES, TC-NO-FALL-THROUGH, TC-CONTRACT, TC-WHEN-LOAD-TIME, TC-EXAMPLES-AGREE, TC-CONFIG-KEYS and TC-FUNCTION-TIMEOUT-BOUND), using createLayerFixture, commitFile, put, writeUserRepositoryFile, environmentLayer, addWorktree, runCli and removeLayerFixtures of tests/support/configuration-layers.ts and `validateAgainstSchema` of src/core/work-item-validation.ts as tests/configuration-layers.test.ts and tests/work-item-score.test.ts do. Precede each test with exactly one `// SDLC-TEST-CASE: <canonical id>` line naming its WI-0332-10000000_TC-* id, and put that id in the test title. No marker goes on a re-pinned test. Add a helper to tests/support/ only if a later work item would share it; otherwise keep helpers in the test file.'
     - Run TC-PRECEDENCE, TC-CONTRACT and TC-CONFIG-KEYS before the production change and record that they fail (fail-without-change evidence); then run every case after it.
     - Run the gates after the final edit through `STATE gate-run` and record, as verification entries of the result, the inspection of TC-DOCS-INSPECTION (each of DOC-1 to DOC-5 with the file and the quoted passage that shows it) and TC-SCOPE-AND-GATES (diff scope, re-pinned files changed only in expected values, yarn typecheck, yarn build, yarn test, the schema gate of SKILL.md section 8, and work-item validate for WI-0332). The request's `yarn test:integration` does not exist in this repository; do not add it.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: 'The model-policy contract and its resolver: schemas/model-policy/v1, src/core/model-policy.ts with `parseModelPolicy`, `builtInModelPolicy`
+        and the synchronous `resolveModelPolicy` (five sources in order, by source and never by the merged value; repository-relative files read only at one
+        primary-branch commit; refusal without fall-through), the configuration keys `modelPolicy` (team policy key) and `modelFunction` (machine scope) with
+        defaults, schema and checks, the documentation, the four re-pins and tests/model-policy/WI-0332.test.ts. Nothing in dispatch changes and nothing calls
+        the resolver outside its tests.'
+      changes:
+      - id: WI-0332-20000000_CHANGE-001
+        type: schema
+        summary: 'schemas/model-policy/v1/model-policy.schema.json (`$id` https://schemas.handschuh.dev/sdlc/model-policy/v1), closed at every level with
+          a description and an example on every property: `schema` (const), `roles` with `planner` (`default`, optional `upgrade`, `rules`) and `implementer`
+          (`default`, `rules`), the `Alias` enum sonnet, opus, haiku, fable, null, a `Rule` of `name`, `when`, `model`, the optional top-level `function`
+          (`module`, `export`, integer `timeoutMs` of at least 1), and a recursive `When` definition (leaf names by patternProperties, `any`/`all`/`not`,
+          operand shapes) that states that the validator checks the rest. Two examples; every rule that tests `score.scores.risk.level` precedes the routine
+          rule, one example uses the custom key `securityImpact` and a `planning.requirements.count` bound.'
+        objectiveRefs:
+        - WI-0332-20000000_OBJ-002
+        paths:
+        - schemas/model-policy/v1/model-policy.schema.json
+      - id: WI-0332-20000000_CHANGE-002
+        type: production-code
+        summary: 'src/core/model-policy.ts (new). `parseModelPolicy(text, {file, maxTimeoutMs})`: reads the front matter (first line `---`, closing `---`;
+          the body is never read) with `YAML.parseDocument(..., {uniqueKeys: true})`, refuses YAML errors and warnings (a duplicate key is reported with the
+          repeated key''s name), tags, anchors and aliases, validates the document with the compiled model-policy/v1 schema (Ajv2020, the schema file of this
+          module''s own sdlc root; errors rewritten as `roles.planner.rules[0].model must be one of ...`), then rule names unique within a role, every `when`
+          at load time (the leaves of design 4.2, `score.scores.<key>.level` with the key pattern, operand types, `min`/`max` finite and ordered, `not`, `exists`,
+          non-empty `any`/`all` and at most four logical levels, each problem naming the rule and the path or operator) and `function.timeoutMs` against the
+          configured maximum. `builtInModelPolicy(upgradeModel)`. `resolveModelPolicy({repository, sdlcRoot?, environment?, homeDirectory?})`: synchronous;
+          resolves the configuration with the one resolution function of .claude/scripts/sdlc-configuration.mjs (a configuration problem is a refusal with
+          source `configuration`), refuses `modelPolicy` in the SDLC_CONFIG layer, reads the primary branch (`master`, otherwise `main`) once as a commit,
+          finds the sources one by one (committed explicit from `.sdlc/config.json` at that commit, committed conventional `.sdlc/model-policy.md`, per-user
+          repository file, user file) and selects the first present one or the built-in policy; a repository-relative path must be a normalized path with
+          no `..` segment naming a regular blob with no symbolic link at it or an ancestor, read with `git ls-tree` and `git cat-file blob` at the commit;
+          an absolute path is accepted only from the two user files and must be a regular file with no symbolic link at it or an ancestor (lstat of every
+          component); the committed file may not name an absolute path; a failing selected source is a refusal naming the source, the file and the problems,
+          never a fall-through; the result names the source, the file, the commit, the policy and the configured `modelFunction` budget; a primary branch
+          that moved while the files were read is a refusal. The module of a `function` is neither read nor loaded.'
+        objectiveRefs:
+        - WI-0332-20000000_OBJ-001
+        - WI-0332-20000000_OBJ-002
+        - WI-0332-20000000_OBJ-003
+        paths:
+        - src/core/model-policy.ts
+      - id: WI-0332-20000000_CHANGE-003
+        type: production-code
+        summary: 'Configuration keys: .claude/scripts/sdlc-configuration.mjs adds `modelPolicy` and `modelFunction` to ORCHESTRATOR_KEYS, `modelPolicy` to
+          POLICY_KEYS (so the committed .sdlc/config.json accepts it and `modelFunction` stays machine scope), the export MODEL_FUNCTION_KEYS, and the checks
+          in validateConfig (`modelPolicy` null or a non-empty string; `modelFunction` an object of `timeoutMs` and `maxTimeoutMs` only, integers of at least
+          1, `timeoutMs` not above `maxTimeoutMs`; a missing key is the default). config/defaults.json sets `modelPolicy` null and `modelFunction` {timeoutMs
+          2000, maxTimeoutMs 10000}. schemas/sdlc-config/v2/sdlc-config.schema.json describes both (`modelFunction` closed) and `modelPolicy` in the CommittedFile
+          definition, and lists `scoring` and `modelPolicy` among the team policy keys in the schema description.'
+        objectiveRefs:
+        - WI-0332-20000000_OBJ-003
+        paths:
+        - .claude/scripts/sdlc-configuration.mjs
+        - config/defaults.json
+        - schemas/sdlc-config/v2/sdlc-config.schema.json
+      - id: WI-0332-20000000_CHANGE-004
+        type: documentation
+        summary: 'SKILL.md: section 7 adds `modelPolicy` to the team policy keys and `modelFunction` to the machine-scope keys, and a new subsection "Model
+          policy" (the file and schema, roles, rules and aliases, `when` leaves and operators, the function as trusted code and not a sandbox, the five sources
+          and their precedence by source, the path rules, no fall-through, the trust rule, the configuration keys, that no dispatch consults a policy yet,
+          and an example policy with the risk rules before the routine rule, a custom score key and a planning count); section 5 says a model-policy/v1 rule
+          may test a custom score key''s level. README.md, `sdlc config show --help` (src/cli/commands/config/show.command.ts) and the launch.mjs help (scripts/launch.mjs)
+          list `modelPolicy` (and `scoring`, which they left out) among the team policy keys. The `scores` description of schemas/work-item-score/v1/work-item-score.schema.json
+          and .docs/work-item-scoring.md no longer say that no custom key changes a model.'
+        objectiveRefs:
+        - WI-0332-20000000_OBJ-002
+        - WI-0332-20000000_OBJ-003
+        paths:
+        - SKILL.md
+        - README.md
+        - scripts/launch.mjs
+        - src/cli/commands/config/show.command.ts
+        - schemas/work-item-score/v1/work-item-score.schema.json
+        - .docs/work-item-scoring.md
+      - id: WI-0332-20000000_CHANGE-005
+        type: test-code
+        summary: 'tests/model-policy/WI-0332.test.ts (new): nine marked tests, one per executable case, on temporary repositories and sdlc homes built with
+          the helpers of tests/support/configuration-layers.ts and on in-memory documents. Four re-pins, expected values only and no marker added, moved or
+          removed: the `policy` literal of WI-0283-10000000_TC-SCHEMA in tests/configuration-layers.test.ts gains `modelPolicy`; the configuration printed
+          in WI-0099-10000000_TC-LEGACY-SESSION-KEEPS-CONFIG of tests/claude-entry-dispatch.test.ts gains `modelPolicy: null` and `modelFunction`; the two
+          `config show` rows of tests/support/cli-command-fixtures/config-show.json gain the three printed lines; tests/fixtures/cli-help/config-show.txt
+          gains the changed help text.'
+        objectiveRefs:
+        - WI-0332-20000000_OBJ-001
+        - WI-0332-20000000_OBJ-002
+        - WI-0332-20000000_OBJ-003
+        - WI-0332-20000000_OBJ-004
+        paths:
+        - tests/model-policy/WI-0332.test.ts
+        - tests/configuration-layers.test.ts
+        - tests/claude-entry-dispatch.test.ts
+        - tests/support/cli-command-fixtures/config-show.json
+        - tests/fixtures/cli-help/config-show.txt
+      testImplementations:
+      - testCaseRef: WI-0332-10000000#test-case/WI-0332-10000000_TC-PRECEDENCE
+        path: tests/model-policy/WI-0332.test.ts
+        selector: WI-0332-10000000_TC-PRECEDENCE selects the built-in policy, each source alone, and the highest source of all four, by source and not by
+          the merged value
+        traceMarker: 'SDLC-TEST-CASE: WI-0332-10000000_TC-PRECEDENCE'
+      - testCaseRef: WI-0332-10000000#test-case/WI-0332-10000000_TC-REPLACE-NOT-MERGE
+        path: tests/model-policy/WI-0332.test.ts
+        selector: WI-0332-10000000_TC-REPLACE-NOT-MERGE replaces the built-in policy whole, needs both roles, ignores the body, and nothing else changes the
+          team decision
+        traceMarker: 'SDLC-TEST-CASE: WI-0332-10000000_TC-REPLACE-NOT-MERGE'
+      - testCaseRef: WI-0332-10000000#test-case/WI-0332-10000000_TC-PATH-RULES
+        path: tests/model-policy/WI-0332.test.ts
+        selector: WI-0332-10000000_TC-PATH-RULES follows the path rules and reads only the primary-branch commit
+        traceMarker: 'SDLC-TEST-CASE: WI-0332-10000000_TC-PATH-RULES'
+      - testCaseRef: WI-0332-10000000#test-case/WI-0332-10000000_TC-NO-FALL-THROUGH
+        path: tests/model-policy/WI-0332.test.ts
+        selector: WI-0332-10000000_TC-NO-FALL-THROUGH refuses a failing selected source and selects no lower source
+        traceMarker: 'SDLC-TEST-CASE: WI-0332-10000000_TC-NO-FALL-THROUGH'
+      - testCaseRef: WI-0332-10000000#test-case/WI-0332-10000000_TC-CONTRACT
+        path: tests/model-policy/WI-0332.test.ts
+        selector: WI-0332-10000000_TC-CONTRACT accepts the contract and refuses each structural and YAML defect, naming the file and the key
+        traceMarker: 'SDLC-TEST-CASE: WI-0332-10000000_TC-CONTRACT'
+      - testCaseRef: WI-0332-10000000#test-case/WI-0332-10000000_TC-WHEN-LOAD-TIME
+        path: tests/model-policy/WI-0332.test.ts
+        selector: WI-0332-10000000_TC-WHEN-LOAD-TIME refuses every when defect naming the rule and the path or operator, and accepts every valid condition
+        traceMarker: 'SDLC-TEST-CASE: WI-0332-10000000_TC-WHEN-LOAD-TIME'
+      - testCaseRef: WI-0332-10000000#test-case/WI-0332-10000000_TC-EXAMPLES-AGREE
+        path: tests/model-policy/WI-0332.test.ts
+        selector: WI-0332-10000000_TC-EXAMPLES-AGREE passes the published examples through the validator, with a custom key, a planning count and risk rules
+          first
+        traceMarker: 'SDLC-TEST-CASE: WI-0332-10000000_TC-EXAMPLES-AGREE'
+      - testCaseRef: WI-0332-10000000#test-case/WI-0332-10000000_TC-CONFIG-KEYS
+        path: tests/model-policy/WI-0332.test.ts
+        selector: WI-0332-10000000_TC-CONFIG-KEYS gives modelPolicy and modelFunction their defaults, schema, checks and scope
+        traceMarker: 'SDLC-TEST-CASE: WI-0332-10000000_TC-CONFIG-KEYS'
+      - testCaseRef: WI-0332-10000000#test-case/WI-0332-10000000_TC-FUNCTION-TIMEOUT-BOUND
+        path: tests/model-policy/WI-0332.test.ts
+        selector: WI-0332-10000000_TC-FUNCTION-TIMEOUT-BOUND bounds the function timeout of a policy by the configured maxTimeoutMs
+        traceMarker: 'SDLC-TEST-CASE: WI-0332-10000000_TC-FUNCTION-TIMEOUT-BOUND'
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0332-20000000_OBJ-001
+      - WI-0332-20000000_OBJ-002
+      - WI-0332-20000000_OBJ-003
+      - WI-0332-20000000_OBJ-004
+      tests:
+      - id: WI-0332-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0332-10000000#test-case/WI-0332-10000000_TC-PRECEDENCE
+        - WI-0332-10000000#test-case/WI-0332-10000000_TC-REPLACE-NOT-MERGE
+        - WI-0332-10000000#test-case/WI-0332-10000000_TC-PATH-RULES
+        - WI-0332-10000000#test-case/WI-0332-10000000_TC-NO-FALL-THROUGH
+        - WI-0332-10000000#test-case/WI-0332-10000000_TC-CONTRACT
+        - WI-0332-10000000#test-case/WI-0332-10000000_TC-WHEN-LOAD-TIME
+        - WI-0332-10000000#test-case/WI-0332-10000000_TC-EXAMPLES-AGREE
+        - WI-0332-10000000#test-case/WI-0332-10000000_TC-CONFIG-KEYS
+        - WI-0332-10000000#test-case/WI-0332-10000000_TC-FUNCTION-TIMEOUT-BOUND
+        target: tests/model-policy/WI-0332.test.ts
+        command: npx vitest run tests/model-policy/WI-0332.test.ts
+        status: passed
+        result: 'All nine executable cases pass (9 tests, 1 file, exit 0). Fail-without-change proof (.claude/.scratch/WI-0332/implementer-fail-without-config-change.txt
+          and implementer-fail-without-production.txt; run with `npx vitest run tests/model-policy --reporter=dot`): with the three configuration files (.claude/scripts/sdlc-configuration.mjs,
+          config/defaults.json, schemas/sdlc-config/v2/sdlc-config.schema.json) restored to master, 6 of 9 fail: TC-PRECEDENCE, TC-REPLACE-NOT-MERGE, TC-PATH-RULES
+          and TC-NO-FALL-THROUGH (the committed `.sdlc/config.json` with `modelPolicy` is refused: `unknown key "modelPolicy"`; the configuration has no `modelFunction`),
+          TC-CONFIG-KEYS (defaults and keys missing) and TC-FUNCTION-TIMEOUT-BOUND (`Cannot read properties of undefined (reading ''timeoutMs'')`); TC-CONTRACT,
+          TC-WHEN-LOAD-TIME and TC-EXAMPLES-AGREE pass there because they need only the validator. With src/core/model-policy.ts and schemas/model-policy/
+          also removed the test file fails to load (`Failed to load url ../../src/core/model-policy.js`), so no test runs. Mutants of the resolver, each restored
+          afterwards: swapping the user and per-user repository order fails TC-PRECEDENCE and TC-NO-FALL-THROUGH; letting the first readable candidate win
+          instead of the first present one fails TC-NO-FALL-THROUGH; allowing a fifth logical level fails TC-WHEN-LOAD-TIME; removing the `..` segment check
+          first survived because the test asserted only that the problem contained `..`, which the path itself contains, so the assertion was tightened to
+          the problem text `\"..\" segment` and the mutant then fails TC-PATH-RULES. For the three validator cases (TC-CONTRACT, TC-WHEN-LOAD-TIME, TC-EXAMPLES-AGREE)
+          the fail-without-change evidence is the module-load failure only: no individual test of them was run against a validator that lacked a rule.'
+      - id: WI-0332-20000000_EXEC-002
+        type: inspection
+        testCaseRefs:
+        - WI-0332-10000000#test-case/WI-0332-10000000_TC-DOCS-INSPECTION
+        target: schemas/work-item-score/v1/work-item-score.schema.json, SKILL.md, .docs/work-item-scoring.md, README.md, src/cli/commands/config/show.command.ts,
+          scripts/launch.mjs and schemas/model-policy/v1/model-policy.schema.json on the context branch
+        status: passed
+        result: 'DOC-1 holds. schemas/work-item-score/v1/work-item-score.schema.json, `scores` description: "A reader that does not know a key ignores it,
+          and no custom key changes a stage; a model-policy/v1 rule may test a custom score key''s level and a planning count." SKILL.md section 5: "A reader
+          ignores the keys it does not know, and no custom key changes a stage; a model-policy/v1 rule may test a custom score key''s level and a planning
+          count (section 7, \"Model policy\"), though no dispatch consults a policy yet." .docs/work-item-scoring.md section 3: "reads only `complexity` and
+          `levelOfEffort`, and no custom key changes a stage. A model-policy/v1 rule (`schemas/model-policy/v1`, SKILL.md section 7, \"Model policy\") may
+          test a custom score key''s level, as `score.scores.<key>.level`, and a planning count; no dispatch consults a policy yet, so no custom key changes
+          a model today." DOC-2 holds. SKILL.md section 7, subsection "Model policy", bullets: "The file." ("the Markdown body below is free text and is never
+          read", schema id, closed at every level); "Roles, rules and aliases." (`default`, `rules` first-match, "the planner alone has an optional `upgrade`
+          model", the aliases "`sonnet`, `opus`, `haiku` or `fable` (the list `MODEL_ALIASES` of `.claude/scripts/sdlc-configuration.mjs`), or `null`"); "`when`."
+          (every leaf and operator and "nested to at most four logical levels below the rule''s `when`"); "The function."; "Sources and precedence." ("(1)
+          the committed explicit setting ... (5) the built-in policy"); "Path rules."; "No fall-through." ("It never selects a lower source or the built-in
+          policy instead."); "Configuration keys." (defaults 2000 and 10000 and the bound); "Trust rule." ("A policy, and so the module its `function` names,
+          is never taken from a planning branch, a context branch, the index or a working tree ... The resolver neither reads nor loads the module (WI-0335
+          does, and decides where a module may live)."). DOC-3 holds. SKILL.md: "**no dispatch consults a policy yet**"; "the function is trusted code that
+          runs in the owner''s account, not a sandbox"; the example policy orders `high-risk` and `security-sensitive` before `routine-by-score` in both roles
+          (also asserted by TC-EXAMPLES-AGREE). DOC-4 holds. SKILL.md section 7: "The committed `.sdlc/config.json` holds the team policy keys only: `gates`,
+          ... `staleLock`, `acceptance`, `scoring` and `modelPolicy`" with `modelFunction` in the machine-scope list; README.md: "`staleLock`, `acceptance`,
+          `scoring` and `modelPolicy` (the path of a model-policy file; SKILL.md section 7 describes the contract)", and its machine-scope list ends "`sdlcSourceRepository`,
+          `modelFunction`"; `sdlc config show --help`: "only the team policy keys gates, reviewRounds, strategyRounds, stewardEvery, stabilityImproverEvery,
+          staleLock, acceptance, scoring and modelPolicy are accepted there"; scripts/launch.mjs help: "(gates, reviewRounds, strategyRounds, stewardEvery,
+          stabilityImproverEvery, staleLock, acceptance, scoring, modelPolicy)". `modelFunction` appears in none of these team-key lists. DOC-5 holds. The
+          schema gate prints `PASS schemas/model-policy/v1/model-policy.schema.json` and `PASS schemas/sdlc-config/v2/sdlc-config.schema.json` (114 PASS,
+          no FAIL; the gate requires a description and an example on every field), and `git diff --name-only master...HEAD -- schemas/sdlc-cli-work-item-dispatch-agents`
+          prints nothing.'
+      - id: WI-0332-20000000_EXEC-003
+        type: operational
+        testCaseRefs:
+        - WI-0332-10000000#test-case/WI-0332-10000000_TC-SCOPE-AND-GATES
+        target: The WI-0332 context branch
+        command: git diff --name-only master...HEAD; yarn typecheck; yarn build; yarn test; HOME="$PWD/.schema-validate-home" env -u SDLC_CONFIG schema-validate
+          --root schemas $(find schemas -type f -name "*.schema.json" -print | sort); node ./bin/cli.js work-item validate --work-item WI-0332 --json (typecheck,
+          build, test and the schema gate each through STATE gate-run; `work-item validate`, `task validate`, `STATE validate` and `hook precommit testCase`
+          run directly, as they are not configured gates)
+        status: passed
+        result: 'Diff scope: the changed paths are the implementation task''s ownedPaths and the two task records the implementation changes (the test-strategy
+          record, set to awaiting-review, and the implementation record) under .docs/work-items/WI-0332/; none is src/core/work-item-dispatch-agents.ts, .claude/scripts/sdlc-dispatch-preview.mjs,
+          .claude/scripts/sdlc-orchestrator-lib.mjs, schemas/sdlc-cli-work-item-dispatch-agents/, .claude/agents/ or .sdlc/. The existing tests changed by
+          the four re-pins only, expected values, no marker added, moved or removed. After the final edit: `yarn typecheck` exit 0; `yarn build` exit 0; `yarn
+          test` exit 0 (127 files, 1731 passed, 1 skipped; .claude/.scratch/WI-0332/implementer-suite-run-2.txt; before the re-pins the first run failed exactly
+          the four re-pinned tests: implementer-suite-run-1.txt); the schema gate exit 0 (114 PASS, no FAIL, `PASS schemas/model-policy/v1/model-policy.schema.json`);
+          `work-item validate --work-item WI-0332 --json` exit 0.'
+    limitations:
+    - 'Nothing in dispatch consults a policy: the tests call the resolver and the validator directly, so they prove nothing about model selection at dispatch
+      (WI-0334, WI-0336), and the built-in policy is only checked to be a complete policy the validator accepts.'
+    - The resolver reads the configuration with the one resolution function and then reads each layer file again for its own `modelPolicy` value; the committed
+      `.sdlc/config.json` is read from the commit the resolver pins, while the configuration resolution reads the primary branch itself. A primary branch
+      that moves between the two reads is detected after the files are read and refused (`the primary branch ... moved while the policy was read`); no test
+      moves the branch concurrently.
+    - Absolute paths are checked component by component with lstat, so an absolute path under a directory that is itself reached through a symbolic link (for
+      example /tmp linked to /private/tmp) is refused; the tests use real paths. The symbolic-link cases need a file system that supports symbolic links.
+    - '`stage` is checked as a non-empty string and not against a list of stages, and `planning.tier` and the `planning.complexity.*` leaves take the planner
+      scale routine, moderate or high; a rule on another stage name or level never matches and is not refused. The rules of the leaves are the validator''s;
+      how they evaluate against a context is WI-0334''s.'
+    - The request's `yarn test:integration` gate does not exist in this repository; `yarn test` runs every test file, the integration tests included. `sdlc
+      config show --help` and the launch.mjs help also gained `scoring`, a team policy key those lists left out.
+    - The `function` module is only validated as a declaration (a non-empty `module` and `export`); where a module may live and how it is pinned are for WI-0335.
+    - The refusal for a primary branch that moved while the files were read has no test. `work-item trace --work-item WI-0332` reports 33 rows, 0 gaps and
+      0 unresolved references after the commit.
