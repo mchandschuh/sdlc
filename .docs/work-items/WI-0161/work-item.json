@@ -1,0 +1,229 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0161",
+  "status": "planned",
+  "title": "Prevent needs-user items from blocking dispatch",
+  "type": "feature",
+  "priority": "medium",
+  "complexity": {
+    "planning": "high",
+    "implementation": "moderate",
+    "testing": "moderate"
+  },
+  "objective": "Stop questions to the user from blocking dispatch. The dispatcher (.claude/agents/sdlc-claude-entry.md) asks the user with AskUserQuestion, a tool call that returns only when the user answers, so while a question is open it records no agent completion and starts no agent. The user chose Decision C: wait for WI-0123 and build on the human-questions inbox it designs (.docs/human-questions-design.md). This work item is that design's proposed item 6, \"The dispatcher asks through the inbox\": the definition loses AskUserQuestion from its tools and its AskUserQuestion protocol; for each entry of the classification's `ask` list the dispatcher runs `sdlc question ask` and goes on with its cycle; it carries out each `carryOut` entry with the state-script command named there and resolves the question, withdraws each question of the `withdraw` list, lists the open questions in every cycle report, and records an answer the user writes in its session with `sdlc question answer --via dispatcher`. The commands (WI-0205, WI-0206), the guard rules (WI-0312) and the classification lists (WI-0311) are other work items, which this one depends on.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0161-dispatcher-asks-through-inbox",
+      "created": false,
+      "rationale": "Isolates the dispatcher definition change and its definition tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n---\ntitle: Prevent needs-user items from blocking dispatch\npriority: medium\n---\n\n# Details\n\nSometimes the sdlc-orchestrator is blocked while waiting for a human to answer a question.\nThis currently blocks dispatch to other agents whichs slows down processing. Develop a plan\nand a fix to ensure dispatch can proceed and not be blocked because the sdlc-orchestrator is\nwaiting for a human to answer a question. If there's multiple valid ideas, raise a question\nto the human operator to make a decision on the best path forward before committing to a\ndirection. We want this system to be able to evolve in multiple ways, including human\nmailbox feature and automated dispatch, as well as isolated agents dispatched by individual\nsdlc cli invocations running in their own dedicated/disposable processed via ~/src/github/llm.\n\nLet's make sure the plan developed here is in line with this repository's future vision.\n\nNOTE: Choose Decision C. We wait for WI-0123 before completing this work item. Ensure it\nis properly recorded as a dependency.\n",
+    "sha256": "c19496b527b5a32a559bea8a8a8e13eb9a2a6b2adbacbdef613319c0b2c66eb9"
+  },
+  "dependsOn": [
+    "WI-0123",
+    "WI-0205",
+    "WI-0206",
+    "WI-0252",
+    "WI-0311",
+    "WI-0312"
+  ],
+  "scope": [
+    {
+      "name": "no-waiting-question",
+      "description": "In .claude/agents/sdlc-claude-entry.md, remove AskUserQuestion from the `tools` of the front matter and replace the \"Ask the user (AskUserQuestion), never decide\" section with a section headed `## Ask the user through the inbox, never decide`: every question to the user is an inbox entry, and the dispatcher never waits for an answer, recording every agent completion and starting every `start` entry while questions are open.",
+      "reason": "Request: \"Develop a plan and a fix to ensure dispatch can proceed and not be blocked because the sdlc-orchestrator is waiting for a human to answer a question.\" and \"NOTE: Choose Decision C. We wait for WI-0123 before completing this work item.\" Design, proposed item 6: \"`sdlc-claude-entry.md` loses `AskUserQuestion` from its tools and its 'Ask the user' section\"."
+    },
+    {
+      "name": "ask-list",
+      "description": "The dispatcher runs `sdlc question ask` for each entry of the classification's `ask` list (WI-0311) with the entry's values and goes on; an agent report it cannot map to an outcome is flagged with the state script, so its question comes from the `ask` list.",
+      "reason": "Design, proposed item 6: \"it runs `sdlc question ask` for the `ask` list\"; \"The dispatcher\", step 1."
+    },
+    {
+      "name": "carry-out-and-withdraw",
+      "description": "The dispatcher runs the command of each `carryOut` entry and then resolves its question, withdraws each question of the `withdraw` list, and does not wait when a question command finds the main-checkout lock held.",
+      "reason": "Design, proposed item 6: \"carries out the `carryOut` list with the state-script commands named there and resolves each question, withdraws the `withdraw` list\"."
+    },
+    {
+      "name": "report-and-session-answers",
+      "description": "Every cycle report lists the open questions with the command that answers one; an answer the user writes in the session is recorded with `sdlc question answer --via dispatcher`, and a step of the carry-out list the dispatcher carries out on the user's message ends with resolving the question.",
+      "reason": "Design, proposed item 6: \"lists the open questions in its cycle report, and records an answer the user writes in its session with `--via dispatcher`\"; \"The dispatcher\", step 2."
+    },
+    {
+      "name": "definition-tests",
+      "description": "Marked tests in the work item's own file tests/agent-definitions/WI-0161.test.ts; the existing tests that find the section by its old heading are re-pinned, and the assertions that pin asking with AskUserQuestion are removed, with no WI-0161 marker on them.",
+      "reason": "Repository test policy: a test about an agent definition goes in tests/agent-definitions/<work item>.test.ts."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "inbox-commands-and-classification",
+      "description": "Do not change the `sdlc question` commands or their schemas (WI-0205, WI-0206), the agent guard (WI-0312), the dispatch classification, its `ask`, `carryOut`, `withdraw` and `questions` members, the dispatch watcher or the state script (WI-0311 and the orchestrator scripts), or SKILL.md.",
+      "reason": "Design, proposed items 1 to 5 are other work items; item 6 changes only the dispatcher definition.",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/",
+        ".claude/scripts/",
+        ".claude/hooks/",
+        "scripts/",
+        "SKILL.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-agents-and-later-items",
+      "description": "Do not change how agents other than the dispatcher ask (design item 7), add a `close` stage (item 8), a `carryOut` entry for `merge-as-is` (item 9) or steward questions (item 10), and do not change any other agent definition.",
+      "reason": "Design, \"Proposed implementation work items\", items 7 to 10 are separate work items.",
+      "forbiddenFileWrites": [
+        ".claude/agents/sdlc-planner.md",
+        ".claude/agents/sdlc-strategy-reviewer.md",
+        ".claude/agents/sdlc-implementer.md",
+        ".claude/agents/sdlc-reviewer.md",
+        ".claude/agents/sdlc-scope-request-reviewer.md",
+        ".claude/agents/sdlc-integrator.md",
+        ".claude/agents/sdlc-steward.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "who-decides",
+      "description": "The dispatcher never answers a question on its own judgment or on an agent's report, and carries out only the `carryOut` entries and the steps of its carry-out list the user asks for; every other step stays the user's.",
+      "reason": "Design, \"The dispatcher\", step 2: \"it never answers on its own judgment\"; principle 4.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-state-and-external-publication",
+      "description": "Tests do not read or write the repository's own .docs data, its live orchestrator state, the user's HOME configuration or the network, and start no real agent. Do not push, tag, or publish.",
+      "reason": "Repository test policy and delivery boundary.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0161_REQ_001",
+        "name": "no-waiting-question",
+        "description": "The dispatcher definition (.claude/agents/sdlc-claude-entry.md) must not have AskUserQuestion among its tools and must not ask the user with it: every question to the user goes through the human-questions inbox, and the dispatcher never waits for an answer, so while any number of questions are open it records every agent completion and starts every `start` entry.",
+        "reason": "Request: \"Develop a plan and a fix to ensure dispatch can proceed and not be blocked because the sdlc-orchestrator is waiting for a human to answer a question.\" and \"NOTE: Choose Decision C. We wait for WI-0123 before completing this work item.\" Decision C builds on the design of WI-0123, whose proposed item 6 says: \"`sdlc-claude-entry.md` loses `AskUserQuestion` from its tools and its 'Ask the user' section\"; \"The dispatcher\", step 1: \"It never calls `AskUserQuestion`, so it keeps recording completions and starting agents.\"",
+        "amends": [
+          {
+            "ref": "WI-0272_REQ_008",
+            "kind": "amends",
+            "reason": "WI-0272_REQ_008 has the dispatcher ask about an escalated work item with AskUserQuestion with the options to approve or reject it. The question is now the `ask` entry of the classification (WI-0311), asked with `sdlc question ask`, and the cycle report that lists it names the point, the areas with their descriptions, the escalating agent and its reason. The rest stays: the answer the user gives is carried out only with `escalation-decide`, with the user's name and reason, while the dispatcher keeps dispatching other work."
+          },
+          {
+            "ref": "WI-0309_REQ_003",
+            "kind": "amends",
+            "reason": "WI-0309_REQ_003_AC_002 keeps the \"Ask about:\" bullets asking \"with AskUserQuestion where they say so now\". They are now asked through the inbox, and AskUserQuestion leaves the tools. The rest of WI-0309_REQ_003 (request approve and reject only on the user's message, the full text on request, config-invalid asked once, \"While a question is open, keep dispatching other items.\") stays."
+          }
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0161_REQ_001_AC_001",
+            "description": "The `tools` value of the front matter of .claude/agents/sdlc-claude-entry.md does not name AskUserQuestion; no heading of the body names it; the body, with the one sentence that begins `Never open a blocking question (AskUserQuestion) for a draft` removed, does not contain `AskUserQuestion`; and the section that held the AskUserQuestion protocol is headed `## Ask the user through the inbox, never decide`."
+          },
+          {
+            "id": "WI-0161_REQ_001_AC_002",
+            "description": "A sentence of the definition says that the dispatcher never waits for the answer to a question and that, while questions are open, it records every agent completion and starts every `start` entry."
+          }
+        ]
+      },
+      {
+        "id": "WI-0161_REQ_002",
+        "name": "ask-list",
+        "description": "For each entry of the classification's `ask` list, the dispatcher definition must have the dispatcher run `sdlc question ask` with the entry's values, each passed as one literal shell argument, and go on with its cycle, adding a recommendation only after one advisor consultation; an agent report it cannot map to an outcome is flagged with the state script, so that its question comes from the `ask` list.",
+        "reason": "Design, proposed item 6: \"it runs `sdlc question ask` for the `ask` list\"; \"The dispatcher\", step 1: \"For each entry, the dispatcher runs `sdlc question ask` with the values given, optionally adding a recommendation after consulting the advisor once (as its definition allows today), and goes on with the cycle.\" Traces to the request sentence quoted in WI-0161_REQ_001.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0161_REQ_002_AC_001",
+            "description": "The `## Ask the user through the inbox, never decide` section tells the dispatcher, for each `ask` entry, to run `SDLC question ask` with `--agent` from `origin.agent`, `--stage` from `origin.stage`, `--round` from `origin.round` and `--work-item` from `origin.workItemId` when each is not null, `--priority` from `origin.priority`, `--title` from `title`, `--text` from `text`, one `--option '<label>=<action as JSON>'` for each entry of `options` in their order, `--allow-other --other-action '<otherAction as JSON>'` when `allowOther` is true, one `--blocks <ID>` for each entry of `blocks` and `--no-blocks` when `blocks` is empty, and `--key` from `key`; to pass each value as one literal shell argument in single quotes, writing each `'` of the value as `'\\''`; to add `--recommend <option id> --because <reason>` only after consulting the advisor once for a question about a work item; and to go on with the cycle without waiting for the answer."
+          },
+          {
+            "id": "WI-0161_REQ_002_AC_002",
+            "description": "The section tells the dispatcher that, for an agent report it cannot map to an outcome, it flags the work item with `node SCRIPTS/sdlc-orchestrator-state.mjs flag --work-item <workItemId> --by sdlc-claude-entry --reason \"<the report in one line>\"`, so that its question comes from the `ask` list of a later classification."
+          }
+        ]
+      },
+      {
+        "id": "WI-0161_REQ_003",
+        "name": "carry-out-and-withdraw",
+        "description": "The dispatcher definition must have the dispatcher carry out each `carryOut` entry with exactly the command it names and then resolve its question, withdraw each question of the `withdraw` list, and, when a question command finds the main-checkout lock held (exit 2), go on without waiting or retrying, the entry being listed again by the next classification.",
+        "reason": "Design, proposed item 6: \"carries out the `carryOut` list with the state-script commands named there and resolves each question, withdraws the `withdraw` list\"; \"Where the entries live\": \"The dispatcher never waits: it goes on with its cycle, and the `ask` or `carryOut` entry is listed again in the next one.\" Traces to the request sentence quoted in WI-0161_REQ_001.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0161_REQ_003_AC_001",
+            "description": "The section tells the dispatcher, for each `carryOut` entry, to run its `command` exactly as given and, only when that command exits 0, to run `SDLC question resolve --question <questionId> --by sdlc-claude-entry --outcome '<the command it ran>'`; a command that fails is not followed by a resolve, and the report names it."
+          },
+          {
+            "id": "WI-0161_REQ_003_AC_002",
+            "description": "The section tells the dispatcher, for each `withdraw` entry, to run `SDLC question withdraw --question <questionId> --by sdlc-claude-entry --reason '<the entry's reason>'`; and that a `question` command that exits 2 because the main-checkout lock is held is neither waited for nor retried in that cycle: the dispatcher goes on, and the next classification lists the entry again."
+          }
+        ]
+      },
+      {
+        "id": "WI-0161_REQ_004",
+        "name": "report-open-questions",
+        "description": "Every cycle report must list the open questions of the inbox, one line each with the question id, priority, work item and title, and name the command that answers one.",
+        "reason": "Design, proposed item 6: \"lists the open questions in its cycle report\"; \"The dispatcher\", step 2: \"every cycle report lists the open questions, one line each (id, priority, work item, title), and the command `sdlc question answer --question <id> --option <id>`.\" Traces to the request sentence quoted in WI-0161_REQ_001: the user, no longer asked in a call that waits, learns of the questions here.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0161_REQ_004_AC_001",
+            "description": "The \"Report\" section says that after each cycle the report lists every open question, read with `SDLC question list --json`, one line each with its `questionId`, its `origin.priority`, its `origin.workItemId` (`-` when it is null) and its `title`, and names the command `sdlc question answer --question <id> --option <id>`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0161_REQ_005",
+        "name": "session-answers",
+        "description": "When the user writes an answer to a question in the dispatcher's session, the dispatcher definition must have the dispatcher record exactly the user's words with `sdlc question answer --via dispatcher`, never answer on its own judgment, and, after it has carried out a step of its carry-out list on the user's message for a work item or lock that a question is about, resolve that question.",
+        "reason": "Design, proposed item 6: \"records an answer the user writes in its session with `--via dispatcher`\"; \"The dispatcher\", step 2: \"If the user instead writes the answer in the dispatcher's session, the dispatcher records exactly that with `sdlc question answer --via dispatcher --text \"<the user's words>\"`; it never answers on its own judgment.\" The resolve after the step follows from WI-0311_REQ_002, which holds an answered question's work items until the question is resolved. Traces to the request sentence quoted in WI-0161_REQ_001.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0161_REQ_005_AC_001",
+            "description": "The section tells the dispatcher that an answer the user writes in its session to an open question is recorded with `SDLC question answer --question <id> --via dispatcher --text '<the user's words>'`, adding `--option <id>` only when the user names one of the question's options, and that it runs `question answer` only to record what the user wrote, never on its own judgment or on an agent's report."
+          },
+          {
+            "id": "WI-0161_REQ_005_AC_002",
+            "description": "The section tells the dispatcher that, for a work item a question holds, the reason its carry-out list refers to is that question's text, which `SDLC question show --question <id>` prints; and that after it has carried out a step of the carry-out list on the user's message for a work item or lock an `open` or `answered` question is about (recording the answer first while the question is still open) and the command exited 0, it runs `SDLC question resolve --question <id> --by sdlc-claude-entry --outcome '<the command it ran>'`; a step that is not in the carry-out list stays the user's, and its question stays `answered` until the user resolves it."
+          }
+        ]
+      },
+      {
+        "id": "WI-0161_REQ_006",
+        "name": "unchanged-and-gates",
+        "description": "Existing behavior of the dispatcher must otherwise stay the same (its carry-out list and the commands in it, the request drafts, the pauses, the dispatch cycle and the start rules), nothing outside the definition and its tests changes, and the gates pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged; the design, item 6, changes only the dispatcher definition.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0161_REQ_006_AC_001",
+            "description": "`git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0161/; existing tests change only as the implementation task's steps name them (the heading by which five tests find the section, and the assertions of WI-0309-10000000_TC-OTHER-QUESTIONS-KEPT and WI-0272-10000000_TC-DISPATCHER-QUESTION that pin asking with AskUserQuestion), each keeping its marker and title and getting no WI-0161 marker; every other existing test passes unchanged; and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0161 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0161/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "The dispatcher's workflow for questions to the user changes: questions become inbox entries answered with `sdlc question answer`, and the dispatcher no longer waits for answers. No command, schema, Git hook or report contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
